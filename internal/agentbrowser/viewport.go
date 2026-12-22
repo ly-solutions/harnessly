@@ -92,6 +92,7 @@ func (i *Instance) setViewport(ctx context.Context, id string, v Viewport, allow
 	p.Viewport = v
 	i.changedLocked()
 	i.mu.Unlock()
+	i.task(func() { i.repaint(p, v) })
 	return nil
 }
 

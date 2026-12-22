@@ -135,6 +135,51 @@ func (i *Instance) startCast(ctx context.Context, id string, b binding) error {
 	}
 }
 
+const (
+	repaintWait  = 250 * time.Millisecond
+	repaintTries = 3
+)
+
+// repaint makes sure the viewers get a picture of the page at its new size. Chrome sometimes sends no screencast frame
+// after a resize of a page that then stays still (seen when the resize comes together with a navigation), and the panel
+// would show the page at its old size until something on it moved. A restarted screencast always begins with a frame.
+func (i *Instance) repaint(p *page, v Viewport) {
+	for range repaintTries {
+		select {
+		case <-i.manager.ctx.Done():
+			return
+		case <-i.ctx.Done():
+			return
+		case <-time.After(repaintWait):
+		}
+		if !i.recast(p, v) {
+			return
+		}
+	}
+}
+
+// recast restarts the screencast when its last frame has another size than v. It reports whether to look again.
+func (i *Instance) recast(p *page, v Viewport) bool {
+	ctx, cancel := cdp.WithTimeout(i.ctx)
+	defer cancel()
+	if lockPage(ctx, p) != nil {
+		return false
+	}
+	defer unlockPage(p)
+	i.mu.Lock()
+	b := p.binding
+	stale := i.pages[b.target] == p && b.conn != nil && len(p.viewers) > 0 && p.Dialog == nil && p.Viewport == v &&
+		(p.last == nil || p.last.Width != v.W || p.last.Height != v.H)
+	i.mu.Unlock()
+	if !stale {
+		return false
+	}
+	if _, err := b.conn.Call(ctx, "Page.stopScreencast", nil, b.session); err != nil {
+		return false
+	}
+	return i.startCast(ctx, b.target, b) == nil
+}
+
 type ack struct {
 	conn    *cdp.Conn
 	session string
