@@ -136,6 +136,26 @@
     if (edge < 36 && !NUMBER.test(g.text) && !inMock(g.holder) && !turned(g.holder)) add('edge', g.holder, g.text, Math.max(0, edge), 36);
   }
 
+  // ---- a number torn apart by the end of a line
+
+  const TORN = /\d (?=\d{3}(?!\d)|[%₽$€]|(?:млн|млрд|тыс)(?!\p{L}))/gu;
+  for (const t of texts) {
+    if (t.rects.length < 2 || t.el instanceof SVGElement) continue;
+    for (const node of t.el.childNodes) {
+      if (node.nodeType !== 3 || squash(node.nodeValue) !== t.text) continue;
+      for (const m of node.nodeValue.matchAll(TORN)) {
+        const at = (i) => {
+          const r = document.createRange();
+          r.setStart(node, i);
+          r.setEnd(node, i + 1);
+          return r.getBoundingClientRect();
+        };
+        const a = at(m.index);
+        if (at(m.index + 2).top - a.top > a.height * 0.5) add('broken-number', t.el, node.nodeValue.slice(Math.max(0, m.index - 6), m.index + 8).trim());
+      }
+    }
+  }
+
   // ---- small type
 
   for (const t of texts) {

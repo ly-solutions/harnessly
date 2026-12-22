@@ -148,13 +148,16 @@ func TestDeckPaletteReads(t *testing.T) {
 		for _, p := range []struct {
 			ink, ground string
 			least       float64
-		}{{"ink", "bg", 7}, {"mute", "bg", 4.5}, {"mute", "panel", 4.5}, {"on-acc", "acc", 3}, {"acc-ink", "bg", 4.5}, {"bg", "ink", 7}, {"ink-mute", "ink", 4.5}, {"ink-acc", "ink", 4.5}} {
+		}{{"ink", "bg", 7}, {"mute", "bg", 4.5}, {"mute", "panel", 4.5}, {"on-acc", "acc", 3}, {"acc-ink", "bg", 4.5}, {"acc-big", "bg", 3}, {"bg", "ink", 7}, {"ink-mute", "ink", 4.5}, {"ink-acc", "ink", 4.5}} {
 			a, _ := parseDeckHex(vars["--deck-"+p.ink])
 			b, _ := parseDeckHex(vars["--deck-"+p.ground])
 			if got := deckContrast(a, b); got < p.least {
 				t.Errorf("%v: %s on %s is %.1f, need %.1f", c, p.ink, p.ground, got, p.least)
 			}
 		}
+	}
+	if vars, _ := DeckPalette("#f4f6f3", "#17392d", "#ff7a45"); vars["--deck-acc-ink"] != "#ad532f" {
+		t.Errorf("an orange on a green ink stays orange: %s", vars["--deck-acc-ink"])
 	}
 	for _, bad := range [][3]string{{"#ffffff", "#999999", "#ff0000"}, {"red", "#111111", "#ff0000"}, {"#ffffff", "#111111", "#fefefe"}, {"#ffffff", "#111111", ""}} {
 		if _, err := DeckPalette(bad[0], bad[1], bad[2]); err == nil {
@@ -234,6 +237,7 @@ func TestCheckReadsSlides(t *testing.T) {
 		"Steps":    at("h2", "120", "96", "", "A title") + at("p", "120", "500", `width:300px" data-step="1`, "The first of two points here") + at("p", "120", "560", `width:300px" data-step="2`, "The second point"),
 		"Spill":    at("h2", "120", "96", "", "A title") + at("div", "120", "400", "width:300px;height:100px;background:var(--deck-panel)", "More words than this box has room for, so they run out below it"),
 		"Caption":  at("h2", "120", "96", "", "A title") + `<svg viewBox="0 0 800 600" style="position:absolute;left:900px;top:300px;width:800px;height:600px;font-size:36px"><rect x="100" y="100" width="300" height="300" fill="none" stroke="#111" stroke-width="6"></rect><text x="120" y="412">window</text><text x="140" y="250">inside</text><text x="500" y="250">990</text><path d="M498 238 H565" stroke="#111" stroke-width="4"></path></svg>`,
+		"Number":   at("h2", "120", "96", "", "A title") + at("p", "120", "400", "width:300px;font-size:52px", "Visits this year: 32 420 in all") + at("p", "1000", "400", "width:300px;font-size:52px", "Visits this year: 32&nbsp;420 in all"),
 		"Dot":      at("h2", "120", "96", "", "A title") + `<svg viewBox="0 0 400 400" style="position:absolute;left:900px;top:400px;width:400px;height:400px"><path d="M200 200h.1" style="fill:none;stroke:var(--deck-ink);stroke-width:120;stroke-linecap:round"></path><text x="180" y="215" style="font-size:44px;fill:var(--deck-bg)">28</text></svg>`,
 		"Covered":  at("h2", "120", "96", "", "A title under a picture") + `<img alt="" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='9'%3E%3Crect width='9' height='9'/%3E%3C/svg%3E" style="position:absolute;left:500px;top:0;width:900px;height:600px">`,
 		"Sample":   at("h2", "120", "96", "", "‹The claim›") + `<div data-image-slot style="position:absolute;left:900px;top:300px;width:600px;height:600px"></div>`,
@@ -270,7 +274,7 @@ func TestCheckReadsSlides(t *testing.T) {
 		t.Fatal(*r.Failure)
 	}
 	want := map[string][]string{"Good": {}, "Mock app": {}, "Off": {"off-slide"}, "Small": {"small-text"}, "Pale": {"contrast"}, "Overlap": {"overlap"},
-		"Steps": {"overlap"}, "Spill": {"spill"}, "Dot": {}, "Caption": {"touch"},
+		"Steps": {"overlap"}, "Spill": {"spill"}, "Dot": {}, "Caption": {"touch"}, "Number": {"broken-number"},
 		"Covered": {"covered"}, "Sample": {"placeholder", "empty-picture"}}
 	for _, b := range r.Boards {
 		if len(b.Shots) != 1 || b.Shots[0].View != "slide" || b.Shots[0].Screenshot == nil {

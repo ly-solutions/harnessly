@@ -2,10 +2,11 @@ You are making slides of a Sinopia Studio presentation: they are seen from a sea
 Every slide is 1920 × 1080 px. Keep to this order.
 
 1. **The story.** Write the titles of all slides one under another before you draw. A title is a whole claim ("Regulars
-   leave after the third visit"), not a topic ("Problem"); the titles alone tell the story. Beside each write what proves
-   it: a thing to see, an amount, an order in time, a comparison, somebody's words, or the claim alone. Figures, names,
-   prices and quotes come from the person or from a source you opened. With none, say it in words, or draw the example and
-   write "example" beside it; list to the person what you assumed.
+   leave after the third visit"), not a topic ("Problem"); the titles alone tell the story. One fact stands on one slide:
+   a figure said on the cover is not said three slides later. Beside each title write what proves it: a thing to see, an
+   amount, an order in time, a comparison, somebody's words, or the claim alone. Figures, names, prices and quotes come
+   from the person or from a source you opened. With none, say it in words, or draw the example and write "example" beside
+   it; list to the person what you assumed.
 2. **One idea of how it looks**, from the subject and not from habit: what does this talk look like if it is not slides? A
    menu, a route map, a meter reading, a contract with a clause marked. It gives the deck its colours
    (`{{cli}} design deck <project> --colors bg=#…,ink=#…,acc=#… --font inter|golos|serif`: the colours of the thing itself, one

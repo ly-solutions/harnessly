@@ -137,6 +137,7 @@ var slideRules = map[string]slideRule{
 	"overlap":   {SlideError, "two texts lie on each other: move or shorten one", "два текста лежат друг на друге: разведи или сократи"},
 	"small-text": {SlideError, "%[1]v px on a 1920 px slide cannot be read from a seat, at least %[2]v: cut words until the larger size fits, do not shrink the type",
 		"%[1]v px на слайде 1920 px не прочесть с места, нужно от %[2]v: убирай слова, пока крупный кегль не поместится, а не уменьшай его"},
+	"broken-number": {SlideError, "the end of a line tears a number apart: put &nbsp; between its parts and before its unit", "конец строки разорвал число: поставь &nbsp; между его частями и перед единицей"},
 	"contrast": {SlideError, "contrast %[1]v:1 with what is under it, at least %[2]v:1: take --deck-ink or --deck-mute (on an accent --deck-on-acc)",
 		"контраст с фоном %[1]v:1, нужно от %[2]v:1: возьми --deck-ink или --deck-mute (на акценте --deck-on-acc)"},
 	"placeholder":   {SlideError, "the layout's sample text is still there: write the slide's own or remove the block", "остался текст-образец макета: напиши свой или убери блок"},

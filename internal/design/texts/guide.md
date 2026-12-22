@@ -122,7 +122,8 @@ a deck editor with the slides beside the chat, speaker notes, comments, a show m
   `{{cli}} design page create <id> --title "…" --layout deck/<layout>` makes a slide from one. The deck's margins and type
   sizes are in `project/deck-base.css`; the slides link it after `deck-theme.css`.
 - **What the check finds** (`{{cli}} design check <id>`): text off the slide, cut off, covered or overlapping, type under
-  28 px, weak contrast, a line of a drawing running into a caption, sample text left in, and across the deck one composition or
+  28 px, weak contrast, a line of a drawing running into a caption, sample text left in, a number torn by
+  the end of a line, and across the deck one composition or
   one frame repeated, rows of equal boxes, a small label above every title. A block that shows an interface with its own small type carries `data-mock`.
 - **Steps, movement, transitions.** Elements with one `data-step` number appear together on one click; a gap in the numbers
   makes no empty click. `data-step-label="<Short name>"` names the step in the filmstrip (without it, `data-block` does).

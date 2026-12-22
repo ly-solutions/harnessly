@@ -64,6 +64,20 @@ func (c deckRGB) toward(to, ground deckRGB, least float64) deckRGB {
 	return to
 }
 
+// readable is the colour made to read on a ground, still that colour: on a light one it is deepened, not mixed with the
+// ink, which turns an orange on a green ink brown.
+func (c deckRGB) readable(ink, ground deckRGB, least float64) deckRGB {
+	if ground.luminance() < 0.4 {
+		return c.toward(ink, ground, least)
+	}
+	for k := 1.0; k > 0; k -= 0.02 {
+		if got := (deckRGB{c.r * k, c.g * k, c.b * k}); deckContrast(got, ground) >= least {
+			return got
+		}
+	}
+	return ink
+}
+
 // deckInkVars are what the other two grounds of a slide, ink and accent, need beside the theme's own variables. A theme
 // whose colours are not plain hex gets its ground colour for them: loud, but readable.
 func deckInkVars(vars map[string]string) map[string]string {
@@ -73,7 +87,7 @@ func deckInkVars(vars map[string]string) map[string]string {
 	on, ok4 := parseDeckHex(vars["--deck-on-acc"])
 	if !ok1 || !ok2 || !ok3 || !ok4 {
 		return map[string]string{"--deck-ink-mute": "var(--deck-bg)", "--deck-ink-line": "var(--deck-mute)", "--deck-ink-panel": "var(--deck-ink)",
-			"--deck-ink-acc": "var(--deck-bg)", "--deck-acc-line": "var(--deck-on-acc)"}
+			"--deck-ink-acc": "var(--deck-bg)", "--deck-acc-line": "var(--deck-on-acc)", "--deck-acc-big": "var(--deck-acc-ink)"}
 	}
 	return map[string]string{
 		"--deck-ink-mute":  bg.mix(ink, 0.28).toward(bg, ink, 5).hex(),
@@ -81,6 +95,8 @@ func deckInkVars(vars map[string]string) map[string]string {
 		"--deck-ink-panel": ink.mix(bg, 0.1).hex(),
 		"--deck-ink-acc":   acc.toward(bg, ink, 4.6).hex(),
 		"--deck-acc-line":  acc.mix(on, 0.3).hex(),
+		// Large letters read at 3:1, so a number keeps more of the accent.
+		"--deck-acc-big": acc.readable(ink, bg, 3.1).hex(),
 	}
 }
 
@@ -108,5 +124,5 @@ func DeckPalette(bgHex, inkHex, accHex string) (map[string]string, error) {
 	panel := bg.mix(ink, 0.05)
 	return map[string]string{"--deck-bg": bg.hex(), "--deck-ink": ink.hex(), "--deck-mute": ink.mix(bg, 0.32).toward(ink, panel, 5).hex(),
 		"--deck-acc": acc.hex(), "--deck-on-acc": on.hex(), "--deck-acc-soft": bg.mix(acc, 0.16).hex(),
-		"--deck-acc-ink": acc.toward(ink, bg, 4.6).hex(), "--deck-panel": panel.hex(), "--deck-line": bg.mix(ink, 0.2).hex()}, nil
+		"--deck-acc-ink": acc.readable(ink, bg, 4.6).hex(), "--deck-panel": panel.hex(), "--deck-line": bg.mix(ink, 0.2).hex()}, nil
 }

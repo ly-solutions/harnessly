@@ -145,7 +145,7 @@ func DeckLayouts() []DeckLayout {
 	return []DeckLayout{
 		{"split", thing, p("Half and half", "Пополам"), p("a picture and the claim it proves, side by side", "картинка и рядом мысль, которую она доказывает")},
 		{"image", thing, p("Full picture", "Во весь слайд"), p("a place or a scene to be in, one line on it", "место или сцена, в которую попадаешь, и одна строка")},
-		{"screen", thing, p("Screen", "Экран"), p("a screenshot of a product, large, one or two remarks", "скриншот продукта крупно, одно-два замечания")},
+		{"screen", thing, p("Screen", "Экран"), p("a screenshot of a product: the part you talk about, larger than life", "скриншот продукта: та часть, о которой речь, крупнее, чем в жизни")},
 		{"anatomy", thing, p("Named parts", "Из чего состоит"), p("two to four parts of one thing, named around it", "две-четыре части одного предмета, подписанные вокруг него")},
 		{"number", amount, p("One number", "Одно число"), p("a single figure that surprises", "одна цифра, которая удивляет")},
 		{"numbers", amount, p("Three numbers", "Три числа"), p("two or three figures, one of them leads", "две-три цифры, одна из них главная")},
