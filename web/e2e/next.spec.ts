@@ -304,17 +304,27 @@ test('3b2. on a phone «Photos» and «Camera» open pickers that are in the pag
     context.putImageData(data, 0, 0);
     const blob = await new Promise<Blob | null>((ok) => canvas.toBlob(ok, 'image/jpeg', 1));
     if (!blob) throw new Error('no jpeg');
-    return [...new Uint8Array(await blob.arrayBuffer())].reduce(
-      (text, byte) => text + String.fromCharCode(byte),
-      '',
-    );
+    return new Promise<string>((ok, fail) => {
+      const reader = new FileReader();
+      reader.onload = () => ok(String(reader.result).split(',')[1] ?? '');
+      reader.onerror = () => fail(reader.error);
+      reader.readAsDataURL(blob);
+    });
   });
-  const big = Buffer.from(noise, 'binary');
+  const big = Buffer.from(noise, 'base64');
   expect(big.length).toBeGreaterThan(10 * MB);
-  const sent = page.waitForRequest((r) => r.method() === 'PUT' && r.url().includes('name=big.jpg'));
+  // The upload's session names the file and the size the machine is to get; the chip is ready once it has all of it.
+  const sent = page.waitForRequest(
+    (r) =>
+      r.method() === 'POST' &&
+      new URL(r.url()).pathname.endsWith('/uploads') &&
+      (r.postDataJSON() as { name?: string }).name === 'big.jpg',
+  );
   await choose('Photos', { name: 'big.jpg', mimeType: 'image/jpeg', buffer: big });
   await expect(chip('big.jpg')).toHaveAttribute('data-status', 'ready', { timeout: 60_000 });
-  expect(Number((await (await sent).allHeaders())['content-length'])).toBeLessThanOrEqual(10 * MB);
+  const { size } = (await sent).postDataJSON() as { size: number };
+  expect(size).toBeGreaterThan(0);
+  expect(size).toBeLessThanOrEqual(10 * MB);
   await choose('Photos', jpeg('huge.jpg', 11));
   await expect(chip('huge.jpg').locator('.hx-attach__err')).toHaveText(
     'The file is over 10 MB and cannot be sent',
@@ -746,6 +756,8 @@ test('3d. pictures sit above the text and open full size; the queue stands right
   });
   const chip = composer.locator('.hx-attach', { hasText: 'shot.png' });
   await expect(chip.locator('button[data-pic="true"] img')).toBeVisible({ timeout: 15_000 });
+  // The chip is drawn anew when its file is up: it is measured after that.
+  await expect(chip).toHaveAttribute('data-status', 'ready');
   const [chipBox, inputBox] = [await chip.boundingBox(), await input.boundingBox()];
   expect(inputBox!.y).toBeGreaterThanOrEqual(chipBox!.y + chipBox!.height);
   await chip.locator('button[data-pic="true"]').click();
@@ -826,15 +838,10 @@ test('3e. dictation: the text comes into the field while it is said and the bar 
   await expect(input).toHaveValue('typed dictated');
   await expect(input).toHaveValue('typed dictated words');
   await expect(composer).toHaveAttribute('data-rec', 'true');
-  // The bars follow the tone: some of them rise well above the resting height.
+  // The wave follows the tone. Its bars are on a canvas: the loudness they are drawn from is on the field, for its glow.
+  await expect(composer.locator('.hx-wave canvas')).toBeVisible();
   await expect
-    .poll(() =>
-      composer
-        .locator('.hx-wave[data-live="true"] i')
-        .evaluateAll((bars) =>
-          Math.max(...bars.map((b) => Number((b as HTMLElement).style.getPropertyValue('--a') || 0))),
-        ),
-    )
+    .poll(() => composer.evaluate((field) => Number(field.style.getPropertyValue('--hx-voice') || 0)))
     .toBeGreaterThan(0.4);
   await stop.click();
   await expect(input).toHaveValue('typed dictated words, said');
