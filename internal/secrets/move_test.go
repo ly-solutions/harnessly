@@ -132,6 +132,26 @@ func TestMachineBoundNames(t *testing.T) {
 		if got := secrets.MachineBound(name); got != want {
 			t.Errorf("%s: %v", name, got)
 		}
+		id, ok := secrets.MCPCredential(name)
+		if service := name == "mcp-m0123456789ab"; ok != service || service && id != "m0123456789ab" {
+			t.Errorf("%s: the service %q, %v", name, id, ok)
+		}
+	}
+}
+
+// A write under a lease is a write of this machine: the way back looks at when each was.
+func TestASwapIsWrittenDownAsAWrite(t *testing.T) {
+	kv := secretstest.New()
+	_, r := followSafe(t, kv)
+	kv.Data["me/shared"] = map[string]string{"value": "one"}
+	if _, err := r.Lease("me", "shared", "holder", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Swap("me", "shared", "holder", "two"); err != nil {
+		t.Fatal(err)
+	}
+	if value, v, err := r.Peek("shared"); err != nil || value != "two" || v.UpdatedAt == 0 {
+		t.Fatalf("%q, written at %d: %v", value, v.UpdatedAt, err)
 	}
 }
 

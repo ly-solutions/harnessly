@@ -273,6 +273,16 @@ func (r *Remote) Swap(person, name, holder, value string) error {
 		return err
 	}
 	r.forgetList()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	led := r.readLedger()
+	e := led.Secrets[name]
+	if e == nil {
+		e = &View{Name: name, CreatedAt: r.now(), UsedBy: []Use{}}
+		led.Secrets[name] = e
+	}
+	e.UpdatedAt = r.now()
+	r.writeLedger(led)
 	return nil
 }
 
