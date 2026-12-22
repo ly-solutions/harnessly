@@ -137,7 +137,11 @@ func (c *ghClient) get(ctx context.Context, path, query string, out any) (*Respo
 		// Older Enterprise Server releases know no API versions: the header is only for the cloud.
 		h.Set("X-GitHub-Api-Version", "2022-11-28")
 	}
-	return c.h.JSON(ctx, Request{URL: u, Header: h}, out)
+	res, err := c.h.JSON(ctx, Request{URL: u, Header: h}, out)
+	if limited := ghLimited(res); limited != nil {
+		return res, limited
+	}
+	return res, err
 }
 
 // Me implements Client.
