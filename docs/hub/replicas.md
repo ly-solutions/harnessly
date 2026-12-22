@@ -75,6 +75,10 @@ strategy outright; the chart refuses `RollingUpdate` on the SQLite file or with 
 in `extraEnv` under several replicas, and a `terminationGracePeriodSeconds` too short for the drain below. The hub's
 pods prefer nodes apart from each other and from the bundled Postgres (`antiAffinity`, `required: true` to insist).
 
+Two machines of one person that give the hub's safe the same new name through two replicas are kept apart by the
+Vault-compatible server: the hub writes with check-and-set, and the later one is refused. That needs KV v2; a mount of KV v1
+has no such write, and between replicas the later value would win ([the safe](../safe.md#moving-a-machine-to-the-hubs-safe)).
+
 ## A replica that stops
 
 On SIGTERM a replica does not cut what it serves:

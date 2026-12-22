@@ -1,6 +1,6 @@
-// The UI slots of apps on a real runtime with HARNESSLY_UI_SLOTS=on: the example package fills the Extensions
-// page of Settings (a settings view and an onboarding step) and puts a button at each machine, and its brand reaches the
-// page. (A crashing view is held by the boundary: see ui-slot.test.tsx.) Screenshots go to SLOT_SHOTS when it is set.
+// The UI slots of apps on a real runtime with HARNESSLY_UI_SLOTS=on: the example package fills the extensions of
+// Settings → Advanced (a settings view and an onboarding step) and puts a button at each machine, and its brand reaches
+// the page. (A crashing view is held by the boundary: see ui-slot.test.tsx.) Screenshots go to SLOT_SHOTS when it is set.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -66,16 +66,21 @@ const shoot = async (name: string) => {
   await page.screenshot({ path: join(SHOTS, `${name}.png`) });
 };
 
-test('1. the example fills the Extensions page, finishes its onboarding step and brands the page', async () => {
+test('1. the example fills the extensions of Settings, finishes its onboarding step and brands the page', async () => {
   await page.goto(at('/settings/extensions'));
   await dismissNews();
   await expect(page).toHaveTitle('Example Corp Agents');
-  await expect(page.locator('.hx-set__nav-item', { hasText: 'Extensions' })).toBeVisible();
+  // The extensions are a part of Advanced: their old address leads there.
+  await expect(page.locator('.hx-set__nav-item', { hasText: 'Advanced' })).toHaveAttribute(
+    'aria-current',
+    'true',
+  );
+  await expect(page.getByText('Install an extension', { exact: true })).toBeVisible();
   const settings = page.frameLocator('.hx-uislot[data-slot=settings] iframe');
   await expect(settings.getByLabel('Workspace address')).toBeVisible({ timeout: 30_000 });
   const step = page.frameLocator('.hx-uislot[data-slot=onboarding] iframe');
   await expect(step.getByText('Connect your Example Corp account')).toBeVisible({ timeout: 30_000 });
-  await expect(page.locator('.hx-set__foot')).toContainText('0 of 1');
+  await expect(page.locator('.hx-set__foot', { hasText: '0 of 1' })).toBeVisible();
   for (const theme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: theme });
     for (const [w, h] of [
@@ -90,7 +95,7 @@ test('1. the example fills the Extensions page, finishes its onboarding step and
   await page.setViewportSize({ width: 1440, height: 900 });
   await step.getByLabel('Workspace address').fill('team.example.com');
   await step.getByRole('button', { name: 'Continue' }).click();
-  await expect(page.locator('.hx-set__foot')).toContainText('1 of 1');
+  await expect(page.locator('.hx-set__foot', { hasText: '1 of 1' })).toBeVisible();
 });
 
 test('2. a button of the package stands at the machine and knows which machine it is', async () => {

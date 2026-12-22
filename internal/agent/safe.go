@@ -29,6 +29,9 @@ type SafeAnswer struct {
 	Person string `json:"person,omitempty"`
 	Handed bool   `json:"handed,omitempty"`
 	Since  int64  `json:"since,omitempty"`
+	// Leases and Lease are hubproto.SecretsAnswer's.
+	Leases bool   `json:"leases,omitempty"`
+	Lease  string `json:"lease,omitempty"`
 }
 
 // Why the hub's safe or this machine's agent refused, for a caller that says it in the person's language (SafeSays).
@@ -142,7 +145,7 @@ func RequestSafe(ctx context.Context, m *MachineFile, client *http.Client, now t
 	if err := json.Unmarshal(raw, &ans); err != nil {
 		return unavailable(errors.New("the hub gave an answer that is not the safe's"))
 	}
-	out := SafeAnswer{Names: ans.Names, Person: ans.Person, Handed: ans.Handed, Since: ans.Since}
+	out := SafeAnswer{Names: ans.Names, Person: ans.Person, Handed: ans.Handed, Since: ans.Since, Leases: ans.Leases, Lease: ans.Lease}
 	if len(ans.Sealed) > 0 {
 		plain, err := hubproto.OpenSecret(m.SealingKey(), m.MachineID, signed.Nonce, ans.Sealed)
 		if err != nil {
@@ -280,7 +283,7 @@ func (l LocalSafe) Who(ctx context.Context) (secrets.Owner, error) {
 		// The agent of before drops the answer it does not know.
 		return secrets.Owner{}, secrets.ErrWhoUnknown
 	}
-	return secrets.Owner{Person: ans.Person, Handed: ans.Handed, Since: ans.Since}, nil
+	return secrets.Owner{Person: ans.Person, Handed: ans.Handed, Since: ans.Since, Leases: ans.Leases}, nil
 }
 
 // Read reads a secret of the owner or a reference.
@@ -298,16 +301,16 @@ func (l LocalSafe) Write(ctx context.Context, path string, data map[string]strin
 	if !ok {
 		return notOwn()
 	}
-	_, err := l.call(hubproto.SecretsRequest{Op: hubproto.SecretsWrite, Name: name, Data: data, Person: secrets.PersonOf(ctx)})
+	_, err := l.call(hubproto.SecretsRequest{Op: hubproto.SecretsWrite, Name: name, Data: data, Person: secrets.PersonOf(ctx), New: secrets.OnlyNew(ctx)})
 	return err
 }
 
-func (l LocalSafe) Delete(_ context.Context, path string) error {
+func (l LocalSafe) Delete(ctx context.Context, path string) error {
 	name, ok := own(path)
 	if !ok {
 		return notOwn()
 	}
-	_, err := l.call(hubproto.SecretsRequest{Op: hubproto.SecretsDelete, Name: name})
+	_, err := l.call(hubproto.SecretsRequest{Op: hubproto.SecretsDelete, Name: name, Person: secrets.PersonOf(ctx)})
 	return err
 }
 
@@ -318,4 +321,34 @@ func (l LocalSafe) List(_ context.Context, path string) ([]string, error) {
 	}
 	ans, err := l.call(hubproto.SecretsRequest{Op: hubproto.SecretsList})
 	return ans.Names, err
+}
+
+var _ secrets.Leaser = LocalSafe{}
+
+// lease makes one of the three requests about the lease of the owner's secret at path.
+func (l LocalSafe) lease(ctx context.Context, path string, req hubproto.SecretsRequest) (SafeAnswer, error) {
+	name, ok := own(path)
+	if !ok {
+		return SafeAnswer{}, notOwn()
+	}
+	req.Name, req.Person = name, secrets.PersonOf(ctx)
+	return l.call(req)
+}
+
+// Lease asks the hub for the lease of a secret.
+func (l LocalSafe) Lease(ctx context.Context, path, holder string, force bool) (string, error) {
+	ans, err := l.lease(ctx, path, hubproto.SecretsRequest{Op: hubproto.SecretsLease, Holder: holder, Force: force})
+	return ans.Lease, err
+}
+
+// Swap writes a secret under holder's lease.
+func (l LocalSafe) Swap(ctx context.Context, path, holder string, data map[string]string) error {
+	_, err := l.lease(ctx, path, hubproto.SecretsRequest{Op: hubproto.SecretsSwap, Holder: holder, Data: data})
+	return err
+}
+
+// Release gives holder's lease up.
+func (l LocalSafe) Release(ctx context.Context, path, holder string) error {
+	_, err := l.lease(ctx, path, hubproto.SecretsRequest{Op: hubproto.SecretsRelease, Holder: holder})
+	return err
 }

@@ -38,7 +38,9 @@ test('a pasted screenshot and a file go with the brief and stand in the chat of 
   await setup.locator('button[type=submit]').click();
   await expect(page.locator('.hx-app')).toBeVisible();
   await page.goto(`${rt.url}/agents/designly/new/slides`);
-  const field = page.locator('.hx-dl__input');
+  // The studio's start has the chat's own field.
+  const composer = page.locator('.hx-dl__composer');
+  const field = composer.locator('textarea');
   await field.fill('A deck about the survey');
   await field.evaluate((el, b64) => {
     const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
@@ -46,11 +48,11 @@ test('a pasted screenshot and a file go with the brief and stand in the chat of 
     data.items.add(new File([bytes], 'screenshot.png', { type: 'image/png' }));
     el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
   }, PNG);
-  await expect(page.locator('.hx-deck-file__thumb')).toBeVisible();
+  await expect(composer.locator('.hx-attach', { hasText: 'screenshot.png' })).toBeVisible();
   const pdf = join(mkdtempSync(join(tmpdir(), 'hs-deck-pdf-')), 'survey.pdf');
   writeFileSync(pdf, '%PDF-1.4\n%%EOF\n');
-  await page.locator('.hx-dl__bar input[type=file]').first().setInputFiles(pdf);
-  await expect(page.locator('.hx-deck-file', { hasText: 'survey.pdf' })).toBeVisible();
+  await composer.locator('input[type=file][data-kind=file]').setInputFiles(pdf);
+  await expect(composer.locator('.hx-attach', { hasText: 'survey.pdf' })).toBeVisible();
   await field.press('Enter');
 
   await expect(page.locator('.hx-deck-chat .hx-msg[data-kind=user]').first()).toBeVisible({
@@ -67,7 +69,9 @@ test('a pasted screenshot and a file go with the brief and stand in the chat of 
   await page.reload();
   await expect(files).toContainText('survey.pdf', { timeout: 60_000 });
 
-  await page.locator('.hx-deck-ph .hx-header__term').click();
+  // The terminal is a row of the menu in the head of the deck's chat.
+  await page.locator('.hx-deck-ph').getByRole('button', { name: 'Chat menu' }).click();
+  await page.getByRole('menuitem', { name: 'Show the terminal' }).click();
   await expect(page.locator('.hx-term[data-open=true]')).toBeVisible();
   await page.close();
 });

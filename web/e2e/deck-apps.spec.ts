@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 import { expect, type Frame, type Page, test } from '@playwright/test';
 
-import { agreeApp, makeSlides } from './deck-rig';
+import { agreeApp, makeSlides, SLIDE_FRAME } from './deck-rig';
 import { type Runtime, startRuntime } from './runtime';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -26,7 +26,7 @@ let project = '';
 let conv = '';
 
 const frameOf = async (p: Page): Promise<Frame> => {
-  const handle = await p.locator('iframe.hx-deck__frame').last().elementHandle({ timeout: 30_000 });
+  const handle = await p.locator(SLIDE_FRAME).elementHandle({ timeout: 30_000 });
   const frame = await handle?.contentFrame();
   if (!frame) throw new Error('no frame in the slide');
   return frame;

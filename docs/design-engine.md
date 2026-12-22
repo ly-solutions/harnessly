@@ -75,6 +75,17 @@ ffmpeg. Both are optional: designs work without them.
 - Their versions are pinned, and `harnessly doctor render` draws a real picture and a 2-second video to prove they work:
   see [the render kit](render-kit.md).
 
+An export of a deck draws one slide after another in a browser of its own. A slide whose page does not answer for half a
+minute (a script that never ends, a crash of the page) is tried once more in a fresh browser; when it is silent again the
+export ends and names the slide. A browser that does not start at all is said as such, not as a fault of a slide:
+`harnessly doctor render` shows why.
+
+While an export runs the page says which slide it is at, and «Cancel» stops it at once: its browser and ffmpeg go, no
+half file stays, and the next export starts. In a terminal Ctrl-C stops the export of `harnessly design export`. People who
+ask for the same file at once wait for one export: «Cancel» and Ctrl-C leave it running while somebody else waits for it
+(a page closed two minutes ago does not count). `harnessly design export <project> --cancel <export>` stops an export
+started elsewhere for everybody; a page that still waits says that it was stopped.
+
 ## For a team
 
 A team that wants every machine on the same releases can keep one mirror of releases (a folder with `releases.json`

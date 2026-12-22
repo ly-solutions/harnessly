@@ -342,12 +342,18 @@ const boardReady = `document.fonts.ready.then(function(){return !!document.body&
 
 // captureBoard opens the board once at its size and takes a picture of it for each of the steps. It gives back what the
 // board went without.
-func (l *Library) captureBoard(ctx context.Context, br *browser, base, url string, w, h int, scale float64, steps []int, files []string) ([]deckRequest, []string, error) {
+func (l *Library) captureBoard(ctx context.Context, br *browser, base, url string, w, h int, scale float64, steps []int, files []string, wait time.Duration) ([]deckRequest, []string, error) {
 	t, err := (&deckShooter{l: l, br: br, base: base}).tab()
 	if err != nil {
+		if ctx.Err() == nil {
+			err = &deckNoBrowser{err}
+		}
 		return nil, nil, err
 	}
+	t.wait = wait
 	defer t.close()
+	// The browser is the gallery's too: when the job is stopped only the tab goes, and nothing waits for it.
+	defer context.AfterFunc(ctx, func() { br.cdp.abandon(t.target, t.session) })()
 	if err := t.watch(); err != nil {
 		return nil, nil, err
 	}
@@ -409,11 +415,12 @@ func (l *Library) drawBoards(ctx context.Context, run DeckExportRun, id string, 
 	sort.Strings(order)
 	files := map[string]string{}
 	var count int
-	for _, pid := range order {
+	for i, pid := range order {
 		page, ok := pages[pid]
 		if !ok {
 			return nil, errors.New(locale.Pick("the slide is gone from the deck", "слайда больше нет в презентации"))
 		}
+		run.at(i+1, len(order))
 		w, h := 1920, 1080
 		if page.W != nil && page.H != nil && *page.W > 0 && *page.H > 0 {
 			w, h = *page.W, *page.H
@@ -425,28 +432,49 @@ func (l *Library) drawBoards(ctx context.Context, run DeckExportRun, id string, 
 			names[i] = filepath.Join(dir, fmt.Sprintf("%s-%d.png", pid, s))
 			files[pid+"/"+strconv.Itoa(s)] = names[i]
 		}
-		err := func() error {
+		var none *deckNoBrowser
+		again := func(err error) bool { return (deckStalled(err) || errors.As(err, &none)) && ctx.Err() == nil }
+		draw := func(wait time.Duration) error {
 			s := l.thumbs()
-			s.takeSlot("deck-mp4", false)
+			if err := s.takeSlot(ctx, "deck-mp4", false); err != nil {
+				return err
+			}
 			defer s.freeSlot()
 			br, err := l.thumbBrowser(s, bin)
 			if err != nil {
-				return err
+				return &deckNoBrowser{err}
 			}
 			cctx, cancel := context.WithTimeout(ctx, mp4PageWait)
 			defer cancel()
-			missing, lacks, err := l.captureBoard(cctx, br, base, base+BoardHref(id, page.File), w, h, scale, steps, names)
+			missing, lacks, err := l.captureBoard(cctx, br, base, base+BoardHref(id, page.File), w, h, scale, steps, names, wait)
 			if err == nil {
 				run.lacking(page.Title, missing, lacks)
+			} else if again(err) {
+				s.dropBrowser(br)
 			}
 			return err
-		}()
-		if err != nil {
+		}
+		err := draw(deckStallWait[0])
+		if again(err) {
+			err = draw(deckStallWait[1])
+		}
+		switch {
+		case err == nil:
+		case ctx.Err() != nil:
+			return nil, ctx.Err()
+		case errors.As(err, &none):
+			return nil, err
+		case deckStalled(err):
+			return nil, deckStallError(0, 0, page.Title, err)
+		case errors.Is(err, context.DeadlineExceeded):
+			return nil, fmt.Errorf("%s: %s", page.Title, locale.Pick("the board did not load in time", "доска не успела загрузиться"))
+		default:
 			return nil, fmt.Errorf("%s: %w", page.Title, err)
 		}
 		count += len(steps)
 		done(count)
 	}
+	run.at(0, 0)
 	return files, nil
 }
 

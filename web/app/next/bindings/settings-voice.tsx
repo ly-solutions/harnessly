@@ -27,6 +27,7 @@ import {
 } from '@/next/stores/me';
 import type { MachineId } from '@/next/protocol/v2';
 import { setVoicePrefs, useVoicePrefs } from '@/next/stores/voice';
+import { openVoiceLogin, VOICE_LOGIN } from '@/next/stores/voice-login';
 import { toast } from '@/next/ui/toast';
 
 /** While the model is being downloaded the state is asked again this often. */
@@ -112,7 +113,11 @@ export const VoicePage = ({ machine }: { machine: MachineId }) => {
       if (res.r !== 'accepted') toast(refusalText(res), { tone: 'error' });
     });
   };
-  const onVoiceEngine = (next: VoiceEngineId) => saveVoice(withVoiceEngine(voice, next));
+  const signedIn = speech.state.k === 'ready' && speech.state.keys.chatgpt === true;
+  const onVoiceEngine = (next: VoiceEngineId) => {
+    saveVoice(withVoiceEngine(voice, next));
+    if (next === 'chatgpt' && !signedIn) openVoiceLogin(machine);
+  };
 
   const onWords = async (words: VoiceWord[]): Promise<string | null> => {
     const res = await patchSettings({ voice: { ...voice, words } });
@@ -149,6 +154,7 @@ export const VoicePage = ({ machine }: { machine: MachineId }) => {
         speechKeys={speech.state.k === 'ready' ? speech.state.keys : null}
         voiceBusy={voiceBusy}
         onVoiceEngine={onVoiceEngine}
+        onChatGPTLogin={() => openVoiceLogin(machine, signedIn ? VOICE_LOGIN.change : VOICE_LOGIN.missing)}
         onLive={(live) => saveVoice({ ...voice, live })}
         onWords={onWords}
         onDevice={(deviceId) => setVoicePrefs({ deviceId })}

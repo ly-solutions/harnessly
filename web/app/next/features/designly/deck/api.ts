@@ -286,6 +286,25 @@ export const fetchDeckExport = async (
   );
 
 /**
+ * Stops an export where it runs, its browser with it; the job as it is then. The address names the job too: by it the
+ * hub knows an export it ran itself while the machine was off.
+ */
+export const cancelDeckExport = async (
+  m: MachineId,
+  artifact: string,
+  job: string,
+): Promise<IDeckExportJob> =>
+  must(
+    readDeckExportJob(
+      await runtimeJson(
+        m,
+        deck(`/export?${q({ artifact, job })}`),
+        postJson({ artifact, job, cancel: true }),
+      ),
+    ),
+  );
+
+/**
  * Starts or stops keeping the deck's PDF for guests (needs the edit role). It answers at once: the runtime builds the
  * PDF in the background and again whenever the deck changes, and publishes each build for the guests.
  */

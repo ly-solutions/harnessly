@@ -134,3 +134,22 @@ func TestToolAccountDoesNotUseIncompleteCatalog(t *testing.T) {
 		t.Fatalf("explicit local account must work while the hub is offline: %+v %v", got, err)
 	}
 }
+
+// A service the sync brought here is not shown a second time as the copy its first machine gave to the hub.
+func TestHubHidesTheCopyOfASharedService(t *testing.T) {
+	ctx := context.Background()
+	s := New(t.TempDir(), nil, nil)
+	if err := s.writeAll(stored{Servers: []Server{{ID: "m1", Slug: "calendar", Name: "Calendar", Enabled: true, State: StateOK}}}); err != nil {
+		t.Fatal(err)
+	}
+	h := &Hub{S: s, Remote: &managedTestHub{rows: []hubproto.RemoteConn{
+		{ID: "conn_copy", Name: "Calendar", Version: 1, Mine: true, Local: hubproto.LocalMCP, OriginID: "m1"},
+		{ID: "conn_other", Name: "Other", Version: 1, Mine: true, Local: hubproto.LocalMCP, OriginID: "m2"},
+	}}}
+	if got := h.remotes(ctx); len(got) != 1 || got[0].ID != "conn_other" {
+		t.Fatalf("shown: %+v", got)
+	}
+	if _, c, err := h.resolveToolAccount(ctx, "hub-conn_copy"); err != nil || c.ID != "conn_copy" {
+		t.Fatalf("a reference by the hub's id: %+v %v", c, err)
+	}
+}

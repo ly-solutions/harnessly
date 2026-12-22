@@ -120,7 +120,7 @@ func TestChatGPTEngineWithoutLogin(t *testing.T) {
 		Credentials: func(string) (string, string, error) { return "", "", errors.New("no login") },
 	}
 	got := dictate(t, cfg, `{"type":"start","lang":"ru","engine":"chatgpt"}`)
-	if len(got) != 1 || !strings.Contains(got[0], `"code":"failed"`) || !strings.Contains(got[0], "codex login") {
+	if len(got) != 1 || !strings.Contains(got[0], `"code":"failed"`) || !strings.Contains(got[0], `"reason":"no-login"`) || strings.Contains(got[0], "codex login") {
 		t.Fatalf("messages: %q", got)
 	}
 	if seen.Load() != 0 {
@@ -159,7 +159,7 @@ func TestCloudEngineUnknown(t *testing.T) {
 func TestCloudEngineFails(t *testing.T) {
 	cfg := Config{
 		Cloud: map[string]cloud.Func{"openai": func(ctx context.Context, o cloud.Options, pcm <-chan []byte, ev cloud.Events) {
-			ev.Fail("Ключ не принят")
+			ev.Fail("", "Ключ не принят")
 		}},
 		Credentials: func(string) (string, string, error) { return "k" + "ey-test", "", nil },
 	}

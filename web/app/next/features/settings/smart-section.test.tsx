@@ -214,7 +214,17 @@ describe('the card of a proposal', () => {
     newLabel: 'never',
     why: 'Long builds are stopped halfway',
     conv: 'c7',
+    everywhere: false,
   };
+
+  it('says that a yes is for all the machines, where it is', () => {
+    const { rerender } = render(<ProposalCard proposal={proposal} closing={false} onAnswer={vi.fn()} />);
+    expect(screen.queryByText(/all your machines/)).toBeNull();
+    rerender(
+      <ProposalCard proposal={{ ...proposal, everywhere: true }} closing={false} onAnswer={vi.fn()} />,
+    );
+    expect(screen.getByText('It changes on all your machines.')).toBeTruthy();
+  });
 
   it('shows what changes and sends the person’s yes', async () => {
     const onAnswer = vi.fn(async () => null);

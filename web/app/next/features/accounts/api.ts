@@ -8,12 +8,12 @@ import { parsePage, type MachineId, type Provider } from '@/next/protocol/v2';
 import type { LoginVia } from '@/next/features/accounts/model';
 
 const AUTH_TIMEOUT_MS = 15_000;
+/** This page reads that a sign-in installs its agent first (internal/wire, CapLoginInstall). */
+const READS = 'caps=logininstall';
 /** The address of a route of the agent; the machine goes into the query, so the path is given whole. */
 const route = (machine: MachineId, provider: Provider, tail: string, account?: string) =>
   machineApi(machine).http(
-    account === undefined
-      ? `/agents/${provider}/${tail}`
-      : `/agents/${provider}/${tail}?account=${encodeURIComponent(account)}`,
+    `/agents/${provider}/${tail}?${READS}${account === undefined ? '' : `&account=${encodeURIComponent(account)}`}`,
   );
 
 /** The mode the machine takes for a way of signing in: Codex has only the device login. */

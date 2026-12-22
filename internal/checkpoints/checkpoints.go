@@ -194,7 +194,7 @@ func (s *Store) Scope(tabID, cwd string) (*Scope, error) {
 	return &Scope{Dir: filepath.Join(s.Dir, tabID+"-"+hex.EncodeToString(sum[:])[:10]+".git"), Root: root, Limits: limits, store: s}, nil
 }
 
-func (sc *Scope) env() []string {
+func (sc *Scope) env(index string) []string {
 	var env []string
 	for _, kv := range os.Environ() {
 		if !strings.HasPrefix(kv, "GIT_") {
@@ -202,18 +202,23 @@ func (sc *Scope) env() []string {
 		}
 	}
 	ns := sc.store.Namespace
-	return append(env, "GIT_DIR="+sc.Dir, "GIT_WORK_TREE="+sc.Root, "GIT_INDEX_FILE="+filepath.Join(sc.Dir, "index"),
+	return append(env, "GIT_DIR="+sc.Dir, "GIT_WORK_TREE="+sc.Root, "GIT_INDEX_FILE="+index,
 		"GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "GIT_AUTHOR_NAME="+ns, "GIT_AUTHOR_EMAIL="+ns+"@localhost",
 		"GIT_COMMITTER_NAME="+ns, "GIT_COMMITTER_EMAIL="+ns+"@localhost")
 }
 
 // git runs git on the shadow repository with the working folder as its work tree; a non-zero exit is an error.
 func (sc *Scope) git(input []byte, args ...string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), sc.Limits.GitTimeout)
+	return sc.gitCtx(context.Background(), filepath.Join(sc.Dir, "index"), input, args...)
+}
+
+// gitCtx is git on the given index, ended with ctx.
+func (sc *Scope) gitCtx(ctx context.Context, index string, input []byte, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, sc.Limits.GitTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-c", "core.autocrlf=false", "-c", "core.quotepath=off", "-c", "gc.auto=0"}, args...)...)
 	cmd.Dir = sc.Root
-	cmd.Env = sc.env()
+	cmd.Env = sc.env(index)
 	cmd.WaitDelay = 2 * time.Second
 	if input != nil {
 		cmd.Stdin = bytes.NewReader(input)
@@ -221,6 +226,9 @@ func (sc *Scope) git(input []byte, args ...string) ([]byte, error) {
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	if err := cmd.Run(); err != nil {
+		if ctx.Err() != nil {
+			return nil, fmt.Errorf("git %s: %w", args[0], ctx.Err())
+		}
 		return nil, fmt.Errorf("git %s: %v: %s", args[0], err, strings.TrimSpace(errb.String()))
 	}
 	return out.Bytes(), nil
@@ -338,15 +346,17 @@ func parseCheckpoints(stdout string) []Checkpoint {
 	return out
 }
 
-func (sc *Scope) listLocked() ([]Checkpoint, error) {
+func (sc *Scope) listLocked() ([]Checkpoint, error) { return sc.listCtx(context.Background()) }
+
+func (sc *Scope) listCtx(ctx context.Context) ([]Checkpoint, error) {
 	if !exists(filepath.Join(sc.Dir, "HEAD")) {
 		return []Checkpoint{}, nil
 	}
-	out, err := sc.gitText(nil, "for-each-ref", "--format=%(refname:lstrip=3)%00%(tree)%00%(contents:subject)", sc.store.refPrefix())
+	out, err := sc.gitCtx(ctx, filepath.Join(sc.Dir, "index"), nil, "for-each-ref", "--format=%(refname:lstrip=3)%00%(tree)%00%(contents:subject)", sc.store.refPrefix())
 	if err != nil {
 		return nil, err
 	}
-	return parseCheckpoints(out), nil
+	return parseCheckpoints(jscompat.DecodeUTF8(out)), nil
 }
 
 var errTooManyFiles = errors.New("too-many-files")
@@ -521,8 +531,12 @@ func (sc *Scope) Take(now int64) (Checkpoint, string) {
 	return c, reason
 }
 
-// List is the checkpoints, the newest first.
+// List is the checkpoints, the newest first. It does not wait for a snapshot under way (a first index takes seconds, a
+// hand-over to the pool minutes), unless the repository cannot be read beside it.
 func (sc *Scope) List() ([]Checkpoint, error) {
+	if list, err := sc.listOpen(context.Background()); err == nil {
+		return list, nil
+	}
 	defer sc.lock()()
 	return sc.listLocked()
 }

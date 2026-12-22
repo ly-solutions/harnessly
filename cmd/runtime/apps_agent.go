@@ -52,6 +52,8 @@ var (
 		"/api/status/hook", "/api/status/statusline",
 		"/api/cli/ok", "/api/cli/api-guide", "/api/cli/open", "/api/cli/panel", "/api/cli/deliver",
 		"/api/cli/asks", "/api/cli/apps", "/api/cli/design", "/api/cli/media",
+		// A document for the person (harnessly docs publish): private, and only of this chat (routes_docs_publish.go).
+		docsPublishPath,
 		"/api/cli/notify/send", "/api/cli/notify/bots",
 		// The person's devices and a push to them (harnessly devices | push send | push ask): a read, a rate-limited
 		// notification to the person and a card in this chat. The answer to an approval (/api/push/act) stays outside.

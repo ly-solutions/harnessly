@@ -24,7 +24,6 @@ const (
 
 var (
 	msgNoCloudKey = locale.T("No key is saved for this recognition model: add it in Settings, Models and keys.", "Для этой модели распознавания не сохранён ключ: добавьте его в «Модели и ключи».")
-	msgNoChatGPT  = locale.T("Codex is not signed in with a ChatGPT plan: sign in with codex login.", "Codex не вошёл по подписке ChatGPT: войдите командой codex login.")
 	msgBadEngine  = locale.T("Unknown recognition model.", "Неизвестная модель распознавания.")
 )
 
@@ -66,18 +65,19 @@ func (s *Server) cloudDial(engine string, words []dict.Entry, lang string, live 
 		fn = cloud.ChatGPT
 	}
 	if fn == nil || (engine != engineOpenAI && engine != engineYandex && engine != engineChatGPT) {
-		return nil, &failure{msgBadEngine.String(), "failed"}
+		return nil, &failure{message: msgBadEngine.String(), code: "failed"}
 	}
-	noKey := msgNoCloudKey
+	noKey := &failure{message: msgNoCloudKey.String(), code: "failed"}
 	if engine == engineChatGPT {
-		noKey = msgNoChatGPT
+		noKey = &failure{message: cloud.MsgNoLogin.String(), code: "failed", why: cloud.NoticeNone}
+		fn = s.orHere(fn)
 	}
 	if s.cfg.Credentials == nil {
-		return nil, &failure{noKey.String(), "failed"}
+		return nil, noKey
 	}
 	key, folder, err := s.cfg.Credentials(engine)
 	if err != nil || key == "" {
-		return nil, &failure{noKey.String(), "failed"}
+		return nil, noKey
 	}
 	opts := cloud.Options{Lang: lang, Key: key, Folder: folder, Hints: dict.Hints(words), Live: live,
 		Again: func() (string, string, error) { return s.cfg.Credentials(engine) }}
@@ -159,8 +159,13 @@ func serveCloud(ctx context.Context, conn net.Conn, fn cloud.Func, opts cloud.Op
 		Notice: func(code, m string) {
 			write(jsvalue.NewObject("type", "notice", "code", code, "message", m))
 		},
-		Fail: func(m string) {
-			write(jsvalue.NewObject("type", "error", "message", m, "code", "failed"))
+		Here: func(why string) { write(hereNotice(why)) },
+		Fail: func(why, m string) {
+			o := jsvalue.NewObject("type", "error", "message", m, "code", "failed")
+			if why != "" {
+				o.Set("reason", why)
+			}
+			write(o)
 		},
 	})
 	// The last message reaches the session before the connection closes.

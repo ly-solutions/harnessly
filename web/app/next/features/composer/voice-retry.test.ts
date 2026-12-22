@@ -64,7 +64,7 @@ describe('a failed take recognized again (HRN-674)', () => {
       () => 'Машина не ответила вовремя',
     );
     expect(outcome).toEqual({ k: OUTCOME.failed, reason: 'Машина не ответила вовремя' });
-    expect(retryStore.get(id)).toEqual({ k: RETRY.failed, reason: 'Машина не ответила вовремя' });
+    expect(retryStore.get(id)).toEqual({ k: RETRY.failed, reason: 'Машина не ответила вовремя', why: null });
     expect(takesStore.get(id)?.state).toBe('failed');
 
     const again = vi.fn(async () => 'текст');

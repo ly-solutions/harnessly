@@ -15,6 +15,7 @@ import {
 } from '@/next/features/voice-quick/parts';
 import { t } from '@/next/i18n';
 import type { MachineId } from '@/next/protocol/v2';
+import { openVoiceLogin } from '@/next/stores/voice-login';
 import { toast } from '@/next/ui/toast';
 
 const voiceLabel = (v: string) => v.charAt(0).toUpperCase() + v.slice(1);
@@ -97,6 +98,19 @@ const LiveQuick = ({ machine, inCall = false, sub, setSub, onNavigate }: ILiveQu
         <p className="hx-ctx__used hx-vq__note">
           {t(state.subscription ? 'next.chatgpt.voice.noLogin' : 'next.chatgpt.voice.offHint')}
         </p>
+      )}
+      {machine && state?.subscription && !state.ready && (
+        <button
+          type="button"
+          className="hx-btn"
+          data-size="sm"
+          onClick={() => {
+            onNavigate();
+            openVoiceLogin(machine);
+          }}
+        >
+          {t('next.voice.signIn')}
+        </button>
       )}
       <QuickFoot section="voice" onNavigate={onNavigate} />
     </div>

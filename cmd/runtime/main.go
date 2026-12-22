@@ -27,6 +27,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/delegation"
 	"github.com/ly-solutions/harnessly/internal/design"
 	"github.com/ly-solutions/harnessly/internal/designrec"
+	"github.com/ly-solutions/harnessly/internal/docsreader"
 	"github.com/ly-solutions/harnessly/internal/envsetup"
 	"github.com/ly-solutions/harnessly/internal/extproviders"
 	"github.com/ly-solutions/harnessly/internal/filestore"
@@ -131,10 +132,15 @@ type runtimeGate struct {
 	// accounts keeps the API accounts in step with the person's other machines (profile_providers.go); nil where the
 	// safe is not the hub's.
 	accounts func(ctx context.Context)
-	// connections and memory do the same for the connections (connections_sync.go) and the notes of the agents
-	// (memory_follow.go); nil where there is nothing to follow.
+	// connections, mcp and memory do the same for the connections (connections_sync.go), the MCP services (mcp_sync.go)
+	// and the notes of the agents (memory_follow.go); nil where there is nothing to follow.
 	connections func(ctx context.Context)
+	mcp         func(ctx context.Context)
 	memory      func(ctx context.Context)
+	// settings does it for the settings of harnessly itself (settings_follow.go).
+	settings func(ctx context.Context)
+	// safeOwner notices that a machine whose safe was moved is another person's now.
+	safeOwner func(ctx context.Context)
 	*gate.Gate
 	terms        *terminal.Server
 	agentBrowser *agentbrowser.Manager
@@ -195,6 +201,13 @@ func build(cfg gate.Config) (*runtimeGate, error) {
 		// The documents host, so `harnessly docs publish` prints the document's address (a card in the chat, a tab).
 		if host := os.Getenv("RUNTIME_DOCS_HOST"); host != "" {
 			env = append(env, "RUNTIME_DOCS_HOST="+host)
+		}
+		// Where the hub's documents are read, for a hub too old to answer a publish with the address.
+		if reader := os.Getenv(docsreader.EnvReader); reader != "" {
+			env = append(env, docsreader.EnvReader+"="+reader)
+		}
+		if linked := os.Getenv(docsreader.EnvLinked); linked != "" {
+			env = append(env, docsreader.EnvLinked+"="+linked)
 		}
 		if integ.Enabled() {
 			env = append(env, integ.AgentEnv(conversation)...)
@@ -590,11 +603,13 @@ func build(cfg gate.Config) (*runtimeGate, error) {
 	f.Add(integrationRoutes(d, integ)...)
 	f.Add(docsRoutes(d, integ)...)
 	f.Add(docShareRoutes(d, ref.c)...)
+	f.Add(docsPublishRoutes(d, func(session string) string { id, _ := convOf(ref.c, session); return id })...)
 	f.Add(githubRoutes(d, githubFromEnv())...)
 	f.Add(peerRoutes(d, ref.c)...)
 	f.Add(builderRoutes(d)...)
 	f.Add(memoryRoutes(d)...)
 	f.Add(personSyncRoutes(d)...)
+	f.Add(safeMoveRoutes(d)...)
 	f.Add(routinesRoutes(d)...)
 	f.Add(devicesRoutes(d)...)
 	f.Add(ref.c.desktopModeRoute(d))
@@ -704,9 +719,12 @@ func build(cfg gate.Config) (*runtimeGate, error) {
 	// Both wait while the safe is not the hub's: the installation may turn it on while the runtime works (hub_defaults.go).
 	rg.accounts = accountSyncFor(d).shared.Run
 	rg.connections = connectionsFor(d).Run
+	rg.mcp = mcpFor(d).Run
+	rg.safeOwner = safeMoverFor(d).watchOwner
 	if m := memoryFor(d); m != nil {
 		rg.memory = m.run
 	}
+	rg.settings = settingsFollowFor(d).sync.Run
 	if checkOn {
 		rg.update = checker
 	}
@@ -769,6 +787,9 @@ func run(ctx context.Context, cfg gate.Config) error {
 		}
 		defer machineListener.Close()
 	}
+	// The hub's word goes over the environment first (hub_links.go): the agents' skills, written next, and the routes read it.
+	links := newHubLinks(hubLinkDirs(cfg.DataDir, os.Getenv("AGENT_HUB_OBSERVE_FILE")))
+	links.apply()
 	var alone *standalone
 	standaloneSlots = nil
 	if cfg.Standalone() {
@@ -794,10 +815,6 @@ func run(ctx context.Context, cfg gate.Config) error {
 	}
 	startProductTelemetry(ctx, cfg.DataDir, journal.Default(), telemetryMode)
 	startObservability(ctx, journal.Default())
-	// The organization's links go over the environment before the routes read it (hub_links.go).
-	links := newHubLinks(hubLinkDirs(cfg.DataDir, os.Getenv("AGENT_HUB_OBSERVE_FILE")))
-	links.apply()
-	go links.watch(ctx, hubLinksEvery)
 	// What the installation declared for its machines (hub_defaults.go), also before the routes are built.
 	startHubDefaults(ctx, cfg.DataDir)
 	webHubOn := webFromHubOn()
@@ -808,6 +825,14 @@ func run(ctx context.Context, cfg gate.Config) error {
 		standaloneSlots.close()
 		return err
 	}
+	// A word of the hub that comes later reaches the agents too: the next chat reads the prompts and skills written anew.
+	if cfg.Standalone() {
+		links.changed = func() {
+			provisionAgentSkills(cfg.DataDir)
+			f.core.c.renewWorkspacePrompts()
+		}
+	}
+	go links.watch(ctx, hubLinksEvery)
 	defer watchTmux(ctx, f.tmux).Stop()
 	defer f.agentBrowser.Close()
 	defer f.core.c.v2d.BrowserTools.Close()
@@ -825,7 +850,7 @@ func run(ctx context.Context, cfg gate.Config) error {
 	if f.agentCLIs != nil {
 		go f.agentCLIs(ctx)
 	}
-	for _, follow := range []func(context.Context){f.accounts, f.connections, f.memory} {
+	for _, follow := range []func(context.Context){f.accounts, f.connections, f.mcp, f.memory, f.settings, f.safeOwner} {
 		if follow != nil {
 			go follow(ctx)
 		}

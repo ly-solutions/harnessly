@@ -1,0 +1,19 @@
+.hx-phonefields {
+  height: 100dvh;
+  overflow-y: auto;
+  padding: var(--hx-space-3) var(--hx-space-3) 60px;
+  background: var(--hx-bg-pane, var(--hx-bg));
+}
+.hx-phonefield {
+  max-width: 760px;
+  margin: 0 auto var(--hx-space-4);
+}
+.hx-phonefield > small {
+  color: var(--hx-fg-3);
+  font-size: 11px;
+}
+.hx-phonefield > .hx-dock {
+  position: static;
+  width: auto;
+  padding: 0;
+}

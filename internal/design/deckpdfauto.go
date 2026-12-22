@@ -527,9 +527,10 @@ func (l *Library) keepDeckPdf(id string, now time.Time) {
 				_ = writeFileAtomic(l.deckFile(id, deckPdfRevFile), []byte(strconv.FormatInt(d.jobRev, 10)+"\n"))
 			}
 		}
-		if ok && j.State == DeckJobFailed {
+		if ok && j.State == DeckJobFailed && !j.Canceled {
 			d.failedRev, d.failed = d.jobRev, j.Error
 		} else {
+			// A build a person stopped to let their own export through is made again.
 			d.failedRev, d.failed = 0, nil
 		}
 		d.job = ""

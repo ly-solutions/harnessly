@@ -1,12 +1,14 @@
 package design
 
 import (
+	"context"
 	"crypto/sha1"
 	"encoding/hex"
 	"math"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -121,12 +123,13 @@ func (l *Library) thumbVersion(id, boardPath string) string {
 	return strconv.FormatInt(round(newest), 36) + "-" + strconv.FormatInt(st.Size(), 36)
 }
 
-func (s *thumbState) takeSlot(key string, urgent bool) {
+// takeSlot waits for a tab of the drawing browser to be free; with ctx done it leaves the line.
+func (s *thumbState) takeSlot(ctx context.Context, key string, urgent bool) error {
 	s.mu.Lock()
 	if s.active < thumbTabs {
 		s.active++
 		s.mu.Unlock()
-		return
+		return nil
 	}
 	t := thumbTurn{key: key, start: make(chan struct{})}
 	if urgent {
@@ -135,7 +138,22 @@ func (s *thumbState) takeSlot(key string, urgent bool) {
 		s.queue = append(s.queue, t)
 	}
 	s.mu.Unlock()
-	<-t.start
+	select {
+	case <-t.start:
+		return nil
+	case <-ctx.Done():
+	}
+	s.mu.Lock()
+	at := slices.IndexFunc(s.queue, func(q thumbTurn) bool { return q.start == t.start })
+	if at >= 0 {
+		s.queue = slices.Delete(s.queue, at, at+1)
+	}
+	s.mu.Unlock()
+	if at < 0 {
+		// The turn came at the same moment: it is given on.
+		s.freeSlot()
+	}
+	return ctx.Err()
 }
 
 // hurry puts a picture someone is looking at before the ones drawn ahead of time.
@@ -292,7 +310,7 @@ func (l *Library) drawThumbAt(id string, b Board, file, base, bin string, requir
 
 func (l *Library) renderThumb(id string, b Board, file, key string, urgent bool) string {
 	s := l.thumbs()
-	s.takeSlot(key, urgent)
+	_ = s.takeSlot(context.Background(), key, urgent)
 	defer s.freeSlot()
 	if l.drawThumb(id, b, file) {
 		return file

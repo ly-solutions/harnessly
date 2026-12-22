@@ -51,7 +51,7 @@ describe('machineRows', () => {
     });
   });
 
-  it('tells an agent that waits for a sign-in, and what to run', () => {
+  it('tells an agent that waits for a sign-in', () => {
     const [row] = machineRows(
       [
         view({
@@ -70,7 +70,7 @@ describe('machineRows', () => {
       null,
       NOW,
     );
-    expect(row?.agents).toBe('Claude Code 2.1.0 · Codex: sign-in needed (run codex login)');
+    expect(row?.agents).toBe('Claude Code 2.1.0 · Codex: sign-in needed');
   });
 
   it('lets only a machine that answers become the main one', () => {

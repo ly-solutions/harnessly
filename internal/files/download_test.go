@@ -211,7 +211,7 @@ func TestFileDownloadDoesNotResumeOverAnotherFile(t *testing.T) {
 // An archive made on Windows: names in the old code page and backslashes between folders. Each is listed as a name and
 // taken out by it; one that climbs out of the archive stays out, and one under a password says so.
 func TestZipOfWindowsListsItsNames(t *testing.T) {
-	t.Setenv("RUNTIME_LOCALE", "ru")
+	t.Setenv("RUNTIME_LOCALE", "en")
 	root, _ := Realpath(t.TempDir())
 	p := filepath.Join(root, "windows.zip")
 	f, err := os.Create(p)

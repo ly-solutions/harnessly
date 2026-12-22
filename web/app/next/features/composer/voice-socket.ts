@@ -1,12 +1,14 @@
 // Dictation over the machine's socket (/api/voice, internal/voice): the page sends {type: 'start', lang, engine, dict,
 // live}, then the recorder's chunks as they come, then {type: 'stop' | 'abort'}; it gets ready, partial (the whole text so
-// far), notice (the words stopped coming and why, while the recording goes on), final and error back. An error with code
-// `unavailable` (or a socket that never opened) means this machine cannot
-// recognize on the fly — the caller falls back to sending the whole recording. While the machine gets its speech
+// far), notice (the words stopped coming and why, while the recording goes on), final and error back. A notice `local` says
+// that the machine's own model recognizes in place of the ChatGPT plan; `reason` there and in an error is why. An error
+// with code `unavailable` (or a socket that never opened) means this machine cannot recognize on the fly — the caller
+// falls back to sending the whole recording. While the machine gets its speech
 // model ready (the first dictation on a machine that has none yet downloads it) it sends `preparing` with the stage
 // and how far it is; the recording waits for ready and goes on as soon as it comes.
 import { runtimeSocket } from '@/next/core/net/machine';
-import type { MachineId } from '@/next/protocol/v2';
+import { readVoiceReason } from '@/next/features/composer/voice-api';
+import type { MachineId, VoiceReason } from '@/next/protocol/v2';
 import type { VoiceSettings } from '@/next/stores/me';
 import type { TDictationLang } from '@/next/stores/voice';
 
@@ -20,7 +22,12 @@ export interface IDictationFailure {
   message: string;
   /** This machine cannot recognize on the fly at all: try the whole-recording route. */
   unavailable: boolean;
+  /** Why the ChatGPT plan did not recognize, when that is what failed. */
+  reason?: VoiceReason | null;
 }
+
+/** The notice of a machine whose own model recognizes this recording in place of the ChatGPT plan. */
+export const NOTICE_HERE = 'local';
 
 export interface IDictationEvents {
   onReady: () => void;
@@ -28,8 +35,9 @@ export interface IDictationEvents {
   onPreparing?: (stage: string, percent: number) => void;
   /** The whole text recognized so far; it replaces the previous partial. */
   onPartial: (text: string) => void;
-  /** The recognizer stopped giving words (the plan's limit, a refused sign-in, no connection); the recording goes on. */
-  onNotice?: (code: string, message: string) => void;
+  /** The recognizer stopped giving words (the plan's limit, a refused sign-in, no connection); the recording goes on.
+   *  `reason` comes with NOTICE_HERE. */
+  onNotice?: (code: string, message: string, reason: VoiceReason | null) => void;
   /** The dictation is over and this is its whole text. */
   onFinal: (text: string) => void;
   onFailure: (failure: IDictationFailure) => void;
@@ -51,6 +59,7 @@ interface IServerMessage {
   text?: string;
   message?: string;
   code?: string;
+  reason?: string;
   stage?: string;
   percent?: number;
 }
@@ -125,12 +134,16 @@ export const openDictation = (
     } else if (msg.type === 'partial' && typeof msg.text === 'string') {
       events.onPartial(msg.text);
     } else if (msg.type === 'notice') {
-      events.onNotice?.(msg.code ?? '', msg.message ?? '');
+      events.onNotice?.(msg.code ?? '', msg.message ?? '', readVoiceReason(msg.reason));
     } else if (msg.type === 'final' && typeof msg.text === 'string') {
       end();
       events.onFinal(msg.text);
     } else if (msg.type === 'error') {
-      fail({ message: msg.message ?? '', unavailable: msg.code === 'unavailable' });
+      fail({
+        message: msg.message ?? '',
+        unavailable: msg.code === 'unavailable',
+        reason: readVoiceReason(msg.reason),
+      });
     }
   };
   ws.onerror = () => {

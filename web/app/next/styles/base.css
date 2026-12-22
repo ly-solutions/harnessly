@@ -62,7 +62,7 @@
     min-width: 44px;
     min-height: 44px;
   }
-  .hx-root :is(.hx-round, .hx-model) {
+  .hx-root :is(.hx-round, .hx-model, .hx-lim__chip) {
     min-height: 40px;
   }
   .hx-root .hx-round {

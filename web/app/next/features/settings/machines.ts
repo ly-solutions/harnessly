@@ -23,7 +23,9 @@ const agentText = (agent: MachineAgent): string => {
   const name = t(`next.settings.agentName.${agent.provider satisfies Provider}`);
   if (agent.status === 'missing') return t('next.settings.machines.missing', { name });
   if (agent.status === 'login-required')
-    return t('next.settings.machines.loginRequired', { name, command: LOGIN_COMMANDS[agent.provider] });
+    return agent.provider === 'antigravity'
+      ? t('next.settings.machines.loginRequired', { name, command: LOGIN_COMMANDS.antigravity })
+      : t('next.settings.machines.signIn', { name });
   return agent.version ? `${name} ${agent.version}` : name;
 };
 

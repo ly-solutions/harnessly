@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ly-solutions/harnessly/internal/hub/api"
 	"github.com/ly-solutions/harnessly/internal/hub/hubtest"
@@ -260,7 +261,7 @@ func TestHubSafeKeepsThePersonsListsBehindTheirSwitches(t *testing.T) {
 	bid, _ := bob.NewSpace("Beta")
 	bobs := runtimeSafe(t, hubMachine(s, bob.Machine(bid, nil)))
 
-	records := map[string]string{secrets.SysConnections: `{"version":1}`, secrets.SysProviders: `{"version":2,"accounts":[]}`}
+	records := map[string]string{secrets.SysConnections: `{"version":1}`, secrets.SysProviders: `{"version":2,"accounts":[]}`, secrets.SysMCP: `{"version":1,"servers":[]}`}
 	for name, value := range records {
 		if err := first.WriteSys(whose(first), name, value); err != nil {
 			t.Fatalf("%s with no row: %v", name, err)
@@ -286,9 +287,9 @@ func TestHubSafeKeepsThePersonsListsBehindTheirSwitches(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	says := func(when string, connections, providers bool) {
+	says := func(when string, connections, providers, mcp bool) {
 		t.Helper()
-		for name, want := range map[string]bool{secrets.SysConnections: connections, secrets.SysProviders: providers} {
+		for name, want := range map[string]bool{secrets.SysConnections: connections, secrets.SysProviders: providers, secrets.SysMCP: mcp} {
 			_, err := first.ReadSys(whose(first), name)
 			werr := first.WriteSys(whose(first), name, records[name])
 			if want && (err != nil || werr != nil) {
@@ -301,18 +302,23 @@ func TestHubSafeKeepsThePersonsListsBehindTheirSwitches(t *testing.T) {
 	}
 	for _, scope := range [][2]string{{"*", "*"}, {"alice@example.com", "*"}, {"*", firstAgent.MachineID}} {
 		set("providers-shared", scope[0], scope[1], false)
-		says("providers-shared off for "+scope[0]+" "+scope[1], true, false)
+		says("providers-shared off for "+scope[0]+" "+scope[1], true, false, true)
 		if err := s.Hub.Switches.Remove(ctx, "providers-shared", scope[0], scope[1]); err != nil {
+			t.Fatal(err)
+		}
+		set("mcp-shared", scope[0], scope[1], false)
+		says("mcp-shared off for "+scope[0]+" "+scope[1], true, true, false)
+		if err := s.Hub.Switches.Remove(ctx, "mcp-shared", scope[0], scope[1]); err != nil {
 			t.Fatal(err)
 		}
 		// A row of before the accounts had a switch of their own turned both lists off, and still does.
 		set("connections-shared", scope[0], scope[1], false)
-		says("connections-shared off for "+scope[0]+" "+scope[1], false, false)
+		says("connections-shared off for "+scope[0]+" "+scope[1], false, false, false)
 		if err := s.Hub.Switches.Remove(ctx, "connections-shared", scope[0], scope[1]); err != nil {
 			t.Fatal(err)
 		}
 	}
-	says("no rows again", true, true)
+	says("no rows again", true, true, true)
 
 	// A look at a list is no line of the journal; a change of one and a refused look are.
 	events, err := s.DB.S().Audit(ctx, store.AuditFilter{SpaceID: aid, Limit: 200})
@@ -483,5 +489,134 @@ func TestHubSafeAsksThePolicyBeforeAPersonsList(t *testing.T) {
 		look("keys allowed", "")
 		write("disabled", "")
 		look("the kill switch", SafeKillSwitch)
+	}
+}
+
+// One machine of a person at a time changes a secret under its lease, whatever the clock and the other machine do.
+func TestHubSafeLeases(t *testing.T) {
+	kv := secretstest.New()
+	s := hubWithSafe(t, kv, "secrets.vault")
+	alice := s.SignIn("alice@example.com")
+	aid, _ := alice.NewSpace("Acme")
+	a := runtimeSafe(t, hubMachine(s, alice.Machine(aid, nil)))
+	b := runtimeSafe(t, hubMachine(s, alice.Machine(aid, nil)))
+	bob := s.SignIn("bob@example.com")
+	bid, _ := bob.NewSpace("Beta")
+	bobs := runtimeSafe(t, hubMachine(s, bob.Machine(bid, nil)))
+	const name, one, two, three = "mcp-m0123456789ab", "holder-one-000000", "holder-two-000000", "holder-three-0000"
+	me := whose(a)
+	if o, err := a.Who(); err != nil || !o.Leases {
+		t.Fatalf("the hub does not say that it keeps leases: %+v %v", o, err)
+	}
+	lease := func(r *secrets.Remote, holder string, force bool, want string) {
+		t.Helper()
+		if got, err := r.Lease(whose(r), name, holder, force); err != nil || got != want {
+			t.Fatalf("lease for %s: %q %v, want %s", holder, got, err, want)
+		}
+	}
+	lost := func(err error) {
+		t.Helper()
+		if secrets.ReasonOf(err) != secrets.ReasonLeaseLost {
+			t.Fatalf("written without the lease: %v", err)
+		}
+	}
+	value := func(want string) {
+		t.Helper()
+		if v, _, err := b.Peek(name); err != nil || v != want {
+			t.Fatalf("the safe has %q %v, want %q", v, err, want)
+		}
+	}
+	lost(a.Swap(me, name, one, "v0"))
+	lease(a, one, false, hubproto.LeaseGranted)
+	lease(a, one, false, hubproto.LeaseGranted)
+	lease(b, two, false, hubproto.LeaseBusy)
+	// Another person's secret of the same name has a lease of its own.
+	lease(bobs, three, false, hubproto.LeaseGranted)
+	if err := a.Swap(me, name, one, "v1"); err != nil {
+		t.Fatal(err)
+	}
+	value("v1")
+	lost(a.Swap(me, name, one, "again")) // the write gave the lease up
+	lease(b, two, false, hubproto.LeaseGranted)
+
+	// A lease nobody gave up is told apart from a free one, and is taken by force alone.
+	if _, err := s.DB.Exec(context.Background(), `UPDATE job_leases SET lease_until = ? WHERE name LIKE 'safe:%'`, store.Ms(s.Clock.Now().Add(-time.Second))); err != nil {
+		t.Fatal(err)
+	}
+	lease(a, one, false, hubproto.LeaseAbandoned)
+	if err := b.Swap(me, name, two, "v2"); err != nil {
+		t.Fatalf("late, and nobody took it: %v", err)
+	}
+	value("v2")
+	lease(b, two, false, hubproto.LeaseGranted)
+	lease(a, one, true, hubproto.LeaseGranted)
+	lost(b.Swap(me, name, two, "stale"))
+	if err := b.Release(me, name, two); err != nil {
+		t.Fatal(err)
+	}
+	lease(b, two, false, hubproto.LeaseBusy)
+	value("v2")
+
+	// A secret that was removed is not brought back by a renewal under way.
+	if err := b.Remove(name); err != nil {
+		t.Fatal(err)
+	}
+	lost(a.Swap(me, name, one, "back"))
+	if _, _, err := b.Peek(name); secrets.ReasonOf(err) != secrets.ReasonNotFound {
+		t.Fatalf("it came back: %v", err)
+	}
+
+	// Without the person, or with a holder that is none, there is no lease; the hub's own records have none.
+	for _, c := range []struct{ person, name, holder string }{{"", name, one}, {me, name, "short"}, {me, name, ""}, {"somebody", name, one}} {
+		if _, err := a.Lease(c.person, c.name, c.holder, false); err == nil {
+			t.Errorf("a lease for %+v", c)
+		}
+		if err := a.Swap(c.person, c.name, c.holder, "x"); err == nil {
+			t.Errorf("a write for %+v", c)
+		}
+	}
+	// The store being down is an outage, and the lease stays for the next try.
+	lease(a, one, false, hubproto.LeaseGranted)
+	kv.Down = true
+	if err := a.Swap(me, name, one, "v3"); secrets.ReasonOf(err) != secrets.ReasonUnavailable {
+		t.Fatal(err)
+	}
+	kv.Down = false
+	if err := a.Swap(me, name, one, "v3"); err != nil {
+		t.Fatal(err)
+	}
+	value("v3")
+}
+
+// blindKV does not show in a list what it has: a name another machine took after this one looked.
+type blindKV struct{ *secretstest.MemKV }
+
+func (blindKV) List(context.Context, string) ([]string, error) { return nil, nil }
+
+// Through the agent and the hub: a copy takes a free name with its limits and leaves a taken one as it is, also one that
+// was taken after the look.
+func TestHubSafeCopiesOnlyToAFreeName(t *testing.T) {
+	kv := secretstest.New()
+	s := hubWithSafe(t, blindKV{kv}, "secrets.vault")
+	alice := s.SignIn("alice@example.com")
+	id, _ := alice.NewSpace("Acme")
+	mf := hubMachine(s, alice.Machine(id, nil))
+	r := runtimeSafe(t, mf)
+	person := whose(r)
+	if person == "" {
+		t.Fatal("the hub does not say whose machine it is")
+	}
+	limits := secrets.View{Projects: []string{"p"}}
+	if err := r.Copy(person, "deploy", "one", limits); err != nil {
+		t.Fatal(err)
+	}
+	if err := runtimeSafe(t, mf).Copy(person, "deploy", "two", limits); secrets.ReasonOf(err) != secrets.ReasonExists {
+		t.Fatalf("a taken name: %v", err)
+	}
+	if got, v, err := r.Peek("deploy"); err != nil || got != "one" || !secrets.SameLimits(v, limits) {
+		t.Fatalf("%+v %v", v, err)
+	}
+	if err := r.Copy("somebody-else", "late", "v", limits); err == nil || r.Has("late") {
+		t.Fatalf("into another person's safe: %v", err)
 	}
 }

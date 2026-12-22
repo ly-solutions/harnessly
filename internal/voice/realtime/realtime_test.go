@@ -93,6 +93,46 @@ func TestStartIsRefusedWhileOffOrSignedOut(t *testing.T) {
 	}
 }
 
+// A sign-in OpenAI does not take is told apart from every other refusal, by a reason beside the code: a page that knows
+// no reasons goes on reading the code.
+func TestARefusedSignInSaysSo(t *testing.T) {
+	status := http.StatusUnauthorized
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) }))
+	t.Cleanup(srv.Close)
+	s := service(t, srv, true)
+	s.cfg.Endpoints.KeyCall = srv.URL + "/key"
+	s.cfg.Key = func() (string, bool) { return "sk-test", true }
+	page := httptest.NewServer(s.Handler("/voice", func(http.ResponseWriter, *http.Request) bool { return true }))
+	t.Cleanup(page.Close)
+	call := func() map[string]string {
+		t.Helper()
+		resp, err := http.Post(page.URL+"/voice/calls", "application/json", strings.NewReader(`{"sdp":"v=0"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var body map[string]string
+		if err := json.NewDecoder(resp.Body).Decode(&body); err != nil || resp.StatusCode != http.StatusBadGateway {
+			t.Fatalf("%d, %v", resp.StatusCode, err)
+		}
+		return body
+	}
+	_ = s.SaveSettings(Settings{Subscription: true})
+	if body := call(); body["error"] != CodeRefused || body["reason"] != ReasonLogin {
+		t.Fatalf("a refused sign-in: %v", body)
+	}
+	status = http.StatusForbidden
+	if body := call(); body["error"] != CodeRefused || body["reason"] != "" {
+		t.Fatalf("another refusal: %v", body)
+	}
+	// By the machine's key: no sign-in would help.
+	status = http.StatusUnauthorized
+	_ = s.SaveSettings(Settings{})
+	if body := call(); body["error"] != CodeRefused || body["reason"] != "" {
+		t.Fatalf("a refused key: %v", body)
+	}
+}
+
 func TestCallRelaysTheControlSocket(t *testing.T) {
 	f, srv := newFake(t)
 	s := service(t, srv, true)

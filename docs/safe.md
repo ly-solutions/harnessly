@@ -176,7 +176,7 @@ The hub does not store the values itself: the hub's safe needs a Vault-compatibl
 hub can reach. So a machine of the compose install (`compose.hub.yaml`) keeps its safe in its own sealed file
 (`RUNTIME_SECRETS_MODE=local`, the default) until an administrator gives the hub a server (`HUB_SECRETS_VAULT_*`), turns
 on `secrets.vault` for the organisation. A machine registered by this version then uses the hub's safe by itself; one
-registered before keeps its file until it is set to `hub` below, or the
+registered before keeps its file until its person [moves it](#moving-a-machine-to-the-hubs-safe), it is set to `hub` below, or the
 [installation document](hub/installation.md) says `machines.safe` with `applyTo: all`. The Safe page says which of the two it is.
 A line on the machine always decides.
 
@@ -233,16 +233,31 @@ so nothing changes for them. An organization made after that upgrade needs an en
 applies while the hub has one organization at most, and with several to the oldest only; a space outside any organization
 made later has it while the hub has one organization at most.
 
-**The person's lists.** Two records of the folder are no secrets of the person: `sys/connections` (their connections,
-[connections.md](connections.md#on-every-machine-of-the-person)) and `sys/providers` (their API accounts,
-[hub/store.md](hub/store.md#api-accounts)). They hold names and the names of keys, no value, and no list or command of the
-safe shows them. The hub gives them behind the rollout switches `connections-shared` and `providers-shared`, both on
-unless a row turns them off, and the machine's agent asks its kill switch and `policy.toml` before each read and write.
+**The person's lists.** Three records of the folder are no secrets of the person: `sys/connections` (their connections,
+[connections.md](connections.md#on-every-machine-of-the-person)), `sys/providers` (their API accounts,
+[hub/store.md](hub/store.md#api-accounts)) and `sys/mcp` (their MCP services,
+[mcp-connections.md](mcp-connections.md#on-every-machine-of-the-person)). They hold names, addresses and
+the names of keys, no value of a key (one that is written into an address is part of that address), and no list or
+command of the safe shows them. The hub gives them behind the rollout switches `connections-shared`, `providers-shared` and
+`mcp-shared` (which needs `connections-shared` too), all on unless a row turns them off, and the machine's agent asks its kill switch and `policy.toml` before each read and write.
 The operation `who` tells a machine whose it is, as a tag of the owner with no name or address in it, and whether it came
 from somebody else and since when it is the owner's: nothing of a machine moves before that answer. Reads and writes that
 follow carry the tag, and the hub refuses them (409 `person_changed`) when the machine has another owner by then. A
 request for a list without the tag comes from a machine or an agent of before, which does not know what on it is a
 previous owner's: the hub gives it the lists only where a row turned `connections-shared` on.
+
+**One machine at a time.** A sign-in with one-time refresh tokens must be renewed by one machine only, and a plain write
+cannot promise that. Three operations of `POST /agent/secrets` do, each with the person's tag and a random `holder`:
+
+- `lease` answers `granted`, `busy` (another holder has it) or `abandoned` (its two minutes ran out and nobody gave it up);
+  with `force` it takes an abandoned one over.
+- `swap` writes the secret only while the holder has the lease, and gives the lease up. Else nothing is written and the
+  answer is 409 `safe_lease-lost`.
+- `release` gives it up without a write. Deleting the secret ends its lease as well.
+
+Leases are rows of the hub's database, so they hold for every replica of the hub and any KV version. They are
+operations of their own so that an older machine agent refuses them, and does not turn a guarded write into a plain one.
+`who` answers `leases: true` on a hub that has them.
 
 **A key and its server.** The server a key was typed or allowed for is written with the key in one write, so every machine
 of the person knows it. A key for another server is refused (`secret-unbound`) until the person allows it. A key kept
@@ -253,7 +268,7 @@ from the list only once its server is allowed.
 `secret.write`, `secret.delete`, `secret.ref`): who, which machine, which name, whether it was refused. Never a value.
 A runtime reads its records again in the background every few minutes, so the reads of one secret by one machine with the
 same outcome are one line an hour; another machine, a refusal, a write, a removal and a reference are always lines of
-their own. Of the person's two lists the changes and the refusals are written down, not each read.
+their own. Of the person's lists the changes and the refusals are written down, not each read.
 `HUB_AUDIT_DAYS` ([hub/deploy.md](hub/deploy.md)) gives the journal a term; without it nothing is removed.
 
 The hub's policy on the server:
@@ -263,6 +278,94 @@ path "secret/data/harnessly/users/*"     { capabilities = ["create", "read", "up
 path "secret/metadata/harnessly/users/*" { capabilities = ["list", "read", "delete"] }
 path "secret/data/shared/ci/*"           { capabilities = ["read"] }   # references
 ```
+
+### Moving a machine to the hub's safe
+
+A machine registered before the hub had a safe goes on with its own file, so what is added on it does not reach the
+person's other machines. Settings → Machines says so and has the button «Move to the hub's safe»; no line in the
+environment and no restart is needed. An agent proposes the same with the setting `safe.place`, and the person confirms it
+on a card:
+
+```sh
+harnessly settings get safe.place                       # where the safe is, what stayed and why
+harnessly settings set safe.place hub --why "…"         # the move; again, when it was cut short
+harnessly settings set safe.place here:NAME --why "…"   # two values: this machine's goes to all machines
+harnessly settings set safe.place hub:NAME --why "…"    # or the hub's is used here
+harnessly settings set safe.place local --why "…"       # the way back
+```
+
+- **It copies.** Each secret of the file goes to the person's folder on the hub under its own name, its projects and sites
+  in the same write. The file keeps its copy, which only stands by: the hub's secret is the one listed and used, and one
+  removed on the hub does not work here from the copy. A hub too old to keep limits does not get a secret that has some.
+- **Nothing is written over.** A name the hub has with another value, or for other projects or sites, stays as it is in
+  both places. This machine goes on using its own value, also over a restart, and Settings → Machines lists the name with
+  both choices. A new value put here for such a name stays here too, also one an app puts by itself when it renews its
+  token. «Put this machine's on all machines» replaces the hub's value for every machine of the person, and the replaced
+  one is kept nowhere. «Use the hub's here» changes this machine alone; its own value stays in the file, unused.
+- **Two machines at once.** The hub gives a new name to one of them, and the other sees two values. On a server with KV v2
+  this holds between the replicas of a hub too (check-and-set); KV v1 has no such write, so there it holds within one
+  process of the hub.
+- **It may stop at any step.** Until everything is copied the machine works from its file. The next press compares what is
+  there and goes on. One press works for up to 30 seconds. When the hub's safe comes to the machine by another way after a
+  move that was cut short, a value put here since is the one in use, and the name waits for the choice.
+- **What stays on the machine**: a sign-in of a Claude subscription, wherever it is written and under whatever name
+  ([below](#a-claude-sign-in-never-leaves-its-machine)); the sign-ins of connectors; the keys of the servers in the
+  agents' own settings; the credentials of the built-in integrations. The keys of the API accounts, the credentials of
+  [connections](connections.md#on-every-machine-of-the-person) and those of
+  [MCP services](mcp-connections.md#on-every-machine-of-the-person) go with their own lists, which begin to sync after the
+  move and say what of theirs stays. An MCP service with another sign-in or address on the hub is listed by its name with
+  both choices; with «Use the hub's here» this machine's own is removed. An app's secrets go as the others do; `vault:` references are not secrets of the file and stay
+  references.
+- **A machine that was somebody else's** sends only what was put after it became this person's. The rest is listed and
+  works here as before; the hub's value of the same name may be taken instead. A new value an app puts for one of them
+  stays as well: to send a secret of an app that is yours, remove it in the app's settings and put it again. A machine
+  that changes hands after the move notices it within a few minutes, or when its page is opened: the former owner's
+  choices end, the names the new owner's safe has are the hub's from then on, and the rest is held as above.
+- **The way back** brings into the file what the hub has and the file lacks, with its limits, and what changed since the
+  move; a value of the file that was never on the hub, or that the hub's was taken instead of, is the one in use here, and
+  so is a copy of a secret that was removed on the hub since. The hub keeps everything, but for the credentials of an MCP
+  service no other machine has: they move into the file, or the hub's would be spent by the first renewal here. A sign-in of an MCP service that
+  the person's other machines have too is not copied: it goes on being used and renewed from the hub, one machine at a time
+  ([mcp-connections.md](mcp-connections.md#after-the-way-back)). A machine that leaves the hub for good signs in again. While the hub does not answer the
+  way back waits; `local:anyway` goes back at once, without what only the hub has. A name nobody chose for stays listed as
+  another one than the hub's then too.
+
+### A Claude sign-in never leaves its machine
+
+The hub's safe takes no value with the sign-in of a Claude subscription in it, whichever way it is put: Settings → Safe, a
+card of `harnessly secret ask`, an app, an API account, a connection. It does not matter how the hub's safe came to the
+machine, by the move, the installation or a line. The value goes into the machine's own file, and Settings → Machines and
+`harnessly settings get safe.place` list the name as one that stays.
+
+- **The hub has another secret under the name.** That one is not changed, and the other machines go on using it. This
+  machine uses its own value, for the projects and sites the name already had. «Use the hub's here» takes the hub's instead.
+- **An ordinary value put in its place** goes to the hub when the hub has nothing under the name. Otherwise the two wait for
+  the person's choice, as any name with two values does.
+
+With a server of the machine's own (`vault`, `exec`) nothing is held back: every value goes where its operator said.
+
+### Apps' secrets on a machine the installation gave the hub's safe
+
+The installation's default copies nothing: what the apps kept on the machine before stays there, and a new value of such a
+secret goes to the hub as any new one does. First the machine asks the hub whose it is.
+
+- **The owner is the same**: the new value goes, also one an app puts by itself.
+- **The machine was handed over**: what was there before it became this person's is a former owner's. An app's secret of
+  that time stays here with every new value and is listed, as after [the move](#moving-a-machine-to-the-hubs-safe). To send
+  one that is yours, remove it in the app's settings and put it again.
+- **The hub has not said yet whose the machine is** (it is away, or too old for the question): the new value is used here
+  and goes up once the answer is there.
+
+Every request for an app's secret carries the tag of the person it is made for, so the hub refuses one made for a former
+owner also in the minutes before the machine notices the handover. `RUNTIME_SECRETS_MODE=hub` on a machine that was never
+moved is its operator's word for all its apps' secrets: they are shared without this question.
+
+The choice lies in `v2/safe-place` of the data folder, the names that stay and why in `secrets/hub-move.json` (names and
+times, no value). `RUNTIME_SECRETS_MODE` on the machine is over the choice, and so is a locked `machines.safe` that reaches
+the machine; the page then says which line decides. There is no button when the hub keeps no safe for the machine
+(`secrets.vault` is off, or the hub is too old to say), when `RUNTIME_HUB_DEFAULTS` refuses the safe, on a machine run by
+its own cluster without `AGENT_HUB_SAFE=on`, and while the hub does not answer. The kill switch and the policy file of the
+machine stop the move as they stop the lists.
 
 ## Any other store
 
@@ -327,7 +430,8 @@ Removing a secret is immediate; a file already handed out lives until its time i
 
 - Per-person tokens the hub issues for the `jwt` login, so a person's machine logs in to the server as the person
   without a Vault account of their own; folders a space shares in the hub's safe.
-- Moving the file's secrets to the server in one go (today a secret moves when it gets a new value).
+- Moving the file's secrets to a server of the machine's own (`vault`, `exec`) in one go, as
+  [the move to the hub's safe](#moving-a-machine-to-the-hubs-safe) does: today a secret moves there when it gets a new value.
 - Telegram notification of a waiting ask (the shared bot) when the page is closed.
 - The runtime under its own user with the key readable only by it (stage 5). Project scopes and access cards are
   implemented locally; they do not isolate agents that can read the same Unix files.

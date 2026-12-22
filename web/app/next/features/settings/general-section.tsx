@@ -239,6 +239,7 @@ const GeneralSection = ({
           }))}
           busy={busy.has('idleStop')}
           mark={markOf(marks, 'runtime.idleStop')}
+          setting="runtime.idleStop"
           onPick={onIdleStop}
         />
       )}
@@ -249,6 +250,7 @@ const GeneralSection = ({
           on={limitContinue === 'on'}
           busy={busy.has('limitContinue')}
           mark={markOf(marks, 'runtime.limitContinue')}
+          setting="runtime.limitContinue"
           onChange={onLimitContinue}
         />
       )}
@@ -259,6 +261,7 @@ const GeneralSection = ({
           on={restartContinue === 'on'}
           busy={busy.has('restartContinue')}
           mark={markOf(marks, 'runtime.restartContinue')}
+          setting="runtime.restartContinue"
           onChange={onRestartContinue}
         />
       )}
@@ -273,6 +276,7 @@ const GeneralSection = ({
           choices={DELEGATION_MAX_CHILDREN.map((value) => ({ value, label: String(value) }))}
           busy={busy.has('delegation')}
           mark={markOf(marks, 'runtime.delegation.maxChildren')}
+          setting="runtime.delegation.maxChildren"
           onPick={(maxChildren) => onDelegation({ ...delegation, maxChildren })}
         />
         <SwitchRow
@@ -281,6 +285,7 @@ const GeneralSection = ({
           on={delegation.anyChat}
           busy={busy.has('delegation')}
           mark={markOf(marks, 'runtime.delegation.anyChat')}
+          setting="runtime.delegation.anyChat"
           onChange={(anyChat) => onDelegation({ ...delegation, anyChat })}
         />
         <SegRow
@@ -293,6 +298,7 @@ const GeneralSection = ({
           }))}
           busy={busy.has('delegation')}
           mark={markOf(marks, 'runtime.delegation.delivery')}
+          setting="runtime.delegation.delivery"
           onPick={(delivery) => onDelegation({ ...delegation, delivery })}
         />
         <SegRow
@@ -305,6 +311,7 @@ const GeneralSection = ({
           }))}
           busy={busy.has('delegation')}
           mark={markOf(marks, 'runtime.delegation.answers')}
+          setting="runtime.delegation.answers"
           onPick={(answers) => onDelegation({ ...delegation, answers })}
         />
       </Group>

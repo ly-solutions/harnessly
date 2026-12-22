@@ -121,6 +121,45 @@ export function retryCommand(opId: string): OpHandle | null {
   return execute(opId);
 }
 
+/** How long the page goes on asking a machine that has not said how a long command ended. */
+export const LONG_OP_MS = 5 * 60_000;
+/** The pause before the same question again: at first short, for a machine that is just done. */
+const ASK_AGAIN_MS = [500, 1000, 2000, 5000] as const;
+
+/** The end is not known: the machine may be doing it, or may have done it and its answer was lost. */
+export const unanswered = (f: OpFailure): boolean =>
+  f.r === 'refused' ? f.code === 'timeout' : f.code !== 'http' || f.status >= 500;
+
+/**
+ * The end of a command that may take the machine longer than a page waits for an answer (it stops an agent, cuts a long
+ * transcript, returns a folder). While nobody has said how it ended, the same command is asked again: the runtime does
+ * an opId once, and the second request waits for the first one's answer. `dropped` turns true when the person has left:
+ * then a command that never reached the machine is not sent any more, one that may have is followed to its end.
+ */
+export async function settleLong(
+  handle: OpHandle,
+  dropped: () => boolean = () => false,
+): Promise<Extract<OpState, { k: 'done' | 'failed' }>> {
+  const clock = pageClock();
+  const until = clock.now() + LONG_OP_MS;
+  let reached = false;
+  for (let n = 0, h = handle; ; n++) {
+    const st = await h.done;
+    if (st.k === 'done') return st;
+    const f = st.failure;
+    if (f.code === 'timeout') reached = true;
+    const open = unanswered(f) || (reached && f.r === 'refused' && f.code === 'machine-offline');
+    if (!open || clock.now() >= until || (dropped() && !reached)) return st;
+    await new Promise<void>((resolve) => {
+      clock.setTimeout(resolve, ASK_AGAIN_MS[Math.min(n, ASK_AGAIN_MS.length - 1)]);
+    });
+    if (dropped() && !reached) return st;
+    const again = retryCommand(h.opId);
+    if (!again) return st;
+    h = again;
+  }
+}
+
 /** What a command was sent with (for the message outbox and tests). */
 export const sentBody = (opId: string): Sent | undefined => sent.get(opId);
 

@@ -34,6 +34,12 @@ const (
 
 // cred is what the safe keeps under mcp-<id>.
 type cred struct {
+	// For is the address the credentials were given for, of a service of the person's own ("": not known). They are never
+	// sent to another one (Service.fits).
+	For string `json:"for,omitempty"`
+	// Choice is a random word of the person's choice that put these credentials into the safe (choice.go). A renewal keeps
+	// it, so the machine that chose knows its own again.
+	Choice string `json:"choice,omitempty"`
 	Header string `json:"header,omitempty"`
 	// HeaderSafe optionally names a user safe secret (shared across multiple MCP connections) whose latest value
 	// authorizes Header at call time; Header stays as fallback.
@@ -356,11 +362,30 @@ func (s *Service) expiry(in int64) time.Time {
 }
 
 // accessToken is the server's current access token, refreshed when it expires within refreshSkew or when force is
-// set. Refreshes of one server run one at a time; a refused grant turns the server to "signin".
+// set. Refreshes of one server run one at a time, on all the person's machines when they share it (renew.go); a refused
+// grant turns the server to "signin".
 func (s *Service) accessToken(ctx context.Context, id string, force bool) (string, error) {
+	if s.marksOf(id).own == ownGoing {
+		// Before the lock: the choice is finished under the rounds' one, which comes first.
+		if token, err := s.goingToken(id, force); token != "" || err != nil {
+			return token, err
+		}
+	}
 	lock := s.refreshLock(id)
 	lock.Lock()
 	defer lock.Unlock()
+	k, m := s.keeper(), s.marksOf(id)
+	if k != nil && m.shared && !m.private && s.heldOf(id) != nil && s.isLeased() {
+		if _, err := s.freshCred(k, id); errors.Is(err, ErrLeft) {
+			if err := s.adopt(k, id); err != nil {
+				return "", err
+			}
+			m = s.marksOf(id)
+		}
+	}
+	if k != nil && m.shared && !m.private {
+		return s.sharedToken(ctx, k, m.person, id, force)
+	}
 
 	cr, err := s.readCred(id)
 	if err != nil {
@@ -383,42 +408,27 @@ func (s *Service) accessToken(ctx context.Context, id string, force bool) (strin
 		s.setState(id, StateSignIn)
 		return "", ErrSignInExpired
 	}
-	form := url.Values{
-		"grant_type":    {"refresh_token"},
-		"refresh_token": {o.RefreshToken},
+	switch {
+	case m.own == ownGoing:
+		return "", safeAway(ErrChoiceWaits)
+	case k != nil && m.own == ownFound:
+		if _, err := k.Who(); errors.Is(err, ErrLeft) {
+			s.setState(id, StateSignIn) // there is nothing to choose from any more
+			return "", ErrSignInExpired
+		}
+		return "", errTwo
 	}
-	if o.Resource != "" {
-		form.Set("resource", o.Resource)
-	}
-	c := client{ID: o.ClientID, Secret: o.ClientSecret, Method: o.AuthMethod}
 	if err := ctx.Err(); err != nil {
 		return "", fmt.Errorf("%w: %v", ErrUnreachable, err)
 	}
-	// The caller may give up, the refresh must not: a service with one-time refresh tokens has spent the old one, and an
-	// answer nobody reads loses the new one. token has a timeout of its own.
-	ans, err := s.token(context.WithoutCancel(ctx), o.TokenEndpoint, c, form)
-	if errors.Is(err, errInvalidClient) {
-		s.forgetClient(o.AuthServer, o.ClientID)
-	}
-	// The service refused the token and its token endpoint the refresh, in whatever words: only a sign-in helps. An
-	// endpoint that is away (ErrUnreachable) says nothing about the sign-in.
-	refused := force && errors.Is(err, ErrOAuthFailed)
-	if refused || errors.Is(err, errInvalidGrant) || errors.Is(err, errInvalidClient) {
-		s.setState(id, StateSignIn)
-		return "", ErrSignInExpired
-	}
-	if err != nil {
+	if err := s.refresh(ctx, o); err != nil {
+		if gone := s.refusedRenewal(o, err, force); gone != nil {
+			s.setState(id, StateSignIn)
+			return "", gone
+		}
 		return "", err
 	}
-	o.AccessToken = ans.AccessToken
-	if ans.RefreshToken != "" {
-		o.RefreshToken = ans.RefreshToken
-	}
-	o.ExpiresAt = s.expiry(ans.ExpiresIn)
-	if ans.Scope != "" {
-		o.Scope = ans.Scope
-	}
-	if err := s.writeCred(id, cr); err != nil {
+	if err := s.writeBack(id, cr); err != nil {
 		return "", err
 	}
 	return o.AccessToken, nil

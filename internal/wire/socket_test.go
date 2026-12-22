@@ -1027,10 +1027,11 @@ func TestVoicePage(t *testing.T) {
 	var lang string
 	var heard []byte
 	var fail error
-	g.srv.Voice = func(_ context.Context, r io.Reader, l, _ string) (string, error) {
+	var here wire.VoiceReason
+	g.srv.Voice = func(_ context.Context, r io.Reader, l, _ string) (wire.Transcript, error) {
 		lang = l
 		heard, _ = io.ReadAll(r)
-		return " сказано ", fail
+		return wire.Transcript{Text: " сказано ", Here: here}, fail
 	}
 	var got wire.Transcript
 	if code := g.do("POST", "/api/v2/voice", audio, &got); code != 200 || got.Text != " сказано " || lang != "ru" || !bytes.Equal(heard, audio) {
@@ -1051,10 +1052,10 @@ func TestVoicePage(t *testing.T) {
 	g.srv.Me = me
 	orig := g.srv.Voice
 	var engine string
-	g.srv.Voice = func(_ context.Context, r io.Reader, _, e string) (string, error) {
+	g.srv.Voice = func(_ context.Context, r io.Reader, _, e string) (wire.Transcript, error) {
 		_, _ = io.ReadAll(r)
 		engine = e
-		return "открой синопия", nil
+		return wire.Transcript{Text: "открой синопия"}, nil
 	}
 	if code := g.do("POST", "/api/v2/voice", audio, &got); code != 200 || got.Text != "открой Sinopia" {
 		t.Fatalf("words: %d %q", code, got.Text)
@@ -1102,6 +1103,31 @@ func TestVoicePage(t *testing.T) {
 	if code := g.do("POST", "/api/v2/voice", audio, &worded); code != 500 || worded.Code != wire.RefuseInternal || worded.Message != "" {
 		t.Errorf("failure without words: %d %+v", code, worded)
 	}
+	// Why the ChatGPT plan did not recognize is a reason for a page that reads it; an older one gets a code and words it
+	// knows, and never a field it does not.
+	for _, c := range []struct {
+		reason wire.VoiceReason
+		status int
+		code   wire.RefuseCode
+	}{
+		{wire.VoiceNoLogin, 409, wire.RefuseConflict}, {wire.VoiceLogin, 409, wire.RefuseConflict},
+		{wire.VoiceLimit, 429, wire.RefuseRateLimited}, {wire.VoiceClosed, 500, wire.RefuseInternal}, {wire.VoiceLost, 500, wire.RefuseInternal},
+	} {
+		fail = &wire.VoiceFailure{Message: "words", Reason: c.reason}
+		for path, reason := range map[string]wire.VoiceReason{"/api/v2/voice": "", "/api/v2/voice?caps=voicereason": c.reason} {
+			worded = wire.VoiceRefusal{}
+			if code := g.do("POST", path, audio, &worded); code != c.status || worded.Code != c.code || worded.Reason != reason || worded.Message != "words" {
+				t.Errorf("%s %s: %d %+v", path, c.reason, code, worded)
+			}
+		}
+	}
+	fail, here = nil, wire.VoiceNoLogin
+	for path, want := range map[string]wire.VoiceReason{"/api/v2/voice": "", "/api/v2/voice?caps=voicereason": here} {
+		got = wire.Transcript{}
+		if code := g.do("POST", path, audio, &got); code != 200 || got.Here != want || got.Text == "" {
+			t.Errorf("%s: %d %+v", path, code, got)
+		}
+	}
 	if code := g.do("GET", "/api/v2/voice", nil, nil); code != http.StatusMethodNotAllowed {
 		t.Errorf("GET: %d", code)
 	}
@@ -1111,7 +1137,9 @@ func TestVoicePage(t *testing.T) {
 // person's cookie or not; the page's own origin and a client that is no browser can.
 func TestCrossSiteRequestsAreRefused(t *testing.T) {
 	g := newRig(t, time.Hour)
-	g.srv.Voice = func(context.Context, io.Reader, string, string) (string, error) { return "x", nil }
+	g.srv.Voice = func(context.Context, io.Reader, string, string) (wire.Transcript, error) {
+		return wire.Transcript{Text: "x"}, nil
+	}
 	const conv = "tab-k3Jx9QmZ"
 	host := strings.TrimPrefix(g.http.URL, "http://")
 	do := func(method, path string, h map[string]string) int {

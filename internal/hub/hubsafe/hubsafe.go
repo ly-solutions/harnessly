@@ -11,8 +11,10 @@ package hubsafe
 import (
 	"context"
 	"errors"
+	"hash/fnv"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/ly-solutions/harnessly/internal/hubproto"
 	"github.com/ly-solutions/harnessly/internal/secrets"
@@ -31,6 +33,19 @@ type Broker struct {
 // New is a broker over kv under prefix.
 func New(kv secrets.KV, prefix string, refs []string) *Broker {
 	return &Broker{KV: kv, Prefix: strings.Trim(prefix, "/"), RefPrefixes: refs}
+}
+
+// writing makes the writes of one path wait for each other in this process, so that a write of a new name
+// (SecretsRequest.New) and one of another machine of the person do not cross. A path shares its lock with a few others.
+// Between the replicas of a hub (docs/hub/replicas.md) the server keeps them apart: it is told that the name is to be new.
+var writing [64]sync.Mutex
+
+func lockPath(path string) func() {
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(path))
+	mu := &writing[h.Sum32()%uint32(len(writing))]
+	mu.Lock()
+	return mu.Unlock
 }
 
 func refuse(reason, why string) error {
@@ -92,7 +107,16 @@ func (b *Broker) Do(ctx context.Context, ownerID string, req hubproto.SecretsReq
 				return nil, nil, refuse(secrets.ReasonTooLarge, "the value is too large")
 			}
 			keep := map[string]string{secrets.ValueKey: v}
-			if !limited && secrets.ValidName(req.Name) {
+			defer lockPath(path)()
+			if req.New {
+				switch _, err := b.KV.Read(ctx, path); {
+				case err == nil:
+					return nil, nil, refuse(secrets.ReasonExists, "the name is taken")
+				case secrets.ReasonOf(err) != secrets.ReasonNotFound:
+					return nil, nil, err
+				}
+				ctx = secrets.WithNew(ctx)
+			} else if !limited && secrets.ValidName(req.Name) {
 				// A machine of before writes the value alone: the limits others set stay.
 				old, err := b.KV.Read(ctx, path)
 				if err != nil && secrets.ReasonOf(err) != secrets.ReasonNotFound {

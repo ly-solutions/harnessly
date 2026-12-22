@@ -46,6 +46,25 @@ describe('the narrow field', () => {
       expect(rules).toContain(part);
   });
 
+  it('gives nothing in the bar but the pill, and the pill down to a name one can tell; else the right group goes under', () => {
+    expect(css).toMatch(/\.hx-dock \.hx-composer__bar:not\(\.hx-recbar\) \{\s*flex-wrap: wrap;/);
+    expect(css).toMatch(/\.hx-composer__lead \{\s*flex: 1 1 min-content;\s*min-width: 0;/);
+    expect(css).toMatch(
+      /\.hx-tuck\[data-part='model'\] \{[^}]*flex: 1 1 auto;\s*width: var\(--hx-pill-min\);/,
+    );
+    // The least counts every mark the pill can have beside the name.
+    for (const mark of ['fast', 'warn', 'more']) {
+      expect(css).toMatch(new RegExp(`--hx-pill-min: [^;]*var\\(--hx-pill-${mark}, 0px\\)`));
+      expect(css).toMatch(new RegExp(`:has\\(\\.hx-model__${mark}\\) \\{\\s*--hx-pill-${mark}: `));
+    }
+    expect(css).toMatch(
+      /\.hx-tuck:not\(\[data-part='model'\], \[data-tucked\]\) \{\s*min-width: max-content;/,
+    );
+    // A mode that is on is its mark alone, of a finger's size.
+    expect(field[0]).toMatch(/\.hx-ubadge \{[^}]*width: 40px;\s*height: 40px;/);
+    expect(field[0]).toMatch(/\.hx-ubadge > :is\(span, \.hx-ubadge__x\) \{\s*display: none;/);
+  });
+
   it('is not written again for the window: no viewport rule repeats the field or the pill', () => {
     for (const rules of media) {
       expect(rules).not.toMatch(

@@ -410,6 +410,16 @@ func (d *Dialer) AdmitMemory(r *http.Request) (store.Machine, error) {
 	return d.admitted(r, m, err)
 }
 
+// AdmitSettings checks the signed request of a machine about its person's settings (POST /agent/settings), signed over
+// body, and returns the machine. Its nonces are kept apart from the other kinds'.
+func (d *Dialer) AdmitSettings(r *http.Request, body []byte) (store.Machine, error) {
+	verify := func(pub ed25519.PublicKey, a hubproto.DialAuth, host string, now time.Time) error {
+		return hubproto.VerifySettings(pub, a, host, now, body)
+	}
+	m, err := d.admit(r, verify, false, "settings:")
+	return d.admitted(r, m, err)
+}
+
 func (d *Dialer) AdmitHistory(r *http.Request) (store.Machine, error) {
 	m, err := d.admit(r, hubproto.VerifyHistory, false, "history:")
 	return d.admitted(r, m, err)

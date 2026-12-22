@@ -22,6 +22,17 @@ func (ex *execution) app(i int) {
 		ex.done(i, hubproto.EnvSkipped, "в песочнице приложения не ставятся")
 		return
 	}
+	if src.Off {
+		// Off for the whole organization: nobody on the machine may use it, so its package is not downloaded, nor its
+		// new versions. One that is here stays with its data, out of sight. Turned on, the list changes, and the run for
+		// the new list installs it.
+		if ex.r.Apps.Has(it.ItemID) {
+			ex.done(i, hubproto.EnvSkipped, "выключено у всех: остаётся на машине, но не показывается")
+		} else {
+			ex.done(i, hubproto.EnvSkipped, "выключено у всех: на машину не загружается")
+		}
+		return
+	}
 	if !ex.modifies {
 		if ex.r.Apps.Has(it.ItemID) {
 			ex.done(i, hubproto.EnvSkipped, "уже стоит")

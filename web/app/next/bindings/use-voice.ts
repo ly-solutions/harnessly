@@ -24,7 +24,7 @@ import {
   type IDictated,
 } from '@/next/features/composer/dictated-text';
 import { transcribe } from '@/next/features/composer/voice-api';
-import { openDictation, type IDictation } from '@/next/features/composer/voice-socket';
+import { NOTICE_HERE, openDictation, type IDictation } from '@/next/features/composer/voice-socket';
 import {
   dropTake,
   failTake,
@@ -42,11 +42,17 @@ import { NEW_CHAT } from '@/next/stores/drafts';
 import type { DockNotice, Recording } from '@/next/features/composer/types';
 import { connectionStore, useConnection, useLinkRestored } from '@/next/stores/connection';
 import { WordedError } from '@/next/core/net/worded';
+import {
+  noteVoiceRefusal,
+  useVoiceLoginWatch,
+  WATCH_TAKE_MS,
+} from '@/next/features/accounts/voice-login-watch';
 import { hasFeature, useMachine } from '@/next/stores/machines';
-import type { MachineId } from '@/next/protocol/v2';
+import type { MachineId, VoiceReason } from '@/next/protocol/v2';
 import { t } from '@/next/i18n';
 import { voiceSettings } from '@/next/stores/me';
 import { dictationLang, voicePrefs } from '@/next/stores/voice';
+import { loginFor, openVoiceLogin, useVoiceLogins, voiceLogins } from '@/next/stores/voice-login';
 import { toast } from '@/next/ui/toast';
 
 /** How often the recorder hands over a chunk: the sooner, the sooner the first words are on the screen. */
@@ -55,6 +61,8 @@ const SLICE_MS = 250;
 const FINAL_MS = 15_000;
 /** The ChatGPT plan's model hears the recording, or the last stretch of it, after the stop: its request gives up at 60 s. */
 const FINAL_WHOLE_MS = 65_000;
+/** The machine's own model takes some seconds for each quarter of a minute of a recording the plan gave up on. */
+const FINAL_HERE_MS = 310_000;
 /** Why the words stopped coming is read while speaking: it stays longer than another notice. */
 const NOTICE_MS = 8000;
 /** How often the recording so far is written to the browser's storage. */
@@ -78,6 +86,11 @@ interface ISession {
   sent: number;
   /** null: no socket (the machine cannot, or it dropped), the whole recording goes after the stop. */
   dictation: IDictation | null;
+  /** Why the ChatGPT plan will not recognize this recording, known while the person still speaks; `logins`: the
+   *  sign-ins this page had seen then, for one made meanwhile changes that. */
+  hopeless: { reason: VoiceReason; message: string; logins: number } | null;
+  /** The machine's own model recognizes it in place of the plan. */
+  here: boolean;
   /** The person asked to stop. */
   stopped: boolean;
   /** The recorder handed over its last chunk. */
@@ -104,10 +117,39 @@ interface ISession {
   keptAt: number;
 }
 
+/** Why the ChatGPT plan did not recognize, in the page's language; a reason it has no words for is told by the machine. */
+const reasonText = (reason: VoiceReason) => t(`next.voice.why.${reason}`);
+
 const failureText = (failure: unknown) => {
+  if (failure instanceof WordedError && failure.reason) return reasonText(failure.reason);
   if (failure instanceof WordedError && failure.code === 'unsupported') return t('next.voice.unsupported');
   if (failure instanceof WordedError) return failure.message;
   return t('next.failure.http');
+};
+
+/** The button of a notice whose way on is a sign-in; none for another reason. */
+const signInAction = (m: MachineId, reason: VoiceReason | null | undefined, first?: () => void) => {
+  const why = loginFor(reason);
+  return why === null
+    ? undefined
+    : {
+        label: t('next.voice.signIn'),
+        onClick: () => {
+          first?.();
+          openVoiceLogin(m, why);
+        },
+      };
+};
+
+/** The plan refused just now: the sign-in the machine holds is remembered, so that one made elsewhere is told from it. */
+const noteReason = (m: MachineId, reason: VoiceReason | null | undefined) => {
+  if (loginFor(reason) !== null) void noteVoiceRefusal(m);
+};
+
+/** One quiet line: the text is the machine's own model's, and why. */
+const sayHere = (m: MachineId, reason: VoiceReason | null) => {
+  noteReason(m, reason);
+  toast(t(reason ? `next.voice.here.${reason}` : 'next.voice.here'), { action: signInAction(m, reason) });
 };
 
 const isLive = (m: MachineId) => connectionStore.get(m)?.k === 'live';
@@ -159,6 +201,8 @@ export const useVoice = (
   /** The words the recognizer may still change; none once they are final. */
   const [dictated, setDictated] = useState<IDictated | null>(null);
   const live = useRef<ISession | null>(null);
+  /** The takes that are not asked about again by themselves: they were, or it is known to be of no use. */
+  const tried = useRef(new Set<string>());
   const opening = useRef(false);
   const gone = useRef(false);
   const latest = useRef({ text, setText, current, scope, onEnd });
@@ -242,14 +286,23 @@ export const useVoice = (
     close(session, whole ? 'said' : 'nothing');
   };
 
-  const fail = (session: ISession, message: string) => {
+  const fail = (session: ISession, message: string, reason: VoiceReason | null = null) => {
     if (session.closed) return;
     recordTake(session.take, session.chunks);
+    // Another try by itself would end as this one did: the bar over the field says why and what to do at once.
+    if (reason && reason !== 'lost') {
+      tried.current.add(session.take);
+      retryStore.set(session.take, { k: RETRY.failed, reason: reasonText(reason), why: reason });
+    }
     failTake(session.take, heardOf(session));
     close(session, 'failed');
     // What was heard stays in the field, the recording stays over it to be recognized again; the words of the machine
     // say what went wrong.
-    toast(t('next.voice.kept'), { tone: 'error', description: message || undefined });
+    toast(t('next.voice.kept'), {
+      tone: 'error',
+      description: (reason ? reasonText(reason) : message) || undefined,
+      action: signInAction(session.machine, reason),
+    });
   };
 
   /** No link to the machine: the recording waits in the browser and is recognized by itself when the link is back. */
@@ -273,10 +326,15 @@ export const useVoice = (
     });
     try {
       const blob = new Blob(session.chunks, { type: session.rec.mimeType });
-      const said = (await transcribe(m, blob, dictationLang(), session.abort.signal)).text;
-      commit(session, said);
+      const said = await transcribe(m, blob, dictationLang(), session.abort.signal);
+      if (session.closed) return;
+      if (said.here) sayHere(m, said.here);
+      commit(session, said.text);
     } catch (failure) {
-      if (!session.closed) fail(session, failureText(failure));
+      if (session.closed) return;
+      const reason = failure instanceof WordedError ? failure.reason : null;
+      noteReason(session.machine, reason);
+      fail(session, failureText(failure), reason);
     } finally {
       watch();
     }
@@ -299,16 +357,43 @@ export const useVoice = (
     void recognizeWhole(session.machine, session);
   };
 
-  /** The recording is complete and the socket is ready: the last chunks, then the stop, and the final is awaited. */
-  const askFinal = (session: ISession) => {
-    flush(session);
-    session.dictation?.stop();
+  const awaitFinal = (session: ISession) => {
+    if (session.finalTimer) clearTimeout(session.finalTimer);
     session.finalTimer = setTimeout(
       () => {
         if (!session.closed) dropSocket(session);
       },
-      voiceSettings().engine === 'chatgpt' ? FINAL_WHOLE_MS : FINAL_MS,
+      session.here ? FINAL_HERE_MS : voiceSettings().engine === 'chatgpt' ? FINAL_WHOLE_MS : FINAL_MS,
     );
+  };
+
+  /** The recording is complete and the socket is ready: the last chunks, then the stop, and the final is awaited. */
+  const askFinal = (session: ISession) => {
+    flush(session);
+    session.dictation?.stop();
+    awaitFinal(session);
+  };
+
+  /** The recording is complete and there is no socket: the machine takes it whole, unless it is known to refuse it and
+   *  nobody has signed in since. */
+  const askWhole = (session: ISession) => {
+    const { hopeless } = session;
+    if (hopeless && hopeless.logins === voiceLogins(session.machine))
+      fail(session, hopeless.message, hopeless.reason);
+    else void recognizeWhole(session.machine, session);
+  };
+
+  const finish = () => {
+    const session = live.current;
+    if (!session || session.stopped || session.rec.state === 'inactive') return;
+    session.stopped = true;
+    setRecording((now) => now && { ...now, busy: true });
+    // The machine goes away while its final is awaited (a restart): the recording is kept, not held for it.
+    session.unwatch = connectionStore.subscribeKey(session.machine, () => {
+      if (session.closed || !session.recorded || !session.dictation) return;
+      if (connectionStore.get(session.machine)?.k === 'offline') dropSocket(session);
+    });
+    session.rec.stop();
   };
 
   /** `at`: where the caret stands in the field; the dictated words go there (at the end without it). */
@@ -352,6 +437,8 @@ export const useVoice = (
       chunks: [],
       sent: 0,
       dictation: null,
+      hopeless: null,
+      here: false,
       stopped: false,
       recorded: false,
       closed: false,
@@ -385,19 +472,37 @@ export const useVoice = (
           onPartial: (said) => {
             if (!session.closed) show(session, said);
           },
-          onNotice: (code, message) => {
-            if (!session.closed && !session.stopped && message)
+          onNotice: (code, message, reason) => {
+            if (session.closed) return;
+            if (code === NOTICE_HERE) {
+              session.here = true;
+              if (session.finalTimer) awaitFinal(session);
+              sayHere(m, reason);
+              return;
+            }
+            if (!session.stopped && message)
               toast(message, { tone: code === 'lost' ? 'warning' : 'error', ms: NOTICE_MS });
           },
           onFinal: (said) => commit(session, said),
           onFailure: (failure) => {
             if (session.closed) return;
-            if (!failure.unavailable) {
-              fail(session, failure.message);
+            const reason = failure.reason ?? null;
+            noteReason(m, reason);
+            if (!failure.unavailable && (!reason || session.stopped)) {
+              fail(session, failure.message, reason);
               return;
             }
             session.dictation = null;
-            if (session.recorded) void recognizeWhole(m, session);
+            if (reason) {
+              // The person is speaking: the recording goes on, and they are told now what it will wait for.
+              session.hopeless = { reason, message: failure.message, logins: voiceLogins(m) };
+              toast(reasonText(reason), {
+                tone: 'warning',
+                description: t('next.voice.goesOn'),
+                action: signInAction(m, reason, () => finish()),
+              });
+            }
+            if (session.recorded) askWhole(session);
           },
           onLost: () => {
             if (session.closed) return;
@@ -424,25 +529,12 @@ export const useVoice = (
       if (session.closed || !session.stopped) return;
       // A socket still on its way while the link is down will not come: the recording is not held for it.
       if (session.dictation && !session.dictation.ready && !isLive(m)) dropSocket(session);
-      else if (!session.dictation) void recognizeWhole(m, session);
+      else if (!session.dictation) askWhole(session);
       else if (session.dictation.ready) askFinal(session);
     };
     live.current = session;
     session.rec.start(SLICE_MS);
     setRecording({ startedAt: Date.now(), busy: false, level: meter?.level ?? null });
-  };
-
-  const finish = () => {
-    const session = live.current;
-    if (!session || session.stopped || session.rec.state === 'inactive') return;
-    session.stopped = true;
-    setRecording((now) => now && { ...now, busy: true });
-    // The machine goes away while its final is awaited (a restart): the recording is kept, not held for it.
-    session.unwatch = connectionStore.subscribeKey(session.machine, () => {
-      if (session.closed || !session.recorded || !session.dictation) return;
-      if (connectionStore.get(session.machine)?.k === 'offline') dropSocket(session);
-    });
-    session.rec.stop();
   };
 
   const cancel = () => {
@@ -486,14 +578,14 @@ export const useVoice = (
   }, []);
 
   // The takes the machine could not recognize: one at a time over the field, recognized again by hand or by themselves
-  // once the link is live again (each once per return of the link, and not while a dictation is going on).
+  // once the link is live again (each once per return of the link, once more after a sign-in, and not while a dictation is going on).
   useEffect(() => {
     void loadTakes();
   }, []);
   const failed = useFailedTakes(machine, scope, NEW_CHAT);
   const linkLive = useConnection(machine)?.k === 'live';
   const restored = useLinkRestored(machine);
-  const tried = useRef(new Set<string>());
+  const logins = useVoiceLogins(machine);
 
   // One request per take: the person's press while the field is already recognizing it by itself joins that request
   // (it used to return at once, and the button did nothing). The bar shows it busy, then the text is in the
@@ -501,10 +593,21 @@ export const useVoice = (
   const retry = async (take: VoiceTake, quiet: boolean) => {
     const outcome = await recognizeTake(
       take.id,
-      async () =>
-        (await transcribe(take.machine, take.audio, dictationLang(), new AbortController().signal)).text,
+      async () => {
+        const said = await transcribe(
+          take.machine,
+          take.audio,
+          dictationLang(),
+          new AbortController().signal,
+        );
+        if (said.here && !quiet) sayHere(take.machine, said.here);
+        return said.text;
+      },
       (said) => latest.current.setText(placeAgain(fieldNow(), said, take.heard)),
-      failureText,
+      (failure) => {
+        if (failure instanceof WordedError) noteReason(take.machine, failure.reason);
+        return failureText(failure);
+      },
     );
     if (!quiet && outcome.k === OUTCOME.silence) toast(t('next.voice.silence'));
   };
@@ -512,7 +615,7 @@ export const useVoice = (
   useEffect(() => {
     tried.current.clear();
     syncTakes();
-  }, [restored]);
+  }, [restored, logins]);
   useEffect(() => {
     if (!machine || !linkLive || !hasFeature(machine, 'voice') || live.current) return;
     for (const take of failed) {
@@ -524,6 +627,9 @@ export const useVoice = (
 
   const first = failed[0];
   const status = useKey(retryStore, first?.id ?? null);
+  const signIn = status?.k === RETRY.failed ? loginFor(status.why) : null;
+  // It may be signed in on another device meanwhile: what waits here goes on by itself then.
+  useVoiceLoginWatch(first?.machine ?? null, signIn, WATCH_TAKE_MS);
   const notice: DockNotice | null = first
     ? {
         kind: 'voice',
@@ -532,6 +638,7 @@ export const useVoice = (
         waiting: !linkLive,
         busy: status?.k === RETRY.busy,
         failure: status?.k === RETRY.failed ? status.reason : null,
+        onSignIn: signIn ? () => openVoiceLogin(first.machine, signIn) : null,
         onRetry: () => void retry(first, false),
         onDrop: async () => {
           forgetRetry(first.id);

@@ -68,7 +68,15 @@ func (b brokenProvider) PutAsked(secrets.Ask, string) (secrets.View, bool, error
 	return secrets.View{}, false, b.refusal()
 }
 
-// Without a line of its own a machine takes local or hub from the installation (hub_defaults.go), also while it runs.
+// hubRemote is the hub's safe through this machine's agent.
+func hubRemote(getenv func(string) string, dir, dataDir string) *secrets.Remote {
+	remote := secrets.NewRemote(agent.LocalSafe{DataDir: dataDir, TokenHeader: getenv("RUNTIME_AGENT_TOKEN_HEADER")}, agent.SafeOwnFolder, dir)
+	remote.RefPrefixes = []string{"*"}
+	return remote
+}
+
+// Without a line of its own a machine takes local or hub from the person's choice (safe_move.go) or the installation
+// (hub_defaults.go), also while it runs.
 //
 // newSafeBackend is the safe the settings ask for, around the machine's file; dir is the safe's folder (the ledger of
 // a server safe lies there).
@@ -86,8 +94,7 @@ func newSafeBackend(getenv func(string) string, local *secrets.Store, dir, dataD
 	switch mode {
 	case safeModeHub:
 		// The hub checks each reference itself; the runtime lets them all through to it.
-		remote := secrets.NewRemote(agent.LocalSafe{DataDir: dataDir, TokenHeader: getenv("RUNTIME_AGENT_TOKEN_HEADER")}, agent.SafeOwnFolder, dir)
-		remote.RefPrefixes = []string{"*"}
+		remote := hubRemote(getenv, dir, dataDir)
 		info.Refs = true
 		local.SetShared(remote) // an app's secrets reach every machine of the person (HRN-1717)
 		return &secrets.Safe{Local: local, Primary: remote, Refs: remote, Where: secrets.WhereVault}, info

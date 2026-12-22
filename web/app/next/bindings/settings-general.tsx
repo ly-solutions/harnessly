@@ -2,14 +2,16 @@
 import { useAppsFeed, useSignIn } from '@/next/bindings/settings-data';
 import type { ISettingChangesHandle } from '@/next/bindings/settings-changes';
 import type { Pending } from '@/next/bindings/settings-agents';
+import { overlaid } from '@/next/features/settings/runtime-overlay';
 import AppearanceSection from '@/next/features/settings/appearance-section';
 import InterfacePage from '@/next/features/settings/interface-page';
 import { HostDetailPage, HostsListPage } from '@/next/features/settings/hosts-page';
 import MorePage from '@/next/features/settings/more-page';
 import VoiceLiveSettings from '@/next/features/voice-live/settings';
 import PersonSync from '@/next/bindings/settings-person-sync';
+import SafePlace from '@/next/bindings/settings-safe-place';
 import { PeersPage } from '@/next/bindings/settings-peers';
-import { DesignPage } from '@/next/bindings/settings-design';
+import { DesignPage, useDesignEngine } from '@/next/bindings/settings-design';
 import { useMachineChecks } from '@/next/bindings/use-machine-checks';
 import { useMachineInstall } from '@/next/bindings/use-machine-install';
 import { fetchEngine } from '@/next/features/designly/api';
@@ -121,11 +123,13 @@ const useRuntimeSettings = (machine: MachineId, stamp: string) => {
       ? read.value
       : (bundle?.runtimeSettings ?? null)
     : null;
-  // Pessimistic: the row moves when the runtime has kept the new value. It is asked for the whole as it was read with
-  // the one change; the settings it does not name are the runtime's to keep.
+  // Pessimistic: the row moves when the runtime has kept the new value. It is asked for the whole as the machine has it
+  // now with the one change (features/settings/runtime-overlay.ts).
   const save = async (patch: Partial<RuntimeSettings>): Promise<void> => {
     if (!value) return;
-    const res = await saveRuntimeSettings(machine, { ...value, ...patch });
+    const now = await loadRuntimeSettings(machine);
+    if (!('ok' in now)) throw new Error(pageText(now));
+    const res = await saveRuntimeSettings(machine, overlaid(now.value, value, patch));
     if (!('ok' in res)) throw new Error(pageText(res));
     patchBundleRuntime(machine, res.value);
     setRead({ machine, value: res.value });
@@ -544,7 +548,7 @@ const HostDetailBinding = ({
   onMakeMain: () => void;
   onOpenAgent: (provider: Provider) => void;
 }) => {
-  const bundle = useSettingsBundle(targetMachine);
+  const designEngine = useDesignEngine(targetMachine);
   const load = useMachineLoad(targetMachine) ?? null;
   useEffect(() => hub.watchLoad(targetMachine), [targetMachine]);
   const machineChecks = useMachineChecks(targetMachine);
@@ -568,7 +572,6 @@ const HostDetailBinding = ({
     ...installer.installing,
     ...(machineChecks.fixing ? [machineChecks.fixing] : []),
   ]);
-  const designEngine = bundle?.designEngine ?? null;
   return (
     <HostDetailPage
       row={row}
@@ -604,7 +607,7 @@ const HostDetailBinding = ({
       moveCard={<MachineMoveCard machine={row.id} name={row.name} online={row.online} />}
       toolsView={
         designEngine && designEngine.source !== 'file' && designEngine.fetch ? (
-          <DesignPage machine={targetMachine} />
+          <DesignPage machine={targetMachine} engine={designEngine} />
         ) : null
       }
     />
@@ -635,6 +638,8 @@ export const HostsSettingsPage = ({
 }) => {
   const me = useMe();
   const machines = useMachines();
+  // What follows the person depends on where the safe is: it is read again after a move.
+  const [safeMoves, setSafeMoves] = useState(0);
   const runtime = useRuntimeSettings(machine, changes.stampOf('runtime.'));
   const { run, pending: waiting } = pending;
   const failure = t('next.settings.failed');
@@ -679,7 +684,9 @@ export const HostsSettingsPage = ({
           <ThisComputerCard
             machines={(rows ?? []).filter((row) => row.online).map((row) => ({ id: row.id, name: row.name }))}
           />
+          <SafePlace machine={machine} onMoved={() => setSafeMoves((n) => n + 1)} />
           <PersonSync
+            key={safeMoves}
             machine={machine}
             name={machines?.find((m) => m.machine.id === machine)?.machine.name ?? ''}
           />

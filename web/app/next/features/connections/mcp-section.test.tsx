@@ -9,8 +9,15 @@ import {
   readMcpCatalogEntry,
   readMcpProbe,
   readMcpServer,
+  type IMcpServer,
 } from '@/next/features/connections/mcp-api';
-import { catalogGroups, headerValue, openCatalog } from '@/next/features/connections/mcp-model';
+import {
+  catalogGroups,
+  headerValue,
+  mcpProblemText,
+  mcpReasonText,
+  openCatalog,
+} from '@/next/features/connections/mcp-model';
 import McpSection, { type IMcpSectionProps } from '@/next/features/connections/mcp-section';
 import { canFromTools, findService, linksOf, stepsOf } from '@/next/features/connections/service-model';
 import { pinLocale } from '@/next/i18n';
@@ -247,6 +254,14 @@ describe('the MCP readers', () => {
   });
 });
 
+describe('what a service on several machines says', () => {
+  it('has words for a value of this machine and for a sign-in that waits for a newer hub', () => {
+    expect(mcpReasonText('stays-here')).toContain('separate service');
+    const code = 'the hub or the machine agent is of an earlier version and does not renew shared sign-ins';
+    expect(mcpProblemText(code)).toContain('goes on by itself');
+  });
+});
+
 describe('Settings → Connections → MCP servers', { timeout: 20_000 }, () => {
   it('starts with the intro line, the groups of the catalog folded, and a field for a server of one’s own', () => {
     render(<Host {...props()} />);
@@ -404,6 +419,29 @@ describe('Settings → Connections → MCP servers', { timeout: 20_000 }, () => 
       },
       // McpSection's binding does not need the form's popup hint.
     );
+  });
+
+  it('adds another account of a service of one’s own at an address, not of its own API', () => {
+    const own = (over: object) =>
+      readMcpServer(
+        server({
+          id: 'o1',
+          name: 'Tracker',
+          catalogId: 'custom-tracker',
+          auth: 'header',
+          custom: {},
+          ...over,
+        }),
+      );
+    const add = () => page().queryByRole('button', { name: 'Connect another account' });
+    const shown = (one: IMcpServer) =>
+      render(<Host {...props({ catalogOnly: true, item: one.id, mcp: { servers: [one], catalog } })} />);
+    const { unmount } = shown(own({}));
+    expect(add()).toBeTruthy();
+    unmount();
+    // Its keys are part of what it is: the machine makes another service of it, not another account.
+    shown(own({ transport: 'api', auth: 'env' }));
+    expect(add()).toBeNull();
   });
 
   it('asks which account a shared catalog address means', () => {

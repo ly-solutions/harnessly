@@ -182,6 +182,8 @@ type source struct {
 	Secrets     []string `json:"secrets"`
 	// app: the installation's values for ${install:<name>} of the package, which the hub adds
 	Install map[string]string `json:"install"`
+	// app: off for the whole organization
+	Off bool `json:"off"`
 	// plugin
 	Marketplace string `json:"marketplace"`
 	Plugin      string `json:"plugin"`

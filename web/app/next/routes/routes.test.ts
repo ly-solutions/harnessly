@@ -228,6 +228,12 @@ describe('routes', () => {
     expect(routePath({ kind: ROUTE.settings, section: null })).toBe('/settings');
     expect(routePath({ kind: ROUTE.settings, section: 'env' })).toBe('/settings/env');
     expect(routePath({ kind: ROUTE.settings, section: 'hosts', item: 'm1' })).toBe('/settings/hosts/m1');
+    // «Environment» opens at one of its parts; a part it does not have is the page itself.
+    const browser = { kind: ROUTE.settings, section: 'env', part: 'browser' } as const;
+    expect(routePath(browser)).toBe('/settings/env#browser');
+    expect(parseRoute('/settings/env#browser')).toEqual(browser);
+    expect(parseRoute('/settings/env#nope')).toEqual({ kind: ROUTE.settings, section: 'env' });
+    expect(parseRoute('/settings/look#browser')).toEqual({ kind: ROUTE.settings, section: 'look' });
     for (const section of SETTINGS_SECTIONS) {
       const route = { kind: ROUTE.settings, section } as const;
       expect(parseRoute(routePath(route))).toEqual(route);

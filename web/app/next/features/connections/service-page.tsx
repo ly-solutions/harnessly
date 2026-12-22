@@ -408,8 +408,11 @@ const ServicePage = ({
     server !== null &&
     server.enabled &&
     entry !== null &&
-    server.custom === null &&
-    (isKeyed(server) || server.auth === MCP_AUTH.header || server.auth === MCP_AUTH.oauth);
+    // The machine adds an account of a person's own service only at an address: a local program or an API of their own
+    // is made with its keys, one service each.
+    (isKeyed(server)
+      ? server.custom === null
+      : server.auth === MCP_AUTH.header || server.auth === MCP_AUTH.oauth);
   const name = server === null ? (entry?.name ?? '') : server.name;
   const catalogId = entry === null ? '' : entry.id;
   const { line, rest: longAbout } = entry === null ? { line: '', rest: '' } : aboutParts(entry);

@@ -82,6 +82,14 @@ type device struct {
 
 func openDevice(t *testing.T, url, start string) *device {
 	t.Helper()
+	d := dialDevice(t, url, start)
+	d.until("ready", "")
+	return d
+}
+
+// dialDevice starts a dictation without waiting for the machine to be ready.
+func dialDevice(t *testing.T, url, start string) *device {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	t.Cleanup(cancel)
 	ws, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(url, "http")+"/api/voice", nil)
@@ -107,7 +115,6 @@ func openDevice(t *testing.T, url, start string) *device {
 		}
 	}()
 	d.text(start)
-	d.until("ready", "")
 	return d
 }
 
@@ -259,7 +266,7 @@ func TestChatGPTWholeRecording(t *testing.T) {
 	for len(recording) < 55*32000 { // 55 s
 		recording = append(recording, spoken(1, 2, 3)...)
 	}
-	text, err := voice.Transcribe(context.Background(), bytes.NewReader(recording), "ru", "chatgpt")
+	text, _, err := voice.Transcribe(context.Background(), bytes.NewReader(recording), "ru", "chatgpt")
 	if err != nil || strings.Count(text, "w1 w2 w3") != strings.Count(string(recording), string(spoken(1, 2, 3))) {
 		t.Fatalf("%v: %q", err, text)
 	}

@@ -434,7 +434,12 @@ const ServerManage = ({
       <Reveal open={panel === PANEL.remove}>
         <div className="hx-svc-manage__panel">
           <p className="hx-svc-manage__confirm">
-            {t('next.connections.mcp.disconnectSure', { name: server.name })}
+            {t(
+              server.shared
+                ? 'next.connections.mcp.disconnectSureShared'
+                : 'next.connections.mcp.disconnectSure',
+              { name: server.name },
+            )}
           </p>
           <div className="hx-svc-manage__buttons">
             <SetButton tone="danger" busy={busy === ACTION.remove} onClick={() => void remove()}>

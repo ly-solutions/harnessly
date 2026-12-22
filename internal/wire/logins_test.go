@@ -104,6 +104,24 @@ func TestLoginPages(t *testing.T) {
 			t.Errorf("%s: %d, want %d", name, code, c.want)
 		}
 	}
+	// What came with the install of a missing CLI goes to a page that reads it, and to no other.
+	failed := wire.LoginNotInstalled
+	f.flow = &wire.LoginFlow{ID: strings.Repeat("a1", 16), Provider: wire.ProviderCodex, Mode: wire.LoginDevice,
+		State: wire.LoginFailed, Input: wire.LoginInputNone, StartedAt: 1, ExpiresAt: 2, Reason: &failed, Detail: "no room"}
+	for path, want := range map[string]string{"": "", "?caps=logininstall": "no room"} {
+		st = wire.LoginStatus{}
+		if code := g.do("GET", "/api/v2/agents/codex/login"+path, nil, &st); code != 200 || st.Flow.Detail != want {
+			t.Fatalf("%q: %d %+v", path, code, st.Flow)
+		}
+	}
+	f.flow = &wire.LoginFlow{ID: strings.Repeat("a1", 16), Provider: wire.ProviderCodex, Mode: wire.LoginDevice,
+		State: wire.LoginStarting, Input: wire.LoginInputNone, StartedAt: 1, ExpiresAt: 2, Installing: true}
+	for path, want := range map[string]bool{"": false, "?caps=logininstall": true} {
+		st = wire.LoginStatus{}
+		if code := g.do("GET", "/api/v2/agents/codex/login"+path, nil, &st); code != 200 || st.Flow.Installing != want {
+			t.Fatalf("%q: %d %+v", path, code, st.Flow)
+		}
+	}
 	for name, c := range map[string]struct {
 		err  error
 		want int

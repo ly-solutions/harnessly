@@ -542,6 +542,21 @@ func (s *Service) SharedIDs() []string {
 	return out
 }
 
+// Names are the connections of this machine's list by id, without a look at the hub.
+func (s *Service) Names() (map[string]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f, err := s.readAll()
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]string, len(f.Connections))
+	for _, c := range f.Connections {
+		out[c.ID] = c.Name
+	}
+	return out, nil
+}
+
 // fresh says whether this machine has no list of its own yet.
 func (s *Service) fresh() bool {
 	_, err := os.Stat(s.file)

@@ -121,7 +121,7 @@ const Harness = ({
 
 const openProject = (name = 'Work') => {
   const project = screen.getByRole('button', { name }).closest('.hx-project')! as HTMLElement;
-  fireEvent.click(within(project).getByRole('button', { name: t('next.rowMenu.label') }));
+  fireEvent.click(within(project).getByRole('button', { name: 'Project actions' }));
 };
 const askDelete = async () => {
   openProject();

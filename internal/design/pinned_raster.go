@@ -1,6 +1,7 @@
 package design
 
 import (
+	"context"
 	"crypto/sha256"
 	"fmt"
 	"io"
@@ -39,7 +40,7 @@ func (a *API) pinnedRaster(w http.ResponseWriter, r *http.Request, lib *Library,
 	go func() { _ = srv.Serve(ln) }()
 	target := filepath.Join(dir, "page.jpg")
 	slots := a.L.thumbs()
-	slots.takeSlot(dir, true)
+	_ = slots.takeSlot(context.Background(), dir, true)
 	defer slots.freeSlot()
 	if r.Context().Err() != nil || !a.L.drawThumbAt(project, board, target, "http://127.0.0.1:"+strconv.Itoa(port), bin, true) {
 		publicText(w, 503, "Unavailable")

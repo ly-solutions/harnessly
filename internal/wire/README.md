@@ -339,6 +339,12 @@ event (`prompt_state`, `message_upsert`); the page never decides that a message 
     Legacy page's dictation socket. An empty body or an unknown `lang` is bad-request, a recording over 20 MB
     attachment-too-large, a machine that cannot recognize now unsupported, a recording that failed to decode or
     recognize internal, one that took over 2 minutes timeout. The text is for the composer's field; nothing is sent.
+    A failure the person can act on has words for them in `message`. Where the ChatGPT plan is what could not recognize,
+    no sign-in or a refused one is a 409 `conflict`, its limit a 429 `rate-limited`; a page that names the cap
+    (`?caps=voicereason`) is also told `reason`: `no-login` (the machine's Codex has no sign-in by a plan), `login` (it was
+    refused), `limit`, `closed` (OpenAI does not let this account or machine), `lost` (no answer). When the runtime's own
+    engine is in place it recognizes such a recording instead, on the machine, and `{text}` has `here` with the same
+    reason; no other cloud, key or server is ever put in place of the picked model.
 41. **Other origins.** The socket (`/api/v2/socket`), the terminal socket, `POST /api/v2/voice` and the writes to
     `.../terminals`, `PATCH /api/v2/me/settings` and `PATCH /api/v2/agent-settings/<provider>` (item 48) are refused 403
     `forbidden` when a page of another origin asks: the browser sends the session cookie
@@ -755,7 +761,12 @@ event (`prompt_state`, `message_upsert`); the page never decides that a message 
     `done`, `failed` (with a `reason`: `not-installed`, `start-failed`, `code-rejected`, `refused`, `timeout`),
     `cancelled`, `expired`. `GET .../login` answers the last flow (`{flow: null}` if none), `POST .../login/code`
     `{id, code}` hands the code to that flow (a stale `id` is `conflict`), `DELETE .../login` cancels. One flow a CLI at
-    a time (`conflict` for a second start); starts are limited (`rate-limited`). `PUT /api/v2/agents/codex/key` `{key}`
+    a time (`conflict` for a second start: the page reads the one that is on with `GET`); starts are limited
+    (`rate-limited`). A flow belongs to the machine and not to the request or the page that started it: the start answers
+    after 8 seconds at the latest, maybe with a flow still `starting`, and any page may read, finish or cancel it. A Codex
+    that is not on the machine is installed first: the flow is `starting` meanwhile, and a page that names the cap
+    (`?caps=logininstall`) gets `installing: true` and, when that failed (`not-installed`), `detail`, why, in the
+    person's words. `PUT /api/v2/agents/codex/key` `{key}`
     gives the CLI an API key on its standard input, `POST .../logout` signs it out; both answer `{ok: true}`. A page
     reads who is signed in from `GET /api/v2/agent-settings/{provider}` (`account`), as before. Writes are same-origin
     only; no answer carries a code or a key, and the code and the key are not logged. Claude takes no API key this way:
@@ -871,7 +882,8 @@ event (`prompt_state`, `message_upsert`); the page never decides that a message 
     next, one line of at most 200 characters, for the empty composer: `by` `harness` when the agent's own CLI wrote it
     (Claude Code's prompt suggestion, read off its input box), `model` when harnessly asked a small model on the chat's
     own provider. It belongs to the turn it names: it goes when the person writes, a question or a permission opens or
-    another turn begins, and nothing but the person ever sends it. A page that shows the chat with an empty composer
+    another turn begins, and nothing but the person ever sends it. Background work that goes on (`bgAgents`) does not
+    hinder it. A page that shows the chat with an empty composer
     asks for one with `conversation.suggest {id, turnId}`, once a turn; `accepted` promises nothing (the hint comes on
     the record or does not), `refused{unsupported}` is a setting that makes none, `refused{conflict}` a chat that is at
     work, waits for an answer or has a queue, `refused{bad-request}` a turn that is not the last one or did not end

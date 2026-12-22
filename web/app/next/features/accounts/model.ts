@@ -4,7 +4,8 @@
 /** What the page shows of a login that runs on the machine. */
 export type LoginState =
   | { k: 'idle' }
-  | { k: 'starting' }
+  /** `installing`: the agent is not on the machine and is put there first, which takes a minute or two. */
+  | { k: 'starting'; installing: boolean }
   /** The code went to the CLI and the machine checks it. */
   | { k: 'checking' }
   /** The person opens `url` in a browser; `userCode` is the code to type there (a device login), `asksCode` says the

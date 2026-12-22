@@ -661,6 +661,10 @@ func waitDeckJobs(l *Library) {
 			}
 		}
 		s.mu.Unlock()
+		// A stopped job is over for the person before its browser is gone.
+		deckTurnMu.Lock()
+		busy = busy || deckTurnBusy
+		deckTurnMu.Unlock()
 		if !busy {
 			return
 		}

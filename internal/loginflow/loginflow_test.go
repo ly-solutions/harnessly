@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -18,8 +19,11 @@ import (
 const fakeCode = "fake-CODE_0123456789abcdef"
 
 type rig struct {
-	t       *testing.T
-	dir     string
+	t    *testing.T
+	dir  string
+	bins sync.Map // the CLIs on the machine, by provider
+	// install is what puts Codex there; nil leaves it missing.
+	install func(context.Context) error
 	s       *Service
 	changed chan wire.Provider
 }
@@ -35,19 +39,24 @@ func newRig(t *testing.T, claude, codex string) *rig {
 		}
 		return p
 	}
-	bins := map[wire.Provider]string{}
 	if claude != "" {
-		bins[wire.ProviderClaude] = write("claude", claude)
+		r.bins.Store(wire.ProviderClaude, write("claude", claude))
 	}
 	if codex != "" {
-		bins[wire.ProviderCodex] = write("codex", codex)
+		r.bins.Store(wire.ProviderCodex, write("codex", codex))
 	}
 	r.s = New(Config{
 		Bin: func(p wire.Provider) (string, error) {
-			if b, ok := bins[p]; ok {
-				return b, nil
+			if b, ok := r.bins.Load(p); ok {
+				return b.(string), nil
 			}
 			return "", errors.New("none")
+		},
+		Install: func(p wire.Provider) func(context.Context) error {
+			if p != wire.ProviderCodex || r.install == nil {
+				return nil
+			}
+			return r.install
 		},
 		Env:      func() []string { return []string{"PATH=/usr/bin:/bin", "HOME=" + dir, "OUT=" + dir, "TERM=dumb"} },
 		OnChange: func(p wire.Provider) { r.changed <- p },

@@ -176,31 +176,6 @@ func (r *recorder) say(format string, a ...any) {
 	}
 }
 
-// post sends a command and goes on without waiting for its answer; wait collects the answers.
-func (p *cdpPipe) post(method string, params map[string]any, session string) <-chan cdpReply {
-	ch := make(chan cdpReply, 1)
-	p.mu.Lock()
-	if p.closed {
-		p.mu.Unlock()
-		ch <- cdpReply{err: errors.New("CDP closed: " + method)}
-		return ch
-	}
-	id := p.nextID
-	p.nextID++
-	p.pending[id] = pendingCall{method: method, ch: ch}
-	msg := map[string]any{"id": id, "method": method, "params": params}
-	if session != "" {
-		msg["sessionId"] = session
-	}
-	b, _ := json.Marshal(msg)
-	_, err := p.in.Write(append(b, 0))
-	p.mu.Unlock()
-	if err != nil {
-		p.close(err)
-	}
-	return ch
-}
-
 func (r *recorder) input(method string, params map[string]any) {
 	r.pending = append(r.pending, r.pipe.post(method, params, r.session))
 }
@@ -1066,6 +1041,7 @@ func launchRecordBrowserNow(bin string, scale int) (*browser, error) {
 		_ = os.RemoveAll(profile)
 		return nil, err
 	}
+	noCoreDump(cmd.Process.Pid)
 	_ = toChrome.Close()
 	_ = fromChrome.Close()
 	b := &browser{cmd: cmd, profile: profile, exited: make(chan struct{}), cdp: newCDPPipe(ours, theirs)}

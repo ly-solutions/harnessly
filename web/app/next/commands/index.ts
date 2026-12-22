@@ -28,7 +28,7 @@ import type {
   TurnId,
 } from '@/next/protocol/v2';
 
-export { retryCommand, runCommand, type OpHandle } from '@/next/commands/run';
+export { retryCommand, runCommand, settleLong, unanswered, type OpHandle } from '@/next/commands/run';
 export {
   cancelMessage,
   flushOutbox,
@@ -76,10 +76,17 @@ export const interrupt = (m: MachineId, conversationId: ConvId, pauseQueue = tru
 
 /**
  * Goes on from before the message that opened turn `entryId` with `text` instead; `files` returns the folder to how it
- * was then too. The feed after it comes as feed_reset.
+ * was then too. The feed after it comes as feed_reset. It may take longer than an answer is waited for (settleLong);
+ * sent again with the opId it had, it is done once.
  */
-export const rewind = (m: MachineId, id: ConvId, entryId: TurnId, text: string, files: boolean) =>
-  runCommand(m, 'rewind', { id, entryId, text, files });
+export const rewind = (
+  m: MachineId,
+  id: ConvId,
+  entryId: TurnId,
+  text: string,
+  files: boolean,
+  opId?: string,
+) => runCommand(m, 'rewind', { id, entryId, text, files }, opId);
 
 /** Takes back the last rewind while its undoUntil has not passed. */
 export const undoRewind = (m: MachineId, id: ConvId) => runCommand(m, 'rewind.undo', { id });

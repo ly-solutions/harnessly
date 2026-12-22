@@ -29,7 +29,6 @@ import (
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/privatefile"
-	"github.com/ly-solutions/harnessly/internal/secrets"
 )
 
 const (
@@ -717,6 +716,9 @@ func (s *Service) localEnvOf(srv Server) (map[string]string, error) {
 		}
 	}
 	cr, err := s.readCred(srv.ID)
+	if errors.Is(err, errSafeAway) {
+		return nil, err
+	}
 	if err != nil {
 		if srv.Auth == AuthOAuth {
 			return nil, ErrSignInRequired
@@ -742,11 +744,8 @@ func (s *Service) localEnvOf(srv Server) (map[string]string, error) {
 		cr.Env = map[string]string{}
 	}
 	for k, safeName := range cr.EnvSafe {
-		if safeName == "" || secrets.IntegrationCredential(safeName) {
-			continue
-		}
-		if raw, rerr := s.secrets.Reveal(safeName); rerr == nil && strings.TrimSpace(raw) != "" {
-			cr.Env[k] = strings.TrimSpace(raw)
+		if v, ok := s.valueOf(srv.ID, safeName); ok {
+			cr.Env[k] = v
 		}
 	}
 	applyDefaults(cr.Env)

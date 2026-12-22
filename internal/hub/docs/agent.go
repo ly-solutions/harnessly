@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ly-solutions/harnessly/internal/docsreader"
 	"github.com/ly-solutions/harnessly/internal/hub/link"
 	"github.com/ly-solutions/harnessly/internal/hub/store"
 	"github.com/ly-solutions/harnessly/internal/hubproto"
@@ -126,7 +127,8 @@ func (s *Service) publish(ctx context.Context, who Who, e publishEvent) Reply {
 		s.log.Error("doc_meta write failed", "slug", slug, "error", err)
 		return reply(http.StatusInternalServerError, "internal", "Не удалось записать документ")
 	}
-	body := map[string]any{"slug": slug, "version": out.Version.N, "created": out.Created}
+	// The address is the hub's word: a machine knows neither the hub's public address for certain nor its reader's path.
+	body := map[string]any{"slug": slug, "version": out.Version.N, "created": out.Created, "url": docsreader.Of(s.ReaderAddress()).URL(slug)}
 	if strings.EqualFold(e.Visibility, "public") {
 		if u, pub, err := s.art.setPublic(ctx, slug, true); err == nil && pub {
 			body["publicUrl"] = u

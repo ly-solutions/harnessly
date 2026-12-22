@@ -113,7 +113,8 @@ comes once more: half an hour before it, or halfway through a shorter wait (Clau
 The default is `person` because a card is a question to the person, often one their own rule put there. Handing it to an
 agent is a decision, so an update does not make it for them, and an agent's request to change the setting is confirmed by
 the person on a card like any other. Who leaves work running overnight sets `parent`:
-`harnessly settings set runtime.delegation.answers parent --why "…"`.
+`harnessly settings set runtime.delegation.answers parent --why "…"`. The yes holds on all the person's machines
+([settings sync](../hub/settings-sync.md#what-lets-agents-do-more)), and so does going back to `person`.
 
 ### How a chat answers
 

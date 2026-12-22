@@ -36,6 +36,8 @@ import AccountsSection, {
   type VendorCards,
 } from '@/next/features/settings/accounts-section';
 import LoginPanel from '@/next/features/accounts/login-panel';
+import VoiceLogin from '@/next/features/accounts/voice-login';
+import { VOICE_LOGIN, type VoiceLoginWhy } from '@/next/stores/voice-login';
 import { AgentAccount, AgentFileNote } from '@/next/features/settings/agent-account';
 import AgentSection from '@/next/features/settings/agent-section';
 import { t } from '@/next/i18n';
@@ -264,7 +266,8 @@ const tailOf = (key: string) => `…${key.slice(-4)}`;
 
 const LOGINS: Record<string, LoginState> = {
   idle: { k: 'idle' },
-  starting: { k: 'starting' },
+  starting: { k: 'starting', installing: false },
+  installing: { k: 'starting', installing: true },
   device: { k: 'waiting', url: 'https://example.test/device', userCode: 'WDJB-MJHT', asksCode: false },
   code: { k: 'waiting', url: 'https://example.test/oauth', userCode: null, asksCode: true },
   failed: { k: 'failed', reason: 'Вход не завершился за пять минут. Попробуйте ещё раз' },
@@ -313,7 +316,7 @@ const SettingsScene = ({ state, check, login, page }: ISettingsSceneProps) => {
     seen: ['person@example.com', 'second@example.com'],
     key,
     onLogin: async () => {
-      setLoginState({ k: 'starting' });
+      setLoginState({ k: 'starting', installing: false });
       await later(null, 900);
       setLoginState(LOGINS.code);
       return null;
@@ -443,6 +446,50 @@ const SettingsScene = ({ state, check, login, page }: ISettingsSceneProps) => {
         <VendorKeys vendors={vendors} />
       </div>
     </div>
+  );
+};
+
+/** ?scene=voicelogin&login=idle|starting|installing|device|failed|done|free&why=missing|refused|change&plain=1 */
+const VoiceLoginScene = ({ login, why, plain }: { login: string; why: string; plain: boolean }) => {
+  const portalRef = useRef<HTMLDivElement>(null);
+  const [state, setState] = useState<LoginState>(
+    login === 'noinstall'
+      ? {
+          k: 'failed',
+          reason: t('next.login.installFailed', {
+            why: 'Не удалось скачать Codex: реестр npm не ответил. Проверьте сеть или прокси машины и попробуйте ещё раз.',
+          }),
+        }
+      : (LOGINS[login] ?? LOGINS.idle),
+  );
+  const plan = login === 'free' ? 'free' : 'plus';
+  return (
+    <PortalContext value={portalRef}>
+      <div className="hx-root hx-providers-dock">
+        <VoiceLogin
+          open
+          onClose={() => undefined}
+          machine="acme-vm"
+          why={(Object.values(VOICE_LOGIN) as string[]).includes(why) ? (why as VoiceLoginWhy) : 'missing'}
+          plain={plain ? 'person@example.org' : null}
+          login={state}
+          actions={{
+            onLogin: async () => {
+              setState(LOGINS.installing);
+              await later(null, 1500);
+              setState(LOGINS.device);
+              return null;
+            },
+            onSubmitCode: async () => null,
+            onCancelLogin: async () => setState(LOGINS.idle),
+          }}
+          seen={undefined}
+          done={login === 'done' || login === 'free' ? { email: 'person@example.org', plan } : null}
+          onAnother={() => undefined}
+        />
+        <div ref={portalRef} className="hx-portal" />
+      </div>
+    </PortalContext>
   );
 };
 
@@ -845,6 +892,14 @@ const ProvidersGallery = () => {
   if (query.scene === 'continue') return <ContinueScene />;
   if (query.scene === 'picker') return <PickerScene />;
   if (query.scene === 'chat') return <PickerScene locked />;
+  if (query.scene === 'voicelogin')
+    return (
+      <VoiceLoginScene
+        login={String(query.login ?? '')}
+        why={String(query.why ?? '')}
+        plain={query.plain === '1'}
+      />
+    );
   return (
     <SettingsScene
       page={query.scene === 'codex' || query.scene === 'claude' ? query.scene : undefined}

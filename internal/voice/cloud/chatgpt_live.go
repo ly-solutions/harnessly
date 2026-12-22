@@ -81,8 +81,8 @@ var defaultPace = livePace{
 var liveNotices = map[string]locale.Text{
 	NoticeLimit: locale.T("The ChatGPT plan's recognition limit is reached. The recording goes on: it is tried again when you stop, and kept if that fails.",
 		"Лимит распознавания по подписке ChatGPT исчерпан. Запись идёт: попробую ещё раз после остановки, а если не выйдет — сохраню её."),
-	NoticeLogin: locale.T("ChatGPT did not accept the Codex sign-in: sign in again with codex login. The recording goes on and will be kept.",
-		"ChatGPT не принял вход Codex: войдите заново командой codex login. Запись идёт и сохранится."),
+	NoticeLogin: locale.T("ChatGPT did not accept this machine's sign-in. The recording goes on and will not be lost; sign in again after it.",
+		"ChatGPT не принял вход этой машины. Запись идёт и не пропадёт; войдите заново после неё."),
 	NoticeClosed: locale.T("ChatGPT refuses to recognize: this unofficial way may be closed. The recording goes on and will be kept; pick another model in Voice input.",
 		"ChatGPT отказывает в распознавании: возможно, этот неофициальный способ закрыт. Запись идёт и сохранится; выберите другую модель в «Голосовом вводе»."),
 	NoticeLost: locale.T("ChatGPT does not answer. The recording goes on; the words come when it is back.",
@@ -217,7 +217,7 @@ func runLive(ctx context.Context, opts Options, audio <-chan []byte, ev Events, 
 				break
 			}
 			if l.hear(b); l.held() > chatGPTHoldMax {
-				ev.Fail(msgPlanTooLong.String())
+				ev.Fail("", msgPlanTooLong.String())
 				return
 			}
 		case a := <-l.answers:
@@ -545,11 +545,11 @@ func (l *liveDictation) finish() {
 		if s.exact || s.heard() {
 			continue
 		}
-		why := msgPlanLate.String()
+		code, message := NoticeLost, msgPlanLate.String()
 		if l.last != nil {
-			why = l.last.message
+			code, message = l.last.code, l.last.message
 		}
-		l.ev.Fail(why)
+		l.ev.Fail(code, message)
 		return
 	}
 	l.ev.Final(l.text())

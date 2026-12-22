@@ -11,6 +11,7 @@ import {
 } from '@/next/features/providers/speech-keys';
 import { t } from '@/next/i18n';
 import type { MachineId } from '@/next/protocol/v2';
+import { useVoiceLogins } from '@/next/stores/voice-login';
 
 export type SpeechState = { k: 'loading' } | { k: 'failed'; text: string } | { k: 'ready'; keys: SpeechKeys };
 
@@ -21,6 +22,7 @@ const isMissing = (res: Exclude<Awaited<ReturnType<typeof loadSpeechKeys>>, { ok
 export const useSpeechKeys = (machine: MachineId) => {
   const [state, setState] = useState<SpeechState>({ k: 'loading' });
   const [attempt, setAttempt] = useState(0);
+  const logins = useVoiceLogins(machine);
 
   useEffect(() => {
     let live = true;
@@ -35,7 +37,7 @@ export const useSpeechKeys = (machine: MachineId) => {
     return () => {
       live = false;
     };
-  }, [machine, attempt]);
+  }, [machine, attempt, logins]);
 
   const onSave = useCallback(
     async (id: SpeechKeyId, key: string): Promise<string | null> => {

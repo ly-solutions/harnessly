@@ -249,13 +249,13 @@ func newV2Live(d deps, c *core) *v2Live {
 	}
 	moveStore := openMoveStore(d)
 	titler := newV2Titler(os.Getenv("RUNTIME_SIDE_CHAT_CONFIG"), agentEnvDir(d.DataDir))
-	summarizer := newV2Summarizer(titler, filepath.Join(d.DataDir, "v2", "turn-summaries"))
-	summarizer.models = v.machine.modelsOf
 	plan := &v2ComputerPlan{dataDir: d.DataDir, home: d.Home, runtimeFile: os.Getenv("RUNTIME_SIDE_CHAT_CONFIG"), envDir: agentEnvDir(d.DataDir)}
 	if c.agents != nil && c.agents.codexArgs.Profiles != nil {
 		plan.profiles = c.agents.codexArgs.Profiles
 	}
 	small := newV2Small(plan, v.machine.modelsOf)
+	summarizer := newV2Summarizer(titler, small, filepath.Join(d.DataDir, "v2", "turn-summaries"))
+	summarizer.models = v.machine.modelsOf
 	var noticesRT atomic.Pointer[convo.Runtime]
 	notices := newChatNotices(c, &noticesRT)
 	var projects atomic.Pointer[projectsFeed]
@@ -411,7 +411,13 @@ func newV2Live(d deps, c *core) *v2Live {
 	wire.SetRedactor(v.profiles.Redact)
 	if c.agents != nil && c.agents.checker != nil {
 		shellPath := cachedPath(c.agents.checker.ShellPath)
-		v.srv.Logins = v2Logins(d.Home, shellPath, func(provider wire.Provider) {
+		// A sign-in of Codex on a machine that has none installs it first: the person may have no terminal at hand.
+		installCodex := func(ctx context.Context) error {
+			err := newMachineProbe(d, nil).install(ctx, "codex")
+			safego.Go("machine refresh", func() { v.machine.refresh() })
+			return err
+		}
+		v.srv.Logins = v2Logins(d.Home, shellPath, installCodex, func(provider wire.Provider) {
 			c.agents.checker.Invalidate()
 			limitsAskers.signedIn(provider)
 			if provider == wire.ProviderClaude && d.ClaudeLive != nil {
@@ -426,7 +432,7 @@ func newV2Live(d deps, c *core) *v2Live {
 		})
 		// One more sign-in of Codex signs in and out in its own home; the profiles of the sign-ins follow.
 		codexHub.make = func(codexHome string, changed func(wire.Provider)) wire.LoginSource {
-			return v2LoginsIn(d.Home, codexHome, shellPath, func(p wire.Provider) {
+			return v2LoginsIn(d.Home, codexHome, shellPath, installCodex, func(p wire.Provider) {
 				changed(p)
 				safego.Go("Codex model refresh", func() { refreshCodexModels(context.Background(), d, true) })
 			})

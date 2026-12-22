@@ -10,18 +10,20 @@ import {
   type IVoiceSettings,
   type IVoiceState,
 } from '@/next/features/voice-live/api';
-import { Group, MenuRow, Note, SwitchRow } from '@/next/features/settings/rows';
+import { Group, MenuRow, Note, Row, SetButton, SwitchRow } from '@/next/features/settings/rows';
 import MascotPick from '@/next/features/voice-live/mascot-pick';
 import WakeSettings from '@/next/features/voice-live/wake-settings';
 import { t } from '@/next/i18n';
 import VoiceSessionSettings from '@/next/features/voice-live/settings-session';
 import type { MachineId } from '@/next/protocol/v2';
+import { openVoiceLogin, useVoiceLogins } from '@/next/stores/voice-login';
 
 const voiceLabel = (v: string) => v.charAt(0).toUpperCase() + v.slice(1);
 
 const VoiceLiveSettings = ({ machine }: { machine: MachineId }) => {
   const [state, setState] = useState<IVoiceState | null>(null);
   const [busy, setBusy] = useState(false);
+  const logins = useVoiceLogins(machine);
 
   useEffect(() => {
     let live = true;
@@ -31,7 +33,7 @@ const VoiceLiveSettings = ({ machine }: { machine: MachineId }) => {
     return () => {
       live = false;
     };
-  }, [machine]);
+  }, [machine, logins]);
 
   if (!state) return null;
   const kept = settingsOf(state);
@@ -98,7 +100,15 @@ const VoiceLiveSettings = ({ machine }: { machine: MachineId }) => {
       {state.ready && <WakeSettings machine={machine} />}
       {state.route === VOICE_ROUTE.key && <Note>{t('next.chatgpt.voice.byKey')}</Note>}
       {state.subscription && !state.signedIn && !state.hasKey && (
-        <Note>{t('next.chatgpt.voice.noLogin')}</Note>
+        <Row
+          type="link"
+          label={t('next.settings.voice.chatgptLogin.off')}
+          hint={t('next.chatgpt.voice.fail.noLogin')}
+        >
+          <SetButton tone="primary" icon="log-in" onClick={() => openVoiceLogin(machine)}>
+            {t('next.voice.signIn')}
+          </SetButton>
+        </Row>
       )}
     </Group>
   );

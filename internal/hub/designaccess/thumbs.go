@@ -36,6 +36,7 @@ type RenderJob struct {
 	SpaceID, MachineID, OwnerID, Prefix, Project, Board string
 	Rev                                                 int64
 	BoardW, BoardH                                      int
+	Who                                                 string // the person who waits for a check or an export
 }
 
 // RenderQueue is the hub's queue of the pictures its render worker draws (designrender.Service): with it the library's

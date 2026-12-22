@@ -33,8 +33,17 @@ type syncHub struct {
 	// answer, when it says something, is what every call is refused with; older: the hub does not know who.
 	code, reason string
 	older        bool
-	mu           sync.Mutex
-	calls        []string
+	// noLeases: the hub is of before the leases of the sign-ins.
+	noLeases bool
+	mu       sync.Mutex
+	calls    []string
+}
+
+// refuseAll makes every call refused with reason, "" none, while calls may be on their way.
+func (h *syncHub) refuseAll(reason string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.reason = reason
 }
 
 func (h *syncHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -46,8 +55,11 @@ func (h *syncHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	refuse := func(reason, code string) {
 		secretJSON(w, http.StatusBadGateway, map[string]string{"error": "refused", "reason": reason, "code": code})
 	}
-	if h.reason != "" {
-		refuse(h.reason, h.code)
+	h.mu.Lock()
+	reason, code := h.reason, h.code
+	h.mu.Unlock()
+	if reason != "" {
+		refuse(reason, code)
 		return
 	}
 	var out agent.SafeAnswer
@@ -58,7 +70,7 @@ func (h *syncHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			refuse(secrets.ReasonFailed, "")
 			return
 		}
-		out.Person = "tag"
+		out.Person, out.Leases = "tag", !h.noLeases
 	case hubproto.SecretsList:
 		var names []string
 		if names, err = h.kv.List(r.Context(), "p"); secrets.ReasonOf(err) == secrets.ReasonNotFound {
@@ -69,6 +81,12 @@ func (h *syncHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		out.Data, err = h.kv.Read(r.Context(), "p/"+req.Name)
 	case hubproto.SecretsWrite:
 		err = h.kv.Write(r.Context(), "p/"+req.Name, req.Data)
+	case hubproto.SecretsLease:
+		out.Lease, err = h.kv.Lease(r.Context(), "p/"+req.Name, req.Holder, req.Force)
+	case hubproto.SecretsSwap:
+		err = h.kv.Swap(r.Context(), "p/"+req.Name, req.Holder, req.Data)
+	case hubproto.SecretsRelease:
+		err = h.kv.Release(r.Context(), "p/"+req.Name, req.Holder)
 	case hubproto.SecretsDelete:
 		err = h.kv.Delete(r.Context(), "p/"+req.Name)
 	}

@@ -69,7 +69,7 @@ func (m *Made) config() outputs.Config {
 	if m.Links == nil {
 		return outputs.Config{}
 	}
-	return outputs.Config{DocsHost: m.Links.DocsHost, ReaderHost: m.Links.ReaderHost, ReaderPath: m.Links.ReaderPath}
+	return outputs.Config{DocsHost: m.Links.DocsHost, ReaderHost: m.Links.ReaderHost, ReaderPath: m.Links.ReaderPath, HubReader: m.Links.hubReader()}
 }
 
 func tsMs(e *jsvalue.Object) wire.Ms {

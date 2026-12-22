@@ -63,6 +63,8 @@ type Deps struct {
 	NoticeSlot NoticeSlotSink
 	// Docs answers the machines' doc.publish and doc.acl (internal/hub/docs); nil: nobody answers.
 	Docs DocsSink
+	// HubDocs is what the machines are told of the hub's documents (docs.Service.Told); nil: they are told nothing.
+	HubDocs func() *hubproto.HubDocs
 	// Proposals answers the machines' env.propose and env.own; nil: nobody answers.
 	Proposals EnvProposals
 	// TbotJoin answers the machines' tbot.join (internal/hub/tbotjoin); nil: nobody answers.
@@ -187,6 +189,7 @@ type Service struct {
 	projects  ProjectsSink
 	slot      NoticeSlotSink
 	docs      DocsSink
+	hubDocs   func() *hubproto.HubDocs
 	proposals EnvProposals
 	tbotJoin  TbotJoinSink
 	apns      APNsSink
@@ -217,7 +220,7 @@ type Service struct {
 
 // New makes the service.
 func New(d Deps) *Service {
-	s := &Service{cfg: d.Config, db: d.DB, auth: d.Auth, spaces: d.Spaces, reg: d.Reg, events: d.Spaces.Events(), tickets: d.Tickets, lim: d.Limiter, log: d.Log, now: d.Now, revoked: d.OnRevoked, onClaimed: d.OnClaimed, usage: d.Usage, budget: d.Budget, env: d.Env, design: d.Design, projects: d.Projects, slot: d.NoticeSlot, docs: d.Docs, proposals: d.Proposals, tbotJoin: d.TbotJoin, apns: d.APNs, automations: d.Automations, history: d.History, sources: d.Sources, prov: d.Provider, pub: d.Publisher, gate: d.Features, notice: d.Notice}
+	s := &Service{cfg: d.Config, db: d.DB, auth: d.Auth, spaces: d.Spaces, reg: d.Reg, events: d.Spaces.Events(), tickets: d.Tickets, lim: d.Limiter, log: d.Log, now: d.Now, revoked: d.OnRevoked, onClaimed: d.OnClaimed, usage: d.Usage, budget: d.Budget, env: d.Env, design: d.Design, projects: d.Projects, slot: d.NoticeSlot, docs: d.Docs, hubDocs: d.HubDocs, proposals: d.Proposals, tbotJoin: d.TbotJoin, apns: d.APNs, automations: d.Automations, history: d.History, sources: d.Sources, prov: d.Provider, pub: d.Publisher, gate: d.Features, notice: d.Notice}
 	s.fleetFeatures, s.envFeatures = d.FleetFeatures, d.EnvFeatures
 	s.res.init()
 	if s.now == nil {

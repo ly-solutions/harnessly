@@ -99,6 +99,8 @@ type Deps struct {
 	// EnvDir holds the env files (the proxy) the CLIs' scripts source first.
 	EnvDir string
 	Home   string
+	// Node finds npm and node where the login shell does not (FindNode); nil leaves it to the shell.
+	Node func() Node
 	// Changed is told after a CLI changed (a new version, a repointed link): the runtime drops what it cached of the
 	// CLIs and refreshes the model lists.
 	Changed func(cli string)
@@ -349,6 +351,13 @@ func ParseCopies(out string) []Copy {
 	return copies
 }
 
+func (u *Updater) node() Node {
+	if u.d.Node == nil {
+		return Node{}
+	}
+	return u.d.Node()
+}
+
 func (u *Updater) prefix(name string) string { return agents.EnvSourcePrefix(u.d.EnvDir, name) }
 
 func (u *Updater) login(ctx context.Context, timeout time.Duration, script string) (string, error) {
@@ -399,7 +408,7 @@ exit 0`
 
 // latest is the npm registry's latest version of the CLI's package; "" when npm is not there.
 func (u *Updater) latest(ctx context.Context, c CLI) (string, error) {
-	out, err := u.login(ctx, viewTimeout, u.prefix(c.Name)+"command -v npm >/dev/null 2>&1 || exit 0\nnpm view "+
+	out, err := u.login(ctx, viewTimeout, u.prefix(c.Name)+u.node().Before()+"command -v npm >/dev/null 2>&1 || exit 0\nnpm view "+
 		agents.ShellQuote(c.Package)+" version --silent --loglevel=error 2>&1")
 	if err != nil {
 		return "", err
@@ -432,14 +441,15 @@ func (u *Updater) install(ctx context.Context, c CLI, active Copy, version strin
 		root := filepath.Join(Dir(u.d.Home), c.Name)
 		dir := filepath.Join(root, version)
 		bin := filepath.Join(dir, "node_modules", ".bin", c.Name)
+		node := u.node()
 		script := `set -e
 command -v npm >/dev/null 2>&1 || { echo "нужен npm"; exit 127; }
 root=` + agents.ShellQuote(root) + `; v=` + agents.ShellQuote(version) + `
 mkdir -p "$root"; rm -rf "$root/$v.tmp"
 npm install --prefix "$root/$v.tmp" --no-save --no-fund --no-audit --loglevel=error ` + agents.ShellQuote(c.Package+"@"+version) + ` 2>&1
 "$root/$v.tmp/node_modules/.bin/codex" --version 2>&1 | head -n 1
-rm -rf "$root/$v"; mv "$root/$v.tmp" "$root/$v"`
-		out, err := u.login(ctx, setupTimeout, u.prefix(c.Name)+script)
+rm -rf "$root/$v"; mv "$root/$v.tmp" "$root/$v"` + node.After(`"$root/$v"`, c.Name)
+		out, err := u.login(ctx, setupTimeout, u.prefix(c.Name)+node.Before()+script)
 		if err != nil {
 			_ = os.RemoveAll(dir + ".tmp")
 			return "", errors.New("npm install: " + err.Error())

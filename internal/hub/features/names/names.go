@@ -25,5 +25,5 @@ func KnownFeature(name string) bool {
 var Switches = []string{"automation-triggers", "client-api", "connections-local-tools", "connections-shared",
 	"fleet-stale", "hub-access", "hub-apps-catalog", "hub-board-events", "hub-design-home", "hub-devices", "hub-dot",
 	"hub-dot-auto-send", "hub-dot-code-work", "hub-dot-incidents", "hub-dot-promises", "hub-dot-ship", "hub-efficiency",
-	"hub-eval", "hub-notices", "hub-projects", "hub-search", "hub-stats", "inbox-triage", "own-work",
+	"hub-eval", "hub-notices", "hub-projects", "hub-search", "hub-stats", "inbox-triage", "mcp-shared", "own-work",
 	"preview-slot-host", "prompt-launch", "providers-shared", "tbot-join"}

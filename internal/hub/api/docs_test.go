@@ -114,6 +114,10 @@ func TestDocsPublishCommentAndRights(t *testing.T) {
 	if string(res.Params["status"]) != "200" || !strings.Contains(string(res.Params["body"]), `"slug":"plan"`) {
 		t.Fatalf("publish result: %v", res.Params)
 	}
+	// The answer says where the document is read, on the hub's public address: the machine cannot know it.
+	if !strings.Contains(string(res.Params["body"]), `"url":"`+s.URL+`/agents/docs/plan"`) {
+		t.Fatalf("no address in the publish result: %s", res.Params["body"])
+	}
 	if len(fake.auths) != 1 || fake.auths[0] != "Bearer secret-token" {
 		t.Fatalf("token sent to the documents service: %v", fake.auths)
 	}
@@ -285,5 +289,29 @@ func TestDocsCommentsReachTheConversation(t *testing.T) {
 		if strings.Contains(c.Str("message"), "Fixed it") && !strings.Contains(c.Str("message"), "Раньше") {
 			t.Fatalf("the agent's reply went back to it: %v", c.Params)
 		}
+	}
+}
+
+// A machine learns with the hub's hello whether the hub keeps documents and where they are read.
+func TestMachinesAreToldOfTheHubsDocuments(t *testing.T) {
+	_, srv := newFakeArtifacts(t)
+	hello := func(opts ...hubtest.Option) string {
+		s := docsStack(t, opts...)
+		owner := s.SignIn("owner@example.com")
+		id, _ := owner.NewSpace("Acme")
+		a := owner.Machine(id, nil)
+		calls := a.Calls("hello")
+		if len(calls) == 0 {
+			t.Fatal("no hello")
+		}
+		return strings.ReplaceAll(string(calls[0].Params["docs"]), s.URL, "https://hub.example.com")
+	}
+	if got := hello(); got != `{"reader":""}` {
+		t.Errorf("a hub without documents: %s", got)
+	}
+	got := hello(hubtest.Env("HUB_DOCS", "on"), hubtest.Env("HUB_ARTIFACTS_URL", srv.URL), hubtest.Env("HUB_ARTIFACTS_TOKEN", "secret-token"),
+		hubtest.Env("HUB_DOCS_LEGACY_HOSTS", "old-docs.example.net"), hubtest.Env("HUB_ARTIFACTS_PUBLIC_URL", "https://docs.example.net"))
+	if got != `{"reader":"https://hub.example.com/agents/docs/","oldHosts":["old-docs.example.net","docs.example.net"]}` {
+		t.Errorf("a hub with documents: %s", got)
 	}
 }

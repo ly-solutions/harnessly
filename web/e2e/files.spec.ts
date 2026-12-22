@@ -160,6 +160,8 @@ test.beforeAll(async ({ browser }) => {
   writeFileSync(join(project(), 'terms.docx'), WORD(PARAGRAPHS));
   writeFileSync(join(project(), 'deck.pptx'), DECK());
   page = await browser.newPage();
+  // «What's new» comes down over the window, the pane's tabs included, and stays until the person puts it away.
+  await page.addLocatorHandler(page.getByRole('button', { name: 'Got it' }), (b) => b.click());
   await page.goto(`${rt.url}/`);
   const setup = page.getByTestId('setup-form');
   await setup.locator('input[name=password]').fill('correct horse');

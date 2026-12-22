@@ -49,57 +49,77 @@ test.afterAll(async () => {
   await rt?.stop();
 });
 
-test('1. the apps are cards in a grid; a card opens its app, the details open in a side sheet', async () => {
+test('1. the apps are cards in a grid; a card opens its app, the app opens its details', async () => {
   await page.goto(`${rt.url}/`);
   const setup = page.getByTestId('setup-form');
   await setup.locator('input[name=password]').fill(PASSWORD);
   await setup.locator('input[name=confirm]').fill(PASSWORD);
   await setup.locator('button[type=submit]').click();
   await expect(page.locator('.hx-app')).toBeVisible();
+  const gotIt = page.getByRole('button', { name: 'Got it' });
+  await gotIt.click();
 
   await go('/apps');
-  const cards = page.locator('.hx-appcard');
+  const cards = page.getByRole('region', { name: 'Mine' }).locator('.hx-appk');
   await expect(cards).toHaveCount(2);
-  const gotIt = page.getByRole('button', { name: 'Got it' });
-  if (await gotIt.isVisible()) await gotIt.click();
   const LARGE = { width: 1440, height: 900 };
   const PHONE = { width: 390, height: 844 };
-  const shoot = async (scheme: string, size: { width: number; height: number }) => {
+  const shoot = async (scheme: 'light' | 'dark', size: { width: number; height: number }) => {
+    await page.emulateMedia({ colorScheme: scheme });
     await page.setViewportSize(size);
-    if (await gotIt.isVisible()) await gotIt.click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', scheme);
     await expect(cards.first()).toBeVisible();
     await page.screenshot({ path: join(shots, `apps-${scheme}-${size.width}.png`) });
-    await page.locator('.hx-appcard__more').first().click();
-    const sheet = page.locator('.hx-appsheet');
-    await expect(sheet).toBeVisible();
+    const line = await cards.first().locator('.hx-appk__line').innerText();
+    await cards.first().getByRole('button').click();
+    await expect(page).toHaveURL(/\/apps\/[^/]+$/);
+    // On a phone the app's chat is the screen and the app slides over it.
+    if (size === PHONE) await page.locator('.hx-site__open').click();
+    // The details open beside the app from its own menu, and the same item closes them.
+    const about = async () => {
+      await page.locator('.hx-appstage').getByRole('button', { name: 'More', exact: true }).click();
+      await page.getByRole('menuitem', { name: 'About the app' }).click();
+    };
+    const details = page.locator('.hx-insp');
+    await about();
+    await expect(details).toBeVisible();
+    await expect(details).toContainText(line);
     await page.waitForTimeout(700);
-    await page.screenshot({ path: join(shots, `apps-sheet-${scheme}-${size.width}.png`) });
-    await page.keyboard.press('Escape');
-    await expect(sheet).toHaveCount(0);
+    await page.screenshot({ path: join(shots, `apps-details-${scheme}-${size.width}.png`) });
+    await about();
+    await expect(details).toHaveCount(0);
+    if (size === PHONE) await page.getByRole('button', { name: 'To the chat', exact: true }).click();
+    await go('/apps');
   };
   await shoot('light', LARGE);
   await shoot('light', PHONE);
-  await page.setViewportSize(LARGE);
-  await page.getByRole('button', { name: 'Dark theme' }).click();
   await shoot('dark', LARGE);
   await shoot('dark', PHONE);
-
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await cards.first().locator('.hx-appcard__open').click();
-  await expect(page).toHaveURL(/\/apps\/[^/]+/);
+  await page.setViewportSize(LARGE);
 });
 
 test('2. with «hubFirst» the tasks, merge requests and help go home; without it they open', async () => {
-  await go('/tasks');
-  await page.waitForTimeout(500);
-  expect(new URL(page.url()).pathname).toBe('/tasks');
+  await page.goto(`${rt.url}/agents/tasks`);
+  await expect(page.getByRole('tab', { name: 'Tasks and MRs', selected: true })).toBeVisible();
+  await expect(page).toHaveURL(`${rt.url}/agents/tasks`);
 
-  await page.evaluate(() => localStorage.setItem('hl:beta', JSON.stringify({ hubFirst: true })));
+  // The flag is a setting of the person, on every device of theirs: a page takes it from there, not from its own storage.
+  const setHubFirst = async (on: boolean) => {
+    await page.goto(`${rt.url}/agents/settings/more`);
+    const flag = page.getByRole('switch', { name: 'Management in the hub', exact: true });
+    await expect(flag).toBeChecked({ checked: !on });
+    const saved = page.waitForResponse(
+      (res) => res.request().method() === 'PATCH' && new URL(res.url()).pathname.endsWith('/me/settings'),
+    );
+    await flag.click();
+    expect((await saved).ok()).toBe(true);
+    await expect(flag).toBeChecked({ checked: on });
+  };
+  await setHubFirst(true);
   for (const path of ['/tasks', '/help', '/manage']) {
-    await page.goto(`${rt.url}/`);
-    await go(path);
+    await page.goto(`${rt.url}/agents${path}`);
+    await expect(page).toHaveURL(`${rt.url}/agents/`);
     await expect(page.locator('.hx-hello')).toBeVisible();
-    expect(new URL(page.url()).pathname).toBe('/agents/');
   }
-  await page.evaluate(() => localStorage.removeItem('hl:beta'));
+  await setHubFirst(false);
 });

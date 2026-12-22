@@ -7,7 +7,7 @@
 // runtime has said so — the other rows then slide to their new places.
 import AttachmentThumb from '@/next/ui/attachment-thumb';
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { LOGIN_COMMANDS } from '@/next/features/composer/agents';
+import { loginNote } from '@/next/features/composer/agents';
 import { readAutomation } from '@/next/features/composer/automation-context';
 import { readAnnotated } from '@/next/features/designly/annotation';
 import { attachedOf, REF_ICON, refKey } from '@/next/features/chat/attached';
@@ -101,11 +101,9 @@ const pauseNote = (
   provider: Provider | null,
 ): string => {
   const cause = launchCause(pause, launchFailure);
-  if (cause)
-    return t(cause, {
-      agent: provider ? t(`next.settings.accounts.name.${provider}`) : t('next.queue.agent'),
-      command: provider ? LOGIN_COMMANDS[provider] : '',
-    });
+  const agent = provider ? t(`next.settings.accounts.name.${provider}`) : t('next.queue.agent');
+  if (cause && launchFailure === 'login-required') return loginNote(provider ?? 'claude', agent);
+  if (cause) return t(cause, { agent });
   const key = pause ? PAUSE_KEYS[pause.reason] : undefined;
   return t(key ?? 'next.queue.paused');
 };

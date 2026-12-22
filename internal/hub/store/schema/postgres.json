@@ -3297,6 +3297,26 @@
         {
           "name": "disposition",
           "type": "text"
+        },
+        {
+          "name": "slide",
+          "type": "integer"
+        },
+        {
+          "name": "slides",
+          "type": "integer"
+        },
+        {
+          "name": "canceled",
+          "type": "integer"
+        },
+        {
+          "name": "note",
+          "type": "text"
+        },
+        {
+          "name": "waiters",
+          "type": "text"
         }
       ],
       "primaryKey": [
@@ -11507,6 +11527,38 @@
             "credential_id"
           ]
         }
+      ]
+    },
+    "person_machine_settings": {
+      "columns": [
+        {
+          "name": "user_id",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "name",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "value",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "set_at",
+          "type": "bigint",
+          "notNull": true
+        },
+        {
+          "name": "machine_id",
+          "type": "text"
+        }
+      ],
+      "primaryKey": [
+        "user_id",
+        "name"
       ]
     },
     "person_settings": {

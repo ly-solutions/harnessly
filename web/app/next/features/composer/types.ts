@@ -63,6 +63,8 @@ export type DockNotice =
       more: number;
       busy: boolean;
       failure: string | null;
+      /** A sign-in is what it waits for: opens it. */
+      onSignIn: (() => void) | null;
       /** No link to the machine: the take waits for it and is recognized by itself when it is back. */
       waiting: boolean;
       onRetry: () => void;

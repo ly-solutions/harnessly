@@ -41,6 +41,7 @@ import AccountsSection, {
   type VendorCards,
 } from '@/next/features/settings/accounts-section';
 import GptSwitch from '@/next/features/providers/gpt-switch';
+import { SPEECH_KEYS } from '@/next/features/providers/speech-keys';
 import SpeechKeyCards from '@/next/features/providers/speech-cards';
 import ChatGptSettings from '@/next/features/chatgpt/settings-card';
 import { ExtProvidersPage } from '@/next/bindings/settings-ext-providers';
@@ -712,9 +713,7 @@ export const ModelsPage = ({
       label: t('next.settings.speech.title'),
       category: 'media',
       icon: 'mic',
-      connected:
-        speech.k === 'ready' &&
-        Object.values(speech.keys).some((k) => typeof k === 'object' && k !== null && k.configured),
+      connected: speech.k === 'ready' && SPEECH_KEYS.some((id) => speech.keys[id].configured),
       onOpen: () => onOpenItem('media'),
     },
     {

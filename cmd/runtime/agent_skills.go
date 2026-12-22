@@ -59,6 +59,7 @@ func provisionAgentSkills(dataDir string) {
 	opts := agentskills.Options{
 		DataDir: dataDir, CodexHome: codexHomeDir(home), AntigravityConfigDir: filepath.Join(home, ".gemini", "config"), BinDir: agentBinDir(home),
 		Boards: integ.BoardsURL != "", Artifacts: integ.ArtifactsURL != "",
+		Documents: docsVia(),
 		MCPServer: env("RUNTIME_MCP_SERVER", "harnessly"),
 		Heavy:     heavyLaunchersOn(os.Getenv),
 	}
@@ -108,6 +109,11 @@ func defaultWorkspacePrompts() hooksetup.Prompts {
 
 func workspacePromptText(agentName string, integ integrations.Config) string {
 	var b strings.Builder
+	via := docsVia()
+	publishLine := ""
+	if via == docsHub || via == docsUnknown {
+		publishLine = "harnessly docs publish report.md --title \"Title\"   # a report for the person becomes a document: prints its address\n"
+	}
 	b.WriteString("# harnessly workspace\n\n")
 	b.WriteString("You are " + agentName + ", running in a tab of harnessly: a workspace where a person works next to coding agents. " +
 		"The conversation is on the left; a right pane beside it shows what you make (documents, boards, a browser, files, changes); " +
@@ -117,7 +123,7 @@ func workspacePromptText(agentName string, integ integrations.Config) string {
 	b.WriteString("## The `harnessly` command\n\n")
 	b.WriteString("It is on your PATH and finds the workspace by itself; there is nothing to log in to.\n\n")
 	b.WriteString("```bash\n" +
-		"harnessly open <link|file|port>   # show it to the person in the right pane (a document, a board, ./report.md, 4400)\n" +
+		"harnessly open <link|file|port>   # show it to the person in the right pane (a document's address, a board, a picture, 4400)\n" +
 		"harnessly deliver <file|folder>   # hand a file to the person (any type; a folder as a zip): a card in the chat, downloaded at once\n" +
 		"harnessly design export <project> \"<page>\"   # a Sinopia Studio page as one HTML file, handed to the person (--zip: the project)\n" +
 		"harnessly tab list                # the tabs of this workspace\n" +
@@ -125,7 +131,7 @@ func workspacePromptText(agentName string, integ integrations.Config) string {
 		"harnessly tab create -t codex-cli --notify --prompt - <<'EOF'   # the same with a long task read from stdin: no quoting to break\n" +
 		"harnessly tab status <id>         # is it working or waiting\n" +
 		"harnessly tab result <id>         # what its screen shows: read its answer\n" +
-		"harnessly docs publish report.md --title \"Title\" # publish a report to Documents\n" +
+		publishLine +
 		"harnessly docs search <words>     # the documentation of harnessly and of this team: read it before guessing\n" +
 		"harnessly docs add <section/page> # write down what the docs lacked, when the person agrees: it shows on /help\n" +
 		"harnessly app docs                # how to write a plugin or an app: the guide, with examples\n" +
@@ -139,6 +145,7 @@ func workspacePromptText(agentName string, integ integrations.Config) string {
 		"A chat you start only to check something: create it with `--test` (`delegate_task` with `test: true`), so it stays out of the person's chat list; " +
 		"`harnessly chat test current` marks the chat you are in.\n" +
 		"A `claude` or `codex` command typed into a shell tab starts it without the workspace's hooks.\n\n")
+	b.WriteString(documentsPromptText(via))
 	b.WriteString(trackerPromptText())
 	b.WriteString(designPromptText)
 	if !strings.EqualFold(strings.TrimSpace(os.Getenv("RUNTIME_BROWSER")), "off") {
@@ -201,10 +208,12 @@ func workspacePromptText(agentName string, integ integrations.Config) string {
 		b.WriteString("## Documents and boards\n\n")
 		if integ.ArtifactsURL != "" {
 			b.WriteString("- Documents: the `artifacts` command (catalog at " + integ.ArtifactsURL + "). Search before you write " +
-				"(`artifacts find …`). Publish a document for the person with `harnessly docs publish report.md --title \"…\"` " +
-				"(`--slug <slug>` for a new version of the same document): it goes through the hub, so it appears in the person's " +
-				"Documents app. `artifacts publish` writes past the hub and the document is not listed there; use it only when " +
-				"`harnessly docs publish` says there is no hub. Give the person the link it prints.\n")
+				"(`artifacts find …`).")
+			if via == docsHub {
+				b.WriteString(" `artifacts publish` writes past the hub, so the document is not listed in the person's Documents app: use it only when " +
+					"`harnessly docs publish` says there is no hub.")
+			}
+			b.WriteString("\n")
 		}
 		if integ.BoardsURL != "" {
 			b.WriteString("- Boards: the `boards` command (server at " + integ.BoardsURL + "). Read a board from its link with `boards read <link>`, " +

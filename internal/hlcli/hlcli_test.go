@@ -175,6 +175,10 @@ func runWith(t *testing.T, home string, env map[string]string, session string, a
 
 func TestOpenSendsTheDetectedTabFromTheOwnSession(t *testing.T) {
 	f := newFake(t)
+	report := filepath.Join(t.TempDir(), "report.md")
+	if err := os.WriteFile(report, []byte("# Report\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	cases := []struct {
 		arg, tab, target string
 	}{
@@ -190,8 +194,7 @@ func TestOpenSendsTheDetectedTabFromTheOwnSession(t *testing.T) {
 		{"PROJ-123", "task", "PROJ-123"},
 		{"app:acme.cashback", "app", "acme.cashback"},
 		{"app:acme.cashback/main", "app", "acme.cashback/main"},
-		{"/home/a/work/report.md", "files", "/home/a/work/report.md"},
-		{"notes/todo.md", "files", "/home/a/work/notes/todo.md"},
+		{report, "files", report},
 	}
 	for _, c := range cases {
 		r := f.run(t, "hs-me", "open", c.arg)
@@ -209,6 +212,51 @@ func TestOpenSendsTheDetectedTabFromTheOwnSession(t *testing.T) {
 		if !strings.Contains(r.out, "opened for the person") {
 			t.Errorf("%s: output %q", c.arg, r.out)
 		}
+	}
+}
+
+// Whether a word is a file or a published document is the runtime's to say: the command may see other files than the
+// runtime that opens them (the apps' wall, another host), so it refuses nothing by itself.
+func TestOpenLeavesAWordToTheRuntime(t *testing.T) {
+	f := newFake(t)
+	for _, c := range []struct {
+		args            []string
+		tab, target     string
+		name, mustExist any
+	}{
+		{[]string{"plan-x1"}, "files", "/home/a/work/plan-x1", "plan-x1", nil},
+		{[]string{"/data/media/j1/video.mp4"}, "files", "/data/media/j1/video.mp4", "/data/media/j1/video.mp4", nil},
+		{[]string{"files", "notes/none.md"}, "files", "/home/a/work/notes/none.md", nil, true},
+		{[]string{"artifacts", "plan-x1"}, "artifacts", "plan-x1", "plan-x1", nil},
+		{[]string{"4400"}, "browser", "4400", nil, nil},
+	} {
+		r := f.run(t, "hs-me", append([]string{"open"}, c.args...)...)
+		body := f.last().Body
+		cmd, _ := body["command"].(map[string]any)
+		if r.code != 0 || cmd["tab"] != c.tab || cmd["target"] != c.target || body["name"] != c.name || body["mustExist"] != c.mustExist {
+			t.Errorf("%v: %d %s sent %v", c.args, r.code, r.errs, body)
+		}
+	}
+}
+
+// Only a file named by its path alone asks for the word on publishing: `open files PATH` is about the file.
+func TestOpenAsksForTheHintOfABareFile(t *testing.T) {
+	f := newFake(t)
+	report := filepath.Join(t.TempDir(), "report.md")
+	if err := os.WriteFile(report, []byte("# Report\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if r := f.run(t, "hs-me", "open", report); r.code != 0 || f.last().Body["hint"] != true {
+		t.Errorf("bare: %+v %s", f.last(), r.errs)
+	}
+	if r := f.run(t, "hs-me", "open", "files", report); r.code != 0 || f.last().Body["hint"] != nil {
+		t.Errorf("open files: %+v %s", f.last(), r.errs)
+	}
+	var out bytes.Buffer
+	c := &cli{env: Env{Stdout: &out}}
+	c.printPane([]byte(`{"ok":true,"message":"opened","hint":"publish it"}`))
+	if out.String() != "opened\npublish it\n" {
+		t.Errorf("printed %q", out.String())
 	}
 }
 

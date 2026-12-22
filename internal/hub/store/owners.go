@@ -90,7 +90,7 @@ var DataKinds = []DataKind{
 	{Name: "moves of a machine's data", Owner: OwnerHub, Tables: []string{"migration_runs", "migration_objects"},
 		Keep: "no term", OwnerDeletes: "nothing: the journal of a move stays"},
 	{Name: "accounts and sign-in", Owner: OwnerHub,
-		Tables:       []string{"users", "identities", "passkeys", "sessions", "auth_challenges", "auth_events", "person_settings"},
+		Tables:       []string{"users", "identities", "passkeys", "sessions", "auth_challenges", "auth_events", "person_settings", "person_machine_settings"},
 		Keep:         "sessions and challenges until they expire; sign-in events 180 days; the rest no term",
 		OwnerDeletes: "an account is switched off, not deleted: its sessions end and its rows stay"},
 	{Name: "personal tokens of apps", Owner: OwnerHub, Tables: []string{"api_tokens"},

@@ -2561,6 +2561,31 @@ html[data-theme='dark'] .hx-ref[data-type='link'] {
     transform 160ms var(--hx-ease-out);
   pointer-events: none;
 }
+/* The edit of the message goes on, or did not go, with its editor closed: said without a hover. */
+.hx-rewindable__sent {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-self: flex-end;
+  justify-content: flex-end;
+  gap: 2px 6px;
+  max-width: 100%;
+  margin-top: 4px;
+  color: var(--hx-fg-3);
+  font-size: var(--hx-text-xs);
+}
+.hx-rewindable__sent > span:not(.hx-spin) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.hx-rewindable__sent[data-tone='fail'] {
+  color: var(--hx-danger);
+}
+@media (pointer: coarse) {
+  .hx-rewindable__sent > .hx-msg-user__act {
+    min-height: 36px;
+  }
+}
 .hx-rewindable__act {
   margin: 0;
   color: var(--hx-fg-3);
@@ -2632,6 +2657,7 @@ html[data-theme='dark'] .hx-ref[data-type='link'] {
 }
 .hx-rewind-edit__bar {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--hx-space-2);
 }
@@ -2715,6 +2741,38 @@ html[data-theme='dark'] .hx-ref[data-type='link'] {
 .hx-rewind-choice__opt > .hx-spin {
   margin-top: 3px;
 }
+/* The count of the files, under the choice it belongs to: it goes on, or it failed and can be made again. */
+.hx-rewind-choice__count {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  margin: -6px 0 4px 32px;
+  padding-right: 8px;
+  color: var(--hx-fg-3);
+  font-size: var(--hx-text-xs);
+}
+.hx-rewind-choice__count[data-k='ready'] {
+  margin: 0;
+  height: 0;
+}
+.hx-rewind-choice__counting {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.hx-rewind-choice__again {
+  margin: 0 0 0 -6px;
+}
+@media (pointer: coarse) {
+  .hx-rewind-choice__again {
+    min-height: 36px;
+  }
+}
+.hx-rewind-choice__again[aria-disabled='true'] {
+  opacity: 0.5;
+  cursor: default;
+}
 .hx-rewind-choice__files {
   display: flex;
   flex-direction: column;
@@ -2761,6 +2819,9 @@ html[data-theme='dark'] .hx-ref[data-type='link'] {
 .hx-rewind-choice__state[data-tone='fail'],
 .hx-rewound__state[data-tone='fail'] {
   color: var(--hx-danger);
+}
+.hx-rewound__state[data-at='line'] {
+  justify-content: center;
 }
 
 /* «Откатено N ходов»: a quiet line where the turns were; it opens to show them as they were. */

@@ -67,6 +67,8 @@ const (
 	StayPrivate = "private"
 	// StayCopy: it was imported from a machine that has not put its accounts into the list yet.
 	StayCopy = "copy"
+	// WaitName: this machine has another secret under the name of the entry's key, and goes on using its own.
+	WaitName = "name-here"
 	// WaitBad: the entry in the list is not one this version understands.
 	WaitBad = "bad-entry"
 )

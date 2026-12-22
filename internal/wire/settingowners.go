@@ -15,7 +15,8 @@ const (
 	// itself; a runtime on its own, with its one person, keeps it in <data>/v2/me.json.
 	OwnerPerson SettingOwner = "person"
 	// OwnerMachine: the setting is the machine's, the same for everyone who works on it. The machine keeps it; a hub
-	// only passes it on, and may keep a copy to show while the machine is away.
+	// only passes it on, and may keep a copy to show while the machine is away. The machine itself takes what its owner
+	// set to their other machines (docs/hub/settings-sync.md); the document is still the machine's.
 	OwnerMachine SettingOwner = "machine"
 )
 

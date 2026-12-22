@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/agent"
-	"github.com/ly-solutions/harnessly/internal/agents"
 	"github.com/ly-solutions/harnessly/internal/connections"
 	"github.com/ly-solutions/harnessly/internal/locale"
 	"github.com/ly-solutions/harnessly/internal/secrets"
@@ -83,10 +82,11 @@ func (c connRecord) InFile(name string) bool { return c.safe.Local.Has(name) }
 // refused: it never leaves its machine.
 func (c connRecord) Raise(person, name string) error {
 	err := c.safe.Raise(person, name, name, "", func(value string) error {
-		var cred connections.Credentials
+		cred := connections.Credentials{}
 		_ = json.Unmarshal([]byte(value), &cred)
+		cred[""] = value
 		for _, v := range cred {
-			if agents.ClaudeSubscriptionToken(v) {
+			if refuseSignIn(v) != nil {
 				return connections.ErrSignIn
 			}
 		}
@@ -236,8 +236,8 @@ func connectionsSyncItem(d deps) settingsctl.Item {
 	cs := connectionsFor(d)
 	return settingsctl.Item{Key: "sync.connections", Section: locale.Pick("Machines", "Машины"), Kind: settingsctl.KindBool,
 		Title: locale.Pick("Connections on all my machines", "Подключения на всех моих машинах"),
-		Description: locale.Pick("A tracker, wiki or code host connected, changed or removed here does the same on your other machines; the credentials lie in the hub's safe. MCP servers and their sign-ins stay on their machine.",
-			"Трекер, вики или хостинг кода, подключённый, изменённый или удалённый здесь, меняется и на других ваших машинах; учётные данные лежат в сейфе хаба. MCP-серверы и входы в них остаются на своей машине."),
+		Description: locale.Pick("A tracker, wiki or code host connected, changed or removed here does the same on your other machines; the credentials lie in the hub's safe.",
+			"Трекер, вики или хостинг кода, подключённый, изменённый или удалённый здесь, меняется и на других ваших машинах; учётные данные лежат в сейфе хаба."),
 		Shown: func() bool { return connSyncView(d, cs) != nil },
 		State: func() []string {
 			if v := connSyncView(d, cs); v != nil {

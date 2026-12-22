@@ -40,6 +40,12 @@ export const mcpProblemText = (problem: string): string => {
     "the server's package does not run": t('next.connections.mcp.problem.broken'),
     'the keys were refused': t('next.connections.mcp.problem.refused'),
     'did not answer': t('next.connections.mcp.problem.silent'),
+    'the hub or the machine agent is of an earlier version and does not renew shared sign-ins': t(
+      'next.connections.mcp.problem.paused',
+    ),
+    "this machine and the person's others have two different sign-ins for the service": t(
+      'next.connections.mcp.problem.two',
+    ),
   };
   return known[problem.trim()] ?? problem;
 };

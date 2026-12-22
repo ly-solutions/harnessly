@@ -42,6 +42,10 @@ func (h *v2Handoff) Draft(ctx context.Context, conv string, req wire.HandoffDraf
 	if !ok {
 		return wire.HandoffDraft{}, convo.ErrNotFound
 	}
+	if rec.Provider != wire.ProviderClaude && rec.Provider != wire.ProviderCodex {
+		// Only these fork a session to write in; no other agent's note is asked of Claude.
+		return wire.HandoffDraft{}, wire.ErrDraftUnsupported
+	}
 	session := sessionOf(rec)
 	if session == "" || req.Mode == wire.DraftResult && rec.Origin == nil {
 		return wire.HandoffDraft{}, wire.ErrDraftUnsupported

@@ -89,6 +89,18 @@ func TestRealKV2WithToken(t *testing.T) {
 	if c.kvVersion(context.Background()) != 2 {
 		t.Fatal("dev mount secret/ is KV v2")
 	}
+	// A new name is written once, also after its value was deleted and its metadata was not.
+	ctx, p := secrets.WithNew(context.Background()), "harnessly-test/new-name"
+	t.Cleanup(func() { _ = c.Delete(context.Background(), p) })
+	for round := range 2 {
+		if err := c.Write(ctx, p, map[string]string{"value": "one"}); err != nil {
+			t.Fatalf("round %d: %v", round, err)
+		}
+		if err := c.Write(ctx, p, map[string]string{"value": "two"}); err == nil || secrets.ReasonOf(err) != secrets.ReasonExists {
+			t.Fatalf("round %d, a taken name: %v", round, err)
+		}
+		admin(t, addr, root, http.MethodDelete, "secret/data/"+p, nil)
+	}
 }
 
 func TestRealKV1WithToken(t *testing.T) {

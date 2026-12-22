@@ -102,7 +102,7 @@ func TestDefaultOnUntilARowSaysOff(t *testing.T) {
 	if !g.On(ctx, "hub-design-home", "a@example.com", "m1") {
 		t.Fatal("Sinopia's home in one answer is on with no row")
 	}
-	for _, f := range []string{"connections-shared", "providers-shared"} {
+	for _, f := range []string{"connections-shared", "providers-shared", "mcp-shared"} {
 		if !g.On(ctx, f, "a@example.com", "m1") {
 			t.Fatalf("%s: the person's lists follow them with no row", f)
 		}

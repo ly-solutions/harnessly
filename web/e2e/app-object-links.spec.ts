@@ -157,6 +157,12 @@ test('pasted and newly published app objects open without enabling the app in th
     await tab('Example boards').click();
     await expect(frame('Example boards', 'published-board')).toBeVisible();
     await page.getByRole('button', { name: 'user Settings', exact: true }).click();
+    // The first visit to Settings offers its tour; the switch is on the Interface page.
+    await page.getByRole('dialog').getByRole('button', { name: 'Not now', exact: true }).click();
+    await page
+      .getByRole('navigation', { name: 'Settings sections' })
+      .getByRole('button', { name: 'Interface', exact: true })
+      .click();
     const autoOpen = page.getByRole('switch', { name: 'Documents and boards', exact: true });
     await expect(autoOpen).toBeVisible();
     await autoOpen.click();

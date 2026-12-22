@@ -48,6 +48,7 @@ func TestVoiceServerIsKeptAndItsKeyStaysOnTheMachine(t *testing.T) {
 	t.Setenv("RUNTIME_VOICE_SOCKET", "")
 	t.Setenv("RUNTIME_VOICE_ENGINE", "")
 	t.Setenv("RUNTIME_VOICE_WHISPER_BIN", "/bin/true")
+	t.Setenv("RUNTIME_VOICE_MODEL_FILE", "/bin/true")
 	t.Setenv("RUNTIME_VOICE_FFMPEG_BIN", "/bin/true")
 	routes := voiceEngineRoutes(deps{DataDir: dir, SessionOK: func(*http.Request) bool { return true }}, newVoice(dir))
 	call := func(method, body string) (int, string) {
@@ -72,6 +73,9 @@ func TestVoiceServerIsKeptAndItsKeyStaysOnTheMachine(t *testing.T) {
 	if b := usedBuiltin(dir); b == nil || !b.eng.UsesRemote() {
 		t.Fatal("the engine does not use the server")
 	}
+	if voiceHere(dir) {
+		t.Fatal("a server of the person's own makes up for the picked model: the audio would leave the machine")
+	}
 	// No key in a change keeps the saved one; the model changes.
 	if c, _ := call(http.MethodPut, `{"engine":"remote","url":"https://api.openai.com/v1","model":"gpt-4o-transcribe"}`); c != http.StatusOK {
 		t.Fatalf("keep key: %d", c)
@@ -86,6 +90,9 @@ func TestVoiceServerIsKeptAndItsKeyStaysOnTheMachine(t *testing.T) {
 	}
 	if usedBuiltin(dir).eng.UsesRemote() {
 		t.Fatal("still the server")
+	}
+	if !voiceHere(dir) {
+		t.Fatal("the built-in engine, in place, does not make up for the picked model")
 	}
 	if c, body := call(http.MethodGet, ""); c != http.StatusOK || !strings.Contains(body, `"large-v3-turbo"`) || !strings.Contains(body, `"medium":539212467`) {
 		t.Fatalf("models: %s", body)

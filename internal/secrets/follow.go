@@ -11,11 +11,12 @@ import (
 // and the move of one secret from the machine's file to the server.
 
 // Owner is whose machine this is, as the hub says it: a stable tag that names nobody, whether somebody else had the
-// machine before, and since when it is this person's (ms, 0: not known).
+// machine before, and since when it is this person's (ms, 0: not known). Leases: the hub and the agent know Leaser.
 type Owner struct {
 	Person string
 	Handed bool
 	Since  int64
+	Leases bool
 }
 
 type personKey struct{}
@@ -29,6 +30,17 @@ func withPerson(ctx context.Context, person string) context.Context {
 func PersonOf(ctx context.Context) string {
 	p, _ := ctx.Value(personKey{}).(string)
 	return p
+}
+
+type newKey struct{}
+
+// WithNew marks a write of the server as one of a new name: one that is taken is to be refused with ReasonExists.
+func WithNew(ctx context.Context) context.Context { return context.WithValue(ctx, newKey{}, true) }
+
+// OnlyNew says whether a write was marked as one of a new name.
+func OnlyNew(ctx context.Context) bool {
+	on, _ := ctx.Value(newKey{}).(bool)
+	return on
 }
 
 // ErrWhoUnknown: the hub (or the machine's agent) is of before the question and cannot say whose machine this is.
@@ -169,6 +181,9 @@ func (s *Safe) Raise(person, name, to, origin string, refused func(value string)
 			return err
 		}
 	}
+	if s.Local.Stays(value) {
+		return refuse(ReasonStays, nil)
+	}
 	names, err := r.Names()
 	if err != nil {
 		return err
@@ -207,4 +222,77 @@ func (r *Remote) create(person, name, value string, v View) error {
 		Projects: slices.Clone(v.Projects), Origins: slices.Clone(v.Origins)}
 	r.writeLedger(led)
 	return nil
+}
+
+// Leaser is a KV that lets one machine of the person at a time change a secret: the hub's safe.
+type Leaser interface {
+	// Lease answers one of hubproto's Lease words.
+	Lease(ctx context.Context, path, holder string, force bool) (string, error)
+	// Swap writes data while holder has the lease, and gives the lease up; ReasonLeaseLost when it has it no more.
+	Swap(ctx context.Context, path, holder string, data map[string]string) error
+	Release(ctx context.Context, path, holder string) error
+}
+
+func (r *Remote) leaser(name string) (Leaser, error) {
+	if !ValidName(name) {
+		return nil, refuse(ReasonBadName, nil)
+	}
+	l, ok := r.KV.(Leaser)
+	if !ok {
+		return nil, refuse(ReasonFailed, errors.New("the server keeps no leases"))
+	}
+	return l, nil
+}
+
+// Lease asks for the lease of a secret for holder, person as in ReadSys.
+func (r *Remote) Lease(person, name, holder string, force bool) (string, error) {
+	l, err := r.leaser(name)
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := ctxCall()
+	defer cancel()
+	return l.Lease(withPerson(ctx, person), r.path(name), holder, force)
+}
+
+// Swap writes the value of a secret under holder's lease and gives the lease up.
+func (r *Remote) Swap(person, name, holder, value string) error {
+	l, err := r.leaser(name)
+	if err != nil {
+		return err
+	}
+	switch {
+	case value == "":
+		return refuse(ReasonEmpty, nil)
+	case len(value) > MaxValue:
+		return refuse(ReasonTooLarge, nil)
+	}
+	ctx, cancel := ctxCall()
+	defer cancel()
+	if err := l.Swap(withPerson(ctx, person), r.path(name), holder, map[string]string{ValueKey: value}); err != nil {
+		return err
+	}
+	r.forgetList()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	led := r.readLedger()
+	e := led.Secrets[name]
+	if e == nil {
+		e = &View{Name: name, CreatedAt: r.now(), UsedBy: []Use{}}
+		led.Secrets[name] = e
+	}
+	e.UpdatedAt = r.now()
+	r.writeLedger(led)
+	return nil
+}
+
+// Release gives holder's lease up.
+func (r *Remote) Release(person, name, holder string) error {
+	l, err := r.leaser(name)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := ctxCall()
+	defer cancel()
+	return l.Release(withPerson(ctx, person), r.path(name), holder)
 }

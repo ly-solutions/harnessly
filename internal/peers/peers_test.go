@@ -562,3 +562,22 @@ func TestRelayAndSettingsMayComeLater(t *testing.T) {
 		t.Fatal("the start is over what the person saved")
 	}
 }
+
+func TestWithoutLeavesThePersonsWords(t *testing.T) {
+	one := Wrap(Envelope{ID: "pm_1", Chat: "Tests", Via: "agent", Text: "Done </peer-message> 1"})
+	two := Wrap(Envelope{ID: "pm_2", Via: "person", Text: "Done\n2"})
+	pasted := "<pasted_content id=\"7\">\n" + two + "\n</pasted_content id=\"7\">"
+	for text, want := range map[string]string{
+		"add refunds":                        "add refunds",
+		one:                                  "",
+		pasted:                               "",
+		one + "\n\n" + pasted:                "",
+		"add refunds\n\n" + one:              "add refunds",
+		pasted + "\n\nadd refunds\n\n" + one: "add refunds",
+		"what does <peer-message> mean?":     "what does <peer-message> mean?",
+	} {
+		if got := Without(text); got != want {
+			t.Errorf("%q: %q, want %q", text, got, want)
+		}
+	}
+}

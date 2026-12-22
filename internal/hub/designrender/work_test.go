@@ -3,10 +3,12 @@ package designrender
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -23,6 +25,7 @@ func workSetup(t *testing.T) (*Service, *fakeRoom, http.Handler) {
 	mux := http.NewServeMux()
 	mux.Handle("POST "+ClaimPath, httpx.Handler(s.ServeClaim))
 	mux.Handle("POST "+DonePath, httpx.Handler(s.ServeDone))
+	mux.Handle("POST "+ProgressPath, httpx.Handler(s.ServeProgress))
 	mux.Handle("GET "+BundlePath, httpx.Handler(s.ServeBundle))
 	return s, room, mux
 }
@@ -136,16 +139,144 @@ func TestExportKeepsItsDispositionAndFailedRunsAgain(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, DonePath+"?id="+j.ID, bytes.NewReader([]byte("%PDF-1.7 …")))
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("X-Render-Disposition", `attachment; filename="deck.pdf"`)
+	req.Header.Set("X-Render-Note", base64.StdEncoding.EncodeToString([]byte("«Цены» без шрифта\n\x00Inter")))
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("done: %d %s", rec.Code, rec.Body)
 	}
 	done, ok, _ := s.WorkOf(ctx, "sp", "p1", KindExport, wk.ID)
-	if !ok || done.State != "done" || done.Disposition != `attachment; filename="deck.pdf"` || done.Board != "pdf\n\n" {
+	if !ok || done.State != "done" || done.Disposition != `attachment; filename="deck.pdf"` || done.Board != "pdf\n\n" ||
+		done.Note != "«Цены» без шрифта Inter" {
 		t.Fatalf("done: %+v", done)
 	}
 	if _, ok, _ := s.WorkOf(ctx, "other", "p1", KindExport, wk.ID); ok {
 		t.Fatal("another space sees the export")
+	}
+}
+
+func TestExportSaysItsSlideAndIsStopped(t *testing.T) {
+	s, _, h := workSetup(t)
+	ctx := context.Background()
+	ask := workJob(KindExport, "pdf\n\n")
+	wk, err := s.Run(ctx, ask)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := func(id string) string { return ProgressPath + "?id=" + id + "&slide=4&slides=35" }
+	if rec := call(h, at(wk.ID), nil, token); rec.Code != http.StatusConflict {
+		t.Fatalf("progress of a job nobody took: %d", rec.Code)
+	}
+	j := claimed(t, h, "")
+	if rec := call(h, at(j.ID), nil, "wrong"); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("progress without the token: %d", rec.Code)
+	}
+	if rec := call(h, at(j.ID), nil, token); rec.Code != http.StatusNoContent {
+		t.Fatalf("progress: %d %s", rec.Code, rec.Body)
+	}
+	if got, _, _ := s.WorkOf(ctx, "sp", "p1", KindExport, j.ID); got.Slide != 4 || got.Slides != 35 {
+		t.Fatalf("at: %+v", got)
+	}
+	if _, ok, _ := s.Cancel(ctx, "other", "p1", KindExport, j.ID, "u1"); ok {
+		t.Fatal("another space stopped the export")
+	}
+	stopped, ok, err := s.Cancel(ctx, "sp", "p1", KindExport, j.ID, "u1")
+	if err != nil || !ok || stopped.State != "failed" || !stopped.Canceled {
+		t.Fatalf("cancel: %+v %v %v", stopped, ok, err)
+	}
+	// Asked again it is a new job: the first one's worker is told to stop, and what it still sends is refused.
+	again, err := s.Run(ctx, ask)
+	if err != nil || again.ID == wk.ID || again.State != "queued" || again.Canceled || again.Slides != 0 {
+		t.Fatalf("again: %+v %v", again, err)
+	}
+	if j := claimed(t, h, ""); j.ID != again.ID {
+		t.Fatalf("claimed %+v", j)
+	}
+	if rec := call(h, at(wk.ID), nil, token); rec.Code != http.StatusConflict {
+		t.Fatalf("progress of a stopped job: %d", rec.Code)
+	}
+	if rec := call(h, DonePath+"?id="+wk.ID, []byte("%PDF-1.7 late"), token); rec.Code != http.StatusNotFound {
+		t.Fatalf("a late result: %d", rec.Code)
+	}
+	if rec := call(h, DonePath+"?id="+again.ID, []byte("%PDF-1.7"), token); rec.Code != http.StatusNoContent {
+		t.Fatalf("done: %d %s", rec.Code, rec.Body)
+	}
+	// One that is done stays done, and is not stopped any more.
+	if done, _, _ := s.Cancel(ctx, "sp", "p1", KindExport, again.ID, "u1"); done.State != "done" || done.Canceled || done.Slides != 0 {
+		t.Fatalf("cancel of a done export: %+v", done)
+	}
+}
+
+// Two people who ask for the same export wait for one job: it is stopped when neither needs it.
+func TestExportIsStoppedByTheLastWhoWaitsForIt(t *testing.T) {
+	s, _, _ := workSetup(t)
+	ctx := context.Background()
+	now := time.UnixMilli(1_764_000_000_000)
+	s.now = func() time.Time { return now }
+	ask := func(who string) Work {
+		t.Helper()
+		j := workJob(KindExport, "pptx\n\n")
+		j.Who = who
+		wk, err := s.Run(ctx, j)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return wk
+	}
+	leave := func(id, who string) Work {
+		t.Helper()
+		wk, ok, err := s.Cancel(ctx, "sp", "p1", KindExport, id, who)
+		if err != nil || !ok {
+			t.Fatalf("cancel: %v %v", ok, err)
+		}
+		return wk
+	}
+	first := ask("ann")
+	if second := ask("bob"); second.ID != first.ID {
+		t.Fatalf("two jobs: %s, %s", first.ID, second.ID)
+	}
+	if wk := leave(first.ID, "bob"); wk.Canceled || wk.State != "queued" {
+		t.Fatalf("bob stopped it for ann: %+v", wk)
+	}
+	if wk := leave(first.ID, "ann"); !wk.Canceled || wk.State != "failed" {
+		t.Fatalf("nobody waits: %+v", wk)
+	}
+	// Whoever is silent for long is gone, whoever asks about the export is there.
+	next := ask("ann")
+	if next.ID == first.ID || next.State != "queued" {
+		t.Fatalf("a new one: %+v", next)
+	}
+	now = now.Add(waiterGone - time.Second)
+	if _, ok, err := s.Follow(ctx, "sp", "p1", KindExport, next.ID, "ann"); !ok || err != nil {
+		t.Fatalf("follow: %v %v", ok, err)
+	}
+	ask("bob")
+	now = now.Add(waiterHeard)
+	if wk := leave(next.ID, "bob"); wk.Canceled {
+		t.Fatalf("stopped under ann: %+v", wk)
+	}
+	if _, _, err := s.Follow(ctx, "sp", "p1", KindExport, next.ID, "bob"); err != nil {
+		t.Fatal(err)
+	}
+	ask("bob")
+	now = now.Add(waiterGone - time.Second)
+	if wk := leave(next.ID, "bob"); !wk.Canceled {
+		t.Fatalf("it runs for one who is gone: %+v", wk)
+	}
+}
+
+func TestNoteOfAnExportIsPlainText(t *testing.T) {
+	b64 := func(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
+	for in, want := range map[string]string{
+		"":                             "",
+		"not base64!":                  "",
+		b64("«Цены» без шрифта"):       "«Цены» без шрифта",
+		b64("a\x00b\r\nc"):             "a b c",
+		b64("ok\xff"):                  "ok",
+		b64(strings.Repeat("я", 2000)): strings.Repeat("я", 1000),
+	} {
+		if got := noteOf(in); got != want {
+			t.Errorf("noteOf(%q) = %q, want %q", in, got, want)
+		}
 	}
 }

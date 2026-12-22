@@ -614,6 +614,7 @@ func (p CustomPlan) pairs() []Pair {
 // SaveCustom keeps the service the plan describes: the card's yes. typed holds the keys the person typed, the safe
 // secrets the keys name are copied in. A new MCP server with OAuth is kept waiting for the person's sign-in.
 func (s *Service) SaveCustom(ctx context.Context, in CustomInput, typed map[string]string) (Server, *AuthStart, error) {
+	s.endChoices()
 	plan, err := s.PlanCustom(ctx, in, typed)
 	if err != nil {
 		return Server{}, nil, err
@@ -627,11 +628,16 @@ func (s *Service) SaveCustom(ctx context.Context, in CustomInput, typed map[stri
 	srv.Custom = &meta
 	if old := plan.Existing; old != nil {
 		srv.ID, srv.Slug, srv.CreatedAt, srv.Enabled = old.ID, old.Slug, old.CreatedAt, old.Enabled
+		srv.AuthRevision = old.AuthRevision
 	}
+	prev, err := s.readCred(srv.ID)
+	if errors.Is(err, errSafeAway) {
+		return Server{}, nil, err // the keys that are kept would be lost
+	}
+	// change is what this save does to the credentials. It is tried on c here and made in the end on what there is then
+	// (editCred): another machine may renew the sign-in while the service is asked.
+	change, moved := func(c cred) cred { return c }, false
 	var c cred
-	if prev, err := s.readCred(srv.ID); err == nil {
-		c = prev
-	}
 	switch in.Kind {
 	case CustomMCP:
 		p, err := s.probe(ctx, in.URL, in.Transport)
@@ -646,22 +652,38 @@ func (s *Service) SaveCustom(ctx context.Context, in CustomInput, typed map[stri
 			srv.HeaderName = "Authorization"
 		}
 		srv.Env = nil
+		other := false
 		if old := plan.Existing; old != nil && (old.URL != srv.URL || old.Auth != srv.Auth) {
-			c = cred{} // another server or another sign-in: the old keys and tokens are not its
+			other, moved = true, old.URL != srv.URL // the old keys and tokens are not its
 			s.dropFlows(old.ID)
 		}
-		var header http.Header
+		value, safe := "", ""
 		if len(in.Keys) == 1 && vals[in.Keys[0].Name] != "" {
-			name, value, herr := headerOf(srv.HeaderName, vals[in.Keys[0].Name])
-			if herr != nil {
+			var herr error
+			if _, value, herr = headerOf(srv.HeaderName, vals[in.Keys[0].Name]); herr != nil {
 				return Server{}, nil, herr
 			}
-			c.Header, header = value, http.Header{name: {value}}
-			if strings.TrimSpace(typed[in.Keys[0].Name]) == "" && in.Keys[0].Safe != "" {
-				c.HeaderSafe = in.Keys[0].Safe
-			} else {
-				c.HeaderSafe = ""
+			if strings.TrimSpace(typed[in.Keys[0].Name]) == "" {
+				safe = in.Keys[0].Safe
 			}
+		}
+		change = func(c cred) cred {
+			if other {
+				c = cred{}
+			}
+			if value != "" {
+				c.Header, c.HeaderSafe, c.For = value, safe, srv.URL
+			}
+			return c
+		}
+		c = change(prev)
+		if err := s.mayShare(srv, c); err != nil {
+			return Server{}, nil, err
+		}
+		var header http.Header
+		if value != "" {
+			name, _, _ := headerOf(srv.HeaderName, value)
+			header = http.Header{name: {value}}
 		} else if c.Header != "" && srv.Auth == AuthHeader {
 			header = http.Header{srv.HeaderName: {c.Header}}
 		}
@@ -683,9 +705,18 @@ func (s *Service) SaveCustom(ctx context.Context, in CustomInput, typed map[stri
 		if !slices.ContainsFunc(srv.Env, func(f EnvField) bool { return !f.Optional }) {
 			srv.Auth = AuthNone
 		}
-		env := mergedEnv(c.Env, vals)
-		c.Env = env
-		c.EnvSafe = mergedEnvSafe(c.EnvSafe, in.Keys, typed)
+		change = func(c cred) cred {
+			c = c.withEnv(in.Keys, vals, typed)
+			if len(vals) > 0 || c.For != "" {
+				c.For = srv.URL
+			}
+			return c
+		}
+		c = change(prev)
+		env := c.Env
+		if err := s.mayShare(srv, c); err != nil {
+			return Server{}, nil, err
+		}
 		if _, missing := envOfMissing(srv.Env, env); len(missing) > 0 {
 			srv.State = StateSignIn
 		} else {
@@ -705,9 +736,9 @@ func (s *Service) SaveCustom(ctx context.Context, in CustomInput, typed map[stri
 			srv.Auth = AuthNone
 		}
 		srv.URL = "stdio:" + in.ID
-		env := mergedEnv(c.Env, vals)
-		c.Env = env
-		c.EnvSafe = mergedEnvSafe(c.EnvSafe, in.Keys, typed)
+		change = func(c cred) cred { return c.withEnv(in.Keys, vals, typed) }
+		c = change(prev)
+		env := c.Env
 		runner.drop(srv.ID)
 		if _, missing := envOfMissing(srv.Env, env); len(missing) > 0 {
 			srv.State = StateSignIn
@@ -717,9 +748,23 @@ func (s *Service) SaveCustom(ctx context.Context, in CustomInput, typed map[stri
 			srv.Problem = problemOf(cerr)
 		}
 	}
-	if c.Header != "" || c.HeaderSafe != "" || c.OAuth != nil || len(c.Env) > 0 || len(c.EnvSafe) > 0 {
-		if err := s.writeCred(srv.ID, c); err != nil {
+	parted := false
+	if old := plan.Existing; old != nil && old.URL != srv.URL {
+		var changed bool
+		if parted, changed, err = s.partMoved(srv.ID, change); err != nil {
 			return Server{}, nil, err
+		} else if changed {
+			srv.AuthRevision++
+		}
+	}
+	// Tokens of the previous address go even when nothing takes their place: the new one must not get them.
+	if !parted && (len(vals) > 0 || moved || !sameJSON(c, cred{}) && !sameJSON(c, prev)) {
+		changed, err := s.editCred(srv.ID, change)
+		if err != nil {
+			return Server{}, nil, err
+		}
+		if changed && plan.Existing != nil {
+			srv.AuthRevision++
 		}
 	}
 	s.mu.Lock()
@@ -739,6 +784,12 @@ func (s *Service) SaveCustom(ctx context.Context, in CustomInput, typed map[stri
 		return Server{}, nil, err
 	}
 	return srv, authStart(srv), nil
+}
+
+// withEnv is the credentials with the keys a save of the service gives.
+func (c cred) withEnv(keys []CustomKey, vals, typed map[string]string) cred {
+	c.Env, c.EnvSafe = mergedEnv(c.Env, vals), mergedEnvSafe(c.EnvSafe, keys, typed)
+	return c
 }
 
 // mergedEnv is the old keys with the new ones over them.

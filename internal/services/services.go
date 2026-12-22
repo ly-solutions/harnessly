@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/connections"
+	"github.com/ly-solutions/harnessly/internal/docsreader"
 	"github.com/ly-solutions/harnessly/internal/files"
 	"github.com/ly-solutions/harnessly/internal/jscompat"
 )
@@ -57,6 +58,8 @@ type Config struct {
 	PortalOrigins []string
 	ReaderHost    string
 	ReaderPath    string
+	// HubReader is where the machine's hub shows its documents (internal/docsreader); nil for none.
+	HubReader func() docsreader.Reader
 	// TaskKey is a task key the task card serves.
 	TaskKey *regexp.Regexp
 	// AvatarPath is the route that serves tracker avatars, as the page loads it.

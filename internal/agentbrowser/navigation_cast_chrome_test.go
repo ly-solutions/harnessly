@@ -30,6 +30,36 @@ func TestChromeScreencastDuringNavigation(t *testing.T) {
 	}
 }
 
+// A resize that comes together with a navigation must not leave the viewers with the page at its old size: Chrome sends
+// no frame of its own then when the page stays still.
+func TestChromeScreencastAfterResizeOfStillPage(t *testing.T) {
+	_, i := contractBrowser(t, "headless")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "<h1>Page</h1>") }))
+	defer server.Close()
+	size := Viewport{Mode: "fit", W: 631, H: 657, DPR: 1}
+	// Without the repaint about every fourth round gets no new frame, so the rounds together are sure to catch it.
+	for n := range 24 {
+		tab, err := i.NewTab(t.Context(), "chat", "person", "about:blank")
+		must(t, err)
+		v, err := i.Watch(t.Context(), tab.ID)
+		must(t, err)
+		_, err = i.Call(t.Context(), tab.ID, "Page.navigate", map[string]any{"url": server.URL})
+		must(t, err)
+		time.Sleep(time.Duration(n%8) * 20 * time.Millisecond)
+		must(t, i.SetViewport(t.Context(), tab.ID, size))
+		var last Frame
+		for deadline := time.After(5 * time.Second); last.Width != size.W || last.Height != size.H; {
+			select {
+			case last = <-v.Frames():
+			case <-deadline:
+				t.Fatalf("round %d: the last frame is %dx%d, the page %dx%d", n, last.Width, last.Height, size.W, size.H)
+			}
+		}
+		v.Close()
+		must(t, i.CloseTab(t.Context(), tab.ID))
+	}
+}
+
 // Exercise selection cancellation while Chrome is starting or stopping its stream.
 func TestChromeScreencastAfterCanceledWatches(t *testing.T) {
 	for _, mode := range []string{"headless", "xvfb"} {

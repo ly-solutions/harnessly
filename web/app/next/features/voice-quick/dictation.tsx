@@ -17,10 +17,12 @@ import { t } from '@/next/i18n';
 import { useActiveMachine } from '@/next/stores/machines';
 import { patchSettings, useVoiceSettings, withVoiceEngine, type VoiceEngineId } from '@/next/stores/me';
 import { setVoicePrefs, useVoicePrefs, VOICE_LANGS, type TVoiceLang } from '@/next/stores/voice';
+import { openVoiceLogin, useVoiceLogins } from '@/next/stores/voice-login';
 import { toast } from '@/next/ui/toast';
 
 const useSpeechKeysOf = (): SpeechKeys | null => {
   const machine = useActiveMachine();
+  const logins = useVoiceLogins(machine);
   const [keys, setKeys] = useState<SpeechKeys | null>(null);
   useEffect(() => {
     if (!machine) return;
@@ -31,7 +33,7 @@ const useSpeechKeysOf = (): SpeechKeys | null => {
     return () => {
       live = false;
     };
-  }, [machine]);
+  }, [machine, logins]);
   return keys;
 };
 
@@ -49,6 +51,7 @@ const DictationQuick = ({ sub, setSub, onNavigate }: IBodyProps) => {
   const prefs = useVoicePrefs();
   const voice = useVoiceSettings();
   const keys = useSpeechKeysOf();
+  const machine = useActiveMachine();
   useReturnFocus(sub, root);
 
   // Pessimistic, as in the settings: the choice moves when the account has kept it.
@@ -56,6 +59,10 @@ const DictationQuick = ({ sub, setSub, onNavigate }: IBodyProps) => {
     void patchSettings({ voice: withVoiceEngine(voice, engine as VoiceEngineId) }).then((res) => {
       if (res.r !== 'accepted') toast(t('next.settings.failed'), { tone: 'error' });
     });
+    if (engine === 'chatgpt' && machine && !keys?.chatgpt) {
+      onNavigate();
+      openVoiceLogin(machine);
+    }
   };
 
   const langs: IOption[] = VOICE_LANGS.map((value) => ({

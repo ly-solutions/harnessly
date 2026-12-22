@@ -132,7 +132,7 @@ const ProjectMenu = ({
     return (
       <SheetMenu
         trigger={trigger}
-        label={t('next.rowMenu.label')}
+        label={t('next.sidebar.projectActions')}
         className="hx-cmenu hx-sheet-phone"
         view={view}
         defaultOpen={defaultOpen}
@@ -156,7 +156,7 @@ const ProjectMenu = ({
       <MenuPanel
         actions={menuActions}
         className="hx-cmenu"
-        label={t('next.rowMenu.label')}
+        label={t('next.sidebar.projectActions')}
         view={view}
         side="bottom"
         align={at ? 'start' : 'end'}

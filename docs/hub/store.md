@@ -340,19 +340,21 @@ Sign in to each subscription on the new machine. See [chat recovery](resume.md).
 | --- | --- | --- |
 | API accounts with their keys | the hub's safe, by itself | below |
 | connections to trackers, wikis and code hosts with their credentials | the hub's safe, by itself | [connections](../connections.md) |
+| MCP services (mail, calendars, own APIs and servers) with their sign-ins | the hub's safe, by itself | [MCP servers as connections](../mcp-connections.md#on-every-machine-of-the-person) |
 | Claude's memory notes of the projects that have a folder there | the hub's memory, by itself where the hub keeps it | [memory sync](memory-sync.md) |
+| the settings of harnessly itself | the hub, by itself; no safe is needed | [settings sync](settings-sync.md) |
 | the Claude profile (settings, skills, agents, commands, hooks) | the store, once the person turns `sync.profile` on | above |
 
 These stay on their machine: Claude sign-ins (`~/.claude/.credentials.json`, `~/.claude.json` and the extra ones), CLI login
-files, browser cookies and private keys, which nothing here reads; MCP servers and their sign-ins; speech keys; local
-servers and accounts with a proxy; the settings of the runtime; the folders of the projects themselves. Everything goes
+files, browser cookies and private keys, which nothing here reads; MCP servers that are programs of the machine, at its own address or in an agent's own config; speech keys; local
+servers and accounts with a proxy; the variables, paths and policy of the machine; the folders of the projects themselves. Everything goes
 only between machines of one person that the person has accepted in the hub; a machine that is revoked, disabled or
-handed over and not accepted gets nothing. Settings → Machines shows the first three in one group, with what did not come
+handed over and not accepted gets nothing. Settings → Machines shows the first four in one group, with what did not come
 and why.
 
 ### API accounts
 
-On machines whose safe is the hub's (`RUNTIME_SECRETS_MODE=hub`) the model providers a person connected with a key
+On machines whose safe is the hub's ([the move](../safe.md#moving-a-machine-to-the-hubs-safe)) the model providers a person connected with a key
 (Settings → Providers) follow them by themselves: an account added, changed or removed on one machine is the same on
 their others, and a new machine has them soon after it is linked. The list is the record `sys/providers` of the
 person's folder in the safe, beside `sys/connections`. It holds names, addresses, models and the names of the keys;

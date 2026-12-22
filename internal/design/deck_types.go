@@ -489,6 +489,11 @@ type DeckExportJob struct {
 	Progress float64          `json:"progress"`
 	File     *string          `json:"file"`
 	Error    *string          `json:"error"`
+	// Slide of Slides is the slide a running job is at, from 1; 0 while it is at none.
+	Slide  int `json:"slide,omitempty"`
+	Slides int `json:"slides,omitempty"`
+	// Canceled is set on a failed job that a person stopped.
+	Canceled bool `json:"canceled,omitempty"`
 	// Note is what a finished file went without (a picture that did not load), worded for the person; "" for nothing.
 	Note string `json:"note,omitempty"`
 	At   string `json:"at"`
@@ -505,6 +510,8 @@ type DeckExportRun struct {
 	View     *BoardView
 	Out      string
 	Progress func(float64)
+	// At tells which slide the export is at, of how many (0, 0: at none); may be nil.
+	At func(slide, of int)
 	// Note tells the person what the finished file goes without; may be nil.
 	Note func(string)
 	// Lacks says that a slide went without something: what it was, by the slide's title.

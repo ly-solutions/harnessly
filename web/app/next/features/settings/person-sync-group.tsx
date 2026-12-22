@@ -1,6 +1,7 @@
-// «What follows you to this machine» in Settings → Machines: a row for the API accounts, the connections and the memory
-// of the projects — on or off with the machine's own words, when each was in step last and how many did not come. The
-// accounts and the connections open their pages, the memory folds out here: it has no page of its own.
+// «What follows you to this machine» in Settings → Machines: a row for the API accounts, the connections, the MCP
+// services, the memory of the projects and the settings of harnessly — on or off with the machine's own words, when each
+// was in step last and how many did not come. The accounts and the connections open their pages, the others fold out here
+// with their switch.
 import { useState } from 'react';
 import type { IExtSync } from '@/next/features/settings/ext-providers-api';
 import ExtSyncLine from '@/next/features/settings/ext-providers-sync';
@@ -16,9 +17,15 @@ interface IPersonSyncGroupProps {
   sync: IPersonSync;
   onOpenAccounts: () => void;
   onOpenConnections: () => void;
+  onMcp: (on: boolean) => Promise<string | null>;
+  onMcpNow: () => Promise<string | null>;
   onMemory: (on: boolean) => Promise<string | null>;
   onMemoryNow: () => Promise<string | null>;
+  onSettings: (on: boolean) => Promise<string | null>;
+  onSettingsNow: () => Promise<string | null>;
 }
+
+type TFold = 'mcp' | 'memory' | 'settings';
 
 /** «On · the machine's words · last sync · did not come», in one line. */
 const hintOf = (sync: IExtSync): string => {
@@ -70,11 +77,16 @@ const PersonSyncGroup = ({
   sync,
   onOpenAccounts,
   onOpenConnections,
+  onMcp,
+  onMcpNow,
   onMemory,
   onMemoryNow,
+  onSettings,
+  onSettingsNow,
 }: IPersonSyncGroupProps) => {
-  const [open, setOpen] = useState(false);
-  if (!sync.accounts && !sync.connections && !sync.memory) return null;
+  const [open, setOpen] = useState<TFold | null>(null);
+  if (!sync.accounts && !sync.connections && !sync.mcp && !sync.memory && !sync.settings) return null;
+  const fold = (what: TFold) => () => setOpen((was) => (was === what ? null : what));
   return (
     <>
       <Group
@@ -97,22 +109,51 @@ const PersonSyncGroup = ({
             onAction={onOpenConnections}
           />
         )}
+        {sync.mcp && (
+          <SyncRow
+            label={t('next.personSync.mcpRow')}
+            sync={sync.mcp}
+            action={t('next.personSync.list')}
+            open={open === 'mcp'}
+            onAction={fold('mcp')}
+          />
+        )}
         {sync.memory && (
           <SyncRow
             label={t('next.personSync.memoryRow')}
             sync={sync.memory}
             action={t('next.personSync.list')}
-            open={open}
-            onAction={() => setOpen((was) => !was)}
+            open={open === 'memory'}
+            onAction={fold('memory')}
+          />
+        )}
+        {sync.settings && (
+          <SyncRow
+            label={t('next.personSync.settingsRow')}
+            sync={sync.settings}
+            action={t('next.personSync.list')}
+            open={open === 'settings'}
+            onAction={fold('settings')}
           />
         )}
       </Group>
-      {open && sync.memory && (
+      {open === 'mcp' && sync.mcp && (
+        <ExtSyncLine title={t('next.personSync.mcp')} sync={sync.mcp} onSync={onMcp} onSyncNow={onMcpNow} />
+      )}
+      {open === 'memory' && sync.memory && (
         <ExtSyncLine
           title={t('next.personSync.memory')}
           sync={sync.memory}
           onSync={onMemory}
           onSyncNow={onMemoryNow}
+        />
+      )}
+      {open === 'settings' && sync.settings && (
+        <ExtSyncLine
+          title={t('next.personSync.settings')}
+          sync={sync.settings}
+          onSync={onSettings}
+          onSyncNow={onSettingsNow}
         />
       )}
     </>

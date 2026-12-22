@@ -552,6 +552,7 @@ HTML page «Машина не на связи» with status 502.
 | `GET /dl/{name}` | | the binary (`application/octet-stream`), from `HUB_DIST_DIR` |
 | `POST /agent/register` | `RegisterRequest` | 201 `RegisterResponse` (200 when the machine kept its id, below); 410 `expired`, 400, 429 |
 | `GET /agent/v1` | WebSocket upgrade with the signed `Authorization` header | 101; 401 bad signature/unknown key/old time/replayed nonce; 403 revoked (`forbidden` with `details.reason: "revoked"`; only this, or the close code 4010, stops the agent dialing: a 403 without it, as a proxy may answer, is retried with the usual backoff); 426 agent older than `HUB_MIN_AGENT_VERSION` |
+| `POST /agent/settings` | signed over the body, under `harnessly-agent-settings-v1` | the settings of harnessly a person has on all their machines, [settings-sync.md](settings-sync.md): `{for, set: [{key, value, at}]}` → `{person, account, handed, since, settings}`; 409 `person_changed`, 403 `settings_no_owner` |
 | `POST /agent/peers/send`, `POST /agent/peers/directory` | signed like the dial, under `harnessly-agent-peers-v1` | messages between machines, [peers.md](peers.md); 404 unless `HUB_PEERS=on` |
 | `GET /agent/jobs/builders`, `GET\|POST /agent/jobs`, `GET /agent/jobs/{id}`, `POST …/cancel`, `POST …/finish`, `PUT\|GET …/input`, `PUT\|GET …/out?path=` | signed like the dial, under `harnessly-agent-jobs-v1` | the pool of builders and the heavy jobs, [builders.md](builders.md); 404 with `HUB_BUILDERS=off` |
 | `DELETE /agent/v1` | the machine removes itself: an `Authorization` header made like the dial's, signed under the domain `harnessly-agent-unlink-v1` (a dial's signature does not do) | 204 (revoked as `DELETE /api/machines/{id}` does: link closed with 4010, `machineRemoved` event); 401 bad signature/unknown key/old time/replayed nonce; 403 already revoked |
@@ -639,7 +640,7 @@ Protocol 2 error strings start with a code and a colon. Codes and the hub's HTTP
 
 | `op` | Params | `result` |
 | --- | --- | --- |
-| `hello` | | `Hello` |
+| `hello` | `{ docs?: { reader: string, oldHosts?: string[] } }` — the hub's documents: where they are read (`https://<hub>/agents/docs/`, `""` for a hub that keeps none) and the hosts of their old address; absent from an older hub | `Hello` |
 | `link.subscribe` | `{ events: string[] }` | `{}` — this link gets only these events from now on; a link that never sent it gets all (v1 behaviour). The hub sends `["job","login","agents","preflight","policy"]` |
 | `preflight.run` | | `PreflightReport` (≤ 20 s) |
 | `agents.status` | `{ providers?: Provider[] }` | `{ agents: AgentStatus[] }` (claude and codex, probed in parallel, ≤ 25 s each; the hub waits 35 s) |
@@ -1081,6 +1082,7 @@ Secrets (`*_SECRET`, `HUB_SMTP_URL`, `HUB_DATABASE_URL`, `HUB_SECRET_KEY`) may a
 | `AGENT_ENV_DIR` | `$AGENT_DATA_DIR/agent-env` | |
 | `AGENT_RUNTIME_PEERS` | `<runtime base>/api/peers` | the runtime's inbox and directory of messages between machines ([peers.md](peers.md)) |
 | `AGENT_HUB_PEERS` | | `on` lets an observe link take part in messages between machines |
+| `AGENT_HUB_SETTINGS` | | `on` lets an observe link carry its owner's settings of harnessly ([settings-sync.md](settings-sync.md)) |
 | `AGENT_HUB_JOBS` | | `on`: this machine runs the heavy jobs the hub places on it as a builder (feature `job.run`); `AGENT_JOBS_TOOLS`, `AGENT_JOBS_CAPS`, `AGENT_JOBS_SLOTS` set the tools, labels and slots ([builders.md](builders.md)) |
 | `AGENT_HUB_DESIGN` | | `on` lets an observe link keep the designs' access and open tunnels to their guest read only ([design-access.md](design-access.md)) |
 | `AGENT_HUB_HISTORY` | | `on` lets an observe link hand the machine's chats to the hub, beside the cluster's copy ([history.md](history.md)) |

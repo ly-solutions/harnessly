@@ -163,6 +163,7 @@ func TestPDFOfBoardsThatListenForChanges(t *testing.T) {
 }
 
 func TestPDFLosesNoPage(t *testing.T) {
+	t.Setenv("RUNTIME_LOCALE", "en")
 	// The second board empties itself for paper; the third is only a colour, which is all it has to show.
 	l := readyLibrary(t, map[string]string{
 		"A.dc.html": `<!doctype html><html><body><h1>One</h1></body></html>`,
@@ -172,6 +173,9 @@ addEventListener('afterprint',()=>{document.body.style.visibility=''})</script><
 	j, pdf := exported(t, l, DeckExportPDF, "")
 	if j.State != DeckJobDone || deckPDFPages(pdf) != 3 {
 		t.Fatalf("job = %+v, %d pages", j, deckPDFPages(pdf))
+	}
+	if !strings.Contains(j.Note, "as pictures") {
+		t.Errorf("nobody is told that the text is a picture: note = %q", j.Note)
 	}
 	if got := deckPDFBlanks(pdf); slices.Contains(got, 0) || slices.Contains(got, 1) {
 		t.Errorf("empty pages %v", got)

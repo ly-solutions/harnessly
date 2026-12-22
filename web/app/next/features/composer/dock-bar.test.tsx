@@ -42,7 +42,14 @@ describe('the notice of an agent that is signed out', () => {
 });
 
 describe('the notice of a recording that was not recognized (HRN-674)', () => {
-  const base = { kind: 'voice' as const, ms: 159_000, more: 0, waiting: false, onDrop: async () => {} };
+  const base = {
+    kind: 'voice' as const,
+    ms: 159_000,
+    more: 0,
+    waiting: false,
+    onSignIn: null,
+    onDrop: async () => {},
+  };
 
   it('without a link says it waits for the machine and offers only Delete', () => {
     render(<DockBar notice={{ ...base, waiting: true, busy: false, failure: null, onRetry: vi.fn() }} />);
@@ -78,5 +85,23 @@ describe('the notice of a recording that was not recognized (HRN-674)', () => {
     );
     expect(screen.getByText('The machine did not answer in time')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Recognize' }).hasAttribute('disabled')).toBe(false);
+  });
+
+  it('offers the sign-in first when that is what it waits for', async () => {
+    const onSignIn = vi.fn();
+    const failure = 'This machine is not signed in to ChatGPT';
+    render(<DockBar notice={{ ...base, busy: false, failure, onSignIn, onRetry: vi.fn() }} />);
+    expect(screen.getByText(failure)).toBeTruthy();
+    // A phone folds a notice to one line: this one comes with its button in sight, and still folds.
+    const line = screen.getAllByRole('button')[0];
+    expect(line.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(line);
+    expect(line.getAttribute('aria-expanded')).toBe('false');
+    const names = screen.getAllByRole('button').map((b) => b.textContent);
+    expect(names.slice(1)).toEqual(['Sign in', 'Recognize', 'Delete']);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    });
+    expect(onSignIn).toHaveBeenCalledTimes(1);
   });
 });

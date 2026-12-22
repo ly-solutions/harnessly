@@ -1074,6 +1074,7 @@ func (c *cli) printPane(raw []byte) {
 	}
 	var out struct {
 		Message string   `json:"message"`
+		Hint    string   `json:"hint"`
 		Intents []string `json:"intents"`
 		State   *struct {
 			Visible *bool    `json:"visible"`
@@ -1084,6 +1085,9 @@ func (c *cli) printPane(raw []byte) {
 	_ = json.Unmarshal(raw, &out)
 	if out.Message != "" {
 		c.out("%s\n", out.Message)
+	}
+	if out.Hint != "" {
+		c.out("%s\n", out.Hint)
 	}
 	if out.State != nil {
 		if out.State.Visible != nil {
@@ -1110,7 +1114,23 @@ func (c *cli) open(args []string) error {
 	if target != "" {
 		cmd["target"] = target
 	}
-	raw, err := c.pane(cmd)
+	session := c.session()
+	if session == "" {
+		return errNoPane
+	}
+	body := map[string]any{"session": session, "command": cmd}
+	// The runtime opens the file and keeps the list of published documents, so it says whether the word is one of them: this
+	// command may run behind the apps' wall, where neither is seen. A file named by its path alone may be a report the agent
+	// only wrote down: the answer then says how it is published. `open files PATH` names the file itself, and gets no such word.
+	switch {
+	case tab == "files" && len(args) == 1:
+		body["name"], body["hint"] = args[0], true
+	case tab == "files" && target != "":
+		body["mustExist"] = true
+	case tab == "artifacts" && len(args) == 2:
+		body["name"] = args[1]
+	}
+	raw, err := c.request("POST", "/api/cli/panel", nil, body)
 	if err != nil {
 		return err
 	}

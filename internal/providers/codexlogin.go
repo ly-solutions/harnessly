@@ -57,8 +57,8 @@ type codexAuthFile struct {
 
 // codexEntry is what the runtime reads of the sign-in.
 type codexEntry struct {
-	token, refresh, account, email string
-	expires                        time.Time
+	token, refresh, account, email, plan string
+	expires                              time.Time
 }
 
 // codexClaims are the claims of the tokens the runtime reads: whom they are of and when the access token runs out. The
@@ -71,6 +71,7 @@ type codexClaims struct {
 	} `json:"https://api.openai.com/profile"`
 	Auth struct {
 		AccountID string `json:"chatgpt_account_id"`
+		Plan      string `json:"chatgpt_plan_type"`
 	} `json:"https://api.openai.com/auth"`
 }
 
@@ -123,13 +124,16 @@ func (c *CodexLogin) entry() (codexEntry, bool) {
 		e.account = access.Auth.AccountID
 	}
 	if id, ok := jwtClaims(f.Tokens.IDToken); ok {
-		e.email = id.Email
+		e.email, e.plan = id.Email, id.Auth.Plan
 		if e.account == "" {
 			e.account = id.Auth.AccountID
 		}
 	}
 	if e.email == "" {
 		e.email = access.Profile.Email
+	}
+	if e.plan == "" {
+		e.plan = access.Auth.Plan
 	}
 	return e, true
 }
@@ -148,6 +152,22 @@ func (c *CodexLogin) Account() (string, bool) {
 		return "", false
 	}
 	return e.email, true
+}
+
+// Plan is the subscription the sign-in was of when it was made ("free", "plus", "pro", …), "" when the file does not say.
+func (c *CodexLogin) Plan() string {
+	e, _ := c.entry()
+	return e.plan
+}
+
+// Changed is when the CLI last wrote the sign-in: it tells a new one (or a renewed one) from the one that was refused.
+// The zero time for no file.
+func (c *CodexLogin) Changed() time.Time {
+	st, err := os.Stat(c.Path)
+	if err != nil {
+		return time.Time{}
+	}
+	return st.ModTime()
 }
 
 // AccountID is the ChatGPT account the sign-in is of: the backend wants it beside the token.

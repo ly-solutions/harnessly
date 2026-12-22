@@ -147,6 +147,8 @@ func pageConfigFromEnv() pageConfig {
 	}
 	if host := strings.TrimSpace(os.Getenv("RUNTIME_PLATFORM_HOST")); host != "" {
 		c.ReaderURL = optional("https://" + host + env("RUNTIME_DOCS_READER_PATH", "/agents/docs/") + "{slug}")
+	} else if hub := hubReader(); hub.Set() {
+		c.ReaderURL = optional(strings.TrimSuffix(hub.URL("x"), "x") + "{slug}")
 	}
 	if issue := strings.TrimSpace(os.Getenv("RUNTIME_TRACKER_ISSUE_URL")); issue != "" {
 		c.TrackerIssueURL = &issue

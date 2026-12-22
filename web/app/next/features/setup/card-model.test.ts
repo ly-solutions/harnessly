@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { readBaseView, readSetupView, withBase, type ISetupView } from '@/next/features/setup/api';
+import {
+  readBaseView,
+  readSetupView,
+  staysHidden,
+  withBase,
+  type ISetupView,
+} from '@/next/features/setup/api';
 import { ACTION, INSIDE_MAX, MARK, STEP_ACT, cardOf } from '@/next/features/setup/card-model';
 import { t } from '@/next/i18n';
 
@@ -134,6 +140,18 @@ describe('the setup card', () => {
       const v = withBase(null, base([b('chrome', 'skipped'), b('git', 'ok')], { done: true }));
       expect(v!.items.map((it) => it.name)).toEqual(['git']);
       expect(v!.done).toBe(true);
+    });
+
+    it('stays hidden while the tools get installed and comes back with something new', () => {
+      const hashOf = (own: ISetupView | null, ...left: string[]) =>
+        withBase(own, base([b('git', 'ok'), ...left.map((id) => b(id, 'missing'))]))!.hash;
+      const hidden = hashOf(null, 'node', 'ripgrep', 'voice');
+      expect(staysHidden(hidden, hidden)).toBe(true);
+      expect(staysHidden(hidden, hashOf(null, 'voice'))).toBe(true);
+      expect(staysHidden(hidden, hashOf(null))).toBe(true);
+      expect(staysHidden(hidden, hashOf(null, 'voice', 'jq'))).toBe(false);
+      expect(staysHidden(hidden, hashOf(view([item('r1', 'repo', 'pending')]), 'voice'))).toBe(false);
+      expect(staysHidden('', hidden)).toBe(false);
     });
 
     it('keeps a missing optional tool off the first screen and shows it once it is in place', () => {

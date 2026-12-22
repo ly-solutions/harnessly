@@ -66,6 +66,18 @@ const Host = ({ over = {}, onSubmit }: { over?: Partial<IComposerProps>; onSubmi
 
 const field = () => screen.getByRole('textbox') as HTMLTextAreaElement;
 const shown = () => document.querySelector('.hx-composer__next');
+/** What a keyboard puts into the empty field, as the browser tells it; false: the page kept it out. */
+const type = (data: string, inputType = 'insertText', cancelable = true) => {
+  const said = { data, inputType, bubbles: true };
+  if (!fireEvent(field(), new InputEvent('beforeinput', { ...said, cancelable }))) return false;
+  // The prototype's setter, as the browser: React learns of the text by the event.
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(
+    field(),
+    field().value + data,
+  );
+  fireEvent(field(), new InputEvent('input', said));
+  return true;
+};
 
 describe('the hint of the next message', () => {
   it('stands in the empty field, and Tab takes it there and sends nothing', () => {
@@ -81,6 +93,72 @@ describe('the hint of the next message', () => {
     expect(onSubmit).not.toHaveBeenCalled();
     // The next Tab moves the focus on, as ever.
     expect(fireEvent.keyDown(field(), { key: 'Tab' })).toBe(true);
+  });
+
+  it.each<[string, boolean]>([
+    ['a computer', false],
+    ['a phone', true],
+  ])('is taken by a space on %s, which does not stay, and sends nothing', (_, phone) => {
+    coarse = phone;
+    const onSubmit = vi.fn();
+    render(<Host onSubmit={onSubmit} />);
+    field().focus();
+    expect(type(' ')).toBe(false);
+    expect(field().value).toBe(HINT);
+    expect(field().selectionStart).toBe(HINT.length);
+    expect(document.activeElement).toBe(field());
+    expect(shown()).toBeNull();
+    expect(onSubmit).not.toHaveBeenCalled();
+    // The next space is a space.
+    expect(type(' ')).toBe(true);
+    expect(field().value).toBe(`${HINT} `);
+  });
+
+  it.each([' ', '\u00a0'])('is taken by a space an IME composes and cannot be stopped (%j)', (space) => {
+    coarse = true;
+    render(<Host />);
+    field().focus();
+    type(space, 'insertCompositionText', false);
+    expect(field().value).toBe(HINT);
+    // The IME commits the space it was composing: it does not stay either.
+    type(space);
+    expect(field().value).toBe(HINT);
+    type('!');
+    expect(field().value).toBe(`${HINT}!`);
+  });
+
+  it.each<[string, string]>([
+    [' pasted', 'insertFromPaste'],
+    [' ', 'insertFromPaste'],
+    [' said aloud', 'insertDictationResult'],
+    [' said aloud', 'insertText'],
+  ])('is not taken by the text %j of %s', (text, inputType) => {
+    render(<Host />);
+    type(text, inputType);
+    expect(field().value).toBe(text);
+    expect(shown()).toBeNull();
+  });
+
+  it('leaves the space alone with no hint', () => {
+    render(<Host over={{ suggestion: null }} />);
+    expect(type(' ')).toBe(true);
+    expect(field().value).toBe(' ');
+  });
+
+  it('says on a phone that a space takes it, also one with a stylus', () => {
+    coarse = true;
+    render(<Host />);
+    expect(shown()?.querySelector('kbd')?.textContent).toBe('space');
+    expect(shown()?.tagName).toBe('BUTTON');
+    cleanup();
+    // The stylus is a fine pointer beside the finger: such a phone is not «touch only».
+    const { matchMedia } = window;
+    window.matchMedia = ((query: string) => ({
+      ...matchMedia(query),
+      matches: query === '(pointer: coarse)',
+    })) as unknown as typeof window.matchMedia;
+    render(<Host />);
+    expect(shown()?.querySelector('kbd')?.textContent).toBe('space');
   });
 
   it('leaves Tab alone with a modifier, inside an IME composition and with no hint', () => {
@@ -145,7 +223,7 @@ describe('the hint of the next message', () => {
   it('is told to a screen reader once', () => {
     const view = render(<Host />);
     const status = () => screen.getByRole('status').textContent;
-    expect(status()).toBe(`Hint for the next message: ${HINT}. Tab puts it in the field`);
+    expect(status()).toBe(`Hint for the next message: ${HINT}. Tab or a space puts it in the field`);
     expect(shown()?.getAttribute('aria-hidden')).toBe('true');
     // A title of the field's own would be read again at every focus.
     expect(field().title).not.toContain(HINT);

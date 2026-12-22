@@ -7,6 +7,7 @@ import (
 	"unicode"
 
 	"github.com/ly-solutions/harnessly/internal/attach"
+	"github.com/ly-solutions/harnessly/internal/peers"
 	"github.com/ly-solutions/harnessly/internal/wire"
 )
 
@@ -81,7 +82,7 @@ func (c *conv) personWords(at wire.Ms) (before, after []string) {
 		if e.T != wire.EntryUser {
 			continue
 		}
-		text := strings.TrimSpace(attach.Strip(e.Text))
+		text := personText(e)
 		switch {
 		case text == "":
 		case e.At <= at:
@@ -92,6 +93,10 @@ func (c *conv) personWords(at wire.Ms) (before, after []string) {
 	}
 	return lastOf(before, subjectPrompts), lastOf(after, 2*subjectPrompts)
 }
+
+// personText is what the person wrote in a user entry: not the places attached to it, nor the messages of other agents,
+// which harnessly types into the agent as it does the person's.
+func personText(e wire.Entry) string { return peers.Without(attach.Strip(e.Text)) }
 
 func lastOf(xs []string, n int) []string { return append([]string(nil), xs[max(0, len(xs)-n):]...) }
 

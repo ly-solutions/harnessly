@@ -1,6 +1,7 @@
 package apps
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -375,7 +376,7 @@ func (w *Widgets) WidgetFile(conv, id, name, nonce string) (body []byte, content
 	case widgetStyle:
 		return read(widgetStyle), "text/css; charset=utf-8", true
 	case widgetScript:
-		return read(widgetScript), "text/javascript; charset=utf-8", true
+		return connected(read(widgetScript)), "text/javascript; charset=utf-8", true
 	case "data.js":
 		data := x.Data
 		if len(data) == 0 {
@@ -384,6 +385,17 @@ func (w *Widgets) WidgetFile(conv, id, name, nonce string) (body []byte, content
 		return append(append([]byte("window.widgetData = "), data...), ";\n"...), "text/javascript; charset=utf-8", true
 	}
 	return nil, "", false
+}
+
+// connected is a widget's script that shakes hands with the host: the page takes a view for started, sizes its frame and
+// gives it the theme only then. A widget that only draws has no reason to call connect() (the docs name it for a button
+// that answers the agent), so the host's line does it after the widget's own code. A script that throws before it still
+// shows as a widget that did not start, with the reason.
+func connected(script []byte) []byte {
+	if bytes.Contains(script, []byte("harnessly.connect")) {
+		return script
+	}
+	return append(script, "\n;window.harnessly.connect().catch(function () {});\n"...)
 }
 
 // widgetPage is the page of a kind "html" widget: the SDK, the host's base style and the libraries come from the host

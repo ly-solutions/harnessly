@@ -230,3 +230,23 @@ func TestDesignForegroundAfterAutomaticAndBetweenBoards(t *testing.T) {
 		t.Fatal("A after B blocked")
 	}
 }
+
+// Publishing leaves the document behind with a dot; the agent's `open` of it is then no repeat, and brings the same tab
+// forward once.
+func TestDocumentForegroundAfterItsPublication(t *testing.T) {
+	r := newRig(t)
+	open := panel.Command{Kind: "open", Tab: "artifacts", Target: "/agents/docs/plan-x1"}
+	auto := open
+	auto.Auto = true
+	r.store.Add("tab-1", auto.JSON())
+	if Repeated(r.store, "tab-1", open, r.now) != "" {
+		t.Fatal("the quiet tab answered for the agent's open")
+	}
+	if Repeated(r.store, "tab-1", auto, r.now) == "" {
+		t.Fatal("a second quiet tab")
+	}
+	r.store.Add("tab-1", open.JSON())
+	if Repeated(r.store, "tab-1", open, r.now) == "" {
+		t.Fatal("the same open twice")
+	}
+}

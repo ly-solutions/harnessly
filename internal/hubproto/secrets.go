@@ -37,6 +37,24 @@ const (
 	// SecretsWho asks whose machine this is, before the machine puts a list of its person there or takes one: the
 	// answer has Person and Handed and nothing of the safe. A hub of before refuses it as an unknown operation.
 	SecretsWho = "who"
+	// SecretsLease takes the one lease of a secret that has to be changed by one machine at a time (the sign-in of a
+	// service that spends its refresh token at each renewal), SecretsSwap writes the secret while Holder still has the
+	// lease and gives it up, SecretsRelease gives it up without a write. They are operations of their own and not fields
+	// of write: an agent of before drops a field it does not know, and a guarded write would go through as a plain one.
+	SecretsLease   = "lease"
+	SecretsSwap    = "swap"
+	SecretsRelease = "release"
+)
+
+// What SecretsLease answers (SecretsAnswer.Lease).
+const (
+	// LeaseGranted: the asker holds it now.
+	LeaseGranted = "granted"
+	// LeaseBusy: another holder has it.
+	LeaseBusy = "busy"
+	// LeaseAbandoned: another holder had it, its time ran out and it was never given up: its machine died, or cannot
+	// reach the hub, and may still come with the value. Only Force takes such a lease.
+	LeaseAbandoned = "abandoned"
 )
 
 // SecretsRequest is one request to the hub's safe. Name is a secret of the machine's owner (read, write, delete); Path
@@ -50,6 +68,13 @@ type SecretsRequest struct {
 	// Person is the tag (SecretsWho) of the person the machine asks for. When it is another's by now the hub refuses with
 	// CodePersonChanged and does nothing. Without it the hub gives none of the person's lists by itself.
 	Person string `json:"person,omitempty"`
+	// Holder is who takes, uses or gives up a lease: a random word of the asker's, new for each renewal. Force takes it
+	// from another holder. Lease, swap and release need Person as well.
+	Holder string `json:"holder,omitempty"`
+	Force  bool   `json:"force,omitempty"`
+	// New asks a write to keep what the name has already: a name that is taken is refused (safe_exists). A hub of before
+	// does not know it and writes, so the machine looks first all the same.
+	New bool `json:"new,omitempty"`
 }
 
 // CodePersonChanged is the hub's refusal of a request for a person who is not the machine's owner any more.
@@ -72,6 +97,9 @@ type SecretsAnswer struct {
 	Person string `json:"person,omitempty"`
 	Handed bool   `json:"handed,omitempty"`
 	Since  int64  `json:"since,omitempty"`
+	// Leases, with who: this hub knows SecretsLease, SecretsSwap and SecretsRelease. Lease is what SecretsLease came to.
+	Leases bool   `json:"leases,omitempty"`
+	Lease  string `json:"lease,omitempty"`
 }
 
 // PersonTag is the tag of a person's id in SecretsAnswer.Person.

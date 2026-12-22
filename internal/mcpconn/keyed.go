@@ -50,6 +50,10 @@ func problemOf(err error) string {
 	switch {
 	case err == nil:
 		return ""
+	case errors.Is(err, errPaused):
+		return problemPaused
+	case errors.Is(err, errTwo):
+		return problemTwo
 	case errors.Is(err, ErrNoRuntime):
 		return strings.TrimPrefix(err.Error(), ErrNoRuntime.Error()+": ") + " is not installed on this machine"
 	case errors.Is(err, ErrSignInExpired):
@@ -180,6 +184,7 @@ func (s *Service) SetEnv(ctx context.Context, id string, in map[string]string) (
 }
 
 func (s *Service) setEnv(ctx context.Context, id string, in, safeRefs map[string]string) (Server, error) {
+	s.endChoices()
 	srv, err := s.Get(id)
 	if err != nil {
 		return Server{}, err
@@ -187,7 +192,10 @@ func (s *Service) setEnv(ctx context.Context, id string, in, safeRefs map[string
 	if srv.Transport != Stdio && srv.Transport != API {
 		return Server{}, fmt.Errorf("%w: not a keyed server", ErrBadRequest)
 	}
-	old, _ := s.localEnvOf(srv)
+	old, err := s.localEnvOf(srv)
+	if errors.Is(err, errSafeAway) {
+		return Server{}, err // the fields left empty would lose their keys
+	}
 	oldCred, _ := s.readCred(id)
 	merged := map[string]string{}
 	mergedSafe := map[string]string{}
@@ -208,6 +216,9 @@ func (s *Service) setEnv(ctx context.Context, id string, in, safeRefs map[string
 	if err != nil {
 		return Server{}, err
 	}
+	if err := s.mayShare(srv, cred{Env: env}); err != nil {
+		return Server{}, err
+	}
 	var tools []Tool
 	var cerr error
 	if srv.Transport == API {
@@ -222,7 +233,11 @@ func (s *Service) setEnv(ctx context.Context, id string, in, safeRefs map[string
 	if len(mergedSafe) == 0 {
 		mergedSafe = nil
 	}
-	if err := s.writeCred(id, cred{Env: env, EnvSafe: mergedSafe}); err != nil {
+	lock := s.refreshLock(id)
+	lock.Lock()
+	err = s.writeCred(id, cred{Env: env, EnvSafe: mergedSafe})
+	lock.Unlock()
+	if err != nil {
 		return Server{}, err
 	}
 	return s.update(id, func(x *Server) error {
@@ -249,6 +264,9 @@ func (s *Service) checkKeyed(ctx context.Context, srv Server) (Server, error) {
 			provider = prov.Provider
 		}
 		tok, err := s.accessToken(ctx, srv.ID, false)
+		if errors.Is(err, errSafeAway) {
+			return s.Get(srv.ID)
+		}
 		if err != nil {
 			return s.update(srv.ID, func(x *Server) error {
 				s.applyCheck(x, nil, err)
@@ -286,6 +304,9 @@ func (s *Service) checkKeyed(ctx context.Context, srv Server) (Server, error) {
 		})
 	}
 	env, err := s.localEnvOf(srv)
+	if errors.Is(err, errSafeAway) {
+		return s.Get(srv.ID)
+	}
 	if err != nil {
 		return s.update(srv.ID, func(x *Server) error {
 			x.State, x.CheckedAt = StateSignIn, s.now().UTC()

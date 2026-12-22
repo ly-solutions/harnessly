@@ -5,7 +5,7 @@ import { saveBlob } from '../pack-api';
 import { toast } from '../sdk/toast';
 import { deckExportHref } from './api';
 import { DECK_EXPORT_GIVE_UP_MS, runDeckExport } from './exports';
-import { endPdfProgress, updatePdfProgress, pdfProgress } from './pdf-progress';
+import { ExportStopped, trackExport } from './export-progress';
 
 /** Runtime and hub both send an ASCII fallback and, for Unicode titles, a UTF-8 filename. */
 const pdfName = (disposition: string): string => {
@@ -27,24 +27,24 @@ export const downloadPdf = async (
   board?: string,
   view?: () => Promise<IPageView | null>,
 ): Promise<void> => {
-  const key = JSON.stringify([machine, artifact, board]);
-  if (pdfProgress.get()[key]) return;
-  const nameOnScreen = board ?? artifact;
-  const progress = (fraction: number) => updatePdfProgress(key, nameOnScreen, fraction);
-  progress(0);
+  const track = trackExport(machine, artifact, 'pdf', board);
+  if (!track) return;
   try {
+    await track.stopping;
     const now = await view?.();
+    track.signal.throwIfAborted();
     const job = await runDeckExport(machine, artifact, 'pdf', {
       board,
       ...(now ? { view: now } : {}),
       quiet: true,
-      onProgress: progress,
+      onJob: track.job,
+      signal: track.signal,
     });
-    updatePdfProgress(key, nameOnScreen, 'receiving');
+    track.receiving();
     const res = await fetch(deckExportHref(machine, artifact, job.id), {
       credentials: 'same-origin',
       cache: 'no-store',
-      signal: AbortSignal.timeout(DECK_EXPORT_GIVE_UP_MS),
+      signal: AbortSignal.any([track.signal, AbortSignal.timeout(DECK_EXPORT_GIVE_UP_MS)]),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const disposition = res.headers.get('Content-Disposition') ?? '';
@@ -66,11 +66,16 @@ export const downloadPdf = async (
     toast(t('next.deck.menu.pdfDownload'), { tone: 'success', description: name });
     if (job.note) toast(t('next.deck.menu.exportNote'), { description: job.note });
   } catch (error) {
+    if (track.signal.aborted) return;
+    if (error instanceof ExportStopped) {
+      toast(t('next.deck.menu.exportStopped'));
+      return;
+    }
     toast(t('next.deck.menu.pdfFailed'), {
       tone: 'error',
       description: error instanceof Error ? error.message : undefined,
     });
   } finally {
-    endPdfProgress(key);
+    track.end();
   }
 };

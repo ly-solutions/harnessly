@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/ly-solutions/harnessly/internal/delivery"
+	"github.com/ly-solutions/harnessly/internal/docsreader"
 	"github.com/ly-solutions/harnessly/internal/jsvalue"
 	"github.com/ly-solutions/harnessly/internal/wire"
 )
@@ -23,6 +24,8 @@ type Config struct {
 	// ReaderHost and ReaderPath are where the platform reads a document (https://<ReaderHost><ReaderPath><slug>,
 	// RUNTIME_PLATFORM_HOST and RUNTIME_DOCS_READER_PATH): a document too, never a stand. "" for none.
 	ReaderHost, ReaderPath string
+	// HubReader is where the machine's hub shows its documents (internal/docsreader): a document too.
+	HubReader docsreader.Reader
 	// CLI is the name the deployment gives the harnessly command (RUNTIME_CLI_NAME): `<CLI> open <link>` is read as
 	// `harnessly open <link>` is.
 	CLI string
@@ -40,6 +43,7 @@ func FromEnv() Config {
 		StandDomain: strings.TrimSpace(os.Getenv("RUNTIME_STAND_DOMAIN")),
 		ReaderHost:  strings.TrimSpace(os.Getenv("RUNTIME_PLATFORM_HOST")),
 		ReaderPath:  strings.TrimSpace(os.Getenv("RUNTIME_DOCS_READER_PATH")),
+		HubReader:   docsreader.FromEnv(os.Getenv),
 		CLI:         strings.TrimSpace(os.Getenv("RUNTIME_CLI_NAME")),
 		TrackerURL:  strings.TrimRight(strings.TrimSpace(os.Getenv("RUNTIME_TRACKER_URL")), "/"),
 	}
@@ -220,7 +224,7 @@ func mutationLink(cfg Config, links []string, slug string, board bool) string {
 		if err != nil || strings.HasPrefix(u.Path, "/b/") != board {
 			continue
 		}
-		if strings.EqualFold(u.Host, cfg.DocsHost) && !board && !strings.HasPrefix(u.Path, "/a/") {
+		if strings.EqualFold(u.Host, cfg.DocsHost) && !board && !strings.HasPrefix(u.Path, "/a/") && cfg.HubReader.Slug(link) == "" {
 			continue
 		}
 		key := SlugOf(link)
@@ -359,6 +363,9 @@ func first(links []string, is func(string) bool) string {
 // ArtifactLink tells a claude.ai artifact or a page of the team's catalogue, the host RUNTIME_DOCS_HOST names.
 func ArtifactLink(cfg Config, link string) bool {
 	if claudeArtifactRe.MatchString(link) {
+		return true
+	}
+	if cfg.HubReader.Slug(link) != "" {
 		return true
 	}
 	host := cfg.DocsHost

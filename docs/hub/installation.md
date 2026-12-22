@@ -116,7 +116,8 @@ instead of putting them into its own file quietly.
 
 - **`safe: hub`** needs no account of a secret server on the machine. When the value comes from this document and the hub is
   away, secrets already on the machine stay readable and new ones are refused until the hub is back. The secrets a machine
-  kept before are not copied to the hub.
+  kept before are not copied to the hub, and on a machine that was handed over an app's secret of the former owner does not go
+  there with a new value either ([safe.md](../safe.md#apps-secrets-on-a-machine-the-installation-gave-the-hubs-safe)).
 - **`messages`** lets the machine write to agents on other machines and take their messages. Other people's messages wait
   for the owner; `approve: none` takes that away for machines whose owner has not chosen in the settings. `off` written
   here also makes such a machine refuse incoming messages.
@@ -137,7 +138,8 @@ instead of putting them into its own file quietly.
 The hub never writes or edits `policy.toml`. In a file written before `peers` existed the key is missing, and a missing key
 means no: the machine then shows a check with the line to add. A machine that a closed cluster runs and the hub only
 observes needs its operator's `AGENT_HUB_SAFE=on`, `AGENT_HUB_MEMORY=on` or `AGENT_HUB_PEERS=on`, seen by both the agent and
-the runtime, as before.
+the runtime, as before; [the settings of harnessly](settings-sync.md) need `AGENT_HUB_SETTINGS=on` there. The document says
+nothing of those settings and locks none of them.
 
 A hub that is away changes nothing: the last values a machine got stay in force. They reach every machine of the hub,
 also in spaces outside organizations and in organizations without the flag `env`.
@@ -290,7 +292,8 @@ gets until it chooses; with `mode: locked` it cannot choose, and the screen show
 
 `env.app.boards` and `env.app.docs` are the platform's apps ([environment.md](environment.md#built-in-apps)), on by
 themselves while the hub has the address of their service. `off` turns the app off for everybody: it is not shown and gives
-the agents no tools. The machines still hold its package; `HUB_ENV_APPS=off` keeps both apps off the machines altogether.
+the agents no tools. A machine that has no package of it does not download one; a machine that has keeps it, for the day it is
+turned on again. `HUB_ENV_APPS=off` takes both apps off the machines altogether.
 
 ## Switches
 
@@ -319,7 +322,8 @@ installation has `HUB_FEATURES_DEFAULT=ui.hx` from `compose.hub.yaml`.
 Without a document the flags and switches are what they were. The built-in `auto` values are taken only by machines
 registered for the first time by a version that knows them (`"hubDefaults": true` in the machine's `machine.json`). Without
 the sections `providers` and `providerPresets` the list of providers and the form are the ones of the release, and without
-`checks` the page of a machine is. A machine registered before keeps its behaviour until the document says `applyTo: all`, or until somebody adds a line on the machine. A
+`checks` the page of a machine is. A machine registered before keeps its behaviour until the document says `applyTo: all`, or until somebody adds a line on the machine. Its safe the
+person can move without either, in Settings → Machines ([the move](../safe.md#moving-a-machine-to-the-hubs-safe)). A
 machine moved to another hub counts as new; `--re-register` on the same hub does not.
 
 The hub does not start on a document written for a newer version, so upgrade the hub first and add the new fields after.

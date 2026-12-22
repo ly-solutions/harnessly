@@ -84,8 +84,10 @@ for (const [scheme, width, height] of [
         // On a phone the sidebar is a drawer; its rows have the same menu.
         await page.getByRole('button', { name: 'Menu', exact: true }).click();
       }
-      await page.locator('.hx-sidebar').getByText('carry me over').first().hover();
-      await page.locator('.hx-sidebar [aria-haspopup="menu"]').first().click({ force: true });
+      // The menu's button of this chat's row: the navigation above the list has a menu of its own («More»).
+      const row = page.locator('.hx-sidebar .hx-item').filter({ hasText: 'carry me over' });
+      await row.hover();
+      await row.getByRole('button', { name: 'Chat actions', exact: true }).click();
       await page.getByRole('menuitem', { name: 'Move to a machine…' }).click();
       await expect(page.getByText('Globex')).toBeVisible();
       await expect(page.getByText('Initech')).toBeVisible();

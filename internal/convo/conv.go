@@ -19,6 +19,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/chatguard"
 	"github.com/ly-solutions/harnessly/internal/feed"
 	"github.com/ly-solutions/harnessly/internal/outbox"
+	"github.com/ly-solutions/harnessly/internal/peers"
 	"github.com/ly-solutions/harnessly/internal/screen"
 	"github.com/ly-solutions/harnessly/internal/terminalfailure"
 	"github.com/ly-solutions/harnessly/internal/typist"
@@ -1003,8 +1004,8 @@ func (c *conv) promptsOf(u feed.Update) {
 	for _, st := range u.Steps {
 		if st.Entry.T == wire.EntryUser {
 			c.promptedAt(st.Entry.At)
-			if st.Entry.At > c.lastWroteAt {
-				c.hintAnswered(st.Entry.Text)
+			if st.Entry.At > c.lastWroteAt && len(peers.ParseAll(st.Entry.Text)) == 0 {
+				c.hintAnswered(peers.Without(st.Entry.Text)) // another agent's message answers no hint
 			}
 			c.personWroteAt(st.Entry.At)
 		}

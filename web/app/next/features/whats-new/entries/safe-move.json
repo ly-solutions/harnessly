@@ -1,0 +1,12 @@
+{
+  "date": "2026-12-22",
+  "icon": "lock",
+  "ru": {
+    "title": "Сейф машины переезжает в хаб одной кнопкой",
+    "text": "Если машина хранит ключи в собственном файле, в «Настройки → Машины» есть «Перенести на сейф хаба»: ключи, API-аккаунты и подключения станут одинаковыми на всех ваших машинах. Где под одним именем лежат два разных значения, ничего не перезапишется — выберете вы. Вернуться к файлу можно там же."
+  },
+  "en": {
+    "title": "A machine's safe moves to the hub by a press",
+    "text": "A machine that keeps its keys in its own file offers “Move to the hub's safe” in Settings → Machines: keys, API accounts and connections become the same on all your machines. Where one name has two values nothing is written over: you choose. The way back to the file is in the same place."
+  }
+}

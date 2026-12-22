@@ -31,37 +31,43 @@ func deckSlideFile(i int, title, ext string) string {
 	return fmt.Sprintf("%02d-%s.%s", i+1, slug, ext)
 }
 
+// slidePNG is the picture of the i-th slide. A slide without a height of its own is given the one it was drawn at.
+func (r DeckExportRun) slidePNG(ctx context.Context, st *deckStage, i int, slides []deckSlideSrc) (pic []byte, err error) {
+	sl := &slides[i]
+	err = r.slide(st, i, len(slides), sl.Title, func(tab *deckTab) (err error) {
+		if err = r.show(ctx, tab, sl, deckScale(sl.W)); err != nil {
+			return err
+		}
+		if pic, err = tab.png(); err != nil {
+			err = fmt.Errorf("%s: %w", sl.Title, err)
+		}
+		return err
+	})
+	return pic, err
+}
+
 func runDeckPNG(ctx context.Context, run DeckExportRun) error {
 	slides, err := run.L.runSlides(run)
 	if err != nil {
 		return err
 	}
-	sh, done, err := run.L.exportShooter(ctx, run.Artifact)
-	if err != nil {
-		return err
-	}
-	defer done()
-	tab, err := sh.tab()
-	if err != nil {
-		return err
-	}
-	defer tab.close()
+	st := run.stage(ctx)
+	defer st.close()
 	// One board is one picture, as tall as its page: no zip around it.
-	if run.Board != "" && run.View != nil {
-		pic, _, err := tab.viewPNG(ctx, slides[0], *run.View)
-		if err != nil {
-			return fmt.Errorf("%s: %w", slides[0].Title, err)
-		}
-		return os.WriteFile(run.Out, pic, 0o666)
-	}
 	if run.Board != "" {
-		sl := slides[0]
-		if err := run.show(ctx, tab, &sl, deckScale(sl.W)); err != nil {
-			return err
+		var pic []byte
+		if run.View == nil {
+			pic, err = run.slidePNG(ctx, st, 0, slides)
+		} else {
+			err = run.slide(st, 0, 1, slides[0].Title, func(tab *deckTab) (err error) {
+				if pic, _, err = tab.viewPNG(ctx, slides[0], *run.View); err != nil {
+					err = fmt.Errorf("%s: %w", slides[0].Title, err)
+				}
+				return err
+			})
 		}
-		pic, err := tab.png()
 		if err != nil {
-			return fmt.Errorf("%s: %w", sl.Title, err)
+			return err
 		}
 		return os.WriteFile(run.Out, pic, 0o666)
 	}
@@ -75,12 +81,9 @@ func runDeckPNG(ctx context.Context, run DeckExportRun) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := run.show(ctx, tab, &sl, deckScale(sl.W)); err != nil {
-			return err
-		}
-		pic, err := tab.png()
+		pic, err := run.slidePNG(ctx, st, i, slides)
 		if err != nil {
-			return fmt.Errorf("%s: %w", sl.Title, err)
+			return err
 		}
 		w, err := zw.CreateHeader(&zip.FileHeader{Name: deckSlideFile(i, sl.Title, "png"), Method: zip.Deflate, Modified: time.Now()})
 		if err != nil {

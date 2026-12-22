@@ -74,7 +74,7 @@ const ProjectHead = ({
           <button
             type="button"
             className="hx-item__more hx-item__menu"
-            aria-label={t('next.rowMenu.label')}
+            aria-label={t('next.sidebar.projectActions')}
             aria-haspopup="menu"
             onClick={() => {
               setMounted(true);
@@ -99,7 +99,7 @@ const ProjectHead = ({
               <button
                 type="button"
                 className="hx-item__more hx-item__menu"
-                aria-label={t('next.rowMenu.label')}
+                aria-label={t('next.sidebar.projectActions')}
                 aria-haspopup="menu"
               >
                 <Icon name="ellipsis" size="sm" />

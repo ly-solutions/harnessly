@@ -1,6 +1,7 @@
-// A hint of the next message in the empty field: half transparent, in the place of the placeholder. Tab takes it into the
-// field, on a touch screen a tap does; Esc or typing puts it away; it is never sent by itself. The keys are the
-// field's (composer.tsx), which offers the hint only when nothing else has a use for them.
+// A hint of the next message in the empty field: half transparent, in the place of the placeholder, with the mark of the
+// key that takes it into the field. A space does on every keyboard, the phone's too, and so do Tab and, on a touch
+// screen, a tap; Esc or typing puts it away; it is never sent by itself. The keys are the field's (composer.tsx), which
+// offers the hint only when nothing else has a use for them.
 import { useEffect, useRef } from 'react';
 import { t } from '@/next/i18n';
 
@@ -49,6 +50,7 @@ const Suggestion = ({ hint, touch, onTake }: ISuggestionProps) => {
             onClick={onTake}
           >
             <span className="hx-composer__nexttext">{text}</span>
+            <kbd>{t('next.composer.hintSpace')}</kbd>
           </button>
         ) : (
           <span className="hx-composer__next" aria-hidden="true">

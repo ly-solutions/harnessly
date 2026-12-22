@@ -1,6 +1,7 @@
 package wire
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -15,6 +16,11 @@ const MaxRuntimeSettingsBody = 4 << 10
 type RuntimeSettingsStore interface {
 	RuntimeSettings() RuntimeSettings
 	SetRuntimeSettings(s RuntimeSettings) (RuntimeSettings, error)
+}
+
+// RuntimeSettingsBy is a store that is also told the request a change came with, whose context names the person.
+type RuntimeSettingsBy interface {
+	SetRuntimeSettingsBy(ctx context.Context, s RuntimeSettings) (RuntimeSettings, error)
 }
 
 // FileRuntimeSettings is a RuntimeSettingsStore in a file. A file that is missing or does not read is the defaults; so is
@@ -75,10 +81,27 @@ func (f *FileRuntimeSettings) load() RuntimeSettings {
 	return out
 }
 
+// Edit changes some of the settings where they are, with nothing written in between lost: edit is given what is in
+// force and leaves it as it should be, a value it clears going back to the default.
+func (f *FileRuntimeSettings) Edit(edit func(*RuntimeSettings)) (RuntimeSettings, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	s := f.load()
+	edit(&s)
+	if err := s.Validate(); err != nil {
+		return f.load(), err
+	}
+	return f.write(s)
+}
+
 func (f *FileRuntimeSettings) SetRuntimeSettings(s RuntimeSettings) (RuntimeSettings, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	s = s.over(f.load())
+	return f.write(s.over(f.load()))
+}
+
+// write keeps the settings; the caller holds mu.
+func (f *FileRuntimeSettings) write(s RuntimeSettings) (RuntimeSettings, error) {
 	raw, err := json.Marshal(s)
 	if err != nil {
 		return f.load(), err
@@ -112,7 +135,11 @@ func (s *Server) runtimeSettings(w http.ResponseWriter, r *http.Request) {
 			refuse(w, RefuseBadRequest)
 			return
 		}
-		got, err := s.RuntimeSettings.SetRuntimeSettings(next)
+		set := s.RuntimeSettings.SetRuntimeSettings
+		if by, ok := s.RuntimeSettings.(RuntimeSettingsBy); ok {
+			set = func(next RuntimeSettings) (RuntimeSettings, error) { return by.SetRuntimeSettingsBy(r.Context(), next) }
+		}
+		got, err := set(next)
 		if err != nil {
 			refuse(w, RefuseInternal)
 			return

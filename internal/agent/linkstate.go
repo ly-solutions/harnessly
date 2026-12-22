@@ -19,6 +19,8 @@ type LinkState struct {
 	// Note says why there is no link: dialling, revoked, a refused signature…
 	Note    string `json:"note,omitempty"`
 	Version string `json:"version,omitempty"`
+	// Docs: the hub of this link keeps this machine's documents (hubdocs.go). An observing hub does not unless opted in.
+	Docs bool `json:"docs,omitempty"`
 	// UpdatedAt is refreshed every few seconds; a file that stopped being refreshed belongs to an agent that is gone.
 	UpdatedAt int64 `json:"updatedAt"`
 }
@@ -66,4 +68,21 @@ func ReadLinkState(path string) (LinkState, error) {
 	}
 	err = json.Unmarshal(raw, &s)
 	return s, err
+}
+
+// DocsHub is the address of the hub that keeps this machine's documents, by the state of its links: dirs are the data
+// folder, whose link is the machine's own, then the folders of observe links. linked is true with "" when there are links
+// and none of them keeps the documents: they are the cluster's.
+func DocsHub(dirs []string) (address string, linked bool) {
+	for i, dir := range dirs {
+		s, err := ReadLinkState(LinkStatePath(dir))
+		if err != nil || s.HubURL == "" {
+			continue
+		}
+		linked = true
+		if i == 0 || s.Docs {
+			return s.HubURL, true
+		}
+	}
+	return "", linked
 }

@@ -19,7 +19,9 @@ let cli: string;
 
 test.beforeAll(async () => {
   const root = mkdtempSync(join(tmpdir(), 'hs-consent-'));
-  rt = await startRuntime({ root });
+  // The apps' permissions are off unless the machine turns them on (docs/configuration.md): without them nothing waits.
+  const permissions = { RUNTIME_APPS_PERMISSIONS: 'on' };
+  rt = await startRuntime({ root, env: permissions });
   cli = process.env.HARNESSLY_BIN ?? join(root, 'harnessly');
   if (!process.env.HARNESSLY_BIN)
     execFileSync('go', ['build', '-o', cli, './cmd/harnessly'], { cwd: repo, stdio: 'inherit' });
@@ -42,7 +44,7 @@ test.beforeAll(async () => {
   );
   writeFileSync(join(dir, 'ui', 'index.html'), '<!doctype html><p>hi</p>');
   execFileSync(cli, ['app', 'install', dir], {
-    env: { ...process.env, HARNESSLY_DATA_DIR: join(rt.home, '.harnessly') },
+    env: { ...process.env, ...permissions, HARNESSLY_DATA_DIR: join(rt.home, '.harnessly') },
   });
 });
 

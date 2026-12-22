@@ -42,6 +42,7 @@ export type TJournal =
   | { k: 'failed'; text: string; onRetry: () => void };
 
 const whoOf = (change: ISettingChange): string => {
+  if (change.machine !== '') return t('next.settingsChanges.byPersonOn', { machine: change.machine });
   if (change.by === CHANGE_BY.person) return t('next.settingsChanges.byPerson');
   return change.chat === ''
     ? t('next.settingsChanges.byAgent')

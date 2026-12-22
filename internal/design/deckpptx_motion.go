@@ -6,6 +6,9 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strconv"
+	"strings"
+	"time"
 )
 
 // How a board moves, read from the board itself. It is shown in a frame the way the deck's player shows it (the player's
@@ -113,7 +116,8 @@ const deckHold = `(() => {
 const deckPathOf = `((el) => { const at = []; for (let n = el; n && n !== document.body; n = n.parentElement) { if (!n.parentElement) return null; at.unshift([...n.parentElement.children].indexOf(n)); } return at; })`
 
 // deckTracks measures what a moment of the board set in motion, by turning the held animations through their time,
-// and leaves them at their end.
+// and leaves them at their end. The work grows with the square of how many things move: past LONGEST ms it is given up,
+// and the moment is shown at once.
 const deckTracks = `(async (moment) => {
   await new Promise((ok) => setTimeout(ok, 120));
   const held = window.__tkHeld, pathOf = ` + deckPathOf + `;
@@ -152,8 +156,12 @@ const deckTracks = `(async (moment) => {
     }
     at.forEach((t) => { if (!when.has(t)) when.set(t, []); when.get(t).push(el); });
   }
-  const last = Math.max(0, ...once.map(end)) + 1;
+  const last = Math.max(0, ...once.map(end)) + 1, began = performance.now();
   for (const t of [...when.keys(), last].sort((a, b) => a - b)) {
+    if (performance.now() - began > LONGEST) {
+      once.forEach((a) => { try { a.finish(); } catch (e) {} });
+      return JSON.stringify({ tracks: [], turnMs: 0, slow: true });
+    }
     seek(t);
     for (const el of t === last ? tracks.keys() : when.get(t)) tracks.get(el).push(measure(el, t));
   }
@@ -235,10 +243,14 @@ type deckMotion struct {
 	clips  []pptxVideo
 	paths  [][]int // where the boxes of the clips are
 	left   bool    // an animation stayed a picture
+	slow   bool    // so much moves that some of it is not measured
 }
 
 // deckTracksMax is how many things of a slide may move, each a picture of its own.
 const deckTracksMax = 60
+
+// deckTracksWait is how long the measuring of one moment may take in the page.
+var deckTracksWait = 10 * time.Second
 
 // readMotion plays the board that is in the tab and writes down what it does. The board must be opened again after it.
 func (t *deckTab) readMotion(ctx context.Context, sl deckSlideSrc, k float64) (deckMotion, error) {
@@ -268,13 +280,14 @@ func (t *deckTab) readMotion(ctx context.Context, sl deckSlideSrc, k float64) (d
 				return m, err
 			}
 		}
-		v, err := t.eval(fmt.Sprintf(deckTracks, n))
+		v, err := t.eval(fmt.Sprintf(strings.Replace(deckTracks, "LONGEST", strconv.FormatInt(deckTracksWait.Milliseconds(), 10), 1), n))
 		if err != nil {
 			return m, err
 		}
 		var got struct {
 			Tracks []deckTrack `json:"tracks"`
 			TurnMs int         `json:"turnMs"`
+			Slow   bool        `json:"slow"`
 		}
 		raw, _ := v.(string)
 		if err := json.Unmarshal([]byte(raw), &got); err != nil {
@@ -287,6 +300,10 @@ func (t *deckTab) readMotion(ctx context.Context, sl deckSlideSrc, k float64) (d
 		m.turnMs = append(m.turnMs, got.TurnMs)
 		if n == 0 {
 			m.clips, m.paths, m.left = captureDeckAnimClips(ctx, t, k)
+		}
+		if got.Slow {
+			m.slow = true
+			break
 		}
 	}
 	// What moves inside a recorded clip is in the clip. What a later click moves again keeps its first way. What moves by

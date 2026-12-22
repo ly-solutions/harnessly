@@ -3,7 +3,8 @@
 import { journal } from '@/next/core/journal';
 import { callStyle, styleFromWords } from '@/next/features/voice-live/style';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { refusalCode } from '@/next/features/chatgpt/api';
+import { noteVoiceRefusal } from '@/next/features/accounts/voice-login-watch';
+import { refusalCode, refusalReason } from '@/next/features/chatgpt/api';
 import {
   callAudioSocket,
   followCall,
@@ -45,6 +46,8 @@ export type TFloor = (typeof FLOOR)[keyof typeof FLOOR];
 export const VOICE_FAIL = {
   off: 'off',
   noLogin: 'noLogin',
+  /** OpenAI did not take the machine's sign-in of Codex: signing in again is the way on. */
+  login: 'login',
   mic: 'mic',
   refused: 'refused',
   broken: 'broken',
@@ -121,12 +124,13 @@ interface IOptions {
   onTurn?: (role: IVoiceLine['role'], text: string) => void;
 }
 
-const failOf = (error: unknown): TVoiceFail => {
+export const failOf = (error: unknown): TVoiceFail => {
   if (error instanceof DOMException && (error.name === 'NotAllowedError' || error.name === 'NotFoundError'))
     return VOICE_FAIL.mic;
   const code = refusalCode(error);
   if (code === 'voice_off') return VOICE_FAIL.off;
   if (code === 'voice_no_login') return VOICE_FAIL.noLogin;
+  if (code === 'voice_refused' && refusalReason(error) === 'login') return VOICE_FAIL.login;
   if (code === 'voice_refused' || code === 'voice_unreached') return VOICE_FAIL.refused;
   return VOICE_FAIL.broken;
 };
@@ -615,7 +619,9 @@ export const useVoiceCall = ({
             return;
           }
         }
-        setFail(failOf(error));
+        const why = failOf(error);
+        if (why === VOICE_FAIL.login) void noteVoiceRefusal(machine);
+        setFail(why);
         setCall(CALL.failed);
       }
     },
@@ -628,7 +634,12 @@ export const useVoiceCall = ({
   });
 
   const stop = useCallback(() => {
-    if (!live.current) return;
+    if (!live.current) {
+      // A call that failed is put away: its reason is not told again when the next one begins.
+      setFail(null);
+      setCall((was) => (was === CALL.failed ? CALL.idle : was));
+      return;
+    }
     teardown(true);
     setCall(CALL.ended);
   }, [teardown]);

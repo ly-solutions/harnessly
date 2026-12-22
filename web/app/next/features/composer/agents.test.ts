@@ -79,7 +79,10 @@ describe('the model a chat names', () => {
 describe('an agent that cannot start a chat', () => {
   const codex = { provider: 'codex', name: 'Codex', status: 'login-required' } as unknown as IPickerAgent;
   it('says how to sign in', () => {
-    expect(unavailableNote(codex)).toBe('Sign in to Codex on this machine: run codex login in its terminal');
+    expect(unavailableNote(codex)).toBe('Sign in to Codex: Settings → Agents');
+    // It has no sign-in on the page, so its command is all there is.
+    const agy = { ...codex, provider: 'antigravity', name: 'Antigravity' } as IPickerAgent;
+    expect(unavailableNote(agy)).toContain('agy acp --login');
   });
   it('says it is not installed', () => {
     expect(unavailableNote({ ...codex, status: 'missing' })).toBe('Codex is not installed on this machine');

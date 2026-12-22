@@ -248,15 +248,18 @@ changed. A title the person wrote, here or in the agent, is never replaced, and 
 chat delegated. A chat keeps its title when it is forked, handed to another agent or moved to another machine.
 
 **Settings → Virtual machines → «Name chats automatically»** (`runtime.autoTitles`, `autoTitles` in `runtime-settings.json`; on by
-default) turns it off for the machine: chats then keep the words of their first message until somebody names them, and
+default) turns it off, on all your machines ([settings sync](hub/settings-sync.md)): chats then keep the words of their first message until somebody names them, and
 «Update title» in a chat's menu still works. Turning it on renames nothing by itself: a chat is named when its next turn
 ends.
 
 ### The hint of the next message
 
 When the agent has finished and the field is empty, the page may show in it, half transparent, what the person might
-want to write next. Tab takes it into the field (a tap on a phone), typing or Esc hides it, and nothing is ever sent by
-itself. Where it comes from:
+want to write next, with a small mark of the key that takes it. A space typed into the empty field takes it, on a
+phone's screen keyboard as on any other; so does Tab, and on a touch screen a tap on the hint. Typing anything else or
+Esc hides it, and nothing is ever sent by itself. A pasted or dictated text is only that text, whatever it begins with.
+It does not show over a draft, an attachment, a dictation or the live voice, while the agent works or asks, and while
+the chat has a queue or waits for a usage limit. Where it comes from:
 
 1. Claude Code's own [prompt suggestion](https://code.claude.com/docs/en/interactive-mode#prompt-suggestions), read off
    its input box. harnessly does not turn that feature on or off: `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION` and `/config`
@@ -264,14 +267,16 @@ itself. Where it comes from:
 2. else, twelve seconds after the page asked, one small call on the CLI, the account and the backend profile the chat
    runs on, as for a title: the person's last message (800 characters), the end of the answer (3000) and up to three
    earlier messages of the person's (200 each). They go to no other provider. Codex and Antigravity suggest nothing in
-   their CLIs, so their hints are always made this way.
+   their CLIs, so their hints are always made this way. After a turn that the end of a background task or another
+   agent's message opened, the message is still the person's last one, and the answer the agent's last.
 
 A call is made only for a page that shows the chat with an empty field, once a turn, for a turn that ended done at most
-30 minutes ago, with no question, permission, queue or background work open; at most one a minute in a chat and 30 an
-hour on the machine; never past 70% of the window of the plan or the profile's account the chat runs on, as far as it
-is known. A person who turned prompt suggestions off in Claude Code (`promptSuggestionEnabled`,
-`CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION`) gets none made for their Claude chats either. After three hints in a row that the person wrote something
-else over, only every fourth turn asks. For Claude the answer is limited to 1024 tokens, and any answer is cut off at
+24 hours ago, with no question, permission or queue open. Subagents, workflows and commands that go on in the background
+do not hold it back: the agent has answered and the person may write. At most one call a minute in a chat, three between
+two messages of the person and 30 an hour on the machine; never past 70% of the window of the plan or the profile's
+account the chat runs on, as far as it is known. A person who turned prompt suggestions off in Claude Code
+(`promptSuggestionEnabled`, `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION`) gets none made for their Claude chats either. After
+three hints in a row that the person wrote something else over, only every fourth turn asks. For Claude the answer is limited to 1024 tokens, and any answer is cut off at
 400 characters. A hint that adds nothing («continue», «yes», the last message again), speaks as the agent, or holds a
 link, a destructive command or what looks like a secret is dropped. Delegated and test chats get none.
 
@@ -357,6 +362,7 @@ Run only trusted cells. The machine agent treats notebook routes as terminal acc
 | Variable | Meaning |
 | --- | --- |
 | `RUNTIME_STAND_DOMAIN`, `RUNTIME_DOCS_HOST`, `RUNTIME_PLATFORM_HOST`, `RUNTIME_DOCS_READER_PATH` | what an agent may open in its right pane: feature stands, published documents and boards, the platform's reader ; a turn's cards for the stands and published pages it made are told by the same hosts |
+| `RUNTIME_HUB_DOCS_URL`, `RUNTIME_HUB_DOCS_OLD_HOSTS` | where the hub's documents are read, before the slug (`https://hub.example.com/agents/docs/`; `none`: the hub keeps none), and the hosts whose `/a/<slug>` is one of them, comma-separated. The hub names both to the machine by itself ([Documents and boards](hub/docs.md#the-address-of-a-document)) and its word wins; set the first by hand only for a hub too old to say it, and the agents are then told to publish documents through it. (`RUNTIME_HUB_DOCS_LINK` the runtime sets for itself and its panes: the hub of the machine's link, while the hub says nothing) |
 | `RUNTIME_BOARDS_CLI` | the boards CLI an agent reads a board with (`<cli> read <link>`), named on a board a message points at (unset: only the link) |
 | `RUNTIME_GITLAB_HOSTS`, `RUNTIME_TASK_KEY_RE`, `RUNTIME_TASK_EXAMPLES` | GitLab servers (comma-separated) and the tracker's task keys a pane tab may show; a `!12` in a chat opens a merge request only of these servers, which are asked with the tokens below whether it exists |
 | `RUNTIME_GITLAB_API_ORIGIN` | for tests: the origin the GitLab API is read from instead of `https://<host>` |
@@ -481,13 +487,14 @@ Run only trusted cells. The machine agent treats notebook routes as terminal acc
 | Variable | Where |
 | --- | --- |
 | `RUNTIME_V2`, `RUNTIME_V2_FAKE`, `RUNTIME_V2_FAKE_STEP_MS` | `RUNTIME_V2=off` leaves the runtime without the v2 API (a page reads that as "update the runtime"). `RUNTIME_V2_FAKE=1` serves fixtures and a scripted agent instead of the conversations, paced by `RUNTIME_V2_FAKE_STEP_MS`: for the page's development and end-to-end tests |
-| `RUNTIME_SECRETS_MODE`, `RUNTIME_SECRETS_VAULT_*`, `RUNTIME_SECRETS_EXEC`, `RUNTIME_SECRETS_EXEC_PREFIX`, `RUNTIME_SECRETS_REF_PREFIXES`, `AGENT_HUB_SAFE` | [the safe](safe.md) |
+| `RUNTIME_SECRETS_MODE`, `RUNTIME_SECRETS_VAULT_*`, `RUNTIME_SECRETS_EXEC`, `RUNTIME_SECRETS_EXEC_PREFIX`, `RUNTIME_SECRETS_REF_PREFIXES`, `AGENT_HUB_SAFE` | [the safe](safe.md). Without `RUNTIME_SECRETS_MODE` the person chooses between the machine's file and the hub's safe in Settings → Machines ([the move](safe.md#moving-a-machine-to-the-hubs-safe)) |
 | `RUNTIME_APPS_PROXY`, `RUNTIME_APPS_NO_PROXY`, `RUNTIME_APPS_CLIENT_CERT_FILE`, `RUNTIME_APPS_CLIENT_KEY_FILE`, `RUNTIME_APPS_REQUIRE_SIGNED`, `RUNTIME_VOICE_MODEL_HOST`, `RUNTIME_VOICE_RUNTIME_HOST` | [a closed network](self-host/closed-network.md) |
 | `RUNTIME_APPS_SYNC`, `RUNTIME_APPS_SYNC_CONSENT`, `RUNTIME_APP_OPEN_EVENT` | [the hub's set of apps](hub/apps-set.md), [apps](apps.md) |
 | `RUNTIME_OTLP_ENDPOINT`, `RUNTIME_OTLP_LOGS_ENDPOINT`, `RUNTIME_OTLP_HEADERS`, `RUNTIME_OTLP_SERVICE_NAME`, `RUNTIME_OTLP_RESOURCE_ATTRIBUTES` | [observability](self-host/observability.md) |
 | `RUNTIME_PROFILES_FILE`, `RUNTIME_PROFILES_ADAPTER_URL`, `RUNTIME_PROFILES_ADAPTER_TOKEN_FILE`, `RUNTIME_PROFILES_SECRET_CMD` | [model profiles](model-profiles.md) |
 | `RUNTIME_CONNECTION_ADAPTERS_FILE`, `RUNTIME_DOC_ADAPTERS_FILE`, `RUNTIME_DOCUMENT_READER_PACKAGES`, `RUNTIME_MEMORY_ADAPTERS_FILE` | [connection adapters](connection-adapters.md), [document adapters](doc-adapters.md), [memory adapters](memory-adapters.md) |
 | `RUNTIME_MEMORY_LOCAL_FOLDERS`, `RUNTIME_MEMORY_SYNC_URL`, `AGENT_HUB_MEMORY` | [memory sync](hub/memory-sync.md); the person switches it for a machine by the setting `sync.memory` |
+| `RUNTIME_SETTINGS_SYNC`, `AGENT_HUB_SETTINGS` | [settings sync](hub/settings-sync.md); the person switches it for a machine by the setting `sync.settings` |
 | `RUNTIME_DELEGATE_FULL_CONTEXT` | [orchestration](agents/orchestration.md) |
 | `RUNTIME_CONNECT_URL`, `RUNTIME_CONNECT_RELEASES`, `RUNTIME_CONNECT_DOWNLOAD` | [Harnessly Connect](connect.md): the address a computer reaches the runtime at, the GitHub repository of the app's releases (default `ly-solutions/harnessly-connect`), a folder of release files instead |
 | `RUNTIME_IMAGEGEN_BIN`, `AGENT_EVAL_TOOL_DIRS`, `AGENT_EVAL_WORKSPACE`, `AGENT_HUB_EVAL` | [agent evals](agent-evals.md), [hub evals](hub/eval.md) |
@@ -521,8 +528,9 @@ These apply when `RUNTIME_GATE_UPSTREAM` is empty and the runtime does the start
 | `RUNTIME_TELEMETRY_PROPERTIES`, `RUNTIME_TELEMETRY_ANONYMOUS_ID`, `RUNTIME_TELEMETRY_MISMATCH_EVENT` | the properties every event starts with (a JSON object), who the events are about without an owner e-mail (default `runtime`), the event's name (default `platform_status_mismatch`) |
 | `RUNTIME_JOURNAL`, `RUNTIME_JOURNAL_DAYS`, `RUNTIME_JOURNAL_EXPORT` | the machine's journal of the page, the runtime, app views and tool calls (`harnessly logs`): `off` keeps none; how many days it is kept (1–7, default 3); `telemetry` also sends its warnings and errors to the telemetry endpoint above (unset: it stays on the machine, the default). A runtime with no hub also takes the page's timings (`POST /api/v2/web-vitals`: Sinopia's home to every card drawn, LCP) as `web-vital` lines of the journal; behind a hub the hub answers the same call and counts them (docs/hub/deploy.md) |
 | `RUNTIME_PLUGIN_RELOAD_MARK` | the plugin reconciler's mark file (`{"plugins": ms, "skills": ms}`); unset: no reloads |
-| `RUNTIME_PROVIDERS_SYNC` | `on` or `off`: whether this machine's API accounts follow the person's list in the hub's safe, for a machine with `RUNTIME_SECRETS_MODE=hub`; set, it locks the switch in Settings → Providers and the setting `sync.providers`. Unset: the person's own choice, on by default (`docs/hub/store.md`, «API accounts») |
+| `RUNTIME_PROVIDERS_SYNC` | `on` or `off`: whether this machine's API accounts follow the person's list in the hub's safe, for a machine whose safe is the hub's; set, it locks the switch in Settings → Providers and the setting `sync.providers`. Unset: the person's own choice, on by default (`docs/hub/store.md`, «API accounts») |
 | `RUNTIME_CONNECTIONS_SYNC` | `on` or `off`: the same for the person's connections to trackers, wikis and code hosts; set, it locks the switch in Settings → Connections and the setting `sync.connections`. Unset: the person's own choice, on by default ([connections](connections.md), «On every machine of the person») |
+| `RUNTIME_MCP_SYNC` | `on` or `off`: the same for the person's MCP services and their sign-ins; set, it locks the switch in Settings → Machines and the setting `sync.mcp`. Unset: the person's own choice, on by default ([MCP servers as connections](mcp-connections.md), «On every machine of the person») |
 | `RUNTIME_PROFILE_SYNC` | `hub`: the person's Claude profile (`~/.claude` settings, CLAUDE.md, skills, agents, commands, rules, hooks) syncs through their room in the hub's store, sealed with the room key the hub's safe keeps (`profile-room-key`), and the plugins the settings enable are installed here (`docs/hub/store.md`, «The Claude profile»); unset: the person's switch, else [the installation](hub/installation.md); without either design-sync's profile agents keep it |
 | `RUNTIME_CHAT_RESUME` | `hub`: after each turn a sealed snapshot of the chat goes to the person's room in the hub's store (key `chat-resume-key` in their folder of the hub's safe), and this machine continues the person's chats of another machine that is off from theirs (`docs/hub/resume.md`); unset: nothing is sent |
 | `RUNTIME_PROFILE_WORKSPACE` | the workspace the profile's paths are written against (else `RUNTIME_WORKSPACE`) |

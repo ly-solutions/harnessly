@@ -215,6 +215,27 @@ func (e *Engine) Status() Status {
 // Ready says the binary and the model are in place and checked.
 func (e *Engine) Ready() bool { return e.Status().State == "ready" }
 
+// InPlace says the engine can recognize without a download: ready, or (as after a restart of the runtime, before the
+// first dictation) with its binary and its whole model on the disk, which the first use then checks and starts.
+func (e *Engine) InPlace() bool {
+	switch e.Status().State {
+	case "ready":
+		return true
+	case "failed":
+		return false
+	}
+	if e.cfg.Bin == "" && e.localBinary() == "" {
+		return false
+	}
+	if e.cfg.ModelFile != "" {
+		_, err := os.Stat(e.cfg.ModelFile)
+		return err == nil
+	}
+	m := e.pick()
+	st, err := os.Stat(filepath.Join(e.cfg.Dir, "models", m.File))
+	return err == nil && st.Size() == m.Size
+}
+
 // retryAfter is how long a failed preparation waits before the next dictation tries again.
 const retryAfter = 20 * time.Second
 

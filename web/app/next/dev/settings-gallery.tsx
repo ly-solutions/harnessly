@@ -40,6 +40,8 @@ import type { MachineAgent, MachineId } from '@/next/protocol/v2';
 const params = new URLSearchParams(window.location.search);
 const INIT_SEC = (params.get('section') as SettingsSection) || 'models';
 const INIT_ITEM = params.get('item') || undefined;
+/** ?login=none|free|plus: the machine's sign-in to ChatGPT in «Голосовой ввод». */
+const INIT_LOGIN = params.get('login');
 const INIT_THEME = params.get('theme') === 'light' ? 'light' : 'dark';
 pinLocale(params.get('lang') === 'en' ? 'en' : 'ru');
 
@@ -612,10 +614,13 @@ const Gallery = () => {
           openai: { configured: true, tail: '….abcd' },
           yandex: { configured: false, tail: null },
           'yandex-folder': { configured: false, tail: null },
-          chatgpt: true,
+          ...(INIT_LOGIN === 'none'
+            ? { chatgpt: false, chatgptAccount: null }
+            : { chatgpt: true, chatgptAccount: { email: 'person@example.org', plan: INIT_LOGIN ?? 'plus' } }),
         }}
         voiceBusy={false}
         onVoiceEngine={(next) => setVoice(withVoiceEngine(voice, next))}
+        onChatGPTLogin={() => {}}
         onLive={(live) => setVoice({ ...voice, live })}
         onWords={async (words) => {
           setVoice({ ...voice, words });

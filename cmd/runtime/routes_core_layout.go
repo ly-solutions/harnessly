@@ -51,6 +51,7 @@ func panelTargets() panel.Targets {
 		PortalHost:   os.Getenv("RUNTIME_DOCS_HOST"),
 		ReaderHost:   os.Getenv("RUNTIME_PLATFORM_HOST"),
 		ReaderPath:   env("RUNTIME_DOCS_READER_PATH", appBase()+"/docs/"),
+		HubReader:    hubReader,
 		GitLabHosts:  splitList(os.Getenv("RUNTIME_GITLAB_HOSTS")),
 		GitHubHost:   strings.TrimSpace(os.Getenv("RUNTIME_GITHUB_HOST")),
 		TaskExamples: os.Getenv("RUNTIME_TASK_EXAMPLES"),
@@ -194,6 +195,8 @@ func (c *core) layoutRoutes(f *gate.Gate, d deps) []gate.Route {
 	deps.Targets.AppRef = appReg.PaneRef
 	// …and an app that waits for consent or is turned off says so instead of «no such app».
 	deps.Targets.AppWhyNot = appReg.PaneWhyNot
+	deps.DocHint = docHint
+	deps.PublishedDoc = publishedDoc(d.DataDir)
 	main, shadow := layoutapi.Routes(deps)
 	routes := []gate.Route{{Slice: "core", Match: main.Match, Handler: main.Handler}}
 	return append(routes, f.AsBodyRoutes(gate.BodyRoute{Slice: "core", Match: shadow.Match, Serve: shadow.Handler.ServeHTTP})...)

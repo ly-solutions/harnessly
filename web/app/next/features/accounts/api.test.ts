@@ -52,6 +52,14 @@ describe('the agent sign-in routes', () => {
     expect('ok' in res && res.value.flow?.userCode).toBe('ABCD-EFGH1');
   });
 
+  it('names what it reads of a login, beside the sign-in it asks about', async () => {
+    vi.stubGlobal('fetch', answer('login-none'));
+    await loadLogin('local', 'codex', 'cx-1');
+    const { searchParams } = new URL(calls[0].url, 'http://runtime.test');
+    expect(searchParams.get('caps')).toBe('logininstall');
+    expect(searchParams.get('account')).toBe('cx-1');
+  });
+
   it('reads the login that was not started as no flow', async () => {
     vi.stubGlobal('fetch', answer('login-none'));
     const res = await loadLogin('local', 'codex');

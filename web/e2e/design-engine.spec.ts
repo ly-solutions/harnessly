@@ -93,18 +93,23 @@ test('no notice on the design page; Settings says which engine and copies the co
     await route.fulfill({ response: res, json: { ...(await res.json()), fetch: offered } });
   });
 
+  // The old address of the engine's page leads to the machines: the engine is told on the machine's own page.
   await page.goto(`${process.env.E2E_URL}/agents/settings/design`);
-  await expect(page.getByText('Built-in', { exact: true })).toBeVisible();
-  await expect(page.locator('.hx-set__command-text')).toHaveText(FETCH);
-  await expect(page.getByText('Chromium', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Copy' }).click();
-  await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible();
+  await page.locator('.hx-mrow').first().click();
+  const tool = (name: string) =>
+    page.locator('.hx-set__envt').filter({ has: page.getByText(name, { exact: true }) });
+  const command = page.locator('.hx-set__command');
+  await expect(tool('Board engine')).toContainText('Built-in');
+  await expect(tool('Chromium')).toBeVisible();
+  await expect(command.locator('.hx-set__command-text')).toHaveText(FETCH);
+  await command.getByRole('button', { name: 'Copy' }).click();
+  await expect(command.getByRole('button', { name: 'Copied' })).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(FETCH);
   if (process.env.E2E_SHOT) await page.screenshot({ path: process.env.E2E_SHOT });
 
   // A machine whose enforced settings refuse making a canvas: the engine is named, the command that cannot work is not.
   offered = '';
   await page.reload();
-  await expect(page.getByText('Built-in', { exact: true })).toBeVisible();
-  await expect(page.locator('.hx-set__command-text')).toHaveCount(0);
+  await expect(tool('Board engine')).toContainText('Built-in');
+  await expect(command).toHaveCount(0);
 });

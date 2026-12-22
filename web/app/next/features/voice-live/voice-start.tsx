@@ -5,6 +5,7 @@ import { useVoiceState, voiceOffered } from '@/next/features/voice-live/use-voic
 import type { MachineId } from '@/next/protocol/v2';
 import { goTo, ROUTE } from '@/next/routes/routes';
 import VoiceQuick, { QUICK_KIND } from '@/next/features/voice-quick/voice-quick';
+import { openVoiceLogin } from '@/next/stores/voice-login';
 import { RoundButton } from '@/next/ui/button';
 import '@/next/styles/voice-live.css';
 
@@ -20,7 +21,7 @@ const VoiceStart = ({ machine, onStart, busy = false }: IVoiceStartProps) => {
   // Not read yet: nothing, so a machine without the voice does not flash a button.
   if (!state) return null;
   // The voice can not go now (no ChatGPT sign-in, or the mode is off): the wave stays, quiet, and says what to do;
-  // a press leads to the settings where it is fixed instead of starting a chat that would fail.
+  // a press opens the sign-in, or the settings where the mode is turned on, instead of starting a chat that would fail.
   if (!state.ready) {
     const label = voiceOffered(state) ? 'next.chatgpt.voice.noLogin' : 'next.chatgpt.voice.offHint';
     return (
@@ -36,7 +37,11 @@ const VoiceStart = ({ machine, onStart, busy = false }: IVoiceStartProps) => {
               aria-disabled="true"
               label={t(label)}
               note={note}
-              onClick={() => goTo({ kind: ROUTE.settings, section: 'models' })}
+              onClick={() =>
+                machine && voiceOffered(state)
+                  ? openVoiceLogin(machine)
+                  : goTo({ kind: ROUTE.settings, section: 'models' })
+              }
             />
           )}
         </VoiceQuick>

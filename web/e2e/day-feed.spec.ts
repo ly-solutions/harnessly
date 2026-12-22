@@ -135,8 +135,10 @@ test('the page of the day is drawn by the host from the feed a stage view names'
     await expect(day.locator('.hx-day-e[data-stack]')).toHaveCount(1);
     // The field stays over the page of the day.
     const fieldBox = await page.locator('.hx-dock').boundingBox();
-    const stageBox = await page.locator('.hx-home-stage').boundingBox();
-    expect(fieldBox && stageBox && fieldBox.y + fieldBox.height <= stageBox.y + 4).toBe(true);
+    // The page's box is the whole stage, so it can scroll away under the field; what it shows starts below the field.
+    const dayBox = await day.locator('.hx-day__scroll > *').first().boundingBox();
+    if (!fieldBox || !dayBox) throw new Error('the field and the page of the day have boxes');
+    expect(dayBox.y).toBeGreaterThanOrEqual(fieldBox.y + fieldBox.height);
 
     // What is scrolled or could be scrolled sideways on the page, and what stands outside the screen's width. The
     // strips that scroll inside themselves (the calendar, the slides of a thing) are theirs to scroll.

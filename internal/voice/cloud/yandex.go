@@ -41,7 +41,7 @@ func Yandex(ctx context.Context, opts Options, pcm <-chan []byte, ev Events) {
 	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(creds),
 		grpc.WithDefaultCallOptions(grpc.ForceCodecV2(rawCodec{})))
 	if err != nil {
-		ev.Fail(yandexMessage(err, opts))
+		ev.Fail("", yandexMessage(err, opts))
 		return
 	}
 	defer conn.Close()
@@ -163,7 +163,7 @@ func yandexFail(ctx context.Context, ev Events, err error, opts Options) {
 	if ctx.Err() != nil {
 		return
 	}
-	ev.Fail(yandexMessage(err, opts))
+	ev.Fail("", yandexMessage(err, opts))
 }
 
 func yandexLangs(lang string) []string {

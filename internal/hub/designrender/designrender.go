@@ -88,6 +88,8 @@ type Job struct {
 	// Path is the address the worker opens on the hub, relative to it: the board in the store under a key of the
 	// project's owner, minted when the job is claimed.
 	Path string `json:"path"`
+	// Who is the person that waits for a check or an export (Cancel).
+	Who string `json:"-"`
 }
 
 // Locate is the hub's address of a job's board under a live key of its owner, relative to the hub; "" when it cannot
@@ -244,8 +246,8 @@ func (s *Service) claim(ctx context.Context, picturesOnly bool) (*Job, error) {
 			}
 			continue
 		}
-		res, err := s.db.Exec(ctx, `UPDATE design_render_jobs SET state = 'claimed', attempts = attempts + 1, lease_ms = ?,
-			updated_ms = ? WHERE id = ? AND (state = 'queued' OR (state = 'claimed' AND lease_ms < ?))`,
+		res, err := s.db.Exec(ctx, `UPDATE design_render_jobs SET state = 'claimed', attempts = attempts + 1, slide = 0, slides = 0,
+			lease_ms = ?, updated_ms = ? WHERE id = ? AND (state = 'queued' OR (state = 'claimed' AND lease_ms < ?))`,
 			now.Add(leaseOf(j.Kind)).UnixMilli(), now.UnixMilli(), j.ID, now.UnixMilli())
 		if err != nil {
 			return nil, err
@@ -445,9 +447,14 @@ func (s *Service) finish(ctx context.Context, w http.ResponseWriter, id, state, 
 	if len(why) > 500 {
 		why = why[:500]
 	}
-	if _, err := s.db.Exec(ctx, `UPDATE design_render_jobs SET state = ?, error = ?, lease_ms = 0, updated_ms = ? WHERE id = ?`,
-		state, why, s.now().UnixMilli(), id); err != nil {
+	// A job stopped while its result was on the way stays stopped.
+	res, err := s.db.Exec(ctx, `UPDATE design_render_jobs SET state = ?, error = ?, lease_ms = 0, updated_ms = ?
+		WHERE id = ? AND state = 'claimed'`, state, why, s.now().UnixMilli(), id)
+	if err != nil {
 		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return httpx.Conflict("not_claimed", "Задача не выдана воркеру")
 	}
 	httpx.NoContent(w)
 	return nil

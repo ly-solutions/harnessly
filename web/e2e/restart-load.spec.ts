@@ -17,11 +17,20 @@ import { type Runtime, startRuntime } from './runtime';
 //
 // E2E_DISK_ROOT puts the runtime's home on a disk (the cache of a tmpfs cannot be let go); RESTART_TABS and RESTART_MB
 // change the size. The times are printed (restart-load: …) for the record.
+//
+// What is measured is the page, not the test. No trace is written: it alone slows the page by hundreds of ms. The moment
+// the list is there is taken by the page itself, at the frame that shows it: expect and waitFor look only every 500 ms
+// once a load takes that long. The start data is held to a limit of its own as well: the page waits up to 1.5 s for it
+// (BOOT_WAIT_MS of app/lib/boot-start.ts), which a quick machine could hide within the 2 s.
+
+test.use({ trace: 'off' });
 
 const PASSWORD = 'correct horse';
 const TABS = Number(process.env.RESTART_TABS ?? 120);
 const MB = Number(process.env.RESTART_MB ?? 3);
 const LIMIT_MS = 2000;
+// The most the runtime may take to answer the page's start data: half of what the page waits for it.
+const START_DATA_MS = 750;
 // How long a measured load is waited for (a runtime before the fix took minutes; its time is printed all the same).
 const WAIT_MS = Number(process.env.RESTART_WAIT_MS ?? 30_000);
 const title = (i: number) => `Restart chat ${String(i).padStart(3, '0')}`;
@@ -116,9 +125,33 @@ async function signIn(page: Page, url: string) {
   await expect(page.locator('.hx-composer__input')).toBeVisible();
 }
 
-/** Loads the page until it answers (the runtime is starting), then waits for the sidebar to show a chat of `pattern`;
- * returns when the page had loaded. */
-async function listShown(page: Page, url: string, pattern: RegExp, limitMs: number): Promise<number> {
+/** Waits for a chat whose title starts with `text` to stand in the sidebar; returns the moment (Date.now()) of the frame. */
+async function seen(page: Page, text: string, ms: number): Promise<number> {
+  const at = await page.waitForFunction(
+    (start) => {
+      const bar = document.querySelector('.hx-sidebar');
+      if (!bar) return 0;
+      const texts = document.createTreeWalker(bar, NodeFilter.SHOW_TEXT);
+      while (texts.nextNode()) {
+        const node = texts.currentNode;
+        if (node.nodeValue?.trim().startsWith(start) && node.parentElement?.checkVisibility())
+          return Date.now();
+      }
+      return 0;
+    },
+    text,
+    { timeout: ms, polling: 'raf' },
+  );
+  return at.jsonValue();
+}
+
+/** Loads the page until it answers (the runtime is starting), then waits for the sidebar to show one of the chats;
+ * returns the moments the page had loaded and the chat was there. */
+async function listShown(
+  page: Page,
+  url: string,
+  limitMs: number,
+): Promise<{ loaded: number; shown: number }> {
   for (const until = Date.now() + limitMs; ;) {
     try {
       await page.goto(`${url}/`, { timeout: 5000 });
@@ -129,9 +162,19 @@ async function listShown(page: Page, url: string, pattern: RegExp, limitMs: numb
     }
   }
   const loaded = Date.now();
-  await expect(page.locator('.hx-sidebar').getByText(pattern).first()).toBeVisible({ timeout: limitMs });
-  return loaded;
+  return { loaded, shown: await seen(page, 'Restart chat', limitMs) };
 }
+
+/** How long the page's start data took from the first request to the first good answer (one still starting may refuse it
+ * at first); Infinity while there is none (the page has drawn without it). */
+const startDataMs = (page: Page): Promise<number> =>
+  page.evaluate(() => {
+    const asked = (performance.getEntriesByType('resource') as PerformanceResourceTiming[]).filter((e) =>
+      new URL(e.name).pathname.endsWith('/platform/bootstrap'),
+    );
+    const good = asked.find((e) => e.responseStatus === 200);
+    return good ? Math.round(good.responseEnd - asked[0]!.startTime) : Infinity;
+  });
 
 /** A browser that keeps nothing but the session. */
 const freshContext = (browser: Browser) =>
@@ -158,7 +201,7 @@ async function prepare(browser: Browser): Promise<{ context: BrowserContext; pag
   if (session.length) {
     const context = await freshContext(browser);
     const page = await context.newPage();
-    await listShown(page, rt.url, /Restart chat \d+/, WAIT_MS);
+    await listShown(page, rt.url, WAIT_MS);
     return { context, page };
   }
   const context = await browser.newContext();
@@ -183,11 +226,13 @@ test('a runtime with 100+ tabs restarts: the first screen and the chat list with
   const { context, page } = await prepare(browser);
   // The page keeps the list it had (IndexedDB); the runtime is stopped with its tmux server, as a reboot does.
   const spawned = await rt.restart(() => dropCache(rt.home));
-  const loaded = await listShown(page, rt.url, /Restart chat \d+/, WAIT_MS);
-  const listMs = Date.now() - spawned;
+  const { loaded, shown } = await listShown(page, rt.url, WAIT_MS);
+  const listMs = shown - spawned;
+  const startMs = await startDataMs(page);
   console.log(
-    `restart-load: ${TABS} tabs × ${MB} MB, list shown ${listMs} ms after the start (the page loaded at ${loaded - spawned} ms)`,
+    `restart-load: ${TABS} tabs × ${MB} MB, list shown ${listMs} ms after the start (the page loaded at ${loaded - spawned} ms, its start data took ${startMs} ms)`,
   );
+  expect(startMs, 'the start data right after the restart').toBeLessThan(START_DATA_MS);
   expect(listMs).toBeLessThan(LIMIT_MS);
   await context.close();
   expect(files.length).toBe(TABS);
@@ -218,14 +263,14 @@ test('one of two machines is off and the cluster has not noticed: the first scre
     });
     ws.onMessage((m) => server.send(m));
   });
-  await listShown(seedPage, rt.url, /Restart chat \d+/, WAIT_MS);
+  await listShown(seedPage, rt.url, WAIT_MS);
   await expect.poll(() => records.length, { timeout: WAIT_MS }).toBeGreaterThan(0);
   const offRecords = records
     .slice(0, 5)
     .map((c, i) => ({ ...c, id: `tab-off${i}`, title: `Off machine chat ${i}`, machineId: 'machine-off' }));
 
-  const context = await freshContext(browser);
   await seedContext.close();
+  const context = await freshContext(browser);
   const page = await context.newPage();
   // The person's machines: the home one first, switched off (nothing behind it answers), then this runtime.
   await page.route(/\/api\/v2\/machines(\?|$)/, async (route) => {
@@ -264,16 +309,17 @@ test('one of two machines is off and the cluster has not noticed: the first scre
 
   const started = Date.now();
   await page.goto(`${rt.url}/`);
-  await expect(
-    page
-      .locator('.hx-sidebar')
-      .getByText(/Restart chat \d+/)
-      .first(),
-  ).toBeVisible({ timeout: WAIT_MS });
-  const liveMs = Date.now() - started;
-  await expect(page.locator('.hx-sidebar').getByText('Off machine chat 0')).toBeVisible({ timeout: WAIT_MS });
-  const offMs = Date.now() - started;
-  console.log(`restart-load: home machine off, live chats ${liveMs} ms, the off machine's chats ${offMs} ms`);
+  const [live, off] = await Promise.all([
+    seen(page, 'Restart chat', WAIT_MS),
+    seen(page, 'Off machine chat', WAIT_MS),
+  ]);
+  const liveMs = live - started;
+  const offMs = off - started;
+  const startMs = await startDataMs(page);
+  console.log(
+    `restart-load: home machine off, live chats ${liveMs} ms, the off machine's chats ${offMs} ms, the start data ${startMs} ms`,
+  );
+  expect(startMs, 'the start data with the home machine off').toBeLessThan(START_DATA_MS);
   expect(liveMs).toBeLessThan(LIMIT_MS);
   expect(offMs).toBeLessThan(LIMIT_MS);
   await context.close();

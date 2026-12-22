@@ -75,6 +75,7 @@ import NotificationCenter from '@/next/features/notifications/notification-cente
 import { readOpened, useNotificationCenter } from '@/next/bindings/notification-center';
 import { BrowserProfileAskHost } from '@/next/bindings/browser-profile-asks';
 import { BrowserLoginAskHost } from '@/next/bindings/browser-login-asks';
+import VoiceLoginHost from '@/next/bindings/voice-login-host';
 import { SecretAskHost } from '@/next/bindings/safe-asks';
 import { useNotices, useTabNoticeCount } from '@/next/bindings/notices';
 import { useDesktopShell } from '@/next/bindings/desktop-shell';
@@ -235,7 +236,7 @@ import {
   useNewChatProject,
 } from '@/next/stores/new-chat';
 import { UI_REQUEST, useUiRequest } from '@/next/stores/ui-requests';
-import PdfProgressView from '@/next/features/designly/deck/pdf-progress-view';
+import ExportProgressView from '@/next/features/designly/deck/export-progress-view';
 import { ToastHost, toast } from '@/next/ui/toast';
 import { useDeadline } from '@/next/ui/use-deadline';
 import { FLY_FIELD, flyComposer } from '@/next/ui/fly-composer';
@@ -1867,7 +1868,8 @@ const Shell = ({ owner }: IShellProps) => {
         onOpen={openChat}
       />
       <SecretAskHost machine={boot.k === 'ready' ? model.active : null} />
-      <PdfProgressView />
+      <VoiceLoginHost />
+      <ExportProgressView />
       <ToastHost />
       {sharedSidebar && <PeopleBlock machine={noMachines ? null : model.active} onShare={setPeopleShare} />}
       <RolloutBanner />
@@ -2212,6 +2214,7 @@ const Shell = ({ owner }: IShellProps) => {
           section={route.section}
           connect={route.connect}
           item={route.item}
+          part={route.part}
           name={name ?? login}
           onLearn={() => openScreen({ kind: ROUTE.learn })}
           onLeave={phone ? () => setDrawerOpen(true) : () => navigate(lastNonSettingsRef.current)}

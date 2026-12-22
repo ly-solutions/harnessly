@@ -261,7 +261,7 @@ describe('the quick settings of the mic (right click)', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
-  it('names a model short and shows why one cannot be picked', async () => {
+  it('names a model short, and offers the ChatGPT plan once the machine has said who is signed in', async () => {
     render(<Harness kind={QUICK_KIND.dictate} onClick={vi.fn()} />);
     fireEvent.contextMenu(button());
     const model = await row(/^Model/);
@@ -270,7 +270,8 @@ describe('the quick settings of the mic (right click)', () => {
     const list = await screen.findByRole('radiogroup', { name: 'Model' });
     const chatgpt = list.querySelectorAll<HTMLButtonElement>('[role=radio]')[1];
     expect(chatgpt?.disabled).toBe(true);
-    expect(chatgpt?.textContent).toContain('Codex');
+    // Its line does not call to sign in before the machine has said that nobody is.
+    expect(chatgpt?.textContent).not.toContain('sign in');
   });
 });
 

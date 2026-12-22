@@ -27,7 +27,7 @@ const (
 // OpenAI streams the PCM to OpenAI's Realtime transcription API and reports the text through ev.
 func OpenAI(ctx context.Context, opts Options, pcm <-chan []byte, ev Events) {
 	if opts.Key == "" {
-		ev.Fail("Не указан ключ OpenAI: добавьте его в настройках.")
+		ev.Fail("", "Не указан ключ OpenAI: добавьте его в настройках.")
 		return
 	}
 	url := opts.Endpoint
@@ -50,7 +50,7 @@ func OpenAI(ctx context.Context, opts Options, pcm <-chan []byte, ev Events) {
 		if resp != nil {
 			status = resp.StatusCode
 		}
-		ev.Fail(openAIHandshakeMessage(status))
+		ev.Fail("", openAIHandshakeMessage(status))
 		return
 	}
 	defer ws.CloseNow()
@@ -90,7 +90,7 @@ func OpenAI(ctx context.Context, opts Options, pcm <-chan []byte, ev Events) {
 	}
 	lost := func() {
 		if ctx.Err() == nil {
-			ev.Fail("Соединение с OpenAI оборвалось.")
+			ev.Fail("", "Соединение с OpenAI оборвалось.")
 		}
 	}
 
@@ -166,7 +166,7 @@ func OpenAI(ctx context.Context, opts Options, pcm <-chan []byte, ev Events) {
 		case <-ctx.Done():
 			return
 		case <-readyC:
-			ev.Fail("OpenAI не ответил на подключение. Попробуйте ещё раз.")
+			ev.Fail("", "OpenAI не ответил на подключение. Попробуйте ещё раз.")
 			return
 		case <-drainC:
 			finish()
@@ -210,7 +210,7 @@ func OpenAI(ctx context.Context, opts Options, pcm <-chan []byte, ev Events) {
 					commitPending = false
 					break
 				}
-				ev.Fail(openAIErrorMessage(e.Error.Code))
+				ev.Fail("", openAIErrorMessage(e.Error.Code))
 				return
 			case "input_audio_buffer.committed":
 				if _, known := items[e.ItemID]; !known {

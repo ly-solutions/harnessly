@@ -145,6 +145,8 @@ type Options struct {
 
 // Hub is the assembled hub.
 type Hub struct {
+	// now is Options.Now; nil means time.Now (clock).
+	now func() time.Time
 	// rolesChanged wakes a space's machines and pages on this replica and the others (Sinopia's OnAccessChanged); nil
 	// without a store.
 	rolesChanged func(spaceID string)
@@ -281,7 +283,7 @@ func New(o Options) (*Hub, error) {
 	if cfg.TunnelMemory > 0 {
 		link.SetTunnelMemory(cfg.TunnelMemory)
 	}
-	h := &Hub{cfg: cfg, db: db, log: log, limiter: o.Limiter, Registry: link.NewRegistry(), DeviceRegistry: link.NewRegistry(), Events: events.NewBroker(), Tickets: ticket.NewShared(db, o.Now)}
+	h := &Hub{now: o.Now, cfg: cfg, db: db, log: log, limiter: o.Limiter, Registry: link.NewRegistry(), DeviceRegistry: link.NewRegistry(), Events: events.NewBroker(), Tickets: ticket.NewShared(db, o.Now)}
 	if cfg.Replicas {
 		id := cfg.ReplicaID
 		if id == "" {
@@ -634,7 +636,7 @@ func New(o Options) (*Hub, error) {
 		FleetFeatures: h.Features, EnvFeatures: envFeatures,
 		Config: cfg, DB: db, Auth: h.Auth, Spaces: h.Spaces, Reg: h.Registry, Tickets: h.Tickets, Limiter: o.Limiter, Log: log, Now: o.Now,
 		OnRevoked: func(machineID string) { px.Forget(machineID) }, OnClaimed: func() { h.EnvPush.Kick() }, Usage: usageSink, Budget: budgetSink, Env: envSink,
-		Provider: prov, Features: machineFeatures, Publisher: o.Publisher, Design: h.Design, Projects: &projreg.Service{DB: db, Log: log, Now: o.Now}, NoticeSlot: hubNoticeSlot{h}, Docs: h.Docs, Proposals: h.Env, TbotJoin: h.TbotJoin, APNs: apnsSink, Automations: hubAutomationsSink{h},
+		Provider: prov, Features: machineFeatures, Publisher: o.Publisher, Design: h.Design, Projects: &projreg.Service{DB: db, Log: log, Now: o.Now}, NoticeSlot: hubNoticeSlot{h}, Docs: h.Docs, HubDocs: h.Docs.Told, Proposals: h.Env, TbotJoin: h.TbotJoin, APNs: apnsSink, Automations: hubAutomationsSink{h},
 		History: historySink, Sources: sourcesSink, Switches: h.Switches, Notice: noticeOf(o.Mailer),
 	})
 	if cfg.Builders {
@@ -685,7 +687,7 @@ func New(o Options) (*Hub, error) {
 		}
 	})
 	// The workspace's documents are the hub's own: no machine has to be up to open one.
-	px.UseDocs(h.Docs.Handler(), h.Docs.Prefix())
+	px.UseDocs(h.Docs.Handler(), h.Docs.Prefix(), h.Docs.ReaderAddress())
 	// Inbox's urgent items ring the person's bell (behind hub-notices, as every hub news).
 	px.UseBell(func(ctx context.Context, userID, email, key, title, text, link string) bool {
 		return h.Notices.RingAs(ctx, userID, email, "bell", key, title, text, link)
@@ -935,6 +937,7 @@ func New(o Options) (*Hub, error) {
 		mux.Handle("POST "+designrender.ClaimPath, httpx.Handler(h.Render.ServeClaim))
 		mux.Handle("POST "+designrender.DonePath, httpx.Handler(h.Render.ServeDone))
 		mux.Handle("GET "+designrender.BundlePath, httpx.Handler(h.Render.ServeBundle))
+		mux.Handle("POST "+designrender.ProgressPath, httpx.Handler(h.Render.ServeProgress))
 	}
 	// Nothing under /internal/ is for the outside: the replicas' hop has a listener of its own (Internal).
 	mux.Handle("/internal/", http.NotFoundHandler())
@@ -961,6 +964,8 @@ func New(o Options) (*Hub, error) {
 		mux.Handle("POST /agent/peers/send", httpx.Handler(h.peersSend))
 		mux.Handle("POST /agent/peers/directory", httpx.Handler(h.peersDirectory))
 	}
+	// The settings a person set on one machine, for all of their machines (docs/hub/settings-sync.md).
+	mux.Handle("POST "+hubproto.SettingsPath, httpx.Handler(h.agentSettings))
 	// A person's agent memory for all of the person's machines (docs/hub/memory-sync.md): off unless HUB_MEMORY_SYNC=on.
 	if h.cfg.Memory {
 		mux.Handle("POST "+hubproto.MemoryPullPath, httpx.Handler(h.memoryPull))
@@ -1661,7 +1666,7 @@ func (q renderQueue) Works() bool { return q.s.Works() }
 
 func (q renderQueue) RunWork(ctx context.Context, kind string, j designaccess.RenderJob) (designaccess.Work, error) {
 	wk, err := q.s.Run(ctx, designrender.Job{SpaceID: j.SpaceID, MachineID: j.MachineID, OwnerID: j.OwnerID, Prefix: j.Prefix,
-		Project: j.Project, Board: j.Board, Kind: kind, Rev: j.Rev})
+		Project: j.Project, Board: j.Board, Kind: kind, Rev: j.Rev, Who: j.Who})
 	return accessWork(wk), err
 }
 
@@ -1675,13 +1680,23 @@ func (q renderQueue) WorkOf(ctx context.Context, spaceID, project, kind, id stri
 	return accessWork(wk), ok, err
 }
 
+func (q renderQueue) FollowWork(ctx context.Context, spaceID, project, kind, id, who string) (designaccess.Work, bool, error) {
+	wk, ok, err := q.s.Follow(ctx, spaceID, project, kind, id, who)
+	return accessWork(wk), ok, err
+}
+
+func (q renderQueue) CancelWork(ctx context.Context, spaceID, project, kind, id, who string) (designaccess.Work, bool, error) {
+	wk, ok, err := q.s.Cancel(ctx, spaceID, project, kind, id, who)
+	return accessWork(wk), ok, err
+}
+
 func (q renderQueue) OpenResult(ctx context.Context, spaceID, sha string) (io.ReadCloser, error) {
 	return q.s.OpenResult(ctx, spaceID, sha)
 }
 
 func accessWork(wk designrender.Work) designaccess.Work {
 	return designaccess.Work{ID: wk.ID, Args: wk.Board, State: wk.State, Error: wk.Error, Result: wk.Result,
-		Disposition: wk.Disposition, Created: wk.Created, Updated: wk.Updated}
+		Disposition: wk.Disposition, Note: wk.Note, Slide: wk.Slide, Slides: wk.Slides, Canceled: wk.Canceled, Created: wk.Created, Updated: wk.Updated}
 }
 
 func (q renderQueue) WantThumb(ctx context.Context, j designaccess.RenderJob) error {

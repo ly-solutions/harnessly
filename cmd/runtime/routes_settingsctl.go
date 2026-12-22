@@ -1,8 +1,10 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -15,6 +17,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/agent"
 	"github.com/ly-solutions/harnessly/internal/agents"
 	"github.com/ly-solutions/harnessly/internal/bgmodel"
+	"github.com/ly-solutions/harnessly/internal/design"
 	"github.com/ly-solutions/harnessly/internal/extproviders"
 	"github.com/ly-solutions/harnessly/internal/gate"
 	"github.com/ly-solutions/harnessly/internal/locale"
@@ -27,6 +30,9 @@ import (
 //
 //	GET  <platform>/settings-catalog                       {settings: [Setting]}
 //	PUT  <platform>/settings-catalog/<key>                 {value} -> {change: Change}: the person changes it at once
+//	PUT  <platform>/settings-catalog/<key>/where           {to: "machine"|"all"|"follow"} -> {setting: Setting}: whether the
+//	                                                       value is this machine's alone or the person's on all their
+//	                                                       machines (settings_follow.go); an agent has no way to it
 //	GET  <platform>/settings-changes?limit=50&key=<key>    {changes: [Change]}, the newest first: the journal
 //	GET  <platform>/settings-proposals                     {proposals: [Proposal]}: the cards that wait for the person
 //	POST <platform>/settings-proposals/<id>/approve        {status: "applied", change, proposal}
@@ -172,6 +178,7 @@ func runtimeSettingValues(s wire.RuntimeSettings) map[string]string {
 		"runtime.delegation.anyChat":     boolOnOff(del.AnyChat),
 		"runtime.delegation.delivery":    string(deliveryOf(del)),
 		"runtime.delegation.answers":     string(answersOf(del)),
+		keyConfirmConnectors:             string(s.ConfirmConnectorActions),
 	}
 }
 
@@ -187,8 +194,18 @@ func (j journaledRuntimeSettings) RuntimeSettings() wire.RuntimeSettings {
 }
 
 func (j journaledRuntimeSettings) SetRuntimeSettings(s wire.RuntimeSettings) (wire.RuntimeSettings, error) {
+	return j.SetRuntimeSettingsBy(context.Background(), s)
+}
+
+// SetRuntimeSettingsBy is told the page's request: what its person changed goes to all their machines.
+func (j journaledRuntimeSettings) SetRuntimeSettingsBy(ctx context.Context, s wire.RuntimeSettings) (wire.RuntimeSettings, error) {
+	keys := append(slices.Collect(maps.Keys(runtimeSettingValues(s))), backgroundPrefix+bgmodel.FeatureNotifySummary)
+	follow := settingsFollowOf(j.dataDir).watching(keys...)
 	before := runtimeSettingValues(j.inner.RuntimeSettings())
 	got, err := j.inner.SetRuntimeSettings(s)
+	if err == nil {
+		follow(whoIn(ctx))
+	}
 	if svc := settingsCtlOf(j.dataDir); err == nil && svc != nil {
 		after := runtimeSettingValues(got)
 		for key, old := range before {
@@ -212,12 +229,7 @@ func settingsItems(d deps) []settingsctl.Item {
 		return func() (string, error) { return runtimeSettingValues(rs.RuntimeSettings())[key], nil }
 	}
 	change := func(edit func(*wire.RuntimeSettings)) error {
-		s := rs.RuntimeSettings()
-		edit(&s)
-		if err := s.Validate(); err != nil {
-			return err
-		}
-		_, err := rs.SetRuntimeSettings(s)
+		_, err := rs.Edit(edit)
 		return err
 	}
 	toOnOff := func(v string) wire.OnOff {
@@ -233,7 +245,7 @@ func settingsItems(d deps) []settingsctl.Item {
 		wire.IdleStop6h:  locale.Pick("after 6 hours", "через 6 часов"),
 	}
 	items := []settingsctl.Item{
-		profileItem(d.DataDir), providerTransferItem(d), connectionsSyncItem(d), memorySyncItem(d),
+		profileItem(d.DataDir), providerTransferItem(d), connectionsSyncItem(d), mcpSyncItem(d), memorySyncItem(d), settingsSyncItem(d), safePlaceItem(d),
 		{Key: "runtime.idleStop", Section: chats, Kind: settingsctl.KindEnum,
 			Title:       locale.Pick("Stop an idle chat", "Останавливать чат без работы"),
 			Description: locale.Pick("After how long without work a chat's agent is stopped to free the machine. The chat stays and starts again with the next message.", "Через сколько без работы агент чата останавливается, чтобы освободить машину. Чат остаётся и запускается снова со следующим сообщением."),
@@ -263,7 +275,7 @@ func settingsItems(d deps) []settingsctl.Item {
 			Set:         func(v string) error { return change(func(s *wire.RuntimeSettings) { s.AutoTitles = toOnOff(v) }) }},
 		{Key: "runtime.nextPrompt", Section: chats, Kind: settingsctl.KindEnum,
 			Title:       locale.Pick("Hint of the next message", "Подсказка следующего сообщения"),
-			Description: locale.Pick("What you may want to write next, half transparent in the empty field when the agent has finished; Tab takes it, nothing is sent by itself. «native» shows only what the agent's own CLI suggests (Claude Code); «everywhere» also asks a small model of the chat's own provider where the CLI suggests nothing.", "Что вы, возможно, напишете дальше: полупрозрачно в пустом поле, когда агент закончил; Tab подставляет, само ничего не отправляется. «native» показывает только то, что предлагает сам CLI агента (Claude Code); «everywhere» ещё и спрашивает небольшую модель провайдера этого же чата там, где CLI ничего не предложил."),
+			Description: locale.Pick("What you may want to write next, half transparent in the empty field when the agent has finished; a space or Tab takes it, nothing is sent by itself. «native» shows only what the agent's own CLI suggests (Claude Code); «everywhere» also asks a small model of the chat's own provider where the CLI suggests nothing.", "Что вы, возможно, напишете дальше: полупрозрачно в пустом поле, когда агент закончил; пробел или Tab подставляет, само ничего не отправляется. «native» показывает только то, что предлагает сам CLI агента (Claude Code); «everywhere» ещё и спрашивает небольшую модель провайдера этого же чата там, где CLI ничего не предложил."),
 			Options: func() []settingsctl.Option {
 				return []settingsctl.Option{
 					{Value: string(wire.NextPromptOff), Label: locale.Pick("off", "выключена")},
@@ -451,11 +463,18 @@ func settingsCtlFor(d deps) (*settingsctl.Service, *settingsChats) {
 	if s := settingsCtlAll[d.DataDir]; s != nil {
 		return s, chats
 	}
+	for i, it := range items {
+		items[i].Follow, items[i].Stays = followOf(it.Key, d), staysOf(it.Key)
+	}
 	s := &settingsctl.Service{
 		Items:        items,
 		Journal:      &settingsctl.Journal{Path: filepath.Join(d.DataDir, "v2", "settings-changes.jsonl")},
 		SettingsChat: chats.has,
 	}
+	f := newSettingsFollow(d, s, hubSettings{agent.LocalSettings{DataDir: d.DataDir, TokenHeader: os.Getenv("RUNTIME_AGENT_TOKEN_HEADER")}})
+	settingsFollowMu.Lock()
+	settingsFollowAll[d.DataDir] = f
+	settingsFollowMu.Unlock()
 	settingsCtlAll[d.DataDir] = s
 	return s, chats
 }
@@ -560,7 +579,9 @@ func settingsCtlRoutes(d deps, c *core) []gate.Route {
 	notAllowed := func(w http.ResponseWriter) {
 		secretJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
 	}
-	person := settingsctl.Actor{Kind: settingsctl.ByPerson}
+	// accountOf is the person of the page's session.
+	personOf := sessionPerson(d.Claims)
+	accountOf := func(r *http.Request) string { return whoIn(design.WithPerson(r.Context(), personOf(r))) }
 	catalogBase, changesBase := platformAPI+"/settings-catalog", platformAPI+"/settings-changes"
 	proposalsBase, agentBase := platformAPI+"/settings-proposals", platformAPI+"/settings-agent"
 
@@ -579,6 +600,26 @@ func settingsCtlRoutes(d deps, c *core) []gate.Route {
 			return
 		}
 		key, _ := under(r, catalogBase)
+		if of, ok := strings.CutSuffix(key, "/where"); ok {
+			if r.Method != http.MethodPut {
+				notAllowed(w)
+				return
+			}
+			var b struct {
+				To string `json:"to"`
+			}
+			if !read(w, r, &b) || !settingsFollowOf(d.DataDir).put(w, of, b.To, accountOf(r)) {
+				return
+			}
+			agent.Log("info", "settings: where a value holds", agent.F{K: "key", V: of}, agent.F{K: "to", V: b.To})
+			got, err := svc.Get(of)
+			if err != nil {
+				settingsRefusal(w, err)
+				return
+			}
+			secretJSON(w, http.StatusOK, map[string]any{"setting": got})
+			return
+		}
 		switch r.Method {
 		case http.MethodGet:
 			got, err := svc.Get(key)
@@ -594,7 +635,7 @@ func settingsCtlRoutes(d deps, c *core) []gate.Route {
 			if !read(w, r, &b) {
 				return
 			}
-			ch, err := svc.Apply(key, b.Value, person, settingsctl.ViaPage, "")
+			ch, err := svc.Apply(key, b.Value, settingsctl.Actor{Kind: settingsctl.ByPerson, Account: accountOf(r)}, settingsctl.ViaPage, "")
 			if err != nil {
 				settingsRefusal(w, err)
 				return
@@ -640,7 +681,7 @@ func settingsCtlRoutes(d deps, c *core) []gate.Route {
 		}
 		act := svc.Decline
 		if verb == "approve" {
-			act = svc.Approve
+			act = func(id string) (settingsctl.Outcome, error) { return svc.Approve(id, accountOf(r)) }
 		}
 		out, err := act(id)
 		if err != nil {

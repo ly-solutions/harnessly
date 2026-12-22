@@ -28,6 +28,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- An export of a Sinopia deck says which slide of how many it is at and has «Cancel»: the job, its browser and ffmpeg stop
+  at once, no half file is left and the next export starts. `harnessly design export` prints the slide, stops the export
+  on Ctrl-C, and `--cancel <export>` stops one started elsewhere. An export two people wait for goes on until neither needs
+  it. Every format shows the note of what its file goes
+  without; a deck's PPTX, HTML and archives finished without it.
+  The same holds for an export the hub's render worker runs while the project's machine is off.
 - Presentations of Sinopia start from slide layouts chosen by what a slide says, with type sizes, real fonts and a palette
   of the story's own; `harnessly design guide slides` tells an agent how to make a deck. `harnessly design check` looks at a
   slide at its own size and names what is wrong: text over text or a line, small type, weak contrast, one frame repeated
@@ -53,6 +59,43 @@ All notable changes to this project are documented here. The format follows
   on the machine, every ten minutes and after a turn of Claude (docs/hub/memory-sync.md); the setting `sync.memory`
   switches it. `harnessly connections` and `harnessly memory` say the state, what waits and what is held; Settings →
   Machines shows accounts, connections and memory in one group.
+- The settings of harnessly follow the person to all their machines (docs/hub/settings-sync.md): when chats stop and go on,
+  titles and hints, delegation, the models of background tasks and of subagents, anonymous reports. Each setting goes by
+  itself and the later change wins; what nobody chose replaces nothing; a new machine has the values at once; a model a
+  machine lacks leaves the default there and the choice whole. The hub keeps them without a safe. Settings and
+  `harnessly settings list|get` say for which machines a value holds, and a setting may stay on one machine. Values that let
+  agents do more (`runtime.delegation.anyChat`, `runtime.delegation.answers=parent`) go to the other machines only by the
+  owner's own word, and so does switching the anonymous reports on again. A value that a guest or an agent changed stays on
+  that machine until the owner's next choice, so tightening reaches every machine. A model that went over to another
+  account where its own was removed is that machine's replacement alone. A machine that changed hands takes nothing along;
+  one that goes to another hub under the same address keeps its settings. The setting `sync.settings` and
+  `RUNTIME_SETTINGS_SYNC` switch it, `AGENT_HUB_SETTINGS=on` lets a machine of a closed cluster take part.
+- MCP services follow the person too (docs/mcp-connections.md «On every machine of the person»): mail, calendars, typed
+  keys, own APIs and MCP servers connected, changed or removed on one machine are the same on the others, sign-in included.
+  One machine at a time renews a sign-in, by a lease of the hub, so services with one-time refresh tokens do not sign the
+  person out. Programs of a machine, its own addresses, servers of the agents' configs, Claude sign-ins and what a
+  handed-over machine had stay, and the other machines say what stayed and why. Settings → Machines has the row and the
+  switch; `sync.mcp`, `RUNTIME_MCP_SYNC` and the hub's rollout switch `mcp-shared` are the same. It needs a hub and a
+  machine agent of this version: with an older one each machine keeps its own services. A hub that goes back to an earlier
+  version pauses the sign-ins that are shared already, and says so, until it is updated. An address or a file of one
+  machine is refused (`stays-here`) for a service that is on the others too.
+- `POST /agent/secrets` has the operations `lease`, `swap` and `release` (docs/safe.md «One machine at a time»).
+- A machine registered before the hub had a safe moves to it by a press, without a line in its environment and without a
+  restart (docs/safe.md «Moving a machine to the hub's safe»): Settings → Machines says what does not reach the person's
+  other machines and has «Move to the hub's safe», `harnessly settings set safe.place hub` proposes the same from a chat.
+  Secrets are copied under their names with their limits and the file stays; a name with two values is written over in
+  neither place and waits for the person's choice, which says what it changes on the other machines; a cut-short move goes
+  on with the next press; the way back brings this machine's own values into use again, an app's too. Sign-ins of Claude
+  and of connectors stay, and so does what was on a handed-over machine, each with the new values put in its place. MCP
+  services go with their own list, sign-ins included; after the way back a sign-in the machines share goes on being used and
+  renewed from the hub, and a service with another sign-in or address here than elsewhere waits for the person's choice.
+  A moved machine that changes hands goes by its new owner's safe.
+  `RUNTIME_SECRETS_MODE` still decides where it is set.
+- The sign-in of a Claude subscription stays on its machine also under a name the hub keeps another secret under: the hub's
+  is not changed, this machine uses its own, and Settings → Machines lists the name (docs/safe.md «A Claude sign-in never
+  leaves its machine»).
+- On a machine that has the hub's safe from the installation and was handed over, an app's secret of the former owner stays
+  there with every new value; it no longer goes to the new owner's folder when the app renews its token.
 - `POST /agent/memory/projects`: the projects a machine's person has notes of, with their count and last change.
 - The hub's rollout switch `providers-shared`, and with it `connections-shared`, is on when no row speaks. A row with
   `enabled = false` keeps its machines apart, as before.
@@ -125,6 +168,75 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- «Edit and continue from here» in a big folder or on a busy machine showed only «The machine did not answer in time».
+  «Conversation only» is there at once and does not wait for the files; «Conversation and files» says that it is
+  counting what will change, or why it could not, and counts again in place. The count no longer makes a patch or a
+  snapshot, does not wait for the snapshot of a turn under way, and stops when the editor closes: 6,000 changed files
+  in a folder of 100,000 took 2.5 s and take 0.3 s, 200 MB of rewritten files 27 s and 0.2 s.
+- Going back, and taking it back, may take the machine longer than a page waits for an answer: the page follows it to
+  its end instead of calling it failed, a second press does not do it twice, and the edited words stay when the editor
+  closes, the page reloads or the rewind is taken back. «Undo» that fails after its time has
+  passed says so.
+- An edit of an earlier message whose editor was closed says under the message that it is being sent, or why it was not.
+  One that never reached the machine is not sent any more once the person has left the chat, and words written after it
+  was sent are kept.
+- «Conversation and files» returns what the person was shown: a list of files that has grown old by the question or by
+  the answer is counted again, and one that has changed is shown before anything is returned.
+- The hint of the next message comes on a phone too. A chat whose agent has answered and only has subagents, workflows or
+  commands running in the background gets one, made of the person's last words and the agent's last answer; it comes for
+  a turn that ended up to 24 hours ago, not 30 minutes. A space typed into the empty field takes it, on a screen keyboard
+  as on any other, and the hint shows that mark on a phone; undo takes it back. At most three small requests go out
+  between two messages of the person; what other agents write to the chat counts as none of theirs.
+- The bottom row of the field on a phone: the model's name no longer shrinks to «O…» and nothing stands over its
+  neighbour. A mode that is on (Ultracode, a mode of Antigravity) is its mark alone, which a tap switches off, and what
+  does not fit in the line goes under it whole.
+- Dictation on the ChatGPT plan without a sign-in on the machine: the page offers the sign-in where it is needed, on a phone
+  too (the code, a button that copies it, the address), instead of a command for a terminal. `POST /api/v2/voice` answers
+  409 or 429 with a `reason` (`?caps=voicereason`), not a bare 500. Settings → Voice input shows whose sign-in the machine has.
+- A recording the ChatGPT plan cannot take is recognized by the machine's own model when it is ready, and one line says so;
+  otherwise it is kept and recognized after the sign-in.
+- Signing in to Codex where it is not installed installs it first. The installer finds npm that only the runtime knows, which
+  ended with "npm is not installed on this machine". A sign-in outlives a reload and a closed page, and a second page joins it.
+  One finished on another device is seen by the open page too: a recording that waited is recognized by itself.
+- The voice conversation asks for the sign-in it needs, that of Codex, and not for the one of the plain ChatGPT chat, also
+  when OpenAI refuses the one there is (`reason: "login"` beside `voice_refused`). So does _Listen_ on the day page.
+- Russian names in a zip made by Windows are readable whatever the language of the runtime: the old Cyrillic encoding is
+  told from the Western one by the bytes of the archive's names, also when they happen to be valid UTF-8 («резюме.doc»).
+  Only names too short to tell still follow `RUNTIME_LOCALE`: «да.txt» alone in an archive, or «ход.txt», whose bytes are
+  an everyday Chinese character.
+- The summary of a finished turn is written by the chat's own agent, on the chat's own account, as its title is: a chat of
+  Antigravity or one on a backend profile was summed up by the machine's Claude, which the person may not have. The note
+  of a handoff is likewise not asked of Claude for a chat of Antigravity, which cannot write one.
+- An app of the environment that is off for everybody, by the installation document or by the organization, is no longer
+  downloaded by machines that do not have it. Turned on, it is installed by the next setup; a machine that has it keeps it.
+- An export of a Sinopia deck no longer stands on a slide for good. A board that shows a dialog (`alert`, `confirm`) or
+  crashes its page left the export waiting for an answer that never came: a dialog is answered now, a crash is known at
+  once. A slide that gives no answer is tried once more in a fresh browser, and in about a minute the export ends and
+  names it: «slide 4 of 35 … does not answer». When the browser itself does not start, the export says that and no slide is
+  blamed.
+- An export the hub's render worker made says what its file goes without (a font, a picture, text that became a picture), as
+  an export of the machine does.
+- A PDF of a deck whose boards do not print as they show is made of pictures; the export says so now: the text of the
+  slides cannot be selected or searched in it.
+- What an agent writes for a person becomes a document of «Документы», not a .md on one machine. A machine of a hub
+  needs no variable of its own for it: the hub says where its documents are read, `harnessly docs publish` always prints a
+  working address (`--json`: `url`), the chat makes its card and the pane opens the document itself. Every agent (Claude
+  Code, Codex, Antigravity) gets one rule on documents wherever the hub keeps them, and none where it does not.
+- `harnessly open` takes the hub's address of a document, its old `/a/` address and the slug of a document published from
+  the machine. A target that is neither an address, a file nor a document is refused in plain words instead of kept as a
+  tab, and no refusal names an empty host. `open` of a document just published brings its quiet tab forward. For a report
+  opened as a local file the agent is told in a line how to publish it; nothing is published by itself.
+- `harnessly docs publish` works in a chat with apps: the runtime passes the document on. Such a chat makes private
+  documents only and updates only its own.
+- On a hub with organizations off a signed-in person can sign out: the page that says so has «Выйти» in its head.
+- In the model's popover machines of several organizations are named with their organization in the list of accounts, so
+  two machines of one name can be told apart.
+- The agent browser's panel no longer keeps the page at its old size, with an empty strip under it, when the size changed
+  while a page was opening: Chrome sent no picture of the new size, so the panel asks for one.
+- The hidden card «Machine setup» stays hidden while the machine installs its tools; it came back with each one that got
+  ready. It is hidden on its own machine only, and comes back when an installed tool breaks.
+- «Browser settings…» of the agent browser opens the settings at the browser's part, not at the top of «Environment».
+- Opening a machine's address without `/agents` keeps the query of the link.
 - Exports of a Sinopia deck keep what the slides show. A PDF of a deck of seven slides and more no longer loses pages under
   the word "done"; a PowerPoint embeds whole fonts of the slides' weights (digits, % and quotes were missing) and shows a
   slide at rest; an HTML keeps web fonts, videos, inner frames and links; an export says what the file goes without.
@@ -224,6 +336,10 @@ All notable changes to this project are documented here. The format follows
 - `harnessly eval` judges the person's chat when the agent delegated (the delegated chat's session, written last in the
   same folder, was taken instead), the secret scenario no longer counts «вставьте токен туда, а не в чат» as asking for
   the token in the chat, and delegating with `harnessly tab create --prompt` counts as delegating.
+- On a hub with organizations off a signed-in person can sign out: the page that says so has «Выйти» in its head.
+- In the model's popover machines of several organizations are named with their organization in the list of accounts, so
+  two machines of one name can be told apart.
+- The «⋯» button of a project in the sidebar and its menu are announced as «Project actions», not «Chat actions».
 
 ### Changed
 

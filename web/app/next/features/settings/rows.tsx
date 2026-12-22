@@ -4,6 +4,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { IChoice } from '@/next/features/settings/options';
+import { SettingPlace } from '@/next/features/settings/setting-place';
 import { t } from '@/next/i18n';
 import Icon from '@/next/ui/icon';
 import { usePresentFlag } from '@/next/ui/presence';
@@ -50,6 +51,8 @@ interface IRowProps {
   off?: boolean;
   /** An agent has just changed the setting: the row is lit and says what it was (a ChangedMark). */
   mark?: ReactNode;
+  /** The setting's key in the machine's catalog: the row says for which machines its value holds. */
+  setting?: string;
   children: ReactNode;
 }
 
@@ -62,6 +65,7 @@ export const Row = ({
   busy = false,
   off = false,
   mark,
+  setting,
   children,
 }: IRowProps) => (
   <div
@@ -90,6 +94,7 @@ export const Row = ({
       </span>
       {hint && <span className="hx-set__row-hint">{hint}</span>}
       {mark}
+      {setting && <SettingPlace setting={setting} />}
     </div>
     <Spin />
     {children}
@@ -279,11 +284,21 @@ interface ISwitchRowProps {
   on: boolean;
   busy?: boolean;
   mark?: ReactNode;
+  setting?: string;
   onChange: (on: boolean) => void;
 }
 
-export const SwitchRow = ({ label, hint, icon, tip, on, busy, mark, onChange }: ISwitchRowProps) => (
-  <Row type="switch" label={label} hint={hint} icon={icon} tip={tip} busy={busy} mark={mark}>
+export const SwitchRow = ({ label, hint, icon, tip, on, busy, mark, setting, onChange }: ISwitchRowProps) => (
+  <Row
+    type="switch"
+    label={label}
+    hint={hint}
+    icon={icon}
+    tip={tip}
+    busy={busy}
+    mark={mark}
+    setting={setting}
+  >
     <Switch label={label} checked={on} onChange={onChange} />
   </Row>
 );
@@ -298,6 +313,7 @@ interface ISegRowProps<V extends string | number> {
   busy?: boolean;
   off?: boolean;
   mark?: ReactNode;
+  setting?: string;
   onPick: (value: V) => void;
 }
 
@@ -311,9 +327,20 @@ export const SegRow = <V extends string | number>({
   busy,
   off,
   mark,
+  setting,
   onPick,
 }: ISegRowProps<V>) => (
-  <Row type="seg" label={label} hint={hint} icon={icon} tip={tip} busy={busy} off={off} mark={mark}>
+  <Row
+    type="seg"
+    label={label}
+    hint={hint}
+    icon={icon}
+    tip={tip}
+    busy={busy}
+    off={off}
+    mark={mark}
+    setting={setting}
+  >
     <SegControl label={label} value={value as V} choices={choices} onPick={onPick} disabled={off} />
   </Row>
 );
@@ -329,6 +356,7 @@ interface IMenuRowProps {
   busy?: boolean;
   off?: boolean;
   mark?: ReactNode;
+  setting?: string;
   onPick: (value: string | number | null) => void;
 }
 
@@ -343,9 +371,20 @@ export const MenuRow = ({
   busy,
   off,
   mark,
+  setting,
   onPick,
 }: IMenuRowProps) => (
-  <Row type="menu" label={label} hint={hint} icon={icon} tip={tip} busy={busy} off={off} mark={mark}>
+  <Row
+    type="menu"
+    label={label}
+    hint={hint}
+    icon={icon}
+    tip={tip}
+    busy={busy}
+    off={off}
+    mark={mark}
+    setting={setting}
+  >
     <MenuControl
       placeholder={placeholder}
       label={label}

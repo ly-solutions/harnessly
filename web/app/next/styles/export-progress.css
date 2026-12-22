@@ -1,0 +1,58 @@
+.hx-exports {
+  position: fixed;
+  inset-inline-end: max(16px, env(safe-area-inset-right));
+  bottom: max(16px, env(safe-area-inset-bottom));
+  z-index: 8990;
+  display: grid;
+  gap: var(--hx-space-1);
+  max-width: calc(100vw - 32px);
+  pointer-events: none;
+}
+.hx-exports__job {
+  display: flex;
+  align-items: center;
+  gap: var(--hx-space-2);
+  width: fit-content;
+  max-width: 100%;
+  margin-inline-start: auto;
+  padding: 8px 14px;
+  border-radius: var(--hx-radius-md);
+  background: var(--hx-ink-bg);
+  color: var(--hx-ink-fg);
+  box-shadow: var(--hx-ink-shadow);
+  font-size: var(--hx-text-sm);
+}
+.hx-exports__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hx-exports__job > b {
+  flex: none;
+  font-weight: var(--hx-weight-medium);
+  font-variant-numeric: tabular-nums;
+}
+.hx-exports__cancel {
+  flex: none;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 16%, transparent);
+  color: inherit;
+  font: inherit;
+  font-size: var(--hx-text-xs);
+  font-weight: var(--hx-weight-medium);
+  line-height: 16px;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.hx-exports__cancel:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+@media (max-width: 900px) {
+  .hx-exports__cancel {
+    min-height: 36px;
+    padding: 0 14px;
+  }
+}

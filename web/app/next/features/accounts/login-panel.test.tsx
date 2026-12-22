@@ -48,6 +48,15 @@ describe('the in-page sign-in', () => {
     expect(onLogin).toHaveBeenCalledWith('console');
   });
 
+  it('says that Codex is being installed, and can be cancelled meanwhile', async () => {
+    const { onCancel } = setup({ k: 'starting', installing: true });
+    expect(screen.getByText(/^Installing Codex on the machine first/)).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(screen.getAllByRole('button', { name: 'Cancel' })[0]);
+    });
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
   it('says the machine checks the code', () => {
     setup({ k: 'checking' });
     expect(screen.getByText('Checking the code on the machine…')).toBeTruthy();

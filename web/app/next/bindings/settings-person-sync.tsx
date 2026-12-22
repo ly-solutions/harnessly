@@ -3,9 +3,13 @@
 import { useEffect, useState } from 'react';
 import {
   loadPersonSync,
+  syncMcpNow,
   syncMemoryNow,
   syncOutcome,
+  syncSettingsNow,
+  turnMcpSync,
   turnMemorySync,
+  turnSettingsSync,
   type IPersonSync,
 } from '@/next/features/settings/person-sync-api';
 import PersonSyncGroup from '@/next/features/settings/person-sync-group';
@@ -24,10 +28,13 @@ const PersonSync = ({ machine, name }: { machine: MachineId; name: string }) => 
     };
   }, [machine]);
   if (read?.machine !== machine) return null;
-  const took = async (res: ReturnType<typeof syncMemoryNow>): Promise<string | null> => {
+  const took = async (
+    part: 'mcp' | 'memory' | 'settings',
+    res: ReturnType<typeof syncMemoryNow>,
+  ): Promise<string | null> => {
     const got = syncOutcome(await res);
     if ('error' in got) return got.error;
-    setRead((now) => (now?.machine === machine ? { machine, sync: { ...now.sync, memory: got.sync } } : now));
+    setRead((now) => (now?.machine === machine ? { machine, sync: { ...now.sync, [part]: got.sync } } : now));
     return null;
   };
   return (
@@ -36,8 +43,12 @@ const PersonSync = ({ machine, name }: { machine: MachineId; name: string }) => 
       sync={read.sync}
       onOpenAccounts={() => goTo({ kind: ROUTE.settings, section: 'models', item: 'providers' })}
       onOpenConnections={() => goTo({ kind: ROUTE.settings, section: 'connections' })}
-      onMemory={(on) => took(turnMemorySync(machine, on))}
-      onMemoryNow={() => took(syncMemoryNow(machine))}
+      onMcp={(on) => took('mcp', turnMcpSync(machine, on))}
+      onMcpNow={() => took('mcp', syncMcpNow(machine))}
+      onMemory={(on) => took('memory', turnMemorySync(machine, on))}
+      onMemoryNow={() => took('memory', syncMemoryNow(machine))}
+      onSettings={(on) => took('settings', turnSettingsSync(machine, on))}
+      onSettingsNow={() => took('settings', syncSettingsNow(machine))}
     />
   );
 };

@@ -1,6 +1,7 @@
 package secrets_test
 
 import (
+	"errors"
 	"path/filepath"
 	"testing"
 
@@ -85,5 +86,37 @@ func TestShareAppsAtStart(t *testing.T) {
 	other.SetShared(secrets.NewRemote(kv, "me", t.TempDir()))
 	if !other.HasApp("acme.inbox", "token") {
 		t.Fatal("the other machine does not see the token shared at start")
+	}
+}
+
+// While nobody can say whose the shared safe is, nothing of the machine goes there and nothing is dropped here for what it
+// lacks: it may be another person's by now.
+func TestNothingMovesBeforeTheOwnerIsKnown(t *testing.T) {
+	kv := secretstest.New()
+	s := secrets.Open(t.TempDir(), filepath.Join(t.TempDir(), "k"))
+	s.SetShared(secrets.NewRemote(kv, "me", t.TempDir()))
+	if err := s.PutApp("acme.inbox", "token", "t1"); err != nil {
+		t.Fatal(err)
+	}
+	clear(kv.Data)
+	unknown := error(&secrets.Refusal{Reason: secrets.ReasonUnavailable, Err: errors.New("no answer")})
+	s.AskOwner(func() (string, error) { return "tag", unknown })
+	uses := func(want string) {
+		t.Helper()
+		if got, err := s.RevealApp("acme.inbox", []string{"token"}); err != nil || got["token"] != want {
+			t.Fatalf("the app gets %q %v, want %q", got["token"], err, want)
+		}
+	}
+	uses("t1")
+	if err := s.PutApp("acme.inbox", "token", "t2"); err != nil {
+		t.Fatal(err)
+	}
+	uses("t2")
+	if n := s.ShareApps(); n != 0 || len(kv.Data) != 0 {
+		t.Fatalf("%d went up, %d on the server", n, len(kv.Data))
+	}
+	unknown = nil
+	if n := s.ShareApps(); n != 1 || kv.Data["me/app/acme.inbox/token"]["value"] != "t2" {
+		t.Fatalf("%d went up once the owner was known", n)
 	}
 }

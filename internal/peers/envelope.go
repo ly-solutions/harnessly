@@ -157,6 +157,13 @@ func ParseAll(text string) []Envelope {
 	return out
 }
 
+// looseRE is an envelope among other words, with the paste Claude Code may have recorded it as.
+var looseRE = regexp.MustCompile(`(?s)(?:<pasted_content id="[^"]+">\s*)?<peer-message\b[^>]*>.*?</peer-message>(?:\s*</pasted_content id="[^"]+">)?`)
+
+// Without is a user entry's text without the messages of other agents in it: "" when it is nothing but them. The agent
+// may have read the person's message and another agent's as one prompt, and the entry then holds both.
+func Without(text string) string { return strings.TrimSpace(looseRE.ReplaceAllString(text, "")) }
+
 func envelopeOf(attrs, body string) Envelope {
 	e := Envelope{Text: body}
 	for _, a := range attrRE.FindAllStringSubmatch(attrs, -1) {

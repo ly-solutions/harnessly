@@ -168,6 +168,7 @@ func TestFixOnlyKnownChecks(t *testing.T) {
 
 func TestInstallAgentCLIsAndBasepkg(t *testing.T) {
 	p, home := fakeProbe(t)
+	p.LookTool = func(name string) (string, error) { return "/usr/bin/" + name, nil }
 	var ran []string
 	installed := map[string]bool{}
 	p.Tools = func() preflight.Result {

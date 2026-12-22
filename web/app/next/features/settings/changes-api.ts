@@ -28,6 +28,8 @@ export interface ISettingChange {
   chat: string;
   /** The agent's one line of why; '' when it gave none. */
   why: string;
+  /** The person's other machine the change came from; '' for one made here. */
+  machine: string;
 }
 
 /** A change an agent of a chat asks the person to confirm. */
@@ -40,6 +42,8 @@ export interface ISettingProposal {
   why: string;
   /** The chat whose agent asks: the card is shown there. */
   conv: string;
+  /** A yes changes it on all the person's machines. */
+  everywhere: boolean;
 }
 
 const readChange = (v: unknown): ISettingChange => {
@@ -57,6 +61,7 @@ const readChange = (v: unknown): ISettingChange => {
     by: by.kind === CHANGE_BY.agent ? CHANGE_BY.agent : CHANGE_BY.person,
     chat: opt(by.title),
     why: opt(o.why),
+    machine: opt(o.machine),
   };
 };
 
@@ -70,6 +75,7 @@ const readProposal = (v: unknown): ISettingProposal => {
     newLabel: opt(o.newLabel) || str(o.new, 'new'),
     why: opt(o.why),
     conv: str(o.conv, 'conv'),
+    everywhere: o.everywhere === true,
   };
 };
 

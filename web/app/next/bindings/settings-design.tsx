@@ -1,31 +1,27 @@
-// «{design}» in Settings: which engine new designs get on this machine and which tools it has. Designs work on the
-// built-in engine with any account; the vendor's engine is the person's choice, added with one command in a terminal.
-// The page reads the machine again when the person comes back to it, so running the command needs no reload.
-import { useEffect, useState } from 'react';
+// The designs' part of a machine's page in Settings: which engine new designs get on this machine and which tools it
+// has. Designs work on the built-in engine with any account; the vendor's engine is the person's choice, added with one
+// command in a terminal. The page reads the machine again when the person comes back to it, so running the command needs
+// no reload.
+import { useEffect } from 'react';
 import { useMachineInstall } from '@/next/bindings/use-machine-install';
 import { fetchEngine, type IDesignEngine } from '@/next/features/designly/api';
 import CopyCommand from '@/next/features/settings/copy-command';
-import { Group, Note, Row, SetButton } from '@/next/features/settings/rows';
+import { Group, Row, SetButton } from '@/next/features/settings/rows';
 import { t } from '@/next/i18n';
 import type { MachineId } from '@/next/protocol/v2';
 import { patchBundleDesign, useSettingsBundle } from '@/next/stores/settings-bundle';
 
-type TEngineRead = { machine: MachineId; value: IDesignEngine | 'failed' };
-
-const useEngine = (machine: MachineId): IDesignEngine | 'failed' | null => {
+/** The machine's engine: what the hub kept of it at once, then the machine's own answer (all a runtime without a hub
+ *  has). Null until one of them is there. */
+export const useDesignEngine = (machine: MachineId): IDesignEngine | null => {
   const bundle = useSettingsBundle(machine);
-  const [read, setRead] = useState<TEngineRead | null>(null);
   useEffect(() => {
     const abort = new AbortController();
     const load = () => {
       fetchEngine(machine, abort.signal).then(
-        (value) => {
-          patchBundleDesign(machine, value);
-          setRead({ machine, value });
-        },
-        () => {
-          if (!abort.signal.aborted) setRead({ machine, value: 'failed' });
-        },
+        (value) => patchBundleDesign(machine, value),
+        // The machine did not say: what the hub kept stays.
+        () => undefined,
       );
     };
     load();
@@ -40,9 +36,7 @@ const useEngine = (machine: MachineId): IDesignEngine | 'failed' | null => {
       document.removeEventListener('visibilitychange', onFocus);
     };
   }, [machine]);
-  if (read?.machine === machine && read.value !== 'failed') return read.value;
-  if (bundle?.designEngine) return bundle.designEngine;
-  return read?.machine === machine ? read.value : null;
+  return bundle?.designEngine ?? null;
 };
 
 const ENGINE_LABEL = {
@@ -60,11 +54,8 @@ const engineHint = (engine: IDesignEngine): string | undefined => {
 
 const toolState = (on: boolean) => t(on ? 'next.settings.design.installed' : 'next.settings.design.missing');
 
-export const DesignPage = ({ machine }: { machine: MachineId }) => {
-  const engine = useEngine(machine);
+export const DesignPage = ({ machine, engine }: { machine: MachineId; engine: IDesignEngine }) => {
   const installer = useMachineInstall(machine);
-  if (engine === 'failed') return <Note>{t('next.settings.design.unsupported')}</Note>;
-  if (!engine) return null;
   const installTool = (id: 'chrome' | 'ffmpeg') =>
     void installer.install(`install:${id}`, {
       onDone: () => {

@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base32"
 	"encoding/json"
+	"errors"
 	"io"
 	"mime"
 	"net/http"
@@ -385,7 +386,8 @@ func (s *Server) page(w http.ResponseWriter, r *http.Request, parts []string) {
 			refuse(w, RefuseBadRequest)
 			return
 		}
-		v, err = s.Rewind.Plan(ctx, id, entry)
+		s.rewindPlan(ctx, w, r, id, entry)
+		return
 	case len(parts) == 4 && parts[1] == "rewinds" && parts[3] == "turns" && s.Rewind != nil:
 		n, perr := strconv.Atoi(parts[2])
 		if perr != nil || n < 0 || n >= RewindsMax {
@@ -431,6 +433,60 @@ func (s *Server) page(w http.ResponseWriter, r *http.Request, parts []string) {
 		}
 		writeJSON(w, http.StatusOK, v)
 	}
+}
+
+// rewindPlan answers GET .../rewind (see RewindPlan). ctx is what a page of this version gives an ordinary read.
+func (s *Server) rewindPlan(ctx context.Context, w http.ResponseWriter, r *http.Request, id, entry string) {
+	waits := r.URL.Query().Get("files") == "wait"
+	if waits {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(r.Context(), RewindPlanMs*time.Millisecond)
+		defer cancel()
+	} else {
+		// The answer without the files must still reach the page before it gives up.
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, time.Duration(s.Limits.CmdBudgetMs)*time.Millisecond*8/10)
+		defer cancel()
+	}
+	plan, err := s.Rewind.Plan(ctx, id, entry)
+	var files *RewindFilesError
+	switch {
+	case err == nil:
+	case r.Context().Err() != nil: // the page has gone
+		refuse(w, RefuseTimeout)
+		return
+	case s.NotFound(err):
+		refuse(w, RefuseNotFound)
+		return
+	case errors.As(err, &files):
+		jsonlog.Log("warn", "v2: a rewind's files not counted", jsonlog.F{K: "conv", V: id}, jsonlog.F{K: "error", V: err.Error()})
+		if !waits {
+			plan.Files = nil
+			break
+		}
+		switch {
+		case errors.Is(err, ErrRewindTooManyFiles):
+			refuse(w, RefuseUnsupported)
+		case errors.Is(err, context.DeadlineExceeded):
+			refuse(w, RefuseTimeout)
+		default:
+			refuse(w, RefuseInternal)
+		}
+		return
+	case ctx.Err() != nil:
+		refuse(w, RefuseTimeout)
+		return
+	default:
+		jsonlog.Log("warn", "v2: page failed", jsonlog.F{K: "path", V: r.URL.Path}, jsonlog.F{K: "error", V: err.Error()})
+		refuse(w, RefuseInternal)
+		return
+	}
+	if verr := plan.Validate(); verr != nil {
+		jsonlog.Log("error", "v2: a page answered out of contract", jsonlog.F{K: "path", V: r.URL.Path}, jsonlog.F{K: "error", V: verr.Error()})
+		refuse(w, RefuseInternal)
+		return
+	}
+	writeJSON(w, http.StatusOK, plan)
 }
 
 // --- uploads -----------------------------------------------------------------------------------------------------

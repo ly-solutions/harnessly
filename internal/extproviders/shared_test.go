@@ -721,6 +721,27 @@ func TestSharedBadEntriesWait(t *testing.T) {
 	}
 }
 
+// A name this machine keeps for a secret of its own (secrets.Safe.SetPlaces) is not the key the list means by it, on
+// either side.
+func TestSharedANameTheMachineKeepsForItself(t *testing.T) {
+	kv := secretstest.New()
+	a, b := machine(t, kv, "p1"), machine(t, kv, "p1")
+	a.add("Good", site, "value-good-1")
+	a.sync()
+	ref := a.record().Accounts[0].Key
+	b.secretHere(ref, "value-of-b-1")
+	b.shared.Safe.SetPlaces([]string{ref}, nil)
+	b.sync()
+	if got := reasons(b.shared.State().Waiting); len(b.list()) != 0 || got != "Good:name-here" {
+		t.Fatalf("%s, waiting %s", names(b.list()), got)
+	}
+	b.shared.Safe.SetPlaces(nil, nil)
+	b.sync()
+	if names(b.list()) != "Good" {
+		t.Fatalf("after the choice: %s", names(b.list()))
+	}
+}
+
 // 11: what stays, stays, with its reason; and nothing that is said has a key or a proxy in it.
 func TestSharedWhatStaysHere(t *testing.T) {
 	kv := secretstest.New()

@@ -14,3 +14,17 @@ func TestASubscriptionsTokenIsToldFromAKeyOfTheAPI(t *testing.T) {
 		}
 	}
 }
+
+func TestHoldsClaudeSubscriptionToken(t *testing.T) {
+	token := "sk-ant-" + "oat01-abcdefgh"
+	for _, v := range []string{token, "https://x.example.com/mcp?token=" + token, `{"t":"` + token + `"}`, "sk%2Dant%2D" + "ort01%2Dabcdefgh"} {
+		if !HoldsClaudeSubscriptionToken(v) {
+			t.Errorf("%q holds one", v)
+		}
+	}
+	for _, v := range []string{"", "https://x.example.com/mcp?key=sk-ant-" + "api03-abcdefgh", "tokens begin with sk-ant-" + "oat01-…", "100%"} {
+		if HoldsClaudeSubscriptionToken(v) {
+			t.Errorf("%q holds none", v)
+		}
+	}
+}

@@ -1,21 +1,25 @@
 // @vitest-environment jsdom
-import { act, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { setScheduler } from '@/next/core/store';
 import { downloadPdf } from './download-pdf';
-import PdfProgressView from './pdf-progress-view';
+import ExportProgressView from './export-progress-view';
 
 const api = vi.hoisted(() => ({
   startDeckExport: vi.fn(),
   fetchDeckExport: vi.fn(),
+  cancelDeckExport: vi.fn(() => Promise.resolve({})),
   deckExportHref: () => '/pdf',
 }));
 const toast = vi.hoisted(() => vi.fn());
 vi.mock('./api', () => api);
 vi.mock('../sdk/toast', () => ({ toast }));
-vi.mock('@/next/i18n', () => ({ t: (key: string) => key }));
+vi.mock('@/next/i18n', () => ({
+  t: (key: string, v?: { n: number; of: number }) => (v ? `${key} ${v.n}/${v.of}` : key),
+}));
 
 afterEach(() => {
+  cleanup();
   setScheduler('frame');
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -43,7 +47,7 @@ it('keeps the spinner on screen through the slow start, polling and file transfe
     ),
   );
 
-  render(<PdfProgressView />);
+  render(<ExportProgressView />);
   let saving!: Promise<void>;
   await act(async () => {
     saving = downloadPdf('m1', 'project', 'Page.html');
@@ -70,4 +74,30 @@ it('keeps the spinner on screen through the slow start, polling and file transfe
     tone: 'error',
     description: 'HTTP 404',
   });
+});
+
+it('says which slide the export is at and stops it by its button', async () => {
+  vi.useFakeTimers();
+  setScheduler('sync');
+  toast.mockClear();
+  api.startDeckExport.mockResolvedValue({
+    id: 'two',
+    state: 'running',
+    progress: 0.1,
+    slide: { at: 4, of: 35 },
+  });
+  render(<ExportProgressView />);
+  let saving!: Promise<void>;
+  await act(async () => {
+    saving = downloadPdf('m1', 'project');
+    await vi.advanceTimersByTimeAsync(10);
+  });
+  expect(screen.getByRole('status').textContent).toContain('next.deck.menu.exportSlide 4/35');
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'next.deck.menu.exportCancel' }));
+    await saving;
+  });
+  expect(api.cancelDeckExport).toHaveBeenCalledWith('m1', 'project', 'two');
+  expect(screen.queryByRole('status')).toBeNull();
+  expect(toast).not.toHaveBeenCalled();
 });

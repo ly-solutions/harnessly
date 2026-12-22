@@ -191,7 +191,7 @@ func TestAnotherChatWaitsForThePerson(t *testing.T) {
 	// The agent waits; the person says yes.
 	waited := make(chan Outcome, 1)
 	go func() { waited <- s.Wait(context.Background(), p.ID, 5*time.Second) }()
-	done, err := s.Approve(p.ID)
+	done, err := s.Approve(p.ID, "")
 	if err != nil || done.State != StateApplied || done.Change == nil || values["idle"] != "6h" {
 		t.Fatalf("%+v, %v", done, err)
 	}
@@ -202,7 +202,7 @@ func TestAnotherChatWaitsForThePerson(t *testing.T) {
 	if ch.By.Kind != ByAgent || ch.By.Conv != "c1" || ch.Via != ViaConfirmed || ch.Old != "2h" || ch.New != "6h" {
 		t.Fatalf("%+v", ch)
 	}
-	if _, err := s.Approve(p.ID); RefusalOf(err).Reason != ReasonClosed {
+	if _, err := s.Approve(p.ID, ""); RefusalOf(err).Reason != ReasonClosed {
 		t.Fatalf("a second yes: %v", err)
 	}
 	if _, err := s.Decline("sp_nothing"); RefusalOf(err).Reason != ReasonNotFound {
@@ -232,7 +232,7 @@ func TestProposalsExpireAndAreLimited(t *testing.T) {
 	if got := s.Wait(context.Background(), out.Proposal.ID, 0); got.State != StateExpired {
 		t.Fatalf("%+v", got)
 	}
-	if _, err := s.Approve(out.Proposal.ID); RefusalOf(err).Reason != ReasonClosed {
+	if _, err := s.Approve(out.Proposal.ID, ""); RefusalOf(err).Reason != ReasonClosed {
 		t.Fatalf("a yes after the time: %v", err)
 	}
 	// One chat proposes at most perConv changes in perConvEvery.
@@ -333,7 +333,7 @@ func TestAChangeMadeElsewhereIsToldWhoAndSaysItsRefusal(t *testing.T) {
 	if err != nil || out.State != StateWaiting {
 		t.Fatalf("%+v %v", out, err)
 	}
-	if _, err := s.Approve(out.Proposal.ID); RefusalOf(err).Message != "нет права" {
+	if _, err := s.Approve(out.Proposal.ID, ""); RefusalOf(err).Message != "нет права" {
 		t.Fatalf("%v", err)
 	}
 	got := s.Wait(context.Background(), out.Proposal.ID, 0)

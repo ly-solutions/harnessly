@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ly-solutions/harnessly/internal/docsreader"
 	"github.com/ly-solutions/harnessly/internal/files"
 	"github.com/ly-solutions/harnessly/internal/jscompat"
 	"github.com/ly-solutions/harnessly/internal/jsvalue"
@@ -148,8 +149,18 @@ func (s *Service) isTrackerHost(host string) bool {
 	return false
 }
 
+func (s *Service) hubReader() docsreader.Reader {
+	if s.cfg.HubReader == nil {
+		return docsreader.Reader{}
+	}
+	return s.cfg.HubReader()
+}
+
 // docSlugOf is the slug of a published document or board, from its own address or from the platform's reader.
 func (s *Service) docSlugOf(raw string) (string, bool) {
+	if slug := s.hubReader().Slug(raw); slug != "" {
+		return slug, true
+	}
 	u, ok := parseWebURL(raw, nil)
 	if !ok {
 		return "", false
@@ -191,6 +202,10 @@ func (s *Service) parseLinkTarget(raw string) *linkTarget {
 	// recognised by origin, so a workspace on http://localhost with a port per service gets titles too.
 	plain := u.Scheme == "https" && u.Port == ""
 	path := u.Pathname()
+	// The hub's reader too, by origin; its titles come from the documents service, where the machine has one.
+	if slug := s.hubReader().Slug(raw); slug != "" && s.portalOrigin() != "" {
+		return &linkTarget{kind: "artifact", url: s.portalOrigin() + "/a/" + slug}
+	}
 	if !plain && !s.isPortal(u) {
 		return nil
 	}

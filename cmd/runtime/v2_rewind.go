@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"path/filepath"
 
@@ -47,52 +48,46 @@ func (r v2Rewinder) scope(tab, cwd string) (*checkpoints.Scope, error) {
 	return r.c.checkpointStore().Scope(tab, filepath.Clean(cwd))
 }
 
-func (r v2Rewinder) Snapshot(conv wire.Conversation, from, to wire.Ms) (convo.Snapshot, bool) {
+func (r v2Rewinder) Snapshot(ctx context.Context, conv wire.Conversation, from, to wire.Ms) (convo.Snapshot, bool, error) {
 	cwd := r.cwd(conv)
 	sc, err := r.scope(conv.ID, cwd)
-	if err != nil {
-		return convo.Snapshot{}, false
+	if err != nil { // a folder that is gone, or too broad, has no snapshots
+		return convo.Snapshot{}, false, nil
 	}
-	list, err := sc.List()
-	if err != nil {
-		return convo.Snapshot{}, false
-	}
-	for _, c := range list { // the newest first
+	c, ok, err := sc.Find(ctx, func(c checkpoints.Checkpoint) bool {
 		at := wire.Ms(c.At)
-		if at <= to && at >= from-snapshotSlackMs {
-			return convo.Snapshot{Tab: conv.ID, Cwd: cwd, ID: c.ID, At: at}, true
-		}
+		return at <= to && at >= from-snapshotSlackMs
+	})
+	if err != nil || !ok {
+		return convo.Snapshot{}, false, err
 	}
-	return convo.Snapshot{}, false
+	return convo.Snapshot{Tab: conv.ID, Cwd: cwd, ID: c.ID, At: wire.Ms(c.At)}, true, nil
 }
 
-func (r v2Rewinder) Changes(s convo.Snapshot) ([]wire.RewindChange, int, error) {
+func (r v2Rewinder) Changes(ctx context.Context, s convo.Snapshot) ([]wire.RewindChange, int, error) {
 	sc, err := r.scope(s.Tab, s.Cwd)
 	if err != nil {
 		return nil, 0, err
 	}
-	d, err := sc.DiffTo(s.ID)
+	list, err := sc.Changes(ctx, s.ID)
+	if errors.Is(err, checkpoints.ErrTooManyFiles) {
+		return nil, 0, wire.ErrRewindTooManyFiles
+	}
 	if err != nil {
 		return nil, 0, err
 	}
-	if d == nil {
-		return nil, 0, errors.New("the snapshot is gone")
-	}
 	out := []wire.RewindChange{}
-	for _, f := range d.Files {
-		if len(out) == wire.RewindChangesMax {
-			break
-		}
+	for _, f := range list[:min(len(list), wire.RewindChangesMax)] {
 		change := wire.FileChanged
-		switch f.String("status") {
+		switch f.Status {
 		case "A":
 			change = wire.FileRestored
 		case "D":
 			change = wire.FileRemoved
 		}
-		out = append(out, wire.RewindChange{Path: f.String("path"), Change: change})
+		out = append(out, wire.RewindChange{Path: f.Path, Change: change})
 	}
-	return out, len(d.Files) - len(out), nil
+	return out, len(list) - len(out), nil
 }
 
 func (r v2Rewinder) Restore(s convo.Snapshot) (convo.Snapshot, error) {

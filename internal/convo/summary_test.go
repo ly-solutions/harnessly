@@ -13,7 +13,8 @@ import (
 func TestTheLastTurnIsSummedUpOnceAndTheSummaryIsTheRecap(t *testing.T) {
 	r := newRig(t)
 	var asked []string
-	r.rt.d.Summarizer = func(_ wire.Provider, _ string, message string, replies []string) (string, error) {
+	r.rt.d.Summarizer = func(ask SummaryAsk) (string, error) {
+		message, replies := ask.Message, ask.Replies
 		asked = append(asked, message+" | "+strings.Join(replies, " / "))
 		return "Сделал форму оплаты.\nЖдёт проверки.", nil
 	}
@@ -65,7 +66,7 @@ func TestSummarizeRefusesWhatIsNotTheLastFinishedTurn(t *testing.T) {
 		t.Fatalf("no summarizer: %+v", res)
 	}
 	calls := 0
-	r.rt.d.Summarizer = func(wire.Provider, string, string, []string) (string, error) {
+	r.rt.d.Summarizer = func(SummaryAsk) (string, error) {
 		calls++
 		return "", errors.New("no claude")
 	}
@@ -83,8 +84,12 @@ func TestSummarizeRefusesWhatIsNotTheLastFinishedTurn(t *testing.T) {
 
 // finishedTurn runs one turn to its end in the rig, with the summarizer counting what it was asked.
 func finishedTurn(r *rig, asked *[]string) {
-	r.rt.d.Summarizer = func(p wire.Provider, model, message string, replies []string) (string, error) {
-		*asked = append(*asked, string(p)+"/"+model)
+	r.rt.d.Summarizer = func(ask SummaryAsk) (string, error) {
+		on := ""
+		if ask.Model != nil && ask.Model.Profile != "" {
+			on = "@" + ask.Model.Profile
+		}
+		*asked = append(*asked, string(ask.Provider)+on+"/"+ask.Picked)
 		return "Готово.", nil
 	}
 	r.named("first")
@@ -120,6 +125,23 @@ func TestSummaryModelIsTheSettingsPick(t *testing.T) {
 	var asked []string
 	finishedTurn(r, &asked)
 	if len(asked) != 1 || asked[0] != "codex/gpt-5-mini" {
+		t.Fatalf("asked: %v", asked)
+	}
+}
+
+// With nothing picked the chat's own agent sums up, on the chat's own account.
+func TestTheChatsOwnAgentSumsUp(t *testing.T) {
+	r := newRig(t)
+	var asked []string
+	finishedTurn(r, &asked)
+	if err := r.rt.call(context.Background(), r.id, func(c *conv, now time.Time) {
+		c.rec.Provider, c.rec.Model = wire.ProviderAntigravity, &wire.Model{ID: "m", Profile: "work"}
+		c.rec.Recap, c.summarized, asked = nil, "", nil
+		c.summarizeEnded(now)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(asked) != 1 || asked[0] != "antigravity@work/" {
 		t.Fatalf("asked: %v", asked)
 	}
 }

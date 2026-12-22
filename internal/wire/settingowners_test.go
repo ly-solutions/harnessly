@@ -111,10 +111,10 @@ func TestVoiceWorksByTheHandedPersonSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	var engine string
-	srv := &wire.Server{Me: own, Voice: func(_ context.Context, r io.Reader, _, e string) (string, error) {
+	srv := &wire.Server{Me: own, Voice: func(_ context.Context, r io.Reader, _, e string) (wire.Transcript, error) {
 		_, _ = io.ReadAll(r)
 		engine = e
-		return "скажи слово", nil
+		return wire.Transcript{Text: "скажи слово"}, nil
 	}}
 	say := func(header string) string {
 		t.Helper()

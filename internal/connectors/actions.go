@@ -51,6 +51,8 @@ type OAuthProposal struct {
 	AccountName      string `json:"accountName,omitempty"`
 	ExtraScopes      bool   `json:"extraScopes,omitempty"`
 	ServerID         string `json:"serverId,omitempty"`
+	// Made says that the sign-in of this card made the server: only such a one goes when the person declines.
+	Made bool `json:"-"`
 }
 
 // Proposal is an action waiting for the person's yes, as the card and the agent see it.
@@ -195,8 +197,8 @@ func (s *Service) GetProposal(id string) (Proposal, bool) {
 	return w.p, true
 }
 
-// SetProposalOAuthServer records the created pending MCP server id on a waiting OAuth proposal.
-func (s *Service) SetProposalOAuthServer(id, serverID string) error {
+// SetProposalOAuthServer records the MCP server a waiting OAuth proposal signs in to, and whether it was made for it.
+func (s *Service) SetProposalOAuthServer(id, serverID string, made bool) error {
 	s.mu.Lock()
 	s.expireLocked()
 	w := s.pending[id]
@@ -205,7 +207,7 @@ func (s *Service) SetProposalOAuthServer(id, serverID string) error {
 		return ErrNotWaiting
 	}
 	cp := *w.p.OAuth
-	cp.ServerID = serverID
+	cp.ServerID, cp.Made = serverID, made
 	w.p.OAuth = &cp
 	s.mu.Unlock()
 	s.changed()

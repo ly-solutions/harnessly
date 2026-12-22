@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ly-solutions/harnessly/internal/docsreader"
 	"github.com/ly-solutions/harnessly/internal/jsvalue"
 )
 
@@ -628,5 +629,42 @@ func TestFileOfADesignOpensTheDesign(t *testing.T) {
 		if err != "" || got != c.want {
 			t.Errorf("%s %q → %+v %q, want %+v", c.tab, c.target, got, err, c.want)
 		}
+	}
+}
+
+// The hub's documents open by the reader's address and by the hub's old ones, as one target; no other site does, and a
+// refusal names real addresses only.
+func TestDocumentsOfTheHub(t *testing.T) {
+	t.Setenv("RUNTIME_LOCALE", "en")
+	env := map[string]string{docsreader.EnvReader: "https://hub.example.com/agents/docs/", docsreader.EnvOldHosts: "old.example.com"}
+	hub := func() docsreader.Reader { return docsreader.FromEnv(func(k string) string { return env[k] }) }
+	alone := Targets{ReaderPath: "/m/vm-1/docs/", HubReader: hub}
+	for _, target := range []string{"https://hub.example.com/agents/docs/plan-x1", "https://hub.example.com/agents/docs/plan-x1?v=2",
+		"https://old.example.com/a/plan-x1", "/agents/docs/plan-x1"} {
+		cmd, refusal := alone.Parse(open("artifacts", target))
+		if refusal != "" || cmd.Target != "/agents/docs/plan-x1" {
+			t.Errorf("%s: %+v %q", target, cmd, refusal)
+		}
+	}
+	if cmd, _ := alone.Parse(open("artifacts", "/m/vm-1/docs/plan-x1")); cmd.Target != "/m/vm-1/docs/plan-x1" {
+		t.Errorf("the machine's own route: %+v", cmd)
+	}
+	for _, bad := range []string{"https://evil.example.com/agents/docs/plan-x1", "http://hub.example.com/agents/docs/plan-x1", "https://hub.example.com/agents/chats/plan-x1", "plan-x1"} {
+		_, refusal := alone.Parse(open("artifacts", bad))
+		if !strings.HasSuffix(refusal, "what opens: https://hub.example.com/agents/docs/<slug>") {
+			t.Errorf("%s: %q", bad, refusal)
+		}
+	}
+	// The documents host of the machine and the hub are one store when the hub says it keeps them.
+	both := Targets{ArtifactsHost: "docs.example.com", BoardsHost: "boards.example.com", ReaderPath: "/docs/", HubReader: hub}
+	if cmd, _ := both.Parse(open("artifacts", "https://docs.example.com/a/plan-x1")); cmd.Target != "/agents/docs/plan-x1" {
+		t.Errorf("the documents host: %+v", cmd)
+	}
+	if cmd, _ := both.Parse(open("artifacts", "https://boards.example.com/b/arch?k=abc123")); cmd.Target != "https://boards.example.com/b/arch?k=abc123" {
+		t.Errorf("a board: %+v", cmd)
+	}
+	// Nothing known: the refusal says so, with no address of an empty host.
+	if _, refusal := (Targets{}).Parse(open("artifacts", "https://hub.example.com/agents/docs/plan-x1")); strings.Contains(refusal, "https://") || !strings.Contains(refusal, "knows no documents") {
+		t.Errorf("no service: %q", refusal)
 	}
 }

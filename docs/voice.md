@@ -82,8 +82,8 @@ in the field as you speak, as with the machine's own model.
 
 ### The ChatGPT plan (unofficial)
 
-_Model_ → _ChatGPT plan_ recognizes on the plan the machine's Codex CLI is signed in with (`codex login`), with no key
-and no separate payment. The runtime sends the audio to `https://chatgpt.com/backend-api/transcribe`.
+_Model_ → _ChatGPT plan_ recognizes on the plan the machine's Codex CLI is signed in with, with no key and no separate
+payment. The runtime sends the audio to `https://chatgpt.com/backend-api/transcribe`.
 
 - This is **not a documented API**. OpenAI's
   [plan usage for other apps](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations.md)
@@ -97,6 +97,16 @@ and no separate payment. The runtime sends the audio to `https://chatgpt.com/bac
 - The sign-in stays on the machine: the runtime reads it from the Codex CLI's own file for each dictation, puts it only
   into the request's `Authorization` header, never logs it and never sends it to the page. Only the Codex CLI renews it;
   a refused one is read once more, for the case that the CLI has renewed it meanwhile.
+- **Signing in** needs no terminal: _Sign in_ stands under the picked model, in the notice of a dictation that could not be
+  recognized and at the voice conversation. It opens OpenAI's page and shows a one-time code to enter there; the page here
+  sees the sign-in by itself, also after a reload, from a second tab or when it was made on another device, and dictation
+  works at once: a recording that waits is recognized without a press. If Codex is not on the machine it is installed first. `codex login --device-auth` in the machine's terminal gives the same sign-in.
+- The **sign-in of the plain ChatGPT chat** (Settings → Models) is another one and does not serve dictation: it is given for
+  the public Responses API, which takes no speech for a plan, and harnessly does not carry it to other addresses.
+- **When the plan cannot recognize** (no sign-in, a refused one, the plan's limit, a closed address, no network) and the
+  machine's own model is ready, the machine recognizes the recording itself and one line says so: nothing more goes
+  outside. Another cloud or a paid key is never used instead, nor a speech server elsewhere. Without a model of its own the
+  recording is kept over the field and recognized after the sign-in.
 - The request names this client as itself (`User-Agent: harnessly-voice`) and does not pass for one of OpenAI's apps.
 
 **Words while you speak.** The way takes finished recordings and has no stream, so the words are not live letter by
@@ -115,8 +125,9 @@ punctuation; at the stop only the last of them is left to wait for. So:
 - A connection that drops keeps the words you have; the audio is held and recognized when it is back. If the text of a
   whole run never comes but all its pieces did, their words are the text.
 - At the plan's limit, with a refused sign-in or request, or a closed address, the pieces stop and a notice says why
-  while you still speak. A wait the server names is kept to until the stop. The recording goes on and is tried once more at the stop; if that fails too, what was heard stays in the field
-  and the recording over it, to be recognized later or by another model. Its text then takes the place of the words heard.
+  while you still speak. A wait the server names is kept to until the stop. The recording goes on and is tried once more at
+  the stop; if that fails too, the machine's own model recognizes it, and without one what was heard stays in the field and
+  the recording over it, to be recognized later or by another model. Its text then takes the place of the words heard.
 
 Why not a real stream: the open source Codex CLI
 ([openai/codex](https://github.com/openai/codex), read on 2026-12-21) has a transcription session for the Realtime API,

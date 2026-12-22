@@ -240,6 +240,7 @@ func (l *Library) launchBrowser(bin string) (*browser, error) {
 		_ = os.RemoveAll(profile)
 		return nil, err
 	}
+	noCoreDump(cmd.Process.Pid)
 	_ = toChrome.Close()
 	_ = fromChrome.Close()
 	b := &browser{cmd: cmd, profile: profile, exited: make(chan struct{}), cdp: newCDPPipe(ours, theirs)}
@@ -249,6 +250,14 @@ func (l *Library) launchBrowser(bin string) (*browser, error) {
 		close(b.exited)
 	}()
 	return b, nil
+}
+
+// kill ends the browser at once, with every call that waits for it; close is still due.
+func (b *browser) kill(why error) {
+	b.cdp.close(why)
+	if b.cmd != nil && b.cmd.Process != nil {
+		_ = b.cmd.Process.Kill()
+	}
 }
 
 func (b *browser) close() {
@@ -261,7 +270,7 @@ func (b *browser) close() {
 	case <-done:
 	case <-time.After(3 * time.Second):
 	}
-	b.cdp.close(fmt.Errorf("CDP closed"))
+	b.cdp.close(errCDPClosed)
 	select {
 	case <-b.exited:
 	case <-time.After(3 * time.Second):

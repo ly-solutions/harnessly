@@ -125,8 +125,23 @@ const LoginPanel = ({ via, account, login, onLogin, onSubmitCode, onCancel, onLo
         <div className="hx-reveal__in" inert={!(shown === 'starting' || shown === 'checking') || undefined}>
           <div className="hx-preset__saved">
             <Icon name="loader-circle" size="sm" className="hx-spin-ic" />
-            <span>{t(shown === 'checking' ? 'next.login.checking' : 'next.login.starting')}</span>
+            <span>
+              {t(
+                shown === 'checking'
+                  ? 'next.login.checking'
+                  : login.k === 'starting' && login.installing
+                    ? 'next.login.installing'
+                    : 'next.login.starting',
+              )}
+            </span>
           </div>
+          {shown === 'starting' && (
+            <div className="hx-preset__row">
+              <SetButton tone="ghost" onClick={() => void onCancel()}>
+                {t('next.providers.cancel')}
+              </SetButton>
+            </div>
+          )}
         </div>
       </div>
       <div className="hx-reveal" data-open={shown === 'waiting'}>
@@ -162,6 +177,7 @@ const LoginPanel = ({ via, account, login, onLogin, onSubmitCode, onCancel, onLo
                 </SetButton>
               </div>
             )}
+            {waiting?.userCode && <p className="hx-preset__where">{t('next.login.deviceNote')}</p>}
             {waiting?.asksCode && (
               <>
                 <SecretField

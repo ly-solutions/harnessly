@@ -15,11 +15,21 @@ export type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 
 export const SHORT_POLL_MS = 5000;
 
-/** Held background reads can fill an HTTP/1.1 browser's small per-origin connection pool. */
+/**
+ * Held background reads can fill an HTTP/1.1 browser's small per-origin connection pool. A page the service worker
+ * answered (every open but the first) names no protocol of its own: then a plain http address is HTTP/1.1 (browsers
+ * speak HTTP/2 over TLS only), and over TLS the page's own requests that went past the worker tell.
+ */
 export function usesHttp1(): boolean {
-  const navigation = globalThis.performance?.getEntriesByType?.('navigation')[0] as
-    PerformanceNavigationTiming | undefined;
-  return navigation?.nextHopProtocol === 'http/1.1' || navigation?.nextHopProtocol === 'http/1.0';
+  const entries = (type: string) =>
+    (globalThis.performance?.getEntriesByType?.(type) ?? []) as PerformanceResourceTiming[];
+  const navigation = entries('navigation')[0];
+  if (!navigation) return false;
+  const old = (protocol: string) => protocol === 'http/1.1' || protocol === 'http/1.0';
+  if (navigation.nextHopProtocol) return old(navigation.nextHopProtocol);
+  if (location.protocol === 'http:') return true;
+  const own = entries('resource').find((e) => e.nextHopProtocol && e.name.startsWith(`${location.origin}/`));
+  return own !== undefined && old(own.nextHopProtocol);
 }
 
 let fetcher: Fetch = (url, init) => fetch(url, init);
@@ -74,13 +84,14 @@ export async function held(
   send: () => Promise<Response | 'timeout' | 'network'>,
   method: string,
   timeoutMs: number,
+  signal?: AbortSignal | null,
 ): Promise<Response | 'timeout' | 'network'> {
   const clock = pageClock();
   const start = clock.now();
   const budget = Math.min(HOLD_MAX_MS, Math.max(timeoutMs, 10_000));
   for (;;) {
     const res = await send();
-    if (!hold || !(await isGap(method, res))) return res;
+    if (!hold || signal?.aborted || !(await isGap(method, res))) return res;
     if (!(await hold(clock.now() - start, budget))) return res;
   }
 }
@@ -91,9 +102,9 @@ const timed = (
   init: RequestInit,
   timeoutMs: number,
 ): Promise<Response | 'timeout' | 'network'> =>
-  held(() => timedOnce(url, init, timeoutMs), init.method ?? 'GET', timeoutMs);
+  held(() => timedOnce(url, init, timeoutMs), init.method ?? 'GET', timeoutMs, init.signal);
 
-/** Races a request against timeoutMs on the core's clock. */
+/** Races a request against timeoutMs on the core's clock; the caller's own signal ends it too. */
 async function timedOnce(
   url: string,
   init: RequestInit,
@@ -101,6 +112,10 @@ async function timedOnce(
 ): Promise<Response | 'timeout' | 'network'> {
   const ctl = new AbortController();
   const clock = pageClock();
+  const own = init.signal;
+  const leave = () => ctl.abort();
+  if (own?.aborted) ctl.abort();
+  own?.addEventListener('abort', leave);
   let timer: unknown;
   const timeout = new Promise<'timeout'>((resolve) => {
     timer = clock.setTimeout(() => {
@@ -115,6 +130,7 @@ async function timedOnce(
     ]);
   } finally {
     clock.clearTimeout(timer);
+    own?.removeEventListener('abort', leave);
   }
 }
 
@@ -146,8 +162,8 @@ export type PageOutcome<T, R extends { r: 'refused' } = Refusal> =
   | { r: 'failed'; code: 'http'; status: number };
 
 /** GET of a v2 page through its strict reader. */
-export const getPage = <T>(url: string, read: (v: unknown) => T, timeoutMs: number) =>
-  sendPage('GET', url, read, timeoutMs);
+export const getPage = <T>(url: string, read: (v: unknown) => T, timeoutMs: number, signal?: AbortSignal) =>
+  sendPage('GET', url, read, timeoutMs, signal);
 
 /** What a conditional GET brings: the page with its entity tag, or word that the copy the caller holds still stands. */
 export type FreshOutcome<T> =
@@ -183,8 +199,9 @@ export async function sendPage<T>(
   url: string,
   read: (v: unknown) => T,
   timeoutMs: number,
+  signal?: AbortSignal,
 ): Promise<PageOutcome<T>> {
-  return answerPage(await timed(url, { method, headers: headers(false) }, timeoutMs), read);
+  return answerPage(await timed(url, { method, headers: headers(false), signal }, timeoutMs), read);
 }
 
 /**

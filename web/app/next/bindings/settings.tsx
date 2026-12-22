@@ -29,6 +29,7 @@ import { NotifyBotsPage } from '@/next/bindings/settings-notify-bots';
 import { ConnectionsPage } from '@/next/bindings/settings-connections';
 import { SafePage } from '@/next/bindings/settings-safe';
 import { useSettingChanges } from '@/next/bindings/settings-changes';
+import SettingPlacesSource from '@/next/bindings/settings-places';
 import { SmartPage } from '@/next/bindings/settings-smart';
 import { smartKey } from '@/next/features/settings/smart-section';
 import SettingsAgent from '@/next/bindings/settings-agent';
@@ -42,7 +43,7 @@ import SettingsShell, {
 } from '@/next/features/settings/settings-shell';
 import { t } from '@/next/i18n';
 import type { MachineId } from '@/next/protocol/v2';
-import { goTo, ROUTE, type SettingsSection } from '@/next/routes/routes';
+import { ENV_PART, goTo, ROUTE, type SettingsSection, type TEnvPart } from '@/next/routes/routes';
 import { DEFAULT_SETTINGS, useMe } from '@/next/stores/me';
 import { TELEGRAM_BOTS_ID } from '@/next/stores/push-offer';
 import { useMachines } from '@/next/stores/machines';
@@ -50,6 +51,7 @@ import { useSettingsBundle } from '@/next/stores/settings-bundle';
 import Icon from '@/next/ui/icon';
 import usePendingList from '@/next/ui/use-pending-list';
 import { usePhone } from '@/next/ui/use-media';
+import { useOpenAt } from '@/next/ui/use-open-at';
 
 /** The catalog's keys of the runtime's settings (cmd/runtime/routes_settingsctl.go). */
 const RUNTIME_KEY = 'runtime.';
@@ -65,6 +67,8 @@ const useClock = () => {
   }, []);
   return now;
 };
+
+const partId = (part: TEnvPart) => `hx-set-part-${part}`;
 
 const HIDDEN_OUTSIDE_DESKTOP: readonly SettingsSection[] = ['desktop'];
 
@@ -85,6 +89,8 @@ export interface ISettingsScreenProps {
   connect?: string;
   /** Connections / Models / Hosts: the item whose sub-page is open. */
   item?: string;
+  /** Environment: the part the page opens at. */
+  part?: TEnvPart;
   /** The name the sidebar shows for the person. */
   name: string;
   onLearn: () => void;
@@ -98,11 +104,13 @@ const SettingsScreen = ({
   section,
   connect,
   item,
+  part,
   name,
   onLearn,
   onLeave,
 }: ISettingsScreenProps) => {
   const active: SettingsSection = section ?? 'models';
+  useOpenAt(part ? partId(part) : null);
   // Hydrates all Settings data in one hub round-trip (instant from hub DB + IndexedDB).
   useSettingsBundle(machine);
   const machines = useMachines();
@@ -315,7 +323,9 @@ const SettingsScreen = ({
         <SkillsPage machine={machine} pages={pages} pending={pending} />
         <h2 className="hx-set__sech">{t('next.settings.section.safe')}</h2>
         <SafePage machine={machine} now={now} />
-        <h2 className="hx-set__sech">{t('next.settings.section.browser')}</h2>
+        <h2 className="hx-set__sech" id={partId(ENV_PART.browser)}>
+          {t('next.settings.section.browser')}
+        </h2>
         <BrowserPage machine={machine} now={now} hideSandbox />
       </>
     );
@@ -395,7 +405,7 @@ const SettingsScreen = ({
       onLeave={onLeave}
       island={<SettingsAgent machine={machine} changes={changes} />}
     >
-      {body}
+      <SettingPlacesSource machine={machine}>{body}</SettingPlacesSource>
     </SettingsShell>
   );
 };

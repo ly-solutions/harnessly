@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/ly-solutions/harnessly/internal/jsonlog"
 )
@@ -103,7 +104,15 @@ type LoginFlow struct {
 	StartedAt Ms           `json:"startedAt"`
 	ExpiresAt Ms           `json:"expiresAt"`
 	Reason    *LoginReason `json:"reason"`
+	// Installing: the CLI is not on the machine and is being put there; the flow is `starting` until its link is out.
+	// Detail says in the person's words why that install failed (reason `not-installed`), "" when nobody knows more.
+	// Both go out to a page that reads them (CapLoginInstall).
+	Installing bool   `json:"installing,omitempty"`
+	Detail     string `json:"detail,omitempty"`
 }
+
+// LoginDetailMax bounds LoginFlow.Detail, in characters.
+const LoginDetailMax = 400
 
 var loginID = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
@@ -127,6 +136,12 @@ func (f LoginFlow) Validate() error {
 	}
 	if f.Reason != nil {
 		errs = append(errs, in("reason", *f.Reason, LoginReasons))
+	}
+	if f.Installing && f.State != LoginStarting {
+		errs = append(errs, errors.New("installing: only a flow that starts installs"))
+	}
+	if f.Detail != "" && (f.State != LoginFailed || utf8.RuneCountInString(f.Detail) > LoginDetailMax) {
+		errs = append(errs, errors.New("detail: a short line about a failed flow"))
 	}
 	if f.UserCode != nil && f.Mode != LoginDevice {
 		errs = append(errs, errors.New("userCode: device mode only"))
@@ -279,6 +294,11 @@ func (s *Server) logins(w http.ResponseWriter, r *http.Request, rest string) {
 	default:
 		refuse(w, RefuseNotFound)
 		return
+	}
+	if status.Flow != nil && !slices.Contains(capNames(r), string(CapLoginInstall)) {
+		old := *status.Flow
+		old.Installing, old.Detail = false, ""
+		status.Flow = &old
 	}
 	s.loginAnswer(w, r, status, err)
 }

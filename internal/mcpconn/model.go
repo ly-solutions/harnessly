@@ -107,7 +107,9 @@ type Server struct {
 	// Agent marks a server taken from an agent's own config (agentsync.go).
 	Agent     *AgentOrigin `json:"agent,omitempty"`
 	CreatedAt time.Time    `json:"createdAt"`
-	CheckedAt time.Time    `json:"checkedAt,omitzero"`
+	// UpdatedAt is when the person last changed the server; zero when they did not since it was made.
+	UpdatedAt time.Time `json:"updatedAt,omitzero"`
+	CheckedAt time.Time `json:"checkedAt,omitzero"`
 }
 
 // ProbeResult is what a pasted URL turned out to be.
@@ -153,6 +155,9 @@ var (
 	ErrAccountRequired = errors.New("account-required")
 	// ErrBadRequest: the input is not acceptable (a bad URL, an unknown or expired sign-in state).
 	ErrBadRequest = errors.New("bad-request")
+	// ErrStaysHere: the person's other machines have the service too, and what was given for it may not or cannot leave
+	// this one.
+	ErrStaysHere = fmt.Errorf("%w: stays on this machine", ErrBadRequest)
 	// ErrSignInRequired: the server needs the person to sign in (again).
 	ErrSignInRequired = errors.New("signin-required")
 	// ErrOAuthFailed: the authorization server refused the sign-in or answered something unexpected.
@@ -162,8 +167,14 @@ var (
 	ErrSignInExpired = fmt.Errorf("%w: the sign-in expired", ErrSignInRequired)
 )
 
+// ReasonStaysHere is the word for ErrStaysHere.
+const ReasonStaysHere = "stays-here"
+
 // Reason is the short word for an error.
 func Reason(err error) string {
+	if errors.Is(err, ErrStaysHere) {
+		return ReasonStaysHere
+	}
 	for _, e := range []error{ErrDenied, ErrNotFound, ErrAccountRequired, ErrBadRequest, ErrSignInRequired, ErrOAuthFailed, ErrUnreachable} {
 		if errors.Is(err, e) {
 			return e.Error()
