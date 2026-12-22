@@ -60,6 +60,9 @@ const KIND_ICON: Record<TConnectorKind, string> = {
 export interface IConnectorsSectionProps {
   /** The unified page splits catalog, account management, and unplaced accounts. */
   mode?: 'catalog' | 'account' | 'waiting';
+  /** The catalog of one connector: its form is open, and what is connected of it (a QR code to scan, a secret shown
+   * once) stands above, for the person who connects it here sees nothing else of the page. */
+  only?: string;
   accountId?: string;
   /** null while the list is on its way. */
   catalog: readonly IConnectorSpec[] | null;
@@ -879,6 +882,7 @@ const ConnectorForm = ({ spec, open, hubConfigured, onConnect, onDiscover, onClo
         }}
       >
         {spec.summary !== '' && <p className="hx-cx-hint">{spec.summary}</p>}
+        {spec.signIn !== '' && <p className="hx-cx-hint">{spec.signIn}</p>}
         <p className="hx-cx-hint">
           {hubStorage
             ? `${t('next.connectors.hub.create')} ${t(`next.connectors.hub.${routing}`)}`
@@ -1064,6 +1068,7 @@ const LegacyTransfer = ({
 
 const ConnectorsSection = ({
   mode,
+  only,
   accountId,
   catalog,
   connections,
@@ -1084,7 +1089,7 @@ const ConnectorsSection = ({
   hubWaiting = NO_WAITING,
   onHubMove,
 }: IConnectorsSectionProps) => {
-  const [opened, setOpened] = useState<string | null>(null);
+  const [opened, setOpened] = useState<string | null>(only ?? null);
   const rulesIO = useMemo(
     () => (onRules !== undefined && onSetRule !== undefined ? { load: onRules, set: onSetRule } : null),
     [onRules, onSetRule],
@@ -1099,7 +1104,8 @@ const ConnectorsSection = ({
   const visible =
     mode === 'account'
       ? (connections?.filter((conn) => conn.id === accountId) ?? NO_CONNS)
-      : (connections ?? NO_CONNS);
+      : ((only === undefined ? connections : connections?.filter((conn) => conn.connector === only)) ??
+        NO_CONNS);
   const rows = useLeavingList(visible, (conn) => conn.id, LEAVE_MS);
   if (mode === 'waiting' && catalog === null) return null;
   if (catalog === null || connections === null)
@@ -1119,7 +1125,8 @@ const ConnectorsSection = ({
   const titleOf = (id: string) => catalog.find((spec) => spec.id === id)?.title ?? id;
   const reissuable = (id: string) =>
     catalog.find((spec) => spec.id === id)?.fields.some((f) => f.generate) === true;
-  const kinds = CONNECTOR_KINDS.filter((kind) => catalog.some((spec) => spec.kind === kind));
+  const offered = only === undefined ? catalog : catalog.filter((spec) => spec.id === only);
+  const kinds = CONNECTOR_KINDS.filter((kind) => offered.some((spec) => spec.kind === kind));
   return (
     <>
       {(mode === undefined || mode === 'waiting') && hubIO && (
@@ -1142,7 +1149,7 @@ const ConnectorsSection = ({
           ))}
         </Group>
       )}
-      {(mode === undefined || mode === 'account') && rows.length > 0 && (
+      {(mode === undefined || mode === 'account' || only !== undefined) && rows.length > 0 && (
         <Group title={t('next.connectors.connected')}>
           {rows.map(({ item, leaving }) => (
             <ConnectorRow
@@ -1180,7 +1187,7 @@ const ConnectorsSection = ({
           {kinds.map((kind) => (
             <div key={kind} className="hx-cx-kind">
               <div className="hx-cx-kind__title">{t(`next.connectors.kind.${kind}`)}</div>
-              {catalog
+              {offered
                 .filter((spec) => spec.kind === kind)
                 .map((spec) => {
                   const open = opened === spec.id;
@@ -1196,14 +1203,22 @@ const ConnectorsSection = ({
                         <span className="hx-cx-card__title">{spec.title}</span>
                         <Icon name="chevron-down" size="sm" className="hx-cx-card__chev" />
                       </button>
-                      <ConnectorForm
-                        spec={spec}
-                        hubConfigured={hubConfigured}
-                        open={open}
-                        onConnect={onConnect}
-                        onDiscover={onDiscover}
-                        onClose={() => setOpened(null)}
-                      />
+                      {spec.unavailable !== '' ? (
+                        <Reveal open={open}>
+                          <div className="hx-cx-form">
+                            <p className="hx-cx-hint">{spec.unavailable}</p>
+                          </div>
+                        </Reveal>
+                      ) : (
+                        <ConnectorForm
+                          spec={spec}
+                          hubConfigured={hubConfigured}
+                          open={open}
+                          onConnect={onConnect}
+                          onDiscover={onDiscover}
+                          onClose={() => setOpened(null)}
+                        />
+                      )}
                     </div>
                   );
                 })}

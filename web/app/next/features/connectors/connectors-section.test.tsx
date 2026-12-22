@@ -202,6 +202,21 @@ describe('ConnectorsSection', () => {
     expect(other.container.querySelector('img.hx-cx-row__qr')).toBeNull();
   });
 
+  it('says why a connector cannot be connected here instead of its form', () => {
+    const hook = readSpec({
+      id: 'webhook',
+      kind: 'webhook',
+      title: { en: 'Incoming webhook' },
+      unavailable: { en: 'This machine is not linked to a hub' },
+      fields: [{ id: 'name', type: 'text', label: { en: 'Source' } }],
+    });
+    render(<ConnectorsSection {...props({ catalog: [hook] })} />);
+    fireEvent.click(screen.getByRole('button', { name: /Incoming webhook/ }));
+    expect(screen.getByText('This machine is not linked to a hub')).toBeTruthy();
+    expect(screen.queryByLabelText('Source')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Connect' })).toBeNull();
+  });
+
   it('shows the fields of the chosen way only, finds the calendars and connects the picked ones', async () => {
     const calendar = readSpec({
       id: 'caldav',

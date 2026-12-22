@@ -57,6 +57,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Connecting the person's own Telegram account: a tile of the catalog opens that connector's form, the QR code shows
+  right there after the keys, and the form says that it comes. An agent's `connection_add` and search know the
+  machine's own connectors (`telegram-account`, `imap`…) and answer with the person's steps instead of «no catalog
+  entry». `harnessly connectors` tells an account that waits for its sign-in from a working one, and what is connected
+  from what can be; an incoming webhook on a machine without a hub is listed with the reason, not offered.
+- `harnessly connect`, `harnessly desktop list` and the `device_not_found` refusal say that Harnessly Connect and the
+  desktop app are paired separately, and what to do next.
 - Beside a design or an app's space the agent's `open` no longer brings the shut right pane out over the screen the
   person is on: the tab waits behind with a dot.
 - An agent asked to write to a teammate's agent looks in `harnessly peers`: the harnessly MCP server's
