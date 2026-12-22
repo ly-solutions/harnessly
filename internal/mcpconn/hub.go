@@ -96,7 +96,7 @@ func (s *Service) dial(ctx context.Context, srv Server, force bool) (caller, err
 }
 
 // withServer can retry setup before issuing the operation: refresh OAuth or restart a stopped process.
-// Only protocol reads such as tools/list are safe to retry after fn starts.
+// After fn starts only protocol reads such as tools/list are safe to retry, and an operation refused with 401.
 func (s *Service) withServer(ctx context.Context, id string, lookup func(string) (Server, error), retryRead bool, fn func(caller) (json.RawMessage, error)) (json.RawMessage, error) {
 	srv, err := lookup(id)
 	if err != nil {
@@ -119,12 +119,15 @@ func (s *Service) withServer(ctx context.Context, id string, lookup func(string)
 			if err == nil {
 				return out, nil
 			}
-			if !retryRead {
+			// A 401 is a refusal before anything was done: with a renewed token the operation goes once more.
+			if !retryRead && (try > 0 || srv.Auth != AuthOAuth || statusOf(err) != http.StatusUnauthorized) {
 				if srv.Transport == Stdio && errors.Is(err, ErrUnreachable) {
 					// Drop the broken process for the next independent request, not to replay this one.
 					runner.drop(srv.ID)
 				}
-				last = toolOutcome(err)
+				if last = toolOutcome(err); statusOf(err) == http.StatusForbidden {
+					return nil, errToolRefused // one tool's rights say nothing about the sign-in
+				}
 				break
 			}
 		}
@@ -209,6 +212,18 @@ func (s *Service) callTool(ctx context.Context, id, tool string, args json.RawMe
 	return s.withServer(ctx, id, lookup, false, func(c caller) (json.RawMessage, error) {
 		return c.call(ctx, "tools/call", map[string]any{"name": tool, "arguments": args})
 	})
+}
+
+// errToolRefused: the server answered a tool's call with 403. The sign-in is good, the account may not do this.
+var errToolRefused = fmt.Errorf("%w: the account has no right or scope for this tool (HTTP 403)", ErrDenied)
+
+// statusOf is the HTTP status a remote server refused with, 0 for any other failure.
+func statusOf(err error) int {
+	var refused *statusError
+	if errors.As(err, &refused) {
+		return refused.Status
+	}
+	return 0
 }
 
 func toolOutcome(err error) error {
@@ -831,6 +846,8 @@ func (h *Hub) why(srv Server, err error) string {
 	switch {
 	case errors.Is(err, ErrNoRuntime):
 		return fmt.Sprintf("%s cannot start: %s. Tell the person; the machine needs it installed.", srv.Name, problemOf(err))
+	case errors.Is(err, errToolRefused):
+		return fmt.Sprintf("%s refused this tool (HTTP 403): the account has no right or scope for it. The connection itself works, its other tools too; ask the person for the access if the task needs it.", srv.Name)
 	case errors.Is(err, ErrSignInRequired), errors.Is(err, ErrDenied):
 		return fmt.Sprintf("%s needs the person to sign in again or fix its keys: Settings → Connections → %s.", srv.Name, srv.Name)
 	case errors.Is(err, ErrBadRequest), errors.Is(err, ErrOutcomeUnknown):
