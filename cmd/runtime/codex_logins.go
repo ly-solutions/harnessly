@@ -35,6 +35,8 @@ type codexLoginFlows struct {
 	// changed is told after an account was added, renamed, removed, signed in or out: the profiles are made again by
 	// then.
 	changed func()
+	// signedIn is told the profile of an account after its sign-in or sign-out; may be nil.
+	signedIn func(profile string)
 
 	mu    sync.Mutex
 	flows map[string]wire.LoginSource
@@ -71,7 +73,12 @@ func (h *codexLoginFlows) of(p wire.Provider, account string) (wire.LoginSource,
 	if f := h.flows[account]; f != nil {
 		return codexAccountLogin{f}, true
 	}
-	f := h.make(h.store.Home(account), func(wire.Provider) { h.touched() })
+	f := h.make(h.store.Home(account), func(wire.Provider) {
+		h.touched()
+		if h.signedIn != nil {
+			h.signedIn(codexLoginProfileID(account))
+		}
+	})
 	h.flows[account] = f
 	return codexAccountLogin{f}, true
 }

@@ -160,6 +160,30 @@ organization has the feature on, deleted with the machine's space). Efficiency r
 and `limit.resetsAt` on the personal screen are the fullest `seven_day` window of Claude among the machines the person
 made, from a reading no older than two hours; with none, both are `null`.
 
+### The limits of every account
+
+The runtime keeps the limits of each account of its machine and answers them in `GET <platform api>/machines`:
+`limits.claude`, `limits.codex` and `limits.antigravity` are the agents' own sign-ins, `limits.profiles` has one entry
+for every other account (`cx-<id>` one more sign-in of Codex, a subscription such as `glm` or `kimi-code`,
+`api:<preset>/<provider>` a provider by API). A window has the share used, its reset and when it was read; `extra` lists
+the windows of one model or of a pool of models. A provider that tells nothing has no window, and the page says «not
+known».
+
+| Account | How often it is asked | By hand, no oftener than |
+| --- | --- | --- |
+| Codex, each sign-in | 2 minutes | 1 minute |
+| Claude | 5 minutes, while a chat of Claude runs | 2.5 minutes |
+| Antigravity | 3 minutes | 1.5 minutes |
+| subscriptions and providers by API | 5 minutes, while a page looks | 2.5 minutes |
+
+`POST <platform api>/limits/refresh` `{accounts: ["claude", "cx-…"]}` (a page session, same origin; no list: every
+account) asks at once and answers `{accounts: [{key, state, nextAt?}]}`: `read`, `wait` (asked lately, or the provider
+wants to be left alone; `nextAt` is when it may be asked, epoch ms), `failed`, `expired` (the token ran out and the CLI
+renews it when it next runs) or `none` (no sign-in, or the provider tells no limits). A 429 is honoured as long as its
+`Retry-After` says, and at least 15 minutes, by the timer and by hand. After a sign-in or a sign-out on the page the
+numbers of the last account are dropped and the new one is asked at once; a sign-in made in a terminal is noticed by the
+time of its file.
+
 ## Load
 
 The agent sends `metrics.sample` events (CPU, memory and disk percentages and the number of chats; any may be missing)

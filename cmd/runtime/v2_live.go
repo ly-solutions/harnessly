@@ -413,6 +413,7 @@ func newV2Live(d deps, c *core) *v2Live {
 		shellPath := cachedPath(c.agents.checker.ShellPath)
 		v.srv.Logins = v2Logins(d.Home, shellPath, func(provider wire.Provider) {
 			c.agents.checker.Invalidate()
+			limitsAskers.signedIn(provider)
 			if provider == wire.ProviderClaude && d.ClaudeLive != nil {
 				d.ClaudeLive.Clear()
 				safego.Go("Claude model refresh", func() { refreshClaudeModels(context.Background(), d, true) })
@@ -431,6 +432,7 @@ func newV2Live(d deps, c *core) *v2Live {
 			})
 		}
 		codexHub.changed = v.machine.republishProfiles
+		codexHub.signedIn = limitsAskers.accountSignedIn
 		codexHub.inUse = func(profile string) bool {
 			snap, err := v.rt.Conversations(context.Background())
 			// A list that could not be read does not say the sign-in is free.

@@ -201,7 +201,9 @@ func Merge(prev, next Data) Data {
 	}
 	if nextExtra, ok := next["extra"].([]any); ok {
 		prevExtra, _ := prev["extra"].([]any)
-		if extraAt(nextExtra, nextTs) >= extraAt(prevExtra, prevTs) {
+		// An empty list of a source that names every window says the plan has none; of another it says nothing.
+		none := len(nextExtra) == 0 && complete(next["source"]) && nextTs >= prevTs
+		if none || extraAt(nextExtra, nextTs) >= extraAt(prevExtra, prevTs) {
 			merged["extra"] = nextExtra
 		}
 	}
@@ -271,21 +273,42 @@ func (c *Cache) Write(provider string, data Data) (map[string]any, error) {
 	}
 	next["ts"] = numValue(jsMax(num(data["ts"]), tsOf(cache["claude"]), tsOf(cache["codex"])))
 	next[provider] = Merge(cache[provider], data)
+	return next, c.replace(next)
+}
+
+// Forget drops the provider's entry at now (epoch seconds): the account behind it changed, and what the last one had
+// left says nothing of the next.
+func (c *Cache) Forget(provider string, now float64) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	cache := c.Read()
+	if cache[provider] == nil {
+		return nil
+	}
+	delete(cache, provider)
+	next := map[string]any{"ts": numValue(now)}
+	for p, d := range cache {
+		next[p] = d
+	}
+	return c.replace(next)
+}
+
+func (c *Cache) replace(next map[string]any) error {
 	if err := os.MkdirAll(filepath.Dir(c.File), 0o755); err != nil {
-		return nil, err
+		return err
 	}
 	var id [8]byte
 	_, _ = rand.Read(id[:])
 	tmp := c.File + "." + strconv.Itoa(os.Getpid()) + "." + hex.EncodeToString(id[:]) + ".tmp"
 	if err := os.WriteFile(tmp, nodejson.Marshal(next), 0o644); err != nil {
 		_ = os.Remove(tmp)
-		return nil, err
+		return err
 	}
 	if err := os.Rename(tmp, c.File); err != nil {
 		_ = os.Remove(tmp)
-		return nil, err
+		return err
 	}
-	return next, nil
+	return nil
 }
 
 func tsOf(d Data) float64 {

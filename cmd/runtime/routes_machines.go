@@ -84,6 +84,7 @@ func machineSliceRoutes(d deps, listen, upstream string, sender *push.Sender, ho
 		},
 		Warn: func(msg string, err error) { agent.Log("warn", "core: "+msg, agent.F{K: "err", V: err.Error()}) },
 	}
+	limitsAskers.other.Store(profileLimits)
 	snapshot := machines.NewSnapshot(machines.SnapshotConfig{
 		LimitsAsked: profileLimits.Touch,
 		DataDir:     d.DataDir,
@@ -245,11 +246,7 @@ func profileLimitAccounts(store *providers.Store) []limits.Account {
 		if home := p.Home; home != "" {
 			// One more sign-in of Codex: the token its own home holds now, read and never renewed here.
 			out = append(out, limits.Account{Profile: id, LoginUpdated: func() float64 {
-				st, err := os.Stat(filepath.Join(home, "auth.json"))
-				if err != nil {
-					return 0
-				}
-				return float64(st.ModTime().UnixMicro()) / 1e6
+				return fileChangedAt(filepath.Join(home, "auth.json"))
 			}, Credential: func(context.Context) (limits.Credential, error) {
 				login := limits.ReadCodexLogin(home)
 				if login == nil {
@@ -259,7 +256,7 @@ func profileLimitAccounts(store *providers.Store) []limits.Account {
 			}})
 			continue
 		}
-		out = append(out, limits.Account{Profile: id, Credential: func(ctx context.Context) (limits.Credential, error) {
+		out = append(out, limits.Account{Profile: id, LoginUpdated: func() float64 { return fileChangedAt(store.KeyFile(id)) }, Credential: func(ctx context.Context) (limits.Credential, error) {
 			if key, err := store.Key(id); err == nil {
 				return limits.Credential{Token: key}, nil
 			}
@@ -268,6 +265,15 @@ func profileLimitAccounts(store *providers.Store) []limits.Account {
 		}})
 	}
 	return out
+}
+
+// fileChangedAt is when the file was last written (epoch seconds), 0 without one.
+func fileChangedAt(path string) float64 {
+	st, err := os.Stat(path)
+	if err != nil {
+		return 0
+	}
+	return float64(st.ModTime().UnixMicro()) / 1e6
 }
 
 // apiLimitAccounts are the providers of the registry by API whose vendor tells the quota or balance of a key: one made
@@ -292,7 +298,7 @@ func apiLimitAccounts(svc *extproviders.Service) []limits.Account {
 			continue
 		}
 		provider := p
-		out = append(out, limits.Account{Profile: limits.APIProfile(preset), Account: p.ID, Credential: func(context.Context) (limits.Credential, error) {
+		out = append(out, limits.Account{Profile: limits.APIProfile(preset), Account: p.ID, LoginUpdated: func() float64 { return float64(provider.UpdatedAt) / 1000 }, Credential: func(context.Context) (limits.Credential, error) {
 			key, err := svc.Key(provider)
 			return limits.Credential{Token: key}, err
 		}})
