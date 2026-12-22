@@ -171,6 +171,13 @@ async function createProjectUI(page: Page, name: string): Promise<string> {
   await expect(project).toHaveCount(1);
   return (await project.getAttribute('data-drop-id'))!;
 }
+/** An action of the project's own menu («⋯» at the end of its row in the sidebar). */
+async function projectAction(page: Page, project: string, action: string) {
+  const row = page.locator(`.hx-sidebar [data-drop="project"][data-drop-id="${project}"]`);
+  await row.hover();
+  await row.getByRole('button', { name: 'Chat actions', exact: true }).click();
+  await page.getByRole('menuitem', { name: action, exact: true }).click();
+}
 async function navigate(page: Page, name: string) {
   const address = page.locator('.hx-agent-browser .hx-tbrowser__url');
   await address.fill(siteURL + name);
@@ -585,7 +592,9 @@ test('profile switching, Browser settings and an access ask outside the browser 
   expect(actions[0]).toMatchObject({ action: 'use', id: 'other' });
   await picker.click();
   await page.getByRole('menuitem', { name: 'Browser settings…', exact: true }).click();
-  await expect(page.locator('.hx-set__title')).toHaveText('Browser');
+  // The browser's settings are a part of the page «Environment».
+  await expect(page.locator('.hx-set__title')).toHaveText('Environment');
+  await expect(page.locator('.hx-set').getByRole('heading', { name: 'Browser', exact: true })).toBeVisible();
   await expect(page.getByTitle('/data/browser/work', { exact: true })).toHaveText('64 MB');
   await expect(page.getByTitle('/data/browser/private', { exact: true })).toHaveText('—');
   await expect(page.getByText('/data/browser/work', { exact: true })).toHaveCount(0);
@@ -604,12 +613,11 @@ test('profile switching, Browser settings and an access ask outside the browser 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await shot(page, 'profiles-phone');
   await page.setViewportSize({ width: 1440, height: 900 });
-  await createProjectUI(page, 'Browser UI project');
-  const projectSettings = page
-    .locator('.hx-sidebar')
-    .getByRole('button', { name: /^Settings of/ })
-    .first();
-  await projectSettings.click();
+  // The browser panel folded the sidebar; only the person opens it again (next/bindings/rail.ts).
+  await page.locator('.hx-sidebar').getByRole('button', { name: 'Expand sidebar', exact: true }).click();
+  const projectName = 'Browser UI project';
+  const project = await createProjectUI(page, projectName);
+  await projectAction(page, project, `Settings of “${projectName}”`);
   await expect(page.getByRole('group', { name: 'Browser access' })).toBeVisible();
   const settings = page.getByRole('dialog', { name: 'Project settings', exact: true });
   await settings.getByRole('combobox', { name: 'Default profile' }).selectOption('other');
@@ -674,7 +682,7 @@ test('real project profile switch closes old tabs and reconnects to the selected
   await ready(page);
   const projectName = 'Browser isolation project';
   const project = await createProjectUI(page, projectName);
-  await page.getByRole('button', { name: `New chat in “${projectName}”`, exact: true }).click();
+  await projectAction(page, project, `New chat in “${projectName}”`);
   await page.locator('.hx-composer__input').fill('Real profile switch');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page).toHaveURL(/\/c\/[^/]+$/);
@@ -885,12 +893,18 @@ test('scripted page warns before takeover on desktop and phone and a fresh manua
     expect(result.isError ?? false).toBe(false);
     await expect(warning).toBeVisible();
     await expect(pane.getByRole('button', { name: 'Take control', exact: true })).toBeVisible();
+    // The address stands as in the pane's other browsers: small with a mouse, in the design's font for addresses.
     const addressStyle = await pane.locator('input.hx-tbrowser__url').evaluate((input) => {
       const style = getComputedStyle(input);
-      return { size: parseFloat(style.fontSize), family: style.fontFamily };
+      const sample = document.createElement('span');
+      sample.style.fontFamily = 'var(--hx-font-mono)';
+      input.parentElement!.append(sample);
+      const design = getComputedStyle(sample).fontFamily;
+      sample.remove();
+      return { size: parseFloat(style.fontSize), family: style.fontFamily, design };
     });
     expect(addressStyle.size).toBeLessThanOrEqual(14);
-    expect(addressStyle.family).not.toMatch(/mono/i);
+    expect(addressStyle.family).toBe(addressStyle.design);
     await shot(page, 'scripted-warning-agent');
     await page.setViewportSize({ width: 390, height: 844 });
     await touch.send('Emulation.setTouchEmulationEnabled', { enabled: true });
