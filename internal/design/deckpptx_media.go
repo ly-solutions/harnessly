@@ -508,7 +508,8 @@ func captureDeckAnimClips(ctx context.Context, tab *deckTab, sl deckSlideSrc, sc
 			tMs := (float64(f) / float64(frames)) * durMs
 			_, _ = tab.eval(fmt.Sprintf(`(() => { (document.getAnimations ? document.getAnimations() : []).forEach((a) => { try { a.currentTime = %.2f; } catch (_) {} }); return true; })()`, tMs))
 			shot, err := tab.callLong("Page.captureScreenshot", map[string]any{
-				"format": "png",
+				// A frame is one of a hundred and more: a JPEG is taken several times faster than a PNG.
+				"format": "jpeg", "quality": 92,
 				"clip": map[string]any{
 					"x": reg.X, "y": reg.Y, "width": reg.W, "height": reg.H, "scale": 1,
 				},
@@ -518,15 +519,15 @@ func captureDeckAnimClips(ctx context.Context, tab *deckTab, sl deckSlideSrc, sc
 				break
 			}
 			b64, _ := shot["data"].(string)
-			pngBytes, err := base64.StdEncoding.DecodeString(b64)
-			if err != nil || len(pngBytes) == 0 {
+			pic, err := base64.StdEncoding.DecodeString(b64)
+			if err != nil || len(pic) == 0 {
 				ok = false
 				break
 			}
 			if f == 0 {
-				firstFrame = pngBytes
+				firstFrame = pic
 			}
-			if err := os.WriteFile(filepath.Join(tmpDir, fmt.Sprintf("f_%04d.png", f)), pngBytes, 0o600); err != nil {
+			if err := os.WriteFile(filepath.Join(tmpDir, fmt.Sprintf("f_%04d.jpg", f)), pic, 0o600); err != nil {
 				ok = false
 				break
 			}
@@ -536,7 +537,7 @@ func captureDeckAnimClips(ctx context.Context, tab *deckTab, sl deckSlideSrc, sc
 			tctx, cancel := context.WithTimeout(ctx, pptxAnimClipTimeout)
 			cmd := exec.CommandContext(tctx, ff, "-y",
 				"-framerate", fmt.Sprintf("%d", pptxAnimClipFPS),
-				"-i", filepath.Join(tmpDir, "f_%04d.png"),
+				"-i", filepath.Join(tmpDir, "f_%04d.jpg"),
 				"-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
 				"-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
 				"-pix_fmt", "yuv420p", "-movflags", "+faststart",
@@ -547,7 +548,7 @@ func captureDeckAnimClips(ctx context.Context, tab *deckTab, sl deckSlideSrc, sc
 				if mp4Bytes, err := os.ReadFile(outMP4); err == nil && len(mp4Bytes) > 0 {
 					videos = append(videos, pptxVideo{
 						X: reg.X * scale, Y: reg.Y * scale, W: reg.W * scale, H: reg.H * scale,
-						Ext: "mp4", Media: mp4Bytes, Poster: firstFrame, PosterExt: "png",
+						Ext: "mp4", Media: mp4Bytes, Poster: firstFrame, PosterExt: "jpg",
 						Name: fmt.Sprintf("%s %d.mp4", reg.Name, idx+1), Autoplay: true, Loop: true, Muted: true,
 					})
 				}

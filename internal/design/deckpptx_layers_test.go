@@ -147,6 +147,25 @@ func TestPPTXStepsBringTheirCards(t *testing.T) {
 	}
 }
 
+func TestPPTXSlideIsAtRest(t *testing.T) {
+	l := readyLibrary(t, map[string]string{"A.dc.html": layersHead + `<style>@keyframes in{from{opacity:0}}
+@media (prefers-reduced-motion:no-preference){.in{animation:in 20s both}}</style>
+<div class="a in" style="left:100px;top:300px;width:400px;height:200px;background:#f00">Card</div></body></html>`}, nil)
+	_, raw := exported(t, l, DeckExportPPTX, "")
+	slide, _, parts := slidesOf(t, raw, "1")
+	if strings.Contains(slide, "<a:alpha ") || !strings.Contains(slide, "<a:t>Card</a:t>") {
+		t.Error("the words are taken half faded in")
+	}
+	im, err := png.Decode(bytes.NewReader(parts["ppt/media/image1.png"]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	k := im.Bounds().Dx() / 1920
+	if c, _ := color.RGBAModel.Convert(im.At(450*k, 450*k)).(color.RGBA); c != (color.RGBA{255, 0, 0, 255}) {
+		t.Errorf("the card is taken half faded in: %v", c)
+	}
+}
+
 func TestPPTXKeepsASlideOfAnotherShapeWhole(t *testing.T) {
 	var b bytes.Buffer
 	deck := pptxDeck{W: 1920, H: 19000, Slides: []pptxSlide{{Picture: tinyPNG, At: [4]float64{10, 20, 30, 40}, Back: "0A0B0C"}}}
