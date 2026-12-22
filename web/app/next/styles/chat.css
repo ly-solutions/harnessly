@@ -1209,12 +1209,8 @@
 }
 .hx-now__word--shine {
   font-weight: var(--hx-weight-medium);
-  background: linear-gradient(90deg, var(--hx-fg-3) 0%, var(--hx-fg-1) 45%, var(--hx-fg-3) 90%) 0 0 / 220%
-    100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: hx-compact-shine 2s ease-in-out infinite;
+  color: var(--hx-fg-1);
+  animation: hx-text-breathe 2.2s var(--hx-ease-in-out) infinite;
 }
 /* Both give way by their length: a short word stays near whole beside a long address, a long word (a reply off
    the screen) gives way too, with an ellipsis, and never runs past the column (HRN-841). */

@@ -73,6 +73,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Exports of a Sinopia deck keep what the slides show. A PDF of a deck of seven slides and more no longer loses pages under
+  the word "done"; a PowerPoint embeds whole fonts of the slides' weights (digits, % and quotes were missing) and shows a
+  slide at rest; an HTML keeps web fonts, videos, inner frames and links; an export says what the file goes without.
 - Files in the right pane say in plain words why they did not open (the link is down, the file is gone, no right to it)
   and open by themselves once they can; an upload the link broke goes on by itself, and an edit of a document is not lost.
 - Several files handed over by one command each get their card; archives made on Windows show their names, and a resumed
