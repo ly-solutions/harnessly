@@ -332,6 +332,34 @@ func TestApartItsOwnLeftoverIsNoChoice(t *testing.T) {
 	}
 }
 
+// The first copy into the safe arrived and its answer did not, so this machine went on renewing its own: the safe's is spent
+// by then, and the file's is the one that goes to the others.
+func TestApartACopyCutShortIsNotTheOneInUse(t *testing.T) {
+	w := newWorld(t)
+	a := w.machine("ann")
+	a.local = true
+	a.restart()
+	x := a.put(Server{URL: demoURL, Transport: HTTP, Auth: AuthOAuth}, w.signedIn())
+	old, _ := a.ReadFile(secretName(x.ID))
+	if err := a.hubWrite(secretName(x.ID), old); err != nil {
+		t.Fatal(err)
+	}
+	w.pass(2 * time.Hour)
+	if token(t, a, x.ID) != "at-2" {
+		t.Fatal("not renewed")
+	}
+	a.joins()
+	b := w.machine("ann")
+	b.sync()
+	w.pass(2 * time.Hour)
+	if token(t, b, x.ID) != "at-3" || token(t, a, x.ID) != "at-3" {
+		t.Fatal("the machines do not share the sign-in")
+	}
+	if _, revoked := w.counts(); revoked || a.InFile(secretName(x.ID)) {
+		t.Fatalf("revoked %v", revoked)
+	}
+}
+
 // Which secrets a service names, and that a name is asked about on both sides.
 func TestApartNamedSecrets(t *testing.T) {
 	w := newWorld(t)

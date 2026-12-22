@@ -147,6 +147,11 @@ func sameCred(a, b cred) bool {
 	return sameJSON(a, b)
 }
 
+// renewedSince says whether these are a later token than the other ones.
+func (c cred) renewedSince(old cred) bool {
+	return c.OAuth != nil && old.OAuth != nil && !old.OAuth.ExpiresAt.IsZero() && c.OAuth.ExpiresAt.After(old.OAuth.ExpiresAt)
+}
+
 // fits refuses credentials of the safe that were given for another address than this machine has: the service was moved on
 // one machine, and the other has not heard of it, or does not follow the list.
 func (s *Service) fits(id string, c cred) error {
@@ -292,8 +297,9 @@ func (s *Service) twoValues(k Keeper, f *stored, x Server, rec sharedRecord, kep
 	case same && (!none || known):
 		f.Own = withOwn(f.Own, x.ID, "")
 		return false, inFile, nil
-	case !none && !known && !removed && own != "" && inFile:
-		// No other machine has the service: the safe's are what this one left there before it went back to its file.
+	case !none && !known && !removed && inFile && (own != "" || mine.renewedSince(theirs)):
+		// No other machine has the service: the safe's are what this one left there, before it went back to its file or in a
+		// round that was cut short.
 		if err := k.Forget(name); err != nil {
 			return false, false, err
 		}
