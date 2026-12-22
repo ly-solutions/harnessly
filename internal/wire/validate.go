@@ -351,6 +351,12 @@ func (c Conversation) Validate() error {
 			errs = append(errs, in("modelLog.refused", *sw.Refused, RefuseCodes))
 		}
 	}
+	if len(c.GateLog) > GateLogMax {
+		errs = append(errs, errors.New("gateLog: too many"))
+	}
+	for _, a := range c.GateLog {
+		errs = append(errs, need("gateLog.gateId", a.GateID), need("gateLog.by", a.By), in("gateLog.decision", a.Decision, GateDecisions))
+	}
 	return errors.Join(errs...)
 }
 
@@ -1323,6 +1329,9 @@ func (s RuntimeSettings) Validate() error {
 	}
 	if d := s.Delegation; d != nil && d.Delivery != "" {
 		errs = append(errs, in("delegation.delivery", d.Delivery, DelegationDeliveries))
+	}
+	if d := s.Delegation; d != nil && d.Answers != "" {
+		errs = append(errs, in("delegation.answers", d.Answers, DelegationAnswerers))
 	}
 	if n := s.NoticeSummary; n != nil {
 		errs = append(errs, n.Validate())

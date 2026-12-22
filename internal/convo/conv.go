@@ -350,6 +350,8 @@ type gate struct {
 	replyQ chan []wire.QuestionAnswer
 	// ask is what the hook asked.
 	ask PermissionAsk
+	// by is the answer of the chat that delegated this one, from the moment it is given until it took (gateanswer.go).
+	by *wire.GateAnswer
 }
 
 // optionsOnMenu are the options that must stand on the screen for the card to work: none while the hook takes the answer.
@@ -799,6 +801,7 @@ func (c *conv) openGate(id string) *gate {
 }
 
 func (c *conv) setGateState(g *gate, st wire.GateState, now time.Time) {
+	c.answeredBy(g, &st, now)
 	*g.state() = st
 	if st.K == wire.GateStateAnswered || st.K == wire.GateStateClosed {
 		g.closedAt = now

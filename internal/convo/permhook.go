@@ -196,6 +196,12 @@ func (c *conv) askQuestion(toolUseID string, items []wire.QuestionItem, reply ch
 		Items:          items,
 		State:          wire.GateState{K: wire.GateStateOpen},
 	}
+	// A question stands in its turn, as a permission does; the page takes none without one.
+	if open := c.fd.OpenTurn(); open != "" {
+		q.TurnID = open
+	} else if last := c.fd.LastTurn(); last != nil {
+		q.TurnID = last.ID
+	}
 	g := &gate{q: &q, replyQ: reply}
 	if !c.addGate(g) {
 		close(reply)
@@ -248,7 +254,11 @@ func (c *conv) answerHook(g *gate, m wire.DecideCmd, device string, now time.Tim
 			scope = o.Scope
 		}
 	}
-	g.reply <- replyOf(g.ask, scope)
+	reply := replyOf(g.ask, scope)
+	if g.by != nil && scope == wire.ScopeDeny {
+		reply = declinedBy(*g.by)
+	}
+	g.reply <- reply
 	close(g.reply)
 	g.reply = nil
 	c.setGateState(g, wire.GateState{K: wire.GateStateAnswered, OpID: m.OpID, At: ms(now), ByDevice: device}, now)

@@ -246,7 +246,10 @@ type Conversation struct {
 	// ModelLog is the changes of model the runtime applied, oldest first, the last ModelLogMax of them: the feed shows
 	// each where it happened. Absent when there were none.
 	ModelLog []ModelSwitch `json:"modelLog,omitempty"`
-	Recap    *Recap        `json:"recap,omitempty"` // Claude's latest «while you were away» summary; absent when it has none
+	// GateLog is what the chats that delegated this one answered in the person's place, oldest first, the last
+	// GateLogMax of them: the feed shows who allowed what where it happened. Absent when there were none.
+	GateLog []GateAnswer `json:"gateLog,omitempty"`
+	Recap   *Recap       `json:"recap,omitempty"` // Claude's latest «while you were away» summary; absent when it has none
 	// BgAgents is how many pieces of background work the agent waits for now — subagents, commands, monitors and a
 	// scheduled wakeup together: a chat that waits for them is still at work although its prompt is free. Absent when
 	// it waits for nothing. The name is from when only subagents counted; a client that knows nothing else still
@@ -633,7 +636,25 @@ type DelegationSettings struct {
 	MaxChildren int                `json:"maxChildren"`
 	AnyChat     bool               `json:"anyChat"`
 	Delivery    DelegationDelivery `json:"delivery,omitempty"`
+	Answers     DelegationAnswers  `json:"answers,omitempty"`
 }
+
+// DelegationAnswers is who answers the permission cards and questions of a delegated chat.
+type DelegationAnswers string
+
+const (
+	// AnswersPerson: only the person. What a setting nobody set means: a card asks the person, and an update does not
+	// hand that over to an agent.
+	AnswersPerson DelegationAnswers = "person"
+	// AnswersParent: the chat that delegated it too, once per card and within its own limits (internal/delegation).
+	AnswersParent DelegationAnswers = "parent"
+)
+
+// DelegationAnswerers is every DelegationAnswers, in the schema's order.
+var DelegationAnswerers = []DelegationAnswers{AnswersPerson, AnswersParent}
+
+// ParentAnswers says whether a chat may answer the cards of the chats it delegated.
+func (d DelegationSettings) ParentAnswers() bool { return d.Answers == AnswersParent }
 
 // DelegationDelivery is when a message an agent sends to another chat (send_to_conversation without its own choice, the
 // news that a delegated chat finished) reaches an agent in the middle of a turn.
@@ -692,6 +713,37 @@ type ModelSwitch struct {
 	To      Model       `json:"to"`
 	Refused *RefuseCode `json:"refused,omitempty"`
 }
+
+// GateLogMax is how many answers of the parent chats a conversation keeps, GateLogText how long What and Reason may be.
+const (
+	GateLogMax  = 50
+	GateLogText = 500
+)
+
+// GateAnswer is one gate of a delegated chat answered by a chat above it. By and ByTitle name the chat that answered;
+// What is the command, the path or the question; Reason is why it refused, or what it picked.
+type GateAnswer struct {
+	At       Ms           `json:"at"`
+	GateID   string       `json:"gateId"`
+	By       string       `json:"by"`
+	ByTitle  string       `json:"byTitle,omitempty"`
+	Decision GateDecision `json:"decision"`
+	Tool     string       `json:"tool,omitempty"`
+	What     string       `json:"what,omitempty"`
+	Reason   string       `json:"reason,omitempty"`
+}
+
+// GateDecision is what a chat answered a gate of a chat it delegated with.
+type GateDecision string
+
+const (
+	GateAllowed GateDecision = "allow" // this once
+	GateDenied  GateDecision = "deny"
+	GatePicked  GateDecision = "pick" // options of a question
+)
+
+// GateDecisions is every GateDecision, in the schema's order.
+var GateDecisions = []GateDecision{GateAllowed, GateDenied, GatePicked}
 
 // Goal is the /goal of an agent's session: the condition it keeps working toward. Since is when the goal was set.
 type Goal struct {
@@ -1171,7 +1223,7 @@ type PermissionOption struct {
 
 // GateState is where a question or a permission is. Only the fields of K are on the wire:
 //
-//	open{} · answering{opId, wait} · answered{at, byDevice} · closed{reason}
+//	open{} · answering{opId, wait} · answered{at, byDevice, byChat} · closed{reason}
 type GateState struct {
 	K        GateStateKind   `json:"k"`
 	OpID     string          `json:"opId"`
@@ -1185,6 +1237,9 @@ type GateState struct {
 	// AutoDenyAt: an open permission whose prompt says Claude denies it by itself (an unattended session) — when it
 	// does (epoch ms), read off the screen. Absent otherwise.
 	AutoDenyAt *Ms `json:"autoDenyAt"`
+	// ByChat is set on a gate the chat that delegated this one answered, not a person: that chat's title (its id when
+	// it has none). ByDevice is then its id.
+	ByChat *string `json:"byChat"`
 }
 
 // BgWait is what an agent whose prompt is free still waits for, by kind; the counts that are 0 are absent. Its parts

@@ -1,0 +1,4 @@
+{
+  "http": "runtimeSettings",
+  "response": {"idleStop": "2h", "delegation": {"maxChildren": 5, "anyChat": false, "answers": "parent"}}
+}

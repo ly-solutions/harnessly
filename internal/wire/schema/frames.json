@@ -208,7 +208,8 @@
       "properties": {
         "maxChildren": {"type": "integer", "minimum": 1, "maximum": 10},
         "anyChat": {"type": "boolean"},
-        "delivery": {"enum": ["step", "turn"]}
+        "delivery": {"enum": ["step", "turn"]},
+        "answers": {"enum": ["person", "parent"]}
       }
     },
     "LimitWindow": {"enum": ["session", "weekly", "other"]},
@@ -1444,6 +1445,22 @@
         "applying": {"type": "boolean"}
       }
     },
+    "GateDecision": {"enum": ["allow", "deny", "pick"]},
+    "GateAnswer": {
+      "type": "object",
+      "required": ["at", "gateId", "by", "decision"],
+      "additionalProperties": false,
+      "properties": {
+        "at": {"type": "integer", "minimum": 0},
+        "gateId": {"type": "string", "minLength": 1},
+        "by": {"$ref": "#/$defs/ConvId"},
+        "byTitle": {"type": "string"},
+        "decision": {"$ref": "#/$defs/GateDecision"},
+        "tool": {"type": "string"},
+        "what": {"type": "string"},
+        "reason": {"type": "string"}
+      }
+    },
     "ModelSwitch": {
       "type": "object",
       "required": ["at", "from", "to"],
@@ -1699,6 +1716,7 @@
         "pendingModel": {"$ref": "#/$defs/PendingModel"},
         "runsIn": {"$ref": "#/$defs/PermissionMode"},
         "modelLog": {"type": "array", "maxItems": 20, "items": {"$ref": "#/$defs/ModelSwitch"}},
+        "gateLog": {"type": "array", "maxItems": 50, "items": {"$ref": "#/$defs/GateAnswer"}},
         "bgAgents": {"type": "integer", "minimum": 1},
         "bgWait": {"$ref": "#/$defs/BgWait"},
         "terminalStop": {"$ref": "#/$defs/TerminalStop"},
@@ -2088,7 +2106,8 @@
           "properties": {
             "k": {"const": "answered"},
             "at": {"type": "integer", "minimum": 0},
-            "byDevice": {"type": "string", "minLength": 1}
+            "byDevice": {"type": "string", "minLength": 1},
+            "byChat": {"type": "string", "minLength": 1}
           }
         },
         {
