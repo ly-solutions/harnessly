@@ -67,6 +67,7 @@ import { useMedia } from '@/next/ui/use-media';
 import usePending, { isBusy, PENDING } from '@/next/ui/use-pending';
 import { t } from '@/next/i18n';
 import { usePresence } from '@/next/ui/presence';
+import { keepPlace, type IDictated } from '@/next/features/composer/dictated-text';
 import { DictationMirror, RecordingTime, RecordingWave } from '@/next/features/composer/recording';
 import { FIELD_FLOOR, useVoiceField } from '@/next/features/voice-live/field';
 import VoiceHead, { HEAD, headOf } from '@/next/features/voice-live/voice-head';
@@ -197,6 +198,8 @@ export interface IComposerProps {
   micOff?: string;
   /** Where the dictation wants the caret: after the words it put in. */
   caret?: number | null;
+  /** The dictated words that may still change: drawn as provisional. */
+  dictated?: IDictated | null;
   /** What is left of the agent's subscription, by the pill; no chip until the machine has answered. */
   limits?: LimitsView | null;
   /** How full the agent's window is; no ring until it is known. */
@@ -342,7 +345,13 @@ const Composer = (props: IComposerProps) => {
   // The caret follows the dictated words until the person puts it somewhere with a key or the pointer; then it
   // stays where they put it (the browser would move it to the end with every new text). On a desktop the field takes
   // the focus when it starts listening, so the person can edit while speaking.
-  const ownCaret = useRef<{ moved: boolean; start: number; end: number }>({ moved: false, start: 0, end: 0 });
+  // Words that come before it move it along with the text it is in.
+  const ownCaret = useRef({ moved: false, start: 0, end: 0, text: '' });
+  const noteCaret = (field: HTMLTextAreaElement) => {
+    ownCaret.current.start = field.selectionStart;
+    ownCaret.current.end = field.selectionEnd;
+    ownCaret.current.text = field.value;
+  };
   const startedListening = useRef(false);
   useLayoutEffect(() => {
     const input = fieldRef.current;
@@ -358,6 +367,11 @@ const Composer = (props: IComposerProps) => {
     }
     const own = ownCaret.current;
     const at = props.caret ?? value.length;
+    if (own.moved && own.text !== value) {
+      own.start = keepPlace(own.text, value, own.start);
+      own.end = keepPlace(own.text, value, own.end);
+      own.text = value;
+    }
     if (document.activeElement === input) {
       if (own.moved) input.setSelectionRange(own.start, own.end);
       else input.setSelectionRange(at, at);
@@ -849,8 +863,7 @@ const Composer = (props: IComposerProps) => {
                   palette.sync('', 0);
                   return;
                 }
-                ownCaret.current.start = event.target.selectionStart;
-                ownCaret.current.end = event.target.selectionEnd;
+                noteCaret(event.target);
                 onChange(event.target.value);
                 offered?.onDone();
                 history.onInput(event.target.value);
@@ -859,8 +872,7 @@ const Composer = (props: IComposerProps) => {
               onSelect={(event) => {
                 const field = event.currentTarget;
                 palette.sync(field.value, field.selectionStart);
-                ownCaret.current.start = field.selectionStart;
-                ownCaret.current.end = field.selectionEnd;
+                noteCaret(field);
               }}
               onKeyDown={(event) => {
                 if (listening && event.key !== 'Enter' && event.key !== 'Escape')
@@ -884,7 +896,7 @@ const Composer = (props: IComposerProps) => {
             {props.suggestion !== undefined && (
               <Suggestion hint={offered} touch={touch} onTake={takeSuggestion} />
             )}
-            {bar && <DictationMirror text={value} ref={mirrorRef} />}
+            {bar && <DictationMirror text={value} dictated={props.dictated} ref={mirrorRef} />}
             {voice && (
               <div
                 className="hx-composer__voice"

@@ -1193,6 +1193,7 @@
   "next.voice.kept": "Запись сохранена — распознаем позже",
   "next.voice.keptOffline": "Запись сохранена — распознаю, когда машина вернётся",
   "next.voice.offline": "Нет связи с машиной",
+  "next.voice.wordsLater": "Связь с машиной прервалась. Запись идёт, слова появятся после остановки",
   "next.dockBar.voice": "Запись {length} не распознана",
   "next.dockBar.voiceMore": {
     "one": "И ещё {n} запись",

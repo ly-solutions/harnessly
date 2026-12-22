@@ -2361,6 +2361,11 @@ const SceneView = ({ build }: { build: (now: Ms) => IScene }) => {
         ]}
         onContext={() => {}}
         recording={scene.recording ?? null}
+        dictated={
+          scene.dictate && scene.recording && draft !== scene.draft
+            ? { from: (scene.draft?.length ?? -1) + 1, to: draft.length, text: draft }
+            : null
+        }
         onMic={() =>
           setScene((current) => ({
             ...current,

@@ -132,5 +132,13 @@ every partial and final text for any model. OpenAI also gets the words as a prom
 vocabulary, so for it the replacement alone works. A recording sent whole after the stop (a machine without the
 socket) is not corrected.
 
+### In the field
+
+The words shown while you speak are provisional for every model: they are paler until the text is final, and each new
+text takes the place of the one before. What you type meanwhile is yours: the words heard so far become part of your
+text, later ones go after it, and your caret stays with the text you put it in. The same holds for a text that comes
+from another device of yours. If the link to the machine drops while you speak, the recording goes on in the browser and
+is recognized whole after the stop, or kept until the machine is back.
+
 
 Licences: [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).

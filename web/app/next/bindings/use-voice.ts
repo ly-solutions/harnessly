@@ -1,8 +1,9 @@
 // Dictation into a composer: the microphone records in the browser and every chunk goes to the machine's socket as it
 // is recorded, so what was said appears in the field while it is being said (the machine's partial text, replaced by
-// each next one) and is fixed by the final one at the stop. Where the machine cannot recognize on the fly, or the
-// socket does not open or drops, the whole recording goes to it after the stop (POST /api/v2/voice). Nothing is sent
-// as a message. Cancel drops the recording and the recognition and leaves the field as it was; Esc stops.
+// each next one; `dictated` is where it stands, for the field to draw it as provisional) and is fixed by the final one
+// at the stop. Where the machine cannot recognize on the fly, or the socket does not open or drops, the whole recording
+// goes to it after the stop (POST /api/v2/voice). Nothing is sent as a message. Cancel drops the recording and the
+// recognition and leaves the field as it was; Esc stops.
 // Without the voice feature or a recorder in the browser the microphone is not offered.
 //
 // A dictation goes in where the caret was when it began. The person may edit the field while it listens: what
@@ -14,6 +15,14 @@
 // The microphone is the browser's: stop and cancel never wait for the machine. Without a link no socket is
 // opened, and a stop while the link is down keeps the recording at once («распознаю, когда машина вернётся»).
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  join,
+  place,
+  placeAgain,
+  spanOf,
+  unheard,
+  type IDictated,
+} from '@/next/features/composer/dictated-text';
 import { transcribe } from '@/next/features/composer/voice-api';
 import { openDictation, type IDictation } from '@/next/features/composer/voice-socket';
 import {
@@ -44,8 +53,10 @@ import { toast } from '@/next/ui/toast';
 const SLICE_MS = 250;
 /** From the stop to the final text; the machine answers in about a second, the rest is slack for a slow tunnel. */
 const FINAL_MS = 15_000;
-/** The ChatGPT plan's model hears the recording only after the stop, so a long one takes longer (its request gives up at 60 s). */
+/** The ChatGPT plan's model hears the recording, or the last stretch of it, after the stop: its request gives up at 60 s. */
 const FINAL_WHOLE_MS = 65_000;
+/** Why the words stopped coming is read while speaking: it stays longer than another notice. */
+const NOTICE_MS = 8000;
 /** How often the recording so far is written to the browser's storage. */
 const KEEP_MS = 1000;
 
@@ -103,32 +114,6 @@ const isLive = (m: MachineId) => connectionStore.get(m)?.k === 'live';
 
 const canRecord = () => typeof MediaRecorder !== 'undefined' && !!navigator.mediaDevices?.getUserMedia;
 
-const join = (text: string, said: string) => {
-  const left = text.trimEnd();
-  const right = said.trim();
-  if (!left) return right;
-  return right ? `${left} ${right}` : left;
-};
-
-/** The dictated words between the text before the caret and the text after it. */
-const place = (before: string, said: string, after: string) => {
-  const head = join(before, said);
-  if (!head || !after) return head + after;
-  return /^\s/.test(after) ? head + after : `${head} ${after}`;
-};
-
-const wordsOf = (text: string) => text.trim().split(/\s+/).filter(Boolean);
-
-/**
- * What was heard beyond the part the person took over. The recognizer's text grows from the start and may change its
- * last words, so where it no longer begins with the taken part the same number of words is skipped.
- */
-const unheard = (spoken: string, taken: string) => {
-  if (!taken) return spoken;
-  if (spoken.startsWith(taken)) return spoken.slice(taken.length);
-  return wordsOf(spoken).slice(wordsOf(taken).length).join(' ');
-};
-
 /** The microphone's loudness as a number read on demand; null where the browser has no audio graph. */
 const openMeter = (stream: MediaStream): IMeter | null => {
   try {
@@ -171,6 +156,8 @@ export const useVoice = (
   const [recognized, setRecognized] = useState(0);
   /** Where the caret goes after the dictated words; the field puts it there while it listens. */
   const [caret, setCaret] = useState<number | null>(null);
+  /** The words the recognizer may still change; none once they are final. */
+  const [dictated, setDictated] = useState<IDictated | null>(null);
   const live = useRef<ISession | null>(null);
   const opening = useRef(false);
   const gone = useRef(false);
@@ -201,6 +188,14 @@ export const useVoice = (
     session.written = value;
     latest.current.setText(value);
     setCaret(join(session.before, said).length);
+    const span = spanOf(session.before, said);
+    setDictated(span && { ...span, text: value });
+  };
+
+  /** What the field has of a dictation that breaks off: its recording, recognized later, takes the place of that. */
+  const heardOf = (session: ISession) => {
+    adopt(session);
+    return { shown: session.shown, taken: session.taken };
   };
 
   const close = (session: ISession, how: 'said' | 'nothing' | 'failed' = 'nothing') => {
@@ -218,6 +213,7 @@ export const useVoice = (
     if (live.current === session) {
       live.current = null;
       setRecording(null);
+      setDictated(null);
     }
     const next = then.current;
     then.current = null;
@@ -249,7 +245,7 @@ export const useVoice = (
   const fail = (session: ISession, message: string) => {
     if (session.closed) return;
     recordTake(session.take, session.chunks);
-    failTake(session.take);
+    failTake(session.take, heardOf(session));
     close(session, 'failed');
     // What was heard stays in the field, the recording stays over it to be recognized again; the words of the machine
     // say what went wrong.
@@ -260,7 +256,7 @@ export const useVoice = (
   const keep = (session: ISession) => {
     if (session.closed) return;
     recordTake(session.take, session.chunks);
-    failTake(session.take);
+    failTake(session.take, heardOf(session));
     close(session, 'failed');
     toast(t('next.voice.keptOffline'));
   };
@@ -291,14 +287,16 @@ export const useVoice = (
     while (session.sent < session.chunks.length) session.dictation.send(session.chunks[session.sent++]);
   };
 
-  /** The socket is no use any more (it went, or the link did): what was heard so far, or the whole recording. */
+  /**
+   * The socket is no use any more (it went, or the link did) and its final text will not come: the last words may not have
+   * been heard, so the whole recording is recognized, now or when the link is back. What was heard stays meanwhile.
+   */
   const dropSocket = (session: ISession) => {
     session.dictation?.abort();
     session.dictation = null;
     if (session.finalTimer) clearTimeout(session.finalTimer);
     session.finalTimer = null;
-    if (session.spoken) commit(session, session.spoken);
-    else void recognizeWhole(session.machine, session);
+    void recognizeWhole(session.machine, session);
   };
 
   /** The recording is complete and the socket is ready: the last chunks, then the stop, and the final is awaited. */
@@ -391,6 +389,10 @@ export const useVoice = (
           onPartial: (said) => {
             if (!session.closed) show(session, said);
           },
+          onNotice: (code, message) => {
+            if (!session.closed && !session.stopped && message)
+              toast(message, { tone: code === 'lost' ? 'warning' : 'error', ms: NOTICE_MS });
+          },
           onFinal: (said) => commit(session, said),
           onFailure: (failure) => {
             if (session.closed) return;
@@ -406,8 +408,8 @@ export const useVoice = (
             session.dictation = null;
             if (session.finalTimer) clearTimeout(session.finalTimer);
             session.finalTimer = null;
-            if (!session.recorded) return;
-            dropSocket(session);
+            if (session.recorded) dropSocket(session);
+            else if (!session.stopped) toast(t('next.voice.wordsLater'), { tone: 'warning', ms: NOTICE_MS });
           },
         });
     session.rec.ondataavailable = (event) => {
@@ -505,7 +507,7 @@ export const useVoice = (
       take.id,
       async () =>
         (await transcribe(take.machine, take.audio, dictationLang(), new AbortController().signal)).text,
-      (said) => latest.current.setText(join(fieldNow(), said)),
+      (said) => latest.current.setText(placeAgain(fieldNow(), said, take.heard)),
       failureText,
     );
     if (!quiet && outcome.k === OUTCOME.silence) toast(t('next.voice.silence'));
@@ -546,6 +548,7 @@ export const useVoice = (
     recording,
     recognized,
     caret,
+    dictated,
     notice,
     onMic:
       machine && hasFeature(machine, 'voice') && canRecord()

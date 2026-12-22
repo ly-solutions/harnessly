@@ -20,13 +20,8 @@ export const sideDraftOf = (conv: ConvId | null): ScreenDraftKey => `screen:side
 const useSideField = (machine: MachineId | null, conv: ConvId | null): ISideField => {
   const key = sideDraftOf(conv);
   const { text, setText, read, field } = useDraftField(key);
-  const { notice, recording, recognized, caret, onMic, onCancelRecording, onFinishRecording } = useVoice(
-    machine,
-    text,
-    setText,
-    read,
-    key,
-  );
+  const { notice, recording, recognized, caret, dictated, onMic, onCancelRecording, onFinishRecording } =
+    useVoice(machine, text, setText, read, key);
   const enterSends = useEnterSends();
   return {
     text,
@@ -35,7 +30,7 @@ const useSideField = (machine: MachineId | null, conv: ConvId | null): ISideFiel
     inputRef: field,
     maxText: (machine ? limitsOf(machine) : DEFAULT_LIMITS).maxText,
     enterSends,
-    voice: { recording, recognized, caret, onMic, onCancelRecording, onFinishRecording },
+    voice: { recording, recognized, caret, dictated, onMic, onCancelRecording, onFinishRecording },
     notice,
   };
 };

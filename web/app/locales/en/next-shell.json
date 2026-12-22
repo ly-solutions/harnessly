@@ -1145,6 +1145,7 @@
   "next.voice.kept": "The recording is kept — it will be recognized later",
   "next.voice.keptOffline": "The recording is kept — I will recognize it when the machine is back",
   "next.voice.offline": "No link to the machine",
+  "next.voice.wordsLater": "The link to the machine dropped. The recording goes on; the words come after you stop",
   "next.dockBar.voice": "A {length} recording was not recognized",
   "next.dockBar.voiceMore": {
     "one": "And {n} more recording",

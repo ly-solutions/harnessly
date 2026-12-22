@@ -90,6 +90,7 @@ const SettingsAgent = ({ machine, changes }: ISettingsAgentProps) => {
     recording,
     recognized,
     caret,
+    dictated,
     onMic,
     onCancelRecording,
     onFinishRecording,
@@ -327,6 +328,7 @@ const SettingsAgent = ({ machine, changes }: ISettingsAgentProps) => {
               recording={recording}
               recognized={recognized}
               caret={caret}
+              dictated={dictated}
               onMic={onMic}
               onCancelRecording={onCancelRecording}
               onFinishRecording={onFinishRecording}

@@ -75,6 +75,7 @@ All notable changes to this project are documented here. The format follows
   (docs/voice.md). The recording so goes to OpenAI before the stop: picking the model agrees to it, a switch under it
   turns it off, and an account that had picked the plan before keeps the old way until it turns the switch on. The
   plan's limit, a refused sign-in or a lost connection are told while you speak, and the recording is kept.
+- Dictated words are paler in the field until they are final, for every model.
 - Your own service in Settings → Connections (docs/mcp-connections.md): the company's internal API, a self-made
   MCP server or a local one gets the same record, page and hub tools as a catalog service, and a stable id `custom-<slug>`
   that an app's manifest can name. An agent connects it with the hub's `connection_add` (kind found out from the address,
@@ -131,6 +132,9 @@ All notable changes to this project are documented here. The format follows
   the write-ahead log filled the database's disk. The same content is now not written at all, and repeated reads of a
   secret by one machine are one audit line an hour. New settings, both off by default: `HUB_DB_BLOBS=s3` keeps the chats'
   pictures and the voice recordings in the hub's bucket (docs/hub/db-blobs.md), `HUB_AUDIT_DAYS` gives the audit a term.
+- Dictation: a stream that breaks off before the final text no longer passes the words heard so far for the whole
+  recording; the recording is recognized anew, and its text takes the place of those words instead of being added after
+  them. The caret stays with your text when dictated words come before it.
 - Connecting the person's own Telegram account: a tile of the catalog opens that connector's form, the QR code shows
   right there after the keys, and the form says that it comes. An agent's `connection_add` and search know the
   machine's own connectors (`telegram-account`, `imap`…) and answer with the person's steps instead of «no catalog

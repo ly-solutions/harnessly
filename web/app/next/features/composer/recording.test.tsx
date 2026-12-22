@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pinLocale } from '@/next/i18n';
 import Composer, { type IComposerProps } from '@/next/features/composer/composer';
@@ -50,6 +50,25 @@ describe('DictationMirror', () => {
       and,
     );
     expect(that?.isConnected).toBe(false);
+  });
+
+  it('draws the words that may still change apart from the person’s own, until they are final', () => {
+    const paler = (container: HTMLElement) =>
+      [...container.querySelectorAll('[data-provisional="true"]')].map((node) => node.textContent).join(' ');
+    const text = 'typed look at this rest';
+    const { container, rerender } = render(<DictationMirror text="typed rest" ref={null} />);
+    rerender(<DictationMirror text={text} dictated={{ from: 6, to: 18, text }} ref={null} />);
+    expect(paler(container)).toBe('look at this');
+    // the person changed the field since: all of it is theirs
+    rerender(<DictationMirror text={`${text}!`} dictated={{ from: 6, to: 18, text }} ref={null} />);
+    expect(paler(container)).toBe('');
+    rerender(<DictationMirror text={text} dictated={null} ref={null} />);
+    expect(paler(container)).toBe('');
+    // a long dictation: also the words that are no longer apart
+    const long = Array.from({ length: 80 }, (_, i) => `w${i}`).join(' ');
+    rerender(<DictationMirror text={long} dictated={{ from: 3, to: long.length, text: long }} ref={null} />);
+    expect(paler(container).startsWith('w1 w2')).toBe(true);
+    expect(container.querySelector('.hx-voice-mirror')?.textContent).toBe(`${long}\u200b`);
   });
 
   it('keeps a long text light: only the last words are apart', () => {
@@ -112,5 +131,18 @@ describe('Composer that listens', () => {
   it('does not make the controls enter on the first draw', () => {
     const { container } = render(<Composer {...props()} />);
     expect(container.querySelector('.hx-composer__bar')?.getAttribute('data-back')).toBeNull();
+  });
+
+  it('keeps the caret the person put into their text where it is while words come before it', () => {
+    const field = () => screen.getByRole('textbox') as HTMLTextAreaElement;
+    const { rerender } = render(<Composer {...props({ recording: REC, value: 'Fix look please' })} />);
+    field().focus();
+    fireEvent.pointerDown(field());
+    field().setSelectionRange(12, 12); // «pl|ease»: before «ease»
+    fireEvent.select(field());
+    rerender(<Composer {...props({ recording: REC, value: 'Fix look at the logs please', caret: 20 })} />);
+    expect(field().value.slice(field().selectionStart)).toBe('ase');
+    rerender(<Composer {...props({ recording: REC, value: 'Fix look please', caret: 8 })} />);
+    expect(field().selectionStart).toBe(12);
   });
 });

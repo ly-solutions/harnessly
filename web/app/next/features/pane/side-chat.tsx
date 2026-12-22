@@ -33,7 +33,7 @@ export interface ISideField {
   /** The voice input as the composer takes it; no microphone where the machine has none. */
   voice: Pick<
     IComposerProps,
-    'recording' | 'recognized' | 'caret' | 'onMic' | 'onCancelRecording' | 'onFinishRecording'
+    'recording' | 'recognized' | 'caret' | 'dictated' | 'onMic' | 'onCancelRecording' | 'onFinishRecording'
   >;
   /** What the voice input says over the field. */
   notice: DockNotice | null;

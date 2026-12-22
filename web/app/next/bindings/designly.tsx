@@ -512,6 +512,7 @@ const DesignlyView = ({ machine, machines = null, initialKind }: IDesignlyViewPr
             onFinish: voice.onFinishRecording,
             recognized: voice.recognized,
             caret: voice.caret,
+            dictated: voice.dictated,
           },
           limits,
           maxText: limitsOf(machine).maxText,

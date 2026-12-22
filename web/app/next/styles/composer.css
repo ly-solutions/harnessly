@@ -229,6 +229,11 @@ html[data-theme='dark'] .hx-dock,
    behind the words it shows. */
 .hx-voice-word {
   display: inline;
+  transition: color var(--hx-dur-sm) ease-out;
+}
+/* Words the recognizer may still change: they take the text's own colour when they are final. */
+.hx-voice-word[data-provisional='true'] {
+  color: var(--hx-fg-2);
 }
 .hx-voice-word[data-fresh='true'] {
   animation: hx-voice-word 760ms var(--hx-ease-out) backwards;
@@ -768,6 +773,9 @@ button.hx-composer__next .hx-composer__nexttext {
   .hx-dock .hx-composer__bar[data-back='true'],
   .hx-voice-word[data-fresh='true'] {
     animation: none;
+  }
+  .hx-voice-word {
+    transition: none;
   }
   .hx-recbar__dot::after {
     animation: none;
