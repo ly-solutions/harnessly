@@ -202,9 +202,17 @@ func (h *hub) runReadOnlyExec(runID, failCode string, req dotexec.Request, env m
 			return
 		}
 		Log("warn", "exec run report refused", F{"runId", runID}, F{"provider", provider}, F{"attempt", attempt + 1}, F{"status", status}, F{"out", clipLog(out)})
-		if attempt == 0 && strings.Contains(out, "Отчёт не принят") {
+		refused := strings.Contains(out, dotreport.RefusedText)
+		if attempt == 0 && refused {
 			req.Prompt = prompt + "\n\n" + strings.TrimSpace(out) + "\nИсправь перечисленные замечания и верни ПОСЛЕДНИМ сообщением один исправленный JSON-объект без пояснений."
 			continue
+		}
+		// No turn is left to correct the form. Its last submission is taken without what is wrong (dotreport.Salvage), so
+		// that what the run found is not lost with it.
+		if refused {
+			if status, _ := h.a.cfg.DotReport(args, env); status == 0 {
+				return
+			}
 		}
 		failed(failCode)
 		return

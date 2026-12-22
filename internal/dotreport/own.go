@@ -28,23 +28,24 @@ func inspectOwn(policy Policy, report Report) []string {
 		first, _, _ := strings.Cut(name, " ")
 		re = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:` + regexp.QuoteMeta(first) + `|владел[её]ц|пользовател[ья]|хозяин|человек|автор)(?:а|у|ом|е)?\s+(?:\S+\s+){0,2}?` + ownVerbs)
 	}
+	var problems []string
+	add := func(p string) { problems = append(problems, p) }
 	if m := ownYou.FindString(report.Summary); m != "" {
-		return []string{fmt.Sprintf("это собственное сообщение человека, а в итоге он назван на «вы» («%s»): пиши ему на «ты» («ты обещал…», «ты спросил…»)", strings.TrimSpace(m))}
+		add(fmt.Sprintf("это собственное сообщение человека, а в итоге он назван на «вы» («%s»): пиши ему на «ты» («ты обещал…», «ты спросил…»)", strings.TrimSpace(m)))
 	}
 	// «Виктор в чате…: с 27.12 на Бали»: the name opens the line, whatever the verb.
 	if lead := ownLead(policy.Person).FindString(strings.TrimSpace(report.Summary)); lead != "" {
-		return []string{fmt.Sprintf("это собственное сообщение человека, а итог начинается с «%s», то есть в третьем лице: начни с сути и пиши ему на «ты» («у тебя в планах Бали с 27.12…», «ты обещал…»)", strings.TrimSpace(lead))}
+		add(fmt.Sprintf("это собственное сообщение человека, а итог начинается с «%s», то есть в третьем лице: начни с сути и пиши ему на «ты» («у тебя в планах Бали с 27.12…», «ты обещал…»)", strings.TrimSpace(lead)))
+	} else if m := re.FindString(text); m != "" {
+		add(fmt.Sprintf("это собственное сообщение человека, а в итоге он назван в третьем лице («%s»): пиши ему на «ты» («ты обещал…», «ты спросил…», «у тебя в планах…»)", strings.TrimSpace(m)))
 	}
 	if m := ownSource.FindString(report.Summary); m != "" {
-		return []string{fmt.Sprintf("это собственное сообщение человека, а ты ссылаешься на него в третьем лице («%s»): его слова — не «со слов», а факт; пиши ему на «ты»", strings.TrimSpace(m))}
+		add(fmt.Sprintf("это собственное сообщение человека, а ты ссылаешься на него в третьем лице («%s»): его слова — не «со слов», а факт; пиши ему на «ты»", strings.TrimSpace(m)))
 	}
 	if p := inspectOwnClose(report); p != "" {
-		return []string{p}
+		add(p)
 	}
-	if m := re.FindString(text); m != "" {
-		return []string{fmt.Sprintf("это собственное сообщение человека, а в итоге он назван в третьем лице («%s»): пиши ему на «ты» («ты обещал…», «ты спросил…», «у тебя в планах…»)", strings.TrimSpace(m))}
-	}
-	return nil
+	return problems
 }
 
 // ownLead matches the person's first name, or «владелец», at the start of a line.

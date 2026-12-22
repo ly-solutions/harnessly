@@ -130,3 +130,38 @@ func TestOwnReportsAskForVerbatimSupportDuringCorrection(t *testing.T) {
 		}
 	}
 }
+
+// The flags the CLI could not read are told in the same answer as the rest, and cost the finding nothing on the last try.
+func TestFormProblemsAreToldTogetherAndForgivenLast(t *testing.T) {
+	p := Policy{Source: "https://t.me/c/1/2", At: "2026-12-04T21:07:00Z"}
+	r := Report{Summary: "Возможно, Олег ждёт итог", Form: []string{Problem("--importance", "целое число от 1 до 5", "--importance 3")}}
+	first := CheckAttempt(p, r, 0)
+	got := strings.Join(first.Problems, "\n")
+	for _, want := range []string{"--importance: ", "догадка", "--area: ", "--result: "} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in\n%s", want, got)
+		}
+	}
+	if last := CheckAttempt(p, r, MaxAttempts-1); !last.Salvaged {
+		t.Fatalf("the finding was lost for its form: %v", last.Problems)
+	}
+}
+
+func TestSummaryIsOneCheckedPoint(t *testing.T) {
+	p := Policy{Own: true, Source: "https://t.me/c/1/2", At: "2026-12-04T21:07:00Z"}
+	area := map[string]any{"kind": "area", "value": "work"}
+	for text, want := range map[string]string{
+		"Фото не читается, вероятно, это чек":         "догадка",
+		"Олег пишет: «возможно, приеду в среду»":      "",
+		"Олег ждёт итог по рассылке, срок до вечера.": "",
+		strings.Repeat("Олег ждёт итог. ", 30):        "знаков",
+	} {
+		_, problems := Inspect(p, Report{Summary: text, Artifacts: []map[string]any{area}})
+		if got := strings.Join(problems, "\n"); (want == "") != (got == "") || !strings.Contains(got, want) {
+			t.Errorf("%.40s: %q", text, got)
+		}
+	}
+	if _, problems := Inspect(p, Report{Summary: "вероятно, шум", Outcome: "quiet"}); len(problems) != 0 {
+		t.Errorf("a quiet line is not read in the feed: %v", problems)
+	}
+}

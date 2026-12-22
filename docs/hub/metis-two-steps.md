@@ -94,6 +94,15 @@ A run on someone else's words (a message, a mail, an alert, an event of a connec
 A machine without the `harnessly` command for the hook starts the step in the older restricted mode:
 reading tools and the read-only hub only.
 
+## A refused report
+
+`harnessly dot report` answers with everything that is wrong at once (`internal/dotreport`): the field, what it must be
+and a short example, one line each. What the command cannot read of its own flags goes to the machine's agent with the
+report (`formProblems`) and comes back in the same list. A run has two corrections; the third submission is taken without
+the parts that do not pass, so a finding is not lost for its form. An isolated execution (Codex) has one correction turn,
+then its last report is submitted again for that. The line of the feed is one point of up to 280 characters with no
+guesses («возможно», «похоже»), except in quoted words.
+
 ## A created task: full chat, outward actions through a card
 
 A task the first step created (or the person's «Взять в работу») starts a visible full chat on the person's machine.

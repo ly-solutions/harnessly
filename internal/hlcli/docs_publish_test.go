@@ -105,7 +105,11 @@ func TestDotDocumentIsPrivate(t *testing.T) {
 		_ = json.NewDecoder(r.Body).Decode(&got)
 		_, _ = w.Write([]byte(`{"status":200,"body":{"slug":"pitch-a1","version":1,"created":true}}`))
 	})
-	made, err := c.dotDocument(map[string]string{"doc-title": "Питч", "doc-md": "# Слайд 1"}, "dr_1")
+	doc, problems := readDotDocument(map[string]string{"doc-title": "Питч", "doc-md": "# Слайд 1"}, "dr_1")
+	if len(problems) != 0 {
+		t.Fatal(problems)
+	}
+	made, err := c.publishDotDocument(doc)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,18 +119,18 @@ func TestDotDocumentIsPrivate(t *testing.T) {
 	if made["kind"] != "doc" || made["title"] != "Питч" || made["url"] != "https://docs.example.test/a/pitch-a1" {
 		t.Fatalf("card: %v", made)
 	}
-	if made, err := c.dotDocument(map[string]string{}, "dr_1"); made != nil || err != nil {
-		t.Fatalf("no document: %v %v", made, err)
+	if doc, problems := readDotDocument(map[string]string{}, "dr_1"); doc.content != "" || len(problems) != 0 {
+		t.Fatalf("no document: %v %v", doc, problems)
 	}
 	for _, v := range []map[string]string{
 		{"doc-md": "x"}, {"doc-title": "x"}, {"doc-title": "x", "doc-md": "a", "doc-html": "b"},
 		{"doc-title": "x", "doc-md": "a", "result": "{}"}, {"doc-title": "x", "doc-md": "a", "outcome": "quiet"},
 	} {
-		if _, err := c.dotDocument(v, "dr_1"); err == nil {
+		if _, problems := readDotDocument(v, "dr_1"); len(problems) == 0 {
 			t.Errorf("%v was taken", v)
 		}
 	}
-	if _, err := c.dotDocument(map[string]string{"doc-title": "x", "doc-md": "a"}, "dr_replay_1"); err == nil {
+	if _, problems := readDotDocument(map[string]string{"doc-title": "x", "doc-md": "a"}, "dr_replay_1"); len(problems) == 0 {
 		t.Error("a replay published a document")
 	}
 }

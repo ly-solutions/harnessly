@@ -891,7 +891,7 @@ func (s *Service) formatSourcesStatusBlock(ctx context.Context, userID string) s
 
 // feedTextRule is how a feed line reads (4.12: «очень странные непонятные описания»): what happened in plain words, why
 // it matters to the person, what to do or what Dot does; Moscow time in one form; the service's jargon only in --body.
-const feedTextRule = `Как писать --summary — строку ленты, понятную за 5 секунд:
+const feedTextRule = `Как писать --summary — строку ленты, понятную за 5 секунд, одна мысль до 280 знаков, без догадок («возможно», «похоже», «вероятно» — проверь или убери):
 1) что случилось и откуда это известно: «Ромыч написал в Telegram, ждёт ответа», «Grafana: ночной бэкап дизайна не прошёл»;
 2) чем это важно человеку и что показала твоя проверка, с цифрами;
 3) шаг, который может сделать только он: ответить, одобрить, выбрать, заплатить, дать доступ, прийти. Он идёт в --action одним глаголом («Оплати сервер до 16 декабря»), а вещь для него — в --result (черновик message, issue, alert, doc). Проверить, посмотреть файл, разобраться и починить — твоя работа, человеку её не поручай; не смог — скажи, чего не хватило.

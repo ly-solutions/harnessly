@@ -213,7 +213,7 @@ func (s Scores) check(where string) []string {
 		v    *float64
 	}{{"confidence", s.Confidence}, {"novelty", s.Novelty}, {"relevance", s.Relevance}} {
 		if f.v == nil || *f.v < 0 || *f.v > 1 {
-			out = append(out, fmt.Sprintf("%s: нет оценки %s от 0 до 1", where, f.name))
+			out = append(out, Problem(where, "нет оценки "+f.name+" от 0 до 1", fmt.Sprintf(`"%s":0.8`, f.name)))
 		}
 	}
 	return out
@@ -396,7 +396,7 @@ func inspectLayers(policy Policy, report Report) []string {
 	}
 	var problems []string
 	if l.Attention == nil || l.Attention.Importance < 1 || l.Attention.Importance > 5 {
-		problems = append(problems, "слой attention: нужен importance от 1 до 5")
+		problems = append(problems, Problem("слой attention", "нужен importance от 1 до 5", `"attention":{"importance":3,"confidence":0.9,"novelty":0.5,"relevance":0.5}`))
 	} else {
 		problems = append(problems, l.Attention.check("attention")...)
 	}
@@ -408,7 +408,7 @@ func inspectLayers(policy Policy, report Report) []string {
 			where := fmt.Sprintf("%s[%d]", layer.name, i)
 			ended := layer.name == "temporal" && it.EndedMark()
 			if strings.TrimSpace(it.Text) == "" && !(ended && strings.TrimSpace(it.Quote) != "" && (strings.TrimSpace(it.Key) != "" || strings.TrimSpace(it.Label) != "")) {
-				problems = append(problems, where+": нет text")
+				problems = append(problems, Problem(where, "нет text", `"text":"Олег ждёт итог до вечера"`))
 			}
 			problems = append(problems, it.check(where)...)
 			switch layer.name {
@@ -416,25 +416,25 @@ func inspectLayers(policy Policy, report Report) []string {
 				if ended {
 					// A mark that is over is named by its key or label, it needs no time.
 					if strings.TrimSpace(it.Key) == "" && strings.TrimSpace(it.Label) == "" && strings.TrimSpace(it.Text) == "" {
-						problems = append(problems, where+": key или label отметки, которая закончилась")
+						problems = append(problems, Problem(where, "key или label отметки, которая закончилась", `"label":"созвон с Олегом"`))
 					}
 				} else if strings.TrimSpace(it.When) != "" && strings.TrimSpace(it.Due) == "" {
 					// the hub computes the date from what was said
 				} else if MarkKinds[strings.ToLower(strings.TrimSpace(it.Kind))] {
 					problems = append(problems, checkMark(where, it)...)
 				} else if _, err := time.Parse(time.RFC3339, strings.TrimSpace(it.Due)); err != nil {
-					problems = append(problems, where+": due — срок в RFC3339 (06.12 23:59 МСК = 2026-12-06T20:59:00Z)")
+					problems = append(problems, Problem(where, "due — срок в RFC3339 (06.12 23:59 МСК = 2026-12-06T20:59:00Z)", `"due":"2026-12-06T20:59:00Z"`))
 				}
 			case "knowledge", "state":
 				// A sorting inside a case (a case layer) writes into its own case when the item names none.
 				if strings.TrimSpace(it.Case) == "" && l.Case == nil {
-					problems = append(problems, where+": case — id дела (dw_…) из блока дел или название дела, хаб запишет туда")
+					problems = append(problems, Problem(where, "case — id дела (dw_…) из блока дел или название дела, хаб запишет туда", `"case":"Рассылка"`))
 				}
 				if len(l.CaseOutcomes()) > 0 && strings.TrimSpace(it.Quote) == "" && it.Status != "removed" {
-					problems = append(problems, where+": quote — дословная цитата из события или результата тула, на которой стоит пункт")
+					problems = append(problems, Problem(where, "quote — дословная цитата из события или результата тула, на которой стоит пункт", `"quote":"пришлю до вечера"`))
 				}
 				if (it.Status == "removed" || it.Status == "supersede") && strings.TrimSpace(it.Why) == "" {
-					problems = append(problems, where+": why — почему пункт снят или заменён")
+					problems = append(problems, Problem(where, "why — почему пункт снят или заменён", `"why":"договорились о другом сроке"`))
 				}
 			}
 		}
@@ -443,13 +443,13 @@ func inspectLayers(policy Policy, report Report) []string {
 		switch c.Outcome {
 		case CaseMoved, CaseResolved, CaseNudge, CaseUnchanged:
 		default:
-			problems = append(problems, "слой case: outcome — moved, resolved (тогда обязательно заполни resolution), nudge или unchanged. Для дела из списка нужен id. Отдельный факт передай в knowledge, сохрани его quote. При отсутствии исхода дела пропусти case")
+			problems = append(problems, "слой case: outcome — moved, resolved (тогда обязательно заполни resolution), nudge или unchanged. Для дела из списка нужен id. Отдельный факт передай в knowledge, сохрани его quote. При отсутствии исхода дела пропусти case. Пример: \"case\":{\"id\":\"dw_…\",\"outcome\":\"moved\"}")
 		}
 		if c.Outcome == CaseResolved && strings.TrimSpace(c.Resolution) == "" {
-			problems = append(problems, "слой case: resolved без resolution — напиши «было так, решили так»")
+			problems = append(problems, Problem("слой case", "resolved без resolution — напиши «было так, решили так»", `"resolution":"ждали счёт, счёт оплачен"`))
 		}
 		if c.Attention == "waits_me" && strings.TrimSpace(c.AttentionWhy) == "" {
-			problems = append(problems, "слой case: attention waits_me без attentionWhy — что именно ждут от человека")
+			problems = append(problems, Problem("слой case", "attention waits_me без attentionWhy — что именно ждут от человека", `"attentionWhy":"Олег ждёт дату"`))
 		}
 	}
 	if soon := soonDeadline(policy, report); soon != nil && strings.EqualFold(strings.TrimSpace(report.Outcome), "quiet") {
@@ -469,24 +469,24 @@ func clipText(s string, n int) string {
 // checkMark checks a Temporal item of a new kind of time mark.
 func checkMark(where string, it Item) []string {
 	var problems []string
-	need := func(ok bool, what string) {
+	need := func(ok bool, what, example string) {
 		if !ok {
-			problems = append(problems, where+": "+what)
+			problems = append(problems, Problem(where, what, example))
 		}
 	}
 	switch strings.ToLower(strings.TrimSpace(it.Kind)) {
 	case "recurring":
-		need(strings.TrimSpace(it.Due) != "" || strings.TrimSpace(it.When) != "", "due или when — первый раз повтора")
-		need(strings.Contains(strings.ToUpper(it.RRule), "FREQ="), "rrule — правило повтора, например FREQ=WEEKLY;BYDAY=WE")
+		need(strings.TrimSpace(it.Due) != "" || strings.TrimSpace(it.When) != "", "due или when — первый раз повтора", `"when":"в среду в 19:00"`)
+		need(strings.Contains(strings.ToUpper(it.RRule), "FREQ="), "rrule — правило повтора", `"rrule":"FREQ=WEEKLY;BYDAY=WE"`)
 	case "window":
 		need(strings.TrimSpace(it.When) != "" || strings.TrimSpace(it.Due) != "" && (strings.TrimSpace(it.End) != "" || it.Precision == "week" || it.Precision == "month"),
-			"окно — when («на следующей неделе») или due (начало) и end (конец)")
+			"окно — when («на следующей неделе») или due (начало) и end (конец)", `"when":"на следующей неделе"`)
 	case "conditional":
-		need(strings.TrimSpace(it.Anchor) != "", "anchor — ключ отметки или id наблюдателя, после которого считать offset")
+		need(strings.TrimSpace(it.Anchor) != "", "anchor — ключ отметки или id наблюдателя, после которого считать offset", `"anchor":"dm_…","offset":"2d"`)
 	case "awaiting":
-		need(strings.TrimSpace(it.From) != "" || strings.TrimSpace(it.Thread) != "", "from или thread — от кого и в каком чате ждём ответ")
+		need(strings.TrimSpace(it.From) != "" || strings.TrimSpace(it.Thread) != "", "from или thread — от кого и в каком чате ждём ответ", `"from":"Олег"`)
 	case "duration":
-		need(strings.TrimSpace(it.Duration) != "", "duration — длительность, например 5d или 3h")
+		need(strings.TrimSpace(it.Duration) != "", "duration — длительность", `"duration":"5d"`)
 	}
 	return problems
 }

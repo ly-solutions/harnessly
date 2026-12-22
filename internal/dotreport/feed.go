@@ -48,6 +48,8 @@ type Report struct {
 	Artifacts               []map[string]any
 	Importance              int
 	HasAction               bool
+	// Form is what the CLI found wrong with the report's flags before it could pack them.
+	Form []string `json:"formProblems,omitempty"`
 }
 
 type Metadata struct {
@@ -58,6 +60,15 @@ var bannedHeadlines = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)\b(?:pvc|pods?|backofflimitexceeded|crashloopbackoff|restic|argo[ -]?cd|kubectl|radar-msk|radar-spb)\b`),
 	regexp.MustCompile(`(?i)\b(?:postgres-data-[a-z0-9-]+|conn_[a-z0-9_]+|event\.new|[a-f0-9]{12,}|[a-z0-9-]+\.service)\b`),
 }
+
+// MaxSummaryRunes is how long the line of a feed item may be: the person reads it in five seconds.
+const MaxSummaryRunes = 280
+
+// guess finds the words of a guess in the line the person reads: an item says what was read, not what may be.
+var guess = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:возможно|вероятно|видимо|по-видимому|похоже|скорее всего|наверное|предположительно|судя по всему)(?:[^\p{L}]|$)`)
+
+// quoted is somebody's own words, where a «возможно» is theirs.
+var quoted = regexp.MustCompile(`«[^»]*»|"[^"]*"`)
 
 // imperative is the verb a feed action opens with: «ты»/«вы» imperative or the infinitive of a button («Ответить
 // Тимофею»), for the verbs a person acts with.
@@ -91,6 +102,9 @@ func imperativeOnly() string {
 	}
 	return "(?:" + strings.Join(verbs, "|") + ")"
 }
+
+// exampleCard is the shortest card that passes, for the refusals.
+const exampleCard = `--result '{"type":"alert","version":1,"props":{"title":"Диск базы почти полон"}}'`
 
 func str(a map[string]any, key string) string {
 	s, _ := a[key].(string)
@@ -173,7 +187,7 @@ func inspect(policy Policy, report Report) (Metadata, []string) {
 		case "doc":
 			cards++
 			if !ValidSource(str(a, "url")) {
-				problems = append(problems, "карточка документа требует корректную HTTPS-ссылку")
+				problems = append(problems, Problem("--doc", "карточка документа требует корректную HTTPS-ссылку", "--doc https://docs.example.com/a/itogi"))
 			}
 		case "dot_result":
 			cards++
@@ -186,14 +200,14 @@ func inspect(policy Policy, report Report) (Metadata, []string) {
 				invalidResult = true
 			case widgetcatalog.IsTree(obj):
 				if issues := widgetcatalog.CheckTree(obj); len(issues) != 0 {
-					problems = append(problems, "карточка: "+widgetcatalog.Format(issues))
+					problems = append(problems, Problem("--result", "карточка с ошибками, исправь: "+widgetcatalog.Format(issues), exampleCard))
 				}
 			case widgetcatalog.Envelope(obj):
 				if issues := widgetcatalog.Check(obj); len(issues) != 0 {
-					problems = append(problems, "карточка: "+widgetcatalog.Format(issues))
+					problems = append(problems, Problem("--result", "карточка с ошибками, исправь: "+widgetcatalog.Format(issues), exampleCard))
 				}
 			default:
-				problems = append(problems, "карточка: передай блок каталога или дерево виджета, которые проходят harnessly widget check")
+				problems = append(problems, Problem("--result", "карточка — блок каталога или дерево виджета, которые проходят harnessly widget check", exampleCard))
 			}
 		case "dot_invalid_result":
 			cards++
@@ -201,11 +215,11 @@ func inspect(policy Policy, report Report) (Metadata, []string) {
 		}
 	}
 	if invalidResult {
-		problems = append(problems, "карточка: --result должен содержать один корректный объект")
+		problems = append(problems, Problem("--result", "один корректный JSON-объект карточки", exampleCard))
 	}
 	if strings.EqualFold(strings.TrimSpace(report.Outcome), "quiet") {
 		if cards != 0 {
-			problems = append(problems, "тихий отчёт не может содержать карточку: убери --outcome quiet или карточку")
+			problems = append(problems, Problem("--outcome, --result", "тихий отчёт не может содержать карточку: убери одно из двух", "--outcome quiet"))
 		}
 		return meta, problems
 	}
@@ -213,15 +227,23 @@ func inspect(policy Policy, report Report) (Metadata, []string) {
 		return meta, problems
 	}
 	if IsFailureText(report.Summary) {
-		problems = append(problems, "служебный сбой проверки закрывается тихо")
+		problems = append(problems, Problem("--outcome", "служебный сбой проверки закрывается тихо", "--outcome quiet"))
 	}
 	head, _, _ := strings.Cut(strings.TrimSpace(report.Summary), "\n")
 	if head == "" {
-		problems = append(problems, "нет первой строки: назови событие простыми словами")
+		problems = append(problems, Problem("--summary", "нет первой строки: назови событие простыми словами", "--summary 'Олег ждёт итог по рассылке, ты обещал до вечера.'"))
 	}
 	for _, pattern := range bannedHeadlines {
 		if word := pattern.FindString(head); word != "" {
-			problems = append(problems, fmt.Sprintf("заголовок содержит внутреннее имя или термин %q", word))
+			problems = append(problems, Problem("--summary", fmt.Sprintf("заголовок содержит внутреннее имя или термин %q, скажи, что это значит для человека", word), "--summary 'Диск базы входа почти полон.'"))
+		}
+	}
+	if !policy.lenient {
+		if word := strings.TrimSpace(guess.FindString(quoted.ReplaceAllString(report.Summary, "«»"))); word != "" {
+			problems = append(problems, Problem("--summary", fmt.Sprintf("догадка («%s»): скажи только то, что прочитал и проверил, остальное убери или проверь", word), "--summary 'Макс прислал фото с подписью «Деньги без билетов».'"))
+		}
+		if n := utf8.RuneCountInString(strings.TrimSpace(report.Summary)); n > MaxSummaryRunes {
+			problems = append(problems, Problem("--summary", fmt.Sprintf("%d знаков, а нужно до %d: одна мысль, что случилось и кто ждёт; подробности — в --body", n, MaxSummaryRunes), "--summary 'Олег ждёт итог по рассылке, ты обещал до вечера.'"))
 		}
 	}
 	if meta.Source == "" {
@@ -245,31 +267,31 @@ func inspect(policy Policy, report Report) (Metadata, []string) {
 		}
 	}
 	if !ValidSource(meta.Source) && !policy.NoLink {
-		problems = append(problems, "нет источника: передай проверенную HTTPS-ссылку в --source")
+		problems = append(problems, Problem("--source", "нет источника: передай проверенную HTTPS-ссылку", "--source https://t.me/c/123/45"))
 	}
 	if _, err := time.Parse(time.RFC3339, meta.At); err != nil {
-		problems = append(problems, "нет времени источника: передай --source-at в RFC3339, хаб покажет его по Москве")
+		problems = append(problems, Problem("--source-at", "нет времени источника: передай его в RFC3339, хаб покажет по Москве", "--source-at 2026-12-04T21:07:00Z"))
 	}
 	if policy.lenient {
 		return meta, problems
 	}
 	switch {
 	case actions == 0 && summaryAction.MatchString(report.Summary):
-		problems = append(problems, "призыв в --summary: шаг, который может сделать только человек, передай в --action, а проверку и починку сделай сам")
+		problems = append(problems, Problem("--summary, --action", "призыв в --summary: шаг, который может сделать только человек, передай в --action, а проверку и починку сделай сам", "--summary 'Олег ждёт итог.' --action 'Ответь Олегу'"))
 	case actions == 0:
 		// Nothing for the person to do is a fine report: what broke, what Metis found, what it already does.
 	case actions > 1 || len(extraAction.FindAllStringIndex(meta.Action, 2)) > 1 || summaryAction.MatchString(report.Summary):
-		problems = append(problems, "два действия вместо одного: оставь один призыв только в --action")
+		problems = append(problems, Problem("--action", "два действия вместо одного: оставь один призыв и только здесь", "--action 'Ответь Олегу'"))
 	case utf8.RuneCountInString(meta.Action) > 140 || strings.ContainsAny(meta.Action, "\r\n") || len(strings.Fields(meta.Action)) < 2:
-		problems = append(problems, "действие должно быть коротким и конкретным, одной строкой до 140 знаков и с глагола: «Открой отчёт», «Ответь Тимофею», «Сдай ДЗ 5», «Выбери день выката»")
+		problems = append(problems, Problem("--action", "действие должно быть коротким и конкретным, одной строкой до 140 знаков и с глагола", "--action 'Выбери день выката'"))
 	}
 	if areas != 1 {
-		problems = append(problems, "нет одной метки Работа/Жизнь: передай --area work или --area life")
+		problems = append(problems, Problem("--area", "нет одной метки Работа/Жизнь: work или life", "--area work"))
 	}
 	// The person's own message needs no card: a promise or a plan told back to them is a line with its action,
 	// not a document; a card, when there is one, must be exactly one.
 	if cards > 1 || (cards == 0 && !policy.Own && !policy.Workflow) {
-		problems = append(problems, "приложи одну подходящую карточку")
+		problems = append(problems, Problem("--result", "приложи одну подходящую карточку", exampleCard))
 	}
 	return meta, problems
 }

@@ -89,16 +89,16 @@ func inspectQuestions(report Report) []string {
 			problems = append(problems, where+": технические вопросы (подключения, токены, доступы, сбои коннекторов) человеку не задаём — обойдись без этого источника или напиши в --body, что сверить не удалось, и убери --ask")
 			continue
 		case len([]rune(q.Text)) > MaxQuestionRunes:
-			problems = append(problems, fmt.Sprintf("%s: вопрос длиннее %d символов — одна короткая фраза", where, MaxQuestionRunes))
+			problems = append(problems, Problem(where, fmt.Sprintf("вопрос длиннее %d символов — одна короткая фраза", MaxQuestionRunes), `"text":"Кто такой Жорен из чата «Проект»?"`))
 		}
 		if strings.TrimSpace(q.Default) == "" {
-			problems = append(problems, where+": default — что считаешь верным, если человек промолчит («молчишь — считаю X»)")
+			problems = append(problems, Problem(where, "default — что считаешь верным, если человек промолчит («молчишь — считаю X»)", `"default":"организатор со стороны партнёра"`))
 		}
 		if len(q.Tried) == 0 {
-			problems = append(problems, where+": tried — где искал перед вопросом (чат, соседние чаты, дела, память, трекер, CRM по контакту); не искал — сначала поищи")
+			problems = append(problems, Problem(where, "tried — где искал перед вопросом (чат, соседние чаты, дела, память, трекер, CRM по контакту); не искал — сначала поищи", `"tried":["чат, 60 сообщений","CRM: контакта нет"]`))
 		}
 		if strings.TrimSpace(q.Why) == "" {
-			problems = append(problems, where+": why — чем ответ поможет дальше; если только этой карточке — не спрашивай")
+			problems = append(problems, Problem(where, "why — чем ответ поможет дальше; если только этой карточке — не спрашивай", `"why":"чтобы понимать его сообщения дальше"`))
 		}
 	}
 	return problems
