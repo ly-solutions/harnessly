@@ -140,6 +140,8 @@ export interface IMcpServer {
   custom: IMcpCustom | null;
   /** Set for a server taken from an agent's own config. */
   agent: IMcpAgent | null;
+  /** The person's other machines have it too: a removal takes it there as well. */
+  shared?: boolean;
 }
 
 /** Where an agent's own config has the server, and whether it still does. */
@@ -422,11 +424,17 @@ export const readAuthStart = (v: unknown): IMcpAuthStart => {
   };
 };
 
+const readServers = (o: Record<string, unknown>): readonly IMcpServer[] => {
+  const shared: readonly unknown[] = Array.isArray(o.shared) ? o.shared : [];
+  return list(o.servers, 'servers', readMcpServer).map((server) =>
+    shared.includes(server.id) ? { ...server, shared: true } : server,
+  );
+};
 const readList = orRefusal((o): IMcpList => ({
-  servers: list(o.servers, 'servers', readMcpServer),
+  servers: readServers(o),
   catalog: list(o.catalog, 'catalog', readMcpCatalogEntry),
 }));
-const readServersOnly = orRefusal((o): readonly IMcpServer[] => list(o.servers, 'servers', readMcpServer));
+const readServersOnly = orRefusal(readServers);
 const readProbed = orRefusal((o) => readMcpProbe(o.probe));
 const readOne = orRefusal((o) => readMcpServer(o.server));
 const readAdded = orRefusal((o): IMcpAdded => ({

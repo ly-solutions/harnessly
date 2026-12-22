@@ -105,6 +105,7 @@
   "next.connections.mcp.turnOff": "Выключить для агентов",
   "next.connections.mcp.turnOn": "Включить для агентов",
   "next.connections.mcp.disconnectSure": "Отключить «{name}»? Агенты потеряют его инструменты, а вход удалится из сейфа.",
+  "next.connections.mcp.disconnectSureShared": "Отключить «{name}»? Агенты потеряют его инструменты, он исчезнет и с других ваших машин, а вход удалится из сейфа.",
   "next.connections.mcp.foot": "Входы и токены хранятся зашифрованными в сейфе этой машины и не возвращаются на страницу. Агенты ходят к серверам через эту машину.",
   "next.connections.mcp.reason.denied": "Сервер не принял этот вход или токен",
   "next.connections.mcp.reason.unreachable": "Сервер не ответил. Проверьте адрес или попробуйте через минуту.",

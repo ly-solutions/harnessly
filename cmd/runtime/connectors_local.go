@@ -140,6 +140,9 @@ func localPublishable(d deps) map[[2]string]string {
 	out := map[[2]string]string{}
 	if list, err := mcpFor(d).List(); err == nil {
 		for _, s := range list {
+			if taken, private := mcpFor(d).Marked(s.ID); taken || private {
+				continue
+			}
 			if s.Owner == "" && s.Enabled {
 				out[[2]string{hubproto.LocalMCP, s.ID}] = s.Name
 			}

@@ -30,13 +30,88 @@ whether agents get it, the last state and the tools `tools/list` named. Credenti
 typed header value, or the OAuth client and tokens. Client registrations are cached per authorization server and
 redirect URI; a client secret, when a service hands one out, is in the safe too.
 
+## On every machine of the person
+
+With [the hub's safe](safe.md) (`RUNTIME_SECRETS_MODE=hub`) a service connected on one machine is on every machine of the
+person with its sign-in: catalog services, OAuth sign-ins (mail, calendars), typed keys, the person's own APIs and MCP
+servers. The code is `internal/mcpconn/shared.go`, `sharedplan.go` and `renew.go`, and `cmd/runtime/mcp_sync.go`.
+
+- **The list** is the record `sys/mcp` of the person's folder in the safe: what `mcp-connections.json` holds, no
+  credential, when each removed service was removed (kept 180 days), and the names of what stays on a machine with the
+  reason. The credentials are the secrets `mcp-<id>` of the same folder. A service keeps its id everywhere.
+- **When.** At the start of the runtime (tried again until the hub answers), every five minutes, two seconds after a
+  change, and when somebody opens the list, at most every 30 seconds. After a refusal of the hub, again in 10 minutes.
+- **Which copy wins.** The later change; a removal wins over every change made before it. Only a removal by the person
+  makes one: a missing or unreadable `mcp-connections.json` or an empty record removes nothing. One
+  service that two machines connected each on its own, before they shared anything, is held apart: both keep theirs and
+  say so until the person removes one. A connection made as a separate account is never such a clash.
+- **Removing** a service removes it, and its credentials, for every machine. A sign-in that failed on one machine does not
+  sign the others out: the state of a sign-in is each machine's own.
+
+### What stays on its machine
+
+| What | Why |
+| --- | --- |
+| a program of the person's own, and a catalog program that signs in with nothing | it works with this machine |
+| a server at a loopback address (`localhost`, `127.0.0.1`), or with a file of the machine in its settings | the address and the file mean something else elsewhere |
+| servers of an agent's own config | they are the agent's; connected in Settings → Connections they travel |
+| anything that signs in with a Claude account | Claude sign-ins never leave their machine |
+| a service nobody is signed in to | there is nothing to share yet |
+| what was there before the machine became this person's | it may be the previous owner's; connecting it again makes it the new owner's |
+
+A catalog service that runs as a local package (`npx`, `uvx`) does travel. Where the program is missing, the machine says
+which one. The other machines show, by name and with the reason, what a machine keeps to itself.
+
+### One sign-in on several machines
+
+Many services give a refresh token that is good once: two machines that send the same one lose the sign-in, and some
+services then revoke the whole family. So one machine at a time renews a shared sign-in, by a lease of the hub
+([safe.md](safe.md), «One machine at a time»):
+
+1. It takes the lease of `mcp-<id>` and reads the credential anew. If another machine has renewed it, that one is used and
+   the service is not asked.
+2. It asks the service, and writes the answer to its own encrypted file before anything else.
+3. It writes the answer to the safe under the lease, which gives the lease up, and removes the copy of step 2.
+
+What happens when something fails:
+
+- **Another machine holds the lease.** A token that is still good goes on; else the call waits up to 40 seconds for the
+  new one and then fails as unreachable. The service stays connected.
+- **The hub is away before a renewal.** Nothing is renewed. A token that is still good goes on, also from memory; when it
+  runs out, calls fail as unreachable until the hub is back. Nobody is asked to sign in again.
+- **The hub goes away after the service answered.** This machine works with the new sign-in from its file and writes it to
+  the safe when the hub is back. The others wait: a lease that nobody gave up is taken by force only five minutes after
+  it was taken or later.
+- **The machine dies after its own write.** The same: it finishes at its next start.
+- **The machine dies between the service's answer and its own write.** The new token is lost. A service with one-time
+  tokens then refuses the old one, and the person signs in once more, on any machine, for all of them.
+
+A new sign-in on any machine replaces the credential for all. Other machines may use the previous access token for up to
+30 seconds, as they do after the rotation of any secret.
+
+**An older hub or machine agent** cannot give leases (`who` does not answer `leases`). Then nothing of this goes or comes:
+each machine keeps its services and renews its own sign-ins, and Settings says so. A machine whose runtime is older than
+this does not see the record. Do not go back to such a version on a machine that already shares: it would renew the shared
+sign-ins without a lease.
+
+**Triggers and watchers** that name a connection keep working, since its id does not change. They are not copied by this:
+they run where they were made. The copy of a service that a machine published for the person's other machines
+(`connections-local-tools`) is hidden on a machine that has the service itself.
+
+**The switch.** On from the start. Settings → Machines has it in the group of what follows the person, with the last sync,
+«Sync now» and what did not travel; `sync.mcp` is the setting and `RUNTIME_MCP_SYNC=on|off` sets it for the machine and
+locks it. Off, the machine neither reads nor writes the record, and a removal is of its own copy only; the sign-ins it
+already shares are still renewed by lease. The hub keeps the record behind the rollout switch `mcp-shared`
+([rollout-switches.md](hub/rollout-switches.md)), on unless a row says otherwise. `GET <platform>/sync` has the state as
+`mcp`; `PUT <platform>/sync/mcp {on}` switches it and `POST` makes a round now.
+
 ## Routes
 
 The page's routes need the page session and the same origin (`sameorigin`), like the other connections:
 
 | Route | Answer |
 | --- | --- |
-| `GET <platform>/mcp` | `{servers, catalog}` |
+| `GET <platform>/mcp` | `{servers, catalog, shared?}`; `shared` are the ids the person's other machines have too |
 | `POST <platform>/mcp/probe {url}` | `{probe: {url, transport, auth, name?, oauthUnavailable?, headerName?}}` |
 | `POST <platform>/mcp {url, name?, catalogId?, transport?, header?}` | `{server, authStart}` (`null` when connected at once); an OAuth server waits in state `signin` |
 | `POST <platform>/mcp/<id>/signin {origin, returnTo?}` | `{authUrl}` |

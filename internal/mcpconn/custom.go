@@ -631,6 +631,8 @@ func (s *Service) SaveCustom(ctx context.Context, in CustomInput, typed map[stri
 	var c cred
 	if prev, err := s.readCred(srv.ID); err == nil {
 		c = prev
+	} else if errors.Is(err, errSafeAway) {
+		return Server{}, nil, err // the keys that are kept would be lost
 	}
 	switch in.Kind {
 	case CustomMCP:
@@ -718,7 +720,11 @@ func (s *Service) SaveCustom(ctx context.Context, in CustomInput, typed map[stri
 		}
 	}
 	if c.Header != "" || c.HeaderSafe != "" || c.OAuth != nil || len(c.Env) > 0 || len(c.EnvSafe) > 0 {
-		if err := s.writeCred(srv.ID, c); err != nil {
+		lock := s.refreshLock(srv.ID)
+		lock.Lock()
+		err := s.writeCred(srv.ID, c)
+		lock.Unlock()
+		if err != nil {
 			return Server{}, nil, err
 		}
 	}

@@ -160,6 +160,25 @@ describe('what follows the person, in Settings → Machines', () => {
     expect(calls).toEqual(['POST /sync/settings', 'PUT /sync/settings {"on":false}']);
   });
 
+  it('folds the MCP services out with their switch, and one list at a time', async () => {
+    const left = [
+      { id: 'm1', name: 'Notes', reason: 'program', message: 'It is only on box-2. It is a program.' },
+    ];
+    sync = { mcp: view({ waiting: left }), memory: view({ waiting }) };
+    await openMachines();
+    await press(screen.getByRole('button', { name: "Claude's memory: Details" }));
+    await press(screen.getByRole('button', { name: 'MCP services: Details' }));
+    expect(screen.queryByRole('switch', { name: "Claude's memory on all my machines" })).toBeNull();
+    await press(screen.getByRole('button', { name: 'Did not travel: 1' }));
+    expect(screen.getByText('It is only on box-2. It is a program.')).toBeTruthy();
+    await press(screen.getByRole('button', { name: 'Sync now' }));
+    await press(screen.getByRole('switch', { name: 'MCP services on all my machines' }));
+    expect(calls).toEqual(['POST /sync/mcp', 'PUT /sync/mcp {"on":false}']);
+    expect(screen.getByText('Off: they change apart.')).toBeTruthy();
+    // The other row keeps its own state.
+    expect(screen.getByText(/On: the same on all your machines · Last sync/)).toBeTruthy();
+  });
+
   it.each([
     ['en', 'What follows you to box', 'On · The hub refused'],
     ['ru', 'Что приходит с вами на box', 'Включена · The hub refused'],

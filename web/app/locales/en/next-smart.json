@@ -23,6 +23,8 @@
   "next.personSync.memory": "Claude's memory on all my machines",
   "next.personSync.accountsRow": "API accounts",
   "next.personSync.connectionsRow": "Connections",
+  "next.personSync.mcp": "MCP services on all my machines",
+  "next.personSync.mcpRow": "MCP services",
   "next.personSync.memoryRow": "Claude's memory",
   "next.personSync.settingsRow": "Settings of harnessly",
   "next.personSync.settings": "Settings of harnessly on all my machines",

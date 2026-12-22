@@ -70,6 +70,13 @@ All notable changes to this project are documented here. The format follows
   account where its own was removed is that machine's replacement alone. A machine that changed hands takes nothing along;
   one that goes to another hub under the same address keeps its settings. The setting `sync.settings` and
   `RUNTIME_SETTINGS_SYNC` switch it, `AGENT_HUB_SETTINGS=on` lets a machine of a closed cluster take part.
+- MCP services follow the person too (docs/mcp-connections.md «On every machine of the person»): mail, calendars, typed
+  keys, own APIs and MCP servers connected, changed or removed on one machine are the same on the others, sign-in included.
+  One machine at a time renews a sign-in, by a lease of the hub, so services with one-time refresh tokens do not sign the
+  person out. Programs of a machine, its own addresses, servers of the agents' configs, Claude sign-ins and what a
+  handed-over machine had stay, and the other machines say what stayed and why. Settings → Machines has the row and the
+  switch; `sync.mcp`, `RUNTIME_MCP_SYNC` and the hub's rollout switch `mcp-shared` are the same. It needs a hub and a
+  machine agent of this version: with an older one each machine keeps its own services.
 - `POST /agent/secrets` has the operations `lease`, `swap` and `release` (docs/safe.md «One machine at a time»).
 - `POST /agent/memory/projects`: the projects a machine's person has notes of, with their count and last change.
 - The hub's rollout switch `providers-shared`, and with it `connections-shared`, is on when no row speaks. A row with

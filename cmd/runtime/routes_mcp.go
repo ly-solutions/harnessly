@@ -70,8 +70,11 @@ func mcpFor(d deps) *mcpconn.Service {
 	if s := mcpsFor[d.CLI]; s != nil {
 		return s
 	}
-	sec := &connSecrets{store: safeFor(d).store}
+	sf := safeFor(d)
+	sec := &connSecrets{store: sf.store}
 	s := mcpconn.New(d.DataDir, sec, nil)
+	s.Log, s.MachineName = syncLog, machineName
+	s.SetFollowing(mcpSwitch(d).on)
 	sec.titleOf = func(name string) string {
 		id := strings.TrimPrefix(name, "mcp-")
 		if srv, err := s.Get(id); err == nil && srv.Name != "" {
@@ -79,6 +82,8 @@ func mcpFor(d deps) *mcpconn.Service {
 		}
 		return "MCP server " + id
 	}
+	sf.mcp = sec
+	shareMCP(s, sf, sec)
 	mcpsFor[d.CLI] = s
 	return s
 }
@@ -286,6 +291,7 @@ func mcpRoutesOf(d deps, ms *mcpconn.Service, transport http.RoundTripper, confi
 		_, _ = w.Write(b)
 	}
 	list := func(w http.ResponseWriter, r *http.Request, withCatalog bool) {
+		ms.Look()
 		servers, err := ms.List()
 		if err != nil {
 			agent.Log("warn", "mcp: the list is unreadable")
@@ -296,6 +302,9 @@ func mcpRoutesOf(d deps, ms *mcpconn.Service, transport http.RoundTripper, confi
 			servers = []mcpconn.Server{}
 		}
 		out := map[string]any{"servers": servers}
+		if ids := ms.SharedIDs(); len(ids) > 0 {
+			out["shared"] = ids // a removal takes these from the person's other machines too
+		}
 		if withCatalog {
 			out["catalog"] = catalogJSON()
 		}

@@ -57,6 +57,25 @@ type Service struct {
 	subs    map[int]func()
 	nextSub int
 
+	// The sync with the person's record (shared.go). Log tells what it did, MachineName names this machine to the
+	// person's others; both are set before use and may be nil.
+	Log         func(level, msg string, kv ...string)
+	MachineName func() string
+	syncMu      sync.Mutex // one round at a time
+	wake        chan struct{}
+	nextMu      sync.Mutex // guards what follows
+	shared      Keeper
+	on          func() bool
+	state       SyncState
+	next        time.Time
+	deniedUntil time.Time
+	arrived     []string
+
+	memMu sync.Mutex
+	mem   signIns
+	// pause waits between two tries for a lease; a test does not.
+	pause func(ctx context.Context, d time.Duration) error
+
 	// Optional overrides for deployment-managed OAuth providers (tests and runtime config).
 	googleClient    *GoogleOAuthClient
 	googleEndpoints *GoogleOAuthEndpoints
@@ -77,6 +96,9 @@ func New(dir string, secrets Secrets, h *connections.HTTP) *Service {
 		now:     time.Now,
 		flows:   map[string]flow{},
 		locks:   map[string]*lockT{},
+		wake:    make(chan struct{}, 1),
+		mem:     newSignIns(),
+		pause:   pauseFor,
 	}
 	s.adoptOwn()
 	return s
@@ -88,6 +110,17 @@ type stored struct {
 	Clients []registration `json:"clients,omitempty"`
 	// Dismissed are the agents' servers (AgentOrigin.Key) the person removed: a sync does not make them again.
 	Dismissed []string `json:"agentDismissed,omitempty"`
+
+	// The marks of the sync (shared.go). Person is whose list this is, Machine a random name of this machine in the
+	// record. Shared are the servers the record names, Taken came from it, Private were here before the machine was this
+	// person's. Removed is when the person removed a shared one; Drop are those whose credentials are still to go.
+	Person  string               `json:"person,omitempty"`
+	Machine string               `json:"machine,omitempty"`
+	Shared  []string             `json:"shared,omitempty"`
+	Taken   []string             `json:"taken,omitempty"`
+	Private []string             `json:"private,omitempty"`
+	Removed map[string]time.Time `json:"removed,omitempty"`
+	Drop    []string             `json:"drop,omitempty"`
 }
 
 func (s *Service) readAll() (stored, error) {
@@ -106,7 +139,19 @@ func (s *Service) readAll() (stored, error) {
 	return f, nil
 }
 
+// writeAll writes what somebody changed on this machine; the sync's own writes go through writeFile.
 func (s *Service) writeAll(f stored) error {
+	told := s.stamp(&f)
+	if err := s.writeFile(f); err != nil {
+		return err
+	}
+	if told {
+		s.Soon()
+	}
+	return nil
+}
+
+func (s *Service) writeFile(f stored) error {
 	if err := os.MkdirAll(filepath.Dir(s.file), 0o700); err != nil {
 		return err
 	}
@@ -423,6 +468,19 @@ func (s *Service) Add(ctx context.Context, in AddInput) (Server, *AuthStart, err
 		s.applyCheck(&srv, tools, err)
 	}
 
+	// The credential goes to the safe before the file's lock is taken: the safe names a use by the server, which reads
+	// the list. It is taken back when the server is not kept after all.
+	kept := false
+	if credential != "" {
+		if err := s.writeCred(srv.ID, cred{Header: credential}); err != nil {
+			return Server{}, nil, err
+		}
+		defer func() {
+			if !kept {
+				_ = s.secrets.Remove(secretName(srv.ID))
+			}
+		}()
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	f, err := s.readAll()
@@ -443,18 +501,11 @@ func (s *Service) Add(ctx context.Context, in AddInput) (Server, *AuthStart, err
 		srv.CatalogID = uniqueCustomID(srv.CatalogID, f.Servers, srv.ID)
 	}
 	srv.Slug = uniqueSlug(slugBase(srv), f.Servers, srv.ID)
-	if credential != "" {
-		if err := s.writeCred(srv.ID, cred{Header: credential}); err != nil {
-			return Server{}, nil, err
-		}
-	}
 	f.Servers = append(f.Servers, srv)
 	if err := s.writeAll(f); err != nil {
-		if credential != "" {
-			_ = s.secrets.Remove(secretName(srv.ID))
-		}
 		return Server{}, nil, err
 	}
+	kept = true
 	return srv, authStart(srv), nil
 }
 
@@ -603,7 +654,11 @@ func (s *Service) setHeader(ctx context.Context, id, name, value, safeName strin
 	if errors.Is(cerr, ErrDenied) {
 		return Server{}, cerr
 	}
-	if err := s.writeCred(id, cred{Header: hvalue, HeaderSafe: strings.TrimSpace(safeName)}); err != nil {
+	lock := s.refreshLock(id)
+	lock.Lock()
+	err = s.writeCred(id, cred{Header: hvalue, HeaderSafe: strings.TrimSpace(safeName)})
+	lock.Unlock()
+	if err != nil {
 		return Server{}, err
 	}
 	s.dropFlows(id)
@@ -627,6 +682,9 @@ func (s *Service) Check(ctx context.Context, id string) (Server, error) {
 	}
 	header, err := s.Authorize(ctx, id)
 	if err != nil && !errors.Is(err, ErrSignInRequired) {
+		if errors.Is(err, errSafeAway) {
+			return s.Get(id) // the service was not asked: nothing is known of it
+		}
 		return s.update(id, func(x *Server) error {
 			s.applyCheck(x, nil, err)
 			return nil
@@ -782,17 +840,33 @@ func (s *Service) SetEnabled(id string, enabled bool) (Server, error) {
 	})
 }
 
-// Remove forgets a server and its credentials.
+// Remove forgets a server and its credentials. One the person's other machines have too leaves them as well, with the
+// next sync; while the sync is off only this machine forgets it, and the credentials stay for the others.
 func (s *Service) Remove(id string) error {
 	if _, err := s.Get(id); err != nil {
 		return err
 	}
+	m := s.marksOf(id)
 	lock := s.refreshLock(id)
 	lock.Lock()
-	old, _ := s.readCred(id)
-	err := s.secrets.Remove(secretName(id))
+	var old cred
+	var err error
+	switch k := s.keeper(); {
+	case k != nil && m.shared:
+		// The file's change below marks the removal; the sync takes the credentials out of the safe.
+		old, _ = parseCred(s.lastSeen(id))
+	case k != nil && m.private:
+		old, _ = s.readCred(id)
+		err = k.DropFile(secretName(id))
+	default:
+		old, _ = s.readCred(id)
+		err = s.removeSecret(id)
+	}
+	if err == nil {
+		s.forgetSignIn(id)
+	}
 	lock.Unlock()
-	if err != nil && !errors.Is(err, connections.ErrNotFound) && !errors.Is(err, ErrNotFound) {
+	if err != nil {
 		return err
 	}
 	if old.OAuth != nil {
@@ -842,27 +916,6 @@ func (s *Service) setState(id string, st State) {
 		x.State = st
 		return nil
 	})
-}
-
-// readCred reads a server's credentials; none kept is ErrSignInRequired.
-func (s *Service) readCred(id string) (cred, error) {
-	raw, err := s.secrets.Reveal(secretName(id))
-	if err != nil || raw == "" {
-		return cred{}, fmt.Errorf("%w: no credential", ErrSignInRequired)
-	}
-	var c cred
-	if err := json.Unmarshal([]byte(raw), &c); err != nil {
-		return cred{}, fmt.Errorf("%w: unreadable credential", ErrSignInRequired)
-	}
-	return c, nil
-}
-
-func (s *Service) writeCred(id string, c cred) error {
-	raw, err := json.Marshal(c)
-	if err != nil {
-		return err
-	}
-	return s.secrets.Put(secretName(id), string(raw))
 }
 
 // forbiddenHeaders are headers a typed credential must not set: the transport and the proxy own them.

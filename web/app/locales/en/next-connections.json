@@ -103,6 +103,7 @@
   "next.connections.mcp.turnOff": "Turn off for agents",
   "next.connections.mcp.turnOn": "Turn on for agents",
   "next.connections.mcp.disconnectSure": "Disconnect «{name}»? Agents lose its tools, and its sign-in is removed from the safe.",
+  "next.connections.mcp.disconnectSureShared": "Disconnect «{name}»? Agents lose its tools, it leaves your other machines too, and its sign-in is removed from the safe.",
   "next.connections.mcp.foot": "Sign-ins and tokens are kept encrypted in this machine's safe and never come back to the page. Agents reach the servers through this machine.",
   "next.connections.mcp.reason.denied": "The server refused this sign-in or token",
   "next.connections.mcp.reason.unreachable": "The server did not answer. Check the address, or try again in a minute.",

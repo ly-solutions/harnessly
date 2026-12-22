@@ -11,10 +11,11 @@ import (
 
 // What follows the person, in one place: Settings → Machines. The person's page: a page session, same origin.
 //
-//	GET  <platform>/sync                {accounts?, connections?, memory?, settings?: syncView} — one that this machine has nothing
-//	                                    to follow with is left out
+//	GET  <platform>/sync                {accounts?, connections?, mcp?, memory?, settings?: syncView} — one that this machine
+//	                                    has nothing to follow with is left out
 //	PUT  <platform>/sync/memory {on}    the switch of the memory -> {sync: syncView}
 //	POST <platform>/sync/memory         one round of it now -> {sync: syncView}
+//	PUT, POST <platform>/sync/mcp       the same of the MCP services (mcp_sync.go)
 //	PUT, POST <platform>/sync/settings  the same for the settings of harnessly itself (settings_follow.go)
 //
 // The accounts and the connections have their switches on their own pages (routes_extproviders.go, connections_sync.go).
@@ -22,6 +23,7 @@ import (
 type personSync struct {
 	Accounts    *syncView `json:"accounts,omitempty"`
 	Connections *syncView `json:"connections,omitempty"`
+	MCP         *syncView `json:"mcp,omitempty"`
 	Memory      *syncView `json:"memory,omitempty"`
 	Settings    *syncView `json:"settings,omitempty"`
 }
@@ -33,6 +35,7 @@ func personSyncOf(d deps) personSync {
 		out.Accounts = &v
 	}
 	out.Connections = connSyncView(d, connectionsFor(d))
+	out.MCP = mcpSyncView(d, mcpFor(d))
 	if m := memoryFor(d); m.served() {
 		out.Memory = m.view()
 	}
@@ -61,6 +64,7 @@ func personSyncRoutes(d deps) []gate.Route {
 			}
 			secretJSON(w, http.StatusOK, personSyncOf(d))
 		}),
+		route("/sync/mcp", func(w http.ResponseWriter, r *http.Request) { mcpSyncRoute(d, w, r) }),
 		route("/sync/settings", func(w http.ResponseWriter, r *http.Request) {
 			f := settingsFollowFor(d)
 			switch {

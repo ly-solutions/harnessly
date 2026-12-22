@@ -62,7 +62,7 @@ created on that very instance.
 
 With [the hub's safe](safe.md) (`RUNTIME_SECRETS_MODE=hub`) a connection made on one machine is on every machine of the
 person, credentials included: a machine they enroll has them without connecting again and without anybody opening its
-page. MCP servers and their sign-ins stay on their machine.
+page. MCP services do the same in their own way: [MCP servers as connections](mcp-connections.md#on-every-machine-of-the-person).
 
 - **The list** is the record `sys/connections` of the person's folder in the safe: what `connections.json` holds (no
   credential) and when each removed connection was removed (kept 180 days). No route that takes a plain name sees it:
@@ -142,7 +142,7 @@ connections stays page-only).
 | --- | --- |
 | `GET <platform>/connections` | `{connections: Conn[], kinds: Kind[], sync?, shared?}`: with the hub's safe, how the list follows the person (`{on, pinned, state, message, at?, here[], waiting[]}`) and the ids their other machines have too |
 | `PUT <platform>/connections/sync` `{on}`, `POST` | `{sync}`: the switch; one round now. 409 `pinned` where the environment sets it, `no-hub` without a hub's safe |
-| `GET <platform>/sync` | `{accounts?, connections?, memory?}`: the same shape for everything that follows the person (Settings → Machines) |
+| `GET <platform>/sync` | `{accounts?, connections?, mcp?, memory?}`: the same shape for everything that follows the person (Settings → Machines) |
 | `POST <platform>/connections/detect` `{url}` | `{detection}` |
 | `POST <platform>/connections` `{detection, method, credentials, name?}` | `{connection}` after the credentials are checked |
 | `POST <platform>/connections/<id>/check` | `{connection}` with the new state |

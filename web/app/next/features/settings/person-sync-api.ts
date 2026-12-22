@@ -1,5 +1,5 @@
 // What follows the person to this machine (cmd/runtime/routes_sync.go): the API accounts, the connections, the
-// memory of the projects and the settings of harnessly in one answer, and the switches of the ones that have no other reader here. A runtime of before
+// MCP services, the memory of the projects and the settings of harnessly in one answer, and the switches of the ones that have no other reader here. A runtime of before
 // has no such route: nothing is shown then.
 import { getPage, sendBody, sendPage } from '@/next/core/net/http';
 import { platformPath, runtimePath } from '@/next/core/net/machine';
@@ -18,6 +18,7 @@ const TIMEOUT_MS = 10_000;
 export interface IPersonSync {
   accounts?: IExtSync;
   connections?: IExtSync;
+  mcp?: IExtSync;
   memory?: IExtSync;
   settings?: IExtSync;
 }
@@ -30,6 +31,7 @@ const part = (v: unknown, name: keyof IPersonSync): IPersonSync =>
 const readPersonSync = answer((o): IPersonSync => ({
   ...part(o.accounts, 'accounts'),
   ...part(o.connections, 'connections'),
+  ...part(o.mcp, 'mcp'),
   ...part(o.memory, 'memory'),
   ...part(o.settings, 'settings'),
 }));
@@ -47,6 +49,8 @@ const now = (rest: `/${string}`) => (machine: MachineId) =>
 
 export const turnConnectionsSync = turn('/connections/sync');
 export const syncConnectionsNow = now('/connections/sync');
+export const turnMcpSync = turn('/sync/mcp');
+export const syncMcpNow = now('/sync/mcp');
 export const turnMemorySync = turn('/sync/memory');
 export const syncMemoryNow = now('/sync/memory');
 export const turnSettingsSync = turn('/sync/settings');

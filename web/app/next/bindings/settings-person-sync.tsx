@@ -3,9 +3,11 @@
 import { useEffect, useState } from 'react';
 import {
   loadPersonSync,
+  syncMcpNow,
   syncMemoryNow,
   syncOutcome,
   syncSettingsNow,
+  turnMcpSync,
   turnMemorySync,
   turnSettingsSync,
   type IPersonSync,
@@ -27,7 +29,7 @@ const PersonSync = ({ machine, name }: { machine: MachineId; name: string }) => 
   }, [machine]);
   if (read?.machine !== machine) return null;
   const took = async (
-    part: 'memory' | 'settings',
+    part: 'mcp' | 'memory' | 'settings',
     res: ReturnType<typeof syncMemoryNow>,
   ): Promise<string | null> => {
     const got = syncOutcome(await res);
@@ -41,6 +43,8 @@ const PersonSync = ({ machine, name }: { machine: MachineId; name: string }) => 
       sync={read.sync}
       onOpenAccounts={() => goTo({ kind: ROUTE.settings, section: 'models', item: 'providers' })}
       onOpenConnections={() => goTo({ kind: ROUTE.settings, section: 'connections' })}
+      onMcp={(on) => took('mcp', turnMcpSync(machine, on))}
+      onMcpNow={() => took('mcp', syncMcpNow(machine))}
       onMemory={(on) => took('memory', turnMemorySync(machine, on))}
       onMemoryNow={() => took('memory', syncMemoryNow(machine))}
       onSettings={(on) => took('settings', turnSettingsSync(machine, on))}

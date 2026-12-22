@@ -131,9 +131,10 @@ type runtimeGate struct {
 	// accounts keeps the API accounts in step with the person's other machines (profile_providers.go); nil where the
 	// safe is not the hub's.
 	accounts func(ctx context.Context)
-	// connections and memory do the same for the connections (connections_sync.go) and the notes of the agents
-	// (memory_follow.go); nil where there is nothing to follow.
+	// connections, mcp and memory do the same for the connections (connections_sync.go), the MCP services (mcp_sync.go)
+	// and the notes of the agents (memory_follow.go); nil where there is nothing to follow.
 	connections func(ctx context.Context)
+	mcp         func(ctx context.Context)
 	memory      func(ctx context.Context)
 	// settings does it for the settings of harnessly itself (settings_follow.go).
 	settings func(ctx context.Context)
@@ -706,6 +707,7 @@ func build(cfg gate.Config) (*runtimeGate, error) {
 	// Both wait while the safe is not the hub's: the installation may turn it on while the runtime works (hub_defaults.go).
 	rg.accounts = accountSyncFor(d).shared.Run
 	rg.connections = connectionsFor(d).Run
+	rg.mcp = mcpFor(d).Run
 	if m := memoryFor(d); m != nil {
 		rg.memory = m.run
 	}
@@ -828,7 +830,7 @@ func run(ctx context.Context, cfg gate.Config) error {
 	if f.agentCLIs != nil {
 		go f.agentCLIs(ctx)
 	}
-	for _, follow := range []func(context.Context){f.accounts, f.connections, f.memory, f.settings} {
+	for _, follow := range []func(context.Context){f.accounts, f.connections, f.mcp, f.memory, f.settings} {
 		if follow != nil {
 			go follow(ctx)
 		}

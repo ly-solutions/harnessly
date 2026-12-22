@@ -365,7 +365,8 @@ func TestTheSafeFollowsTheInstallationNotTheOutages(t *testing.T) {
 	conns, accounts := connectionsFor(d), accountSyncFor(d)
 	follows := func(want bool, when string) {
 		t.Helper()
-		if conns.Following() != want || accounts.shared.Following() != want || accounts.on() != want || (connSyncView(d, conns) != nil) != want {
+		if conns.Following() != want || accounts.shared.Following() != want || accounts.on() != want || (connSyncView(d, conns) != nil) != want ||
+			mcpFor(d).Following() != want || (mcpSyncView(d, mcpFor(d)) != nil) != want {
 			t.Errorf("%s: the connections follow %v, the accounts %v", when, conns.Following(), accounts.on())
 		}
 	}

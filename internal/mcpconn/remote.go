@@ -29,13 +29,28 @@ const remotePrefix = "hub-"
 func remoteSlug(c hubproto.RemoteConn) string { return remotePrefix + c.ID }
 
 func (h *Hub) remotes(ctx context.Context) []hubproto.RemoteConn {
+	list := h.managed(ctx)
+	if h.S == nil {
+		return list
+	}
+	// So is one another machine of the person publishes and this machine has too, by the sync of the services.
+	here, _ := h.S.List()
+	return slices.DeleteFunc(list, func(c hubproto.RemoteConn) bool {
+		_, ok := serverByID(here, c.OriginID)
+		return ok && c.Mine && c.Local == hubproto.LocalMCP
+	})
+}
+
+// managed is remotes with those this machine has by the sync: a reference by the hub's id still finds them.
+func (h *Hub) managed(ctx context.Context) []hubproto.RemoteConn {
 	if h.Remote == nil {
 		return nil
 	}
 	list, _ := h.Remote.Catalog(ctx)
 	// This machine's own connections published for the person's other machines are already here as
 	// themselves: their copy in the hub would show them twice.
-	return slices.DeleteFunc(list, func(c hubproto.RemoteConn) bool { return c.Held && c.Local != "" })
+	// A copy is filtered: the catalog may keep the list it gave.
+	return slices.DeleteFunc(slices.Clone(list), func(c hubproto.RemoteConn) bool { return c.Held && c.Local != "" })
 }
 
 // resolveToolAccount gives exact IDs priority. A display name or catalog service is usable only when it names one
@@ -48,7 +63,7 @@ func (h *Hub) resolveAccount(ctx context.Context, ref string, includeInactive bo
 	ref = strings.TrimSpace(ref)
 	managed := strings.HasPrefix(ref, remotePrefix) || strings.HasPrefix(ref, "conn_")
 	if managed {
-		for _, c := range h.remotes(ctx) {
+		for _, c := range h.managed(ctx) {
 			if ref == remoteSlug(c) || ref == c.ID {
 				return Server{}, c, nil
 			}

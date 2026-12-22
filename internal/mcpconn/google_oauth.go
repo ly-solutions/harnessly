@@ -293,6 +293,12 @@ func (s *Service) resolveManagedClient(id, provider string, opts SignInOptions) 
 	if cid != "" {
 		return client{ID: cid, Secret: csec, Method: authPost}, nil
 	}
+	s.memMu.Lock()
+	typed, ok := s.mem.clients[id]
+	s.memMu.Unlock()
+	if ok {
+		return typed, nil
+	}
 	if cr, err := s.readCred(id); err == nil && cr.OAuth != nil && cr.OAuth.ClientID != "" && cr.OAuth.ClientSecret != "" {
 		return client{ID: cr.OAuth.ClientID, Secret: cr.OAuth.ClientSecret, Method: authPost}, nil
 	}
@@ -623,7 +629,15 @@ func (s *Service) saveCustomOAuthClient(serverID, provider string, in *OAuthClie
 		TokenEndpoint: ep.Token,
 		AuthServer:    authServer,
 	}
-	if old, err := s.readCred(serverID); err == nil && old.OAuth != nil && old.OAuth.RefreshToken != "" {
+	old, err := s.readCred(serverID)
+	if err == nil && old.OAuth != nil && old.OAuth.AccessToken != "" && s.marksOf(serverID).shared {
+		// The person's other machines work with the sign-in there is: the client waits for the new one here.
+		s.memMu.Lock()
+		s.mem.clients[serverID] = client{ID: cid, Secret: csec, Method: authPost}
+		s.memMu.Unlock()
+		return nil
+	}
+	if err == nil && old.OAuth != nil && old.OAuth.RefreshToken != "" {
 		o.RefreshToken = old.OAuth.RefreshToken
 	}
 	return s.writeCred(serverID, cred{OAuth: o})

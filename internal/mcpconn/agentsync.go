@@ -491,8 +491,20 @@ func mergeDuplicates(f *stored, keyed map[string]*cred) ([]SyncOutcome, []mergeM
 				creds[i] = c
 			}
 		}
+		// One the person's other machines have too is the one that stays, and it takes no key of an agent's config: that
+		// would go to them. Two of them are two for the person.
+		shared := slices.DeleteFunc(slices.Clone(idx), func(i int) bool { return !slices.Contains(f.Shared, f.Servers[i].ID) })
+		if len(shared) > 1 || len(shared) == 1 && creds[shared[0]] == nil && len(creds) > 0 {
+			continue
+		}
 		keep := idx[0]
+		if len(shared) == 1 {
+			keep = shared[0]
+		}
 		for _, i := range idx[1:] {
+			if len(shared) == 1 {
+				break
+			}
 			a, b := f.Servers[i], f.Servers[keep]
 			_, ac := creds[i]
 			_, bc := creds[keep]
@@ -518,6 +530,7 @@ func mergeDuplicates(f *stored, keyed map[string]*cred) ([]SyncOutcome, []mergeM
 					ag.Adopted = true
 					k.Agent = &ag
 				} else {
+					k.Agent.Adopted = k.Agent.Adopted || d.Agent == nil || d.Agent.Adopted
 					for _, n := range d.Agent.Names {
 						if !slices.Contains(k.Agent.Names, n) {
 							k.Agent.Names = append(k.Agent.Names, n)
@@ -545,7 +558,7 @@ func mergeDuplicates(f *stored, keyed map[string]*cred) ([]SyncOutcome, []mergeM
 					}
 				}
 			}
-			if !k.Enabled && d.Enabled && d.Agent != nil {
+			if !k.Enabled && d.Enabled && d.Agent != nil && len(shared) == 0 {
 				k.Enabled = true
 			}
 			mv := mergeMove{from: d.ID, to: k.ID}

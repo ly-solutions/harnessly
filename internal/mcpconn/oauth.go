@@ -7,7 +7,6 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -356,11 +355,17 @@ func (s *Service) expiry(in int64) time.Time {
 }
 
 // accessToken is the server's current access token, refreshed when it expires within refreshSkew or when force is
-// set. Refreshes of one server run one at a time; a refused grant turns the server to "signin".
+// set. Refreshes of one server run one at a time, on all the person's machines when they share it (renew.go); a refused
+// grant turns the server to "signin".
 func (s *Service) accessToken(ctx context.Context, id string, force bool) (string, error) {
 	lock := s.refreshLock(id)
 	lock.Lock()
 	defer lock.Unlock()
+	if k := s.keeper(); k != nil {
+		if m := s.marksOf(id); m.shared && !m.private {
+			return s.sharedToken(ctx, k, m.person, id, force)
+		}
+	}
 
 	cr, err := s.readCred(id)
 	if err != nil {
@@ -383,42 +388,17 @@ func (s *Service) accessToken(ctx context.Context, id string, force bool) (strin
 		s.setState(id, StateSignIn)
 		return "", ErrSignInExpired
 	}
-	form := url.Values{
-		"grant_type":    {"refresh_token"},
-		"refresh_token": {o.RefreshToken},
-	}
-	if o.Resource != "" {
-		form.Set("resource", o.Resource)
-	}
-	c := client{ID: o.ClientID, Secret: o.ClientSecret, Method: o.AuthMethod}
 	if err := ctx.Err(); err != nil {
 		return "", fmt.Errorf("%w: %v", ErrUnreachable, err)
 	}
-	// The caller may give up, the refresh must not: a service with one-time refresh tokens has spent the old one, and an
-	// answer nobody reads loses the new one. token has a timeout of its own.
-	ans, err := s.token(context.WithoutCancel(ctx), o.TokenEndpoint, c, form)
-	if errors.Is(err, errInvalidClient) {
-		s.forgetClient(o.AuthServer, o.ClientID)
-	}
-	// The service refused the token and its token endpoint the refresh, in whatever words: only a sign-in helps. An
-	// endpoint that is away (ErrUnreachable) says nothing about the sign-in.
-	refused := force && errors.Is(err, ErrOAuthFailed)
-	if refused || errors.Is(err, errInvalidGrant) || errors.Is(err, errInvalidClient) {
-		s.setState(id, StateSignIn)
-		return "", ErrSignInExpired
-	}
-	if err != nil {
+	if err := s.refresh(ctx, o); err != nil {
+		if gone := s.refusedRenewal(o, err, force); gone != nil {
+			s.setState(id, StateSignIn)
+			return "", gone
+		}
 		return "", err
 	}
-	o.AccessToken = ans.AccessToken
-	if ans.RefreshToken != "" {
-		o.RefreshToken = ans.RefreshToken
-	}
-	o.ExpiresAt = s.expiry(ans.ExpiresIn)
-	if ans.Scope != "" {
-		o.Scope = ans.Scope
-	}
-	if err := s.writeCred(id, cr); err != nil {
+	if err := s.writeBack(id, cr); err != nil {
 		return "", err
 	}
 	return o.AccessToken, nil

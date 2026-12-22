@@ -717,6 +717,9 @@ func (s *Service) localEnvOf(srv Server) (map[string]string, error) {
 		}
 	}
 	cr, err := s.readCred(srv.ID)
+	if errors.Is(err, errSafeAway) {
+		return nil, err
+	}
 	if err != nil {
 		if srv.Auth == AuthOAuth {
 			return nil, ErrSignInRequired

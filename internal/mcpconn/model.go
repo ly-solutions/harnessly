@@ -107,7 +107,9 @@ type Server struct {
 	// Agent marks a server taken from an agent's own config (agentsync.go).
 	Agent     *AgentOrigin `json:"agent,omitempty"`
 	CreatedAt time.Time    `json:"createdAt"`
-	CheckedAt time.Time    `json:"checkedAt,omitzero"`
+	// UpdatedAt is when the person last changed the server; zero when they did not since it was made.
+	UpdatedAt time.Time `json:"updatedAt,omitzero"`
+	CheckedAt time.Time `json:"checkedAt,omitzero"`
 }
 
 // ProbeResult is what a pasted URL turned out to be.

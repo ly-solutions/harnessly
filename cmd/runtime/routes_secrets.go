@@ -52,7 +52,9 @@ type safe struct {
 	codes *secrets.Codes
 	files *secrets.Files
 	// conns are the credentials of the connections kept here (connectionsFor); set and read under connsMu.
-	conns    *connSecrets
+	conns *connSecrets
+	// mcp are the credentials of the MCP services kept here (mcpFor); set and read under mcpsMu.
+	mcp      *connSecrets
 	identity func(string) secrets.Use
 }
 
@@ -158,7 +160,7 @@ func (sf *safe) follow(mode string) bool {
 	return true
 }
 
-// followSafes moves the safes of the process to the installation's mode, and the connections' shared list with them.
+// followSafes moves the safes of the process to the installation's mode, and the shared lists of the connections and the MCP services with them.
 func followSafes() {
 	mode := wantedSafe()
 	safesMu.Lock()
@@ -173,6 +175,11 @@ func followSafes() {
 			shareConnections(s, sf)
 		}
 		connsMu.Unlock()
+		mcpsMu.Lock()
+		if s := mcpsFor[key]; s != nil {
+			shareMCP(s, sf, sf.mcp)
+		}
+		mcpsMu.Unlock()
 	}
 }
 
