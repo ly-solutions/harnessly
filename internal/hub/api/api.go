@@ -1198,6 +1198,10 @@ func (h *Hub) Run(ctx context.Context) {
 		// the copies of chats deleted on their machines, removed after their term (HUB_HISTORY_DELETED_DAYS)
 		safego.Go("history sweep", func() { h.lead.Lead(ctx, "history sweep", h.historySweep.Run) })
 	}
+	if h.cfg.AuditKeep > 0 {
+		// lines of the audit journal past their term (HUB_AUDIT_DAYS; without it they are kept for good)
+		safego.Go("audit sweep", func() { h.lead.Lead(ctx, "audit sweep", h.sweepAudit) })
+	}
 	// queued automation runs, started on their owners' machines (HUB_AUTOMATIONS)
 	safego.Go("automations", func() { h.lead.Lead(ctx, "automations", h.Automations.Run) })
 	// proactive agent Dot alarms, TTL cleanup, timeout reaper, and hidden worker pool
@@ -1326,6 +1330,33 @@ func (h *Hub) resumSessions(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-time.After(time.Hour):
+		}
+	}
+}
+
+// auditSweepRows is how many lines one pass of the audit sweep removes; the rest waits for the next pass.
+const auditSweepRows = 20_000
+
+// sweepAudit removes the lines of the audit journal older than HUB_AUDIT_DAYS, a pass every ten minutes while a pass
+// finds a full share of them and one a day after that.
+func (h *Hub) sweepAudit(ctx context.Context) {
+	wait := 2 * time.Minute
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		n, err := h.db.S().DeleteAuditBefore(ctx, time.Now().Add(-h.cfg.AuditKeep), auditSweepRows)
+		if err != nil && ctx.Err() == nil {
+			h.log.Warn("audit journal: old lines not removed", "error", err)
+		}
+		if n > 0 {
+			h.log.Info("audit journal: old lines removed", "lines", n, "keep", h.cfg.AuditKeep.String())
+		}
+		wait = 24 * time.Hour
+		if err != nil || n >= auditSweepRows {
+			wait = 10 * time.Minute
 		}
 	}
 }

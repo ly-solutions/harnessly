@@ -364,6 +364,8 @@ type Config struct {
 	// HistoryDeletedKeep (HUB_HISTORY_DELETED_DAYS, 30 by default) is how long the hub keeps its copy of a chat after
 	// the chat was deleted on its machine; then the copy is removed with its turns. 0 keeps the copies for good.
 	HistoryDeletedKeep time.Duration
+	// AuditKeep (HUB_AUDIT_DAYS) is how long a line of the audit journal is kept; 0, the default, keeps them for good.
+	AuditKeep time.Duration
 	// AnalyticsCache (HUB_ANALYTICS_CACHE, 20s by default; 0 turns it off) is how long an answer of a heavy analytics
 	// screen (the overview, the KPIs, the effects of changes) is served as it is; past it the old answer is served while
 	// a new one is computed (internal/hub/analytics/cache.go).
@@ -748,6 +750,9 @@ var domainName = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,
 // machineBinDays is how many days a machine's runtime keeps a deleted chat restorable (convo.DeletedKept). The hub's
 // copy of a deleted chat must live at least as long, so the two are changed together.
 const machineBinDays = 7
+
+// minAuditDays is the shortest term HUB_AUDIT_DAYS takes: a slip of the pen must not empty the journal.
+const minAuditDays = 30
 
 // Load reads the configuration through lookup (os.LookupEnv in the binary) and reports every problem at once.
 func Load(lookup func(string) (string, bool)) (*Config, error) {
@@ -1141,6 +1146,14 @@ func Load(lookup func(string) (string, bool)) (*Config, error) {
 			bad("HUB_HISTORY_DELETED_DAYS must be 0 or at least %d: a machine keeps a deleted chat in its bin for %d days, and a chat restored from the bin must find its copy in the hub", machineBinDays, machineBinDays)
 		default:
 			c.HistoryDeletedKeep = time.Duration(days) * 24 * time.Hour
+		}
+	}
+	if v := def("HUB_AUDIT_DAYS", ""); v != "" {
+		days, err := strconv.Atoi(v)
+		if err != nil || days < 0 || days > 36500 || (days > 0 && days < minAuditDays) {
+			bad("HUB_AUDIT_DAYS must be a whole number of days: 0 to keep the audit journal for good, or at least %d", minAuditDays)
+		} else {
+			c.AuditKeep = time.Duration(days) * 24 * time.Hour
 		}
 	}
 	switch strings.ToLower(def("HUB_VOICE_TAKES", "off")) {

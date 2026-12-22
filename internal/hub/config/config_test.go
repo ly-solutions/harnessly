@@ -941,6 +941,22 @@ func TestHistoryDeletedKeep(t *testing.T) {
 	}
 }
 
+// The journal is kept for good unless the operator says otherwise, and never by a slip for a day or two.
+func TestAuditKeep(t *testing.T) {
+	for value, want := range map[string]time.Duration{"": 0, "0": 0, "30": 30 * 24 * time.Hour, "365": 365 * 24 * time.Hour, "7": -1, "-1": -1, "year": -1} {
+		c, err := Load(env(map[string]string{"HUB_PUBLIC_URL": "https://hub.example.com", "HUB_SMTP_URL": "smtp://mail.example.com", "HUB_AUDIT_DAYS": value}))
+		if want < 0 {
+			if err == nil {
+				t.Errorf("HUB_AUDIT_DAYS=%q was taken", value)
+			}
+			continue
+		}
+		if err != nil || c.AuditKeep != want {
+			t.Errorf("HUB_AUDIT_DAYS=%q: %v %v, want %v", value, c.AuditKeep, err, want)
+		}
+	}
+}
+
 func TestLoadServicePublicURLs(t *testing.T) {
 	c, err := Load(env(map[string]string{"HUB_PUBLIC_URL": "http://h",
 		"HUB_BOARDS_URL": "http://boards:8080/", "HUB_ARTIFACTS_URL": "http://artifacts:8080",

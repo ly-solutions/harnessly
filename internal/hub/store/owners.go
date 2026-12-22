@@ -129,7 +129,7 @@ var DataKinds = []DataKind{
 	{Name: "spaces, organizations and roles", Owner: OwnerHub,
 		Tables: []string{"spaces", "memberships", "orgs", "teams", "team_members", "role_grants", "invites", "invite_team",
 			"invite_uses", "org_features", "org_changes", "org_signals", "limit_rules", "audit_events"},
-		Keep:         "no term",
+		Keep:         "no term; the lines of the audit journal for HUB_AUDIT_DAYS when it is set (it is not by default)",
 		OwnerDeletes: "a person who leaves a space loses the membership, roles, limits and access rows of that space; the audit trail stays"},
 	{Name: "environment and catalog", Owner: OwnerHub,
 		Tables: []string{"catalog_items", "env_entries", "env_groups", "env_presets", "env_person_group", "env_person_off", "env_proposals"},

@@ -58,6 +58,7 @@ var Flags = []Flag{
 	{Name: "HUB_EXTENSIONS", Owner: "apps"},
 	{Name: "HUB_EXTENSIONS_FILE", Owner: "apps"},
 	{Name: "HUB_UI_EXTENSIONS", Owner: "apps"},
+	{Name: "HUB_AUDIT_DAYS", Owner: "audit"},
 	{Name: "HUB_ADMIN_EMAILS", Owner: "auth"},
 	{Name: "HUB_AUTH_EMAIL", Owner: "auth"},
 	{Name: "HUB_GITHUB_CLIENT_ID", Owner: "auth"},

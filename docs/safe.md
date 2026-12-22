@@ -228,6 +228,9 @@ made later has it while the hub has one organization at most.
 
 **The journal.** Every read, write, removal and reference is an event of the space's audit journal (`secret.read`,
 `secret.write`, `secret.delete`, `secret.ref`): who, which machine, which name, whether it was refused. Never a value.
+A runtime reads its records again in the background every few minutes, so the reads of one secret by one machine with the
+same outcome are one line an hour; another machine, a refusal, a write, a removal and a reference are always lines of
+their own. `HUB_AUDIT_DAYS` ([hub/deploy.md](hub/deploy.md)) gives the journal a term; without it nothing is removed.
 
 The hub's policy on the server:
 

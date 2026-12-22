@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/ly-solutions/harnessly/internal/hub/features"
 	"github.com/ly-solutions/harnessly/internal/hub/httpx"
@@ -29,6 +30,10 @@ var safeAudit = map[string]string{
 	hubproto.SecretsRef:    "secret.ref",
 	hubproto.SecretsConn:   "secret.conn",
 }
+
+// secretReadWindow is how long the reads of one secret by one machine with one outcome stay one line of the journal: a
+// runtime reads its records again in the background every few minutes, and those reads were nearly the whole journal.
+const secretReadWindow = time.Hour
 
 // agentSecrets is POST /agent/secrets: a machine, proving itself with its own key over the body, reads or changes the
 // secrets of its owner in the hub's safe (docs/safe.md, "The hub's safe"). The folder is the hub's choice, from the
@@ -87,11 +92,18 @@ func (h *Hub) agentSecrets(w http.ResponseWriter, r *http.Request) error {
 			outcome = secrets.ReasonOf(err)
 		}
 		// The journal is the hub's record of who got what; a failure to write it is logged, not shown to the machine.
-		if aerr := h.db.S().AddAudit(ctx, &store.AuditEvent{
+		line := &store.AuditEvent{
 			OrgID: sp.OrgID, SpaceID: sp.ID, ActorID: m.CreatedBy, ScopeKind: store.ScopeTenant, ScopeID: sp.ID,
 			Action: action, TargetKind: "secret", TargetID: target,
-			After: mustJSON(map[string]string{"machine": m.ID, "outcome": outcome}),
-		}); aerr != nil {
+			After: mustJSON(map[string]string{"machine": m.ID, "outcome": outcome}), At: time.Now().UTC(),
+		}
+		var aerr error
+		if req.Op == hubproto.SecretsRead {
+			_, aerr = h.db.S().AddRepeatedRead(ctx, line, line.At.Add(-secretReadWindow))
+		} else {
+			aerr = h.db.S().AddAudit(ctx, line)
+		}
+		if aerr != nil {
 			h.log.Warn("safe: journal not written", "machine", m.ID, "action", action, "err", aerr)
 		}
 	}

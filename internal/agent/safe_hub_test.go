@@ -88,9 +88,11 @@ func TestHubSafeEndToEnd(t *testing.T) {
 	if err != nil || len(views) != 1 || views[0].Name != "gh-token" {
 		t.Fatalf("list: %+v %v", views, err)
 	}
-	values, err := safe.Reveal([]string{"gh-token"}, secrets.Use{})
-	if err != nil || values["gh-token"] != "alice-value" {
-		t.Fatalf("reveal: %v", err)
+	for range 3 { // a runtime reads its secrets again and again in the background
+		values, err := safe.Reveal([]string{"gh-token"}, secrets.Use{})
+		if err != nil || values["gh-token"] != "alice-value" {
+			t.Fatalf("reveal: %v", err)
+		}
 	}
 	big := strings.Repeat("b", secrets.MaxValue)
 	if _, _, err := safe.Put("big", big); err != nil {
@@ -129,8 +131,11 @@ func TestHubSafeEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	seen := map[string]bool{}
+	seen, reads := map[string]bool{}, 0
 	for _, e := range events {
+		if e.Action == "secret.read" && e.TargetID == "gh-token" && strings.Contains(e.After, `"outcome":"ok"`) {
+			reads++
+		}
 		if strings.Contains(e.After, "alice-value") || strings.Contains(e.Before, "alice-value") {
 			t.Fatalf("a value in the journal: %+v", e)
 		}
@@ -142,6 +147,9 @@ func TestHubSafeEndToEnd(t *testing.T) {
 		if !seen[want] {
 			t.Errorf("journal lacks %s: %v", want, seen)
 		}
+	}
+	if reads != 1 {
+		t.Errorf("%d lines for the same machine reading the same secret, want 1", reads)
 	}
 	if strings.Contains(s.Logs.String(), "alice-value") {
 		t.Fatal("a value in the hub's log")
