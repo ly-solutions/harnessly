@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ly-solutions/harnessly/internal/filestore"
 	"github.com/ly-solutions/harnessly/internal/jscompat"
 	"github.com/ly-solutions/harnessly/internal/jsvalue"
 	"github.com/ly-solutions/harnessly/internal/locale"
@@ -21,6 +22,18 @@ import (
 // the project as it is, and restored: what is there now is saved first, so a restore can be undone the same way.
 
 const maxNamedVersions = 200
+
+// OutsideVersions is whether a file of a project (its path under the project) belongs to the project itself and not to
+// a version of its design: the people's comments and who made it. A restore and a comparison leave these alone, so
+// taking a change back never takes back what people wrote since.
+func OutsideVersions(rel string) bool {
+	return strings.EqualFold(rel, filestore.OwnerFile) || strings.HasPrefix(rel, DeckCommentsDir+"/")
+}
+
+// versionPathspec is the project's files a version holds, for git.
+func versionPathspec(project string) []string {
+	return []string{"--", ":(literal)" + project, ":(exclude,literal)" + project + "/" + DeckCommentsDir, ":(exclude,literal)" + project + "/" + filestore.OwnerFile}
+}
 
 // NamedVersion is a point of the project's history with a name.
 type NamedVersion struct {
@@ -310,7 +323,7 @@ func (l *Library) DiffProject(project, rev string) (ProjectDiff, error) {
 	if err != nil {
 		return ProjectDiff{}, err
 	}
-	out, err := l.gitOK(repo, "diff", "--name-status", "-z", "--no-renames", full, head, "--", project)
+	out, err := l.gitOK(repo, append([]string{"diff", "--name-status", "-z", "--no-renames", full, head}, versionPathspec(project)...)...)
 	if err != nil {
 		return ProjectDiff{}, err
 	}
@@ -328,7 +341,8 @@ func (l *Library) DiffProject(project, rev string) (ProjectDiff, error) {
 
 // RestoreProjectVersion puts the whole project back as it was at a version: what is there now is saved first, the version's
 // files are checked out over the folder, files the version did not have are taken away, and the result is a snapshot
-// of its own. A project some other live chat holds a board of is not touched.
+// of its own. The people's comments and the owner's record stay (OutsideVersions). A project some other live chat holds a
+// board of is not touched.
 func (l *Library) RestoreProjectVersion(project, rev, who string) (Restored, error) {
 	if l.ReadArtifact(project) == nil {
 		return Restored{}, historyErr(locale.Pick("No such project", "Нет такого проекта"))
@@ -356,11 +370,11 @@ func (l *Library) RestoreProjectVersion(project, rev, who string) (Restored, err
 	if err != nil {
 		return Restored{}, err
 	}
-	added, err := l.gitOK(repo, "diff", "--name-only", "-z", "--no-renames", "--diff-filter=A", full, head, "--", project)
+	added, err := l.gitOK(repo, append([]string{"diff", "--name-only", "-z", "--no-renames", "--diff-filter=A", full, head}, versionPathspec(project)...)...)
 	if err != nil {
 		return Restored{}, err
 	}
-	if _, err := l.gitOK(repo, "restore", "--source="+full, "--worktree", "--", project); err != nil {
+	if _, err := l.gitOK(repo, append([]string{"restore", "--source=" + full, "--worktree"}, versionPathspec(project)...)...); err != nil {
 		return Restored{}, err
 	}
 	for _, rel := range strings.Split(added, "\x00") {
