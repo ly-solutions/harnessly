@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -297,7 +298,7 @@ func (ex *execution) secretValues() []string {
 
 // runLogged runs c with its output in step i's log (secrets masked) and says how it ended.
 func (ex *execution) runLogged(i int, c Cmd, shownCmd string) (int, error) {
-	mk := secretmask.New(ex.logs[i], ex.secretValues())
+	mk := ex.masker(ex.logs[i])
 	_, _ = mk.Write([]byte("$ " + shownCmd + "\n"))
 	c.Out = mk
 	exit, err := ex.exec(c)
@@ -424,13 +425,18 @@ func hashOf(raw json.RawMessage) string {
 
 var plainName = regexp.MustCompile(`^[A-Za-z0-9._-]{1,100}$`)
 
+// masker hides the values of the secrets this run has revealed in what goes to w.
+func (ex *execution) masker(w io.Writer) *secretmask.Masker {
+	return secretmask.New(w, ex.secretValues())
+}
+
 // mask replaces the values of the secrets this run has revealed in s.
 func (ex *execution) mask(s string) string {
 	if s == "" || len(ex.values) == 0 {
 		return s
 	}
 	var b bytes.Buffer
-	mk := secretmask.New(&b, ex.secretValues())
+	mk := ex.masker(&b)
 	_, _ = mk.Write([]byte(s))
 	mk.Flush()
 	return b.String()
