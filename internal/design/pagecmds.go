@@ -370,11 +370,13 @@ func (l *Library) RenamePage(id, ref string, title, file *string) (Page, error) 
 				}
 				return Page{}, err
 			}
+			old := p.File
 			p.File = name
 			if _, err := l.writePage(id, p); err != nil {
 				_ = renameInDir(filepath.Dir(src), name, filepath.Base(src))
 				return Page{}, err
 			}
+			l.moveSiteComments(id, old, name)
 			l.afterPageChange(id)
 			return p, nil
 		}

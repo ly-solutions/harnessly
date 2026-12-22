@@ -331,6 +331,20 @@ func (l *Library) ChangeSiteComment(id, commentID string, by DeckPerson, resolve
 	return c, nil
 }
 
+// moveSiteComments takes a renamed board's comments with it: they are kept by the board's path.
+func (l *Library) moveSiteComments(id, from, to string) {
+	all, _ := l.ReadDeckComments(id)
+	for _, c := range all {
+		if c.View != DeckCommentSite || c.Board != from {
+			continue
+		}
+		c.Board = to
+		if err := l.writeCommentFile(id, c.ID, c); err != nil {
+			l.warn("a comment of a renamed page stayed under its old file", err)
+		}
+	}
+}
+
 // commenter is who makes the request, as a comment names them.
 func (a *API) commenter(r *http.Request) (DeckPerson, error) {
 	who, err := a.L.IdentityOf(a.PersonOf(r))

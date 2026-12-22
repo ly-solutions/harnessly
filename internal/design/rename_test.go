@@ -63,6 +63,30 @@ func TestRenamePageRefusesALinkedBoard(t *testing.T) {
 	}
 }
 
+func TestRenamePageTakesItsCommentsAlong(t *testing.T) {
+	l, _ := migratedLibrary(t)
+	by := DeckPerson{Name: "Anna", Email: "anna@example.com"}
+	first, err := l.AddSiteComment("files", by, SiteCommentSpec{Board: "B.dc.html", X: 1, Y: 1, Text: "here"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.AddSiteComment("files", by, SiteCommentSpec{Parent: first.ID, Text: "a reply"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.AddSiteComment("files", by, SiteCommentSpec{Board: "A.dc.html", X: 1, Y: 1, Text: "elsewhere"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.RenamePage("files", "B", nil, strPtr("Moved.dc.html")); err != nil {
+		t.Fatal(err)
+	}
+	if got := l.ReadSiteComments("files", "Moved.dc.html", by); len(got) != 2 || got[0].Text != "here" || got[1].Parent != first.ID {
+		t.Fatalf("the renamed page's comments: %+v", got)
+	}
+	if old, other := l.ReadSiteComments("files", "B.dc.html", by), l.ReadSiteComments("files", "A.dc.html", by); len(old) != 0 || len(other) != 1 {
+		t.Fatalf("under the old file %d, on another page %d", len(old), len(other))
+	}
+}
+
 func TestSetRelease(t *testing.T) {
 	l, root := migratedLibrary(t)
 	if err := l.SetRelease("post", "1792547779-0491"); err != nil {
