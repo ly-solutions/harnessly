@@ -138,6 +138,11 @@ func fidelityRefs(t *testing.T, l *Library, deck, dir string) ([]deckSlideSrc, [
 		t.Fatal(err)
 	}
 	defer sh.close()
+	// How long a board is let to come to rest: long enough not to depend on what the exporters wait for.
+	wait, err := time.ParseDuration(os.Getenv("DECK_FIDELITY_WAIT"))
+	if err != nil {
+		wait = 5 * time.Second
+	}
 	refs := make([]img.Image, len(slides))
 	for i, sl := range slides {
 		file := filepath.Join(dir, fmt.Sprintf("ref-%02d.png", i+1))
@@ -158,8 +163,8 @@ func fidelityRefs(t *testing.T, l *Library, deck, dir string) ([]deckSlideSrc, [
 			t.Fatal(err)
 		}
 		_, _ = tab.eval(`(async()=>{document.querySelectorAll('[data-tk-library-bar]').forEach((n)=>n.remove());await document.fonts.ready;` +
-			`await Promise.all([...document.images].map((i)=>i.decode().catch(()=>0)));return 1})()`)
-		time.Sleep(5 * time.Second)
+			`await Promise.race([Promise.all([...document.images].map((i)=>i.decode().catch(()=>0))),new Promise((ok)=>setTimeout(ok,2000))]);return 1})()`)
+		time.Sleep(wait)
 		pic, err := tab.png()
 		if err != nil {
 			t.Fatal(err)
