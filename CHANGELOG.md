@@ -70,6 +70,11 @@ All notable changes to this project are documented here. The format follows
   without conflicts; the order comes from the day in the file. A test and the build refuse an entry without a language,
   a day or a known icon. The entries of the old list moved into the same files; a browser told of a release before is
   not told of it again.
+- Dictation on the ChatGPT plan (unofficial) shows the words while you speak: the recording is recognized in pieces at your
+  pauses and once more in longer runs for the exact text. It has no stream, so this is as live as it gets
+  (docs/voice.md). The recording so goes to OpenAI before the stop: picking the model agrees to it, a switch under it
+  turns it off, and an account that had picked the plan before keeps the old way until it turns the switch on. The
+  plan's limit, a refused sign-in or a lost connection are told while you speak, and the recording is kept.
 - Your own service in Settings → Connections (docs/mcp-connections.md): the company's internal API, a self-made
   MCP server or a local one gets the same record, page and hub tools as a catalog service, and a stable id `custom-<slug>`
   that an app's manifest can name. An agent connects it with the hub's `connection_add` (kind found out from the address,
@@ -515,7 +520,7 @@ All notable changes to this project are documented here. The format follows
   audio leaves the machine only for the picked cloud model.
 
 - Dictation: the recognition model «ChatGPT plan (unofficial)» recognizes on the plan the machine's Codex CLI is signed in
-  with, whole after the stop, through an undocumented endpoint (docs/voice.md says what that costs).
+  with, through an undocumented endpoint (docs/voice.md says what that costs).
 
 - «Сразу» (⌃↵ in the field, ↑ on a queued message) while several messages wait sends them all as one message now, in
   the queue's order, a blank line between them, every attachment kept; the queue is empty after it. Commands («/…»,

@@ -1,6 +1,7 @@
-// Dictation over the machine's socket (/api/voice, internal/voice): the page sends {type: 'start', lang, engine, dict}, then the
-// recorder's chunks as they come, then {type: 'stop' | 'abort'}; it gets ready, partial (the whole text so far),
-// final and error back. An error with code `unavailable` (or a socket that never opened) means this machine cannot
+// Dictation over the machine's socket (/api/voice, internal/voice): the page sends {type: 'start', lang, engine, dict,
+// live}, then the recorder's chunks as they come, then {type: 'stop' | 'abort'}; it gets ready, partial (the whole text so
+// far), notice (the words stopped coming and why, while the recording goes on), final and error back. An error with code
+// `unavailable` (or a socket that never opened) means this machine cannot
 // recognize on the fly — the caller falls back to sending the whole recording. While the machine gets its speech
 // model ready (the first dictation on a machine that has none yet downloads it) it sends `preparing` with the stage
 // and how far it is; the recording waits for ready and goes on as soon as it comes.
@@ -27,6 +28,8 @@ export interface IDictationEvents {
   onPreparing?: (stage: string, percent: number) => void;
   /** The whole text recognized so far; it replaces the previous partial. */
   onPartial: (text: string) => void;
+  /** The recognizer stopped giving words (the plan's limit, a refused sign-in, no connection); the recording goes on. */
+  onNotice?: (code: string, message: string) => void;
   /** The dictation is over and this is its whole text. */
   onFinal: (text: string) => void;
   onFailure: (failure: IDictationFailure) => void;
@@ -62,9 +65,15 @@ const parse = (data: unknown): IServerMessage | null => {
   }
 };
 
-/** What the machine is told to recognize with: the model the person picked and their words. */
+/** What the machine is told to recognize with: the model the person picked, their words and their yes to `live`. */
 export const startMessage = (lang: TDictationLang, voice: VoiceSettings) =>
-  JSON.stringify({ type: 'start', lang, engine: voice.engine, dict: voice.words });
+  JSON.stringify({
+    type: 'start',
+    lang,
+    engine: voice.engine,
+    dict: voice.words,
+    ...(voice.live ? { live: true } : {}),
+  });
 
 export const openDictation = (
   m: MachineId,
@@ -115,6 +124,8 @@ export const openDictation = (
       events.onPreparing?.(msg.stage ?? '', typeof msg.percent === 'number' ? msg.percent : 0);
     } else if (msg.type === 'partial' && typeof msg.text === 'string') {
       events.onPartial(msg.text);
+    } else if (msg.type === 'notice') {
+      events.onNotice?.(msg.code ?? '', msg.message ?? '');
     } else if (msg.type === 'final' && typeof msg.text === 'string') {
       end();
       events.onFinal(msg.text);

@@ -19,8 +19,10 @@ import { t } from '@/next/i18n';
 import {
   patchSettings,
   useVoiceSettings,
+  withVoiceEngine,
   type PatchResult,
   type VoiceEngineId,
+  type VoiceSettings,
   type VoiceWord,
 } from '@/next/stores/me';
 import type { MachineId } from '@/next/protocol/v2';
@@ -103,13 +105,14 @@ export const VoicePage = ({ machine }: { machine: MachineId }) => {
   };
 
   // Pessimistic: the choice moves when the account has kept it.
-  const onVoiceEngine = (next: VoiceEngineId) => {
+  const saveVoice = (next: VoiceSettings) => {
     setVoiceBusy(true);
-    void patchSettings({ voice: { ...voice, engine: next } }).then((res) => {
+    void patchSettings({ voice: next }).then((res) => {
       setVoiceBusy(false);
       if (res.r !== 'accepted') toast(refusalText(res), { tone: 'error' });
     });
   };
+  const onVoiceEngine = (next: VoiceEngineId) => saveVoice(withVoiceEngine(voice, next));
 
   const onWords = async (words: VoiceWord[]): Promise<string | null> => {
     const res = await patchSettings({ voice: { ...voice, words } });
@@ -146,6 +149,7 @@ export const VoicePage = ({ machine }: { machine: MachineId }) => {
         speechKeys={speech.state.k === 'ready' ? speech.state.keys : null}
         voiceBusy={voiceBusy}
         onVoiceEngine={onVoiceEngine}
+        onLive={(live) => saveVoice({ ...voice, live })}
         onWords={onWords}
         onDevice={(deviceId) => setVoicePrefs({ deviceId })}
         onLang={(lang) => setVoicePrefs({ lang })}

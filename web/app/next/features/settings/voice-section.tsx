@@ -2,7 +2,7 @@
 // what recognizes there — the built-in whisper with its model, or a server of the person's own that speaks OpenAI's
 // API — and the microphone and the language of this browser.
 import { useId, useState } from 'react';
-import { FormError, Group, MenuRow, Row, SegRow, SetButton } from '@/next/features/settings/rows';
+import { FormError, Group, MenuRow, Row, SegRow, SetButton, SwitchRow } from '@/next/features/settings/rows';
 import {
   VOICE_ENGINES,
   type IVoiceEngine,
@@ -45,6 +45,8 @@ export interface IVoiceSectionProps {
   speechKeys: SpeechKeys | null;
   voiceBusy: boolean;
   onVoiceEngine: (engine: VoiceEngineId) => void;
+  /** Whether the ChatGPT plan's model gets the recording while the person speaks. */
+  onLive: (live: boolean) => void;
   /** Saves the whole dictionary; resolves with the reason in words, null when kept. */
   onWords: (words: VoiceWord[]) => Promise<string | null>;
   onDevice: (id: string | null) => void;
@@ -183,6 +185,7 @@ const VoiceSection = ({
   speechKeys,
   voiceBusy,
   onVoiceEngine,
+  onLive,
   onWords,
   onDevice,
   onLang,
@@ -221,6 +224,15 @@ const VoiceSection = ({
           busy={voiceBusy}
           onPick={(value) => onVoiceEngine(value as VoiceEngineId)}
         />
+        {voice.engine === 'chatgpt' && (
+          <SwitchRow
+            label={t('next.settings.voice.live')}
+            hint={t(voice.live ? 'next.settings.voice.live.on' : 'next.settings.voice.live.off')}
+            on={voice.live === true}
+            busy={voiceBusy}
+            onChange={onLive}
+          />
+        )}
       </Group>
       <DictionaryGroup words={voice.words} onSave={onWords} />
       {engine && (
