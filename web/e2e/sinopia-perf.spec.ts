@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 
 import { expect, type Frame, type Page, test } from '@playwright/test';
 
-import { agreeApp, makeSlides, SLIDES } from './deck-rig';
+import { agreeApp, makeSlides, SLIDE_FRAME, SLIDES } from './deck-rig';
 import { type Runtime, startRuntime } from './runtime';
 
 const OUT = process.env.SINOPIA_PERF ?? '';
@@ -93,7 +93,7 @@ const clear = async (p: Page) => {
 };
 
 const slideFrame = async (p: Page): Promise<Frame> => {
-  const handle = await p.locator('iframe.hx-deck__frame').last().elementHandle({ timeout: 30_000 });
+  const handle = await p.locator(SLIDE_FRAME).elementHandle({ timeout: 30_000 });
   const frame = await handle?.contentFrame();
   if (!frame) throw new Error('no frame in the slide');
   return frame;
@@ -108,8 +108,7 @@ const shows = (p: Page, head: string) =>
     .poll(
       async () => {
         const handle = await p
-          .locator('iframe.hx-deck__frame')
-          .last()
+          .locator(SLIDE_FRAME)
           .elementHandle({ timeout: 2_000 })
           .catch(() => null);
         const frame = await handle?.contentFrame();

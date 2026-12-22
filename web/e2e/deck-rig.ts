@@ -13,6 +13,10 @@ import { freePort, type Runtime } from './runtime';
 
 const TAG = 'harnessly-design';
 
+/** The slide on screen. The deck keeps the other slides loaded ahead in frames nobody sees, in the order they came in:
+ *  the last frame of the page is any of them. */
+export const SLIDE_FRAME = 'iframe.hx-deck__frame[data-top="1"]';
+
 export const SLIDES = [
   { title: 'Cover', head: 'Acme quarterly review', body: 'Where we are and where we go' },
   { title: 'Statement', head: 'One protocol for every service', body: 'Keys stay with the team' },

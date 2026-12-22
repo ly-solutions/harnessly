@@ -11,9 +11,10 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { expect, type Frame, type Page, type Request, test } from '@playwright/test';
+import { expect, type Page, type Request, test } from '@playwright/test';
 
-import { agreeApp, makeSlides, SLIDES } from './deck-rig';
+import { SEEN_ALL } from '../app/next/features/whats-new/seen';
+import { agreeApp, makeSlides, SLIDE_FRAME, SLIDES } from './deck-rig';
 import { type Runtime, startRuntime } from './runtime';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -51,12 +52,8 @@ const nextReport = (p: Page, ok: (s: NonNullable<ReturnType<typeof sinopiaOf>>) 
     { timeout: 30_000 },
   );
 
-const deckFrame = async (p: Page): Promise<Frame> => {
-  const handle = await p.locator('iframe.hx-deck__frame').last().elementHandle({ timeout: 30_000 });
-  const frame = await handle?.contentFrame();
-  if (!frame) throw new Error('no frame in the slide');
-  return frame;
-};
+/** The slide on screen, found anew by every step: the deck turns by changing which of its frames is on top. */
+const slide = (p: Page) => p.frameLocator(SLIDE_FRAME);
 
 const create = async (p: Page, kind: 'slides' | 'site', title: string) => {
   const made = await p.evaluate(
@@ -105,6 +102,8 @@ test.beforeAll(async ({ browser }) => {
   });
   token = readFileSync(join(rt.home, '.harnessly', 'cli-token'), 'utf8').trim();
   page = await browser.newPage();
+  // «What's new» is its own test's business: here it would stand over the board the steps press.
+  await page.addInitScript((seen) => localStorage.setItem('hx:whats-new', seen), SEEN_ALL);
   await page.goto(`${rt.url}/`);
   const setup = page.getByTestId('setup-form');
   await setup.locator('input[name=password]').fill(PASSWORD);
@@ -131,7 +130,7 @@ test('1. the open deck offers its tools to the chat’s agent and publishes the 
       (s.context?.board as { number?: number } | null)?.number === 1,
   );
   await page.goto(`${rt.url}/agents/designly/${deck.id}?chat=${deck.conv}`);
-  await expect((await deckFrame(page)).locator('h1')).toHaveText(SLIDES[0].head, { timeout: 30_000 });
+  await expect(slide(page).locator('h1')).toHaveText(SLIDES[0].head, { timeout: 30_000 });
   const report = await first;
   expect(report.postDataJSON().conversation).toBe(deck.conv);
   // The runtime keeps it: Sinopia is the host's own, on in no chat's list of apps.
@@ -148,7 +147,7 @@ test('1. the open deck offers its tools to the chat’s agent and publishes the 
     page,
     (r) => Array.isArray(r.context?.selection) && r.context.selection.length > 0,
   );
-  await (await deckFrame(page)).locator('p').click();
+  await slide(page).locator('p').click();
   const sel = sinopiaOf(await selected)!;
   expect((sel.context?.selection as { text?: string }[])[0].text).toContain(SLIDES[0].body);
 });
@@ -171,7 +170,7 @@ test('2. the agent’s show_board turns the deck, and its answer goes back', asy
   };
   expect(answer.id).toBe('call-1');
   expect(answer.result?.number).toBe(3);
-  await expect((await deckFrame(page)).locator('h1')).toHaveText(SLIDES[2].head, { timeout: 30_000 });
+  await expect(slide(page).locator('h1')).toHaveText(SLIDES[2].head, { timeout: 30_000 });
   await nextReport(page, (r) => (r.context?.board as { number?: number } | null)?.number === 3);
   await page.unroute('**/apps/page-calls?**');
 });
@@ -197,6 +196,8 @@ test('3. the Cashback card: a bound element opens the inspector on its field, an
   if (!board) throw new Error('no board frame');
   const title = board.locator('[data-hl-field="title"]');
   await expect(title).toHaveText('Кафе и рестораны', { timeout: 30_000 });
+  // The app is on in the board: from here on a click on a bound element is the app's (before, it is the board's own).
+  await expect(board.locator('html[data-tk-hl]')).toBeAttached({ timeout: 30_000 });
   await title.click();
   // The inspector of the app opens on the clicked field.
   const inspector = page.frameLocator('.hx-sinopia iframe').last();
