@@ -477,6 +477,8 @@
   "next.settings.checks.copied": "Команда скопирована",
   "next.settings.checks.fixed": "Исправлено",
   "next.settings.checks.fixFailed": "Не получилось исправить: выполните команду в терминале",
+  "next.settings.checks.passed": "В порядке",
+  "next.settings.checks.failed": "Требует настройки",
   "next.settings.checks.tmux": "Нет tmux 2.9 или новее",
   "next.settings.checks.tmux.hint": "В tmux живут агенты: без него чаты не запускаются",
   "next.settings.checks.git": "Нет git",

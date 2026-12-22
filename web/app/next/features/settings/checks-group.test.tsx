@@ -3,7 +3,12 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { pinLocale, t } from '@/next/i18n';
 import ChecksGroup from '@/next/features/settings/checks-group';
-import { KNOWN_CHECKS, readChecks, type IMachineCheck } from '@/next/features/settings/machine-checks';
+import {
+  KNOWN_CHECKS,
+  readChecks,
+  shortCheckSub,
+  type IMachineCheck,
+} from '@/next/features/settings/machine-checks';
 
 beforeAll(() => pinLocale('en'));
 afterEach(cleanup);
@@ -32,6 +37,26 @@ describe('the words of the installation checks', () => {
       expect(en).not.toMatch(/[а-я]/);
       expect(ru).toMatch(/[а-я]/);
     }
+  });
+});
+
+describe('the line under a check in the list of the machine', () => {
+  afterEach(() => pinLocale('en'));
+  const own = check({ id: 'custom:sec', title: 'Secret check', source: 'installation' });
+  it.each([
+    ['en', { ...own, ok: false }, 'Needs attention'],
+    ['en', own, 'In order'],
+    ['en', check({ ok: false }), 'Needs attention'],
+    ['en', check({}), 'Installed'],
+    ['en', check({ id: 'browser' }), 'Installed'],
+    ['ru', { ...own, ok: false }, 'Требует настройки'],
+    ['ru', own, 'В порядке'],
+    ['en', { ...own, detail: 'connected' }, 'connected'],
+    ['en', { ...own, description: 'The tunnel' }, 'The tunnel'],
+    ['en', check({ id: 'browser', detail: 'Chrome/140.0.1' }), 'Chrome 140'],
+  ] as const)('%s %o', (lang, c, want) => {
+    pinLocale(lang);
+    expect(shortCheckSub(c)).toBe(want);
   });
 });
 

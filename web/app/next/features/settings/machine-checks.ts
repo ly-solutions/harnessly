@@ -106,6 +106,22 @@ export const checkLabel = (c: IMachineCheck): string =>
 export const checkHint = (c: IMachineCheck): string =>
   configuredText(c, 'description') || (ownWords(c, '.hint') ?? c.description ?? '');
 
+/** A check of the installation's own, with a script of its own. */
+export const isCustomCheck = (c: IMachineCheck): boolean => c.id.startsWith(CUSTOM_CHECK_PREFIX);
+
+/** The one line under a check's name in the machine's list: what was seen when it is short, else a word of the page's. */
+export const shortCheckSub = (c: IMachineCheck): string => {
+  const said = configuredText(c, 'description');
+  if (!c.ok) return said || t('next.settings.checks.failed');
+  const seen = c.detail.length <= 36 ? c.detail : '';
+  if (isCustomCheck(c)) return seen || said || t('next.settings.checks.passed');
+  if (c.id.toLowerCase().includes('browser')) {
+    const m = /Chrome\/([\d.]+)/i.exec(c.detail);
+    return m ? `Chrome ${m[1].split('.')[0]}` : t('next.settings.design.installed');
+  }
+  return seen || t('next.settings.design.installed');
+};
+
 /** The checks «Fix all» puts right: a fix of the installation's own runs only by its own button. */
 export const fixableTogether = (checks: readonly IMachineCheck[]): IMachineCheck[] =>
   checks.filter((c) => !c.ok && c.fixable && c.source !== 'installation');

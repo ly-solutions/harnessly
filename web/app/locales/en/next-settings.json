@@ -475,6 +475,8 @@
   "next.settings.checks.copied": "Command copied",
   "next.settings.checks.fixed": "Fixed",
   "next.settings.checks.fixFailed": "Could not fix it: run the command in a terminal",
+  "next.settings.checks.passed": "In order",
+  "next.settings.checks.failed": "Needs attention",
   "next.settings.checks.tmux": "No tmux 2.9 or newer",
   "next.settings.checks.tmux.hint": "The agents live in tmux: without it chats do not start",
   "next.settings.checks.git": "No git",

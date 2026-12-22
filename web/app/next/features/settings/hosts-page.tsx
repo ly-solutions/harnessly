@@ -6,10 +6,11 @@ import { markOf, type TChangedMarks } from '@/next/features/settings/changed-mar
 import FoldersGroup from '@/next/features/settings/folders-group';
 import {
   configuredText,
-  CUSTOM_CHECK_PREFIX,
+  isCustomCheck,
   fixableTogether,
   installActionOfCheck,
   checkLabel,
+  shortCheckSub,
   type IMachineCheck,
 } from '@/next/features/settings/machine-checks';
 import type { IMachineRow } from '@/next/features/settings/machines';
@@ -377,8 +378,6 @@ export interface IHostDetailPageProps {
   onCopyCommand?: (command: string) => void;
 }
 
-const isCustomCheck = (c: IMachineCheck): boolean => c.id.startsWith(CUSTOM_CHECK_PREFIX);
-
 // All icon names here MUST exist in web/app/next/styles/icons.css (missing icon renders as a solid square).
 const iconForCheck = (c: IMachineCheck): string => {
   const id = c.id.toLowerCase();
@@ -431,18 +430,6 @@ const isInternalProbeCheck = (c: IMachineCheck): boolean => {
     return true;
   }
   return false;
-};
-
-const shortCheckSub = (c: IMachineCheck): string => {
-  const said = configuredText(c, 'description');
-  if (!c.ok) return said || 'Требует настройки';
-  if (isCustomCheck(c)) return (c.detail.length <= 36 && c.detail) || said || 'Установлен';
-  if (c.id.toLowerCase().includes('browser')) {
-    const m = /Chrome\/([\d.]+)/i.exec(c.detail);
-    return m ? `Chrome ${m[1].split('.')[0]}` : 'Установлен';
-  }
-  if (!c.detail || c.detail.length > 36) return 'Установлен';
-  return c.detail;
 };
 
 const checkTitle = (c: IMachineCheck): string => {
