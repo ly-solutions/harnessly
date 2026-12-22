@@ -45,6 +45,15 @@ All notable changes to this project are documented here. The format follows
   `harnessly settings get sync.providers` says the same, `RUNTIME_PROVIDERS_SYNC` sets it for a machine. Claude sign-ins,
   local servers, accounts with a proxy and accounts that were on a handed-over machine stay where they are. Keys lie only
   in the safe, each with the one server it is for.
+- Connections and Claude's memory follow the person as the accounts do. A new machine has the trackers, wikis and code
+  hosts of its person with working credentials without anybody opening a page (docs/connections.md «On every machine of
+  the person»): the credentials of a connection made before the hub's safe move into it, a clash of two connections holds
+  that pair only, and connections that were on a handed-over machine are not published. The setting `sync.connections` and
+  `RUNTIME_CONNECTIONS_SYNC` switch it. Memory notes come at the start of the runtime for every project that has a folder
+  on the machine, every ten minutes and after a turn of Claude (docs/hub/memory-sync.md); the setting `sync.memory`
+  switches it. `harnessly connections` and `harnessly memory` say the state, what waits and what is held; Settings →
+  Machines shows accounts, connections and memory in one group.
+- `POST /agent/memory/projects`: the projects a machine's person has notes of, with their count and last change.
 - The hub's rollout switch `providers-shared`, and with it `connections-shared`, is on when no row speaks. A row with
   `enabled = false` keeps its machines apart, as before.
 - «Что нового» as slides: one card per feature, leafed to the right by a swipe, the arrows or the arrow keys,
@@ -178,6 +187,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- A memory note with an unmerged `<name>.conflict-*.md` beside it is neither sent nor replaced until the copy is deleted.
+  Before, the next sync sent the local version over the other machine's. A note that cannot be read or is longer than
+  256 KiB no longer counts as deleted.
+- With `autoMemoryDirectory` set in Claude Code's settings, memory syncs only by `harnessly memory sync`.
 - The agent's browser keeps no network rule of its own: its egress proxy is gone, so Chrome reaches private networks
   and every port of `localhost`, and what it may reach is the deployment's network to decide. A proxy for it goes in
   `RUNTIME_BROWSER_CHROME_ARGS` (`--proxy-server`, `--proxy-bypass-list`). `RUNTIME_PREVIEW_PRIVATE_HOSTS` is gone
