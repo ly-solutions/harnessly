@@ -132,8 +132,9 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 
 - Russian names in a zip made by Windows are readable whatever the language of the runtime: the old Cyrillic encoding is
-  told from the Western one by the bytes of the archive's names. Only names too short to tell («да.txt» alone in an
-  archive) still follow `RUNTIME_LOCALE`.
+  told from the Western one by the bytes of the archive's names, also when they happen to be valid UTF-8 («резюме.doc»).
+  Only names too short to tell still follow `RUNTIME_LOCALE`: «да.txt» alone in an archive, or «ход.txt», whose bytes are
+  an everyday Chinese character.
 - The summary of a finished turn is written by the chat's own agent, on the chat's own account, as its title is: a chat of
   Antigravity or one on a backend profile was summed up by the machine's Claude, which the person may not have. The note
   of a handoff is likewise not asked of Claude for a chat of Antigravity, which cannot write one.

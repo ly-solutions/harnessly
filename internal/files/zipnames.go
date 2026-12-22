@@ -2,11 +2,15 @@ package files
 
 import (
 	"archive/zip"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
+	"golang.org/x/text/encoding"
 	"golang.org/x/text/encoding/charmap"
+	"golang.org/x/text/encoding/japanese"
+	"golang.org/x/text/encoding/simplifiedchinese"
 
 	"github.com/ly-solutions/harnessly/internal/locale"
 )
@@ -16,6 +20,9 @@ import (
 // Western name has one or two of them among plain letters («Käse», «café»); and half of the Russian letters are signs
 // and pictures of a frame in CP437. One archive is of one machine, so its names are weighed together, and a short name
 // that says nothing by itself («да.txt») is read as the others are. When all of them say nothing, the locale decides.
+//
+// Some Russian words happen to be valid UTF-8 («резюме» is a digit of Hindi and a character of no language), and an old
+// archive does not say that a name is not UTF-8. Such a name is Russian when it reads as nothing in UTF-8.
 
 // zipPage is the code page of an archive's old names.
 type zipPage struct{ cyrillic bool }
@@ -25,13 +32,24 @@ const utf8Name = 0x800
 
 func zipPageOf(files []*zip.File) zipPage {
 	var all nameSigns
+	inUTF8, unlikely := false, 0
 	for _, f := range files {
-		if !utf8.ValidString(f.Name) {
-			s := signsOf(f.Name)
+		s := signsOf(f.Name)
+		switch {
+		case !utf8.ValidString(f.Name):
 			all.cyrillic += s.cyrillic
 			all.western += s.western
 			all.maybeWestern += s.maybeWestern
+		case f.Flags&utf8Name != 0 || s == nameSigns{}:
+		case !s.onlyCyrillic():
+			// Its bytes are no Russian name: this program writes UTF-8 without saying so.
+			inUTF8 = true
+		case !readsUTF8(f.Name):
+			unlikely += s.cyrillic
 		}
+	}
+	if !inUTF8 {
+		all.cyrillic += unlikely
 	}
 	return zipPage{cyrillic: all.isCyrillic(locale.Russian())}
 }
@@ -44,8 +62,7 @@ func (p zipPage) name(f *zip.File) string {
 	if !old && p.cyrillic && f.Flags&utf8Name == 0 {
 		// Three Russian letters may happen to be a character of UTF-8 («сон»): among names of CP866 they are what they
 		// look like there.
-		s := signsOf(name)
-		old = s.cyrillic > 0 && s.western+s.maybeWestern == 0 && s.other == 0
+		old = signsOf(name).onlyCyrillic() && !strings.ContainsFunc(name, emoji)
 	}
 	if old {
 		page := charmap.CodePage437
@@ -79,6 +96,46 @@ func (s nameSigns) isCyrillic(russianLocale bool) bool {
 	}
 	return russianLocale
 }
+
+// onlyCyrillic: every word above ASCII reads as a Russian one.
+func (s nameSigns) onlyCyrillic() bool {
+	return s.cyrillic > 0 && s.western+s.maybeWestern == 0 && s.other == 0
+}
+
+// readsUTF8 says that a word above ASCII of a name is likely one in UTF-8: letters of one script, or a single character
+// that is a word by itself.
+func readsUTF8(name string) bool {
+	for _, word := range strings.FieldsFunc(name, func(r rune) bool { return r < utf8.RuneSelf }) {
+		if runes := []rune(word); emoji(runes[0]) || len(runes) == 1 && commonHan(runes[0]) || len(runes) > 1 && oneScript(runes) {
+			return true
+		}
+	}
+	return false
+}
+
+func oneScript(runes []rune) bool {
+	for _, script := range unicode.Scripts {
+		if unicode.Is(script, runes[0]) {
+			return !slices.ContainsFunc(runes, func(r rune) bool {
+				return !unicode.Is(script, r) || !unicode.IsLetter(r) && !unicode.IsMark(r)
+			})
+		}
+	}
+	return false
+}
+
+// commonHan is a character of everyday Chinese or Japanese: of the first level of GB 2312 or JIS X 0208. «ход» is one of
+// them, «чек» and «цел» are not.
+func commonHan(r rune) bool {
+	in := func(e encoding.Encoding, from, to, trail byte) bool {
+		b, err := e.NewEncoder().Bytes([]byte(string(r)))
+		return err == nil && len(b) == 2 && b[0] >= from && b[0] <= to && b[1] >= trail
+	}
+	return unicode.Is(unicode.Han, r) && (in(simplifiedchinese.GBK, 0xB0, 0xD7, 0xA1) || in(japanese.ShiftJIS, 0x88, 0x98, 0x40))
+}
+
+// emoji are the pictures and arrows a phone's keyboard writes; their bytes are «ЁЯША» and «тмЕ».
+func emoji(r rune) bool { return r >= 0x1F000 && r < 0x1FB00 || r >= 0x2B05 && r <= 0x2B55 }
 
 func asciiLetter(b byte) bool { return b|0x20 >= 'a' && b|0x20 <= 'z' }
 

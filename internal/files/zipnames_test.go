@@ -74,7 +74,24 @@ func TestOldNamesOfAZipAreReadByTheirBytes(t *testing.T) {
 		// Names that say nothing by themselves are read as the others of the archive.
 		{ru, []string{"да.txt", "ТЗv2.docx", "я.png", "РЖД.txt", "Смета.xlsx"}},
 		// Three letters that happen to be one character of UTF-8, and a name another program added in UTF-8.
-		{ru, []string{"сон.txt", "том 1/раб.txt", "Привет.txt", "utf8:Zoë – копия.txt", "raw:Отчёт – копия.txt", "raw:大.txt"}},
+		{ru, []string{"сон.txt", "том 1/раб.txt", "Привет.txt", "utf8:Zoë – копия.txt", "raw:Отчёт – копия.txt", "raw:大.txt", "raw:😀.png"}},
+		// Whole names that happen to be valid UTF-8, alone in their archive.
+		{ru, []string{"резюме.doc"}},
+		{ru, []string{"чек.jpg"}},
+		{ru, []string{"Ёлка.jpg"}},
+		{ru, []string{"сон.txt"}},
+		{ru, []string{"тип.txt", "ход.txt"}},
+		{ru, []string{"сон и чек.txt"}},
+
+		// The same names of a program that writes UTF-8 without saying so.
+		{ru, []string{"raw:天.txt"}},
+		{ru, []string{"raw:室.txt"}},
+		{ru, []string{"raw:審.txt"}},
+		{ru, []string{"raw:मन.txt"}},
+		{ru, []string{"raw:😀.png"}},
+		{ru, []string{"raw:⬛.png"}},
+		{ru, []string{"raw:祪.txt", "raw:中文.txt"}},
+		{ru, []string{"raw:Отчёт.txt", "raw:café.txt", "raw:тип.txt"}},
 
 		// Western names: letters among plain ones, at either end of a word, two in a row, alone.
 		{us, []string{"Käse.txt"}},
@@ -121,6 +138,9 @@ func TestOldNamesOfAZipAreReadByTheirBytes(t *testing.T) {
 		{ru, "да.txt", "ñá.txt", "да.txt"},
 		{ru, "ТЗv2.docx", "Æçv2.docx", "ТЗv2.docx"},
 		{ru, "я.txt", "∩.txt", "я.txt"},
+		// These three letters are an everyday character of Chinese and Japanese.
+		{ru, "ход.txt", "室.txt", "ход.txt"},
+		{ru, "чек.jpg", "чек.jpg", "чек.jpg"},
 		{ru, "Смета.xlsx", "Смета.xlsx", "Смета.xlsx"},
 		{us, "Käse.txt", "Käse.txt", "Käse.txt"},
 		{us, "café.txt", "café.txt", "café.txt"},
