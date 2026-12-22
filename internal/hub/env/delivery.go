@@ -183,10 +183,10 @@ func (s *Service) machineListMemo(w *world, spaceID string, m store.Machine, mem
 		return v
 	}
 	items := MachineItems(w, spaceID, m.TeamID, owner, setup, ex)
-	out := wantList{items: items, hashes: []string{hubproto.EnvSetHashWith(hubproto.EnvHash(items), AppsConsentFor(w.org, ex), LinksFor(w.org, ex))}}
+	out := wantList{items: items, hashes: []string{hubproto.EnvSetHashWith(hubproto.EnvHash(items), AppsConsentFor(w.org, ex), LinksFor(w.org, ex), nil)}}
 	if !known {
 		full := MachineItems(w, spaceID, m.TeamID, owner, true, All)
-		out.hashes = append(out.hashes, hubproto.EnvSetHashWith(hubproto.EnvHash(full), AppsConsentFor(w.org, All), LinksFor(w.org, All)))
+		out.hashes = append(out.hashes, hubproto.EnvSetHashWith(hubproto.EnvHash(full), AppsConsentFor(w.org, All), LinksFor(w.org, All), nil))
 		if len(items) == 0 {
 			out.items = full
 		}

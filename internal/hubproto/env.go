@@ -61,6 +61,9 @@ type EnvSet struct {
 	// Links are the organization's integrations for the chat's links: only a machine whose hello has
 	// FeatureEnvLinks is sent them, and only when the organization named any.
 	Links *LinkSettings `json:"links,omitempty"`
+	// Installation is what the hub's operator declared for the machines (docs/hub/installation.md): only a machine whose
+	// hello has FeatureEnvInstallation is sent it.
+	Installation *InstallationBlock `json:"installation,omitempty"`
 }
 
 // FeatureEnvLinks is in `hello` when the agent keeps EnvSet.Links and hands them to its runtime.
@@ -95,16 +98,23 @@ func (l *LinkSettings) Empty() bool {
 		l.BoardsURL == "" && l.MarkURL == ""
 }
 
-// EnvSetHashWith is EnvSetHash with the organization's links: none leaves the hash as EnvSetHash makes it, so a machine
-// that never had links holds the same hash as before; any makes another one, so a change of them reaches the machine
-// the way a change of the list does.
-func EnvSetHashWith(itemsHash, appsConsent string, links *LinkSettings) string {
+// EnvSetHashWith is EnvSetHash with the organization's links and the installation's block: one that is empty leaves the
+// hash as it is without it, so a machine that never had them holds the same hash as before; any makes another one, so a
+// change of them reaches the machine the way a change of the list does.
+func EnvSetHashWith(itemsHash, appsConsent string, links *LinkSettings, inst *InstallationBlock) string {
 	h := EnvSetHash(itemsHash, appsConsent)
-	if links.Empty() {
-		return h
+	if !links.Empty() {
+		h = hashPart(h, "links", links)
 	}
-	raw, _ := json.Marshal(links)
-	sum := sha256.Sum256([]byte(h + "\nlinks=" + string(raw)))
+	if !inst.Empty() {
+		h = hashPart(h, "installation", inst)
+	}
+	return h
+}
+
+func hashPart(h, name string, part any) string {
+	raw, _ := json.Marshal(part)
+	sum := sha256.Sum256([]byte(h + "\n" + name + "=" + string(raw)))
 	return hex.EncodeToString(sum[:])
 }
 

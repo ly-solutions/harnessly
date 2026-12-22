@@ -53,7 +53,7 @@ func TestLinksGoOnlyToMachinesThatKeepThem(t *testing.T) {
 	if got.Links == nil || got.Links.StandDomain != "preview.example.com" || got.Links.TrackerURL != "https://tracker.example.com" {
 		t.Fatalf("the machine that keeps links got %+v", got.Links)
 	}
-	if got.Hash != hubproto.EnvSetHashWith(hubproto.EnvHash(got.Items), "", got.Links) || got.Hash == first.Hash || got.Rev <= first.Rev {
+	if got.Hash != hubproto.EnvSetHashWith(hubproto.EnvHash(got.Items), "", got.Links, nil) || got.Hash == first.Hash || got.Rev <= first.Rev {
 		t.Fatalf("the links come with their hash and a new revision: %+v", got)
 	}
 	sentOld := oldLink.count()

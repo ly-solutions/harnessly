@@ -266,7 +266,7 @@ func TestEnvKeeperKeepsTheLinks(t *testing.T) {
 	if _, err := k.Set(hubproto.EnvSet{Rev: 1, Hash: plain, Items: items, Links: links}); err == nil {
 		t.Fatal("links under the items' hash were taken")
 	}
-	with := hubproto.EnvSetHashWith(plain, "", links)
+	with := hubproto.EnvSetHashWith(plain, "", links, nil)
 	st, err := k.Set(hubproto.EnvSet{Rev: 1, Hash: with, Items: items, Links: links})
 	if err != nil || st.Hash != with {
 		t.Fatalf("set: %+v %v", st, err)

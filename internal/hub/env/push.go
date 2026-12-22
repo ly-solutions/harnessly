@@ -383,7 +383,7 @@ func (p *Pusher) pushOne(ctx context.Context, st store.Store, machineID string, 
 	items := MachineItems(w, sp.ID, m.TeamID, st.AsPerson(ctx, m).CreatedBy, setup, ex)
 	consent := AppsConsentFor(w.org, ex)
 	links := LinksFor(w.org, ex)
-	hash := hubproto.EnvSetHashWith(hubproto.EnvHash(items), consent, links)
+	hash := hubproto.EnvSetHashWith(hubproto.EnvHash(items), consent, links, nil)
 	if !ok || held == hash {
 		return nil
 	}

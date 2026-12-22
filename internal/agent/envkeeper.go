@@ -52,7 +52,7 @@ func (h envHeld) setHash() string {
 	if h.Hash == "" {
 		return ""
 	}
-	return hubproto.EnvSetHashWith(h.Hash, h.AppsConsent, h.Links)
+	return hubproto.EnvSetHashWith(h.Hash, h.AppsConsent, h.Links, nil)
 }
 
 // envKeeper is the list the agent holds.
@@ -120,7 +120,7 @@ func (k *envKeeper) Set(set hubproto.EnvSet) (hubproto.EnvState, error) {
 		return hubproto.EnvState{}, fmt.Errorf("too many items")
 	}
 	itemsHash := hubproto.EnvHash(set.Items)
-	if hubproto.EnvSetHashWith(itemsHash, set.AppsConsent, set.Links) != set.Hash {
+	if hubproto.EnvSetHashWith(itemsHash, set.AppsConsent, set.Links, nil) != set.Hash {
 		return hubproto.EnvState{}, fmt.Errorf("the hash is not the list's")
 	}
 	consent := ""
