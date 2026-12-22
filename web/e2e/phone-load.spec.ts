@@ -65,14 +65,21 @@ const stub = async (p: Page) => {
     await new Promise((r) => setTimeout(r, 400));
     await route.fulfill({ json: { items: MADE, complete: true } });
   });
+  // Each answers after a pause of its own, as a loaded runtime on a weak network does.
+  const slugs = [...DOCS.map((d) => d.slug), 'board-one', 'board-two'];
+  const pause = (at: number) => new Promise((r) => setTimeout(r, 300 + at * 350));
+  // A document's name comes from the gateway's catalogue (meta-store.ts), a board's from the runtime's look at its link.
+  await p.route(/\/docs\/doc-\d+(\?|$)/, async (route) => {
+    const slug = new URL(route.request().url()).pathname.split('/').pop() ?? '';
+    await pause(slugs.indexOf(slug));
+    await route.fulfill({ json: { doc: DOCS.find((d) => d.slug === slug) } });
+  });
   await p.route(/\/link-meta\?/, async (route) => {
     const url = new URL(route.request().url()).searchParams.get('url') ?? '';
-    const at = [...DOCS.map((d) => d.slug), 'board-one', 'board-two'].findIndex((s) => url.includes(`/${s}`));
-    // Each answers after a pause of its own, as a loaded runtime on a weak network does.
-    await new Promise((r) => setTimeout(r, 300 + at * 350));
-    const doc = DOCS[at];
+    const at = slugs.findIndex((s) => url.includes(`/${s}`));
+    await pause(at);
     await route.fulfill({
-      json: { kind: 'artifact', title: doc ? doc.title : `Board ${at - DOCS.length + 1}`, description: null },
+      json: { kind: 'artifact', title: `Board ${at - DOCS.length + 1}`, description: null },
     });
   });
 };
@@ -177,11 +184,13 @@ const measure = async (
     await p.waitForTimeout(Math.max(0, at - (Date.now() - started)));
     await p.screenshot({ path: join(shots(), `${tag}-${label.replace('.', '_')}.png`) });
     out[label] = await p.evaluate(() => ({
-      cards: document.querySelectorAll('.hx-made__card').length,
-      named: [...document.querySelectorAll('.hx-made__name')].map((x) => x.textContent).length,
-      bars: document.querySelectorAll('.hx-made__name-sk').length,
+      cards: document.querySelectorAll('.hx-pmade__card').length,
+      named: [...document.querySelectorAll('.hx-pmade__name')].map((x) => x.textContent).length,
+      bars: document.querySelectorAll('.hx-pmade__name-sk').length,
     }));
   }
+  // What the shifts are measured on is there: the newest things made, each under its own name.
+  await expect(p.locator('.hx-pmade__name')).toHaveText(DOCS.slice(0, 4).map((d) => d.title));
   await p.waitForTimeout(6000);
   out.cls = await p.evaluate(() => (window as unknown as { __cls: unknown }).__cls);
   out.requests = state && 0;
@@ -199,11 +208,11 @@ test('2. cold open, then warm open, over slow 4G', async ({ browser }) => {
   const cold = await measure(browser, 'cold');
   const cls = (cold.out.cls as { total: number }).total;
   // Open and close the pane again on the same page: the block draws from what it kept.
-  await cold.p.locator('.hx-pane .hx-tochat').click();
+  await cold.p.locator('.hx-pane').getByRole('button', { name: 'Back to chat' }).click();
   await expect(cold.p.locator('.hx-pane')).toHaveCount(0);
   await cold.p.waitForTimeout(600);
   const warm = await measure(browser, 'warm', cold.p);
-  await cold.p.locator('.hx-pane .hx-tochat').click();
+  await cold.p.locator('.hx-pane').getByRole('button', { name: 'Back to chat' }).click();
   await expect(cold.p.locator('.hx-pane')).toHaveCount(0);
   // The page loaded again: only what the browser kept (localStorage) is there.
   const again = await measure(browser, 'reload', cold.p, true);
