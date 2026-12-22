@@ -70,6 +70,12 @@ All notable changes to this project are documented here. The format follows
 - A greeting or a hint the login shell prints (Ubuntu's note about sudo in a new home) is no longer taken for a part of
   the PATH, which made installed agents look missing.
 - The iOS app builds again: the push plugin imports the Swift bridge by its real name.
+- Marks drawn over a board and not sent stayed on it with no way to remove them outside the drawing mode: while they are
+  there and nothing is drawn, a strip above the board names them and has «Убрать пометки».
+- The hub wrote a chat's whole history, its usage sums and an audit line again every time a machine repeated itself, and
+  the write-ahead log filled the database's disk. The same content is now not written at all, and repeated reads of a
+  secret by one machine are one audit line an hour. New settings, both off by default: `HUB_DB_BLOBS=s3` keeps the chats'
+  pictures and the voice recordings in the hub's bucket (docs/hub/db-blobs.md), `HUB_AUDIT_DAYS` gives the audit a term.
 - Connecting the person's own Telegram account: a tile of the catalog opens that connector's form, the QR code shows
   right there after the keys, and the form says that it comes. An agent's `connection_add` and search know the
   machine's own connectors (`telegram-account`, `imap`…) and answer with the person's steps instead of «no catalog

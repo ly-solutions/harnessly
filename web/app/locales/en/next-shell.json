@@ -1995,6 +1995,8 @@
   "next.site.tool.choose": "Choose a tool",
   "next.site.draw.hint": "Drawing layer over the page",
   "next.site.draw.areaHint": "Drag a rectangle over the page",
+  "next.site.draw.left": "Marks not sent",
+  "next.site.draw.leftClear": "Remove marks",
   "next.site.draw.palette": "Drawing palette",
   "next.site.draw.tools": "Tools",
   "next.site.draw.colors": "Colour",

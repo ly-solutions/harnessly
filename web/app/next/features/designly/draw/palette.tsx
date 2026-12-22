@@ -1,5 +1,6 @@
 // The palette of a drawing: the tools, the colours, the two widths, undo and redo, «Очистить» and «Готово».
-// The words and the sending are the card's, which opens at «Готово».
+// The words and the sending are the card's, which opens at «Готово». In its place, while nothing is drawn, the word
+// about the marks that stay over the page and the way to remove them (DrawLeft).
 import Icon from '@/next/ui/icon';
 import { t } from '@/next/i18n';
 import type { IDrawing } from '@/next/features/designly/draw/use-drawing';
@@ -119,6 +120,20 @@ const DrawPalette = ({ drawing, onDone }: IDrawPaletteProps) => (
     >
       <Icon name="check" size="sm" />
       <span>{t('next.site.draw.done')}</span>
+    </button>
+  </div>
+);
+
+/** The marks made and not sent, once the palette is gone: what they are, and «Убрать пометки». */
+export const DrawLeft = ({ onClear }: { onClear: () => void }) => (
+  <div className="hx-draw-pal" role="group" aria-label={t('next.site.draw.left')}>
+    <span className="hx-draw-pal__left">
+      <Icon name="pencil" size="sm" />
+      {t('next.site.draw.left')}
+    </span>
+    <button type="button" className="hx-btn" data-size="sm" onClick={onClear}>
+      <Icon name="trash-2" size="sm" />
+      <span>{t('next.site.draw.leftClear')}</span>
     </button>
   </div>
 );

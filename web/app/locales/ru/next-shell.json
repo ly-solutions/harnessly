@@ -2063,6 +2063,8 @@
   "next.site.tool.choose": "Выбрать инструмент",
   "next.site.draw.hint": "Слой рисования поверх страницы",
   "next.site.draw.areaHint": "Протяните прямоугольник по странице",
+  "next.site.draw.left": "Пометки не отправлены",
+  "next.site.draw.leftClear": "Убрать пометки",
   "next.site.draw.palette": "Палитра рисования",
   "next.site.draw.tools": "Инструменты",
   "next.site.draw.colors": "Цвет",
