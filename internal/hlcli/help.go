@@ -109,6 +109,7 @@ INSTALLING A RELEASE
   harnessly fleet stage|activate|rollback|status|delta
                                     a runtime release rolled out to this machine, off unless RUNTIME_UPDATE_MODE=fleet
                                     (stage, switch with a health check and rollback, delta). harnessly fleet --help
+  harnessly doctor config [KEY] [--json]      what the hub's installation declared for this machine, what is in force and why
   harnessly doctor update [--json]            where this runtime's updates come from: its channel (stable or latest),
                                     the newest release of it, and why when there is none ("help doctor")
 

@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { pinLocale } from '@/next/i18n';
+import { pinLocale, t } from '@/next/i18n';
 import ChecksGroup from '@/next/features/settings/checks-group';
-import { readChecks, type IMachineCheck } from '@/next/features/settings/machine-checks';
+import { KNOWN_CHECKS, readChecks, type IMachineCheck } from '@/next/features/settings/machine-checks';
 
 beforeAll(() => pinLocale('en'));
 afterEach(cleanup);
@@ -16,6 +16,23 @@ const check = (over: Partial<IMachineCheck>): IMachineCheck => ({
   fixCommand: '',
   fixable: false,
   ...over,
+});
+
+// The runtime names a check, the page has the words: a new one without them would show its raw title.
+describe('the words of the installation checks', () => {
+  afterEach(() => pinLocale('en'));
+  it.each(['installation_peers_off', 'installation_deviation'])('%s', (id) => {
+    expect(KNOWN_CHECKS).toContain(id);
+    for (const key of [`next.settings.checks.${id}`, `next.settings.checks.${id}.hint`]) {
+      pinLocale('en');
+      const en = t(key);
+      pinLocale('ru');
+      const ru = t(key);
+      expect(en).not.toBe(key);
+      expect(en).not.toMatch(/[а-я]/);
+      expect(ru).toMatch(/[а-я]/);
+    }
+  });
 });
 
 describe('ChecksGroup', () => {

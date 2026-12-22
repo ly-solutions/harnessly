@@ -145,3 +145,46 @@ func TestDoctorUpdateShowsTheChannel(t *testing.T) {
 		t.Fatalf("an unknown flag was taken:\n%s", out)
 	}
 }
+
+// doctor config says what is in force, where it is from and what to do, in both languages.
+func TestDoctorConfig(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/cli/machine/config" || r.Header.Get("x-cli-token") != "tok" {
+			w.WriteHeader(404)
+			return
+		}
+		_, _ = w.Write([]byte(`{"source":"installation.yaml","hash":"3f9c1a2b","linked":true,"new":true,"policyFile":"/etc/harnessly/policy.toml","settings":[` +
+			`{"key":"memory","value":"on","from":"installation","applied":true,"variable":"RUNTIME_MEMORY_SYNC_URL","installation":{"value":"on","from":"installation","applyTo":"new"}},` +
+			`{"key":"messages","value":"off","from":"builtin","why":"policy_unmentioned","variable":"RUNTIME_PEER_RELAY_URL","installation":{"value":"on","from":"installation","locked":true,"applyTo":"new"}}]}`))
+	}))
+	t.Cleanup(srv.Close)
+	run := func(args ...string) (string, int) {
+		env := map[string]string{"HARNESSLY_URL": srv.URL, "HARNESSLY_CLI_TOKEN": "tok"}
+		var out bytes.Buffer
+		code := Run(append([]string{"doctor", "config"}, args...), Env{Getenv: func(k string) string { return env[k] }, Stdout: &out, Stderr: &out, Home: t.TempDir()})
+		return out.String(), code
+	}
+	out, code := run()
+	if code != 0 {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+	for _, want := range []string{
+		"machines.memory = on\n  from:         installation default (installation.yaml, hash 3f9c1a2b)\n  machine:      no line of its own (RUNTIME_MEMORY_SYNC_URL)\n  applied:      yes\n",
+		"machines.messages = off\n", "  wanted:       on, locked (installation)\n",
+		"  not applied:  /etc/harnessly/policy.toml has no `peers` line. To allow it add: peers = true",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("no %q in\n%s", want, out)
+		}
+	}
+	if out, code := run("machines.memory", "--json"); code != 0 || strings.Contains(out, `"messages"`) || !strings.Contains(out, `"memory"`) {
+		t.Errorf("one key: %d %s", code, out)
+	}
+	if out, code := run("machines.memroy"); code != 2 || !strings.Contains(out, "machines.memory") {
+		t.Errorf("an unknown key: %d %s", code, out)
+	}
+	t.Setenv("RUNTIME_LOCALE", "ru")
+	if out, _ := run(); !strings.Contains(out, "нет строки `peers`") || !strings.Contains(out, "значение установки") {
+		t.Errorf("in Russian:\n%s", out)
+	}
+}

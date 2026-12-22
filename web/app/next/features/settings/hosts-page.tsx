@@ -402,6 +402,8 @@ const SKIP_ENV_CHECKS = new Set([
   'pane_program',
   'pane_keys',
   'launch_env_reserved',
+  'installation_peers_off',
+  'installation_deviation',
 ]);
 
 const isInternalProbeCheck = (c: IMachineCheck): boolean => {

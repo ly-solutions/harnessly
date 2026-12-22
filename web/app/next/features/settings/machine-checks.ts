@@ -39,6 +39,8 @@ export const KNOWN_CHECKS = [
   'apps_boundary_kernel',
   'preview_dns',
   'launch_env_reserved',
+  'installation_peers_off',
+  'installation_deviation',
   'pane_shell',
   'pane_program',
   'pane_keys',
