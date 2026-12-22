@@ -49,11 +49,18 @@ export const PdfCanvas = ({ doc, page, width, text = false, onText }: IPdfCanvas
           canvas.getContext('2d')?.drawImage(draft, 0, 0);
           const host = textRef.current;
           if (!text || !host) return;
-          host.replaceChildren();
-          host.style.setProperty('--scale-factor', String(scale));
-          layer = new TextLayer({ textContentSource: proxy.streamTextContent(), container: host, viewport });
+          // Laid out off the page and put in whole. The engine measures every line right after it adds one, and in the page
+          // each measure made the browser work out the styles of the whole document again: seconds for a page of text.
+          const drawn = document.createElement('div');
+          layer = new TextLayer({ textContentSource: proxy.streamTextContent(), container: drawn, viewport });
           await layer.render();
-          if (!stopped) onText?.(page, host);
+          if (stopped) return;
+          const lines = document.createDocumentFragment();
+          while (drawn.firstChild) lines.append(drawn.firstChild);
+          host.style.cssText = drawn.style.cssText;
+          host.style.setProperty('--scale-factor', String(scale));
+          host.replaceChildren(lines);
+          onText?.(page, host);
         })
         .catch((failure: unknown) => {
           // A page left behind cancels its drawing; that is no failure. A page that cannot be drawn stays blank in its place.
