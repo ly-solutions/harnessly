@@ -1,0 +1,482 @@
+package installation
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+
+	"go.yaml.in/yaml/v3"
+
+	"github.com/ly-solutions/harnessly/internal/keyshape"
+)
+
+type kind int
+
+const (
+	kindObject kind = iota
+	kindMap         // any key that `key` allows, one kind of value
+	kindOnOff       // on, off, true, false → bool
+	kindEnum        // one of `values`; on and off among them are also written true and false
+	kindInt
+	kindLater // a name this version does not read
+)
+
+// field is one place of the document: what the parser takes there and what the JSON Schema says of it.
+type field struct {
+	kind kind
+	doc  string
+	// props, required and short are an object's: with short, a scalar in the object's place stands for {<short>: scalar}.
+	props    map[string]*field
+	required []string
+	short    string
+	// key checks a name of a map: "" is fine, else what is wrong. known are the names to suggest.
+	key   func(name string) string
+	known []string
+	item  *field
+	// values are an enum's; refuse says why a value that is known elsewhere cannot be used here.
+	values []string
+	refuse map[string]string
+	min    int
+	max    int
+	// def is the value of a key that is absent.
+	def any
+}
+
+// maxNodes bounds the walk: an alias repeats what it points at, and a few lines of them can stand for millions.
+const maxNodes = 50_000
+
+type parser struct {
+	source   string
+	problems []Problem
+	lines    map[string]int
+	nodes    int
+}
+
+// Parse reads the text of a document. The document is usable only when no problem is an error (Errors); all of them are
+// found at once. source is the name the messages give the text.
+func Parse(raw []byte, source string) (*Document, []Problem) {
+	p := &parser{source: source, lines: map[string]int{}}
+	if len(raw) > MaxBytes {
+		p.bad(0, "", fmt.Sprintf("the document is larger than %d KiB", MaxBytes>>10), "")
+		return nil, p.problems
+	}
+	dec := yaml.NewDecoder(bytes.NewReader(raw))
+	var doc, more yaml.Node
+	if err := dec.Decode(&doc); err != nil {
+		if errors.Is(err, io.EOF) {
+			p.bad(0, "", "the document is empty", "write at least schemaVersion: 1, or unset HUB_INSTALLATION_FILE")
+			return nil, p.problems
+		}
+		p.syntax(err)
+		return nil, p.problems
+	}
+	if err := dec.Decode(&more); err == nil {
+		p.bad(more.Line, "", "a second document in one file", "keep one document: remove the line --- and what follows it")
+	} else if !errors.Is(err, io.EOF) {
+		p.syntax(err)
+	}
+	if len(doc.Content) != 1 {
+		p.bad(0, "", "the document is empty", "write at least schemaVersion: 1")
+		return nil, p.problems
+	}
+	root := doc.Content[0]
+	p.secrets(root, "", 0)
+	d := &Document{Source: source, lines: p.lines}
+	values, clean := p.top(root)
+	for _, s := range sections {
+		if v, ok := values[s.name]; ok && clean[s.name] && s.load != nil {
+			s.load(p, v, d)
+		}
+	}
+	if len(Errors(p.problems)) > 0 {
+		p.sort()
+		return nil, p.problems
+	}
+	d.SchemaVersion = SchemaVersion
+	p.sort()
+	return d, p.problems
+}
+
+// top reads the document's own keys. clean says the table had nothing against a section.
+func (p *parser) top(root *yaml.Node) (map[string]any, map[string]bool) {
+	values, clean := map[string]any{}, map[string]bool{}
+	root = p.deref(root, "")
+	if root == nil {
+		return values, clean
+	}
+	if root.Kind != yaml.MappingNode {
+		p.bad(root.Line, "", "the document is not a mapping", "it starts with schemaVersion: 1")
+		return values, clean
+	}
+	names := []string{"schemaVersion"}
+	for _, s := range sections {
+		names = append(names, s.name)
+	}
+	pairs := p.pairs(root, "")
+	version := false
+	for _, kv := range pairs {
+		if kv.name == "schemaVersion" {
+			version = true
+			if v := p.deref(kv.value, kv.name); v != nil && (v.Kind != yaml.ScalarNode || v.Value != strconv.Itoa(SchemaVersion)) {
+				p.bad(v.Line, kv.name, "this hub reads version 1 only", "write schemaVersion: 1")
+			}
+			continue
+		}
+		i := slices.IndexFunc(sections, func(s section) bool { return s.name == kv.name })
+		if i < 0 {
+			p.unknown(kv.line, kv.name, kv.name, names)
+			continue
+		}
+		before := len(p.problems)
+		values[kv.name] = p.walk(kv.value, sections[i].field, kv.name)
+		clean[kv.name] = len(p.problems) == before
+	}
+	if !version {
+		p.bad(root.Line, "schemaVersion", "is required", "write schemaVersion: 1 as the first line")
+	}
+	return values, clean
+}
+
+// walk checks a node against its field and gives its normalized value: maps, bools, strings and ints, with the short
+// forms written out and the defaults in place. The value of a node with a problem is not used.
+func (p *parser) walk(n *yaml.Node, f *field, path string) any {
+	if n = p.deref(n, path); n == nil {
+		return nil
+	}
+	if _, seen := p.lines[path]; !seen {
+		p.lines[path] = n.Line
+	}
+	switch f.kind {
+	case kindLater:
+		p.bad(n.Line, path, "not supported by this version yet", "remove the section, or run a version of the hub that reads it")
+	case kindObject:
+		return p.object(n, f, path)
+	case kindMap:
+		return p.mapping(n, f, path)
+	case kindOnOff:
+		if s, ok := p.scalar(n, path, "on or off"); ok {
+			switch onOff(s) {
+			case "on":
+				return true
+			case "off":
+				return false
+			}
+			p.bad(n.Line, path, show(s)+" is neither on nor off", "write on or off")
+		}
+	case kindEnum:
+		s, ok := p.scalar(n, path, oneOf(f.values))
+		if !ok {
+			return nil
+		}
+		if v := onOff(s); slices.Contains(f.values, v) {
+			s = v
+		}
+		if why := f.refuse[s]; why != "" {
+			p.bad(n.Line, path, why, "")
+			return nil
+		}
+		if !slices.Contains(f.values, s) {
+			hint := "write " + oneOf(f.values)
+			if near := closest(s, f.values); near != "" {
+				hint = fmt.Sprintf("did you mean %q? The values are %s", near, oneOf(f.values))
+			}
+			p.bad(n.Line, path, show(s)+" is not a value of this field", hint)
+			return nil
+		}
+		return s
+	case kindInt:
+		if s, ok := p.scalar(n, path, "a whole number"); ok {
+			v, err := strconv.Atoi(s)
+			if err != nil || v < f.min || v > f.max {
+				p.bad(n.Line, path, fmt.Sprintf("%s is not a whole number from %d to %d", show(s), f.min, f.max), "")
+				return nil
+			}
+			return v
+		}
+	}
+	return nil
+}
+
+func (p *parser) object(n *yaml.Node, f *field, path string) any {
+	out := map[string]any{}
+	switch {
+	case n.Kind == yaml.ScalarNode && f.short != "":
+		out[f.short] = p.walk(n, f.props[f.short], path)
+	case n.Kind != yaml.MappingNode:
+		what := "a mapping"
+		if f.short != "" {
+			what = "a value or a mapping"
+		}
+		p.bad(n.Line, path, "expected "+what+", got "+kindName(n), "")
+		return nil
+	default:
+		names := make([]string, 0, len(f.props))
+		for name := range f.props {
+			names = append(names, name)
+		}
+		slices.Sort(names)
+		for _, kv := range p.pairs(n, path) {
+			at := join(path, kv.name)
+			prop := f.props[kv.name]
+			if prop == nil {
+				p.unknown(kv.line, at, kv.name, names)
+				continue
+			}
+			out[kv.name] = p.walk(kv.value, prop, at)
+		}
+		for _, name := range f.required {
+			if _, ok := out[name]; !ok {
+				p.bad(n.Line, join(path, name), "is required", "")
+			}
+		}
+	}
+	for name, prop := range f.props {
+		if _, ok := out[name]; !ok && prop.def != nil {
+			out[name] = prop.def
+		}
+	}
+	return out
+}
+
+func (p *parser) mapping(n *yaml.Node, f *field, path string) any {
+	if n.Kind != yaml.MappingNode {
+		p.bad(n.Line, path, "expected a mapping, got "+kindName(n), "")
+		return nil
+	}
+	out := map[string]any{}
+	for _, kv := range p.pairs(n, path) {
+		at := join(path, kv.name)
+		if why := f.key(kv.name); why != "" {
+			hint := ""
+			if near := closest(kv.name, f.known); near != "" {
+				hint = fmt.Sprintf("did you mean %q?", near)
+			}
+			p.bad(kv.line, at, why, hint)
+			continue
+		}
+		out[kv.name] = p.walk(kv.value, f.item, at)
+	}
+	return out
+}
+
+type pair struct {
+	name  string
+	line  int
+	value *yaml.Node
+}
+
+// pairs are the keys of a mapping, each once: a key written twice is a problem, and one taken in by a merge (<<) gives
+// way to the mapping's own.
+func (p *parser) pairs(n *yaml.Node, path string) []pair {
+	var own, merged []pair
+	seen := map[string]int{}
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		k, v := n.Content[i], n.Content[i+1]
+		if k.Tag == "!!merge" {
+			from := []*yaml.Node{v}
+			if v.Kind == yaml.SequenceNode {
+				from = v.Content
+			}
+			for _, m := range from {
+				m = p.deref(m, path)
+				if m == nil {
+					continue
+				}
+				if m.Kind != yaml.MappingNode {
+					p.bad(m.Line, path, "<< takes a mapping", "")
+					continue
+				}
+				merged = append(merged, p.pairs(m, path)...)
+			}
+			continue
+		}
+		if k.Kind != yaml.ScalarNode {
+			p.bad(k.Line, path, "a key is a plain word", "")
+			continue
+		}
+		if first, dup := seen[k.Value]; dup {
+			p.bad(k.Line, join(path, k.Value), fmt.Sprintf("written twice, the first time on line %d", first), "keep one of them")
+			continue
+		}
+		seen[k.Value] = k.Line
+		own = append(own, pair{name: k.Value, line: k.Line, value: v})
+	}
+	for _, kv := range merged {
+		if _, ok := seen[kv.name]; !ok {
+			seen[kv.name] = kv.line
+			own = append(own, kv)
+		}
+	}
+	return own
+}
+
+// deref follows an alias to what it stands for; nil once the document is too large to walk.
+func (p *parser) deref(n *yaml.Node, path string) *yaml.Node {
+	for n != nil && n.Kind == yaml.AliasNode {
+		n = n.Alias
+	}
+	p.nodes++
+	if p.nodes > maxNodes {
+		if p.nodes == maxNodes+1 {
+			p.bad(0, path, "the document is too large once its aliases are written out", "")
+		}
+		return nil
+	}
+	return n
+}
+
+func (p *parser) scalar(n *yaml.Node, path, want string) (string, bool) {
+	if n.Kind != yaml.ScalarNode || n.Tag == "!!null" {
+		p.bad(n.Line, path, "expected "+want+", got "+kindName(n), "")
+		return "", false
+	}
+	return n.Value, true
+}
+
+// secrets refuses every value and key of the document that looks like a key: only names of secrets belong in it.
+func (p *parser) secrets(n *yaml.Node, path string, depth int) {
+	if n == nil || depth > 100 {
+		return
+	}
+	switch n.Kind { // an alias is looked at where its anchor is
+	case yaml.ScalarNode:
+		if keyshape.InText(n.Value) {
+			p.problems = append(p.problems, Problem{Code: CodeSecret, Source: p.source, Line: n.Line, Path: safePath(path),
+				Message: "this looks like a key, not a name of one (value not shown)",
+				Hint:    "put the key into the safe and write the secret's name or vault:<path>#<key>; if the file was committed, replace the key"})
+		}
+	case yaml.MappingNode:
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			p.secrets(n.Content[i], path, depth+1)
+			p.secrets(n.Content[i+1], join(path, n.Content[i].Value), depth+1)
+		}
+	case yaml.SequenceNode:
+		for i, c := range n.Content {
+			p.secrets(c, fmt.Sprintf("%s[%d]", path, i), depth+1)
+		}
+	}
+}
+
+func (p *parser) bad(line int, path, message, hint string) {
+	p.problems = append(p.problems, Problem{Code: CodeField, Source: p.source, Line: line, Path: safePath(path), Message: message, Hint: hint})
+}
+
+func (p *parser) unknown(line int, path, name string, known []string) {
+	hint := "the fields here are " + strings.Join(known, ", ")
+	if near := closest(name, known); near != "" {
+		hint = fmt.Sprintf("did you mean %q?", near)
+	}
+	p.bad(line, path, "unknown field", hint)
+}
+
+var yamlLine = regexp.MustCompile(`^(?:yaml: )?(?:line (\d+): )?(.*)$`)
+
+func (p *parser) syntax(err error) {
+	line, text := 0, "not readable"
+	if m := yamlLine.FindStringSubmatch(strings.SplitN(err.Error(), "\n", 2)[0]); m != nil {
+		line, _ = strconv.Atoi(m[1])
+		if text = m[2]; keyshape.InText(text) {
+			text = "not readable"
+		}
+	}
+	p.bad(line, "", "not YAML: "+text, "check the indentation and the quotes of that line")
+}
+
+func (p *parser) sort() {
+	slices.SortStableFunc(p.problems, func(a, b Problem) int { return a.Line - b.Line })
+}
+
+// onOff is "on" or "off" for the ways YAML has of saying it, "" for anything else.
+func onOff(s string) string {
+	switch strings.ToLower(s) {
+	case "on", "true":
+		return "on"
+	case "off", "false":
+		return "off"
+	}
+	return ""
+}
+
+// show quotes a value for a message: short, and never one that looks like a key.
+func show(s string) string {
+	if keyshape.InText(s) {
+		return "the value (not shown)"
+	}
+	if r := []rune(s); len(r) > 60 {
+		s = string(r[:60]) + "..."
+	}
+	return strconv.Quote(s)
+}
+
+func safePath(path string) string {
+	if !strings.ContainsFunc(path, func(r rune) bool { return r < ' ' }) && !slices.ContainsFunc(strings.FieldsFunc(path, func(r rune) bool { return r == '.' || r == '[' || r == ']' }), keyshape.InText) {
+		return path
+	}
+	head, _, _ := strings.Cut(path, ".")
+	if keyshape.InText(head) || head == path {
+		return "(key not shown)"
+	}
+	return head + ".(key not shown)"
+}
+
+func join(path, name string) string {
+	if path == "" {
+		return name
+	}
+	return path + "." + name
+}
+
+func kindName(n *yaml.Node) string {
+	switch {
+	case n.Kind == yaml.MappingNode:
+		return "a mapping"
+	case n.Kind == yaml.SequenceNode:
+		return "a list"
+	case n.Tag == "!!null":
+		return "nothing"
+	}
+	return "one value"
+}
+
+func oneOf(values []string) string {
+	if len(values) == 1 {
+		return values[0]
+	}
+	return strings.Join(values[:len(values)-1], ", ") + " or " + values[len(values)-1]
+}
+
+// closest is the known name a misspelt one most likely means, "" for none near enough.
+func closest(name string, known []string) string {
+	best, at := "", max(1, len(name)/3)+1
+	for _, k := range known {
+		if d := distance(strings.ToLower(name), strings.ToLower(k)); d < at {
+			best, at = k, d
+		}
+	}
+	return best
+}
+
+func distance(a, b string) int {
+	row := make([]int, len(b)+1)
+	for j := range row {
+		row[j] = j
+	}
+	for i := 1; i <= len(a); i++ {
+		prev := row[0]
+		row[0] = i
+		for j := 1; j <= len(b); j++ {
+			cost := prev
+			if a[i-1] != b[j-1] {
+				cost++
+			}
+			prev = row[j]
+			row[j] = min(cost, row[j]+1, row[j-1]+1)
+		}
+	}
+	return row[len(b)]
+}

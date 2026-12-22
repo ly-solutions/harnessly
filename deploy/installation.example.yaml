@@ -1,0 +1,39 @@
+# The installation document: what this installation of harnessly does by default (docs/hub/installation.md).
+#
+# Keep it in git, check it with
+#
+#     hub config check --file installation.yaml
+#
+# point HUB_INSTALLATION_FILE at it and restart the hub. `hub config explain` says where each value came from.
+# Every section may be left out. No key or password belongs here: secrets are written by their name.
+schemaVersion: 1
+
+# What a machine does unless its own environment says otherwise. `auto` is on when the hub can serve it: the safe with
+# HUB_SECRETS_VAULT_ADDR and the flag secrets.vault, memory with HUB_MEMORY_SYNC=on, messages with HUB_PEERS=on.
+machines:
+  # Where a machine keeps the person's secrets: auto, hub or local. The short form of {value: auto, mode: default,
+  # applyTo: new}.
+  safe: auto
+  # The agents' memory on all of the person's machines: auto, on or off.
+  memory:
+    value: auto
+    applyTo: new        # new: machines registered from now on; all: the ones that exist already as well
+  # Messages between the agents of different machines: auto, on or off.
+  messages:
+    value: auto
+    mode: default       # locked: a machine whose own setting differs shows a failing check that names it
+    applyTo: new
+    approve: others     # others: a message of another person's agent waits for the owner; none: nothing waits
+  # The agents' settings, skills, hooks and rules on all of the person's machines: on or off. Hooks run code, so `on`
+  # cannot be locked: a person can always turn it off.
+  profile: off
+
+# Flags of the organizations. An organization that has not chosen gets these; with mode: locked it cannot choose.
+features:
+  secrets.vault: on
+  org.events: {value: on, mode: default}
+
+# Rollout switches when no row of the hub names them. A row always wins.
+switches:
+  # The connections a person made on one machine appear on their others. Needs the hub's safe.
+  connections-shared: on
