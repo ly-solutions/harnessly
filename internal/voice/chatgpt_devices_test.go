@@ -1,6 +1,7 @@
 package voice
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"encoding/json"
@@ -146,6 +147,14 @@ const liveStart = `{"type":"start","lang":"ru","engine":"chatgpt","live":true}`
 
 func planVoice(t *testing.T, endpoint string) (*httptest.Server, func() string) {
 	t.Helper()
+	voice, log := planRuntime(t, endpoint)
+	srv := httptest.NewServer(voice)
+	t.Cleanup(srv.Close)
+	return srv, log
+}
+
+func planRuntime(t *testing.T, endpoint string) (*Server, func() string) {
+	t.Helper()
 	// The page of these tests sends the samples themselves, so the decoder has nothing to do.
 	decoder := filepath.Join(t.TempDir(), "decoder")
 	if err := os.WriteFile(decoder, []byte("#!/bin/sh\nexec cat\n"), 0o755); err != nil {
@@ -153,7 +162,7 @@ func planVoice(t *testing.T, endpoint string) (*httptest.Server, func() string) 
 	}
 	var mu sync.Mutex
 	log := &strings.Builder{}
-	srv := httptest.NewServer(New(Config{
+	voice := New(Config{
 		FFmpeg:      decoder,
 		Credentials: func(string) (string, string, error) { return "plan-token", "acc", nil },
 		Log: func(_, msg string, kv ...any) {
@@ -165,9 +174,8 @@ func planVoice(t *testing.T, endpoint string) (*httptest.Server, func() string) 
 			o.Endpoint = endpoint
 			cloud.ChatGPT(ctx, o, audio, ev)
 		}},
-	}))
-	t.Cleanup(srv.Close)
-	return srv, func() string { mu.Lock(); defer mu.Unlock(); return log.String() }
+	})
+	return voice, func() string { mu.Lock(); defer mu.Unlock(); return log.String() }
 }
 
 // Two devices dictate on one plan at once: each gets its own words while it speaks, and one that goes away in the middle
@@ -240,5 +248,22 @@ func TestChatGPTLimitNotice(t *testing.T) {
 	d.text(`{"type":"stop"}`)
 	if m := d.until("error", ""); m["code"] != "failed" || !strings.Contains(m["message"], "limit is reached") {
 		t.Fatalf("error: %v", m)
+	}
+}
+
+// A recording recognized after its dictation broke off is not cut finer than the plan needs: less than a minute goes as one.
+func TestChatGPTWholeRecording(t *testing.T) {
+	plan, heard := planServer(t, func() int { return 0 })
+	voice, _ := planRuntime(t, plan.URL)
+	var recording []byte
+	for len(recording) < 55*32000 { // 55 s
+		recording = append(recording, spoken(1, 2, 3)...)
+	}
+	text, err := voice.Transcribe(context.Background(), bytes.NewReader(recording), "ru", "chatgpt")
+	if err != nil || strings.Count(text, "w1 w2 w3") != strings.Count(string(recording), string(spoken(1, 2, 3))) {
+		t.Fatalf("%v: %q", err, text)
+	}
+	if got := heard(); len(got) != 1 {
+		t.Fatalf("%d requests", len(got))
 	}
 }

@@ -44,8 +44,13 @@ func (s *Server) Decodes() bool { return s.ffmpeg() != "" }
 // more than 12 s at once; a whole recording is cut the same way.
 const segmentMax = 15 * time.Second
 
+// planSegmentMax is the same for the ChatGPT plan, which takes long recordings: fewer requests of a limit nobody
+// publishes, and phrases heard in their context.
+const planSegmentMax = time.Minute
+
 // Transcribe recognizes a whole recording (whatever container ffmpeg reads: webm/opus, mp4/aac, wav) and returns its
-// text, empty for silence. The recording is decoded once, cut into pieces of at most segmentMax at its quietest moments,
+// text, empty for silence. The recording is decoded once, cut into pieces of at most segmentMax (planSegmentMax for the
+// ChatGPT plan) at its quietest moments,
 // and every piece is recognized as a dictation of its own, with the engine the person picked ("" or "local" is the
 // machine's service), as the live dictation does; lang is "ru", "en" or "auto" ("" is "ru"). Nothing is written to disk.
 func (s *Server) Transcribe(ctx context.Context, audio io.Reader, lang, engine string) (string, error) {
@@ -65,8 +70,12 @@ func (s *Server) Transcribe(ctx context.Context, audio io.Reader, lang, engine s
 		}
 		return "", &Error{Message: msgCannotDecode.String() + err.Error()}
 	}
+	longest := segmentMax
+	if engine == engineChatGPT {
+		longest = planSegmentMax
+	}
 	var said []string
-	for _, piece := range splitPCM(pcm, int(segmentMax/time.Second)*sampleRate) {
+	for _, piece := range splitPCM(pcm, int(longest/time.Second)*sampleRate) {
 		text, err := s.transcribeOne(ctx, bytes.NewReader(wavOf(piece)), lang, engine)
 		if err != nil {
 			return "", err
