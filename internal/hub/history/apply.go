@@ -7,7 +7,9 @@
 package history
 
 import (
+	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"math"
@@ -229,10 +231,21 @@ func upsertConversation(ctx context.Context, q store.Q, o Owner, raw json.RawMes
 	if mine, err := ensure(ctx, q, o, id, now); err != nil || !mine {
 		return err
 	}
+	parent := parentOf(raw)
+	var record, hadParent *string
+	var have int64
+	var deleted *int64
+	if err := q.QueryRow(ctx, `SELECT record, rev, parent_id, deleted_at FROM history_conversations WHERE machine_id = ? AND conv_id = ?`,
+		o.MachineID, id).Scan(&record, &have, &hadParent, &deleted); err != nil {
+		return err
+	}
+	if record != nil && (have > rev || have == rev && deleted == nil && hadParent != nil && *hadParent == parent && sameJSON(json.RawMessage(*record), raw)) {
+		return nil // a record sent again: nothing to write (see sameJSON)
+	}
 	_, err := q.Exec(ctx, `UPDATE history_conversations SET record = ?, rev = ?, seq = ?, last_prompt_ms = ?, last_activity_ms = ?,
 		parent_id = ?, deleted_at = NULL, updated_at = ?
 		WHERE machine_id = ? AND conv_id = ? AND owner_id = ? AND (record IS NULL OR rev <= ?)`,
-		string(raw), rev, seq, nullNum(c["lastPromptAt"]), nullNum(c["lastActivityAt"]), parentOf(raw), store.Ms(now),
+		string(raw), rev, seq, nullNum(c["lastPromptAt"]), nullNum(c["lastActivityAt"]), parent, store.Ms(now),
 		o.MachineID, id, o.UserID, rev)
 	return err
 }
@@ -262,6 +275,9 @@ func changeConversation(ctx context.Context, q store.Q, o Owner, kind string, e 
 	}
 	c, ok := object(json.RawMessage(*record))
 	if !ok {
+		return nil
+	}
+	if have == rev && sameJSON(c[field], value) {
 		return nil
 	}
 	c[field] = value
@@ -392,12 +408,59 @@ func storeTurn(ctx context.Context, q store.Q, o Owner, conv string, raw json.Ra
 	if id == "" || !okS || status == "" {
 		return nil
 	}
-	_, err := q.Exec(ctx, `INSERT INTO history_turns (machine_id, conv_id, turn_id, started_ms, ended_ms, status, body) VALUES (?, ?, ?, ?, ?, ?, ?)
+	same, err := sameTurn(ctx, q, o, conv, id, started, nullNum(t["endedAt"]), status, raw)
+	if err != nil || same {
+		return err
+	}
+	_, err = q.Exec(ctx, `INSERT INTO history_turns (machine_id, conv_id, turn_id, started_ms, ended_ms, status, body) VALUES (?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (machine_id, conv_id, turn_id) DO UPDATE SET started_ms = excluded.started_ms, ended_ms = excluded.ended_ms,
 			status = excluded.status, body = excluded.body, left_after = NULL
 		WHERE history_turns.ended_ms IS NULL OR excluded.ended_ms IS NOT NULL`,
 		o.MachineID, conv, id, started, nullNum(t["endedAt"]), status, string(raw))
 	return err
+}
+
+// sameJSON says whether two objects say the same: a body the hub wrote again itself (a count followed, an output
+// kept) has its keys in another order than the machine sends them in.
+//
+// Every write of the history asks first whether the row already says it. A machine that connects again (each deploy of
+// the hub makes all of them do it) sends what it sent before, and Postgres writes a whole new row, body included, for
+// an update that changes nothing. The question is a read of its own and not a condition of the upsert, because ON
+// CONFLICT DO UPDATE locks the row, which is a write too, before it looks at its WHERE.
+func sameJSON(a, b json.RawMessage) bool {
+	if bytes.Equal(a, b) {
+		return true
+	}
+	x, okX := object(a)
+	y, okY := object(b)
+	if !okX || !okY || len(x) != len(y) {
+		return false
+	}
+	p, errP := json.Marshal(x)
+	q, errQ := json.Marshal(y)
+	return errP == nil && errQ == nil && bytes.Equal(p, q)
+}
+
+// sameTurn: the stored turn says this already, or it has ended and this is an earlier state of it.
+func sameTurn(ctx context.Context, q store.Q, o Owner, conv, id string, started int64, ended any, status string, raw json.RawMessage) (bool, error) {
+	var haveStarted int64
+	var haveEnded sql.NullInt64
+	var haveStatus, body string
+	var left *string
+	err := q.QueryRow(ctx, `SELECT started_ms, ended_ms, status, body, left_after FROM history_turns WHERE machine_id = ? AND conv_id = ? AND turn_id = ?`,
+		o.MachineID, conv, id).Scan(&haveStarted, &haveEnded, &haveStatus, &body, &left)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	at, isEnded := ended.(int64)
+	if haveEnded.Valid && !isEnded {
+		return true, nil
+	}
+	return left == nil && haveStarted == started && haveEnded == sql.NullInt64{Int64: at, Valid: isEnded} && haveStatus == status &&
+		sameJSON(json.RawMessage(body), raw), nil
 }
 
 // storeEntry upserts an entry by its stable id, keeping the higher revision.
@@ -418,6 +481,16 @@ func storeEntry(ctx context.Context, q store.Q, o Owner, conv string, raw json.R
 	}
 	rev, _ := num(x["rev"])
 	raw = keepLonger(ctx, q, o, conv, id, rev, x, raw)
+	turnID, _ := turn.(string)
+	var one int
+	switch err := q.QueryRow(ctx, `SELECT 1 FROM history_entries WHERE machine_id = ? AND conv_id = ? AND entry_id = ?
+		AND (rev > ? OR (rev = ? AND at_ms = ? AND kind = ? AND COALESCE(turn_id, '') = ? AND body = ?))`,
+		o.MachineID, conv, id, rev, rev, at, kind, turnID, string(raw)).Scan(&one); {
+	case err == nil:
+		return nil // stored already, or a later revision is (see sameJSON)
+	case !errors.Is(err, sql.ErrNoRows):
+		return err
+	}
 	_, err := q.Exec(ctx, `INSERT INTO history_entries (machine_id, conv_id, entry_id, turn_id, at_ms, rev, kind, ord, body) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (machine_id, conv_id, entry_id) DO UPDATE SET turn_id = excluded.turn_id, at_ms = excluded.at_ms, rev = excluded.rev,
 			kind = excluded.kind, body = excluded.body
@@ -436,6 +509,11 @@ func bumpCounts(ctx context.Context, q store.Q, o Owner, conv, turn string, tool
 	}
 	t, ok := object(json.RawMessage(body))
 	if !ok {
+		return nil
+	}
+	haveTools, okT := num(t["toolCount"])
+	haveSteps, okS := num(t["stepCount"])
+	if okT && okS && haveTools == tools && haveSteps == steps {
 		return nil
 	}
 	t["toolCount"], _ = json.Marshal(tools)
