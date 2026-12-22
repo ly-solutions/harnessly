@@ -226,11 +226,25 @@ so nothing changes for them. An organization made after that upgrade needs an en
 applies while the hub has one organization at most, and with several to the oldest only; a space outside any organization
 made later has it while the hub has one organization at most.
 
+**The person's lists.** Two records of the folder are no secrets of the person: `sys/connections` (their connections,
+[connections.md](connections.md#on-every-machine-of-the-person)) and `sys/providers` (their API accounts,
+[hub/store.md](hub/store.md#api-accounts)). They hold names and the names of keys, no value, and no list or command of the
+safe shows them. The hub gives them behind the rollout switches `connections-shared` and `providers-shared`, both on
+unless a row turns them off, and the machine's agent asks its kill switch and `policy.toml` before each read and write.
+The operation `who` tells a machine whose it is, as a tag of the owner with no name or address in it, and whether it came
+from somebody else: nothing of a machine moves before that answer.
+
+**A key and its server.** The server a key was typed or allowed for is written with the key in one write, so every machine
+of the person knows it. A key for another server is refused (`secret-unbound`) until the person allows it. A key kept
+before servers were written with keys works on the machine that has it as before, and is used for an account that comes
+from the list only once its server is allowed.
+
 **The journal.** Every read, write, removal and reference is an event of the space's audit journal (`secret.read`,
 `secret.write`, `secret.delete`, `secret.ref`): who, which machine, which name, whether it was refused. Never a value.
 A runtime reads its records again in the background every few minutes, so the reads of one secret by one machine with the
 same outcome are one line an hour; another machine, a refusal, a write, a removal and a reference are always lines of
-their own. `HUB_AUDIT_DAYS` ([hub/deploy.md](hub/deploy.md)) gives the journal a term; without it nothing is removed.
+their own. Of the person's two lists the changes and the refusals are written down, not each read.
+`HUB_AUDIT_DAYS` ([hub/deploy.md](hub/deploy.md)) gives the journal a term; without it nothing is removed.
 
 The hub's policy on the server:
 

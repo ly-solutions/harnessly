@@ -38,6 +38,15 @@ All notable changes to this project are documented here. The format follows
   default, as before) or `parent`. Only a chat above the one that asks may answer, and only the gate it was shown; a chat that
   must ask itself cannot allow; plans, sign-in, secrets, payments, consents and an agent's own rules stay with the person.
   The feed of the asking chat says which chat allowed or refused what.
+- The API accounts of a person (Settings → Providers) are the same on all their machines by themselves
+  (docs/hub/store.md «API accounts»): an account added, changed or removed on one machine follows to the others, and a new
+  machine gets them once it is linked. It works where the safe is the hub's (`RUNTIME_SECRETS_MODE=hub`) and is on from the
+  start; Settings → Providers has the switch, the last sync, «Sync now» and what did not travel with the reason,
+  `harnessly settings get sync.providers` says the same, `RUNTIME_PROVIDERS_SYNC` sets it for a machine. Claude sign-ins,
+  local servers, accounts with a proxy and accounts that were on a handed-over machine stay where they are. Keys lie only
+  in the safe, each with the one server it is for.
+- The hub's rollout switch `providers-shared`, and with it `connections-shared`, is on when no row speaks. A row with
+  `enabled = false` keeps its machines apart, as before.
 - «Что нового» as slides: one card per feature, leafed to the right by a swipe, the arrows or the arrow keys,
   the untold ones first and marked «Новое», a few told ones after them. Every entry is a file of its own in
   `web/app/next/features/whats-new/entries/` with both languages side by side, so two branches that each add one merge

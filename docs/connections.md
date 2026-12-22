@@ -79,8 +79,8 @@ has their connections without connecting again:
   sign-in) puts the credentials in the person's folder for every machine.
 - A machine of another person reads another folder: it never gets the record or the credentials.
 - The hub keeps the record only behind its rollout switch `connections-shared` (docs/hub/rollout-switches.md), by the
-  owner's email and the machine. Off (default) it refuses it, the machine asks again in 10 minutes and its list is its
-  own, as before. Other safe modes keep the list on the machine.
+  owner's email and the machine. It is on unless a row says otherwise; a row that turns it off makes the hub refuse the
+  record, the machine asks again in 10 minutes and its list is its own. Other safe modes keep the list on the machine.
 
 ## The primary connection
 
