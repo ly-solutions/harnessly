@@ -7,6 +7,28 @@ import {
   parseErrorText,
 } from '@/next/features/chat/error-text';
 
+interface ISharedRow {
+  from: string;
+  text: string;
+  kind: string;
+  status?: number;
+}
+// The runtime reads the same table (internal/agentproblem): one text is one trouble on both sides.
+const [shared] = Object.values(
+  import.meta.glob<ISharedRow[]>('../../../../../internal/agentproblem/testdata/errors.json', {
+    eager: true,
+    import: 'default',
+  }),
+);
+
+describe('parseErrorText: the table shared with the runtime', () => {
+  it.each(shared.map((row) => [row.from, row.kind, row] as const))('%s: %s', (_from, _kind, row) => {
+    const error = parseErrorText(row.text);
+    expect(error.kind, row.text).toBe(row.kind);
+    expect(error.status ?? undefined, row.text).toBe(row.status);
+  });
+});
+
 // The two refusals of 13.11.2026, as the agent wrote them into its transcript.
 const GUARD_INNER =
   '{"error":"Security Guardrail Triggered: Malicious MCP detected. Invalid tools: mcp__harnessly-app__page_call","operation":"forbidden"}';
@@ -116,7 +138,7 @@ describe('parseErrorText: other kinds', () => {
     ],
     [
       'API Error: 400 {"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long: 215000 tokens > 200000 maximum"}}',
-      ERROR_KIND.request,
+      ERROR_KIND.context,
       400,
       'prompt is too long: 215000 tokens > 200000 maximum',
     ],
@@ -127,7 +149,7 @@ describe('parseErrorText: other kinds', () => {
       null,
       'TypeError: fetch failed (ECONNRESET)',
     ],
-    ['Prompt is too long', ERROR_KIND.unknown, null, 'Prompt is too long'],
+    ['Prompt is too long', ERROR_KIND.context, null, 'Prompt is too long'],
   ])('%s', (text, kind, status, reason) => {
     const error = parseErrorText(text);
     expect(error.kind).toBe(kind);

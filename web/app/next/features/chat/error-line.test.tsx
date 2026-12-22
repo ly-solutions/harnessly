@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import ErrorLine, { errorHeadline, errorReason } from '@/next/features/chat/error-line';
+import ErrorLine, { errorHeadline, errorReason, errorStep } from '@/next/features/chat/error-line';
 import { parseErrorText } from '@/next/features/chat/error-text';
 import Steps from '@/next/features/chat/steps';
 import type { Entry } from '@/next/features/chat/types';
@@ -40,10 +40,25 @@ describe('ErrorLine', () => {
     expect(container.textContent).toContain('<img src=x onerror=alert(1)>');
   });
 
+  it('says the next step of a known trouble under its line, and none for an unknown one', () => {
+    const line = (text: string) => {
+      const error = parseErrorText(text);
+      return <ErrorLine error={error} headline={errorHeadline(error)} step={errorStep(error)} />;
+    };
+    const { container, rerender } = render(line('Proxy Authentication Required'));
+    expect(container.querySelector('.hx-err__text')?.textContent).toContain('The proxy refused the request');
+    expect(container.querySelector('.hx-err__step')?.textContent).toContain('HTTPS_PROXY');
+    rerender(line('Something went wrong'));
+    expect(container.querySelector('.hx-err__step')).toBeNull();
+    // The sign-in has a card with its button: no second advice.
+    rerender(line('Login expired · Please run /login'));
+    expect(container.querySelector('.hx-err__step')).toBeNull();
+  });
+
   it('offers no «Details» when the line already is the whole text', () => {
-    const error = parseErrorText('Prompt is too long');
+    const error = parseErrorText('The turn stopped early');
     const { container } = render(<ErrorLine error={error} headline={errorHeadline(error)} />);
-    expect(container.querySelector('.hx-err__text')?.textContent).toBe('Prompt is too long');
+    expect(container.querySelector('.hx-err__text')?.textContent).toBe('The turn stopped early');
     expect(container.querySelector('.hx-err__code')).toBeNull();
     expect(screen.queryByRole('button')).toBeNull();
   });

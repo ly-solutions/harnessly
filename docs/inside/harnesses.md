@@ -60,3 +60,21 @@ The page names a problem only when the machine knows it; a cause it cannot tell 
 | It closed right after the start | yes | yes | yes | its terminal, which keeps the reason |
 | It shows a screen harnessly does not know | yes | yes | no: the bridge draws its own terminal | «Open the terminal»; the screen's words stay there, they may hold account details |
 | The machine is overloaded | yes | yes | yes | wait, then «Continue sending» |
+
+### A turn that fails
+
+Each CLI words the same trouble its own way. One reading turns the words into a kind, for every agent: the runtime's
+`internal/agentproblem` and the page's `error-text.ts` go through the same table of texts
+(`internal/agentproblem/testdata/errors.json`). A text nobody knows stays as it is, with no advice.
+
+| | Claude Code | Codex | Antigravity | What the chat offers |
+| --- | --- | --- | --- | --- |
+| The sign-in expired | yes | yes | yes | a card that signs in right there; for Antigravity the command, because it signs in only by its own |
+| The plan's limit | yes, with the reset time | yes, with the reset time | by its words; the reset only when they name it, its documentation has no such error | the chat waits and goes on after the reset, or by your press |
+| The balance or the plan does not cover it | yes | yes | no: its words are not documented | what to top up; the chat is not held, no reset brings it back |
+| No network | yes | yes | yes | check the network and the proxy, «Retry turn» |
+| The proxy refuses (407, no tunnel) | yes | yes | yes | check the proxy's address and login, «Retry turn» |
+| A shield or a corporate filter answers instead of the model | yes | yes | yes | check the VPN or ask the administrator, «Retry turn» |
+| The model is overloaded or answers 5xx | yes | yes | yes | wait a minute, «Retry turn» |
+| The conversation does not fit | yes | yes | yes | `/compact` or a new chat |
+| The model is not there for the account | yes | yes | yes | choose another one |

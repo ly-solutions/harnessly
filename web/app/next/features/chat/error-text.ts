@@ -3,17 +3,30 @@
 // on the way between them printed: JSON inside JSON inside a string, a blocking HTML page, a chain of «x failed:
 // details - …», or plain words. Out comes the kind (it picks the human headline), the deepest message as one line,
 // and the status code; the raw text stays whole for «Details». Text of an unknown shape is cut short, never thrown.
+// The runtime reads the same texts by the same kinds (internal/agentproblem); its testdata/errors.json is the table both
+// tests go through.
 export const ERROR_KIND = {
   /** The agent's sign-in is gone: expired, revoked, never made. Signing in again is the cure. */
   login: 'login',
   /** A security filter on the way to the model refused the request (a tool it does not allow). */
   guard: 'guard',
+  /** The proxy itself refused to carry the request (407, no tunnel). */
+  proxy: 'proxy',
   /** A network shield (Cloudflare, a proxy's block page) did not let the request through. */
   blocked: 'blocked',
+  /** The balance or the plan does not cover the request; no reset brings that back. */
+  billing: 'billing',
+  /** The plan's quota is used up until it resets. */
+  limit: 'limit',
+  /** Too many requests at once; the next one may pass. */
   rateLimit: 'rate-limit',
   overloaded: 'overloaded',
   server: 'server',
   network: 'network',
+  /** The conversation no longer fits into the model. */
+  context: 'context',
+  /** The chosen model is not there for this account. */
+  model: 'model',
   /** The model refused the request itself (too long, malformed). */
   request: 'request',
   /** 403 that is neither a filter nor a sign-in. */
@@ -41,12 +54,25 @@ const BRACES_MAX = 8;
 
 const LOGIN_HINT = 'please run /login';
 const LOGIN_WORDS =
-  /login expired|not logged in|oauth token (has )?(been )?(expired|revoked)|authentication_error|invalid (x-)?api[- ]key|invalid bearer token|(sign|log) ?in again|logged out|token could not be refreshed/i;
+  /login expired|not logged in|oauth token (has )?(been )?(expired|revoked)|authentication_error|authentication required|invalid (x-)?api[- ]key|invalid bearer token|(sign|log) ?in again|logged out|token could not be refreshed/i;
 const GUARD_WORDS = /guardrail|malicious|invalid tools?:|security (filter|policy)|blocked by policy/i;
 const BLOCK_WORDS = /cloudflare|attention required|just a moment\b|captcha|ddos protection/i;
 const HTML_WORDS = /<!doctype html|<html[\s>]|<head[\s>]|<title[\s>]|<body[\s>]/i;
+const PROXY_WORDS =
+  /proxy[ -]authenticat|proxy authorization|proxy (connection|connect|response)\b|proxy refused|tunneling socket|tunnel (error|connection failed)|unsuccessful tunnel/i;
+const BILLING_WORDS =
+  /credit balance is too low|check your plan and billing|reached its spend limit|insufficient_quota|billing_error|payment required/i;
+const LIMIT_WORDS =
+  /hit your (\S+ ){0,2}limit\b|usage limit reached|reached your usage limit|quota exceeded|exceeded_current_quota|exhausted your (capacity|quota)|quota (will reset|exhausted)/i;
+const RATE_WORDS = /rate limit exceeded|too many requests|resource_exhausted/i;
+const BUSY_WORDS = /\boverloaded\b|\bat capacity\b|high demand/i;
+const CONTEXT_WORDS =
+  /prompt is too long|prompt_too_long|context window|context limit|context_length_exceeded|maximum context length/i;
+const MODEL_WORDS =
+  /model_not_found|selected model\b.{0,120}(not exist|not have access)|\bmodel\b[^.]{0,80}(does not exist|not found|is not supported|is not available)/i;
+const FILTER_WORDS = /content_filter/i;
 const NETWORK_WORDS =
-  /econn\w+|etimedout|enotfound|eai_again|fetch failed|connection error|socket hang up|timed? ?out|network error|\btls\b|\bcertificate\b/i;
+  /econn\w+|etimedout|enotfound|eai_again|fetch failed|connection (error|failed|refused|reset|closed)|error sending request|stream disconnected|socket hang up|timed? ?out|network (error|is unreachable)|no such host|dns error|\btls\b|\bcertificate\b/i;
 const MESSAGE_KEYS = ['message', 'error_description', 'detail', 'details', 'msg', 'reason', 'error'] as const;
 
 /** The text without the agent's «Please run /login» and the «·» that joins it to the rest. Plain string search: the
@@ -216,13 +242,19 @@ interface IFacts {
 const kindOf = ({ status, text, types, html, hinted }: IFacts): TErrorKind => {
   const has = (type: string) => types.includes(type);
   if (GUARD_WORDS.test(text)) return ERROR_KIND.guard;
+  if (status === 407 || PROXY_WORDS.test(text)) return ERROR_KIND.proxy;
   if (html || BLOCK_WORDS.test(text)) return ERROR_KIND.blocked;
   if (status === 401 || LOGIN_WORDS.test(text) || has('authentication_error')) return ERROR_KIND.login;
   // Claude asks for a login on any 403; only one the API itself signed as a refusal of this account is about it.
   if (status === 403 && has('permission_error')) return ERROR_KIND.login;
-  if (status === 429 || has('rate_limit_error')) return ERROR_KIND.rateLimit;
-  if (status === 529 || has('overloaded_error') || /\boverloaded\b/i.test(text)) return ERROR_KIND.overloaded;
+  if (status === 402 || BILLING_WORDS.test(text)) return ERROR_KIND.billing;
+  if (LIMIT_WORDS.test(text)) return ERROR_KIND.limit;
+  if (status === 429 || has('rate_limit_error') || RATE_WORDS.test(text)) return ERROR_KIND.rateLimit;
+  if (status === 529 || has('overloaded_error') || BUSY_WORDS.test(text)) return ERROR_KIND.overloaded;
+  if (CONTEXT_WORDS.test(text)) return ERROR_KIND.context;
   if ((status !== null && status >= 500) || has('api_error')) return ERROR_KIND.server;
+  if (MODEL_WORDS.test(text)) return ERROR_KIND.model;
+  if (FILTER_WORDS.test(text)) return ERROR_KIND.request;
   if (NETWORK_WORDS.test(text)) return ERROR_KIND.network;
   if (status === 403) return ERROR_KIND.denied;
   if (status !== null || has('invalid_request_error')) return ERROR_KIND.request;
@@ -257,6 +289,7 @@ export const isLoginError = (text: string | null | undefined): boolean =>
 /** A failure that a plain second try may pass: the request never reached the model, or the model was busy. */
 export const isRetryable = (kind: TErrorKind): boolean =>
   kind === ERROR_KIND.guard ||
+  kind === ERROR_KIND.proxy ||
   kind === ERROR_KIND.blocked ||
   kind === ERROR_KIND.network ||
   kind === ERROR_KIND.server ||

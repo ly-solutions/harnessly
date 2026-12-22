@@ -20,6 +20,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ly-solutions/harnessly/internal/agentproblem"
 	"github.com/ly-solutions/harnessly/internal/agents/antigravity"
 	"github.com/ly-solutions/harnessly/internal/agentstate"
 	"github.com/ly-solutions/harnessly/internal/fsguard"
@@ -906,7 +907,7 @@ func (r *Runtime) InputTurnEnded(id string, failed bool, detail string) error {
 		}
 		in := c.stopInput("")
 		if failed {
-			in = agentstate.Input{K: agentstate.StopFailure, TurnFailure: wire.TurnFailedUnknown, TurnDetail: detail}
+			in = agentstate.Input{K: agentstate.StopFailure, TurnFailure: agentproblem.Read(detail).Kind.Turn(), TurnDetail: detail}
 		}
 		c.input(in, now)
 		c.observe(now)
@@ -2318,14 +2319,12 @@ func (r *Runtime) ProjectList() []wire.Project {
 // StopFailureCode is the failure of a turn by what Claude's StopFailure hook said (its error and error_details): a
 // limit, a context too long for the model, any other refused call; "" when the hook did not say.
 func StopFailureCode(err, details string) wire.TurnFailureCode {
-	d := strings.ToLower(details)
 	switch {
 	case err == "":
 		return ""
 	case err == "rate_limit":
 		return wire.TurnFailedRateLimit
-	case strings.Contains(d, "prompt is too long") || strings.Contains(d, "prompt_too_long") ||
-		strings.Contains(d, "context window") || strings.Contains(d, "context limit"):
+	case agentproblem.Read(details).Kind == agentproblem.Context:
 		return wire.TurnFailedContextOverflow
 	case err == "unknown":
 		return wire.TurnFailedUnknown

@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ly-solutions/harnessly/internal/agentproblem"
 	"github.com/ly-solutions/harnessly/internal/agentstate"
 	"github.com/ly-solutions/harnessly/internal/chatguard"
 	"github.com/ly-solutions/harnessly/internal/feed"
@@ -1269,7 +1270,11 @@ func (c *conv) failTerminal(turnID, failure, detail string, now time.Time) {
 // turn failed with what Claude said, it did not answer.
 func (c *conv) stopInput(turnID string) agentstate.Input {
 	if detail, ok := c.fd.ErrorEnd(turnID); ok {
-		return agentstate.Input{K: agentstate.StopFailure, TurnFailure: wire.TurnFailedApiError, TurnDetail: detail}
+		code := wire.TurnFailedApiError
+		if agentproblem.Read(detail).Kind == agentproblem.Context {
+			code = wire.TurnFailedContextOverflow
+		}
+		return agentstate.Input{K: agentstate.StopFailure, TurnFailure: code, TurnDetail: detail}
 	}
 	return agentstate.Input{K: agentstate.Stop}
 }
