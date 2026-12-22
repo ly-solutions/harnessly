@@ -184,6 +184,36 @@ func TestDeckFailureIsForAPerson(t *testing.T) {
 	}
 }
 
+func TestMP4WaitsForItsBoards(t *testing.T) {
+	// The words come from a script that is asked for only once the page has loaded.
+	l := readyLibrary(t, map[string]string{"A.dc.html": `<!doctype html><html><body style="margin:0"><h1>A</h1><img src="none.png">
+<div class="sc-placeholder"></div><script>addEventListener('load',()=>{const s=document.createElement('script');s.src='late.js';document.body.append(s)})</script></body></html>`,
+		"late.js": `document.querySelector('.sc-placeholder').outerHTML='<div style="position:absolute;inset:0;background:#f00"></div>'`},
+		map[string]time.Duration{"late.js": 3 * time.Second})
+	defer l.thumbs().closeBrowser()
+	dir := t.TempDir()
+	note := ""
+	files, err := l.drawBoards(t.Context(), DeckExportRun{Lacks: func(title, what string) { note += title + ": " + what }}, "demo",
+		map[string]Page{"p": {ID: "p", Title: "A", File: "A.dc.html"}}, map[string][]int{"p": {0}}, dir, 960, func(int) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(files["p/0"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	im, err := png.Decode(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, g, _, _ := im.At(480, 270).RGBA(); r>>8 != 255 || g != 0 {
+		t.Error("the picture was taken before the board was ready")
+	}
+	if note != "A: none.png" {
+		t.Errorf("note = %q", note)
+	}
+}
+
 func TestPDFOfManyVideos(t *testing.T) {
 	ff := DeckFFmpeg()
 	if ff == "" {
