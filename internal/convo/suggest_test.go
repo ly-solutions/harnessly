@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ly-solutions/harnessly/internal/peers"
 	"github.com/ly-solutions/harnessly/internal/wire"
 )
 
@@ -255,6 +256,52 @@ func TestATurnABackgroundTaskOpenedIsHintedByThePersonsLastWords(t *testing.T) {
 	h.waited()
 	if len(h.asks) != hintAsksMost+1 {
 		t.Fatalf("asked %d times once the person wrote", len(h.asks))
+	}
+}
+
+// agentWrites is another agent's message as harnessly types it into this one.
+func agentWrites(text string) string {
+	return peers.Wrap(peers.Envelope{ID: "pm_1", Machine: "dev-box", Chat: "Проверки", Ref: "dev-box/tab-4", Via: "agent", Text: text})
+}
+
+func TestAnotherAgentsMessageIsNotThePersonsWords(t *testing.T) {
+	h := newHintRig(t)
+	h.turn("Добавь возвраты", "Возвраты готовы, проверки отданы другому чату")
+	for i := range hintAsksMost + 2 {
+		h.tick(hintGap)
+		h.turn(agentWrites("Проверка "+string(rune('а'+i))+" прошла"), "Одна проверка прошла")
+		h.suggest()
+		h.waited()
+	}
+	// The cap between two messages of the person holds, whoever else writes.
+	if len(h.asks) != hintAsksMost {
+		t.Fatalf("asked %d times, the most is %d", len(h.asks), hintAsksMost)
+	}
+	for _, ask := range h.asks {
+		if ask.Message != "Добавь возвраты" || !slices.Equal(ask.Earlier, []string{"Сделай форму оплаты"}) ||
+			!slices.Equal(ask.Replies, []string{"Одна проверка прошла"}) {
+			t.Fatalf("%+v", ask)
+		}
+	}
+	// None of those messages was written over a hint: the person's next turn has one, not held back as unused.
+	h.tick(hintGap)
+	h.turn("Почини её", "Починил")
+	h.suggest()
+	h.waited()
+	if len(h.asks) != hintAsksMost+1 || h.asks[hintAsksMost].Message != "Почини её" {
+		t.Fatalf("%d asks, the last %+v", len(h.asks), h.asks[len(h.asks)-1])
+	}
+}
+
+func TestThePersonsWordsAreToldFromAnAgentsInOneEntry(t *testing.T) {
+	h := newHintRig(t)
+	h.tick(hintGap)
+	// Claude read what waited in its queue as one prompt.
+	h.turn("Добавь возвраты\n\n"+agentWrites("Проверки прошли"), "Добавил")
+	h.suggest()
+	h.waited()
+	if len(h.asks) != 1 || h.asks[0].Message != "Добавь возвраты" {
+		t.Fatalf("%+v", h.asks)
 	}
 }
 

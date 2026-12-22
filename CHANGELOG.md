@@ -186,7 +186,7 @@ All notable changes to this project are documented here. The format follows
   commands running in the background gets one, made of the person's last words and the agent's last answer; it comes for
   a turn that ended up to 24 hours ago, not 30 minutes. A space typed into the empty field takes it, on a screen keyboard
   as on any other, and the hint shows that mark on a phone; undo takes it back. At most three small requests go out
-  between two messages of the person.
+  between two messages of the person; what other agents write to the chat counts as none of theirs.
 - The bottom row of the field on a phone: the model's name no longer shrinks to «O…» and nothing stands over its
   neighbour. A mode that is on (Ultracode, a mode of Antigravity) is its mark alone, which a tap switches off, and what
   does not fit in the line goes under it whole.

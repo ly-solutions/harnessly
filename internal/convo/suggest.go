@@ -7,7 +7,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/ly-solutions/harnessly/internal/attach"
+	"github.com/ly-solutions/harnessly/internal/peers"
 	"github.com/ly-solutions/harnessly/internal/wire"
 )
 
@@ -219,15 +219,16 @@ func (c *conv) makeHint(now time.Time) {
 // a turn that the end of a background task or another agent's message opened has none of the person's, so there they
 // are the last ones before it, and an answer it lacks is the one of the turn before.
 func (c *conv) hintTexts(turnID string) (message string, replies []string, at wire.Ms) {
-	if message, replies = c.turnTexts(turnID); message != "" {
-		return message, replies, c.rec.LastTurn.StartedAt
+	own, said := c.turnTexts(turnID)
+	if own = peers.Without(own); own != "" {
+		return own, said, c.rec.LastTurn.StartedAt
 	}
 	_, entries, _ := c.fd.Snapshot(1 << 20)
 	answered := ""
 	for _, e := range entries {
 		switch e.T {
 		case wire.EntryUser:
-			if text := strings.TrimSpace(attach.Strip(e.Text)); text != "" {
+			if text := personText(e); text != "" {
 				message, replies, at, answered = text, nil, e.At, ""
 			}
 		case wire.EntrySay:

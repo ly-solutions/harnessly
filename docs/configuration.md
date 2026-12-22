@@ -267,8 +267,8 @@ the chat has a queue or waits for a usage limit. Where it comes from:
 2. else, twelve seconds after the page asked, one small call on the CLI, the account and the backend profile the chat
    runs on, as for a title: the person's last message (800 characters), the end of the answer (3000) and up to three
    earlier messages of the person's (200 each). They go to no other provider. Codex and Antigravity suggest nothing in
-   their CLIs, so their hints are always made this way. After a turn that the end of a background task opened, the
-   message is still the person's last one, and the answer the agent's last.
+   their CLIs, so their hints are always made this way. After a turn that the end of a background task or another
+   agent's message opened, the message is still the person's last one, and the answer the agent's last.
 
 A call is made only for a page that shows the chat with an empty field, once a turn, for a turn that ended done at most
 24 hours ago, with no question, permission or queue open. Subagents, workflows and commands that go on in the background
