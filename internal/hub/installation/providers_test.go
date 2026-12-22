@@ -86,7 +86,7 @@ providers:
   - id: gateway
     title: {en: "", de: X}
     api: openai
-    baseUrl: https://user:pw@llm.example.com
+    baseUrl: https://user@llm.example.com
     key: my secret key
     preset: company-gatewy
     defaultModel: code-lrge
@@ -157,7 +157,7 @@ providerPresets:
 			t.Errorf("no %s", want)
 		}
 	}
-	for _, value := range []string{"user:pw", "my secret key", "pasted-token"} {
+	for _, value := range []string{"user@", "my secret key", "pasted-token"} {
 		if strings.Contains(got, value) {
 			t.Errorf("a value that may be a secret is shown: %s", value)
 		}

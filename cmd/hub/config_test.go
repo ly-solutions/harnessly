@@ -112,7 +112,8 @@ providerPresets:
 	}
 	pasted := "gh" + "p_" + strings.Repeat("a1B2", 9)
 	for _, bad := range []string{strings.Replace(doc, "key: company-llm-key", "key: "+pasted, 1), strings.Replace(doc, "mode: locked", "env: {MY_SETTING: "+pasted+"}", 1),
-		strings.Replace(doc, "https://llm.example.com/v1", "https://user:"+pasted+"@llm.example.com/v1", 1)} {
+		strings.Replace(doc, "https://llm.example.com/v1", "https://user:"+pasted+"@llm.example.com/v1", 1),
+		strings.Replace(doc, "https://llm.example.com/v1", "https://llm.example.com/"+pasted+"/v1", 1)} {
 		vars["HUB_INSTALLATION_FILE"] = document(t, bad)
 		for _, args := range [][]string{{"config", "check"}, {"config", "check", "--json"}, {"config", "explain"}, {"config", "explain", "providers.company-gateway", "--json"}, {"check-config"}, {"serve"}} {
 			code, out, errOut := hubRun(vars, args...)

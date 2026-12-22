@@ -499,7 +499,7 @@ func (p *parser) pasted(line int, path string) {
 		return
 	}
 	p.problems = append(p.problems, Problem{Code: CodeSecret, Source: p.source, Line: line, Path: safePath(path),
-		Message: "this looks like a key, not a name of one (value not shown)", Hint: secretHint})
+		Message: "this looks like a key or a password, not the name of one (value not shown)", Hint: secretHint})
 }
 
 const scriptSecretHint = "put the key into the safe, name it in secrets and use its variable; if the file was committed, replace the key"
@@ -529,7 +529,7 @@ func (p *parser) secrets(n *yaml.Node, path string, depth int) {
 			}
 		} else if keyshape.InText(n.Value) {
 			p.problems = append(p.problems, Problem{Code: CodeSecret, Source: p.source, Line: n.Line, Path: safePath(path),
-				Message: "this looks like a key, not a name of one (value not shown)", Hint: secretHint})
+				Message: "this looks like a key or a password, not the name of one (value not shown)", Hint: secretHint})
 		}
 	case yaml.MappingNode:
 		for i := 0; i+1 < len(n.Content); i += 2 {
@@ -606,7 +606,11 @@ func show(s string) string {
 }
 
 func safePath(path string) string {
-	if !strings.ContainsFunc(path, func(r rune) bool { return r < ' ' }) && !slices.ContainsFunc(strings.FieldsFunc(path, func(r rune) bool { return r == '.' || r == '[' || r == ']' }), keyshape.InText) {
+	inPart := slices.ContainsFunc(strings.FieldsFunc(path, func(r rune) bool { return r == '.' || r == '[' || r == ']' }), keyshape.InText)
+	if !inPart && keyshape.InText(path) {
+		return "(key not shown)" // a dot stands inside the key: no part of the path can be told to be free of it
+	}
+	if !inPart && !strings.ContainsFunc(path, func(r rune) bool { return r < ' ' }) {
 		return path
 	}
 	head, _, _ := strings.Cut(path, ".")

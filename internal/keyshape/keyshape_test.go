@@ -18,6 +18,25 @@ func TestLooks(t *testing.T) {
 	}
 }
 
+// A key is told inside a longer word too: in an address, after the name of a header, percent-encoded.
+func TestInTextInsideAWord(t *testing.T) {
+	vendor, plain := "sk-"+"ant-api03-"+strings.Repeat("Ab1_", 20), strings.Repeat("a1", 16)
+	for _, text := range []string{"http://127.0.0.1:18952/" + vendor + "/v1", "docs: https://wiki.example.com/?t=" + vendor,
+		"https://wiki.example.com/?next=%2Fa%3Ft%3D" + vendor, "x-api-key:" + vendor, "x-api-key:" + plain, "https://wiki.example.com/?t=" + plain + "&a=1",
+		"https://user:" + "password@proxy", "https://user:" + "p%40ss@proxy:3128/a", "https://" + plain + "@errors.example.com/1", `{"token":"` + plain + `"}`} {
+		if !InText(text) {
+			t.Errorf("a key was not told in %q", strings.NewReplacer(vendor, "<vendor>", plain, "<plain>").Replace(text))
+		}
+	}
+	for _, text := range []string{"https://gateway.ai.example.com/v1/" + strings.Repeat("0a", 16) + "/main/anthropic", "http://127.0.0.1:18952/v1",
+		"https://llm.example.com/v1?api-version=2026-10-01", "https://wiki.example.com/a:b@c", "https://registry.example.com/@scope/task-runner-with-a-long-name",
+		"x-team:platform", "mail help@example.com: we answer", "100% of the models"} {
+		if InText(text) {
+			t.Errorf("%q holds no key", text)
+		}
+	}
+}
+
 func TestInScript(t *testing.T) {
 	long := strings.Repeat("Ab1_", 6)
 	for _, text := range []string{"export TOKEN=" + "gh" + "p_" + long, `curl -H "Authorization: Bearer ` + "sk-" + long + `"`, "git clone https://bot:" + "gl" + "pat-" + long + "@git.example.com/a",
