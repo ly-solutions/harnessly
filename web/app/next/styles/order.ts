@@ -121,6 +121,7 @@ import '@/next/styles/settings-redesign.css';
 import '@/next/styles/settings-tour.css';
 import '@/next/styles/install.css';
 import '@/next/styles/agent-page.css';
+import '@/next/styles/codex-resets.css';
 import '@/next/styles/keys.css';
 import '@/next/styles/providers.css';
 import '@/next/styles/provider-card.css';

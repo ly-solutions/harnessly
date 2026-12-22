@@ -1,0 +1,44 @@
+/* The news of Codex resets beside its limits (features/limits/codex-resets.tsx): a card's worth of quiet lines on the
+   16px inset of .hx-set__row. */
+.hx-resets {
+  display: grid;
+  gap: 6px;
+  padding: 12px 16px;
+  color: var(--hx-fg-3);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.hx-resets p {
+  margin: 0;
+}
+.hx-resets__head {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.hx-resets__head b {
+  color: var(--hx-fg-1);
+  font-size: 13px;
+  font-weight: 500;
+}
+.hx-resets[data-state='announced'] .hx-resets__head .hx-icon {
+  color: var(--hx-accent);
+}
+.hx-resets__post q {
+  color: var(--hx-fg-2);
+}
+.hx-resets__link {
+  color: var(--hx-fg-2);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.hx-resets__link:hover {
+  color: var(--hx-fg-1);
+}
+.hx-resets__guess {
+  display: grid;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--hx-border);
+}

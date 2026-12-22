@@ -57,6 +57,8 @@ import { connectedOptions } from '@/next/features/settings/connection-defaults';
 import AgentSection from '@/next/features/settings/agent-section';
 import { AgentAccount, AgentFileNote } from '@/next/features/settings/agent-account';
 import { AntigravityAccount } from '@/next/features/settings/antigravity-account';
+import { CodexResets } from '@/next/features/limits/codex-resets';
+import { useResetNews } from '@/next/stores/codex-resets';
 import ProviderCard, { PROVIDER_CARD_STATE } from '@/next/features/limits/provider-card';
 import { useMachineInstall } from '@/next/bindings/use-machine-install';
 import { OWN_ACCOUNT, spendKey } from '@/next/features/limits/card-model';
@@ -247,6 +249,7 @@ const AgentLoaded = ({
   const vendors = vendorsOf(useProviders(machine));
   const known = useKnownLimits(machine);
   const limits = known ?? null;
+  const resets = useResetNews(provider === 'codex');
   const spend = useAccountSpend(machine);
   const key = (name: string) => `${provider}/${name}`;
   const onOption = (option: AgentOptionKey, value: AgentOptionValue) =>
@@ -364,6 +367,7 @@ const AgentLoaded = ({
         />
       )}
       {provider === 'codex' && <CodexLogins machine={machine} />}
+      {provider === 'codex' && <CodexResets news={resets} />}
       <AgentSection
         settings={{ ...settings, options: connectedOptions(settings, agent) }}
         models={models}

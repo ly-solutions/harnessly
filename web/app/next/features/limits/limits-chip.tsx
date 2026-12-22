@@ -29,10 +29,12 @@ import {
   type LimitWindow,
   type WindowKind,
 } from '@/next/features/limits/model';
+import { CodexResetLine } from '@/next/features/limits/codex-resets';
 import LimitsLine from '@/next/features/limits/limits-line';
 import { useNow } from '@/next/features/limits/use-now';
 import CtxCard from '@/next/features/composer/ctx-card';
 import { t } from '@/next/i18n';
+import { useResetNews } from '@/next/stores/codex-resets';
 import Icon from '@/next/ui/icon';
 import { usePresentFlag } from '@/next/ui/presence';
 import { useFitInViewport, useHoverIntent } from '@/next/ui/use-hover-intent';
@@ -211,6 +213,7 @@ const LimitsChip = memo(({ view, chatUsd }: ILimitsChipProps) =>
  *  The chip opens it, and so does the model pill's popover (on the pill the limit is its outline). */
 export const LimitsCard = ({ view }: ILimitsChipProps) => {
   const now = useNow();
+  const resets = useResetNews(view.provider === 'codex');
   const provider = providerOf(view);
   const limits = view.state === 'ready' ? view.limits : null;
   const windows = windowsOf(limits, now / 1000);
@@ -252,6 +255,7 @@ export const LimitsCard = ({ view }: ILimitsChipProps) => {
         />
       )}
       {note && <p className="hx-lim__note">{note}</p>}
+      <CodexResetLine news={resets} />
       {others.length > 0 && (
         <ul className="hx-lim__others" aria-label={t('next.limits.others')}>
           {others.map((other) => (

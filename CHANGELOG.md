@@ -60,6 +60,10 @@ All notable changes to this project are documented here. The format follows
   of the providers by API that tell them, with what is used, the reset as a span and as a moment, when it was read, and
   «not known» where the provider tells nothing. The person's other machines are listed by name. «Refresh» and a new
   sign-in ask the provider at once and within its pace (`POST <platform api>/limits/refresh`).
+- The news of extra Codex resets beside the Codex limits: announced, happened or nothing announced, with the date, the
+  source and when it was checked, and one notice for a new one. It is read by the hub or the runtime from an open source
+  that is not OpenAI's, one answer for everybody; `HUB_CODEX_RESETS_URL` and `RUNTIME_CODEX_RESETS_URL` name another one
+  or turn it `off`.
 - «Что нового» as slides: one card per feature, leafed to the right by a swipe, the arrows or the arrow keys,
   the untold ones first and marked «Новое», a few told ones after them. Every entry is a file of its own in
   `web/app/next/features/whats-new/entries/` with both languages side by side, so two branches that each add one merge

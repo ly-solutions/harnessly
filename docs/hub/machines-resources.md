@@ -214,6 +214,9 @@ format, or `off`.
   the source only. An answer of another format, or of a source that stood still for a day, is a failure and not «nothing
   announced».
 - The news never changes the limits: those come from the provider alone.
+- The page shows it on Codex's page of Settings and, while a reset is announced or has just been, in the card of the
+  limits in a chat. A new reset makes one notice in a browser whose person has Codex on one of their machines: the
+  announcement, or the reset itself when nothing was announced before it. A forecast makes none.
 
 ## Load
 
