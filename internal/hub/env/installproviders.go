@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/ly-solutions/harnessly/internal/extproviders"
 	"github.com/ly-solutions/harnessly/internal/hub/httpx"
@@ -132,16 +133,18 @@ func firstSource(raw json.RawMessage) json.RawMessage {
 }
 
 // appliedKinds looks at what a machine said it holds: whether any of it came from the installation document, and
-// whether any did not.
+// whether any is an organization's. A platform's app is neither: the hub gives it without an organization's say, and one
+// whose service has no address any more is withdrawn like a provider the document dropped.
 func appliedKinds(applied string) (installation, other bool) {
 	var items []hubproto.EnvApplied
 	if applied == "" || json.Unmarshal([]byte(applied), &items) != nil {
 		return false, applied != ""
 	}
 	for _, it := range items {
-		if hubproto.IsInstallationItem(it.ItemID) {
+		switch {
+		case hubproto.IsInstallationItem(it.ItemID):
 			installation = true
-		} else {
+		case !strings.HasPrefix(it.ItemID, BuiltInAppItemID("")):
 			other = true
 		}
 	}

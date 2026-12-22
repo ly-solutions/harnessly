@@ -293,6 +293,43 @@ func TestADroppedProviderLeavesTheMachine(t *testing.T) {
 	}
 }
 
+// A platform's app on the machine is not an organization's item: without the address of its service the machine still
+// hears what the document says now, and lets go of what it dropped.
+func TestAWithdrawnAppDoesNotStopTheDocument(t *testing.T) {
+	a := newAcme(t)
+	_, providers := providersOf(t)
+	checks := true
+	block := func(context.Context, string) (*hubproto.InstallationBlock, error) {
+		text := "schemaVersion: 1\nmachines: {memory: on}\n"
+		if checks {
+			text += "checks: [{id: vpn, title: VPN, check: 'exit 0'}]\n"
+		}
+		doc, ps := installation.Parse([]byte(text), "installation.yaml")
+		if len(ps) > 0 {
+			t.Fatal(ps)
+		}
+		return doc.Block(installation.Served{Memory: true}), nil
+	}
+	features := append(slices.Clone(providersAgent), hubproto.FeatureEnvInstallChecks)
+	hub := told{t, a, env.PushDeps{Features: env.StaticFeatures(nil), Installation: block, Providers: providers,
+		Apps: env.BuiltInApps(env.BuiltInAppSource{}, env.BuiltInAppSource{}), Install: env.InstallValues("https://boards.example.com", "")}}
+	link := hub.push(a.anna.Machine(a.tenant, nil).MachineID, features)
+	if link.count() != 1 || !strings.Contains(ids(link.sent[0]), "builtin-app-boards") || len(link.sent[0].Installation.Checks) != 1 {
+		t.Fatalf("with the app: %+v", link.sent)
+	}
+	hub.deps.Install, hub.deps.Providers, checks = nil, providers[1:], false
+	if hub.pushTo(link, features, link.sent[0].Hash); link.count() != 2 || ids(link.sent[1]) != complianceItem || len(link.sent[1].Installation.Checks) != 0 {
+		t.Fatalf("without the address and one provider: %+v", link.sent[1:])
+	}
+
+	hub.deps.Install, hub.deps.Providers, checks = env.InstallValues("https://boards.example.com", ""), providers, true
+	link = hub.push(a.anna.Machine(a.tenant, nil).MachineID, features)
+	hub.deps.Install, hub.deps.Providers, checks = nil, nil, false
+	if hub.pushTo(link, features, link.sent[0].Hash); link.count() != 2 || ids(link.sent[1]) != "" || len(link.sent[1].Installation.Checks) != 0 {
+		t.Fatalf("without the address, providers and checks: %+v", link.sent[1:])
+	}
+}
+
 func TestDeliveryKnowsTheInstallationProviders(t *testing.T) {
 	a := newAcme(t)
 	m := a.anna.Machine(a.tenant, nil)
