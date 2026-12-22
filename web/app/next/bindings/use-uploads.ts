@@ -1,7 +1,7 @@
 // The files of a draft: pick, upload ahead of sending (spec §3), show the progress, keep the uploaded ones in the
 // draft. A failed one stays with its reason and a retry until it is removed; nothing uploads for ever (the upload ends
 // on silence).
-import { useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useEffectEvent, useMemo } from 'react';
 import { createKeyedStore, flush, useKey } from '@/next/core/store';
 import {
   newUploadSession,
@@ -20,6 +20,7 @@ import type { AttachmentRef, MachineId } from '@/next/protocol/v2';
 import { draftsStore, setDraft, type DraftKey } from '@/next/stores/drafts';
 import { limitsOf } from '@/next/stores/machines';
 import { connectionStore } from '@/next/stores/connection';
+import { netStore } from '@/next/offline/net';
 import { appConfig } from '@/platform/config';
 import { t } from '@/next/i18n';
 import { contentKey } from '@/next/features/composer/distinct-files';
@@ -31,6 +32,8 @@ interface ILocal {
   kind: 'image' | 'file';
   status: 'uploading' | 'error';
   error: string | null;
+  /** The link failed it, not the file: it goes again by itself once the device is online. */
+  broken?: boolean;
   /** The picked file, kept for a retry. */
   file: File;
   preview?: string;
@@ -149,9 +152,9 @@ export function useUploads(
 ): IUploads {
   const local = useKey(localRows, key) ?? NO_ROWS;
   const fail = useCallback(
-    (id: string, error: string) => {
+    (id: string, error: string, broken = false) => {
       localRows.patch(key, (rows) =>
-        rows?.map((row) => (row.id === id ? { ...row, status: 'error', error } : row)),
+        rows?.map((row) => (row.id === id ? { ...row, status: 'error', error, broken } : row)),
       );
     },
     [key],
@@ -210,7 +213,7 @@ export function useUploads(
         : toMachine());
       if (abort.signal.aborted) return;
       if (!outcome.ok) {
-        fail(id, failureText(outcome));
+        fail(id, failureText(outcome), outcome.code === UPLOAD_FAILURE.network);
         return;
       }
       const contents = contentsFor(key);
@@ -271,10 +274,10 @@ export function useUploads(
           }
           contents.set(id, content);
           void start(row).catch(() => {
-            if (!abort.signal.aborted) fail(id, t('next.upload.network'));
+            if (!abort.signal.aborted) fail(id, t('next.upload.network'), true);
           });
         } catch {
-          if (!abort.signal.aborted) fail(id, t('next.upload.network'));
+          if (!abort.signal.aborted) fail(id, t('next.upload.network'), true);
         }
       });
       hashQueues.set(key, queued);
@@ -332,6 +335,20 @@ export function useUploads(
     },
     [key, prepare],
   );
+
+  const resume = useEffectEvent(() => {
+    for (const row of localRows.get(key) ?? NO_ROWS)
+      if (row.status === 'error' && row.broken) onRetry(row.id);
+  });
+  useEffect(() => {
+    let was = netStore.get().online;
+    return netStore.subscribe(() => {
+      const { online } = netStore.get();
+      const back = online && !was;
+      was = online;
+      if (back) resume();
+    });
+  }, []);
 
   const onRemove = useCallback(
     (id: string) => {

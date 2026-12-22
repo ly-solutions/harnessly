@@ -22,6 +22,8 @@ vi.mock('@/next/stores/connection', async (orig) => {
 
 import { useUploads } from '@/next/bindings/use-uploads';
 import { UPLOAD_FAILURE } from '@/next/commands/uploads';
+import { flush } from '@/next/core/store';
+import { netStore } from '@/next/offline/net';
 import type { MachineId } from '@/next/protocol/v2';
 
 const machine = 'm-1' as MachineId;
@@ -78,4 +80,29 @@ it('reuses the digest of the original Blob for the hub upload and a retry', asyn
   const bytesRead = slice.mock.results.reduce((bytes, { value }) => bytes + value.size, 0);
   expect(bytesRead).toBe(file.size);
   expect(result.current.uploading).toBe(false);
+});
+
+it('a file the link failed goes again by itself once the device is online, a refused one does not', async () => {
+  const back = (online: boolean) =>
+    act(() => {
+      netStore.set({ online, since: 0 });
+      flush();
+    });
+  const go = async (key: 'design:back-1' | 'design:back-2', code: string) => {
+    keepInHub.mockReset().mockResolvedValueOnce({ ok: false, code }).mockResolvedValue({ ok: true, ref });
+    uploadFile.mockReset().mockResolvedValue({ ok: false, code });
+    const { result } = renderHook(() => useUploads(machine, key, [], true));
+    act(() => result.current.onFiles([picture()]));
+    await waitFor(() => expect(result.current.attachments[0]?.status).toBe('error'), { timeout: 5000 });
+    back(false);
+    back(true);
+    return result;
+  };
+  const lost = await go('design:back-1', UPLOAD_FAILURE.network);
+  await waitFor(() => expect(lost.current.attachments).toEqual([]));
+  expect(keepInHub).toHaveBeenCalledTimes(2);
+  const refused = await go('design:back-2', UPLOAD_FAILURE.tooLarge);
+  await new Promise((r) => setTimeout(r, 30));
+  expect(refused.current.attachments[0]?.status).toBe('error');
+  expect(keepInHub).toHaveBeenCalledTimes(1);
 });
