@@ -229,7 +229,12 @@ func TestDocPatchAllOrNothing(t *testing.T) {
 func TestDocPatchRespectsClaims(t *testing.T) {
 	l, board, _ := docRig(t)
 	now := time.Now()
-	res, err := l.ClaimBoard(docProject, "Offer", ClaimOwner{User: "ann", Runtime: "rt", TabID: "tab-a", ChatTitle: "Agent A"}, now.UnixMilli())
+	// An agent's claim is kept under the key ClaimForChat resolves: the page's id.
+	key, err := ResolveBoardKey(l.ReadArtifact(docProject), "Offer")
+	if err != nil || key != docPage1 {
+		t.Fatalf("key %q: %v", key, err)
+	}
+	res, err := l.ClaimBoard(docProject, key, ClaimOwner{User: "ann", Runtime: "rt", TabID: "tab-a", ChatTitle: "Agent A"}, now.UnixMilli())
 	if err != nil || res.Held != nil {
 		t.Fatalf("claim: %+v %v", res, err)
 	}
