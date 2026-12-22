@@ -180,9 +180,9 @@ known».
 account) asks at once and answers `{accounts: [{key, state, nextAt?}]}`: `read`, `wait` (asked lately, or the provider
 wants to be left alone; `nextAt` is when it may be asked, epoch ms), `failed`, `expired` (the token ran out and the CLI
 renews it when it next runs) or `none` (no sign-in, or the provider tells no limits). A 429 is honoured as long as its
-`Retry-After` says, and at least 15 minutes, by the timer and by hand. After a sign-in or a sign-out on the page the
-numbers of the last account are dropped and the new one is asked at once; a sign-in made in a terminal is noticed by the
-time of its file.
+`Retry-After` says (a day at most), and at least 15 minutes, by the timer and by hand. After a sign-in or a sign-out on
+the page the numbers of the last account are dropped and the new one is asked at once; a sign-in made in a terminal is
+noticed the next time the account is asked.
 
 In Settings each account has its windows under its card, on the page of its provider, with the reset in the person's own
 time zone. The group «On other machines» lists the same provider's accounts on the person's other machines by the
@@ -203,7 +203,8 @@ one of them and shows the news next to the Codex limits.
 Neither is affiliated with OpenAI. `HUB_CODEX_RESETS_URL` and `RUNTIME_CODEX_RESETS_URL` name other addresses of the same
 format, or `off`.
 
-- Nobody is asked until a page looks. One answer serves everybody for 30 minutes; after a failure the next try waits 10
+- Nobody is asked until a page is open whose person has Codex on one of their machines (the notice below needs it), or
+  Codex's page of Settings. One answer serves everybody for 30 minutes; after a failure the next try waits 10
   minutes, then longer, up to 2 hours, and a source's `Retry-After` is honoured. The browser never asks a source.
 - The request is a plain `GET` without a cookie, a key or a word about the person, the machine or its accounts.
 - `GET /api/v2/codex-resets` answers `{on, announced?, last?, forecast?, source?, checkedAt?, failed?}`. `announced` and

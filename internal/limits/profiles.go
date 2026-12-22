@@ -295,12 +295,27 @@ func nextAsk(prev Data, a Account, v Vendor, by askBy) float64 {
 	return max(at+wait.Seconds(), until)
 }
 
+// anotherKey says the key was changed after the entry was last asked: what it holds may be of another account. The
+// sign-in of Codex rewrites its file whenever it renews a token, and AccountChanged tells of a new one.
+func anotherKey(prev Data, a Account) bool {
+	if prev == nil || a.LoginUpdated == nil || strings.HasPrefix(a.Profile, CodexLoginPrefix) {
+		return false
+	}
+	at, _ := askedAt(prev)
+	return a.LoginUpdated() > at
+}
+
 // refreshAccount asks for one account when its pace allows.
 func (p *Profiles) refreshAccount(ctx context.Context, a Account, v Vendor, by askBy) Asked {
 	p.asking.Lock()
 	defer p.asking.Unlock()
+	// The turn came too late: nobody was asked, so nothing is noted against the provider.
+	if ctx.Err() != nil {
+		return asked(a.Key(), AskedFailed, 0)
+	}
 	now := p.clock()
-	if next := nextAsk(p.Cache.Read()[a.Key()], a, v, by); next > now {
+	prev := p.Cache.Read()[a.Key()]
+	if next := nextAsk(prev, a, v, by); next > now {
 		return asked(a.Key(), AskedWait, next)
 	}
 	data, failure, wait := p.ask(ctx, a, v, now)
@@ -314,7 +329,7 @@ func (p *Profiles) refreshAccount(ctx context.Context, a Account, v Vendor, by a
 		err = p.Cache.Put(a, data, now)
 	case failure != "":
 		state = AskedFailed
-		err = p.Cache.fail(a, failure, wait, v.Unofficial, now)
+		err = p.Cache.fail(a, failure, wait, v.Unofficial || anotherKey(prev, a), now)
 	default:
 		return asked(a.Key(), AskedNone, 0)
 	}

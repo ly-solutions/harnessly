@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // answers is a usage endpoint a test steers: the status, its Retry-After and the body; it counts what it was asked.
@@ -127,7 +128,14 @@ func TestRefreshOfClaude(t *testing.T) {
 	if got := p.Refresh(context.Background(), "claude"); got.State != AskedRead || c.Read()["claude"]["seven_day"] == nil {
 		t.Fatalf("by hand: %+v", got)
 	}
+	// A 429 is left alone as long as it asks, past the hour the repeated pauses stop at.
 	now += 151
+	a.status, a.retry = http.StatusTooManyRequests, "7200"
+	if got := p.Refresh(context.Background(), "claude"); got.State != AskedFailed || got.NextAt != int64((now+7200)*1000) {
+		t.Fatalf("429: %+v", got)
+	}
+	a.retry = ""
+	now += 7201
 	a.status = http.StatusUnauthorized
 	if got := p.Refresh(context.Background(), "claude"); got.State != AskedFailed || got.NextAt <= int64(now*1000) {
 		t.Fatalf("refused: %+v", got)
@@ -141,6 +149,14 @@ func TestRefreshOfClaude(t *testing.T) {
 	signIn(t, dir, ".credentials.json", `{"claudeAiOauth":{"accessToken":"two"}}`)
 	if got := p.Refresh(context.Background(), "claude"); got.State != AskedRead || a.auth != "Bearer two" {
 		t.Fatalf("renewed: %+v %q", got, a.auth)
+	}
+}
+
+func TestRetryAfterIsBounded(t *testing.T) {
+	for header, want := range map[string]time.Duration{"": 0, "soon": 0, "-5": 0, "90": 90 * time.Second, "999999999999": 24 * time.Hour} {
+		if got := retryAfter(header); got != want {
+			t.Errorf("%q: %v", header, got)
+		}
 	}
 }
 
@@ -223,5 +239,45 @@ func TestRefreshOfAnAccount(t *testing.T) {
 	p.AccountChanged(context.Background(), "cx-aaaaaaaaaa")
 	if e := p.Cache.Read()["cx-aaaaaaaaaa"]; e != nil {
 		t.Fatalf("after a sign-out: %v", e)
+	}
+}
+
+func TestAFailureOfANewKeyKeepsNothingOfTheOldOne(t *testing.T) {
+	a := &answers{status: http.StatusOK, body: `{"is_available":true,"balance_infos":[{"currency":"USD","total_balance":"3.00"}]}`}
+	srv := a.serve(t)
+	now, changedAt := 10_000.0, 0.0
+	p := profilesFor(t, srv, &now, Account{Profile: "api:deepseek", Account: "one", LoginUpdated: func() float64 { return changedAt },
+		Credential: keyOf("key", false)})
+	const key = "api:deepseek/one"
+	if got := p.RefreshAccount(context.Background(), key); got.State != AskedRead || p.Cache.Read()[key]["balance"] == nil {
+		t.Fatalf("first: %+v %v", got, p.Cache.Read())
+	}
+	// The same key: a stumble keeps the last answer.
+	a.status = http.StatusBadGateway
+	now += 200
+	if got := p.RefreshAccount(context.Background(), key); got.State != AskedFailed || p.Cache.Read()[key]["balance"] == nil {
+		t.Fatalf("a stumble: %+v %v", got, p.Cache.Read())
+	}
+	now += 10
+	changedAt = now
+	now++
+	if got := p.RefreshAccount(context.Background(), key); got.State != AskedFailed || p.Cache.Read()[key]["balance"] != nil {
+		t.Fatalf("the old key's balance under a new key: %+v %v", got, p.Cache.Read())
+	}
+}
+
+// A long queue may eat the time of a refresh: an account whose turn came after it was not asked and did not fail.
+func TestAnAccountNobodyHadTimeForIsNotAFailure(t *testing.T) {
+	a := &answers{status: http.StatusOK, body: codexWeek}
+	srv := a.serve(t)
+	now := 10_000.0
+	p := profilesFor(t, srv, &now, Account{Profile: "cx-aaaaaaaaaa", Credential: keyOf("one", true)})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if got := p.RefreshAccount(ctx, "cx-aaaaaaaaaa"); got.State != AskedFailed || got.NextAt != 0 || a.asked.Load() != 0 {
+		t.Fatalf("%+v, asked %d", got, a.asked.Load())
+	}
+	if e := p.Cache.Read()["cx-aaaaaaaaaa"]; e != nil {
+		t.Fatalf("a failure was noted: %v", e)
 	}
 }

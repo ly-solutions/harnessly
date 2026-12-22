@@ -56,9 +56,9 @@ type lane struct {
 	refused string
 }
 
-// refuse leaves the provider alone for the pause it asks, doubled while refusals repeat, an hour at most.
+// refuse leaves the provider alone for the pause it asks; while refusals repeat the pause doubles up to an hour.
 func (l *lane) refuse(now float64, pause time.Duration) {
-	l.wait = min(max(pause, l.wait*2), claudeMaxBackoff)
+	l.wait = max(pause, min(l.wait*2, claudeMaxBackoff))
 	l.until = now + l.wait.Seconds()
 }
 
