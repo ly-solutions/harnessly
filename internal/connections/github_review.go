@@ -149,7 +149,7 @@ func (c *ghClient) gql(ctx context.Context, query string, vars map[string]any, o
 			return &RejectedError{Message: cleanServiceMessage(e.Message, c.token), reason: ErrNotFound}
 		case "FORBIDDEN":
 			return &RejectedError{Message: cleanServiceMessage(e.Message, c.token), reason: ErrDenied}
-		case "RATE_LIMITED":
+		case "RATE_LIMITED", "RATE_LIMIT":
 			return &RejectedError{Message: cleanServiceMessage(e.Message, c.token), reason: ErrRateLimited}
 		case "INSUFFICIENT_SCOPES":
 			return &RejectedError{Message: "the token lacks the repo scope", reason: ErrDenied}

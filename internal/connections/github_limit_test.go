@@ -46,3 +46,17 @@ func TestGitHubRateLimitIsNotADeniedToken(t *testing.T) {
 		})
 	}
 }
+
+// GraphQL also tells a spent limit inside a 200.
+func TestGitHubGraphQLRateLimitInAnAnswer(t *testing.T) {
+	for _, kind := range []string{"RATE_LIMITED", "RATE_LIMIT"} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			provJSON(w, 200, `{"errors":[{"type":"`+kind+`","message":"API rate limit exceeded"}]}`)
+		}))
+		gh := gitHubProvider{}.Open(Conn{Kind: GitHub, APIURL: srv.URL}, Credentials{FieldToken: "gh-token"}, NewHTTP(srv.Client().Transport)).(*ghClient)
+		if err := gh.gql(context.Background(), "query { viewer { login } }", nil, nil); !errors.Is(err, ErrRateLimited) || !strings.Contains(Detail(err), "rate limit") {
+			t.Errorf("%s: %v", kind, err)
+		}
+		srv.Close()
+	}
+}
