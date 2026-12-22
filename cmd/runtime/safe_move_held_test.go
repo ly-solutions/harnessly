@@ -205,7 +205,9 @@ func TestAMovedMachineThatIsAnothersNow(t *testing.T) {
 	h.put(appToken, "bob-app")
 	n := h.writes
 	// The runtime notices by itself, with nobody at the page.
-	safeMoverFor(d).lookAtOwner(t.Context())
+	if err := safeMoverFor(d).lookAtOwner(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	for name, want := range map[string]string{"one": "bob-one", "both": "bob-both", "only": "ann-only"} {
 		if got := usedValue(t, d, name); got != want {
 			t.Errorf("%s is %s", name, got)
@@ -406,7 +408,7 @@ func safeCall(t *testing.T, d deps, method, path, body string) {
 // The sign-in of a Claude subscription put under a name the hub keeps another secret under stays on this machine, by every
 // way in and however the hub's safe came here. What is put in its place waits for the person, as any other of two values.
 func TestASignInUnderATakenNameStaysHere(t *testing.T) {
-	const conn, key = "conn-c0123456789ab", "provider-main-key"
+	const conn, key = "conn-c0123456789ab", "provider-main-key" // gitleaks:allow (names of secrets, not values)
 	line := func(t *testing.T, d deps) {
 		t.Setenv("RUNTIME_SECRETS_MODE", "hub")
 		againDefaults(d.DataDir)
