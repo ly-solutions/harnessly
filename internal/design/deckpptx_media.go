@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	pics "image"
 	"image/gif"
@@ -33,6 +34,7 @@ const (
 	pptxAnimClipFPS       = 15    // smooth & compact for PowerPoint embedding
 	pptxAnimClipMaxPerSld = 2     // at most 2 recorded CSS-animation clips per slide
 	pptxAnimClipTimeout   = 45 * time.Second
+	pptxAnimClipProbes    = 4 // frames taken to see whether an animation is worth a clip
 )
 
 // resolveDeckAsset maps a browser URL or relative path on a slide to a safe local file path inside the project or
@@ -442,12 +444,16 @@ const deckFindLoopingAnims = `(() => {
   return JSON.stringify(filtered.slice(0, 2));
 })()`
 
+// pptxAnimClipMaxTime is how long the frames of one animation may take to draw.
+var pptxAnimClipMaxTime = 40 * time.Second
+
 // captureDeckAnimClips detects looping CSS-animated mockups on the slide and captures them deterministically
-// via Web Animations API time-stepping + ffmpeg into smooth, looping H.264 MP4 clips for PowerPoint.
-func captureDeckAnimClips(ctx context.Context, tab *deckTab, sl deckSlideSrc, scale float64) []pptxVideo {
+// via Web Animations API time-stepping + ffmpeg into smooth, looping H.264 MP4 clips for PowerPoint. It says
+// whether an animation was left a picture because drawing it takes too long.
+func captureDeckAnimClips(ctx context.Context, tab *deckTab, sl deckSlideSrc, scale float64) (videos []pptxVideo, skipped bool) {
 	ff := DeckFFmpeg()
 	if ff == "" {
-		return nil
+		return nil, false
 	}
 	// Enable full animations and notify slide scripts (tk:deck-live) so looping CSS demos run.
 	_, _ = tab.call("Emulation.setEmulatedMedia", map[string]any{"features": []map[string]any{{"name": "prefers-reduced-motion", "value": "no-preference"}}})
@@ -460,12 +466,12 @@ func captureDeckAnimClips(ctx context.Context, tab *deckTab, sl deckSlideSrc, sc
 
 	rawVal, err := tab.eval(deckFindLoopingAnims)
 	if err != nil {
-		return nil
+		return nil, false
 	}
 	rawStr, _ := rawVal.(string)
 	var regions []deckAnimRegionDOM
 	if json.Unmarshal([]byte(rawStr), &regions) != nil || len(regions) == 0 {
-		return nil
+		return nil, false
 	}
 	if len(regions) > pptxAnimClipMaxPerSld {
 		regions = regions[:pptxAnimClipMaxPerSld]
@@ -474,7 +480,23 @@ func captureDeckAnimClips(ctx context.Context, tab *deckTab, sl deckSlideSrc, sc
 	// Pause all animations so we can scrub deterministically frame by frame.
 	_, _ = tab.eval(`(() => { (document.getAnimations ? document.getAnimations() : []).forEach((a) => a.pause()); return true; })()`)
 
-	var videos []pptxVideo
+	shoot := func(reg deckAnimRegionDOM, ms float64) ([]byte, error) {
+		_, _ = tab.eval(fmt.Sprintf(`(() => { (document.getAnimations ? document.getAnimations() : []).forEach((a) => { try { a.currentTime = %.2f; } catch (_) {} }); return true; })()`, ms))
+		shot, err := tab.callLong("Page.captureScreenshot", map[string]any{
+			// A frame is one of a hundred and more: a JPEG is taken several times faster than a PNG.
+			"format": "jpeg", "quality": 92,
+			"clip": map[string]any{"x": reg.X, "y": reg.Y, "width": reg.W, "height": reg.H, "scale": 1},
+		})
+		if err != nil {
+			return nil, err
+		}
+		b64, _ := shot["data"].(string)
+		pic, err := base64.StdEncoding.DecodeString(b64)
+		if err == nil && len(pic) == 0 {
+			err = errors.New("empty frame")
+		}
+		return pic, err
+	}
 	for idx, reg := range regions {
 		if ctx.Err() != nil {
 			break
@@ -494,6 +516,26 @@ func captureDeckAnimClips(ctx context.Context, tab *deckTab, sl deckSlideSrc, sc
 			frames = pptxAnimClipMaxDurMs / 1000 * pptxAnimClipFPS
 		}
 
+		// A few frames first: an animation nobody sees (under a dialog, say) needs no clip, and one that takes minutes to
+		// draw stays a picture.
+		began, moves := time.Now(), false
+		var probe []byte
+		for i := range pptxAnimClipProbes {
+			pic, err := shoot(reg, float64(i)/pptxAnimClipProbes*durMs)
+			if err != nil {
+				break
+			}
+			moves = moves || (i > 0 && !bytes.Equal(pic, probe))
+			probe = pic
+		}
+		if !moves {
+			continue
+		}
+		if time.Since(began)/pptxAnimClipProbes*time.Duration(frames) > pptxAnimClipMaxTime {
+			skipped = true
+			continue
+		}
+
 		tmpDir, err := os.MkdirTemp("", "deck-anim-*")
 		if err != nil {
 			continue
@@ -505,22 +547,8 @@ func captureDeckAnimClips(ctx context.Context, tab *deckTab, sl deckSlideSrc, sc
 				ok = false
 				break
 			}
-			tMs := (float64(f) / float64(frames)) * durMs
-			_, _ = tab.eval(fmt.Sprintf(`(() => { (document.getAnimations ? document.getAnimations() : []).forEach((a) => { try { a.currentTime = %.2f; } catch (_) {} }); return true; })()`, tMs))
-			shot, err := tab.callLong("Page.captureScreenshot", map[string]any{
-				// A frame is one of a hundred and more: a JPEG is taken several times faster than a PNG.
-				"format": "jpeg", "quality": 92,
-				"clip": map[string]any{
-					"x": reg.X, "y": reg.Y, "width": reg.W, "height": reg.H, "scale": 1,
-				},
-			})
+			pic, err := shoot(reg, float64(f)/float64(frames)*durMs)
 			if err != nil {
-				ok = false
-				break
-			}
-			b64, _ := shot["data"].(string)
-			pic, err := base64.StdEncoding.DecodeString(b64)
-			if err != nil || len(pic) == 0 {
 				ok = false
 				break
 			}
@@ -556,5 +584,5 @@ func captureDeckAnimClips(ctx context.Context, tab *deckTab, sl deckSlideSrc, sc
 		}
 		_ = os.RemoveAll(tmpDir)
 	}
-	return videos
+	return videos, skipped
 }

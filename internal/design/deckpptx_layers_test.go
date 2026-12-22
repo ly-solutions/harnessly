@@ -166,6 +166,39 @@ func TestPPTXSlideIsAtRest(t *testing.T) {
 	}
 }
 
+func TestPPTXRecordsOnlyAnimationsWorthIt(t *testing.T) {
+	if DeckFFmpeg() == "" {
+		t.Skip("no ffmpeg on this machine")
+	}
+	board := func(over string) string {
+		return layersHead + `<style>@keyframes go{to{transform:translateX(300px)}}
+@media (prefers-reduced-motion:no-preference){.go{animation:go 1s linear infinite}}</style>
+<div class="a" style="left:100px;top:300px;width:600px;height:300px;background:#eee;overflow:hidden"><div class="go" style="width:200px;height:200px;background:#f00"></div></div>` + over + `</body></html>`
+	}
+	l := readyLibrary(t, map[string]string{
+		"A.dc.html": board(""), "B.dc.html": board(`<div class="a" style="inset:0;background:#fff">Dialog</div>`),
+	}, nil)
+	clips := func() (n int, note string) {
+		j, raw := exported(t, l, DeckExportPPTX, "")
+		_, _, parts := slidesOf(t, raw, "1")
+		for name := range parts {
+			if strings.HasSuffix(name, ".mp4") {
+				n++
+			}
+		}
+		return n, j.Note
+	}
+	if n, note := clips(); n != 1 || note != "" {
+		t.Errorf("%d clips of one animation in sight, note %q", n, note)
+	}
+	prev := pptxAnimClipMaxTime
+	pptxAnimClipMaxTime = 0
+	defer func() { pptxAnimClipMaxTime = prev }()
+	if n, note := clips(); n != 0 || !strings.HasSuffix(note, ": A") {
+		t.Errorf("%d clips of an animation that takes too long, note %q", n, note)
+	}
+}
+
 func TestPPTXKeepsASlideOfAnotherShapeWhole(t *testing.T) {
 	var b bytes.Buffer
 	deck := pptxDeck{W: 1920, H: 19000, Slides: []pptxSlide{{Picture: tinyPNG, At: [4]float64{10, 20, 30, 40}, Back: "0A0B0C"}}}

@@ -711,7 +711,10 @@ func runDeckPPTX(ctx context.Context, run DeckExportRun) error {
 
 		// 3. Capture complex looping CSS-animated mockups (e.g. interactive phone demos) as MP4 clips
 		//    BEFORE hiding text, then restore reduced-motion for the crisp static background pass.
-		animClips := captureDeckAnimClips(ctx, tab, sl, k)
+		animClips, skipped := captureDeckAnimClips(ctx, tab, sl, k)
+		if skipped {
+			losses.videos = append(losses.videos, sl.Title)
+		}
 		ps.Videos = append(ps.Videos, animClips...)
 		if DeckFFmpeg() != "" {
 			// Looking for them set the slide in motion from its beginning: it is opened again, at rest.
