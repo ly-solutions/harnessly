@@ -60,8 +60,11 @@ type Router struct {
 	// Upstream gives a profile's Messages address; nil is the preset's BaseURL + /v1/messages.
 	Upstream func(id string) string
 
-	mu       sync.Mutex
-	convs    map[string]*routedConv
+	mu    sync.Mutex
+	convs map[string]*routedConv
+	// history is which profiles answered in each conversation (vendorsLocked): it outlives the turn in convs, and the
+	// runtime by the journal.
+	history  map[string]map[string]bool
 	down     map[string]downState
 	logMu    sync.Mutex
 	now      func() time.Time
@@ -143,9 +146,7 @@ type routedConv struct {
 	// step is the number of the request within the person's turn: 0 for the turn itself, 1 and on for its tool loop;
 	// since is the step at which the turn came onto its tier.
 	step, since int
-	// vendors are the profiles that answered in this conversation: more than one means the history mixes them.
-	vendors map[string]bool
-	seen    time.Time
+	seen        time.Time
 }
 
 type downState struct {
@@ -396,7 +397,7 @@ func throttled(res *http.Response) bool {
 func (r *Router) decide(ctx context.Context, conv, model string, msgs []message, counting bool) (Tier, string, bool, *Target, int) {
 	newTurn := startsTurn(msgs)
 	if counting {
-		return TierLight, "count_tokens", false, nil, 0
+		return TierLight, reasonCount, false, nil, 0
 	}
 	if model == RouterModelFast {
 		return TierLight, "auto-fast", newTurn, nil, 0
@@ -453,7 +454,7 @@ func (r *Router) decide(ctx context.Context, conv, model string, msgs []message,
 	r.gcLocked()
 	c = r.convs[conv]
 	if c == nil {
-		c = &routedConv{vendors: map[string]bool{}}
+		c = &routedConv{}
 		r.convs[conv] = c
 	}
 	if newTurn {
@@ -585,11 +586,39 @@ func (r *Router) answered(conv string, t Target) {
 	}
 	c := r.convs[conv]
 	if c == nil {
-		c = &routedConv{tier: TierHeavy, vendors: map[string]bool{}}
+		c = &routedConv{tier: TierHeavy}
 		r.convs[conv] = c
 	}
 	c.target, c.seen = t, r.clock()
-	c.vendors[t.Profile] = true
+	r.vendorsLocked()
+	addVendor(r.history, conv, t.Profile)
+}
+
+// vendorsLocked reads, once in the runtime's life, who answered in which conversation from the journal.
+func (r *Router) vendorsLocked() {
+	if r.history != nil {
+		return
+	}
+	r.history = map[string]map[string]bool{}
+	for _, path := range []string{r.LogFile() + ".1", r.LogFile()} {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		for line := range bytes.Lines(raw) {
+			var d decision
+			if json.Unmarshal(line, &d) == nil && d.Status >= 200 && d.Status < 300 && d.Reason != reasonCount {
+				addVendor(r.history, d.Conv, d.Target.Profile)
+			}
+		}
+	}
+}
+
+func addVendor(history map[string]map[string]bool, conv, profile string) {
+	if history[conv] == nil {
+		history[conv] = map[string]bool{}
+	}
+	history[conv][profile] = true
 }
 
 func (r *Router) gcLocked() {
@@ -614,13 +643,12 @@ func (r *Router) bodyFor(body map[string]json.RawMessage, msgs []message, t Targ
 	model, _ := json.Marshal(t.Model)
 	out["model"] = model
 	r.mu.Lock()
-	mixed := false
-	if c := r.convs[conv]; c != nil {
-		mixed = len(c.vendors) > 1 || (len(c.vendors) == 1 && !c.vendors[t.Profile])
-		if !newTurn && c.target.Profile != "" && c.target.Profile != t.Profile {
-			// The turn itself changed vendor (a failover in its tool loop): no reasoning block of it stays either.
-			mixed = true
-		}
+	r.vendorsLocked()
+	vendors := r.history[conv]
+	mixed := len(vendors) > 1 || (len(vendors) == 1 && !vendors[t.Profile])
+	if c := r.convs[conv]; c != nil && !newTurn && c.target.Profile != "" && c.target.Profile != t.Profile {
+		// The turn itself changed vendor (a failover in its tool loop): no reasoning block of it stays either.
+		mixed = true
 	}
 	r.mu.Unlock()
 	if mixed {
@@ -690,6 +718,9 @@ func stream(w http.ResponseWriter, res *http.Response) {
 		}
 	}
 }
+
+// reasonCount is the reason of a count_tokens in the journal: such a call leaves nothing in the conversation.
+const reasonCount = "count_tokens"
 
 // decision is a line of the journal. It holds no key and no text of the chat.
 type decision struct {

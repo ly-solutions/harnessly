@@ -350,6 +350,34 @@ func TestRouterDropsForeignReasoningWhenVendorsMix(t *testing.T) {
 	}
 }
 
+// Who answered in a chat is known past a restart of the runtime and past the turn's own six hours.
+func TestRouterKnowsAnOldChatsVendors(t *testing.T) {
+	next := `{"model":"auto","metadata":{"user_id":"s1"},"messages":[` +
+		`{"role":"user","content":"rename the variable"},` +
+		`{"role":"assistant","content":[{"type":"thinking","thinking":"hm","signature":"x"},{"type":"text","text":"done"}]},` +
+		`{"role":"user","content":"now design the migration"}]}`
+	for name, later := range map[string]func(r *Router){
+		"restart": func(r *Router) { r.convs, r.history = nil, nil },
+		"rest":    func(r *Router) { r.now = func() time.Time { return time.Now().Add(routerConvTTL + time.Hour) } },
+	} {
+		rig := newRouterRig(t, "glm", "kimi-code")
+		rig.verdict = TierLight
+		rig.post(t, turnBody) // glm takes the turn
+		later(rig.r)
+		// The same vendor keeps its own reasoning.
+		rig.post(t, next)
+		if msgs := string(rig.vendors["glm"].last()["messages"]); !strings.Contains(msgs, `"thinking"`) {
+			t.Fatalf("%s: glm lost its own reasoning: %s", name, msgs)
+		}
+		later(rig.r)
+		rig.verdict = TierHeavy
+		rig.post(t, next)
+		if msgs := string(rig.vendors["kimi-code"].last()["messages"]); strings.Contains(msgs, `"thinking"`) {
+			t.Fatalf("%s: foreign reasoning sent to kimi: %s", name, msgs)
+		}
+	}
+}
+
 func TestRouterFastModelSkipsTheClassifier(t *testing.T) {
 	rig := newRouterRig(t, "glm", "kimi-code")
 	rig.post(t, `{"model":"auto-fast","messages":[{"role":"user","content":"title this chat"}]}`)
