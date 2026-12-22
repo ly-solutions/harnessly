@@ -175,7 +175,7 @@ async function createProjectUI(page: Page, name: string): Promise<string> {
 async function projectAction(page: Page, project: string, action: string) {
   const row = page.locator(`.hx-sidebar [data-drop="project"][data-drop-id="${project}"]`);
   await row.hover();
-  await row.getByRole('button', { name: 'Chat actions', exact: true }).click();
+  await row.getByRole('button', { name: 'Project actions', exact: true }).click();
   await page.getByRole('menuitem', { name: action, exact: true }).click();
 }
 async function navigate(page: Page, name: string) {
