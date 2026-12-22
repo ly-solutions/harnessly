@@ -38,8 +38,6 @@ test.beforeAll(async ({ browser }) => {
   page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   // The note of what is new in this version covers the composer on a first visit.
   await page.addLocatorHandler(page.getByRole('button', { name: 'Got it' }), (b) => b.click());
-  // So does the card of a first launch, once the news is closed: it comes over the open picker.
-  await page.addInitScript(() => localStorage.setItem('hx:learn-welcome', '1'));
   await page.goto(`${rt.url}/`);
   const setup = page.getByTestId('setup-form');
   await setup.locator('input[name=password]').fill('correct horse');
@@ -86,6 +84,18 @@ test('a phone picks a Kimi Code model and effort, and Claude launches with both'
   await effort.getByRole('button', { name: 'Maximum', exact: true }).click();
   await expect(effort).toHaveAttribute('aria-valuetext', 'Maximum');
   await page.keyboard.press('Escape');
+
+  // The card of a first launch waited for the picker. It steps aside when the picker opens again, and goes with its ×.
+  const welcome = page.getByRole('dialog', { name: 'Welcome to harnessly' });
+  await expect(welcome).toBeVisible();
+  await modelButton.click();
+  await expect(welcome).toBeHidden();
+  await page.locator('.hx-picker__center').click();
+  await expect(page.locator('[data-pane="models"]')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.hx-picker')).toBeHidden();
+  await welcome.getByRole('button', { name: 'Close' }).click();
+  await expect(welcome).toBeHidden();
 
   await page.locator('.hx-composer__input').fill('kimi effort e2e');
   await page.locator('.hx-composer__input').press('Enter');

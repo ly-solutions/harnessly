@@ -1,6 +1,7 @@
 // The welcome of a first launch: once per browser, on the greeting, when the person has no chat yet and
 // «Что нового» is not on screen, a card at the top offers the one-minute introduction (a tour over the real greeting) or the lessons.
-// It blocks nothing: the page stays clickable, and any answer puts it away for good.
+// It blocks nothing: the page stays clickable, the card steps aside while the person has a picker or a menu open (on a
+// phone it would lie over it and take its taps), and any answer puts it away for good.
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import BuiltInRows from '@/next/features/builtin-apps/builtin-rows';
@@ -19,8 +20,11 @@ const SEEN_KEY = 'hx:learn-welcome';
 const EXIT_MS = 280;
 const SETTLE_MS = 1200;
 const TICK_MS = 500;
-/** «Что нового» goes first: the welcome waits until it is closed. */
-const NEWS = '.hx-news';
+/** What goes first: «Что нового», and whatever the person opened themselves (the model's picker, a menu, a dialog, the
+ *  field's list of commands). A list that is a part of the page, as the tools of an empty pane, is not in the way. */
+const AHEAD = '.hx-news, [role="dialog"]:not(.hx-learn-hello), [role="menu"], .hx-composer [role="listbox"]';
+/** What is closed but kept on the page, as the machine's card, is inert and does not count. */
+const isBusy = () => [...document.querySelectorAll(AHEAD)].some((el) => !el.closest('[inert]'));
 
 const seen = (): boolean => {
   try {
@@ -58,19 +62,27 @@ const LearnWelcome = ({ fresh, apps = [], onSwitchApp }: ILearnWelcomeProps) => 
   // Only over the greeting: on an open design or chat it would lie over what the person is working with.
   const home = useRoute().kind === ROUTE.home;
   const [due, setDue] = useState(false);
+  const [aside, setAside] = useState(false);
   const [closed, setClosed] = useState(false);
 
   useEffect(() => {
     if (!fresh || seen()) return;
     let timer = 0;
     const wait = () => {
-      timer = window.setTimeout(() => (document.querySelector(NEWS) ? wait() : setDue(true)), TICK_MS);
+      timer = window.setTimeout(() => (isBusy() ? wait() : setDue(true)), TICK_MS);
     };
     timer = window.setTimeout(wait, SETTLE_MS);
     return () => window.clearTimeout(timer);
   }, [fresh]);
 
-  const open = due && !closed && home && tour.track === null;
+  const waiting = due && !closed && home;
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = window.setInterval(() => setAside(isBusy()), TICK_MS);
+    return () => window.clearInterval(timer);
+  }, [waiting]);
+
+  const open = waiting && !aside && tour.track === null;
   const { value, state } = usePresence(open ? true : null, EXIT_MS);
   const host = container?.current;
   if (!value || !host) return null;
