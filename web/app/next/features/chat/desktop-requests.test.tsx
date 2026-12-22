@@ -75,6 +75,11 @@ it('links to the app when the account has no paired Mac', async () => {
   render(<ChatDesktopRequests machine={agent.machineId} conversation="tab-open" />);
   const link = await screen.findByRole('link', { name: 'Open Harnessly' });
   expect(link.getAttribute('href')).toBe(`harnessly://add-workspace?url=${encodeURIComponent(hub)}`);
+  // The button does nothing without the app, and a laptop on Harnessly Connect is not a paired Mac.
+  expect(screen.getByRole('link', { name: 'Download' }).getAttribute('href')).toContain(
+    'desktop-cef-nightly',
+  );
+  expect(screen.getByText(/connected with Harnessly Connect does not give/)).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Enable' })).toBeNull();
 });
 

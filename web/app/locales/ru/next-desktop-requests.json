@@ -1,8 +1,10 @@
 {
   "next.desktopRequest.enableTitle": "Включить доступ агентов к твоему Маку",
   "next.desktopRequest.openTitle": "Открыть приложение на Маке",
+  "next.desktopRequest.openText": "Нужно приложение Harnessly для Mac (Apple Silicon, macOS 14 или новее) со входом в этот хаб под тем же аккаунтом. Компьютер, подключённый через Harnessly Connect, экрана и приложений агенту не даёт.",
   "next.desktopRequest.enable": "Включить",
   "next.desktopRequest.open": "Открыть Harnessly",
+  "next.desktopRequest.download": "Скачать",
   "next.desktopRequest.notNow": "Не сейчас",
   "next.desktopRequest.failed": "Не удалось сохранить решение. Попробуйте ещё раз."
 }

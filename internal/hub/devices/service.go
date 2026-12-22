@@ -497,6 +497,7 @@ func (s *Service) agentList(w http.ResponseWriter, r *http.Request) error {
 
 var (
 	errNoDevice    = httpx.New(http.StatusNotFound, "device_not_found", "Нет такого устройства")
+	errNoPaired    = httpx.New(http.StatusNotFound, "device_not_found", "К аккаунту не привязан ни один Мак. "+pairMacText)
 	errOffline     = httpx.New(http.StatusBadGateway, "device_offline", "Устройство не на связи: приложение не запущено или компьютер спит")
 	errNoGrant     = httpx.New(http.StatusForbidden, "grant_missing", "Это право на устройстве не выдано")
 	errUnknownTool = httpx.New(http.StatusBadRequest, "unknown_tool", "Нет такого инструмента устройства")
@@ -607,6 +608,9 @@ func (s *Service) agentCall(w http.ResponseWriter, r *http.Request) error {
 		return errOpenMacApp
 	}
 	dev, ok := find(ds, in.Device)
+	if !ok && len(ds) == 0 {
+		return errNoPaired
+	}
 	if !ok {
 		return errNoDevice
 	}

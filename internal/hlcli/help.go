@@ -87,7 +87,8 @@ YOUR ROUTINES: AUTOMATIONS / АВТОМАТИЗАЦИИ (docs/hub/routines.md)
   harnessly routine set|pause|resume|run|runs|forget|delete ID
                                     change, pause, run now, its history, clear its memory, delete
 
-YOUR MAC WITH THE APP CLOSED (docs/hub/devices.md; on when the person paired the desktop app)
+YOUR MAC WITH THE APP CLOSED (docs/hub/devices.md; on when the person paired the desktop app, which "harnessly connect"
+does not do: that one gives a chat a computer's shell and files, see harnessly connect --help)
   harnessly desktop [list]          the person's desktop apps paired with the hub: online or not, what each allows
   harnessly desktop screenshot      a screenshot of the Mac's screen, saved to a file; prints its path (Read it)
   harnessly desktop open URL        open a site in the Mac's browser
@@ -542,6 +543,7 @@ and the setting changes only after they say yes: the command waits (--wait secon
 	"connector":   connectorsHelp,
 	"devices":     pushHelp,
 	"desktop":     desktopHelp,
+	"connect":     connectHelp,
 	"push":        pushHelp,
 	"issues":      connectionsHelp,
 	"issue":       connectionsHelp,

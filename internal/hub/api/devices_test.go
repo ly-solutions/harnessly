@@ -664,4 +664,12 @@ func TestDesktopMacMissingRequestsOpeningTheApp(t *testing.T) {
 	if err.Details.Request.Kind != hubproto.DesktopOpenMacApp {
 		t.Fatalf("expected the app card: %s", response)
 	}
+	// The words tell the app from a computer connected with Harnessly Connect, with the card and without a chat for it.
+	plain := devicesPost(s, m, hubproto.DevicesCallPath, hubproto.DevicesCall{Tool: "screenshot"})
+	for _, r := range []hubtest.Resp{response, plain} {
+		if r.Code != http.StatusNotFound || r.Err() != "device_not_found" || !strings.Contains(r.String(), "harnessly connect") ||
+			!strings.Contains(r.String(), "Harnessly для Mac") {
+			t.Fatalf("no next step in the refusal: %s", r)
+		}
+	}
 }

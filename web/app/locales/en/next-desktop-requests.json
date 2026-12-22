@@ -1,8 +1,10 @@
 {
   "next.desktopRequest.enableTitle": "Let agents use your Mac",
   "next.desktopRequest.openTitle": "Open the app on your Mac",
+  "next.desktopRequest.openText": "This needs the Harnessly for Mac app (Apple Silicon, macOS 14 or later), signed in to this hub with the same account. A computer connected with Harnessly Connect does not give agents its screen or apps.",
   "next.desktopRequest.enable": "Enable",
   "next.desktopRequest.open": "Open Harnessly",
+  "next.desktopRequest.download": "Download",
   "next.desktopRequest.notNow": "Not now",
   "next.desktopRequest.failed": "Could not save your decision. Try again."
 }

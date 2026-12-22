@@ -8,6 +8,27 @@ import (
 	"time"
 )
 
+const connectHelp = `harnessly connect code|devices|revoke|folders|folder|chat
+
+Harnessly Connect: the person's computer (macOS, Linux, Windows) runs a chat's shell commands and gives it its files
+(docs/connect.md).
+
+  harnessly connect code [--url https://…]       the command that installs Connect on a computer and pairs it
+  harnessly connect [devices]                    the computers paired this way
+  harnessly connect revoke <device>              forget one
+  harnessly connect folders                      the folders whose chats run on a computer
+  harnessly connect folder add <device> <dir> | folder rm <dir>
+  harnessly connect chat <chat|current> [<device> <dir> | server]   where one chat runs, or move it
+
+It does not give agents the screen, the apps or the browser of a Mac: computer_*, files_*, mac_browser_* and
+"harnessly desktop" need the desktop app, which is paired on its own (harnessly desktop --help). A computer listed
+here is not listed there, and the other way round.
+`
+
+// connectNote tells the two pairings apart: a Mac paired here was taken for one whose screen agents can use.
+const connectNote = "Harnessly Connect даёт чатам терминал и файлы компьютера. Экран, приложения и браузер Мака (computer_*, files_*, harnessly desktop)\n" +
+	"подключаются отдельно, приложением Harnessly для Mac: harnessly desktop --help\n"
+
 // connect manages Harnessly Connect: `harnessly connect code|devices|revoke <device>|folders|folder add|folder rm`.
 func (c *cli) connect(args []string) error {
 	if len(args) == 0 {
@@ -40,10 +61,12 @@ func (c *cli) connect(args []string) error {
 			fmt.Fprintf(c.env.Stderr, "код действует%s: connect pair --url <адрес harnessly> %s\n"+
 				"команда установки появится с адресом: harnessly connect code --url https://… (или RUNTIME_CONNECT_URL)\n",
 				until, out.Code)
+			fmt.Fprint(c.env.Stderr, connectNote)
 			return nil
 		}
 		c.out("macOS, Linux (терминал):\n  %s\n\nWindows (PowerShell):\n  %s\n\nКод %s действует%s, на один компьютер.\n",
 			out.Install, out.InstallWindows, out.Code, until)
+		fmt.Fprint(c.env.Stderr, connectNote)
 		return nil
 	case "devices", "list", "ls":
 		st, body, err := c.call(http.MethodGet, "/api/cli/connect/devices", nil, nil)
@@ -62,7 +85,8 @@ func (c *cli) connect(args []string) error {
 		}
 		_ = json.Unmarshal(body, &out)
 		if len(out.Devices) == 0 {
-			c.out("нет устройств: harnessly connect code\n")
+			c.out("нет устройств Harnessly Connect: harnessly connect code\n")
+			fmt.Fprint(c.env.Stderr, connectNote)
 		}
 		for _, d := range out.Devices {
 			state := "офлайн"
