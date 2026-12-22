@@ -594,6 +594,13 @@
   "next.rewind.chatOnlyHint": "Files stay as they are now",
   "next.rewind.withFiles": "Conversation and files",
   "next.rewind.noSnapshot": "No snapshot of the files from that point",
+  "next.rewind.filesSlow": "Not counted in time: the folder is big or the machine is busy",
+  "next.rewind.filesTooMany": "Too many files in the folder to compare them",
+  "next.rewind.recount": "Count again",
+  "next.rewind.sending": "The machine is still working on it. You can close this, the text is kept",
+  "next.rewind.sendLost": "The machine has not said whether it is done. Send again: it will not be done twice",
+  "next.rewind.close": "Close",
+  "next.rewind.original": "Original text",
   "next.rewind.filesSame": "Files have not changed since",
   "next.rewind.filesWill": {
     "one": "{n} file will change",

@@ -21,6 +21,11 @@ export interface Draft {
    * Kept on this device only (they ride the browser's draft, not the machine's); none when absent.
    */
   annotations?: IAnnotation[];
+  /**
+   * An edit of an earlier message that was sent and has no known end (bindings/rewind-edits.ts): sent again as it was,
+   * it goes with the same opId, so the machine does it once.
+   */
+  sent?: { opId: string; text: string; files: boolean; at: number };
 }
 
 const NO_REFS: MessageRef[] = [];

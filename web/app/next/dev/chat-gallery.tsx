@@ -25,7 +25,7 @@ import { MockupHost, type IMockupHost } from '@/next/features/chat/mockup-to-des
 import { limitPlaceholder } from '@/next/features/chat/limit';
 import LimitCard from '@/next/features/chat/limit-card';
 import { MessagePictures, type IMessagePictures } from '@/next/features/chat/pictures';
-import { RewindActions, type IRewindActions } from '@/next/features/chat/rewind';
+import { FilesNotComparable, RewindActions, type IRewindActions } from '@/next/features/chat/rewind';
 import { DelegatedChats } from '@/next/features/chat/delegation';
 import type { Conversation } from '@/next/protocol/v2';
 import SelBar, { showFeedNote, useFeedNoteChips } from '@/next/features/chat/selbar';
@@ -535,6 +535,12 @@ const history = (now: Ms): FeedItem[] => [
   }),
 ];
 
+/**
+ * The rewind scenes. `counting`: the files are counted without end; `uncounted`: the first count does not make it, the
+ * next does; `too-many`: the folder cannot be compared; `long`: the machine takes 20 s to go back.
+ */
+type TRewindScene = 'idle' | 'busy' | 'no-snapshot' | 'counting' | 'uncounted' | 'too-many' | 'long';
+
 /** What came after the history in the rewind scenes: turns to go back over. */
 const laterTurns = (now: Ms): FeedItem[] => [
   turnOf({
@@ -814,7 +820,7 @@ interface IScene {
   /** Answers to the question and the gates fail. */
   answerFails?: boolean;
   /** The person's messages can be edited to go on from them; busy: the agent works and is stopped first. */
-  rewind?: 'idle' | 'busy' | 'no-snapshot';
+  rewind?: TRewindScene;
   /** The handoff's preview (a model of the other agent picked) or a fork's «Влить обратно», open from the start. */
   sheet?: TSheetKind | null;
   /** The chats the scene's agent delegated (their cards stand under the turns that started them). */
@@ -1223,6 +1229,22 @@ const SCENES: Record<string, { title: string; build: (now: Ms) => IScene }> = {
   'rewind-nofiles': {
     title: 'Продолжить отсюда — без снимка файлов',
     build: (now) => ({ items: [...history(now), ...laterTurns(now)], rewind: 'no-snapshot' }),
+  },
+  'rewind-counting': {
+    title: 'Продолжить отсюда — файлы считаются',
+    build: (now) => ({ items: [...history(now), ...laterTurns(now)], rewind: 'counting' }),
+  },
+  'rewind-uncounted': {
+    title: 'Продолжить отсюда — файлы не посчитались',
+    build: (now) => ({ items: [...history(now), ...laterTurns(now)], rewind: 'uncounted' }),
+  },
+  'rewind-toomany': {
+    title: 'Продолжить отсюда — слишком много файлов',
+    build: (now) => ({ items: [...history(now), ...laterTurns(now)], rewind: 'too-many' }),
+  },
+  'rewind-long': {
+    title: 'Продолжить отсюда — машина долго возвращает',
+    build: (now) => ({ items: [...history(now), ...laterTurns(now)], rewind: 'long' }),
   },
   rewound: {
     title: 'Откатено N ходов',
@@ -2068,19 +2090,34 @@ const SceneView = ({ build }: { build: (now: Ms) => IScene }) => {
   // The rewinds of the scene, on its own items: the turns from the message on fold into one line, «Вернуть» brings them
   // back.
   const branches = useRef<FeedItem[][]>([]);
+  const rewindDrafts = useRef(new Map<string, string>());
+  const rewindCounts = useRef(0);
   const rewindMode = scene.rewind;
   const rewindActions = useMemo<IRewindActions | null>(() => {
     if (!rewindMode) return null;
+    const turnsFrom = (turnId: string) => {
+      const all = (scene.items ?? []).filter((x) => x.kind === 'turn');
+      return Math.max(1, all.length - all.findIndex((x) => x.key === turnId));
+    };
     return {
       can: (turnId) => turnId !== firstTurnOf(scene.items),
       busy: rewindMode === 'busy',
-      plan: (turnId) =>
-        later().then(() => ({
+      turns: turnsFrom,
+      draft: (turnId) => rewindDrafts.current.get(turnId) ?? null,
+      keep: (turnId, text) => {
+        if (text === null) rewindDrafts.current.delete(turnId);
+        else rewindDrafts.current.set(turnId, text);
+      },
+      plan: async (turnId, signal) => {
+        if (rewindMode === 'counting') return new Promise(() => {});
+        await later();
+        if (rewindMode === 'too-many') throw new FilesNotComparable(t('next.rewind.filesTooMany'));
+        if (!signal.aborted) rewindCounts.current += 1;
+        if (rewindMode === 'uncounted' && rewindCounts.current === 1)
+          throw new Error(t('next.rewind.filesSlow'));
+        return {
           entryId: turnId,
-          turns: Math.max(
-            1,
-            (scene.items ?? []).length - (scene.items ?? []).findIndex((x) => x.key === turnId),
-          ),
+          turns: turnsFrom(turnId),
           files:
             rewindMode === 'no-snapshot'
               ? null
@@ -2093,9 +2130,10 @@ const SceneView = ({ build }: { build: (now: Ms) => IScene }) => {
                   ],
                   more: 0,
                 },
-        })),
+        };
+      },
       rewind: (turnId, text, files) =>
-        later().then(() =>
+        later(true, rewindMode === 'long' ? 20_000 : ANSWER_MS).then(() =>
           setScene((current) => {
             const items = current.items ?? [];
             const at = items.findIndex((x) => x.key === turnId);

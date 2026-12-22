@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { pinLocale } from '@/next/i18n';
 import {
+  FilesNotComparable,
   RewindActions,
   RewindablePrompt,
   RewoundRow,
@@ -32,7 +33,10 @@ const PLAN: RewindPlan = {
 const actionsOf = (over: Partial<IRewindActions> = {}): IRewindActions => ({
   can: (turnId) => turnId !== 't1',
   busy: false,
+  turns: () => 2,
   plan: () => Promise.resolve(PLAN),
+  draft: () => null,
+  keep: vi.fn(),
   rewind: vi.fn(() => Promise.resolve()),
   stop: vi.fn(() => Promise.resolve()),
   undo: vi.fn(() => Promise.resolve()),
@@ -71,7 +75,7 @@ describe('going on from an earlier message', () => {
     expect(await screen.findByText('src/pay.ts')).toBeTruthy();
     fireEvent.click(screen.getByText('Только разговор'));
     await act(async () => {});
-    expect(actions.rewind).toHaveBeenCalledWith('t2', 'Покажи только маппинг', false);
+    expect(actions.rewind).toHaveBeenCalledWith('t2', 'Покажи только маппинг', false, expect.any(Function));
   });
 
   it('cannot take the files back without a snapshot', async () => {
@@ -124,5 +128,125 @@ describe('the turns a rewind left behind', () => {
       </RewindActions>,
     );
     expect(screen.queryByText('Вернуть')).toBeNull();
+  });
+});
+
+describe('the conversation goes back without the count of the files', () => {
+  const open = async (over: Partial<IRewindActions>) => {
+    const actions = actionsOf(over);
+    const view = prompt(actions);
+    fireEvent.click(screen.getByText('Изменить и продолжить отсюда'));
+    fireEvent.click(screen.getByText('Отправить'));
+    await act(async () => {});
+    return { actions, view };
+  };
+  const pick = async (name: string) => {
+    fireEvent.click(screen.getByText(name));
+    await act(async () => {});
+  };
+  const withFiles = () => screen.getByText('Разговор и файлы').closest('button');
+
+  it('when the count did not answer in time: the files say so, and are counted again in place', async () => {
+    const plan = vi.fn<IRewindActions['plan']>(() => Promise.reject(new Error('не успели')));
+    const { actions } = await open({ plan });
+    expect(screen.getByText('Откатится 2 хода')).toBeTruthy();
+    expect(withFiles()?.disabled).toBe(true);
+    expect(screen.getAllByRole('status').some((el) => el.textContent === 'не успели')).toBe(true);
+    plan.mockImplementation(() => Promise.resolve(PLAN));
+    await pick('Посчитать ещё раз');
+    expect(plan).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('src/pay.ts')).toBeTruthy();
+    expect(withFiles()?.disabled).toBe(false);
+    expect(document.activeElement).toBe(withFiles());
+    expect(screen.queryByText('Посчитать ещё раз')).toBeNull();
+    await pick('Только разговор');
+    expect(actions.rewind).toHaveBeenCalledWith('t2', 'Покажи адаптер', false, expect.any(Function));
+  });
+
+  it('while the files are being counted', async () => {
+    const { actions } = await open({ plan: () => new Promise(() => {}) });
+    expect(screen.getByText('Смотрим, что изменится').closest('[role="status"]')).toBeTruthy();
+    expect(withFiles()?.disabled).toBe(true);
+    await pick('Только разговор');
+    expect(actions.rewind).toHaveBeenCalled();
+  });
+
+  it('when the folder cannot be compared, with no other try', async () => {
+    await open({ plan: () => Promise.reject(new FilesNotComparable('слишком много')) });
+    expect(screen.getByText('слишком много')).toBeTruthy();
+    expect(screen.queryByText('Посчитать ещё раз')).toBeNull();
+    expect(screen.getByText('Только разговор').closest('button')?.disabled).toBe(false);
+  });
+
+  it('counts once while the chat goes on around it, and ends the count when the editor closes', async () => {
+    const signals: AbortSignal[] = [];
+    const plan = (_: string, signal: AbortSignal) => {
+      signals.push(signal);
+      return new Promise<RewindPlan>(() => {});
+    };
+    const { view } = await open({ plan });
+    view.rerender(
+      <RewindActions value={actionsOf({ plan })}>
+        <RewindablePrompt turnId="t2" text="Покажи адаптер">
+          <p>bubble</p>
+        </RewindablePrompt>
+      </RewindActions>,
+    );
+    expect(signals).toHaveLength(1);
+    expect(signals[0].aborted).toBe(false);
+    view.unmount();
+    expect(signals[0].aborted).toBe(true);
+  });
+});
+
+describe('an edit that takes its time', () => {
+  it('stays busy past any answer’s term, says it may be closed, and keeps the words', async () => {
+    vi.useFakeTimers();
+    try {
+      let closed: () => boolean = () => false;
+      const actions = actionsOf({
+        rewind: vi.fn((_t: string, _w: string, _f: boolean, is: () => boolean) => {
+          closed = is;
+          return new Promise<void>(() => {});
+        }),
+      });
+      prompt(actions);
+      fireEvent.click(screen.getByText('Изменить и продолжить отсюда'));
+      fireEvent.change(screen.getByLabelText('Новый текст сообщения'), { target: { value: 'Другое' } });
+      expect(actions.keep).toHaveBeenLastCalledWith('t2', 'Другое');
+      await act(async () => {});
+      fireEvent.click(screen.getByText('Отправить'));
+      fireEvent.click(screen.getByText('Только разговор'));
+      await act(() => vi.advanceTimersByTimeAsync(60_000));
+      expect(screen.getAllByText('Машина ещё возвращает. Можно закрыть: текст сохранится').length).toBe(1);
+      fireEvent.click(screen.getByText('Только разговор'));
+      expect(actions.rewind).toHaveBeenCalledTimes(1);
+      expect(closed()).toBe(false);
+      fireEvent.click(screen.getByText('Закрыть'));
+      expect(closed()).toBe(true);
+      expect(actions.keep).not.toHaveBeenCalledWith('t2', null);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('shows the words left unsent, and the original on demand', () => {
+    const actions = actionsOf({ draft: () => 'Недописанное' });
+    prompt(actions);
+    fireEvent.click(screen.getByText('Изменить и продолжить отсюда'));
+    const field = screen.getByLabelText<HTMLTextAreaElement>('Новый текст сообщения');
+    expect(field.value).toBe('Недописанное');
+    fireEvent.click(screen.getByText('Исходный текст'));
+    expect(field.value).toBe('Покажи адаптер');
+    expect(actions.keep).toHaveBeenLastCalledWith('t2', null);
+    expect(screen.queryByText('Исходный текст')).toBeNull();
+  });
+
+  it('asks with Ctrl+Enter', async () => {
+    prompt(actionsOf({ plan: () => new Promise(() => {}) }));
+    fireEvent.click(screen.getByText('Изменить и продолжить отсюда'));
+    fireEvent.keyDown(screen.getByLabelText('Новый текст сообщения'), { key: 'Enter', ctrlKey: true });
+    await act(async () => {});
+    expect(screen.getByText('Только разговор')).toBeTruthy();
   });
 });

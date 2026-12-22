@@ -115,16 +115,28 @@ export async function loadOutput(
   return res;
 }
 
-/** What going on from before the message that opened turn `entryId` would leave behind: the turns, the files. */
+/**
+ * How long the files of a rewind's plan are waited for: longer than the runtime counts them (RewindPlanMs), shorter
+ * than the hub waits for a machine's answer.
+ */
+export const REWIND_PLAN_WAIT_MS = 50_000;
+
+/**
+ * What going on from before the message that opened turn `entryId` would leave behind: the turns, the files. The count of
+ * the files takes its time on a big folder: `files=wait` asks the machine to go on past an ordinary answer's term and to
+ * say why when it could not count (an older one answers as it did). Aborting `signal` ends the count there too.
+ */
 export const loadRewindPlan = (
   m: MachineId,
   conv: ConvId,
   entryId: TurnId,
+  signal?: AbortSignal,
 ): Promise<PageOutcome<RewindPlan>> =>
   getPage(
-    machineApi(m).http(`/conversations/${enc(conv)}/rewind?entryId=${enc(entryId)}`),
+    machineApi(m).http(`/conversations/${enc(conv)}/rewind?entryId=${enc(entryId)}&files=wait`),
     parsePage.rewindPlan,
-    limitsOf(m).cmdTimeoutMs,
+    REWIND_PLAN_WAIT_MS,
+    signal,
   );
 
 /**

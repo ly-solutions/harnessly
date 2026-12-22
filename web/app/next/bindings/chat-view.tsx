@@ -15,14 +15,13 @@ import {
   resendRefused,
   resumeQueue,
   retryMessage,
-  rewind,
   sendMessage,
   setGoal,
-  undoRewind,
 } from '@/next/commands';
 import { machineNow } from '@/next/core/clock';
 import { deviceId } from '@/next/core/device';
 import { pageText, settled } from '@/next/bindings/outcome';
+import { editDraft, keepEdit, sendEdit, turnsFrom, undoEdit } from '@/next/bindings/rewind-edits';
 import BeforeTurnGates from '@/next/bindings/before-turn-gates';
 import { useCentralFeed } from '@/next/bindings/use-central';
 import ChatDock, { type IDockExtra } from '@/next/bindings/chat-dock';
@@ -78,7 +77,7 @@ import SubagentModel from '@/next/bindings/subagent-model';
 import { AutomationWidget } from '@/next/bindings/automation-chat';
 import { RoutineResultCard, RoutineStartCard } from '@/next/features/app-views/routines-app/cards';
 import { useIsRunChat } from '@/next/features/app-views/routines-app/store';
-import { RewindActions, type IRewindActions } from '@/next/features/chat/rewind';
+import { FilesNotComparable, RewindActions, type IRewindActions } from '@/next/features/chat/rewind';
 import {
   DelegatedChats,
   LiftedMade,
@@ -368,14 +367,19 @@ const ChatView = ({
               return turnId !== firstTurn && text !== undefined && parsePeer(text) === null;
             },
             busy: agentBusy,
-            plan: async (turnId) => {
-              const res = await loadRewindPlan(machine, conv, turnId);
-              if (!('ok' in res)) throw new Error(pageText(res));
-              return res.value;
+            turns: (turnId) => turnsFrom(conv, turnId),
+            plan: async (turnId, signal) => {
+              const res = await loadRewindPlan(machine, conv, turnId, signal);
+              if ('ok' in res) return res.value;
+              if (res.r === 'refused' && res.code === 'unsupported')
+                throw new FilesNotComparable(t('next.rewind.filesTooMany'));
+              throw new Error(res.code === 'timeout' ? t('next.rewind.filesSlow') : pageText(res));
             },
-            rewind: (turnId, text, files) => settled(rewind(machine, conv, turnId, text, files)),
+            draft: (turnId) => editDraft(conv, turnId),
+            keep: (turnId, text) => keepEdit(conv, turnId, text),
+            rewind: (turnId, text, files, closed) => sendEdit(machine, conv, turnId, text, files, closed),
             stop: () => settled(interrupt(machine, conv)),
-            undo: () => settled(undoRewind(machine, conv)),
+            undo: () => undoEdit(machine, conv),
             rewound: async (n) => {
               const res = await loadRewound(machine, conv, n);
               if (!('ok' in res)) throw new Error(pageText(res));

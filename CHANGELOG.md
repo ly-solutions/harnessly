@@ -168,6 +168,14 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- «Edit and continue from here» in a big folder or on a busy machine showed only «The machine did not answer in time».
+  «Conversation only» is there at once and does not wait for the files; «Conversation and files» says that it is
+  counting what will change, or why it could not, and counts again in place. The count no longer makes a patch or a
+  snapshot, does not wait for the snapshot of a turn under way, and stops when the editor closes: 6,000 changed files
+  in a folder of 100,000 took 2.5 s and take 0.3 s, 200 MB of rewritten files 27 s and 0.2 s.
+- Going back, and taking it back, may take the machine longer than a page waits for an answer: the page follows it to
+  its end instead of calling it failed, a second press does not do it twice, and the edited words stay when the editor
+  closes, the page reloads or the rewind is taken back.
 - Russian names in a zip made by Windows are readable whatever the language of the runtime: the old Cyrillic encoding is
   told from the Western one by the bytes of the archive's names, also when they happen to be valid UTF-8 («резюме.doc»).
   Only names too short to tell still follow `RUNTIME_LOCALE`: «да.txt» alone in an archive, or «ход.txt», whose bytes are

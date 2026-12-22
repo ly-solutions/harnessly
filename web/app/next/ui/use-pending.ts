@@ -21,7 +21,8 @@ export interface IPending<K extends string> {
   reset: () => void;
 }
 
-const usePending = <K extends string = string>(): IPending<K> => {
+/** `giveUpMs` null: the action ends by itself however long it takes, and says so. */
+const usePending = <K extends string = string>(giveUpMs: number | null = PENDING_TIMEOUT_MS): IPending<K> => {
   const [state, setState] = useState<{ phase: TPendingPhase; key: K | null }>({
     phase: PENDING.idle,
     key: null,
@@ -38,44 +39,50 @@ const usePending = <K extends string = string>(): IPending<K> => {
 
   useEffect(() => clear, []);
 
-  const run = useCallback((key: K, action: () => Promise<unknown>) => {
-    if (running.current) return;
-    running.current = true;
-    last.current = { key, action };
-    const mine = ++attempt.current;
-    setState({ phase: PENDING.busy, key });
-    clear();
-    timers.current.push(
-      setTimeout(() => {
-        if (attempt.current === mine) setState({ phase: PENDING.slow, key });
-      }, PENDING_SLOW_MS),
-      setTimeout(() => {
-        if (attempt.current !== mine) return;
-        running.current = false;
-        setState({ phase: PENDING.failed, key });
-      }, PENDING_TIMEOUT_MS),
-    );
-    let settled: Promise<unknown>;
-    try {
-      settled = Promise.resolve(action());
-    } catch (error) {
-      settled = Promise.reject(error);
-    }
-    settled.then(
-      () => {
-        if (attempt.current !== mine) return;
-        clear();
-        running.current = false;
-        setState({ phase: PENDING.idle, key: null });
-      },
-      () => {
-        if (attempt.current !== mine) return;
-        clear();
-        running.current = false;
-        setState({ phase: PENDING.failed, key });
-      },
-    );
-  }, []);
+  const run = useCallback(
+    (key: K, action: () => Promise<unknown>) => {
+      if (running.current) return;
+      running.current = true;
+      last.current = { key, action };
+      const mine = ++attempt.current;
+      setState({ phase: PENDING.busy, key });
+      clear();
+      timers.current.push(
+        setTimeout(() => {
+          if (attempt.current === mine) setState({ phase: PENDING.slow, key });
+        }, PENDING_SLOW_MS),
+      );
+      if (giveUpMs !== null)
+        timers.current.push(
+          setTimeout(() => {
+            if (attempt.current !== mine) return;
+            running.current = false;
+            setState({ phase: PENDING.failed, key });
+          }, giveUpMs),
+        );
+      let settled: Promise<unknown>;
+      try {
+        settled = Promise.resolve(action());
+      } catch (error) {
+        settled = Promise.reject(error);
+      }
+      settled.then(
+        () => {
+          if (attempt.current !== mine) return;
+          clear();
+          running.current = false;
+          setState({ phase: PENDING.idle, key: null });
+        },
+        () => {
+          if (attempt.current !== mine) return;
+          clear();
+          running.current = false;
+          setState({ phase: PENDING.failed, key });
+        },
+      );
+    },
+    [giveUpMs],
+  );
 
   const retry = useCallback(() => {
     if (last.current) run(last.current.key, last.current.action);

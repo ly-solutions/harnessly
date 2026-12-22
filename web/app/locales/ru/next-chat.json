@@ -602,6 +602,13 @@
   "next.rewind.chatOnlyHint": "Файлы останутся как сейчас",
   "next.rewind.withFiles": "Разговор и файлы",
   "next.rewind.noSnapshot": "Нет снимка файлов с того момента",
+  "next.rewind.filesSlow": "Не успели посчитать: папка большая или машина занята",
+  "next.rewind.filesTooMany": "В папке слишком много файлов, сравнить их не получится",
+  "next.rewind.recount": "Посчитать ещё раз",
+  "next.rewind.sending": "Машина ещё возвращает. Можно закрыть: текст сохранится",
+  "next.rewind.sendLost": "Машина не сказала, получилось ли. Отправьте ещё раз: дважды это не выполнится",
+  "next.rewind.close": "Закрыть",
+  "next.rewind.original": "Исходный текст",
   "next.rewind.filesSame": "Файлы с тех пор не менялись",
   "next.rewind.filesWill": {
     "one": "Изменится {n} файл",
