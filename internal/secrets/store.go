@@ -33,6 +33,10 @@ const (
 	ReasonOriginDenied = "origin-denied"
 	// ReasonExists: the name is taken already, and what lies under it is not overwritten.
 	ReasonExists = "exists"
+	// ReasonLeaseLost: somebody else took the lease a write was to go under, so nothing was written. ReasonBusy: another
+	// write of the same secret is on its way.
+	ReasonLeaseLost = "lease-lost"
+	ReasonBusy      = "busy"
 )
 
 // MaxValue is the largest value the safe keeps (a private key with its chain fits).

@@ -32,6 +32,7 @@ var safeAudit = map[string]string{
 	hubproto.SecretsDelete: "secret.delete",
 	hubproto.SecretsRef:    "secret.ref",
 	hubproto.SecretsConn:   "secret.conn",
+	hubproto.SecretsSwap:   "secret.write",
 }
 
 // secretReadWindow is how long the reads of one secret by one machine with one outcome stay one line of the journal: a
@@ -90,7 +91,17 @@ func (h *Hub) agentSecrets(w http.ResponseWriter, r *http.Request) error {
 		}
 		broker = broker.For(refs)
 	}
-	names, data, err := broker.Do(ctx, m.CreatedBy, req)
+	var names []string
+	var data map[string]string
+	var lease string
+	switch {
+	case isLeaseOp(req.Op):
+		lease, err = h.safeLease(ctx, broker, m.CreatedBy, req)
+	case req.Op == hubproto.SecretsDelete:
+		err = h.safeForget(ctx, broker, m.CreatedBy, req)
+	default:
+		names, data, err = broker.Do(ctx, m.CreatedBy, req)
+	}
 	if action, ok := safeAudit[req.Op]; ok && !quietRead(req, err) {
 		target := req.Name
 		if req.Op == hubproto.SecretsRef {
@@ -120,6 +131,9 @@ func (h *Hub) agentSecrets(w http.ResponseWriter, r *http.Request) error {
 		h.log.Info("safe: refused", "machine", m.ID, "op", req.Op, "reason", secrets.ReasonOf(err), "err", err)
 		return safeError(err)
 	}
+	if isLeaseOp(req.Op) {
+		return writeLease(w, lease)
+	}
 	return writeSealed(w, r, m, names, data)
 }
 
@@ -142,7 +156,7 @@ func (h *Hub) safeWho(w http.ResponseWriter, r *http.Request, m store.Machine) e
 	} else if err != nil {
 		return err
 	}
-	out := hubproto.SecretsAnswer{Person: hubproto.PersonTag(m.CreatedBy)}
+	out := hubproto.SecretsAnswer{Person: hubproto.PersonTag(m.CreatedBy), Leases: true}
 	before, since := m.Before()
 	if out.Handed = before != ""; since != nil {
 		out.Since = since.UnixMilli()
@@ -173,11 +187,12 @@ func writeSealed(w http.ResponseWriter, r *http.Request, m store.Machine, names 
 	return nil
 }
 
-// sysSwitches are the rollout switches each of harnessly's records needs. Both records lay behind connections-shared
-// before the accounts had a switch of their own, so a row that turned it off still blocks both.
+// sysSwitches are the rollout switches each of harnessly's records needs. The first two lay behind connections-shared
+// before the accounts had a switch of their own, so a row that turned it off still blocks all of them.
 var sysSwitches = map[string][]string{
 	secrets.SysConnections: {switches.ConnectionsShared},
 	secrets.SysProviders:   {switches.ConnectionsShared, switches.ProvidersShared},
+	secrets.SysMCP:         {switches.ConnectionsShared, switches.MCPShared},
 }
 
 // sysRecordOn says whether a machine may keep harnessly's record name in its owner's folder: every switch of the
@@ -247,6 +262,8 @@ func safeError(err error) error {
 		secrets.ReasonEmpty:       http.StatusBadRequest,
 		secrets.ReasonTooLarge:    http.StatusRequestEntityTooLarge,
 		secrets.ReasonUnavailable: http.StatusServiceUnavailable,
+		secrets.ReasonLeaseLost:   http.StatusConflict,
+		secrets.ReasonBusy:        http.StatusConflict,
 	}[reason]
 	if status == 0 {
 		status, reason = http.StatusBadGateway, secrets.ReasonFailed

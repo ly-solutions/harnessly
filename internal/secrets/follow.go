@@ -11,11 +11,12 @@ import (
 // and the move of one secret from the machine's file to the server.
 
 // Owner is whose machine this is, as the hub says it: a stable tag that names nobody, whether somebody else had the
-// machine before, and since when it is this person's (ms, 0: not known).
+// machine before, and since when it is this person's (ms, 0: not known). Leases: the hub and the agent know Leaser.
 type Owner struct {
 	Person string
 	Handed bool
 	Since  int64
+	Leases bool
 }
 
 type personKey struct{}
@@ -207,4 +208,67 @@ func (r *Remote) create(person, name, value string, v View) error {
 		Projects: slices.Clone(v.Projects), Origins: slices.Clone(v.Origins)}
 	r.writeLedger(led)
 	return nil
+}
+
+// Leaser is a KV that lets one machine of the person at a time change a secret: the hub's safe.
+type Leaser interface {
+	// Lease answers one of hubproto's Lease words.
+	Lease(ctx context.Context, path, holder string, force bool) (string, error)
+	// Swap writes data while holder has the lease, and gives the lease up; ReasonLeaseLost when it has it no more.
+	Swap(ctx context.Context, path, holder string, data map[string]string) error
+	Release(ctx context.Context, path, holder string) error
+}
+
+func (r *Remote) leaser(name string) (Leaser, error) {
+	if !ValidName(name) {
+		return nil, refuse(ReasonBadName, nil)
+	}
+	l, ok := r.KV.(Leaser)
+	if !ok {
+		return nil, refuse(ReasonFailed, errors.New("the server keeps no leases"))
+	}
+	return l, nil
+}
+
+// Lease asks for the lease of a secret for holder, person as in ReadSys.
+func (r *Remote) Lease(person, name, holder string, force bool) (string, error) {
+	l, err := r.leaser(name)
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := ctxCall()
+	defer cancel()
+	return l.Lease(withPerson(ctx, person), r.path(name), holder, force)
+}
+
+// Swap writes the value of a secret under holder's lease and gives the lease up.
+func (r *Remote) Swap(person, name, holder, value string) error {
+	l, err := r.leaser(name)
+	if err != nil {
+		return err
+	}
+	switch {
+	case value == "":
+		return refuse(ReasonEmpty, nil)
+	case len(value) > MaxValue:
+		return refuse(ReasonTooLarge, nil)
+	}
+	ctx, cancel := ctxCall()
+	defer cancel()
+	if err := l.Swap(withPerson(ctx, person), r.path(name), holder, map[string]string{ValueKey: value}); err != nil {
+		return err
+	}
+	r.forgetList()
+	return nil
+}
+
+// Release gives holder's lease up.
+func (r *Remote) Release(person, name, holder string) error {
+	l, err := r.leaser(name)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := ctxCall()
+	defer cancel()
+	return l.Release(withPerson(ctx, person), r.path(name), holder)
 }

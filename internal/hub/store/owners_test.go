@@ -89,3 +89,34 @@ func TestTakeLease(t *testing.T) {
 		t.Fatalf("another job: %v %v", ok, err)
 	}
 }
+
+func TestClaimedLeaseIsNotTakenOver(t *testing.T) {
+	eachDB(t, func(t *testing.T, db *DB) {
+		ctx, now := context.Background(), time.Now()
+		claim := func(holder string, at time.Time, ok, expired bool) {
+			t.Helper()
+			gotOK, gotExpired, err := db.S().ClaimLease(ctx, "safe:a:x", holder, at, time.Minute)
+			if err != nil || gotOK != ok || gotExpired != expired {
+				t.Fatalf("%s: %v %v %v, want %v %v", holder, gotOK, gotExpired, err, ok, expired)
+			}
+		}
+		claim("a", now, true, false)
+		claim("a", now, true, false)
+		claim("b", now, false, false)
+		claim("b", now.Add(2*time.Minute), false, true)
+		if ok, err := db.S().HoldLease(ctx, "safe:a:x", "a", now.Add(2*time.Minute), time.Minute); err != nil || !ok {
+			t.Fatalf("one nobody took is lost: %v %v", ok, err)
+		}
+		claim("b", now.Add(2*time.Minute+time.Second), false, false)
+		if err := db.S().StealLease(ctx, "safe:a:x", "b", now, time.Minute); err != nil {
+			t.Fatal(err)
+		}
+		if ok, err := db.S().HoldLease(ctx, "safe:a:x", "a", now, time.Minute); err != nil || ok {
+			t.Fatalf("held after it was taken: %v %v", ok, err)
+		}
+		if err := db.S().DropLease(ctx, "safe:a:x"); err != nil {
+			t.Fatal(err)
+		}
+		claim("a", now, true, false)
+	})
+}

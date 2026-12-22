@@ -358,7 +358,7 @@ func TestAMachineOfBeforeGetsNoListByItself(t *testing.T) {
 	write := func(name, person string) hubtest.Resp {
 		return safeCall(t, s, m, hubproto.SecretsRequest{Op: hubproto.SecretsWrite, Name: name, Person: person, Data: map[string]string{"value": `{"version":1}`}})
 	}
-	for _, name := range []string{secrets.SysConnections, secrets.SysProviders} {
+	for _, name := range []string{secrets.SysConnections, secrets.SysProviders, secrets.SysMCP} {
 		for _, op := range []string{hubproto.SecretsRead, hubproto.SecretsWrite} {
 			if r := safeCall(t, s, m, hubproto.SecretsRequest{Op: op, Name: name, Data: map[string]string{"value": "{}"}}); r.Code != http.StatusForbidden || r.Err() != "safe_denied" {
 				t.Errorf("%s %s with no person named: %s", op, name, r)
@@ -382,7 +382,7 @@ func TestAMachineOfBeforeGetsNoListByItself(t *testing.T) {
 	if err := s.Hub.Switches.Set(ctx, "connections-shared", "bob@example.com", "*", true, "", "test"); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{secrets.SysConnections, secrets.SysProviders} {
+	for _, name := range []string{secrets.SysConnections, secrets.SysProviders, secrets.SysMCP} {
 		if r := write(name, ""); r.Code != http.StatusOK {
 			t.Errorf("%s where a row turned it on: %s", name, r)
 		}

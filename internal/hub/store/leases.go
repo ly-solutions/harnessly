@@ -46,3 +46,46 @@ func (s Store) LiveLeases(ctx context.Context, prefix string, now time.Time) ([]
 	}
 	return names, rows.Err()
 }
+
+// ClaimLease is TakeLease that never takes over from another holder, not even when the time has run out: expired says
+// that it has. What the lease guards may have been done half by then, and the asker decides what that means.
+func (s Store) ClaimLease(ctx context.Context, name, holder string, now time.Time, ttl time.Duration) (ok, expired bool, err error) {
+	res, err := s.q.Exec(ctx, `INSERT INTO job_leases (name, holder, lease_until, updated_at) VALUES (?, ?, ?, ?)
+ON CONFLICT (name) DO UPDATE SET lease_until = excluded.lease_until, updated_at = excluded.updated_at
+WHERE job_leases.holder = excluded.holder`, name, holder, Ms(now.Add(ttl)), Ms(now))
+	if err != nil {
+		return false, false, err
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 1 {
+		return n == 1, false, err
+	}
+	var n int
+	err = s.q.QueryRow(ctx, `SELECT COUNT(*) FROM job_leases WHERE name = ? AND holder <> ? AND lease_until <= ?`,
+		name, holder, Ms(now)).Scan(&n)
+	return false, n > 0, err
+}
+
+// StealLease gives holder the lease whoever has it.
+func (s Store) StealLease(ctx context.Context, name, holder string, now time.Time, ttl time.Duration) error {
+	_, err := s.q.Exec(ctx, `INSERT INTO job_leases (name, holder, lease_until, updated_at) VALUES (?, ?, ?, ?)
+ON CONFLICT (name) DO UPDATE SET holder = excluded.holder, lease_until = excluded.lease_until, updated_at = excluded.updated_at`,
+		name, holder, Ms(now.Add(ttl)), Ms(now))
+	return err
+}
+
+// HoldLease extends holder's lease and says whether it still is holder's. One that ran out and that nobody took is.
+func (s Store) HoldLease(ctx context.Context, name, holder string, now time.Time, ttl time.Duration) (bool, error) {
+	res, err := s.q.Exec(ctx, `UPDATE job_leases SET lease_until = ?, updated_at = ? WHERE name = ? AND holder = ?`,
+		Ms(now.Add(ttl)), Ms(now), name, holder)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
+}
+
+// DropLease removes the lease whoever has it: what it guarded is gone.
+func (s Store) DropLease(ctx context.Context, name string) error {
+	_, err := s.q.Exec(ctx, `DELETE FROM job_leases WHERE name = ?`, name)
+	return err
+}

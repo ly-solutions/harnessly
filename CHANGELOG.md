@@ -70,6 +70,7 @@ All notable changes to this project are documented here. The format follows
   account where its own was removed is that machine's replacement alone. A machine that changed hands takes nothing along;
   one that goes to another hub under the same address keeps its settings. The setting `sync.settings` and
   `RUNTIME_SETTINGS_SYNC` switch it, `AGENT_HUB_SETTINGS=on` lets a machine of a closed cluster take part.
+- `POST /agent/secrets` has the operations `lease`, `swap` and `release` (docs/safe.md «One machine at a time»).
 - `POST /agent/memory/projects`: the projects a machine's person has notes of, with their count and last change.
 - The hub's rollout switch `providers-shared`, and with it `connections-shared`, is on when no row speaks. A row with
   `enabled = false` keeps its machines apart, as before.

@@ -233,16 +233,30 @@ so nothing changes for them. An organization made after that upgrade needs an en
 applies while the hub has one organization at most, and with several to the oldest only; a space outside any organization
 made later has it while the hub has one organization at most.
 
-**The person's lists.** Two records of the folder are no secrets of the person: `sys/connections` (their connections,
-[connections.md](connections.md#on-every-machine-of-the-person)) and `sys/providers` (their API accounts,
-[hub/store.md](hub/store.md#api-accounts)). They hold names and the names of keys, no value, and no list or command of the
-safe shows them. The hub gives them behind the rollout switches `connections-shared` and `providers-shared`, both on
-unless a row turns them off, and the machine's agent asks its kill switch and `policy.toml` before each read and write.
+**The person's lists.** Three records of the folder are no secrets of the person: `sys/connections` (their connections,
+[connections.md](connections.md#on-every-machine-of-the-person)), `sys/providers` (their API accounts,
+[hub/store.md](hub/store.md#api-accounts)) and `sys/mcp` (their MCP services,
+[mcp-connections.md](mcp-connections.md#on-every-machine-of-the-person)). They hold names and the names of keys, no value, and no list or command of the
+safe shows them. The hub gives them behind the rollout switches `connections-shared`, `providers-shared` and
+`mcp-shared` (which needs `connections-shared` too), all on unless a row turns them off, and the machine's agent asks its kill switch and `policy.toml` before each read and write.
 The operation `who` tells a machine whose it is, as a tag of the owner with no name or address in it, and whether it came
 from somebody else and since when it is the owner's: nothing of a machine moves before that answer. Reads and writes that
 follow carry the tag, and the hub refuses them (409 `person_changed`) when the machine has another owner by then. A
 request for a list without the tag comes from a machine or an agent of before, which does not know what on it is a
 previous owner's: the hub gives it the lists only where a row turned `connections-shared` on.
+
+**One machine at a time.** A sign-in with one-time refresh tokens must be renewed by one machine only, and a plain write
+cannot promise that. Three operations of `POST /agent/secrets` do, each with the person's tag and a random `holder`:
+
+- `lease` answers `granted`, `busy` (another holder has it) or `abandoned` (its two minutes ran out and nobody gave it up);
+  with `force` it takes an abandoned one over.
+- `swap` writes the secret only while the holder has the lease, and gives the lease up. Else nothing is written and the
+  answer is 409 `safe_lease-lost`.
+- `release` gives it up without a write. Deleting the secret ends its lease as well.
+
+Leases are rows of the hub's database, so they hold for every replica of the hub and any KV version. They are
+operations of their own so that an older machine agent refuses them, and does not turn a guarded write into a plain one.
+`who` answers `leases: true` on a hub that has them.
 
 **A key and its server.** The server a key was typed or allowed for is written with the key in one write, so every machine
 of the person knows it. A key for another server is refused (`secret-unbound`) until the person allows it. A key kept
@@ -253,7 +267,7 @@ from the list only once its server is allowed.
 `secret.write`, `secret.delete`, `secret.ref`): who, which machine, which name, whether it was refused. Never a value.
 A runtime reads its records again in the background every few minutes, so the reads of one secret by one machine with the
 same outcome are one line an hour; another machine, a refusal, a write, a removal and a reference are always lines of
-their own. Of the person's two lists the changes and the refusals are written down, not each read.
+their own. Of the person's lists the changes and the refusals are written down, not each read.
 `HUB_AUDIT_DAYS` ([hub/deploy.md](hub/deploy.md)) gives the journal a term; without it nothing is removed.
 
 The hub's policy on the server:

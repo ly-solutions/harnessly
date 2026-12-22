@@ -145,6 +145,8 @@ type Options struct {
 
 // Hub is the assembled hub.
 type Hub struct {
+	// now is Options.Now; nil means time.Now (clock).
+	now func() time.Time
 	// rolesChanged wakes a space's machines and pages on this replica and the others (Sinopia's OnAccessChanged); nil
 	// without a store.
 	rolesChanged func(spaceID string)
@@ -281,7 +283,7 @@ func New(o Options) (*Hub, error) {
 	if cfg.TunnelMemory > 0 {
 		link.SetTunnelMemory(cfg.TunnelMemory)
 	}
-	h := &Hub{cfg: cfg, db: db, log: log, limiter: o.Limiter, Registry: link.NewRegistry(), DeviceRegistry: link.NewRegistry(), Events: events.NewBroker(), Tickets: ticket.NewShared(db, o.Now)}
+	h := &Hub{now: o.Now, cfg: cfg, db: db, log: log, limiter: o.Limiter, Registry: link.NewRegistry(), DeviceRegistry: link.NewRegistry(), Events: events.NewBroker(), Tickets: ticket.NewShared(db, o.Now)}
 	if cfg.Replicas {
 		id := cfg.ReplicaID
 		if id == "" {
