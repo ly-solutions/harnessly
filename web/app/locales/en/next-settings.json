@@ -21,7 +21,6 @@
   "next.settings.design.ffmpegHint": "Video exports and recordings",
   "next.settings.design.installed": "Installed",
   "next.settings.design.missing": "Not installed",
-  "next.settings.design.unsupported": "Could not read this from the machine. An older machine needs an update to show this section.",
   "next.settings.section.design": "{design}",
   "next.settings.lead.design": "What new designs are built on, on this machine",
   "next.settings.title": "Settings",

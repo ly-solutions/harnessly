@@ -21,7 +21,6 @@
   "next.settings.design.ffmpegHint": "Экспорт видео и записи",
   "next.settings.design.installed": "Установлен",
   "next.settings.design.missing": "Не установлен",
-  "next.settings.design.unsupported": "Не удалось прочитать это с машины. На старой машине для этого раздела нужно обновление.",
   "next.settings.section.design": "{design}",
   "next.settings.lead.design": "На чём строятся новые макеты на этой машине",
   "next.settings.title": "Настройки",

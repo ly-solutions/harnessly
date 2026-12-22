@@ -11,7 +11,7 @@ import VoiceLiveSettings from '@/next/features/voice-live/settings';
 import PersonSync from '@/next/bindings/settings-person-sync';
 import SafePlace from '@/next/bindings/settings-safe-place';
 import { PeersPage } from '@/next/bindings/settings-peers';
-import { DesignPage } from '@/next/bindings/settings-design';
+import { DesignPage, useDesignEngine } from '@/next/bindings/settings-design';
 import { useMachineChecks } from '@/next/bindings/use-machine-checks';
 import { useMachineInstall } from '@/next/bindings/use-machine-install';
 import { fetchEngine } from '@/next/features/designly/api';
@@ -548,7 +548,7 @@ const HostDetailBinding = ({
   onMakeMain: () => void;
   onOpenAgent: (provider: Provider) => void;
 }) => {
-  const bundle = useSettingsBundle(targetMachine);
+  const designEngine = useDesignEngine(targetMachine);
   const load = useMachineLoad(targetMachine) ?? null;
   useEffect(() => hub.watchLoad(targetMachine), [targetMachine]);
   const machineChecks = useMachineChecks(targetMachine);
@@ -572,7 +572,6 @@ const HostDetailBinding = ({
     ...installer.installing,
     ...(machineChecks.fixing ? [machineChecks.fixing] : []),
   ]);
-  const designEngine = bundle?.designEngine ?? null;
   return (
     <HostDetailPage
       row={row}
@@ -608,7 +607,7 @@ const HostDetailBinding = ({
       moveCard={<MachineMoveCard machine={row.id} name={row.name} online={row.online} />}
       toolsView={
         designEngine && designEngine.source !== 'file' && designEngine.fetch ? (
-          <DesignPage machine={targetMachine} />
+          <DesignPage machine={targetMachine} engine={designEngine} />
         ) : null
       }
     />
