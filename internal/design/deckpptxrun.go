@@ -474,11 +474,11 @@ func runDeckPPTX(ctx context.Context, run DeckExportRun) error {
 	if err != nil {
 		return err
 	}
-	sh, err := run.L.newDeckShooter(run.Artifact)
+	sh, done, err := run.L.exportShooter(ctx, run.Artifact)
 	if err != nil {
 		return err
 	}
-	defer sh.close()
+	defer done()
 	tab, err := sh.tab()
 	if err != nil {
 		return err
@@ -503,8 +503,8 @@ func runDeckPPTX(ctx context.Context, run DeckExportRun) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := tab.open(sl, deckScale(sl.W)); err != nil {
-			return fmt.Errorf("%s: %w", sl.Title, err)
+		if err := run.show(ctx, tab, &sl, deckScale(sl.W)); err != nil {
+			return err
 		}
 		// A slide of another size than the first is shown at the first's: its boxes are scaled to it.
 		k := float64(deck.W) / float64(sl.W)

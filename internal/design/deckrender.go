@@ -98,29 +98,6 @@ const deckFluidMax = 19000
 
 const deckPageHeight = `Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0)`
 
-// measureFluid makes every fluid slide as tall as its page shows at its width (never shorter than it was).
-func measureFluid(ctx context.Context, tab *deckTab, slides []deckSlideSrc) error {
-	for i := range slides {
-		if !slides[i].Fluid {
-			continue
-		}
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if err := tab.open(slides[i], 1); err != nil {
-			return fmt.Errorf("%s: %w", slides[i].Title, err)
-		}
-		v, err := tab.eval(deckPageHeight)
-		if err != nil {
-			continue
-		}
-		if h, ok := v.(float64); ok && int(h) > slides[i].H {
-			slides[i].H = min(int(h), deckFluidMax)
-		}
-	}
-	return nil
-}
-
 // sendLong is send with a wait of its own: printing a deck takes longer than the 15 s of an ordinary call.
 func (p *cdpPipe) sendLong(method string, params map[string]any, session string, wait time.Duration) (map[string]any, error) {
 	p.mu.Lock()
@@ -172,6 +149,16 @@ func errNoChrome() error {
 		"На машине нет Chrome: поставьте google-chrome или задайте RUNTIME_DESIGN_CHROME"))
 }
 
+// exportShooter is newDeckShooter for a job: when the job is stopped its browser goes at once, so that no call to it is
+// waited out. done closes the browser.
+func (l *Library) exportShooter(ctx context.Context, artifact string) (sh *deckShooter, done func(), err error) {
+	if sh, err = l.newDeckShooter(artifact); err != nil {
+		return nil, nil, err
+	}
+	stop := context.AfterFunc(ctx, func() { sh.br.cdp.close(context.Cause(ctx)) })
+	return sh, func() { stop(); sh.close() }, nil
+}
+
 func (l *Library) newDeckShooter(artifact string) (*deckShooter, error) {
 	bin := l.findChrome()
 	if bin == "" {
@@ -200,6 +187,8 @@ type deckTab struct {
 	session string
 	// lossless: a video's frames are PNGs (a final render), not JPEGs.
 	lossless bool
+	// net follows what the tab loads, once it is watched (decksettle.go).
+	net *deckNet
 }
 
 func (s *deckShooter) tab() (*deckTab, error) {
@@ -277,12 +266,12 @@ func (t *deckTab) navigate(url string) error {
 }
 
 // view sets the size of the tab and the scale of its pixels. Motion is reduced so that a slide that fades in is shown
-// as it ends up.
+// as it ends up; a printed page keeps the look of the screen, not the rules a board has for paper.
 func (t *deckTab) view(w, h int, scale float64) error {
 	if _, err := t.call("Emulation.setDeviceMetricsOverride", map[string]any{"width": w, "height": h, "deviceScaleFactor": scale, "mobile": false}); err != nil {
 		return err
 	}
-	_, err := t.call("Emulation.setEmulatedMedia", map[string]any{"features": []map[string]any{{"name": "prefers-reduced-motion", "value": "reduce"}}})
+	_, err := t.call("Emulation.setEmulatedMedia", map[string]any{"media": "screen", "features": []map[string]any{{"name": "prefers-reduced-motion", "value": "reduce"}}})
 	return err
 }
 
@@ -292,20 +281,47 @@ const deckReady = `(async () => {
   return true;
 })()`
 
-// open shows a slide in the tab at its own size, fonts loaded and the library's bar gone.
-func (t *deckTab) open(sl deckSlideSrc, scale float64) error {
+// open shows a slide in the tab at its own size, whole: with its fonts, pictures and components, and without the
+// library's bar. It gives back what the slide lacks for good.
+func (t *deckTab) open(ctx context.Context, sl deckSlideSrc, scale float64) ([]string, error) {
 	if err := t.view(sl.W, sl.H, scale); err != nil {
-		return err
+		return nil, err
 	}
-	if err := t.navigate(t.s.url(sl)); err != nil {
-		return err
+	if err := t.watch(); err != nil {
+		return nil, err
 	}
-	if _, err := t.eval(deckReady); err != nil {
-		return err
+	t.net.reset()
+	if err := t.visit(t.s.url(sl)); err != nil {
+		return nil, err
 	}
-	time.Sleep(deckSettle)
-	_, err := t.eval(deckReady)
-	return err
+	return t.settle(ctx, "[window]")
+}
+
+// show is open for an export: the job is told what the slide lacks, and a failure names the slide. A fluid board is
+// shown as tall as its page (never shorter than it was), so that nothing of it is cut.
+func (r DeckExportRun) show(ctx context.Context, t *deckTab, sl *deckSlideSrc, scale float64) error {
+	lacks, err := t.open(ctx, *sl, scale)
+	if err != nil {
+		return fmt.Errorf("%s: %w", sl.Title, err)
+	}
+	if sl.Fluid {
+		v, err := t.eval(deckPageHeight)
+		if err != nil {
+			return fmt.Errorf("%s: %w", sl.Title, err)
+		}
+		if h, _ := v.(float64); int(h) > sl.H {
+			sl.H = min(int(h), deckFluidMax)
+			// A picture of a long page is not sharper than Chrome can make it.
+			if err := t.view(sl.W, sl.H, min(scale, max(1, float64(pageViewMaxPx)/float64(sl.H)))); err != nil {
+				return err
+			}
+			if lacks, err = t.settle(ctx, "[window]"); err != nil {
+				return fmt.Errorf("%s: %w", sl.Title, err)
+			}
+		}
+	}
+	r.lacking(sl.Title, t.net.missing(), lacks)
+	return nil
 }
 
 // png is a picture of the tab (the whole viewport).

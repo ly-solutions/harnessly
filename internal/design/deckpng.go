@@ -36,11 +36,11 @@ func runDeckPNG(ctx context.Context, run DeckExportRun) error {
 	if err != nil {
 		return err
 	}
-	sh, err := run.L.newDeckShooter(run.Artifact)
+	sh, done, err := run.L.exportShooter(ctx, run.Artifact)
 	if err != nil {
 		return err
 	}
-	defer sh.close()
+	defer done()
 	tab, err := sh.tab()
 	if err != nil {
 		return err
@@ -48,19 +48,16 @@ func runDeckPNG(ctx context.Context, run DeckExportRun) error {
 	defer tab.close()
 	// One board is one picture, as tall as its page: no zip around it.
 	if run.Board != "" && run.View != nil {
-		pic, _, err := tab.viewPNG(slides[0], *run.View)
+		pic, _, err := tab.viewPNG(ctx, slides[0], *run.View)
 		if err != nil {
 			return fmt.Errorf("%s: %w", slides[0].Title, err)
 		}
 		return os.WriteFile(run.Out, pic, 0o666)
 	}
 	if run.Board != "" {
-		if err := measureFluid(ctx, tab, slides); err != nil {
-			return err
-		}
 		sl := slides[0]
-		if err := tab.open(sl, deckScale(sl.W)); err != nil {
-			return fmt.Errorf("%s: %w", sl.Title, err)
+		if err := run.show(ctx, tab, &sl, deckScale(sl.W)); err != nil {
+			return err
 		}
 		pic, err := tab.png()
 		if err != nil {
@@ -78,8 +75,8 @@ func runDeckPNG(ctx context.Context, run DeckExportRun) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := tab.open(sl, deckScale(sl.W)); err != nil {
-			return fmt.Errorf("%s: %w", sl.Title, err)
+		if err := run.show(ctx, tab, &sl, deckScale(sl.W)); err != nil {
+			return err
 		}
 		pic, err := tab.png()
 		if err != nil {

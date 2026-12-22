@@ -234,6 +234,17 @@ func (l *Library) runDeckJob(j *deckJob, exp DeckExporter, turn chan struct{}) {
 					}
 				})
 			},
+			Note: func(note string) {
+				set(func() {
+					switch {
+					case strings.Contains(j.Note, note):
+					case j.Note == "":
+						j.Note = line(note)
+					default:
+						j.Note = line(j.Note + "; " + note)
+					}
+				})
+			},
 		})
 	}()
 	if err == nil {
@@ -343,8 +354,12 @@ func (l *Library) SweepDeckExports(artifact string) {
 
 // deckJobValue is a job as the routes answer it.
 func deckJobValue(j DeckExportJob) *jsvalue.Object {
-	return jsvalue.NewObject("id", j.ID, "format", string(j.Format), "state", string(j.State), "progress", j.Progress,
+	o := jsvalue.NewObject("id", j.ID, "format", string(j.Format), "state", string(j.State), "progress", j.Progress,
 		"file", strOrNull(j.File), "error", strOrNull(j.Error), "at", j.At)
+	if j.Note != "" {
+		o.Set("note", j.Note)
+	}
+	return o
 }
 
 func strOrNull(s *string) any {

@@ -273,11 +273,11 @@ func runDeckHTML(ctx context.Context, run DeckExportRun) error {
 	if err != nil {
 		return err
 	}
-	sh, err := run.L.newDeckShooter(run.Artifact)
+	sh, done, err := run.L.exportShooter(ctx, run.Artifact)
 	if err != nil {
 		return err
 	}
-	defer sh.close()
+	defer done()
 	tab, err := sh.tab()
 	if err != nil {
 		return err
@@ -306,8 +306,8 @@ func runDeckHTML(ctx context.Context, run DeckExportRun) error {
 	// One board is its page itself, as a browser would save it: no viewer around it.
 	if run.Board != "" {
 		sl := slides[0]
-		if err := tab.open(sl, 1); err != nil {
-			return fmt.Errorf("%s: %w", sl.Title, err)
+		if err := run.show(ctx, tab, &sl, 1); err != nil {
+			return err
 		}
 		v, err := tab.eval(script)
 		page, _ := v.(string)
@@ -329,8 +329,8 @@ func runDeckHTML(ctx context.Context, run DeckExportRun) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := tab.open(sl, 1); err != nil {
-			return fmt.Errorf("%s: %w", sl.Title, err)
+		if err := run.show(ctx, tab, &sl, 1); err != nil {
+			return err
 		}
 		v, err := tab.eval(script)
 		if err != nil {

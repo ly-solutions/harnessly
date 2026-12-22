@@ -18,6 +18,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -99,16 +100,19 @@ func TestDeckFidelity(t *testing.T) {
 			case "html":
 				got = fidelityHTML(t, l, file, slides)
 			}
-			t.Logf("%-46s %-5s %5.1fs %7.2f MB pages %d of %d %s", deck, f, took.Seconds(), float64(len(raw))/1e6, len(got), len(slides), note)
-			for i := range slides {
-				if i >= len(got) {
-					break
-				}
-				p := fidelityCompare(refs[i], got[i])
-				p.Deck, p.Format, p.Page, p.Title = deck, f, i+1, slides[i].Title
-				pages = append(pages, p)
-				fidelitySheet(t, filepath.Join(dir, fmt.Sprintf("%s-%02d.png", f, i+1)), refs[i], got[i])
+			t.Logf("%-46s %-5s %5.1fs %7.2f MB pages %d of %d %s %s", deck, f, took.Seconds(), float64(len(raw))/1e6, len(got), len(slides), note, job.Note)
+			found := make([]fidelityPage, min(len(slides), len(got)))
+			var wg sync.WaitGroup
+			for i := range found {
+				wg.Go(func() {
+					p := fidelityCompare(refs[i], got[i])
+					p.Deck, p.Format, p.Page, p.Title = deck, f, i+1, slides[i].Title
+					found[i] = p
+					fidelitySheet(t, filepath.Join(dir, fmt.Sprintf("%s-%02d.png", f, i+1)), refs[i], got[i])
+				})
 			}
+			wg.Wait()
+			pages = append(pages, found...)
 		}
 	}
 	sort.SliceStable(pages, func(i, j int) bool { return pages[i].Bad > pages[j].Bad })
@@ -353,10 +357,10 @@ func fidelitySheet(t *testing.T, file string, ref, got img.Image) {
 	draw.Draw(sheet, img.Rect(0, 0, w, h), fidelityScale(ref, w, h), img.Point{}, draw.Src)
 	draw.Draw(sheet, img.Rect(w+20, 0, 2*w+20, gh), fidelityScale(got, w, gh), img.Point{}, draw.Src)
 	var b bytes.Buffer
-	if err := png.Encode(&b, sheet); err != nil {
-		t.Fatal(err)
+	if err := (&png.Encoder{CompressionLevel: png.BestSpeed}).Encode(&b, sheet); err != nil {
+		t.Error(err)
 	}
 	if err := os.WriteFile(file, b.Bytes(), 0o644); err != nil {
-		t.Fatal(err)
+		t.Error(err)
 	}
 }

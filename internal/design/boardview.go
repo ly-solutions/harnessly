@@ -1,6 +1,7 @@
 package design
 
 import (
+	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -123,7 +124,7 @@ func (t *deckTab) answerDocument(html string) (stop func(), err error) {
 
 // viewPNG is a picture of the whole page as the view shows it, and the page's height in CSS px. The window stays the
 // device's, so what is measured by its height (100vh) is what the person sees.
-func (t *deckTab) viewPNG(sl deckSlideSrc, v BoardView) ([]byte, int, error) {
+func (t *deckTab) viewPNG(ctx context.Context, sl deckSlideSrc, v BoardView) ([]byte, int, error) {
 	if err := t.view(v.W, v.H, 1); err != nil {
 		return nil, 0, err
 	}
@@ -134,14 +135,14 @@ func (t *deckTab) viewPNG(sl deckSlideSrc, v BoardView) ([]byte, int, error) {
 		}
 		defer stop()
 	}
-	if err := t.navigate(t.s.url(sl)); err != nil {
+	if err := t.watch(); err != nil {
 		return nil, 0, err
 	}
-	if _, err := t.eval(deckReady); err != nil {
+	t.net.reset()
+	if err := t.visit(t.s.url(sl)); err != nil {
 		return nil, 0, err
 	}
-	sleepSettle()
-	if _, err := t.eval(deckReady); err != nil {
+	if _, err := t.settle(ctx, "[window]"); err != nil {
 		return nil, 0, err
 	}
 	if v.HTML != "" {
@@ -182,8 +183,8 @@ func (t *deckTab) viewPNG(sl deckSlideSrc, v BoardView) ([]byte, int, error) {
 }
 
 // viewPDF is the same picture as a PDF of one page of its size.
-func viewPDF(tab *deckTab, sl deckSlideSrc, run DeckExportRun) ([]byte, error) {
-	pic, h, err := tab.viewPNG(sl, *run.View)
+func viewPDF(ctx context.Context, tab *deckTab, sl deckSlideSrc, run DeckExportRun) ([]byte, error) {
+	pic, h, err := tab.viewPNG(ctx, sl, *run.View)
 	if err != nil {
 		return nil, err
 	}

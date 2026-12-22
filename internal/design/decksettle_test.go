@@ -1,0 +1,205 @@
+package design
+
+import (
+	"bytes"
+	"context"
+	"image/png"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// readyLibrary is a library with one project of the given boards, served by a server that may be slow with some files
+// and lack others.
+func readyLibrary(t *testing.T, boards map[string]string, slow map[string]time.Duration) *Library {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("drives a browser")
+	}
+	l := testDeckLibrary(t)
+	if l.findChrome() == "" {
+		t.Skip("no browser on this machine")
+	}
+	project := l.ProjectDir("demo")
+	if err := os.Remove(filepath.Join(project, "One.dc.html")); err != nil {
+		t.Fatal(err)
+	}
+	for name, src := range boards {
+		if err := os.WriteFile(filepath.Join(project, name), []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(project, "pic.png"), tinyPNG, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ref, file, ok := ParsePagePath(r.URL.Path)
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		select {
+		case <-time.After(slow[filepath.Base(file)]):
+		case <-r.Context().Done():
+			return
+		}
+		real := l.ResolveProjectFile(ref, strings.Split(file, "/"))
+		if real == "" {
+			http.NotFound(w, r)
+			return
+		}
+		// Every load is as slow as the first: a warm cache would hide an export that does not wait.
+		w.Header().Set("Cache-Control", "no-store")
+		http.ServeFile(w, r, real)
+	}))
+	prev := libraryBase
+	libraryBase = func(*Library) (string, error) { return srv.URL, nil }
+	t.Cleanup(func() {
+		waitDeckJobs(l)
+		libraryBase = prev
+		srv.CloseClientConnections()
+		srv.Close()
+	})
+	return l
+}
+
+// exported runs an export to its end.
+func exported(t *testing.T, l *Library, f DeckExportFormat, board string) (DeckExportJob, []byte) {
+	t.Helper()
+	j, err := l.StartBoardExport("demo", f, "", board, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return finished(t, l, j.ID)
+}
+
+func finished(t *testing.T, l *Library, id string) (DeckExportJob, []byte) {
+	t.Helper()
+	for deadline := time.Now().Add(2 * time.Minute); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		j, p, _ := l.DeckExportJobOf("demo", id)
+		switch j.State {
+		case DeckJobDone:
+			raw, err := os.ReadFile(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return j, raw
+		case DeckJobFailed:
+			if _, err := os.Stat(p); err == nil {
+				t.Error("a failed export left a file")
+			}
+			return j, nil
+		}
+	}
+	t.Fatal("the export did not finish")
+	return DeckExportJob{}, nil
+}
+
+const readyPic = `<!doctype html><html><head><style>html,body{margin:0}</style></head><body><h1>Slide</h1><img src="%PIC%" width="300" height="300"></body></html>`
+
+func TestPDFWaitsForItsBoards(t *testing.T) {
+	// The boards themselves come late, as they do on a busy machine: a frame's empty first document must not be taken
+	// for a loaded board. The picture comes later still.
+	l := readyLibrary(t, map[string]string{
+		"A.dc.html": strings.Replace(readyPic, "%PIC%", "slow.png", 1),
+		"B.dc.html": strings.Replace(readyPic, "%PIC%", "slow.png?b", 1),
+	}, map[string]time.Duration{"A.dc.html": time.Second, "B.dc.html": time.Second, "slow.png": 1500 * time.Millisecond})
+	if err := os.WriteFile(filepath.Join(l.ProjectDir("demo"), "slow.png"), tinyPNG, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	j, pdf := exported(t, l, DeckExportPDF, "")
+	if j.State != DeckJobDone || j.Note != "" {
+		t.Fatalf("job = %+v", j)
+	}
+	if n := deckPDFPages(pdf); n != 2 {
+		t.Errorf("%d pages", n)
+	}
+	if n := len(fidelityImage.FindAll(pdf, -1)); n < 1 {
+		t.Error("the PDF was printed before its picture came")
+	}
+}
+
+func TestPDFLooksLikeTheScreen(t *testing.T) {
+	l := readyLibrary(t, map[string]string{
+		"A.dc.html": strings.Replace(strings.Replace(readyPic, "%PIC%", "pic.png", 1), "</style>", "@media print{img{display:none}}</style>", 1),
+	}, nil)
+	if _, pdf := exported(t, l, DeckExportPDF, ""); len(fidelityImage.FindAll(pdf, -1)) < 1 {
+		t.Error("the board was printed by its rules for paper")
+	}
+}
+
+func TestExportSaysWhatIsMissing(t *testing.T) {
+	l := readyLibrary(t, map[string]string{"Обложка.dc.html": strings.Replace(readyPic, "%PIC%", "gone.png", 1)}, nil)
+	for _, f := range []DeckExportFormat{DeckExportPDF, DeckExportPNG} {
+		j, _ := exported(t, l, f, "")
+		if j.State != DeckJobDone || !strings.Contains(j.Note, "gone.png") || !strings.Contains(j.Note, "Обложка") {
+			t.Errorf("%s: job = %+v", f, j)
+		}
+	}
+}
+
+func TestExportRefusesHalfABoard(t *testing.T) {
+	prev := deckLoadMax
+	deckLoadMax = 2 * time.Second
+	defer func() { deckLoadMax = prev }()
+	l := readyLibrary(t, map[string]string{"Обложка.dc.html": strings.Replace(readyPic, "%PIC%", "pic.png", 1)},
+		map[string]time.Duration{"pic.png": time.Minute})
+	j, _ := exported(t, l, DeckExportPDF, "")
+	if j.State != DeckJobFailed || j.Error == nil || !strings.Contains(*j.Error, "pic.png") || !strings.Contains(*j.Error, "Обложка") {
+		t.Errorf("job = %+v", j)
+	}
+}
+
+func TestExportStopsWhenItsJobDoes(t *testing.T) {
+	l := readyLibrary(t, map[string]string{"A.dc.html": strings.Replace(readyPic, "%PIC%", "pic.png", 1)},
+		map[string]time.Duration{"pic.png": time.Minute})
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	out := filepath.Join(t.TempDir(), "out.pdf")
+	began := time.Now()
+	err := runDeckPDF(ctx, DeckExportRun{L: l, Artifact: "demo", Out: out, Progress: func(float64) {}})
+	if err == nil || time.Since(began) > 15*time.Second {
+		t.Errorf("err = %v after %v", err, time.Since(began))
+	}
+	if _, err := os.Stat(out); err == nil {
+		t.Error("a stopped export left a file")
+	}
+}
+
+func TestTwoExportsAtOnce(t *testing.T) {
+	l := readyLibrary(t, map[string]string{"Первый слайд.dc.html": strings.Replace(readyPic, "%PIC%", "pic.png", 1)}, nil)
+	a, err := l.StartDeckExport("demo", DeckExportPDF, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := l.StartDeckExport("demo", DeckExportPNG, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ja, pdf := finished(t, l, a.ID)
+	jb, pics := finished(t, l, b.ID)
+	if ja.State != DeckJobDone || jb.State != DeckJobDone || deckPDFPages(pdf) != 1 {
+		t.Fatalf("jobs = %+v, %+v", ja, jb)
+	}
+	if _, ok := unzipAll(t, pics)["01-первый-слайд.png"]; !ok {
+		t.Error("the picture is not named after its slide")
+	}
+}
+
+func TestLongPageIsWhole(t *testing.T) {
+	l := readyLibrary(t, map[string]string{"A.dc.html": `<!doctype html><style>html,body{margin:0}</style><div style="height:2400px;background:linear-gradient(red,blue)"></div>`}, nil)
+	_, pics := exported(t, l, DeckExportPNG, "")
+	for name, raw := range unzipAll(t, pics) {
+		im, err := png.Decode(bytes.NewReader(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if im.Bounds().Dy() != 2400 {
+			t.Errorf("%s is %v: the page was cut", name, im.Bounds())
+		}
+	}
+}
