@@ -55,7 +55,7 @@ func TestAQuotaOverTheChannelHoldsTheChatUntilItsReset(t *testing.T) {
 func TestALimitWithoutATimeTakesThePlansReset(t *testing.T) {
 	r := newRig(t)
 	r.deps = func(d *Deps) {
-		d.LimitReset = func(_ wire.Provider, now time.Time) wire.Ms { return now.Add(time.Hour).UnixMilli() }
+		d.LimitReset = func(_ wire.Provider, _ string, now time.Time) wire.Ms { return now.Add(time.Hour).UnixMilli() }
 	}
 	r.rt = r.runtime()
 	r.working("hello")
@@ -76,7 +76,7 @@ func TestALimitWithoutATimeTakesThePlansReset(t *testing.T) {
 func TestAnotherTroubleIsNotTheLimit(t *testing.T) {
 	r := newRig(t)
 	r.deps = func(d *Deps) {
-		d.LimitReset = func(_ wire.Provider, now time.Time) wire.Ms { return now.Add(time.Hour).UnixMilli() }
+		d.LimitReset = func(_ wire.Provider, _ string, now time.Time) wire.Ms { return now.Add(time.Hour).UnixMilli() }
 	}
 	r.rt = r.runtime()
 	r.working("hello")

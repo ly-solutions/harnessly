@@ -82,7 +82,7 @@ func (c *conv) saidLimit(st wire.TurnStatus, failure *wire.TurnFailure, now time
 	}
 	if l.ResetsAt == 0 && c.d.LimitReset != nil {
 		// The words name no time: the limits the plan last reported may.
-		l.ResetsAt = c.d.LimitReset(c.rec.Provider, now)
+		l.ResetsAt = c.d.LimitReset(c.rec.Provider, c.profile(), now)
 	}
 	return l, true
 }
