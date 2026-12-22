@@ -128,6 +128,7 @@ type slideRule struct {
 var slideRules = map[string]slideRule{
 	"off-slide": {SlideError, "the text runs %[1]v px off the slide: shorten it, or give its block the room", "текст уходит за край слайда на %[1]v px: сократи его или дай блоку место"},
 	"cut-off":   {SlideError, "the text is cut off by %[1]v px by its block: shorten it or make the block larger", "текст обрезан своим блоком на %[1]v px: сократи его или увеличь блок"},
+	"spill":     {SlideError, "the text sticks %[1]v px out of its box: shorten it or let the box grow with it", "текст вылез из своей плашки на %[1]v px: сократи его или дай плашке расти по тексту"},
 	"covered":   {SlideError, "a picture or a box covers %[1]v%% of the text: move one of them", "картинка или плашка закрывает %[1]v%% текста: разведи их"},
 	"overlap":   {SlideError, "two texts lie on each other: move or shorten one", "два текста лежат друг на друге: разведи или сократи"},
 	"small-text": {SlideError, "%[1]v px on a 1920 px slide cannot be read from a seat, at least %[2]v: cut words until the larger size fits, do not shrink the type",

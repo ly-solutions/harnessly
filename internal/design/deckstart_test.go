@@ -215,6 +215,9 @@ func TestCheckReadsSlides(t *testing.T) {
 		"Small":    at("h2", "120", "96", "", "A title") + at("p", "120", "500", "font-size:15px", "Nobody in the room reads this"),
 		"Pale":     at("h2", "120", "96", "", "A title") + at("p", "120", "500", "color:#c8c8c8", "Grey words on a white slide"),
 		"Overlap":  at("h2", "120", "96", "width:900px", "A long title that goes on two lines here") + at("p", "120", "190", "", "And the text under it"),
+		"Steps":    at("h2", "120", "96", "", "A title") + at("p", "120", "500", `width:300px" data-step="1`, "The first of two points here") + at("p", "120", "560", `width:300px" data-step="2`, "The second point"),
+		"Spill":    at("h2", "120", "96", "", "A title") + at("div", "120", "400", "width:300px;height:100px;background:var(--deck-panel)", "More words than this box has room for, so they run out below it"),
+		"Dot":      at("h2", "120", "96", "", "A title") + `<svg viewBox="0 0 400 400" style="position:absolute;left:900px;top:400px;width:400px;height:400px"><path d="M200 200h.1" style="fill:none;stroke:var(--deck-ink);stroke-width:120;stroke-linecap:round"></path><text x="180" y="215" style="font-size:44px;fill:var(--deck-bg)">28</text></svg>`,
 		"Covered":  at("h2", "120", "96", "", "A title under a picture") + `<img alt="" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='9'%3E%3Crect width='9' height='9'/%3E%3C/svg%3E" style="position:absolute;left:500px;top:0;width:900px;height:600px">`,
 		"Sample":   at("h2", "120", "96", "", "‹The claim›") + `<div data-image-slot style="position:absolute;left:900px;top:300px;width:600px;height:600px"></div>`,
 		"Cards 1":  at("p", "120", "60", "letter-spacing:.1em;text-transform:uppercase", "Problem") + at("h2", "120", "120", "", "Three things") + card("120") + card("560") + card("1000"),
@@ -250,6 +253,7 @@ func TestCheckReadsSlides(t *testing.T) {
 		t.Fatal(*r.Failure)
 	}
 	want := map[string][]string{"Good": {}, "Mock app": {}, "Off": {"off-slide"}, "Small": {"small-text"}, "Pale": {"contrast"}, "Overlap": {"overlap"},
+		"Steps": {"overlap"}, "Spill": {"spill"}, "Dot": {},
 		"Covered": {"covered"}, "Sample": {"placeholder", "empty-picture"}}
 	for _, b := range r.Boards {
 		if len(b.Shots) != 1 || b.Shots[0].View != "slide" || b.Shots[0].Screenshot == nil {

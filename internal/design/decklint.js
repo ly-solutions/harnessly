@@ -24,6 +24,13 @@
   const NUMBER = /^[\s\d./:–—-]{1,7}$/;
   const squash = (s) => s.replace(/\s+/g, ' ').trim();
 
+  const rgba = (c) => {
+    const m = String(c).match(/^rgba?\(([^)]+)\)/);
+    if (!m) return null;
+    const p = m[1].split(/[\s,/]+/).map(Number);
+    return { r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1 };
+  };
+
   const shownCache = new Map();
   const shown = (el) => {
     if (!el || el === document.documentElement) return true;
@@ -116,6 +123,15 @@
       if (s.overflowY !== 'visible') cut = Math.max(cut, r.top - b.top, b.bottom - r.bottom);
     }
     if (cut > slop * 2 && !turned(g.holder) && !inMock(g.holder)) add('cut-off', g.holder, g.text, cut * unit);
+    // Out of the box drawn for it: a card shorter than its words.
+    for (let p = g.holder; p && p !== document.body && !turned(g.holder) && !inMock(g.holder); p = p.parentElement) {
+      const c = rgba(getComputedStyle(p).backgroundColor);
+      const r = p.getBoundingClientRect();
+      if (!c || c.a < 0.03 || r.width * unit < 60) continue;
+      const out = Math.max(r.left - b.left, b.right - r.right, r.top - b.top, b.bottom - r.bottom);
+      if (r.width * r.height < W * H * 0.9 && out * unit > 8) add('spill', g.holder, g.text, out * unit);
+      break;
+    }
     const edge = Math.min(b.left, b.top, W - b.right, H - b.bottom) * unit;
     if (edge < 36 && !NUMBER.test(g.text) && !inMock(g.holder) && !turned(g.holder)) add('edge', g.holder, g.text, Math.max(0, edge), 36);
   }
@@ -132,18 +148,11 @@
 
   // ---- text over text, text under a picture
 
-  const stepOf = (el) => {
-    const s = el.closest('[data-step]');
-    return s ? s.getAttribute('data-step') : '';
-  };
-
   for (let i = 0; i < groups.length; i++) {
     for (let j = i + 1; j < groups.length; j++) {
       const a = groups[i];
       const b = groups[j];
       if (a.holder.contains(b.holder) || b.holder.contains(a.holder) || inMock(a.holder) || inMock(b.holder)) continue;
-      // What comes with another step may take the place of what was there.
-      if (stepOf(a.holder) !== stepOf(b.holder)) continue;
       if (a.holder.closest('[aria-hidden="true"]') || b.holder.closest('[aria-hidden="true"]')) continue;
       let hit = 0;
       for (const p of a.rects) {
@@ -160,12 +169,6 @@
   const reach = document.createElement('style');
   reach.textContent = '*{pointer-events:auto!important}';
   document.head.append(reach);
-  const rgba = (c) => {
-    const m = String(c).match(/^rgba?\(([^)]+)\)/);
-    if (!m) return null;
-    const p = m[1].split(/[\s,/]+/).map(Number);
-    return { r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1 };
-  };
   const over = (top, under) => ({
     r: top.r * top.a + under.r * (1 - top.a),
     g: top.g * top.a + under.g * (1 - top.a),
@@ -229,6 +232,8 @@
       let c = null;
       if (el instanceof SVGElement && !(el instanceof SVGSVGElement)) {
         if (el === t.el || el.closest('text')) continue;
+        // A letter on a thick line or dot: which of the two is under it cannot be told from here.
+        if (s.stroke !== 'none' && parseFloat(s.strokeWidth) * scaleOf(el) * unit > t.size * 0.8) known = false;
         c = rgba(s.fill);
         if (!c && s.fill !== 'none') known = false;
         if (c) c = { ...c, a: c.a * Number(s.fillOpacity) * Number(s.opacity) };
