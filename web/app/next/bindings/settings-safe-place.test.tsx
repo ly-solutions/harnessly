@@ -95,10 +95,13 @@ describe('the safe of a machine, in Settings → Machines', () => {
     now = onHub({ left: [clash, { id: 'k', name: 'k', message: 'Before you.', choices: [] }] });
     answers = [{ body: { safe: onHub({ left: [] }) } }];
     await open();
-    expect(screen.getAllByRole('button', { name: /^Use / })).toHaveLength(2);
-    await press("Use this machine's");
+    expect(screen.getAllByRole('button', { name: /^(Use|Put) / })).toHaveLength(2);
+    // Whom the choice reaches is said before the press.
+    expect(screen.getByText(/all your machines use it from then on/)).toBeTruthy();
+    await press("Put this machine's on all machines");
     expect(calls).toEqual(['{"name":"deploy","use":"here"}']);
     expect(screen.queryByText('Two values.')).toBeNull();
+    expect(screen.queryByText(/all your machines use it from then on/)).toBeNull();
   });
 
   it('goes on with a move that was cut short, and says why it stops', async () => {

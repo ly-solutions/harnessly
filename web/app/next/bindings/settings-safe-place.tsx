@@ -61,6 +61,8 @@ const SafePlace = ({ machine, onMoved }: { machine: MachineId; onMoved?: () => v
   );
 
   const foot = [
+    // One of the two choices reaches the person's other machines: said before it is pressed.
+    safe.left.some((left) => left.choices.includes('here')) ? t('next.safePlace.chooseHint') : null,
     safe.canMove ? t('next.safePlace.willMove') : null,
     safe.canMove && safe.handed ? t('next.safePlace.handed') : null,
     safe.canReturn ? t('next.safePlace.willReturn') : null,
