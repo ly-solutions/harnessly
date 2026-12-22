@@ -287,13 +287,26 @@ function hotspots(f){
     b.onclick=function(){go(to)};st.appendChild(b);
   });
 }
+// The videos of the slide in sight play, the others wait; one with controls plays when it is pressed.
+function videos(f,on){
+  var d;try{d=f.contentDocument}catch(e){}
+  if(!d)return;
+  [].forEach.call(d.querySelectorAll('video'),function(v){
+    if(!on){v.pause();return}
+    var play=function(){var p=v.play();if(p)p.catch(function(){})};
+    if(v.autoplay){v.muted=true;play();return}
+    var r=v.getBoundingClientRect(),b=document.createElement('button');b.className='hotspot';b.setAttribute('aria-label',v.getAttribute('aria-label')||'Video');
+    b.style.left=r.left+'px';b.style.top=r.top+'px';b.style.width=r.width+'px';b.style.height=r.height+'px';
+    b.onclick=function(){if(v.paused)play();else v.pause()};st.appendChild(b);
+  });
+}
 function go(i){at=Math.max(0,Math.min(fs.length-1,i));fs.forEach(function(f,k){if(k===at)f.setAttribute('data-on','');else f.removeAttribute('data-on');});
-n.textContent=(at+1)+' / '+fs.length;hotspots(fs[at]);fit();scrollTo(0,0);try{history.replaceState(null,'','#'+(at+1));}catch(e){}}
+n.textContent=(at+1)+' / '+fs.length;hotspots(fs[at]);fs.forEach(function(f,k){videos(f,k===at)});fit();scrollTo(0,0);try{history.replaceState(null,'','#'+(at+1));}catch(e){}}
 document.getElementById('p').onclick=function(){go(at-1)};document.getElementById('x').onclick=function(){go(at+1)};
 document.getElementById('z').onclick=function(){if(document.fullscreenElement)document.exitFullscreen();else document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen()};
 addEventListener('keydown',function(e){var k=e.key;if(k==='ArrowRight'||k==='PageDown'||k===' ')go(at+1);else if(k==='ArrowLeft'||k==='PageUp')go(at-1);else if(k==='Home')go(0);else if(k==='End')go(fs.length-1);else if(k==='f'||k==='F')document.getElementById('z').click();else return;e.preventDefault()});
 addEventListener('resize',fit);
-fs.forEach(function(f){f.style.width=f.getAttribute('data-w')+'px';f.style.height=f.getAttribute('data-h')+'px'});
+fs.forEach(function(f,k){f.style.width=f.getAttribute('data-w')+'px';f.style.height=f.getAttribute('data-h')+'px';f.addEventListener('load',function(){if(k===at)go(at)})});
 go(Math.max(0,(parseInt(location.hash.slice(1),10)||1)-1));
 })();</script></body></html>`
 
@@ -323,14 +336,15 @@ func takeSnapshot(tab *deckTab, sl deckSlideSrc, script string, run DeckExportRu
 	return got.HTML, nil
 }
 
-// deckFrame is a slide's frame. The page in it is only to be looked at: the frame has no right to run a script.
+// deckFrame is a slide's frame. The page in it is only to be looked at: the frame has no right to run a script. It is of
+// the viewer's origin for the viewer to play its videos: a sandboxed page plays none by itself.
 func deckFrame(sl deckSlideSrc, page string) string {
 	long := ""
 	if sl.Fluid && sl.H > deckDefaultH*sl.W/deckDefaultW+deckLongPage {
 		// A page longer than the screen is scrolled, not shrunk to a strip.
 		long = " data-long"
 	}
-	return fmt.Sprintf(`<iframe class="f" sandbox=""%s data-w="%d" data-h="%d" data-path="%s" title="%s" srcdoc="%s"></iframe>`, long, sl.W, sl.H,
+	return fmt.Sprintf(`<iframe class="f" sandbox="allow-same-origin"%s data-w="%d" data-h="%d" data-path="%s" title="%s" srcdoc="%s"></iframe>`, long, sl.W, sl.H,
 		html.EscapeString(sl.Path), html.EscapeString(sl.Title), srcdocEscape.Replace(page))
 }
 

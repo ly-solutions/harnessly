@@ -281,6 +281,55 @@ func TestLongPageIsWhole(t *testing.T) {
 	}
 }
 
+func TestHTMLPlaysTheVideosOfTheSlideInSight(t *testing.T) {
+	ff := DeckFFmpeg()
+	if ff == "" {
+		t.Skip("no ffmpeg on this machine")
+	}
+	board := `<!doctype html><html><body><video src="clip.mp4" autoplay muted loop width="320" height="180"></video></body></html>`
+	l := readyLibrary(t, map[string]string{"A.dc.html": board, "B.dc.html": board}, nil)
+	clip := filepath.Join(l.ProjectDir("demo"), "clip.mp4")
+	if out, err := exec.Command(ff, "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=25:d=20", "-c:v", "libx264", "-preset", "ultrafast",
+		"-pix_fmt", "yuv420p", "-movflags", "+faststart", clip).CombinedOutput(); err != nil {
+		t.Skipf("no clip: %v %s", err, out)
+	}
+	_, raw := exported(t, l, DeckExportHTML, "")
+	file := filepath.Join(t.TempDir(), "deck.html")
+	if err := os.WriteFile(file, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sh, err := l.newDeckShooter("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sh.close()
+	tab, err := sh.tab()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tab.visit("file://" + file); err != nil {
+		t.Fatal(err)
+	}
+	playing := `[...document.querySelectorAll('.f')].map((f) => { const v = f.contentDocument && f.contentDocument.querySelector('video');
+		return v && !v.paused && v.currentTime > 0 ? 'plays' : 'waits'; }).join()`
+	shows := func(want string) {
+		t.Helper()
+		var got any
+		for range 100 {
+			if got, _ = tab.eval(playing); got == want {
+				return
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		t.Errorf("videos: %v, want %s", got, want)
+	}
+	shows("plays,waits")
+	if _, err := tab.eval(`document.getElementById('x').click()`); err != nil {
+		t.Fatal(err)
+	}
+	shows("waits,plays")
+}
+
 func TestHTMLKeepsWhatTheBoardShows(t *testing.T) {
 	fonts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
