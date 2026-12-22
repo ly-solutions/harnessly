@@ -354,3 +354,31 @@ func mustSum(t *testing.T, p string) string {
 	}
 	return s
 }
+
+// Every link below stays inside the release by its own words; laid through one another they point out of it.
+func TestExtractDoesNotWriteThroughLinks(t *testing.T) {
+	for name, ms := range map[string][]member{
+		"a folder reached through links": {
+			{name: "a", dir: true}, {name: "a/b", link: ".."}, {name: "a/b/c", dir: true},
+			{name: "a/b/c/m", link: "../../.."}, {name: "a/b/c/m/evil", body: "x"},
+		},
+		"a file written over a link": {
+			{name: "d", dir: true}, {name: "d/x", link: ".."}, {name: "d/a", link: "x/../evil"}, {name: "d/a", body: "x"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			top := t.TempDir()
+			root := filepath.Join(top, "y", "root")
+			if err := os.MkdirAll(root, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			p, _ := tgz(t, "links.tgz", ms)
+			err := extractTarball(p, root, 1<<20)
+			for _, out := range []string{filepath.Join(top, "evil"), filepath.Join(top, "y", "evil")} {
+				if _, serr := os.Lstat(out); serr == nil {
+					t.Fatalf("wrote %s outside the release (error: %v)", out, err)
+				}
+			}
+		})
+	}
+}

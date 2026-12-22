@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Security
 
+- Unpacking a release refuses to write through links the tarball itself made: links laid through one another could point
+  out of the release's folder.
 - A machine's keys reach its owner's own data (safe, memory, history, routines and automation runs, app tokens, Claude
   profile and the person's rooms of the store) only while the owner has accepted them and their account is on
  . A machine handed to another member from now on waits until the new owner presses «Принять машину» on the
