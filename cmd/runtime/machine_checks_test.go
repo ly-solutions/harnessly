@@ -239,6 +239,7 @@ func TestInstallAgentCLIsAndBasepkg(t *testing.T) {
 func TestMachineCheckRoutes(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("RUNTIME_VOICE_ENGINE", "off")
+	t.Setenv("RUNTIME_AGENT_NETWORK_CHECK", "off") // a signed-in agent of the machine that runs the test is not asked about
 	d := deps{Home: home, DataDir: filepath.Join(home, ".harnessly"), Tools: preflight.New(home),
 		SessionOK: func(r *http.Request) bool { return r.Header.Get("X-Session") == "1" }}
 	routes := machineCheckRoutes(d, nil)

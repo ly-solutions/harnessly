@@ -121,13 +121,15 @@ func versionChecks(list []installedAgent) []machineCheck {
 // agentWay is how an agent reaches its model: through which proxy, and whether to its vendor's address at all.
 type agentWay struct {
 	proxy, noProxy string
+	// plain is HTTP_PROXY, which Claude Code uses for https too when there is no proxy for it.
+	plain string
 	// own: it goes somewhere else (a gateway, a cloud), which this check knows nothing about.
 	own bool
 	// ca: it trusts certificates of its own, which this process does not.
 	ca bool
 }
 
-const wayScript = `printf '%s\n' "proxy=${HTTPS_PROXY:-${https_proxy:-${ALL_PROXY:-${all_proxy:-}}}}" "no=${NO_PROXY:-${no_proxy:-}}" \
+const wayScript = `printf '%s\n' "https=${HTTPS_PROXY:-${https_proxy:-}}" "http=${HTTP_PROXY:-${http_proxy:-}}" "all=${ALL_PROXY:-${all_proxy:-}}" "no=${NO_PROXY:-${no_proxy:-}}" \
 "claude=${ANTHROPIC_BASE_URL:-}${CLAUDE_CODE_USE_BEDROCK:-}${CLAUDE_CODE_USE_VERTEX:-}${CLAUDE_CODE_USE_FOUNDRY:-}" "codex=${OPENAI_BASE_URL:-}" \
 "ca=${NODE_EXTRA_CA_CERTS:-}${SSL_CERT_FILE:-}${CODEX_CA_CERTIFICATE:-}"`
 
@@ -141,11 +143,16 @@ func (p machineProbe) wayOf(ctx context.Context, cli string) (agentWay, error) {
 		return agentWay{}, fmt.Errorf("the environment was not read (exit %d)", res.Exit)
 	}
 	var w agentWay
+	all := ""
 	for _, line := range strings.Split(res.Stdout, "\n") {
 		name, value, _ := strings.Cut(strings.TrimSpace(line), "=")
 		switch name {
-		case "proxy":
+		case "https":
 			w.proxy = value
+		case "http":
+			w.plain = value
+		case "all":
+			all = value
 		case "no":
 			w.noProxy = value
 		case "ca":
@@ -157,7 +164,13 @@ func (p machineProbe) wayOf(ctx context.Context, cli string) (agentWay, error) {
 	switch cli {
 	case "claude":
 		p.claudeWay(&w)
+		if w.proxy == "" {
+			w.proxy = w.plain
+		}
 	case "codex":
+		if w.proxy == "" {
+			w.proxy = all
+		}
 		raw, _ := p.ReadFile(filepath.Join(providers.CodexHome(p.Home), "config.toml"))
 		w.own = w.own || strings.Contains(string(raw), "model_provider") || strings.Contains(string(raw), "_base_url")
 	}
@@ -183,6 +196,8 @@ func (p machineProbe) claudeWay(w *agentWay) {
 			switch name {
 			case "HTTPS_PROXY", "https_proxy":
 				w.proxy = value
+			case "HTTP_PROXY", "http_proxy":
+				w.plain = value
 			case "NO_PROXY", "no_proxy":
 				w.noProxy = value
 			case "NODE_EXTRA_CA_CERTS":
@@ -224,7 +239,9 @@ func (p machineProbe) networkCheck(ctx context.Context, a installedAgent) *machi
 		return nil
 	}
 	var proxy *agentnet.ProxyURL
-	via, err := (&httpproxy.Config{HTTPSProxy: w.proxy, NoProxy: w.noProxy}).ProxyFunc()(&url.URL{Scheme: "https", Host: host})
+	// The agents take a list with spaces as well.
+	noProxy := strings.Join(strings.FieldsFunc(w.noProxy, func(r rune) bool { return r == ',' || r == ' ' }), ",")
+	via, err := (&httpproxy.Config{HTTPSProxy: w.proxy, NoProxy: noProxy}).ProxyFunc()(&url.URL{Scheme: "https", Host: host})
 	if err == nil && via != nil {
 		parsed, err := agentnet.ParseProxy(via.String())
 		if err != nil {
@@ -233,7 +250,7 @@ func (p machineProbe) networkCheck(ctx context.Context, a installedAgent) *machi
 		proxy = &parsed
 	}
 	got := p.Net(ctx, a.cli, host, light, proxy)
-	kind, detail := netProblem(got, w.ca)
+	kind, detail := netProblem(got, w.ca, proxy)
 	if kind == "" {
 		return nil
 	}
@@ -254,7 +271,7 @@ func codexOnPlan(p machineProbe) bool {
 
 // netProblem is the trouble a look at the network found, "" for none: an answer of the vendor's own, a refusal that is
 // about the vendor's service and not about this machine, and a certificate the agent may well trust are none.
-func netProblem(got hubproto.ProviderCheck, ca bool) (kind, detail string) {
+func netProblem(got hubproto.ProviderCheck, ca bool, proxy *agentnet.ProxyURL) (kind, detail string) {
 	if got.Detail != nil {
 		detail = got.Host + ": " + *got.Detail
 	}
@@ -263,8 +280,12 @@ func netProblem(got hubproto.ProviderCheck, ca bool) (kind, detail string) {
 		if got.Detail == nil || ca && strings.HasPrefix(*got.Detail, "certificate") {
 			return "", ""
 		}
-		if got.Via == "proxy" && strings.Contains(*got.Detail, "the proxy") {
+		if proxy != nil && strings.Contains(*got.Detail, "the proxy") {
 			return "proxy", detail
+		}
+		if proxy != nil && len(got.Hosts) > 0 && !got.Hosts[0].TCP {
+			// No tunnel: it is the proxy that did not answer, not the model's address.
+			return "proxy", proxy.HostPort() + ": " + *got.Detail
 		}
 		return "network", detail
 	case hubproto.VerdictRejected:

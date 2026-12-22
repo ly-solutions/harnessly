@@ -228,7 +228,6 @@ func (c *Checker) checkHost(ctx context.Context, host string, proxy *ProxyURL) h
 		res.DNS, res.TCP = true, true
 	} else {
 		dial := c.dialer()
-		address := target
 		if net.ParseIP(host) == nil {
 			lookup := c.LookupHost
 			if lookup == nil {
@@ -241,11 +240,13 @@ func (c *Checker) checkHost(ctx context.Context, host string, proxy *ProxyURL) h
 				}
 				return done(lerr)
 			}
-			// Dial the address found, so the TCP step is only TCP.
-			address = net.JoinHostPort(addrs[0], "443")
+			// Dial the addresses found, so the TCP step is only TCP.
+			res.DNS = true
+			conn, err = dialEither(ctx, dial, addrs)
+		} else {
+			res.DNS = true
+			conn, err = dial(ctx, "tcp", target)
 		}
-		res.DNS = true
-		conn, err = dial(ctx, "tcp", address)
 		if err != nil {
 			return done(err)
 		}
@@ -261,6 +262,51 @@ func (c *Checker) checkHost(ctx context.Context, host string, proxy *ProxyURL) h
 	}
 	res.TLS = true
 	return done(nil)
+}
+
+// dialEither connects to the first address of each family at once and keeps the connection that opens first, as the
+// agents' own clients do: a machine with a dead IPv6 route is not cut off. The error is the first address's.
+func dialEither(ctx context.Context, dial dialFunc, addrs []string) (net.Conn, error) {
+	isV4 := func(addr string) bool { ip := net.ParseIP(addr); return ip != nil && ip.To4() != nil }
+	tries := addrs[:1:1]
+	for _, addr := range addrs[1:] {
+		if isV4(addr) != isV4(addrs[0]) {
+			tries = append(tries, addr)
+			break
+		}
+	}
+	type result struct {
+		at   int
+		conn net.Conn
+		err  error
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	results := make(chan result, len(tries))
+	for i, addr := range tries {
+		go func() {
+			conn, err := dial(ctx, "tcp", net.JoinHostPort(addr, "443"))
+			results <- result{i, conn, err}
+		}()
+	}
+	var firstErr error
+	for left := len(tries) - 1; left >= 0; left-- {
+		r := <-results
+		if r.err == nil {
+			go func() {
+				for range left {
+					if late := <-results; late.err == nil {
+						_ = late.conn.Close()
+					}
+				}
+			}()
+			return r.conn, nil
+		}
+		if r.at == 0 {
+			firstErr = r.err
+		}
+	}
+	return nil, firstErr
 }
 
 // dialThrough opens a connection to target through the proxy.

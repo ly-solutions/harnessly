@@ -117,7 +117,9 @@ func netVerdict(verdict string, status int, detail string) hubproto.ProviderChec
 }
 
 func TestTheNetworkIsNamedByItsTrouble(t *testing.T) {
-	const direct, proxied = "proxy=\nclaude=\n", "proxy=http://proxy.example.org:3128\nno=\nclaude=\n"
+	const direct, proxied = "https=\nclaude=\n", "https=http://proxy.example.org:3128\nno=\nclaude=\n"
+	noTunnel := netVerdict(hubproto.VerdictNetwork, 0, "connection refused")
+	noTunnel.Hosts = []hubproto.HostCheck{{Host: "api.anthropic.com"}}
 	for name, c := range map[string]struct {
 		env  string
 		got  hubproto.ProviderCheck
@@ -126,6 +128,7 @@ func TestTheNetworkIsNamedByItsTrouble(t *testing.T) {
 		"in order":        {direct, netVerdict(hubproto.VerdictOK, 401, ""), ""},
 		"no way":          {direct, netVerdict(hubproto.VerdictNetwork, 0, "no such host"), "agent_network_claude"},
 		"refused proxy":   {proxied, netVerdict(hubproto.VerdictNetwork, 0, "the proxy refused the CONNECT to api.anthropic.com:443: 407 Proxy Authentication Required"), "agent_proxy_claude"},
+		"dead proxy":      {proxied, noTunnel, "agent_proxy_claude"},
 		"behind a proxy":  {proxied, netVerdict(hubproto.VerdictNetwork, 0, "timeout"), "agent_network_claude"},
 		"a shield's page": {direct, netVerdict(hubproto.VerdictRejected, 403, "<html><title>Blocked</title></html>"), "agent_blocked_claude"},
 		"their address":   {direct, netVerdict(hubproto.VerdictRejected, 403, `{"error":{"type":"forbidden","message":"Request not allowed"}}`), "agent_blocked_claude"},
@@ -165,15 +168,24 @@ func TestTheNetworkIsLookedAtTheWayTheAgentGoes(t *testing.T) {
 		p.run(context.Background())
 		return *asked
 	}
-	if got := ask("proxy=http://proxy.example.org:3128\nno=.anthropic.com\nclaude=\n", ""); len(got) != 1 || got[0] != "api.anthropic.com" {
+	if got := ask("https=http://proxy.example.org:3128\nno=.anthropic.com\nclaude=\n", ""); len(got) != 1 || got[0] != "api.anthropic.com" {
 		t.Errorf("an address the proxy is not for goes direct: %v", got)
 	}
-	if got := ask("proxy=\nclaude=\n", `{"env":{"HTTPS_PROXY":"http://other.example.org:8080"}}`); len(got) != 1 || got[0] != "api.anthropic.com via other.example.org:8080" {
+	if got := ask("https=http://proxy.example.org:3128\nno=localhost .anthropic.com\nclaude=\n", ""); len(got) != 1 || got[0] != "api.anthropic.com" {
+		t.Errorf("a list with spaces is a list: %v", got)
+	}
+	if got := ask("https=\nhttp=http://proxy.example.org:3128\nall=http://all.example.org:1\nclaude=\n", ""); len(got) != 1 || got[0] != "api.anthropic.com via proxy.example.org:3128" {
+		t.Errorf("Claude Code goes through HTTP_PROXY and not through ALL_PROXY: %v", got)
+	}
+	if got := ask("https=\nclaude=\n", `{"env":{"HTTPS_PROXY":"http://other.example.org:8080"}}`); len(got) != 1 || got[0] != "api.anthropic.com via other.example.org:8080" {
 		t.Errorf("Claude's own settings win: %v", got)
 	}
+	if got := ask("https=\nhttp=http://proxy.example.org:3128\nclaude=\n", `{"env":{"HTTP_PROXY":"http://other.example.org:8080"}}`); len(got) != 1 || got[0] != "api.anthropic.com via other.example.org:8080" {
+		t.Errorf("its settings win for HTTP_PROXY too: %v", got)
+	}
 	for name, got := range map[string][]string{
-		"a gateway in the shell":    ask("proxy=\nclaude=https://llm.example.org\n", ""),
-		"a gateway in the settings": ask("proxy=\nclaude=\n", `{"env":{"ANTHROPIC_BASE_URL":"https://llm.example.org"}}`),
+		"a gateway in the shell":    ask("https=\nclaude=https://llm.example.org\n", ""),
+		"a gateway in the settings": ask("https=\nclaude=\n", `{"env":{"ANTHROPIC_BASE_URL":"https://llm.example.org"}}`),
 	} {
 		if len(got) != 0 {
 			t.Errorf("%s: the vendor's address was asked: %v", name, got)
@@ -183,7 +195,7 @@ func TestTheNetworkIsLookedAtTheWayTheAgentGoes(t *testing.T) {
 
 // An agent that has just answered is never called cut off, whatever a probe says.
 func TestAnAgentThatAnsweredIsNotLookedAt(t *testing.T) {
-	p, asked := netProbe(t, "proxy=\nclaude=\n", netVerdict(hubproto.VerdictNetwork, 0, "timeout"))
+	p, asked := netProbe(t, "https=\nclaude=\n", netVerdict(hubproto.VerdictNetwork, 0, "timeout"))
 	p.Answered = func(cli string, since time.Time) bool {
 		return cli == "claude" && time.Since(since) >= agentAnsweredLately
 	}
