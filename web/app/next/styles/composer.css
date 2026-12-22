@@ -261,7 +261,7 @@ html[data-theme='dark'] .hx-dock,
   max-width: 100%;
   min-width: 0;
   color: var(--hx-fg-1);
-  opacity: 0.5;
+  opacity: 0.62;
   pointer-events: none;
   animation: hx-composer-next 180ms var(--hx-ease-out) backwards;
 }
@@ -283,7 +283,7 @@ html[data-theme='dark'] .hx-dock,
 button.hx-composer__next {
   position: relative;
   z-index: 1;
-  max-width: calc(100% - 56px);
+  max-width: calc(100% - 32px);
   padding: 0;
   border: 0;
   background: none;
@@ -291,11 +291,16 @@ button.hx-composer__next {
   text-align: start;
   pointer-events: auto;
 }
-/* A finger needs more than the height of a line. */
+/* The mark stands by the end of the words: at the last line of two. */
+button.hx-composer__next kbd {
+  align-self: flex-end;
+  margin-bottom: 1px;
+}
+/* A finger needs more than the height of a line; below, the bar's buttons begin after the gap. */
 button.hx-composer__next::after {
   content: '';
   position: absolute;
-  inset: -10px 0;
+  inset: -12px 0 calc(-1 * var(--hx-space-2));
 }
 button.hx-composer__next .hx-composer__nexttext {
   display: -webkit-box;

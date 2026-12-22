@@ -24,6 +24,7 @@ import {
 import {
   enterIsNewline,
   isStashKey,
+  isTypedSpace,
   KEY_ACTION,
   keyAction,
   TOUCH_ONLY_QUERY,
@@ -256,6 +257,9 @@ const ringKey = (ring: IContextRingProps): string => `${ring.used}/${ring.limit}
 
 const LIFT_MS = 200;
 
+/** How soon an IME commits the space it was composing when the hint took its place. */
+const LATE_SPACE_MS = 500;
+
 /** How long the old hint fades before the new one takes its place and fades in (composer.css, .hx-composer__input). */
 const HINT_OUT_MS = 140;
 
@@ -318,6 +322,9 @@ const Composer = (props: IComposerProps) => {
   const sentRef = useRef<{ text: string; at: number } | null>(null);
   const coarse = useMedia(TOUCH_ONLY_QUERY);
   const touch = enterIsNewline(coarse, navigator.userAgent);
+  // The hint of the next message is a phone's wherever the finger is the main pointer: one with a stylus or a mouse at
+  // hand is no less a phone.
+  const finger = enterIsNewline(useMedia('(pointer: coarse)'), navigator.userAgent);
   const calm = useMedia('(prefers-reduced-motion: reduce)');
   const stop = usePending<'stop'>();
   // The recording bar leaves with an animation and keeps what it showed meanwhile.
@@ -635,13 +642,44 @@ const Composer = (props: IComposerProps) => {
     !history.panel
       ? props.suggestion
       : null;
-  const takeSuggestion = () => {
+  /** The hint is going into the field as typed text: the input events are the page's own. */
+  const typing = useRef(false);
+  /** The hint that took the place of a space an IME was composing, and when: the IME may still commit that space. */
+  const composed = useRef<{ text: string; at: number } | null>(null);
+  /** The hint goes in as if it were typed, so that the browser can undo it; where it cannot, as a text from elsewhere. */
+  const takeSuggestion = (typed = true) => {
     if (!offered) return;
-    taken.current = offered.text;
-    onChange(offered.text);
-    offered.onDone();
-    fieldRef.current?.focus({ preventScroll: true });
+    const { text, onDone } = offered;
+    const field = fieldRef.current;
+    field?.focus({ preventScroll: true });
+    typing.current = true;
+    const done =
+      typed &&
+      field !== null &&
+      typeof document.execCommand === 'function' &&
+      document.execCommand('insertText', false, text) &&
+      field.value === text;
+    typing.current = false;
+    if (!done) {
+      taken.current = text;
+      onChange(text);
+    }
+    onDone();
   };
+  // A space typed into the empty field takes the hint in place of itself. It is caught before it is there; a space that
+  // cannot be stopped (an IME's composition) is replaced once it has come (the field's onChange).
+  useEffect(() => {
+    const field = fieldRef.current;
+    if (!field || !offered) return;
+    const onBefore = (event: InputEvent) => {
+      if (typing.current || !event.cancelable || event.isComposing || field.value !== '') return;
+      if (!isTypedSpace(event.data, event.inputType)) return;
+      event.preventDefault();
+      takeSuggestion();
+    };
+    field.addEventListener('beforeinput', onBefore);
+    return () => field.removeEventListener('beforeinput', onBefore);
+  });
   /** Tab takes the hint and Esc puts it away; with no hint on the screen both keys are left to what they do. */
   const suggestionKey = (event: KeyboardEvent<HTMLTextAreaElement>): boolean => {
     const { key, shiftKey, ctrlKey, metaKey, altKey, nativeEvent } = event;
@@ -848,7 +886,7 @@ const Composer = (props: IComposerProps) => {
           <div
             className="hx-composer__field"
             data-next={offered ? 'true' : undefined}
-            title={offered && !touch ? offered.text : undefined}
+            title={offered && !finger ? offered.text : undefined}
           >
             <textarea
               ref={fieldRef}
@@ -861,6 +899,29 @@ const Composer = (props: IComposerProps) => {
               aria-label={t('next.composer.label')}
               aria-invalid={tooLong || undefined}
               onChange={(event) => {
+                if (typing.current) {
+                  noteCaret(event.target);
+                  onChange(event.target.value);
+                  return;
+                }
+                if (
+                  offered &&
+                  isTypedSpace(event.target.value, (event.nativeEvent as InputEvent).inputType)
+                ) {
+                  composed.current = { text: offered.text, at: Date.now() };
+                  takeSuggestion(false);
+                  return;
+                }
+                const late = composed.current;
+                composed.current = null;
+                if (
+                  late &&
+                  Date.now() - late.at < LATE_SPACE_MS &&
+                  /^[ \u00a0]$/.test(event.target.value.replace(late.text, ''))
+                ) {
+                  event.target.value = late.text;
+                  return;
+                }
                 if (
                   automation &&
                   !intent &&
@@ -903,7 +964,7 @@ const Composer = (props: IComposerProps) => {
               onPaste={onPaste}
             />
             {props.suggestion !== undefined && (
-              <Suggestion hint={offered} touch={touch} onTake={takeSuggestion} />
+              <Suggestion hint={offered} touch={finger} onTake={() => takeSuggestion()} />
             )}
             {bar && <DictationMirror text={value} dictated={props.dictated} ref={mirrorRef} />}
             {voice && (

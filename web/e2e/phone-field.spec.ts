@@ -1,6 +1,7 @@
 // The field on a phone (the gallery ?dev=phonefield): the bottom row in every crowd it can meet, at every width, in both
-// languages and with the system's large text.
-import { expect, type Page, test } from '@playwright/test';
+// languages and with the system's large text; and the hint of the next message, which a space takes, as a screen
+// keyboard types it.
+import { type CDPSession, expect, type Page, test } from '@playwright/test';
 
 test.use({ hasTouch: true, isMobile: true });
 
@@ -66,4 +67,40 @@ test('Ultracode is its mark alone, and a tap switches it off', async ({ page }) 
   await expect(mark.getByText('Ultracode')).toBeHidden();
   await mark.tap();
   await expect(mark).toHaveCount(0);
+});
+
+const HINT = 'Write tests for the form';
+const SPACES: [string, (page: Page, cdp: CDPSession) => Promise<unknown>][] = [
+  ['a key', (page) => page.keyboard.press('Space')],
+  ['a commit of the IME', (_, cdp) => cdp.send('Input.insertText', { text: ' ' })],
+  ['a non-breaking one', (_, cdp) => cdp.send('Input.insertText', { text: '\u00a0' })],
+  [
+    'a composition of the IME',
+    async (_, cdp) => {
+      await cdp.send('Input.imeSetComposition', { text: ' ', selectionStart: 1, selectionEnd: 1 });
+      await cdp.send('Input.insertText', { text: ' ' });
+    },
+  ],
+];
+for (const [name, press] of SPACES)
+  test(`the hint is taken by a space: ${name}`, async ({ page }) => {
+    await open(page, 390, 'lang=en&state=hint');
+    const field = page.locator('.hx-composer__input');
+    await expect(page.locator('.hx-composer__next kbd')).toHaveText('space');
+    await field.focus();
+    await press(page, await page.context().newCDPSession(page));
+    await expect(field).toHaveValue(HINT);
+    await expect(field).toBeFocused();
+    expect(await field.evaluate((el: HTMLTextAreaElement) => el.selectionStart)).toBe(HINT.length);
+    await expect(page.locator('.hx-composer__next')).toHaveCount(0);
+  });
+
+test('a taken hint is undone as typed text is', async ({ page }) => {
+  await open(page, 390, 'lang=en&state=hint');
+  const field = page.locator('.hx-composer__input');
+  await field.focus();
+  await page.keyboard.press('Space');
+  await expect(field).toHaveValue(HINT);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(field).toHaveValue('');
 });

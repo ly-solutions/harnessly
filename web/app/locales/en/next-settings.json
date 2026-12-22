@@ -383,7 +383,7 @@
   "next.settings.general.autoTitles": "Name chats automatically",
   "next.settings.general.autoTitles.hint": "A chat gets a short title after its first answer, and a new one only when the subject clearly changes. A title you wrote stays",
   "next.settings.general.nextPrompt": "Hint of the next message",
-  "next.settings.general.nextPrompt.hint": "Half transparent in the empty field once the agent has finished; Tab takes it, nothing is sent by itself. “Everywhere” also makes a small request to the chat’s own provider when the agent suggests nothing",
+  "next.settings.general.nextPrompt.hint": "Half transparent in the empty field once the agent has finished; a space or Tab takes it, nothing is sent by itself. “Everywhere” also makes a small request to the chat’s own provider when the agent suggests nothing",
   "next.settings.general.nextPrompt.off": "Off",
   "next.settings.general.nextPrompt.native": "From the agent",
   "next.settings.general.nextPrompt.everywhere": "Everywhere",

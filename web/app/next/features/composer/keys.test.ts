@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { enterIsNewline, KEY_ACTION, keyAction } from '@/next/features/composer/keys';
+import { enterIsNewline, isTypedSpace, KEY_ACTION, keyAction } from '@/next/features/composer/keys';
 
 const key = (over: Partial<Parameters<typeof keyAction>[0]> = {}) => ({
   key: 'Enter',
@@ -9,6 +9,26 @@ const key = (over: Partial<Parameters<typeof keyAction>[0]> = {}) => ({
   altKey: false,
   isComposing: false,
   ...over,
+});
+
+describe('isTypedSpace', () => {
+  it.each<[string, string, boolean]>([
+    [' ', 'insertText', true],
+    ['\u00a0', 'insertText', true],
+    [' ', 'insertCompositionText', true],
+    [' ', 'insertReplacementText', true],
+    ['. ', 'insertText', true],
+    ['  ', 'insertText', true],
+    [' word', 'insertText', false],
+    ['. word', 'insertText', false],
+    ['.', 'insertText', false],
+    ['\n', 'insertLineBreak', false],
+    [' ', 'insertFromPaste', false],
+    [' ', 'insertFromDrop', false],
+    [' ', 'insertDictationResult', false],
+  ])('%j by %s: %s', (text, inputType, space) => {
+    expect(isTypedSpace(text, inputType)).toBe(space);
+  });
 });
 
 describe('keyAction', () => {

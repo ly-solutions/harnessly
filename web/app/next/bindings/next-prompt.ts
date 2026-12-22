@@ -9,8 +9,9 @@ import { createKeyedStore, useKey } from '@/next/core/store';
 import type { IComposerSuggestion } from '@/next/features/composer/suggestion';
 import type { Conversation } from '@/next/protocol/v2';
 
-/** The machine makes no hint for a turn that ended longer ago (internal/convo/suggest.go, hintFresh). */
-const FRESH_MS = 30 * 60_000;
+/** The machine makes no hint for a turn that ended longer ago (internal/convo/suggest.go, hintFresh): a day, for a person
+ *  who comes back to the answer hours later, from a notification on the phone. */
+export const FRESH_MS = 24 * 60 * 60_000;
 /** A person who goes on writing at once needs no hint: it is asked for after this. */
 export const ASK_AFTER_MS = 1500;
 
@@ -26,11 +27,14 @@ const muteKey = (c: Pick<Conversation, 'machineId' | 'provider'>) => `${c.machin
 
 const REST: ReadonlySet<string> = new Set(['idle', 'ready', 'stopped']);
 
-/** The chat's last turn as the hint's key, if the chat stands where a hint may be shown; null otherwise. */
+/**
+ * The chat's last turn as the hint's key, if the chat stands where a hint may be shown; null otherwise. Background work
+ * that goes on does not hinder it: the agent has answered and the person may write.
+ */
 export const hintTurnOf = (c: Conversation | undefined): string | null => {
   const turn = c?.lastTurn;
   if (!c || !turn || turn.status !== 'done' || turn.endedAt === null) return null;
-  if (!REST.has(c.state.k) || c.gate !== null || c.queue.count > 0 || (c.bgAgents ?? 0) > 0) return null;
+  if (!REST.has(c.state.k) || c.gate !== null || c.queue.count > 0) return null;
   if (c.limited || c.terminalFailure || c.parentId || c.test) return null;
   return `${c.id}:${turn.id}`;
 };
@@ -79,6 +83,8 @@ export const useNextPrompt = (
               ? failure.code === 'unsupported'
               : failure.code === 'http' && !end.retryable;
           if (never) muted.set(mute, Date.now() + MUTE_MS);
+          // The connection broke off (a phone put away): the turn is asked about again once the page is back.
+          else if (failure.r !== 'refused') asked.delete(key);
         });
       }, ASK_AFTER_MS);
     };

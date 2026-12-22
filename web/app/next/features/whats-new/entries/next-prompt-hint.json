@@ -3,10 +3,10 @@
   "icon": "lightbulb",
   "ru": {
     "title": "Подсказка следующего сообщения",
-    "text": "Когда агент закончил, в пустом поле полупрозрачно видно, что можно написать дальше. Tab подставит, Esc уберёт, само ничего не отправится. Если агент сам ничего не предложил, подсказку даёт небольшой запрос к провайдеру этого чата, в счёт вашего лимита. Выключается в «Настройки → Виртуальные машины»."
+    "text": "Когда агент закончил, в пустом поле полупрозрачно видно, что можно написать дальше. Пробел или Tab подставит (на телефоне — и касание), Esc уберёт, само ничего не отправится. Если агент сам ничего не предложил, подсказку даёт небольшой запрос к провайдеру этого чата, в счёт вашего лимита. Выключается в «Настройки → Виртуальные машины»."
   },
   "en": {
     "title": "A hint of your next message",
-    "text": "Once the agent has finished, the empty field shows, half transparent, what you might write next. Tab takes it, Esc hides it, nothing is sent by itself. When the agent suggests nothing, a small request to the chat’s own provider makes the hint, on your plan. Settings → Virtual machines turns it off."
+    "text": "Once the agent has finished, the empty field shows, half transparent, what you might write next. A space or Tab takes it (a tap does too on a phone), Esc hides it, nothing is sent by itself. When the agent suggests nothing, a small request to the chat’s own provider makes the hint, on your plan. Settings → Virtual machines turns it off."
   }
 }

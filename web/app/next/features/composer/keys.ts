@@ -34,6 +34,23 @@ export const keyAction = (event: IKeyLike, touch: boolean, enterSends = true): T
   return KEY_ACTION.send;
 };
 
+/** How text comes from a keyboard, as the browser names it: a key, an IME's composition, an autocorrection. A paste, a
+ *  drop and the system's dictation are none of them. */
+const TYPED: ReadonlySet<string> = new Set([
+  'insertText',
+  'insertCompositionText',
+  'insertFromComposition',
+  'insertReplacementText',
+]);
+
+/**
+ * Whether a text put into the empty field is a press of the space and nothing else. It is told by the text, not by the
+ * key: a screen keyboard of Android names no key (229, Unidentified). Some keyboards write a non-breaking space, and an
+ * iPhone makes «. » of two.
+ */
+export const isTypedSpace = (text: string | null | undefined, inputType: string | undefined): boolean =>
+  TYPED.has(inputType ?? '') && /^(?:[ \u00a0]{1,2}|\.[ \u00a0])$/.test(text ?? '');
+
 /** ⌘⇧S (Ctrl+Shift+S): put the draft aside. */
 export const isStashKey = (event: IKeyLike): boolean =>
   event.key.toLowerCase() === 's' &&

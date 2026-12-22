@@ -6,7 +6,8 @@ vi.mock('@/next/bindings/use-limits', () => ({ useAgentLimits: () => null, useMa
 vi.mock('@/next/bindings/use-context-window', () => ({ useContextWindow: () => null }));
 
 import ChatDock from '@/next/bindings/chat-dock';
-import { ASK_AFTER_MS, forgetHints, hintTurnOf, MUTE_MS } from '@/next/bindings/next-prompt';
+import { ASK_AFTER_MS, forgetHints, FRESH_MS, hintTurnOf, MUTE_MS } from '@/next/bindings/next-prompt';
+import { machineNow } from '@/next/core/clock';
 import { hub } from '@/next/core/realtime/hub';
 import type { FakeRuntime } from '@/next/core/testing/fake-runtime';
 import { bootFake, settle, useFakeTime } from '@/next/core/testing/setup';
@@ -112,6 +113,18 @@ describe('the hint of a chat', () => {
     expect(asks()).toHaveLength(times + 1);
   });
 
+  it('is asked for again once the page is back, when the ask was lost with the connection', async () => {
+    put(chat());
+    rt.gatewayErrors = 1000;
+    render(<ChatDock conv={CONV} machine={machine} />);
+    await pass(5 * 60_000);
+    expect(asks()).toHaveLength(0);
+    rt.gatewayErrors = 0;
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    await pass(ASK_AFTER_MS + 100);
+    expect(asks()).toHaveLength(1);
+  });
+
   it('is not asked for on a machine that is not the person’s own', async () => {
     put(chat());
     const view = machinesStore.get(machine)!;
@@ -150,10 +163,32 @@ describe('the hint of a chat', () => {
     ['works', () => ({ state: { k: 'working', since: 1 } as Conversation['state'] })],
     ['asks', () => ({ gate: { kind: 'permission', id: 'p1' } })],
     ['has a queue', () => ({ queue: { count: 1, paused: null } })],
-    ['waits for its background work', () => ({ bgAgents: 1 })],
     ['was delegated', () => ({ parentId: 'tab-s2Qwai' as ConvId })],
   ])('has no place in a chat that %s', (_, over) => {
     expect(hintTurnOf(chat())).toBe(`${CONV}:${TURN}`);
     expect(hintTurnOf(chat(over()))).toBeNull();
+  });
+
+  it('has a place while the agent’s background work goes on: it has answered', async () => {
+    put(chat({ bgAgents: 3 }));
+    render(<ChatDock conv={CONV} machine={machine} />);
+    await pass(ASK_AFTER_MS + 100);
+    expect(asks()).toHaveLength(1);
+    put(chat({ bgAgents: 3, nextPrompt: { text: TEXT, turnId: TURN, by: 'model' } }));
+    expect(shown()).toBe(TEXT);
+  });
+
+  it.each<[string, number, number]>([
+    ['is asked for by a person who comes back the next morning', 11 * 60 * 60_000, 1],
+    ['is not asked for a turn that ended long ago', FRESH_MS + 60_000, 0],
+  ])('%s', async (_, ago, times) => {
+    const c = chat();
+    put({
+      ...c,
+      lastTurn: { ...(c.lastTurn as object), endedAt: machineNow(machine) - ago } as Conversation['lastTurn'],
+    });
+    render(<ChatDock conv={CONV} machine={machine} />);
+    await pass(ASK_AFTER_MS + 100);
+    expect(asks()).toHaveLength(times);
   });
 });

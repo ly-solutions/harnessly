@@ -385,7 +385,7 @@
   "next.settings.general.autoTitles": "Называть чаты автоматически",
   "next.settings.general.autoTitles.hint": "После первого ответа чат получает короткое название, а новое — только когда тема явно сменилась. Своё название не меняется",
   "next.settings.general.nextPrompt": "Подсказка следующего сообщения",
-  "next.settings.general.nextPrompt.hint": "Полупрозрачно в пустом поле, когда агент закончил; Tab подставляет, само ничего не отправляется. «Везде» — ещё и небольшой запрос к провайдеру этого чата, если агент сам ничего не предложил",
+  "next.settings.general.nextPrompt.hint": "Полупрозрачно в пустом поле, когда агент закончил; пробел или Tab подставляет, само ничего не отправляется. «Везде» — ещё и небольшой запрос к провайдеру этого чата, если агент сам ничего не предложил",
   "next.settings.general.nextPrompt.off": "Нет",
   "next.settings.general.nextPrompt.native": "От агента",
   "next.settings.general.nextPrompt.everywhere": "Везде",
