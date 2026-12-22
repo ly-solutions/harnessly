@@ -334,11 +334,49 @@ button.hx-composer__next .hx-composer__nexttext {
   min-width: 0;
   margin-top: auto;
 }
+/* The bar is two groups: «+», the pill and the chips; the meters and the round buttons. Nothing in it is squeezed or
+   cut but the pill, and the pill only down to a name one can still tell (--hx-pill-min). When even that does not fit in
+   a line, the right group goes under the left one, whole and at the right edge. */
+.hx-dock .hx-composer__bar:not(.hx-recbar) {
+  flex-wrap: wrap;
+}
+.hx-composer__lead,
+.hx-composer__acts {
+  display: flex;
+  align-items: center;
+  gap: inherit;
+}
+.hx-composer__lead {
+  flex: 1 1 0;
+  min-width: min-content;
+}
+.hx-composer__acts {
+  flex: none;
+  max-width: 100%;
+  margin-left: auto;
+}
+.hx-composer__bar .hx-tuck {
+  flex: none;
+}
+/* A column of 1fr counts for nothing in the group's least width: a chip says its own. */
+.hx-composer__bar .hx-tuck:not([data-part='model'], [data-tucked]) {
+  min-width: max-content;
+}
+/* As wide as its words where there is room: it grows from the least width, for a line to be broken by that one. */
+.hx-composer__bar .hx-tuck[data-part='model'] {
+  flex: 1 0 auto;
+  width: var(--hx-pill-min, 104px);
+  max-width: max-content;
+}
+.hx-composer__bar .hx-tuck[data-part='model'][data-tucked] {
+  flex-grow: 0;
+  width: 0;
+}
 
 /* The waiting message stays readable when the composer shares a narrow bar with the model and microphone. */
 .hx-composer__bar .hx-composer__send-status {
   min-width: 0;
-  max-width: min(45%, 18rem);
+  max-width: min(60cqi, 18rem);
   height: auto;
   min-height: var(--h);
   padding-block: var(--hx-space-1);
@@ -1289,6 +1327,12 @@ button.hx-composer__next .hx-composer__nexttext {
   .hx-dock .hx-composer__bar {
     gap: 4px;
   }
+  /* «+» is a round button with air of its own: its glyph stands under the first letter of the text, and the bar is as far
+     from the left edge as from the right. */
+  .hx-dock .hx-composer__bar:not(.hx-recbar) {
+    gap: 2px;
+    margin-left: calc(var(--hx-space-2) - var(--hx-space-4));
+  }
   .hx-dock .hx-composer__field {
     font-size: 16px;
     line-height: 22px;
@@ -1299,7 +1343,7 @@ button.hx-composer__next .hx-composer__nexttext {
   }
   .hx-model {
     height: 32px;
-    padding: 0 12px 0 10px;
+    padding: 0 6px 0 8px;
   }
   .hx-model__effort,
   .hx-model__chev {
@@ -1308,7 +1352,29 @@ button.hx-composer__next .hx-composer__nexttext {
   .hx-dock .hx-composer__bar .hx-round {
     flex: none;
   }
-  .hx-composer__bar .hx-ctx:not([data-wide]) {
+  .hx-composer__bar .hx-tuck[data-part='meter'] {
+    display: none;
+  }
+  /* A mode that is on (Ultracode, a mode of Antigravity) is its mark alone: a press switches it off, its name says so. */
+  .hx-composer__bar .hx-ubadge {
+    position: relative;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    background: none;
+  }
+  .hx-composer__bar .hx-ubadge::before {
+    content: '';
+    position: absolute;
+    inset: 5px;
+    border-radius: inherit;
+    background: var(--hx-warning-soft);
+  }
+  .hx-composer__bar .hx-ubadge > .hx-icon {
+    position: relative;
+  }
+  .hx-composer__bar .hx-ubadge > :is(span, .hx-ubadge__x) {
     display: none;
   }
   /* The chip that stays: its card spans the field (a class more than the wide rules below, which come later). */
@@ -1321,21 +1387,18 @@ button.hx-composer__next .hx-composer__nexttext {
     width: auto;
     transform-origin: 50% 100%;
   }
-  /* The model keeps its whole name; the limit gives way instead: only the window with the least left («нед 24%»), no icon,
-     and it may shrink to nothing before the pill does. It is never hidden for being healthy: a person who sees no chip
-     takes the machine for one that reports no limits. */
-  .hx-composer__bar .hx-model {
-    flex: none;
-  }
-  /* The chip is cut, not its box: the card opens from the box and would be cut with it. */
-  .hx-composer__bar .hx-lim {
-    flex: 0 1 auto;
-  }
+  /* The limit is only the window with the least left («нед 24%»), no icon. It is never hidden for being healthy: a person
+     who sees no chip takes the machine for one that reports no limits. */
   .hx-composer__bar .hx-lim__chip {
     gap: 6px;
-    max-width: 100%;
     padding: 0 8px;
-    overflow: hidden;
+  }
+  /* What was spent today is the sum alone: the card and the chip's name say the day. */
+  .hx-composer__bar .hx-ctx .hx-lim__chip small {
+    display: none;
+  }
+  .hx-composer__bar .hx-composer__send-status {
+    min-height: 40px;
   }
   .hx-composer__bar .hx-lim__chip > .hx-icon,
   .hx-composer__bar .hx-lim__win:not([data-least]):not(:only-of-type) {

@@ -182,6 +182,9 @@ All notable changes to this project are documented here. The format follows
   was sent are kept.
 - «Conversation and files» returns what the person was shown: a list of files that has grown old by the question or by
   the answer is counted again, and one that has changed is shown before anything is returned.
+- The bottom row of the field on a phone: the model's name no longer shrinks to «O…» and nothing stands over its
+  neighbour. A mode that is on (Ultracode, a mode of Antigravity) is its mark alone, which a tap switches off, and what
+  does not fit in the line goes under it whole.
 - Russian names in a zip made by Windows are readable whatever the language of the runtime: the old Cyrillic encoding is
   told from the Western one by the bytes of the archive's names, also when they happen to be valid UTF-8 («резюме.doc»).
   Only names too short to tell still follow `RUNTIME_LOCALE`: «да.txt» alone in an archive, or «ход.txt», whose bytes are

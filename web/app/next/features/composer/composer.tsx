@@ -280,8 +280,17 @@ const useHintSwap = (hint: string, calm: boolean): { text: string; out: boolean 
 
 /** A control of the bar that can be put away (IComposerProps.tucked): it folds by width and fades, and takes no click
  *  or focus while it is away. The box is always there, so the way back is the same motion. */
-const Tuck = ({ tucked, children }: { tucked: boolean; children: ReactNode }) => (
-  <span className="hx-tuck" data-tucked={tucked || undefined} inert={tucked || undefined}>
+const Tuck = ({
+  part,
+  tucked,
+  children,
+}: {
+  /** What it holds: the pill gives way in a narrow bar, a meter goes (composer.css). */
+  part: 'model' | 'mode' | 'spend' | 'meter';
+  tucked: boolean;
+  children: ReactNode;
+}) => (
+  <span className="hx-tuck" data-part={part} data-tucked={tucked || undefined} inert={tucked || undefined}>
     <span className="hx-tuck__in">{children}</span>
   </span>
 );
@@ -971,181 +980,186 @@ const Composer = (props: IComposerProps) => {
           </div>
         ) : (
           <div className="hx-composer__bar" data-back={recorded || undefined}>
-            {!plain && (
-              <PlusMenu
-                ref={plusRef}
-                automation={automation && { active: !!intent, toggle: toggleAutomation }}
-                contexts={props.contexts ?? []}
-                onFiles={props.onFiles}
-                onContext={(id) => props.onContext?.(id)}
-                onPrompts={history.show}
-                attach={props.attach}
-                stash={props.stash}
-                takes={props.takes}
-                apps={props.apps}
-              />
-            )}
-            {shownPicker.value && (
-              <Tuck tucked={tucked}>
-                <span className="hx-composer__held" inert={shownPicker.held || undefined}>
-                  <ModelPicker
-                    {...shownPicker.value}
-                    onMediaPick={(row) => {
-                      const header = mediaBrief(row) + '\n\n';
-                      const previous = mediaHeader.current;
-                      const body =
-                        previous && value.startsWith(previous) ? value.slice(previous.length) : value;
-                      mediaHeader.current = header;
-                      onChange(header + body);
-                      fieldRef.current?.focus({ preventScroll: true });
-                    }}
-                    limits={shownLimits.value && !paysBySpend(shownLimits.value) ? shownLimits.value : null}
-                  />
-                </span>
-              </Tuck>
-            )}
-            {shownPicker.value &&
-              shownPicker.value.offersUltracode !== false &&
-              shownPicker.value.value.ultracode &&
-              !shownPicker.value.blocked && (
-                <Tuck tucked={tucked}>
-                  <button
-                    type="button"
-                    className="hx-ubadge"
-                    title={t('next.picker.ultracodeOff')}
-                    aria-label={t('next.picker.ultracodeOff')}
-                    onClick={() =>
-                      shownPicker.value?.onChange({
-                        ...shownPicker.value.value,
-                        ultracode: false,
-                      })
-                    }
-                  >
-                    <Icon name="workflow" size="sm" />
-                    <span>{t('next.picker.ultracode')}</span>
-                    <Icon name="x" size="sm" className="hx-ubadge__x" />
-                  </button>
-                </Tuck>
-              )}
-            {shownPicker.value &&
-              shownPicker.value.value.provider === 'antigravity' &&
-              shownPicker.value.value.agyMode &&
-              !shownPicker.value.blocked && (
-                <Tuck tucked={tucked}>
-                  <button
-                    type="button"
-                    className="hx-ubadge"
-                    title={t('next.picker.agyModeOff')}
-                    aria-label={t('next.picker.agyModeOff')}
-                    onClick={() =>
-                      shownPicker.value?.onChange({
-                        ...shownPicker.value.value,
-                        agyMode: null,
-                      })
-                    }
-                  >
-                    <Icon name={AGY_MODE_ICON[shownPicker.value.value.agyMode]} size="sm" />
-                    <span>{t(`next.picker.agyMode.${shownPicker.value.value.agyMode}`)}</span>
-                    <Icon name="x" size="sm" className="hx-ubadge__x" />
-                  </button>
-                </Tuck>
-              )}
-            {/* The limit is the bars by the context ring and the pill popover's card (HRN-1496); a chip of its own
-                only for a machine that pays by the API (the day's spend), or where no pill stands. */}
-            {shownLimits.value && (!shownPicker.value || paysBySpend(shownLimits.value)) && (
-              <Tuck tucked={tucked}>
-                <LimitsChip view={shownLimits.value} chatUsd={props.chatCost} />
-              </Tuck>
-            )}
-            <span className="hx-spacer" />
-            {/* The chat's limits in the field itself (HRN-1496): the five hours and the week, quiet bars; on hover the
-                card of every window (HRN-1552). */}
-            {shownLimits.value && shownPicker.value && !paysBySpend(shownLimits.value) && (
-              <Tuck tucked={tucked}>
-                <LimitsMini
-                  accountName={
-                    shownLimits.value.profile?.startsWith('cx-')
-                      ? shownPicker.value.agents.find((a) => a.profile === shownPicker.value?.value.profile)
-                          ?.name
-                      : undefined
-                  }
-                  view={shownLimits.value}
-                  model={shownPicker.value.value.model ?? null}
+            {/* Two groups: what the message goes to on the left, what is done with it on the right. Where both do not fit
+                in a line, the right one goes under the left (composer.css). */}
+            <div className="hx-composer__lead">
+              {!plain && (
+                <PlusMenu
+                  ref={plusRef}
+                  automation={automation && { active: !!intent, toggle: toggleAutomation }}
+                  contexts={props.contexts ?? []}
+                  onFiles={props.onFiles}
+                  onContext={(id) => props.onContext?.(id)}
+                  onPrompts={history.show}
+                  attach={props.attach}
+                  stash={props.stash}
+                  takes={props.takes}
+                  apps={props.apps}
                 />
-              </Tuck>
-            )}
-            {shownRing.value && (
-              <Tuck tucked={tucked}>
-                <ContextRing {...shownRing.value} />
-              </Tuck>
-            )}
-            {props.tools}
-            {/* Dictation (the mic) always stays; the live voice is its own button beside it (the wave). Only during a
-                call the call's own mic (mute) stands here instead, so the field never shows two mics. */}
-            {!props.onMic && props.micOff && !voice && (
-              <RoundButton
-                className="hx-dictate-btn"
-                icon="mic-off"
-                label={props.micOff}
-                aria-disabled="true"
-                onClick={() => toast(props.micOff ?? '', { tone: 'error' })}
-              />
-            )}
-            {props.onMic && !voice && (
-              <VoiceQuick kind={QUICK_KIND.dictate}>
-                {({ note, ref, ...gestures }) => (
-                  <RoundButton
-                    {...gestures}
-                    ref={ref}
-                    className="hx-dictate-btn"
-                    icon="mic"
-                    label={t('next.composer.voice')}
-                    note={note}
-                    keys={dictateHint ? [dictateHint] : undefined}
-                    onClick={onMicClick}
-                  />
+              )}
+              {shownPicker.value && (
+                <Tuck part="model" tucked={tucked}>
+                  <span className="hx-composer__held" inert={shownPicker.held || undefined}>
+                    <ModelPicker
+                      {...shownPicker.value}
+                      onMediaPick={(row) => {
+                        const header = mediaBrief(row) + '\n\n';
+                        const previous = mediaHeader.current;
+                        const body =
+                          previous && value.startsWith(previous) ? value.slice(previous.length) : value;
+                        mediaHeader.current = header;
+                        onChange(header + body);
+                        fieldRef.current?.focus({ preventScroll: true });
+                      }}
+                      limits={shownLimits.value && !paysBySpend(shownLimits.value) ? shownLimits.value : null}
+                    />
+                  </span>
+                </Tuck>
+              )}
+              {shownPicker.value &&
+                shownPicker.value.offersUltracode !== false &&
+                shownPicker.value.value.ultracode &&
+                !shownPicker.value.blocked && (
+                  <Tuck part="mode" tucked={tucked}>
+                    <button
+                      type="button"
+                      className="hx-ubadge"
+                      title={t('next.picker.ultracodeOff')}
+                      aria-label={t('next.picker.ultracodeOff')}
+                      onClick={() =>
+                        shownPicker.value?.onChange({
+                          ...shownPicker.value.value,
+                          ultracode: false,
+                        })
+                      }
+                    >
+                      <Icon name="workflow" size="sm" />
+                      <span>{t('next.picker.ultracode')}</span>
+                      <Icon name="x" size="sm" className="hx-ubadge__x" />
+                    </button>
+                  </Tuck>
                 )}
-              </VoiceQuick>
-            )}
-            {/* While the agent works the field shows one button: stop with an empty field, the arrow with a message
-                (↵ into the queue, ⌃↵ straight into its turn). */}
-            {working && !hasContent && (
-              <RoundButton
-                icon="square"
-                iconSize="sm"
-                variant="accent"
-                label={props.waiting ? t('next.composer.stopWaiting') : t('next.composer.stop')}
-                keys={stopHint ? [stopHint] : undefined}
-                busy={isBusy(stop.phase)}
-                onClick={() => {
-                  if (Date.now() - voiceSentAt.current < 1500) return;
-                  void stop.run('stop', props.onStop);
-                }}
-              />
-            )}
-            {props.sendStatus ? (
-              <Button variant="primary" size="sm" className="hx-composer__send-status" disabled>
-                {props.sendStatus}
-              </Button>
-            ) : (
-              (!working || hasContent) && (
+              {shownPicker.value &&
+                shownPicker.value.value.provider === 'antigravity' &&
+                shownPicker.value.value.agyMode &&
+                !shownPicker.value.blocked && (
+                  <Tuck part="mode" tucked={tucked}>
+                    <button
+                      type="button"
+                      className="hx-ubadge"
+                      title={t('next.picker.agyModeOff')}
+                      aria-label={t('next.picker.agyModeOff')}
+                      onClick={() =>
+                        shownPicker.value?.onChange({
+                          ...shownPicker.value.value,
+                          agyMode: null,
+                        })
+                      }
+                    >
+                      <Icon name={AGY_MODE_ICON[shownPicker.value.value.agyMode]} size="sm" />
+                      <span>{t(`next.picker.agyMode.${shownPicker.value.value.agyMode}`)}</span>
+                      <Icon name="x" size="sm" className="hx-ubadge__x" />
+                    </button>
+                  </Tuck>
+                )}
+              {/* The limit is the bars by the context ring and the pill popover's card (HRN-1496); a chip of its own
+                  only for a machine that pays by the API (the day's spend), or where no pill stands. */}
+              {shownLimits.value && (!shownPicker.value || paysBySpend(shownLimits.value)) && (
+                <Tuck part="spend" tucked={tucked}>
+                  <LimitsChip view={shownLimits.value} chatUsd={props.chatCost} />
+                </Tuck>
+              )}
+            </div>
+            <div className="hx-composer__acts">
+              {/* The chat's limits in the field itself (HRN-1496): the five hours and the week, quiet bars; on hover the
+                  card of every window (HRN-1552). */}
+              {shownLimits.value && shownPicker.value && !paysBySpend(shownLimits.value) && (
+                <Tuck part="meter" tucked={tucked}>
+                  <LimitsMini
+                    accountName={
+                      shownLimits.value.profile?.startsWith('cx-')
+                        ? shownPicker.value.agents.find((a) => a.profile === shownPicker.value?.value.profile)
+                            ?.name
+                        : undefined
+                    }
+                    view={shownLimits.value}
+                    model={shownPicker.value.value.model ?? null}
+                  />
+                </Tuck>
+              )}
+              {shownRing.value && (
+                <Tuck part="meter" tucked={tucked}>
+                  <ContextRing {...shownRing.value} />
+                </Tuck>
+              )}
+              {props.tools}
+              {/* Dictation (the mic) always stays; the live voice is its own button beside it (the wave). Only during a
+                  call the call's own mic (mute) stands here instead, so the field never shows two mics. */}
+              {!props.onMic && props.micOff && !voice && (
                 <RoundButton
-                  icon="arrow-up"
-                  variant="accent"
-                  label={
-                    working
-                      ? queueDefault
-                        ? t('next.composer.queueDefault', { mod: nowMod })
-                        : t('next.composer.queueTip', { mod: QUEUE_MOD })
-                      : (props.sendLabel ?? t('next.composer.send'))
-                  }
-                  keys={['↵']}
-                  busy={props.sending}
-                  disabled={!canSend && !props.sending}
-                  onClick={() => submit(defaultSend)}
+                  className="hx-dictate-btn"
+                  icon="mic-off"
+                  label={props.micOff}
+                  aria-disabled="true"
+                  onClick={() => toast(props.micOff ?? '', { tone: 'error' })}
                 />
-              )
-            )}
+              )}
+              {props.onMic && !voice && (
+                <VoiceQuick kind={QUICK_KIND.dictate}>
+                  {({ note, ref, ...gestures }) => (
+                    <RoundButton
+                      {...gestures}
+                      ref={ref}
+                      className="hx-dictate-btn"
+                      icon="mic"
+                      label={t('next.composer.voice')}
+                      note={note}
+                      keys={dictateHint ? [dictateHint] : undefined}
+                      onClick={onMicClick}
+                    />
+                  )}
+                </VoiceQuick>
+              )}
+              {/* While the agent works the field shows one button: stop with an empty field, the arrow with a message
+                  (↵ into the queue, ⌃↵ straight into its turn). */}
+              {working && !hasContent && (
+                <RoundButton
+                  icon="square"
+                  iconSize="sm"
+                  variant="accent"
+                  label={props.waiting ? t('next.composer.stopWaiting') : t('next.composer.stop')}
+                  keys={stopHint ? [stopHint] : undefined}
+                  busy={isBusy(stop.phase)}
+                  onClick={() => {
+                    if (Date.now() - voiceSentAt.current < 1500) return;
+                    void stop.run('stop', props.onStop);
+                  }}
+                />
+              )}
+              {props.sendStatus ? (
+                <Button variant="primary" size="sm" className="hx-composer__send-status" disabled>
+                  {props.sendStatus}
+                </Button>
+              ) : (
+                (!working || hasContent) && (
+                  <RoundButton
+                    icon="arrow-up"
+                    variant="accent"
+                    label={
+                      working
+                        ? queueDefault
+                          ? t('next.composer.queueDefault', { mod: nowMod })
+                          : t('next.composer.queueTip', { mod: QUEUE_MOD })
+                        : (props.sendLabel ?? t('next.composer.send'))
+                    }
+                    keys={['↵']}
+                    busy={props.sending}
+                    disabled={!canSend && !props.sending}
+                    onClick={() => submit(defaultSend)}
+                  />
+                )
+              )}
+            </div>
           </div>
         )}
       </div>
