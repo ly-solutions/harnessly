@@ -5,9 +5,7 @@ package installation
 func Schema() map[string]any {
 	props := map[string]any{"schemaVersion": map[string]any{"const": SchemaVersion, "description": "The version of the document's format."}}
 	for _, s := range sections {
-		if s.field.kind != kindLater {
-			props[s.name] = s.field.schema()
-		}
+		props[s.name] = s.field.schema()
 	}
 	return map[string]any{
 		"$schema": "https://json-schema.org/draft/2020-12/schema", "title": "harnessly installation document",
@@ -58,6 +56,8 @@ func (f *field) schema() map[string]any {
 		if f.pattern != "" {
 			out["pattern"] = f.pattern
 		}
+	case kindScript:
+		out["type"], out["minLength"], out["maxLength"] = "string", 1, f.max
 	case kindText:
 		one := map[string]any{"type": "string", "minLength": 1, "maxLength": f.max}
 		out["oneOf"] = []any{one, map[string]any{"type": "object", "additionalProperties": false, "minProperties": 1,

@@ -77,3 +77,26 @@ providerPresets:
     models: [region-1]
   - {id: company-gateway, title: Company gateway, api: openai, baseUrl: "https://llm.example.com/v1"}
   - {id: openrouter, hidden: true}
+
+# Checks of the machine's page. They run on the machines, as the person, and only where policy.toml allows `setup`. A
+# check only looks: exit 0 is in order, 3 is «not for this machine», anything else is not in order, and the last line it
+# printed is shown. The fix runs when the person presses its button, never by itself.
+checks:
+  - id: vpn
+    title: {en: Company VPN, ru: VPN компании}
+    description: {en: Without it the internal Git does not answer, ru: Без него не отвечает внутренний Git}
+    order: 10
+    platforms: [linux, darwin]    # the same as leaving it out
+    timeoutSeconds: 10            # 1 to 30
+    secrets: []                   # NAMES of secrets the scripts get as variables: vpn-token as VPN_TOKEN
+    check: |
+      curl -fsS --max-time 5 https://git.example.com/healthz >/dev/null || {
+        echo "git.example.com does not answer"; exit 1; }
+    fix:
+      button: {en: Connect, ru: Подключить}
+      timeoutSeconds: 120         # 1 to 600
+      script: |
+        "$HOME/bin/company-vpn" up
+  # With the id of a built-in check only title, description, button, order and hidden can be written.
+  - id: ffmpeg
+    description: {en: Install it from the company store, ru: Поставьте из каталога компании}

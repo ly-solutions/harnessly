@@ -27,7 +27,7 @@ const (
 	kindString // one line of text that `check` takes
 	kindText   // what a person reads: one string for both languages, or {en, ru}; one line each, at most max characters
 	kindList   // values of one kind, at most max of them; `unique` names the key that tells them apart
-	kindLater  // a name this version does not read
+	kindScript // the text of a shell script, at most max bytes
 )
 
 // field is one place of the document: what the parser takes there and what the JSON Schema says of it.
@@ -155,7 +155,7 @@ func (p *parser) top(root *yaml.Node) (map[string]any, map[string]bool) {
 		values[kv.name] = p.walk(kv.value, sections[i].field, kv.name)
 		// A value that looks like a key was refused before the walk, which leaves it out.
 		clean[kv.name] = len(p.problems) == before && !slices.ContainsFunc(p.problems, func(b Problem) bool {
-			return b.Code == CodeSecret && strings.HasPrefix(b.Path, kv.name)
+			return b.Code == CodeSecret && !b.Warning && strings.HasPrefix(b.Path, kv.name)
 		})
 	}
 	if !version {
@@ -174,8 +174,6 @@ func (p *parser) walk(n *yaml.Node, f *field, path string) any {
 		p.lines[path] = n.Line
 	}
 	switch f.kind {
-	case kindLater:
-		p.bad(n.Line, path, "not supported by this version yet", "remove the section, or run a version of the hub that reads it")
 	case kindObject:
 		return p.object(n, f, path)
 	case kindMap:
@@ -232,7 +230,8 @@ func (p *parser) walk(n *yaml.Node, f *field, path string) any {
 	case kindString:
 		if s, ok := p.scalar(n, path, "a text"); ok {
 			if keyshape.InText(s) {
-				return nil // said already (secrets)
+				p.pasted(n.Line, path)
+				return nil
 			}
 			s = strings.TrimSpace(s)
 			if f.check != nil {
@@ -245,6 +244,19 @@ func (p *parser) walk(n *yaml.Node, f *field, path string) any {
 		}
 	case kindText:
 		return p.text(n, f, path)
+	case kindScript:
+		if s, ok := p.scalar(n, path, "a script"); ok {
+			switch {
+			case strings.TrimSpace(s) == "":
+				p.bad(n.Line, path, "is empty", "write the script under a line that ends with |")
+			case len(s) > f.max:
+				p.bad(n.Line, path, fmt.Sprintf("is longer than %d KiB", f.max>>10), "put the long part into a program of yours and call it here")
+			case strings.ContainsRune(s, 0):
+				p.bad(n.Line, path, "holds a NUL character", "write plain text")
+			default:
+				return s
+			}
+		}
 	case kindList:
 		return p.list(n, f, path)
 	}
@@ -280,7 +292,11 @@ func (p *parser) text(n *yaml.Node, f *field, path string) any {
 			continue
 		}
 		s, ok := p.scalar(v, at, "a text")
-		if !ok || keyshape.InText(s) {
+		if !ok {
+			return nil
+		}
+		if keyshape.InText(s) {
+			p.pasted(v.Line, at)
 			return nil
 		}
 		s = strings.TrimSpace(s)
@@ -476,6 +492,23 @@ func (p *parser) scalar(n *yaml.Node, path, want string) (string, bool) {
 	return n.Value, true
 }
 
+// pasted says once that a line holds a key. The pass over the whole document said it already (secrets), unless the text is
+// an alias of a script, where a long word alone is no reason to refuse.
+func (p *parser) pasted(line int, path string) {
+	if slices.ContainsFunc(p.problems, func(b Problem) bool { return b.Code == CodeSecret && !b.Warning && b.Line == line }) {
+		return
+	}
+	p.problems = append(p.problems, Problem{Code: CodeSecret, Source: p.source, Line: line, Path: safePath(path),
+		Message: "this looks like a key, not a name of one (value not shown)", Hint: secretHint})
+}
+
+const scriptSecretHint = "put the key into the safe, name it in secrets and use its variable; if the file was committed, replace the key"
+
+const secretHint = "put the key into the safe and write the secret's name or vault:<path>#<key>; if the file was committed, replace the key"
+
+// scriptPath are the places of the document that hold a script.
+var scriptPath = regexp.MustCompile(`^checks\[\d+\]\.(check|fix\.script)$`)
+
 // secrets refuses every value and key of the document that looks like a key: only names of secrets belong in it.
 func (p *parser) secrets(n *yaml.Node, path string, depth int) {
 	if n == nil || depth > 100 {
@@ -483,10 +516,20 @@ func (p *parser) secrets(n *yaml.Node, path string, depth int) {
 	}
 	switch n.Kind { // an alias is looked at where its anchor is
 	case yaml.ScalarNode:
-		if keyshape.InText(n.Value) {
+		if scriptPath.MatchString(path) {
+			sure, maybe := keyshape.InScript(n.Value)
+			if sure || maybe {
+				b := Problem{Code: CodeSecret, Source: p.source, Line: n.Line, Path: path, Warning: !sure,
+					Message: "the script holds a key (value not shown)", Hint: scriptSecretHint}
+				if !sure {
+					b.Message = "a long word of the script looks like a key (not shown)"
+					b.Hint = "leave it if it is a checksum; for a key: " + scriptSecretHint
+				}
+				p.problems = append(p.problems, b)
+			}
+		} else if keyshape.InText(n.Value) {
 			p.problems = append(p.problems, Problem{Code: CodeSecret, Source: p.source, Line: n.Line, Path: safePath(path),
-				Message: "this looks like a key, not a name of one (value not shown)",
-				Hint:    "put the key into the safe and write the secret's name or vault:<path>#<key>; if the file was committed, replace the key"})
+				Message: "this looks like a key, not a name of one (value not shown)", Hint: secretHint})
 		}
 	case yaml.MappingNode:
 		for i := 0; i+1 < len(n.Content); i += 2 {

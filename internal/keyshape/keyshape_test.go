@@ -17,3 +17,21 @@ func TestLooks(t *testing.T) {
 		}
 	}
 }
+
+func TestInScript(t *testing.T) {
+	long := strings.Repeat("Ab1_", 6)
+	for _, text := range []string{"export TOKEN=" + "gh" + "p_" + long, `curl -H "Authorization: Bearer ` + "sk-" + long + `"`, "git clone https://bot:" + "gl" + "pat-" + long + "@git.example.com/a",
+		"cat <<EOF\n-----BEGIN " + "RSA PRIVATE KEY-----\n"} {
+		if sure, _ := InScript(text); !sure {
+			t.Errorf("a key was not told: %d characters", len(text))
+		}
+	}
+	for text, want := range map[string]bool{
+		"echo ok; LANG=sk-SK ls task-runner-with-a-long-name disk-usage": false,
+		"echo " + strings.Repeat("0a", 32) + "  file | sha256sum -c":     true,
+	} {
+		if sure, maybe := InScript(text); sure || maybe != want {
+			t.Errorf("%q: %v %v", text, sure, maybe)
+		}
+	}
+}

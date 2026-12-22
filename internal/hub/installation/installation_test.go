@@ -69,7 +69,7 @@ features:
   org.events: [on]
 switches:
   connections-shared: {value: on, mode: locked}
-checks: []
+checks: {}
 `), "installation.yaml")
 	got := texts(ps)
 	for _, want := range []string{
@@ -81,7 +81,7 @@ checks: []
 		`installation.yaml:10: features.secret.vault: the hub has no such flag | did you mean "secrets.vault"?`,
 		`installation.yaml:11: features.org.events: expected a value or a mapping, got a list`,
 		`installation.yaml:13: switches.connections-shared.mode: a switch cannot be locked`,
-		`installation.yaml:14: checks: not supported by this version yet`,
+		`installation.yaml:14: checks: expected a list`,
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("no %s in\n%s", want, got)
@@ -206,13 +206,11 @@ func TestSchemaHasEveryField(t *testing.T) {
 	props := root["properties"].(map[string]any)
 	for _, s := range sections {
 		sub, ok := props[s.name].(map[string]any)
-		if later := s.field.kind == kindLater; ok == later {
-			t.Errorf("section %s: in the schema %v, read by the parser %v", s.name, ok, !later)
+		if !ok {
+			t.Errorf("section %s is not in the schema", s.name)
 			continue
 		}
-		if ok {
-			walk(s.name, s.field, sub)
-		}
+		walk(s.name, s.field, sub)
 	}
 }
 

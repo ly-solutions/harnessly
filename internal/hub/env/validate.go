@@ -32,9 +32,6 @@ var secretName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`)
 // hostRe is a bare host name with an optional port: no scheme, no path, no login.
 var hostRe = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?$`)
 
-// brewRe finds a call of Homebrew: the machines are Linux.
-var brewRe = regexp.MustCompile(`(^|[\s;&|(])brew\s`)
-
 // The keys a source may have, by kind. A source never holds a secret: an MCP server names the secrets it needs in
 // secretRefs, a script in secrets, and the machine looks them up by name.
 var sourceKeys = map[string][]string{
@@ -202,7 +199,7 @@ func cleanString(kind, k, s string) error {
 func cleanScript(out map[string]any) error {
 	str := func(k string) string { s, _ := out[k].(string); return s }
 	for _, k := range []string{"body", "run", "check"} {
-		if brewRe.MatchString(str(k)) {
+		if hubproto.CallsBrew(str(k)) {
 			return httpx.Invalid("source."+k, "Машины на Linux: brew недоступен")
 		}
 	}

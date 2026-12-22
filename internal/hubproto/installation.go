@@ -14,6 +14,9 @@ const (
 	FeatureEnvInstallation = "environment.installation"
 	// FeatureEnvInstallPresets: it keeps the providers' parts of the block too (ProviderPresets and Providers).
 	FeatureEnvInstallPresets = "environment.installation.presets"
+	// FeatureEnvInstallChecks: it keeps the machine checks (Checks), which carry scripts. An agent names it only while the
+	// policy of the machine allows `setup` and a runtime is there to run them.
+	FeatureEnvInstallChecks = "environment.installation.checks"
 )
 
 // InstallationItemPrefix starts the id of an item made of the installation document, not of a catalog; the rest is the
@@ -73,6 +76,11 @@ type InstallationBlock struct {
 	// items of the set, the rest are named here so that the machine can say why it has not got them
 	// (FeatureEnvInstallPresets).
 	Providers []InstallationProvider `json:"providers,omitempty"`
+	// Checks are the installation's own machine checks, and what it says of the built-in ones (FeatureEnvInstallChecks).
+	Checks []InstallationCheck `json:"checks,omitempty"`
+	// NeedsSetup names what the document has for this machine that comes only with the policy `setup` (NeedsChecks,
+	// NeedsProviders), whether it was sent or not: a machine that does not allow it can say what it misses.
+	NeedsSetup []string `json:"needsSetup,omitempty"`
 }
 
 // Text is what a person reads, in the two languages of the product.
@@ -176,7 +184,7 @@ type MachineDefault struct {
 
 // Empty says there is nothing for a machine in the block.
 func (b *InstallationBlock) Empty() bool {
-	return b == nil || len(b.Defaults) == 0 && len(b.ProviderPresets) == 0 && len(b.Providers) == 0
+	return b == nil || len(b.Defaults) == 0 && len(b.ProviderPresets) == 0 && len(b.Providers) == 0 && len(b.Checks) == 0 && len(b.NeedsSetup) == 0
 }
 
 // InstallationID is an id of the document: a preset's or a provider's.
@@ -219,7 +227,10 @@ func (b *InstallationBlock) Validate() error {
 			return fmt.Errorf("installation: profile: on cannot be locked")
 		}
 	}
-	return b.validateProviders()
+	if err := b.validateProviders(); err != nil {
+		return err
+	}
+	return b.validateChecks()
 }
 
 // validateProviders looks at the shape alone: whether an address or a model is one is the runtime's to say

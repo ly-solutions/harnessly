@@ -46,6 +46,8 @@ type Document struct {
 	// provider» form.
 	Providers       []Provider `json:"providers,omitempty"`
 	ProviderPresets []Preset   `json:"providerPresets,omitempty"`
+	// Checks are the installation's own machine checks, and what it says of the built-in ones.
+	Checks []Check `json:"checks,omitempty"`
 
 	// Source is the name of the file (or the variable) the text came from, for messages.
 	Source string `json:"-"`
@@ -154,13 +156,7 @@ type section struct {
 
 // sections are the document's sections in the order they are shown.
 var sections = []section{machinesSection, featuresSection, switchesSection,
-	providersSection, presetsSection, later("checks")}
-
-// later is a section whose name is taken and whose content this version does not read: a document written for a newer
-// hub is refused with a clear word instead of being half used.
-func later(name string) section {
-	return section{name: name, field: &field{kind: kindLater, doc: "Not supported by this version of the hub yet."}}
-}
+	providersSection, presetsSection, checksSection}
 
 // decode puts a normalized value into a typed one.
 func decode(value, into any) {

@@ -55,7 +55,7 @@ func (e Entry) Text() string {
 		fmt.Fprintf(&b, "  beneath:   %s: %s\n", l.From, l.Value)
 	}
 	for _, n := range e.Notes {
-		fmt.Fprintf(&b, "  note:      %s\n", n)
+		fmt.Fprintf(&b, "  note:      %s\n", strings.ReplaceAll(n, "\n", "\n             "))
 	}
 	return b.String()
 }
