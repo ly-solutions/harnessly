@@ -246,7 +246,7 @@ plan's window, and at most eight times in its life; the model is told to keep th
 changed. A title the person wrote, here or in the agent, is never replaced, and neither is the title of a chat another
 chat delegated. A chat keeps its title when it is forked, handed to another agent or moved to another machine.
 
-**Settings → Machines → «Name chats automatically»** (`runtime.autoTitles`, `autoTitles` in `runtime-settings.json`; on by
+**Settings → Virtual machines → «Name chats automatically»** (`runtime.autoTitles`, `autoTitles` in `runtime-settings.json`; on by
 default) turns it off for the machine: chats then keep the words of their first message until somebody names them, and
 «Update title» in a chat's menu still works. Turning it on renames nothing by itself: a chat is named when its next turn
 ends.
@@ -274,7 +274,7 @@ else over, only every fourth turn asks. For Claude the answer is limited to 1024
 400 characters. A hint that adds nothing («continue», «yes», the last message again), speaks as the agent, or holds a
 link, a destructive command or what looks like a secret is dropped. Delegated and test chats get none.
 
-**Settings → Machines → «Hint of the next message»** (`runtime.nextPrompt`, `nextPrompt` in `runtime-settings.json`):
+**Settings → Virtual machines → «Hint of the next message»** (`runtime.nextPrompt`, `nextPrompt` in `runtime-settings.json`):
 `off`; `native`, only what the CLI itself suggests, with no call of harnessly's; `everywhere` (default).
 
 ### Folders and files
