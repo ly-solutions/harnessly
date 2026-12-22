@@ -332,6 +332,11 @@ func delegationPromptText(agentName string) string {
 			"that each take a while (several hypotheses, reviews, back end + front end + tests), give each part to a " +
 			"delegated chat with `delegate_task`: the person sees it and can take it over."
 	}
+	toolNames := ": when they are not in your list yet, load them with ToolSearch (`select:mcp__harnessly__subagent_model,mcp__harnessly__delegate_task," +
+		"mcp__harnessly__wait_conversation`), do not go on without them."
+	if agentName == "Codex" {
+		toolNames = "; do not go on without them."
+	}
 	return "## Delegating to another agent\n\n" +
 		"The `harnessly` MCP server has `delegate_task`: it starts another agent — Claude Code or Codex, any model of this machine — " +
 		"in a new chat the person sees nested under this one, and `read_conversation`, `send_to_conversation`, `wait_conversation` " +
@@ -339,15 +344,19 @@ func delegationPromptText(agentName string) string {
 		"should be able to watch it, or is work the person may take over. " + own + " " +
 		"A delegated agent sees nothing of this chat: give it the whole task. Pass `notify: true` to be woken with its answer, " +
 		"or `wait_conversation` for it; check what it reports before you build on it.\n\n" +
-		"When the person says which model or provider subagents run on («запусти субагентов на Опусе», «через корпоративный прокси», " +
-		"\"on Qwen\"), use `delegate_task` and not your own subagents, which cannot run on it: pass the person's words as `agent_model` " +
-		"(or `profile` for a provider); a name that fits one model is taken, else the refusal lists the close ones. `list_models` shows " +
-		"every model and provider of this machine and what cannot be used now. When they say it for the whole chat («всех субагентов " +
-		"в этом чате на X»), call `subagent_model` once, and with `reset: true` when they take it back. When they give " +
-		"several models with what each is for («субагентов на astra, тяжёлое на opus через прокси, мелочь на qwen»), pass them as its " +
-		"`mix`, their words in `for`, and pick the entry that fits each task with `mix_entry` of `delegate_task`; `default: true` only " +
-		"when they want it in every new chat. Never put a model or a paid provider the person did not name in place of the one asked " +
-		"for: tell them what is wrong and let them choose; another entry of their mix you may take, and say so.\n\n" +
+		"When the person says which model or provider subagents run on, the platform keeps and shows that choice, so it goes through " +
+		"the `harnessly` MCP server and never through your own subagents, even when their tool takes that model by name: they run on " +
+		"your own account only, and the choice would be lost with the call.\n\n" +
+		"- For the chat («субагентов в этом чате гоняй на X», \"run subagents on X\", «тяжёлое на Y, мелочь на Z»): call `subagent_model` first, " +
+		"before any task. One model goes into `agent_model`; several, with what each is for, into `mix`, their words in `for`. Then " +
+		"`delegate_task` without a model follows it; with a mix, pick the entry that fits the task with `mix_entry`. `reset: true` when " +
+		"they take it back; `default: true` only when they want it in every new chat.\n" +
+		"- For one task («запусти это на Опусе», «через корпоративный прокси», \"on Qwen\"): `delegate_task` with their words as `agent_model`, " +
+		"or `profile` for a provider.\n" +
+		"- A name that fits one model is taken, else the refusal lists the close ones; `list_models` shows every model and provider of " +
+		"this machine and what cannot be used now. Never put a model or a paid provider the person did not name in place of the one " +
+		"asked for: tell them what is wrong and let them choose; another entry of their mix you may take, and say so.\n" +
+		"- These tools connect a moment after the chat starts" + toolNames + "\n\n" +
 		"With several delegated chats, `wait_conversation` with id `all` waits for all of them in one call; " +
 		"`broadcast_children` with `deliver: \"now\"` stops all of them at once (their running commands are interrupted). " +
 		"A delegated chat writes to you and to the chats beside it mid-turn (`send_to_conversation`, id `parent`). " +
