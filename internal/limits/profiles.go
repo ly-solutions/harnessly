@@ -258,13 +258,12 @@ func (p *Profiles) Refresh(ctx context.Context) {
 	}
 }
 
-// Who asks for an account: a pass while someone looks, the person's refresh, or a sign-in that has just changed.
+// Who asks for an account: a pass while someone looks, or a person who wants it now.
 type askBy int
 
 const (
 	byPass askBy = iota
 	byHand
-	byLogin
 )
 
 func (v Vendor) interval() time.Duration {
@@ -276,7 +275,7 @@ func (v Vendor) interval() time.Duration {
 
 // nextAsk is when the account may be asked again, by its entry: 0 for one never asked.
 func nextAsk(prev Data, a Account, v Vendor, by askBy) float64 {
-	if prev == nil || by == byLogin {
+	if prev == nil {
 		return 0
 	}
 	at, failed := askedAt(prev)

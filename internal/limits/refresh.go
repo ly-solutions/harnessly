@@ -232,6 +232,6 @@ func (p *Profiles) AccountChanged(ctx context.Context, key string) {
 		p.Warn("failed to forget provider limits", err)
 	}
 	if a, v, ok := p.find(key); ok {
-		p.refreshAccount(ctx, a, v, byLogin)
+		p.refreshAccount(ctx, a, v, byHand)
 	}
 }
