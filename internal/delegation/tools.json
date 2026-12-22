@@ -22,6 +22,10 @@
           "type": "string",
           "description": "A backend profile (a vendor's subscription or key, the company's proxy, a local server) by its id or name, to run the chat on; agent_model is then one of its models. \"own\" keeps to the CLI's own account when a profile has the model too. Omit when agent_model is enough."
         },
+        "mix_entry": {
+          "type": "string",
+          "description": "Which entry of the chat's standing mix to run on: its number, or the person's words for it («тяжёлое»). Pick the one whose words fit the task; omit for the first. Not with agent_model."
+        },
         "effort": {
           "type": "string",
           "enum": [
@@ -94,7 +98,7 @@
   },
   {
     "name": "subagent_model",
-    "description": "The standing model of this chat's subagents: every delegate_task from here on that names no model runs on it, in the chats delegated from here too. Set it only when the person says so («всех субагентов в этом чате на X»), reset it when they take it back; without arguments it tells what is set. It is never replaced by another model: when it cannot be used, delegate_task is refused with the reason. The person sees it above their message box and can reset it there.",
+    "description": "The standing choice for this chat's subagents: one model, or a short mix in the person's order («субагентов гоняй на astra, тяжёлое на opus через прокси, мелочь на qwen»), each entry with their words on what it is for. Every delegate_task from here on that names no model follows it, in the chats delegated from here too. Set it only when the person says so, reset it when they take it back; without arguments it tells what is set. An entry is never replaced by another: when it cannot be used, delegate_task is refused with the reason and the other entries. The person sees it above their message box and can reset it there.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -127,9 +131,57 @@
           ],
           "description": "Reasoning effort; omit for the model's own."
         },
+        "mix": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 6,
+          "description": "Several models at once, in place of agent_model: the first entry is the default, every other one says what it is for.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "agent_model": {
+                "type": "string",
+                "description": "The model, as in delegate_task."
+              },
+              "profile": {
+                "type": "string",
+                "description": "The backend profile, as in delegate_task; \"own\" for the CLI's own account (the person's subscription)."
+              },
+              "provider": {
+                "type": "string",
+                "enum": [
+                  "claude",
+                  "codex",
+                  "antigravity"
+                ],
+                "description": "The agent CLI, when the model alone does not say it."
+              },
+              "effort": {
+                "type": "string",
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max",
+                  "ultra"
+                ]
+              },
+              "for": {
+                "type": "string",
+                "description": "What the person wants it for, in their own words («тяжёлое», \"small things\"). Required from the second entry on."
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "default": {
+          "type": "boolean",
+          "description": "Also make it the default of the person's new chats (with reset: take that default away). Only when they ask for it («всегда», \"in every chat\"): they get a card to confirm."
+        },
         "reset": {
           "type": "boolean",
-          "description": "Forget the standing model."
+          "description": "Forget the standing choice."
         }
       },
       "additionalProperties": false

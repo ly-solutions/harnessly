@@ -139,16 +139,23 @@ func (s *Service) choose(t Task, caller wire.Conversation) (c Choice, note strin
 		return c, "", refuse("bad-request", "provider is one of claude, codex, antigravity")
 	}
 	t.Model, t.Profile = strings.TrimSpace(t.Model), strings.TrimSpace(t.Profile)
+	if mix, i, ok, err := s.fromMix(t, caller); err != nil {
+		return c, "", err
+	} else if ok {
+		return s.chooseEntry(mix, i, t)
+	}
 	if t.Model == "" && t.Profile == "" {
-		if want, _, ok := s.standing(caller); ok {
-			return s.chooseStanding(want, t)
-		}
 		return s.chooseDefault(t, caller)
 	}
+	return s.named(t, caller)
+}
+
+// named is the model a task's own words mean, whatever the chat's standing choice is.
+func (s *Service) named(t Task, caller wire.Conversation) (Choice, string, error) {
 	if t.Profile != "" && fold(t.Profile) != OwnAccount {
 		pr, p, err := s.profileNamed(t.Profile, t.Provider)
 		if err != nil {
-			return c, "", err
+			return Choice{}, "", err
 		}
 		return s.onProfile(p, pr, t)
 	}
@@ -176,27 +183,6 @@ func (s *Service) chooseDefault(t Task, caller wire.Conversation) (Choice, strin
 		}
 	}
 	return c, "", refuse("bad-request", "name a model to give an effort")
-}
-
-// chooseStanding is the chat's standing choice, checked as it is now. It is never replaced: what stops it is said.
-func (s *Service) chooseStanding(want Choice, t Task) (Choice, string, error) {
-	if t.Provider != "" && t.Provider != want.Provider {
-		return Choice{}, "", refuse("standing-model", "the person set every subagent of this chat to %s, which is not a %s one. "+
-			"Leave provider out to follow that, or name agent_model as well for an exception the person asked for", want, t.Provider)
-	}
-	t.Provider = want.Provider
-	if t.Effort == "" {
-		t.Effort = want.Effort
-	}
-	c, _, err := s.exactly(want, t)
-	if err != nil {
-		if r, ok := asRefusal(err); ok {
-			err = refuse(r.Code, "%s. The person set every subagent of this chat to %s: tell them, and do not take another model by yourself "+
-				"(subagent_model changes or resets it when they say so)", r.Msg, want)
-		}
-		return c, "", err
-	}
-	return c, "the standing choice for this chat's subagents", nil
 }
 
 // exactly is a choice settled before, by its ids.
@@ -438,7 +424,7 @@ func (s *Service) settle(o option, t Task, note string) (Choice, string, error) 
 	if o.profile != nil {
 		c.Profile = o.profile.ID
 		if o.profile.Blocked != "" {
-			return Choice{}, "", refuse("not-ready", "%s is there, but profile %s cannot be used now: %s. Tell the person; do not take another model or profile by yourself", o.name(), o.profile.ID, o.profile.Blocked)
+			return Choice{}, "", refuse("not-ready", "%s is there, but profile %s cannot be used now: %s"+noSwap, o.name(), o.profile.ID, o.profile.Blocked)
 		}
 		if why := s.accountBlocked(o.provider, true); why != "" {
 			return Choice{}, "", refuse("not-ready", "profile %s runs through a CLI that cannot start: %s", o.profile.ID, why)
@@ -455,6 +441,9 @@ func (s *Service) settle(o option, t Task, note string) (Choice, string, error) 
 	return c, note, nil
 }
 
+// noSwap ends a refusal for a model that is there but cannot be used now.
+const noSwap = ". Tell the person; do not take another model or profile by yourself"
+
 func (s *Service) accountBlocked(p wire.Provider, profile bool) string {
 	if s.Account == nil {
 		return ""
@@ -464,19 +453,28 @@ func (s *Service) accountBlocked(p wire.Provider, profile bool) string {
 
 func (s *Service) ownReady(p wire.Provider) error {
 	if why := s.accountBlocked(p, false); why != "" {
-		return refuse("not-ready", "%s cannot be used now: %s. Tell the person; do not take another model by yourself", p, why)
+		return refuse("not-ready", "%s cannot be used now: %s"+noSwap, p, why)
 	}
 	return nil
+}
+
+// limitedUntil is when the used-up limit of the choice's plan resets; zero when it is not used up, or not known (a
+// profile's plan).
+func (s *Service) limitedUntil(c Choice) time.Time {
+	if s.LimitReset == nil || c.Profile != "" {
+		return time.Time{}
+	}
+	if at := s.LimitReset(c.Provider); at.After(s.now()) {
+		return at
+	}
+	return time.Time{}
 }
 
 // limitNote says that the plan a chat was started on is used up: the chat waits for the reset by itself, so it is no
 // refusal, but the person has to hear it.
 func (s *Service) limitNote(c Choice) string {
-	if s.LimitReset == nil || c.Profile != "" {
-		return ""
-	}
-	at := s.LimitReset(c.Provider)
-	if !at.After(s.now()) {
+	at := s.limitedUntil(c)
+	if at.IsZero() {
 		return ""
 	}
 	return fmt.Sprintf("the usage limit of %s's own account is used up until %s, so the chat may stand still until then; "+
@@ -496,9 +494,9 @@ func (s *Service) reach(ctx context.Context, c Choice) (note string, err error) 
 	case why == "":
 		return "", nil
 	case ctx.Err() != nil:
-		return fmt.Sprintf("the provider of profile %s did not answer a check within %d seconds; the chat was started all the same, look whether it answers", c.Profile, int(reachWait.Seconds())), nil
+		return fmt.Sprintf("the provider of profile %s did not answer a check within %d seconds; the choice stands all the same, look whether it answers", c.Profile, int(reachWait.Seconds())), nil
 	}
-	return "", refuse("not-ready", "the provider of profile %s does not take requests now: %s. No chat was started. Tell the person; do not take another model or profile by yourself", c.Profile, why)
+	return "", refuse("not-ready", "the provider of profile %s does not take requests now: %s. No chat was started"+noSwap, c.Profile, why)
 }
 
 // reachWait is how long a delegation waits for a profile's provider to answer.
@@ -545,7 +543,7 @@ var (
 
 // words are a name's words in lower case and Latin letters, a version («3.6») one word.
 func words(name string) []string {
-	name = dashedVersion.ReplaceAllString(strings.ToLower(name), "$1$2.$3$4")
+	name = dashedVersion.ReplaceAllString(strings.ReplaceAll(strings.ToLower(name), "ё", "е"), "$1$2.$3$4")
 	out := wordRe.FindAllString(name, -1)
 	for i, w := range out {
 		out[i] = latin(w)
@@ -736,66 +734,6 @@ func joinEfforts(es []wire.Effort) string {
 	return strings.Join(out, ", ")
 }
 
-// --- the standing choice ---
-
-// standing is the model the person set for every subagent of the chat, or of the chat above that delegated it, and the
-// chat it was set in.
-func (s *Service) standing(rec wire.Conversation) (Choice, string, bool) {
-	if s.Book == nil {
-		return Choice{}, "", false
-	}
-	for range MaxDepth + 1 {
-		if p, ok := s.Book.Get(rec.ID); ok && p.Subagents != nil {
-			return *p.Subagents, rec.ID, true
-		}
-		if rec.ParentID == nil {
-			break
-		}
-		up, ok := s.Convs.Record(*rec.ParentID)
-		if !ok {
-			break
-		}
-		rec = up
-	}
-	return Choice{}, "", false
-}
-
-// Standing is the choice that holds for the subagents of a chat and the chat it was set in; ok is false when there is none.
-func (s *Service) Standing(conv string) (c Choice, at string, ok bool) {
-	rec, found := s.Convs.Record(conv)
-	if !found {
-		return Choice{}, "", false
-	}
-	return s.standing(rec)
-}
-
-// SetStanding makes what the task names the model of every subagent the chat starts from now on.
-func (s *Service) SetStanding(callerID string, t Task) (Choice, string, error) {
-	caller, err := s.caller(callerID)
-	if err != nil {
-		return Choice{}, "", err
-	}
-	if strings.TrimSpace(t.Model) == "" && strings.TrimSpace(t.Profile) == "" {
-		return Choice{}, "", refuse("bad-request", "name agent_model or profile, or pass reset: true")
-	}
-	c, note, err := s.choose(t, caller)
-	if err != nil {
-		return Choice{}, "", err
-	}
-	s.Book.Update(caller.ID, func(p *Page) { p.Subagents = &c })
-	return c, note, nil
-}
-
-// ResetStanding forgets the standing choice set in the chat. It reports whether one was set there; one that comes from
-// the chat above is that chat's to reset.
-func (s *Service) ResetStanding(conv string) bool {
-	if p, ok := s.Book.Get(conv); !ok || p.Subagents == nil {
-		return false
-	}
-	s.Book.Update(conv, func(p *Page) { p.Subagents = nil })
-	return true
-}
-
 // --- the list ---
 
 // listMax is how many models of one account a list names before it asks to be narrowed.
@@ -812,8 +750,8 @@ func (s *Service) ListModels(callerID string, provider wire.Provider, query stri
 		return "", refuse("bad-request", "provider is one of claude, codex, antigravity")
 	}
 	var b strings.Builder
-	if c, _, ok := s.standing(caller); ok {
-		b.WriteString("Standing choice of the person for every subagent of this chat: " + c.String() + "\n")
+	if mix, _, ok := s.standing(caller); ok {
+		b.WriteString("Standing choice of the person for the subagents of this chat: " + mix.String() + "\n")
 	}
 	all := s.options(s.providers(provider))
 	if query = strings.TrimSpace(query); query != "" {

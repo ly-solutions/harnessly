@@ -153,7 +153,7 @@ func TestTheStandingModelIsShownAndResetFromThePage(t *testing.T) {
 		routes[0].Handler.ServeHTTP(w, r)
 		return w.Code, strings.TrimSpace(w.Body.String())
 	}
-	if code, body := ask("GET", "yes"); code != 200 || body != `{"standing":null}` {
+	if code, body := ask("GET", "yes"); code != 200 || body != `{"mix":null}` {
 		t.Fatalf("nothing set: %d %s", code, body)
 	}
 	if _, _, err := s.SetStanding("tab-a", delegation.Task{Provider: wire.ProviderClaude, Model: "opus"}); err != nil {
@@ -162,10 +162,10 @@ func TestTheStandingModelIsShownAndResetFromThePage(t *testing.T) {
 	if code, _ := ask("DELETE", "no"); code != 401 {
 		t.Fatalf("without a session: %d", code)
 	}
-	if code, body := ask("GET", "yes"); code != 200 || body != `{"here":true,"standing":{"provider":"claude","model":"opus"}}` {
+	if code, body := ask("GET", "yes"); code != 200 || body != `{"from":"chat","mix":[{"provider":"claude","model":"opus"}]}` {
 		t.Fatalf("set: %d %s", code, body)
 	}
-	if code, body := ask("DELETE", "yes"); code != 200 || body != `{"standing":null}` {
+	if code, body := ask("DELETE", "yes"); code != 200 || body != `{"mix":null}` {
 		t.Fatalf("reset: %d %s", code, body)
 	}
 	if code, _ := ask("POST", "yes"); code != 405 {
@@ -186,10 +186,11 @@ func TestTheNamedModelReachesTheLaunchLine(t *testing.T) {
 	providers.SetCustom([]providers.Preset{pr})
 	t.Cleanup(func() { providers.SetCustom(nil) })
 	s := &delegation.Service{Convs: oneChat{}, Book: &delegation.Book{Path: filepath.Join(data, "delegations.json")}, Profiles: delegationProfiles(store)}
-	c, _, err := s.SetStanding("tab-a", delegation.Task{Model: "дипсик", Profile: "acme"})
-	if err != nil || c.Profile != "x-corp" || c.Model != "deepseek-v4" {
-		t.Fatalf("%+v %v", c, err)
+	mix, _, err := s.SetStanding("tab-a", delegation.Task{Model: "дипсик", Profile: "acme"})
+	if err != nil || mix[0].Profile != "x-corp" || mix[0].Model != "deepseek-v4" {
+		t.Fatalf("%+v %v", mix, err)
 	}
+	c := mix[0].Choice
 	cfg := filepath.Join(data, "config.json")
 	for file, body := range map[string]string{cfg: `{}`, filepath.Join(data, "hooks.json"): `{"hooks":{}}`} {
 		if err := os.WriteFile(file, []byte(body), 0o600); err != nil {

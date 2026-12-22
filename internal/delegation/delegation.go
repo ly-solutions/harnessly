@@ -114,6 +114,10 @@ type Service struct {
 	// Reach asks the provider behind a profile whether it takes requests, without a paid one: why not, or "". nil asks
 	// nobody.
 	Reach func(ctx context.Context, profile string) string
+	// DefaultMix is the person's standing mix for a chat at the top that has none of its own; nil for none. SetDefaultMix
+	// asks the person to make mix (nil: none) that default and answers what became of it, in words for the agent.
+	DefaultMix    func(top wire.Conversation) Mix
+	SetDefaultMix func(ctx context.Context, conv string, mix Mix) (string, error)
 	// AnsweredBy is the model a chat's agent last answered with, as its transcript names it; "" when it does not say.
 	AnsweredBy func(ctx context.Context, conv string) string
 	// Self is this machine and its owner, as the envelopes of the messages between the agents name them.
@@ -299,6 +303,9 @@ type Task struct {
 	// Provider is the agent CLI; "" is the one of the model or the profile named, else of the chat's standing choice, else
 	// the caller's own.
 	Provider wire.Provider
+	// Entry picks an entry of the chat's standing mix (mix.go) by its number or its words; For is, in a task that sets one,
+	// what the person wants the model for.
+	Entry, For string
 	// Model is a model by its id or the way a person says it (models.go); "" is the chat's standing choice, else the
 	// machine's default. Effort is "" for the model's own.
 	Model string
@@ -391,6 +398,9 @@ func (s *Service) DelegateNoted(ctx context.Context, callerID string, t Task) (w
 		cmd.Cwd = caller.Cwd
 	}
 	if note, err = s.reach(ctx, choice); err != nil {
+		if mix, i, ok, _ := s.fromMix(t, caller); ok {
+			err = s.entryRefused(mix, i, err)
+		}
 		return wire.Conversation{}, nil, err
 	} else if note != "" {
 		notes = append(notes, note)

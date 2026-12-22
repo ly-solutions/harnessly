@@ -128,7 +128,8 @@ func routedByEnv(p extproviders.Provider) bool {
 	})
 }
 
-// subagentModelRoutes is the standing model of a chat's subagents for the person's page: GET shows it, DELETE resets it.
+// subagentModelRoutes is the standing mix of a chat's subagents for the person's page: GET shows it, DELETE resets it. from
+// says whose it is: the chat's own, of the chat above that delegated it, or the person's default for new chats.
 func subagentModelRoutes(d deps, service func() *delegation.Service) []gate.Route {
 	serve := func(w http.ResponseWriter, r *http.Request) {
 		if sameorigin.Refuse(w, r) {
@@ -150,12 +151,18 @@ func subagentModelRoutes(d deps, service func() *delegation.Service) []gate.Rout
 		if r.Method == http.MethodDelete {
 			s.ResetStanding(chat)
 		}
-		c, at, ok := s.Standing(chat)
-		if !ok {
-			secretJSON(w, http.StatusOK, map[string]any{"standing": nil})
+		mix, at, ok := s.Standing(chat)
+		from := "above"
+		switch {
+		case !ok:
+			secretJSON(w, http.StatusOK, map[string]any{"mix": nil})
 			return
+		case at == chat:
+			from = "chat"
+		case at == "":
+			from = "default"
 		}
-		secretJSON(w, http.StatusOK, map[string]any{"standing": c, "here": at == chat})
+		secretJSON(w, http.StatusOK, map[string]any{"mix": mix, "from": from})
 	}
 	return []gate.Route{{Match: func(r *http.Request) bool { return pathIs(r, platformAPI+"/chat/subagent-model") }, Handler: http.HandlerFunc(serve)}}
 }
