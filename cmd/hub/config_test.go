@@ -91,6 +91,38 @@ func TestTheHubDoesNotStartOnABadDocument(t *testing.T) {
 	}
 }
 
+// A provider is explained with the names of its secrets. A key written into the document is refused, and no command
+// repeats it.
+func TestConfigExplainProviders(t *testing.T) {
+	doc := `schemaVersion: 1
+providers:
+  - {id: company-gateway, title: Company gateway, api: openai, baseUrl: "https://llm.example.com/v1", key: company-llm-key, mode: locked, models: [{id: code-large, window: 200000}]}
+providerPresets:
+  - {id: openrouter, hidden: true}
+`
+	vars := map[string]string{"HUB_PUBLIC_URL": "http://127.0.0.1:1", "HUB_DATA_DIR": t.TempDir(), "HUB_INSTALLATION_FILE": document(t, doc)}
+	code, out, errOut := hubRun(vars, "config", "explain", "providers.company-gateway")
+	for _, want := range []string{"company-llm-key", "https://llm.example.com/v1", "locked", "installation.yaml:3"} {
+		if code != 0 || !strings.Contains(out, want) {
+			t.Errorf("no %q: %d\n%s%s", want, code, out, errOut)
+		}
+	}
+	if code, _, errOut := hubRun(vars, "config", "explain", "providers.no-such"); code != 2 || !strings.Contains(errOut, "no-such") {
+		t.Errorf("an unknown provider: %d %s", code, errOut)
+	}
+	pasted := "gh" + "p_" + strings.Repeat("a1B2", 9)
+	for _, bad := range []string{strings.Replace(doc, "key: company-llm-key", "key: "+pasted, 1), strings.Replace(doc, "mode: locked", "env: {MY_SETTING: "+pasted+"}", 1),
+		strings.Replace(doc, "https://llm.example.com/v1", "https://user:"+pasted+"@llm.example.com/v1", 1)} {
+		vars["HUB_INSTALLATION_FILE"] = document(t, bad)
+		for _, args := range [][]string{{"config", "check"}, {"config", "check", "--json"}, {"config", "explain"}, {"config", "explain", "providers.company-gateway", "--json"}, {"check-config"}, {"serve"}} {
+			code, out, errOut := hubRun(vars, args...)
+			if code == 0 || strings.Contains(out+errOut, pasted) {
+				t.Errorf("%v: %d, or the key is in\n%s%s", args, code, out, errOut)
+			}
+		}
+	}
+}
+
 func TestConfigExplain(t *testing.T) {
 	dir := t.TempDir()
 	vars := map[string]string{"HUB_PUBLIC_URL": "http://127.0.0.1:1", "HUB_DATA_DIR": dir,
