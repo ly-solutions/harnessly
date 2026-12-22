@@ -13,7 +13,7 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
-import { modelOf, type IPickerAgent } from '@/next/features/composer/agents';
+import { modelOf, waitingChoice, type IPickerAgent } from '@/next/features/composer/agents';
 import type { IAppMentionGroup } from '@/next/features/app-views/api';
 import type { IModelPickerProps } from '@/next/features/composer/model-picker';
 import type { IQuickPrompt } from '@/next/features/composer/prompts';
@@ -263,10 +263,9 @@ export const useSlashPalette = ({
   const actions = slash?.actions;
   let view: IView | null = null;
   if (sub && agent && picker) {
+    const base = waitingChoice(picker.value, picker);
     const rows =
-      sub.sub === SUB.model
-        ? modelRows(agent, picker.value, sub.query)
-        : effortRows(agent, picker.value, sub.query);
+      sub.sub === SUB.model ? modelRows(agent, base, sub.query) : effortRows(agent, base, sub.query);
     if (rows.length > 0)
       view = {
         list: { rows, more: 0 },

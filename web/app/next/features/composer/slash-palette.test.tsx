@@ -292,6 +292,18 @@ describe('settings in the palette', () => {
     });
   });
 
+  it('/model and /effort keep the modes that wait for the agent', () => {
+    const pill = picker({ permissionAsked: 'plan', fastAsked: false, ultracodeAsked: false });
+    render(<Harness slash={source()} picker={pill} />);
+    const kept = { provider: 'claude', effort: 'high', ultracode: false, permission: 'plan' };
+    type('/model son');
+    key('Enter');
+    expect(pill.onChange).toHaveBeenLastCalledWith({ ...kept, model: 'sonnet' });
+    type('/effort high');
+    key('Enter');
+    expect(pill.onChange).toHaveBeenLastCalledWith({ ...kept, model: 'opus' });
+  });
+
   it('does not change the model where the pill cannot, and says why', () => {
     const pill = picker({ blocked: 'This agent cannot switch' });
     render(<Harness slash={source()} picker={pill} />);

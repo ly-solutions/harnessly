@@ -289,6 +289,22 @@ export const firstChoice = (agent: IPickerAgent): IModelChoice => {
   };
 };
 
+/** The modes a change that still waits for the agent asks for; null or absent: none waits. */
+export interface IAskedModes {
+  ultracodeAsked?: boolean | null;
+  fastAsked?: boolean | null;
+  permissionAsked?: PermissionMode | null;
+}
+
+/** The choice a further change starts from: `value` with the modes that wait already in it. The server keeps only the
+ *  latest ask, so a change made from the modes the agent runs in now would silently take the waiting ones back. */
+export const waitingChoice = (value: IModelChoice, asked: IAskedModes): IModelChoice => ({
+  ...value,
+  ultracode: asked.ultracodeAsked ?? value.ultracode,
+  ...(asked.fastAsked != null && asked.fastAsked !== (value.fast === true) ? { fast: asked.fastAsked } : {}),
+  ...(asked.permissionAsked ? { permission: asked.permissionAsked } : {}),
+});
+
 /** A model change keeps the depth when the new model takes it, else takes the new model's default; ultracode stays
  *  on only on a model that runs it. */
 export const withModel = (choice: IModelChoice, agent: IPickerAgent, model: AgentModel): IModelChoice => ({
