@@ -5,6 +5,7 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -26,6 +27,7 @@ import { PdfCanvas } from '@/next/features/pane/pdf/pdf-page';
 import { usePdfSearch } from '@/next/features/pane/pdf/use-pdf-search';
 import {
   NEAR_PAGES,
+  keptTop,
   offsetsOf,
   PAGE_GAP,
   pageAt,
@@ -61,6 +63,11 @@ interface IOutlineEntry {
 }
 
 const LOCKED = 'locked';
+/** .hx-pdf__rail's width with it out, px. */
+const RAIL_WIDTH = 172;
+const RAIL_MS = 240;
+const RAIL_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
+const CALM_QUERY = '(prefers-reduced-motion: reduce)';
 
 const usePdf = (src: string) => {
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
@@ -188,12 +195,39 @@ const PdfView = ({
   const heights = useMemo(() => proportions.map((p) => Math.round(p * width)), [proportions, width]);
   const offsets = useMemo(() => offsetsOf(heights), [heights]);
   const now = pageAt(offsets, top + PAGE_GAP);
+
+  // The place read stays under the eye when the pages change their size: page 100 became page 138 with the rail out.
+  const drawnAt = useRef(offsets);
+  const lastTop = useRef(0);
+  useLayoutEffect(() => {
+    const was = drawnAt.current;
+    drawnAt.current = offsets;
+    const box = scroller.current;
+    if (!box || was === offsets || was.length !== offsets.length || lastTop.current === 0) return;
+    lastTop.current = keptTop(was, offsets, lastTop.current);
+    box.scrollTop = lastTop.current;
+  }, [offsets]);
+
+  // The rail takes its width at once and the pages glide to their new place: a width that grew by the frame laid every
+  // page out again on each of them.
+  const toggleRail = () => {
+    setRailOn(!railOn);
+    if (window.matchMedia(CALM_QUERY).matches) return;
+    const from = railOn ? RAIL_WIDTH : -RAIL_WIDTH;
+    scroller.current?.animate([{ transform: `translateX(${from}px)` }, { transform: 'none' }], {
+      duration: RAIL_MS,
+      easing: RAIL_EASE,
+    });
+  };
   const count = doc?.numPages ?? 0;
 
   const goTo = useCallback(
     (page: number) => {
       const box = scroller.current;
-      if (box && offsets[page] !== undefined) box.scrollTop = offsets[page];
+      if (box && offsets[page] !== undefined) {
+        box.scrollTop = offsets[page];
+        lastTop.current = box.scrollTop;
+      }
     },
     [offsets],
   );
@@ -271,6 +305,7 @@ const PdfView = ({
 
   const onScrollFrame = useRef<number | null>(null);
   const onScroll = () => {
+    lastTop.current = scroller.current?.scrollTop ?? 0;
     if (onScrollFrame.current !== null) return;
     onScrollFrame.current = requestAnimationFrame(() => {
       onScrollFrame.current = null;
@@ -337,12 +372,7 @@ const PdfView = ({
       data-ready={doc ? 'true' : undefined}
     >
       <div className="hx-pdf__bar">
-        <ToolButton
-          icon="panel-left"
-          label={t('next.pdf.pages')}
-          pressed={railOn}
-          onClick={() => setRailOn((on) => !on)}
-        />
+        <ToolButton icon="panel-left" label={t('next.pdf.pages')} pressed={railOn} onClick={toggleRail} />
         <span className="hx-pdf__page">
           <input
             className="hx-pdf__page-input"

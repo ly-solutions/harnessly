@@ -27,6 +27,24 @@ export const pageAt = (offsets: readonly number[], top: number): number => {
   return low;
 };
 
+/** The scroll position that shows the same place of the same page once the pages have other heights (a zoom, a pane made
+ *  wider, the rail out). */
+export const keptTop = (
+  was: readonly number[],
+  now: readonly number[],
+  top: number,
+  gap: number = PAGE_GAP,
+): number => {
+  const page = pageAt(was, top);
+  const wasHeight = was[page + 1] - was[page] - gap;
+  const nowHeight = now[page + 1] - now[page] - gap;
+  if (!(wasHeight > 0) || !(nowHeight > 0)) return top;
+  const into = top - was[page];
+  // Between two pages the gap is the same at any size.
+  const past = Math.max(0, into - wasHeight);
+  return Math.round(now[page] + ((into - past) / wasHeight) * nowHeight + past);
+};
+
 export const zoomIn = (zoom: number): number => Math.min(ZOOM_MAX, zoom * ZOOM_STEP);
 export const zoomOut = (zoom: number): number => Math.max(ZOOM_MIN, zoom / ZOOM_STEP);
 

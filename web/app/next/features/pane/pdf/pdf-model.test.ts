@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   hitsIn,
   hitsOf,
+  keptTop,
   offsetsOf,
   pageAt,
   stepHit,
@@ -19,6 +20,18 @@ describe('the PDF view', () => {
     expect(pageAt(offsets, 110)).toBe(1);
     expect(pageAt(offsets, 5000)).toBe(2);
     expect(pageAt(offsetsOf([]), 0)).toBe(0);
+  });
+
+  it('keeps the place of the page when the pages change their size', () => {
+    const was = offsetsOf([100, 200, 100], 10);
+    const now = offsetsOf([50, 100, 50], 10);
+    // The middle of the second page stays its middle, and the gap after it stays the gap.
+    expect(keptTop(was, now, 210, 10)).toBe(110);
+    expect(keptTop(was, now, 315, 10)).toBe(165);
+    expect(keptTop(now, was, 110, 10)).toBe(210);
+    expect(keptTop(was, now, 0, 10)).toBe(0);
+    // Sizes not known yet: the position stays as it is.
+    expect(keptTop(offsetsOf([0, 0], 10), was, 5, 10)).toBe(5);
   });
 
   it('keeps the zoom in its limits', () => {

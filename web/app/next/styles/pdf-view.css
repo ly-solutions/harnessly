@@ -130,6 +130,7 @@
 .hx-pdf__body {
   flex: 1;
   min-height: 0;
+  overflow: hidden;
   display: flex;
 }
 .hx-pdf__rail {
@@ -137,9 +138,7 @@
   width: 0;
   overflow: hidden auto;
   opacity: 0;
-  transition:
-    width 240ms var(--hx-ease-out),
-    opacity 160ms ease;
+  transition: opacity 160ms ease;
 }
 .hx-pdf__rail[data-on='true'] {
   width: 172px;
@@ -210,6 +209,8 @@
   flex: 1;
   min-width: 0;
   overflow: auto;
+  /* The view keeps the place read itself (keptTop); the browser's own anchor moved it a second time. */
+  overflow-anchor: none;
   padding: 0 16px 16px;
   scrollbar-gutter: stable;
 }
