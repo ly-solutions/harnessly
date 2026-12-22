@@ -224,6 +224,14 @@
   }
 }
 
+/* A text at work («Сейчас», the title of a working chat, agent or workflow). Opacity runs on the compositor; the shine that
+   moved a background inside the letters repainted the page on every frame for as long as an agent worked. */
+@keyframes hx-text-breathe {
+  50% {
+    opacity: 0.55;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .hx-root *,
   .hx-root *::before,

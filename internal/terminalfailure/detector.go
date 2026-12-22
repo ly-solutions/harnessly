@@ -3,6 +3,7 @@ package terminalfailure
 
 import (
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -63,8 +64,21 @@ var (
 	// These are the user-facing terminal notices emitted by Claude/Codex and compatible backends (including Kimi's
 	// retry loop). Requiring both the usage-limit sentence and its reset sentence keeps ordinary discussion of the
 	// internal quota_exhausted code from becoming a provider failure.
-	usageLimitRE = regexp.MustCompile(`(?i)\byou['’]?ve\s+(?:reached|hit)\s+your\s+(?:(?:\d+[ -]hour|session|weekly|daily|opus|sonnet)\s+)*(?:usage\s+)?limit\b.{0,320}\b(?:your\s+quota\s+will\s+reset|resets?\b(?:\s+(?:at\s+)?(?:[a-z]{3,9}\s+\d{1,2},?\s+)?\d{1,2}(?::\d{2})?\s*(?:[ap]m)?(?:\s+\([^)]{1,40}\))?)?)`)
+	//
+	// The sentence opens the notice: alone, or after the notice's mark and the gateway's status («✻ 429 You've …»,
+	// «⎿  API Error: 429 … You've …»). In the middle of a line it is somebody's words about a limit.
+	usageLimitRE = regexp.MustCompile(`^(?:[` + noticeMarks + `]\s*(?:\d{3}\b.{0,80}?)?|⎿\s*)?(?:(?i:api\s*error)\b.{0,320}?)?\b(You(?i:['’]?ve\s+(?:reached|hit)\s+your\s+(?:(?:\d+[ -]hour|session|weekly|daily|opus|sonnet)\s+)*(?:usage\s+)?limit\b.{0,320}\b(?:your\s+quota\s+will\s+reset|resets?\b(?:\s+(?:at\s+)?(?:[a-z]{3,9}\s+\d{1,2},?\s+)?\d{1,2}(?::\d{2})?\s*(?:[ap]m)?(?:\s+\([^)]{1,40}\))?)?)))`)
+	// A terminal client is drawn by moving the cursor. A move to a column starts a piece of the screen of its own
+	// there, a step to the right stands for spaces: what is indented on the screen stays indented in the text.
+	cursorColRE   = regexp.MustCompile(`\x1b\[(?:\d*;(\d*)[Hf]|(\d*)G|\d*[Hf])`)
+	cursorRightRE = regexp.MustCompile(`\x1b\[(\d*)C`)
+	// toolHeadRE is the line that names a tool call: «● Bash(go test ./...)», «● github - get_file (MCP)(…)».
+	toolHeadRE = regexp.MustCompile(`^[●⏺]\s*[\w:.-]+(?:\s+-\s+[\w:.-]+)?(?:\s+\(MCP\))?\(`)
 )
+
+// noticeMarks open a line of the CLI's own at the edge of the screen: the frames of Claude's spinner, Codex's marks of
+// an error and a warning.
+const noticeMarks = `·✢✳✶✻✽*■⚠`
 
 type Detector struct {
 	tail       string
@@ -87,15 +101,58 @@ func conversationLine(line string) bool {
 	return strings.HasPrefix(line, "❯") || strings.HasPrefix(line, "●")
 }
 
+// plainText is what the bytes of a terminal show, without its control sequences.
+func plainText(raw string) string {
+	raw = cursorColRE.ReplaceAllStringFunc(raw, func(move string) string {
+		m := cursorColRE.FindStringSubmatch(move)
+		return "\n" + strings.Repeat(" ", max(cells(m[1]+m[2]), 1)-1)
+	})
+	raw = cursorRightRE.ReplaceAllStringFunc(raw, func(move string) string {
+		return strings.Repeat(" ", max(cells(cursorRightRE.FindStringSubmatch(move)[1]), 1))
+	})
+	return ansiRE.ReplaceAllString(raw, "")
+}
+
+// cells is the number of a cursor move, no more than a wide screen has columns.
+func cells(s string) int {
+	n, _ := strconv.Atoi(s)
+	return min(n, 1000)
+}
+
+// cliNotice: the CLI itself may have written this line about the model's gateway. Its notices stand at the edge of the
+// screen or on a ⎿ line of their own. What a tool printed is indented under the tool's ⎿, a file or a diff shows its
+// line numbers there, and a wrapped answer is indented under its bullet: a failure named there is the work, not the
+// turn's end.
+func cliNotice(records []string, i int) bool {
+	line := records[i]
+	if strings.TrimSpace(line) == "" || conversationLine(line) {
+		return false
+	}
+	if !strings.HasPrefix(strings.TrimSpace(line), "⎿") {
+		return line[0] != ' ' && line[0] != '\t'
+	}
+	// The first ⎿ under a tool's call is that tool's output; the call itself may take several rows.
+	for j := i - 1; j >= 0; j-- {
+		above := records[j]
+		if strings.HasPrefix(strings.TrimSpace(above), "⎿") {
+			return true
+		}
+		if above != "" && above[0] != ' ' && above[0] != '\t' {
+			return !toolHeadRE.MatchString(above)
+		}
+	}
+	return true
+}
+
 func usageLimitDetail(records []string) string {
 	for i := len(records) - 1; i >= 0; i-- {
-		if conversationLine(records[i]) {
+		if !cliNotice(records, i) {
 			continue
 		}
 		end := min(len(records), i+4)
 		joined := strings.TrimSpace(spacesRE.ReplaceAllString(strings.Join(records[i:end], " "), " "))
-		if loc := usageLimitRE.FindStringIndex(joined); loc != nil {
-			return joined[loc[0]:loc[1]]
+		if m := usageLimitRE.FindStringSubmatch(joined); m != nil {
+			return m[1]
 		}
 	}
 	return ""
@@ -115,7 +172,8 @@ func detect(plain string) (Failure, bool) {
 		if conversationLine(record) {
 			continue
 		}
-		f, notice, rejected := retryNotice(record)
+		own := cliNotice(records, i)
+		f, notice, rejected := retryNotice(record, own)
 		if rejected {
 			return f, true
 		}
@@ -130,6 +188,9 @@ func detect(plain string) (Failure, bool) {
 		}
 		if printedRetryRE.MatchString(record) || printedTransientRE.MatchString(record) {
 			return Failure{}, false
+		}
+		if !own {
+			continue
 		}
 		terminalCode := terminalCodeRE.MatchString(record) && (apiError429RE.MatchString(record) || printedStatusRE.MatchString(record))
 		if terminalCode || printedStatusRE.MatchString(record) && printedRateLimitRE.MatchString(record) && printedFinalRE.MatchString(record) {
@@ -148,7 +209,7 @@ func (d *Detector) Write(chunk []byte) (Failure, bool) {
 	if len(d.tail) > tailLimit {
 		d.tail = d.tail[len(d.tail)-tailLimit:]
 	}
-	plain := ansiRE.ReplaceAllString(d.tail, "")
+	plain := plainText(d.tail)
 	f, ok := detect(plain)
 	if !ok {
 		return Failure{}, false

@@ -1158,12 +1158,8 @@
   white-space: nowrap;
   font-size: var(--hx-text-sm);
   font-weight: var(--hx-weight-medium);
-  background: linear-gradient(90deg, var(--hx-fg-1) 35%, var(--hx-fg-3) 50%, var(--hx-fg-1) 65%) 0 0 / 250%
-    100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: hx-compact-shine 2.2s linear infinite;
+  color: var(--hx-fg-1);
+  animation: hx-text-breathe 2.2s var(--hx-ease-in-out) infinite;
 }
 .hx-now__detail {
   flex: 1 1 0;
@@ -1213,12 +1209,8 @@
 }
 .hx-now__word--shine {
   font-weight: var(--hx-weight-medium);
-  background: linear-gradient(90deg, var(--hx-fg-3) 0%, var(--hx-fg-1) 45%, var(--hx-fg-3) 90%) 0 0 / 220%
-    100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: hx-compact-shine 2s ease-in-out infinite;
+  color: var(--hx-fg-1);
+  animation: hx-text-breathe 2.2s var(--hx-ease-in-out) infinite;
 }
 /* Both give way by their length: a short word stays near whole beside a long address, a long word (a reply off
    the screen) gives way too, with an ellipsis, and never runs past the column (HRN-841). */
@@ -1254,8 +1246,6 @@
 }
 .hx-now[data-wait='machine'] .hx-now__label {
   animation: none;
-  background: none;
-  -webkit-text-fill-color: var(--hx-fg-2);
   color: var(--hx-fg-2);
 }
 .hx-now[data-wait='machine'] .hx-now__hint {
@@ -2217,12 +2207,8 @@ html[data-theme='dark'] .hx-ref[data-type='link'] {
   animation: hx-compact-squeeze 1.2s var(--hx-ease-in-out) infinite;
 }
 .hx-compact[data-live='true'] .hx-compact__label {
-  background: linear-gradient(90deg, var(--hx-fg-3) 30%, var(--hx-fg-1) 50%, var(--hx-fg-3) 70%) 0 0 / 250%
-    100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: hx-compact-shine 1.6s linear infinite;
+  color: var(--hx-fg-1);
+  animation: hx-text-breathe 1.6s var(--hx-ease-in-out) infinite;
 }
 .hx-compact__body {
   display: grid;
@@ -2375,11 +2361,6 @@ html[data-theme='dark'] .hx-ref[data-type='link'] {
     bottom: calc(var(--hx-space-2) + max(env(safe-area-inset-bottom), var(--hx-kb, 0px)));
   }
 }
-@media (hover: none) {
-  .hx-now__label {
-    color: var(--hx-fg-1);
-  }
-}
 @media (prefers-reduced-motion: reduce) {
   .hx-work[data-live='true'] .hx-tool,
   .hx-msg-user .hx-bubble,
@@ -2421,14 +2402,6 @@ html[data-theme='dark'] .hx-ref[data-type='link'] {
 @keyframes hx-compact-squeeze {
   50% {
     transform: scaleX(0.6);
-  }
-}
-@keyframes hx-compact-shine {
-  from {
-    background-position: 100% 0;
-  }
-  to {
-    background-position: -150% 0;
   }
 }
 @keyframes hx-turnend-in {
@@ -2530,6 +2503,13 @@ html[data-theme='dark'] .hx-ref[data-type='link'] {
 }
 .hx-modelswitch__ic {
   flex: none;
+}
+/* What another chat allowed or refused: its command and reason stay on the feed's width. */
+.hx-gateanswer__what {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 /* A change the agent did not take: said in its place, the mark in the warning colour. */
 .hx-modelswitch[data-refused='true'] {

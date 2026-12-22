@@ -18,7 +18,7 @@ export interface IWordsField {
   /** The voice input as the composer takes it; no microphone where the machine has none. */
   voice: Pick<
     IComposerProps,
-    'recording' | 'recognized' | 'caret' | 'onMic' | 'onCancelRecording' | 'onFinishRecording'
+    'recording' | 'recognized' | 'caret' | 'dictated' | 'onMic' | 'onCancelRecording' | 'onFinishRecording'
   >;
 }
 
@@ -91,6 +91,7 @@ export const ReplyComposer = ({
       onMic={voice?.onMic}
       recognized={voice?.recognized}
       caret={voice?.caret}
+      dictated={voice?.dictated}
       onCancelRecording={voice?.onCancelRecording ?? nothing}
       onFinishRecording={voice?.onFinishRecording ?? nothing}
       maxText={maxText}

@@ -92,8 +92,8 @@ func TestATitleTheUserTypedWinsOverTheAgents(t *testing.T) {
 func TestAChatTheAgentNamedNotIsNamedOnceFromItsFirstExchange(t *testing.T) {
 	r := newRig(t)
 	var asked [][2]string
-	r.rt.d.Titler = func(p wire.Provider, message, answer string) (string, error) {
-		asked = append(asked, [2]string{message, answer})
+	r.rt.d.Titler = func(ask TitleAsk) (string, error) {
+		asked = append(asked, [2]string{ask.First, ask.Answer})
 		return "Доступ к dev-машине", nil
 	}
 	r.named("Привет, дай доступ")
@@ -128,7 +128,7 @@ func TestNoTitleIsMadeWhenTheAgentOrThePersonNamedTheChatMeanwhile(t *testing.T)
 			r := newRig(t)
 			r.rt.d.Meta = &sessionmeta.Reader{}
 			calls := 0
-			r.rt.d.Titler = func(wire.Provider, string, string) (string, error) { calls++; return "made", nil }
+			r.rt.d.Titler = func(TitleAsk) (string, error) { calls++; return "made", nil }
 			r.named("first")
 			r.settle(wire.StateReady)
 			r.user("first")
@@ -154,7 +154,7 @@ func TestNoTitleIsMadeWhenTheAgentOrThePersonNamedTheChatMeanwhile(t *testing.T)
 
 func TestATitleThatCouldNotBeMadeLeavesTheFirstMessage(t *testing.T) {
 	r := newRig(t)
-	r.rt.d.Titler = func(wire.Provider, string, string) (string, error) { return "", errors.New("no claude") }
+	r.rt.d.Titler = func(TitleAsk) (string, error) { return "", errors.New("no claude") }
 	r.named("first")
 	r.settle(wire.StateReady)
 	r.user("first")
@@ -186,8 +186,8 @@ func TestAMessageOfNotesIsNamedByItsComment(t *testing.T) {
 func TestRetitleNamesTheChatAnewFromItsFirstMessageAndLatestAnswer(t *testing.T) {
 	r := newRig(t)
 	var asked [][2]string
-	r.rt.d.Titler = func(_ wire.Provider, message, answer string) (string, error) {
-		asked = append(asked, [2]string{message, answer})
+	r.rt.d.Titler = func(ask TitleAsk) (string, error) {
+		asked = append(asked, [2]string{ask.First, ask.Answer})
 		return "Платёжная форма", nil
 	}
 	r.named("first")
@@ -214,7 +214,7 @@ func TestRetitleNamesTheChatAnewFromItsFirstMessageAndLatestAnswer(t *testing.T)
 
 func TestRetitleRefusesWhatCannotBeNamed(t *testing.T) {
 	r := newRig(t)
-	r.rt.d.Titler = func(wire.Provider, string, string) (string, error) { return "", errors.New("no claude") }
+	r.rt.d.Titler = func(TitleAsk) (string, error) { return "", errors.New("no claude") }
 	r.named("first")
 	r.settle(wire.StateReady)
 	if res := r.do(wire.ConversationRetitleCmd{OpID: "rt0", ID: r.id}); res.R != wire.ResultRefused || res.Code != wire.RefuseBadRequest {

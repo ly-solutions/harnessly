@@ -19,7 +19,7 @@ export const isKitFont = (f: string): f is `kit:${string}` => f.startsWith('kit:
 export const DECK_FONT_CSS = {
   inter: 'Inter, system-ui, sans-serif',
   golos: '"Golos Text", Inter, sans-serif',
-  serif: 'Georgia, "PT Serif", serif',
+  serif: '"Source Serif 4", Georgia, "PT Serif", serif',
 } as const satisfies Record<TDeckFont, string>;
 
 export const DECK_SLIDES_MIN = 2;
@@ -256,6 +256,8 @@ export interface IDeckExportJob {
   file: string | null;
   /** Worded for the person. */
   error: string | null;
+  /** What a finished file goes without (a picture that did not load), worded for the person. */
+  note?: string;
   at: string;
 }
 

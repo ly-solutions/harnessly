@@ -147,7 +147,7 @@ func Of(cfg Config, c Call, links []string) []wire.TurnOutput {
 	var out []wire.TurnOutput
 	if c.Deliver || deliverCmdRe.MatchString(cmd) {
 		// Only the record the tool wrote counts: a file the call merely names is not one the person was given.
-		if info, ok := delivery.LinkIn(links); ok {
+		for _, info := range delivery.LinksIn(links) {
 			title := info.Title
 			if title == "" {
 				title = info.Name

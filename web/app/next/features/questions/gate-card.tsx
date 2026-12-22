@@ -43,6 +43,8 @@ const CLOSE_KEYS: Record<GateCloseReason, string> = {
   'chat-about': 'next.gate.closedChat',
   'turn-ended': 'next.gate.closedTurnEnded',
   'agent-gone': 'next.gate.closedGone',
+  'answered-in-terminal': 'next.gate.closedTerminal',
+  expired: 'next.gate.closedExpired',
 };
 
 const DONE_VIEW: Record<PermissionScope, { icon: TIconName; tone: 'ok' | 'no'; key: string }> = {
@@ -78,6 +80,18 @@ const titleKey = ({ kind, tool, command }: Permission): string => {
   return permTitleKey(tool, command);
 };
 
+/** The startup screens whose own words stay in the terminal (internal/convo/conv.go names them): said in the person's
+ *  language. Any other text is the agent's own question. */
+const STARTUP_KEYS: Readonly<Record<string, string>> = {
+  'The agent needs input to finish starting.': 'next.gate.startup',
+  'The agent asks to sign in before it starts.': 'next.gate.startupSignIn',
+};
+
+const isStartup = (request: string | null): boolean =>
+  request !== null && Object.hasOwn(STARTUP_KEYS, request);
+
+const dialogText = (request: string): string => (isStartup(request) ? t(STARTUP_KEYS[request]) : request);
+
 type TPlanMode = 'plan-ask' | 'plan-auto';
 
 const Done = ({ permission, device, decided }: Omit<IGateCardProps, 'onDecide' | 'onOpenTerminal'>) => {
@@ -91,6 +105,14 @@ const Done = ({ permission, device, decided }: Omit<IGateCardProps, 'onDecide' |
     );
   }
   if (state.k !== 'answered') return null;
+  if (state.byChat) {
+    return (
+      <div className="hx-gate__done">
+        <Icon name="workflow" size="sm" />
+        <span>{t('next.gate.doneByChat', { chat: state.byChat })}</span>
+      </div>
+    );
+  }
   const elsewhere = state.byDevice !== device;
   if (decided && !elsewhere) {
     const view = DONE_VIEW[decided];
@@ -104,7 +126,7 @@ const Done = ({ permission, device, decided }: Omit<IGateCardProps, 'onDecide' |
   return (
     <div className="hx-gate__done">
       <Icon name="laptop" size="sm" />
-      <span>{t('next.gate.doneElsewhere', { device: state.byDevice })}</span>
+      <span>{t('next.gate.doneElsewhere')}</span>
     </div>
   );
 };
@@ -162,7 +184,7 @@ const GateCard = ({ permission, device, decided, onDecide, onOpenTerminal = null
         </div>
       )}
       {permission.kind === 'dialog' && permission.planMd && waiting && (
-        <div className="hx-gate__planmd">{permission.planMd}</div>
+        <div className="hx-gate__planmd">{dialogText(permission.planMd)}</div>
       )}
       {live && !plan && (
         <div className="hx-gate__acts">
@@ -229,7 +251,10 @@ const GateCard = ({ permission, device, decided, onDecide, onOpenTerminal = null
       {refused && (
         <div className="hx-gate__refused" role="status">
           <Icon name="square-terminal" size="sm" />
-          <span className="hx-gate__refused-txt">{t('next.gate.refused')}</span>
+          {/* The words above already say what stands on a startup screen and to go there. */}
+          <span className="hx-gate__refused-txt">
+            {isStartup(permission.planMd) ? '' : t('next.gate.refused')}
+          </span>
           {onOpenTerminal && (
             <button type="button" className="hx-gate__btn" data-variant="ghost" onClick={onOpenTerminal}>
               <span className="hx-gate__btxt">{t('next.gate.openTerminal')}</span>

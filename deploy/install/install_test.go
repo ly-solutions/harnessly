@@ -300,14 +300,15 @@ func TestInstallDirProfile(t *testing.T) {
 		t.Errorf("policy %v", m)
 	}
 	pol, err := agent.ParsePolicy(e.read(e.path("/etc/harnessly/policy.toml")), "file")
-	if err != nil || !pol.Terminal || !pol.AgentLogin || !pol.Keys || !pol.Env || !pol.Install || !pol.RuntimeSession || len(pol.DenyRoutes) != 0 {
+	if err != nil || !pol.Terminal || !pol.AgentLogin || !pol.Keys || !pol.Env || !pol.Install || !pol.RuntimeSession || !pol.Setup || !pol.Peers || len(pol.DenyRoutes) != 0 {
 		t.Errorf("the default policy: %+v %v", pol, err)
 	}
 
 	rt := e.read(e.path("/etc/harnessly/runtime.env"))
 	mustContain(t, "runtime.env", rt, "RUNTIME_GATE_LISTEN=127.0.0.1:18022\n", "RUNTIME_GATE_UPSTREAM=\n", "RUNTIME_APP_BASE_PATH=/m/"+machineID+"\n",
 		"RUNTIME_HUB_URL="+e.hub.URL+"\n", "RUNTIME_PREVIEW_MODE=path\n", "RUNTIME_WORKSPACE_DIR=/srv/harnessly/work\n",
-		"AGENT_DATA_DIR=/var/lib/harnessly/.harnessly\n", "AGENT_POLICY_FILE=/etc/harnessly/policy.toml\n", "TMUX_TMPDIR=/var/lib/harnessly/tmux\n")
+		"AGENT_DATA_DIR=/var/lib/harnessly/.harnessly\n", "AGENT_POLICY_FILE=/etc/harnessly/policy.toml\n", "TMUX_TMPDIR=/var/lib/harnessly/tmux\n",
+		"RUNTIME_LAUNCH_ENV_RESERVED=\n")
 	ag := e.read(e.path("/etc/harnessly/agent.env"))
 	mustContain(t, "agent.env", ag, "AGENT_PORT=18023\n", "RUNTIME_PORT=18022\n", "AGENT_DATA_DIR=/var/lib/harnessly/.harnessly\n",
 		"AGENT_POLICY_FILE=/etc/harnessly/policy.toml\n", "AGENT_WORK_DIR=/srv/harnessly/work\n")
@@ -388,6 +389,18 @@ func TestInstallAgainKeepsAddedEnvLines(t *testing.T) {
 		t.Errorf("RUNTIME_PREVIEW_DOMAIN %d times:\n%s", n, rt)
 	}
 	mustContain(t, "agent.env", e.read(agFile), "AGENT_EXTRA=1\n")
+	if n := strings.Count(rt, "RUNTIME_LAUNCH_ENV_RESERVED="); n != 1 {
+		t.Errorf("RUNTIME_LAUNCH_ENV_RESERVED %d times:\n%s", n, rt)
+	}
+
+	// A machine installed by an older version did not have the line: a run of this one does not answer for it.
+	if err := os.WriteFile(rtFile, []byte(strings.ReplaceAll(rt, "RUNTIME_LAUNCH_ENV_RESERVED=\n", "")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if r := e.run([]string{"FAKE_USER_HOME=/var/lib/harnessly", "FAKE_LISTEN=127.0.0.1:18022 127.0.0.1:18023"}, "--token", "hx_three", "--profile", "dir", "--wait", "2"); r.code != 0 {
+		t.Fatalf("%s\n%s", r.out, r.err)
+	}
+	mustNotContain(t, "runtime.env", e.read(rtFile), "RUNTIME_LAUNCH_ENV_RESERVED")
 }
 
 func TestInstallAgainKeepsThePolicyAndTheManifest(t *testing.T) {

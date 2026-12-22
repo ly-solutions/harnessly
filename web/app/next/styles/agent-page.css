@@ -234,7 +234,8 @@
   }
 }
 
-.hx-codex-usage {
+/* What an account has left, spelled out (features/settings/account-usage.tsx). */
+.hx-usage {
   display: grid;
   gap: 8px;
   padding: 10px 0;
@@ -243,21 +244,45 @@
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
-.hx-pcard > .hx-codex-usage {
+.hx-pcard > .hx-usage {
   padding-inline: 14px;
 }
-.hx-codex-usage__window {
+.hx-usage__window {
   display: grid;
   gap: 2px;
 }
-.hx-codex-usage strong,
-.hx-codex-usage__window > :first-child {
+.hx-usage strong,
+.hx-usage__window > :first-child {
   color: var(--hx-fg-1);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
-.hx-codex-usage__actions {
+.hx-usage__actions {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+/* No gap of the grid for a region that says nothing yet. */
+.hx-usage__said:empty {
+  margin-top: -8px;
+}
+.hx-usage__name {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  align-items: baseline;
+  color: var(--hx-fg-3);
+  font-size: 12px;
+}
+.hx-usage__name b {
+  color: var(--hx-fg-1);
+  font-size: 13px;
+  font-weight: 500;
+}
+/* An account of another machine: a row of the group's card, on the 16px inset of .hx-set__row. */
+.hx-usage__acc {
+  padding: 12px 16px 2px;
+}
+.hx-usage__acc + .hx-usage__acc {
+  border-top: 1px solid var(--hx-border);
 }

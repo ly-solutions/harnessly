@@ -346,6 +346,9 @@ func extractTarball(p, dir string, limit int64) error {
 		if dest != root && !strings.HasPrefix(dest, root+string(filepath.Separator)) {
 			return fmt.Errorf("the tarball names a path outside the release: %s", h.Name)
 		}
+		if err := plainParents(root, dest); err != nil {
+			return fmt.Errorf("%s: %w", h.Name, err)
+		}
 		mode := fs.FileMode(h.Mode).Perm()
 		switch h.Typeflag {
 		case tar.TypeDir:
@@ -355,6 +358,12 @@ func extractTarball(p, dir string, limit int64) error {
 		case tar.TypeReg:
 			if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 				return err
+			}
+			// A file takes the place of a link made before; it is never written through it.
+			if st, err := os.Lstat(dest); err == nil && st.Mode()&fs.ModeSymlink != 0 {
+				if err := os.Remove(dest); err != nil {
+					return err
+				}
 			}
 			out, err := os.OpenFile(dest, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, mode|0o200)
 			if err != nil {
@@ -406,12 +415,41 @@ func extractTarball(p, dir string, limit int64) error {
 		}
 	}
 	for _, l := range hard {
+		for _, p := range l {
+			if err := plainParents(root, p); err != nil {
+				return err
+			}
+		}
 		if err := os.MkdirAll(filepath.Dir(l[1]), 0o755); err != nil {
 			return err
 		}
 		_ = os.Remove(l[1])
 		if err := os.Link(l[0], l[1]); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// plainParents refuses a path that goes through a link the tarball made before: each link by itself stays inside root,
+// but a link laid through another one may end up pointing out of it. A real release never writes through its links.
+func plainParents(root, dest string) error {
+	rel, err := filepath.Rel(root, filepath.Dir(dest))
+	if err != nil || dest == root {
+		return err
+	}
+	at := root
+	for _, part := range strings.Split(rel, string(filepath.Separator)) {
+		at = filepath.Join(at, part)
+		st, err := os.Lstat(at)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if at != root && st.Mode()&fs.ModeSymlink != 0 {
+			return errors.New("the tarball writes through a link")
 		}
 	}
 	return nil
@@ -628,7 +666,18 @@ func (f *Fleet) Rollback(ctx context.Context) error {
 		return err
 	}
 	r, _ := ReadRelease(rec.Previous)
+	if f.UnitsErr != nil {
+		// Activate refuses here; going back to a release that worked is not held up by it.
+		f.say("the units spec is unusable, the units stay as they are: %v", f.UnitsErr)
+	} else if _, err := f.units(ctx, r.Version, rec.Previous); err != nil {
+		// Nothing was restarted: only current goes back.
+		if rec.Release != "" {
+			_ = f.pointCurrent(rec.Release)
+		}
+		return fmt.Errorf("the units of release %s were not written, nothing changed: %w", r.Version, err)
+	}
 	if _, err := f.cycle(ctx, r.Version, nil, false); err != nil {
+		// deployed.json is left as it was, so another rollback goes to the same release and not forward again.
 		return err
 	}
 	out, _ := json.Marshal(map[string]string{"version": r.Version, "release": rec.Previous, "previous": rec.Release,

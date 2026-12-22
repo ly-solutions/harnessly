@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -19,7 +20,9 @@ const AntigravityHub = "harnessly-hub"
 var (
 	AntigravityAllow = []string{"command(harnessly issue)", "command(harnessly issues)", "command(harnessly page)",
 		"command(harnessly pages)", "command(harnessly connections)", "command(harnessly connectors)",
-		"command(harnessly dot chat-search)", "command(harnessly dot search)",
+		"command(harnessly dot chat-search)", "command(harnessly dot search)", "command(harnessly dot --help)",
+		"command(harnessly dot case list)", "command(harnessly dot case get)",
+		"command(harnessly dot case focus)", "command(harnessly dot case questions)", "command(harnessly dot case missed)",
 		"command(harnessly --json connector read)", "command(harnessly --json dot search)", "command(harnessly --json dot chat-search)",
 		"command(harnessly widget catalog)", "command(harnessly widget check)",
 		"command(harnessly connector read)", "command(head)", "command(tail)", "command(wc)", "command(grep)",
@@ -33,6 +36,15 @@ var (
 	grepFlag   = regexp.MustCompile(`^-[ivcnoEFwABC0-9]+$`)
 )
 
+// onWall tells a call of harnessly that AntigravityAllow lets go: a call past the hook that the rules refuse ends the run.
+func onWall(words []string) bool {
+	line := strings.Join(words, " ") + " "
+	return slices.ContainsFunc(AntigravityAllow, func(rule string) bool {
+		command, ok := strings.CutPrefix(rule, "command(")
+		return ok && strings.HasPrefix(line, strings.TrimSuffix(command, ")")+" ")
+	})
+}
+
 // antigravityStep is a step of a shell line Antigravity runs: a read of harnessly's, or a filter that names no file.
 func antigravityStep(words []string) bool {
 	if len(words) == 0 {
@@ -40,27 +52,8 @@ func antigravityStep(words []string) bool {
 	}
 	switch words[0] {
 	case "harnessly":
-		if len(words) < 2 {
-			return false
-		}
-		sub := ""
-		if len(words) > 2 {
-			sub = words[2]
-		}
-		switch words[1] {
-		case "--json", "widget":
-			return structuredRead(words)
-		case "issues", "pages", "connections", "connectors":
-			return true
-		case "issue":
-			return sub != "create" && sub != "update" && sub != "comment"
-		case "page":
-			return sub != "create" && sub != "update"
-		case "dot":
-			return sub == "chat-search" || sub == "search"
-		case "connector":
-			return sub == "read"
-		}
+		args, _, ok := productArgs(words[1:])
+		return ok && productRead(args) && onWall(words)
 	case "head", "tail", "wc":
 		for _, w := range words[1:] {
 			if !filterFlag.MatchString(w) || w == "-f" || w == "-F" {

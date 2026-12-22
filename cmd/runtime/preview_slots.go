@@ -383,16 +383,20 @@ func previewPathValid(v string) bool {
 	return previewPathAllowed(v)
 }
 
+var previewEscapeRe = regexp.MustCompile(`%[0-9A-Fa-f]{2}`)
+
 var previewNeighbourPathRe = regexp.MustCompile(`^/__tk/p/[1-9]\d{0,4}(/|$)`)
 
 // previewReservedOddly: /__tk/ belongs to the runtime in every spelling; an unknown or oddly spelled one is answered
 // here and never reaches a dev server.
+//
+// The path is decoded already, so a percent sign in it may be a file's own ("From 18 % to 7 %.html"): only what still
+// reads as an escape is decoded again.
 func previewReservedOddly(path string) bool {
-	decoded, err := url.PathUnescape(path)
-	if err != nil {
-		return true
-	}
-	decoded = strings.ToLower(decoded)
+	decoded := strings.ToLower(previewEscapeRe.ReplaceAllStringFunc(path, func(e string) string {
+		c, _ := url.PathUnescape(e)
+		return c
+	}))
 	if decoded != "/__tk" && !strings.HasPrefix(decoded, "/__tk/") {
 		return false
 	}

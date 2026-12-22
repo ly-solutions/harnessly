@@ -312,9 +312,23 @@ func (c *Checker) shellPath() string {
 		}
 	}
 	env = append(env, "TERM=xterm-256color", "COLORTERM=truecolor", "SHELL="+shell, "DISABLE_AUTO_UPDATE=true", "ZSH_TMUX_AUTOSTARTED=true")
-	out, err := run(shell, env, c.getenv("PATH"), "-ilc", `echo -n "$PATH"`)
+	out, err := run(shell, env, c.getenv("PATH"), "-ilc", `echo -n "`+pathMark+`$PATH`+pathMark+`"`)
 	if err != nil {
 		return c.getenv("PATH")
+	}
+	return markedPath(out)
+}
+
+// pathMark stands on both sides of the PATH in the shell's output: the person's start files may print too (a greeting,
+// Ubuntu's hint about sudo in a new home), and none of that is a folder.
+const pathMark = "@@harnessly-path@@"
+
+// markedPath is what stands between the marks, or the whole output of a shell that printed none.
+func markedPath(out string) string {
+	if _, rest, ok := strings.Cut(out, pathMark); ok {
+		if path, _, ok := strings.Cut(rest, pathMark); ok {
+			return jscompat.Trim(path)
+		}
 	}
 	return jscompat.Trim(out)
 }

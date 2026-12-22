@@ -1,7 +1,7 @@
 // The agents' sign-in. «Провайдеры» lists the agents (a card leads to the agent's page); the agent's own page has its
 // account on top (agent-account.tsx) and «Запросы»: where its requests go, a setting of the CLI's file changed here,
 // and on Codex's the switch of its models in Claude Code. The page never holds a saved key, only its last digits.
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { type ICredentialActions, type ISavedKey, type LoginState } from '@/next/features/accounts/model';
 import {
   vendorsOf,
@@ -302,8 +302,15 @@ const AutoCard = ({ vendors }: { vendors: Extract<VendorCards, { k: 'ready' }> }
   );
 };
 
+interface IVendorKeysProps {
+  vendors: VendorCards;
+  limits?: MachineLimits | null;
+  /** What the account behind a preset's key or sign-in has left, spelled out. */
+  usage?: (preset: PresetId) => ReactNode;
+}
+
 /** The vendors whose models run in Claude Code in chats of their own (Kimi, GLM, Grok), on the Claude Code page. */
-export const VendorKeys = ({ vendors }: { vendors: VendorCards }) => {
+export const VendorKeys = ({ vendors, limits, usage }: IVendorKeysProps) => {
   const [open, setOpen] = useState<string | null>(null);
   return (
     <Group title={t('next.settings.accounts.vendors')} foot={t('next.settings.accounts.vendorsFoot')}>
@@ -314,6 +321,8 @@ export const VendorKeys = ({ vendors }: { vendors: VendorCards }) => {
             vendor={vendor}
             states={vendors.presets}
             open={open === vendor}
+            limits={limits}
+            usage={usage}
             onToggle={(card) => setOpen((now) => (now === card ? null : card))}
             onSave={vendors.onSave}
             onRemove={vendors.onRemove}

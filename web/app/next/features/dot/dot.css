@@ -325,6 +325,22 @@
 .hx-dot__comp p {
   margin: 8px 0 0;
 }
+.hx-dot__area {
+  align-self: flex-start;
+  width: fit-content;
+  color: var(--hx-fg-3);
+  font-size: 12px;
+  line-height: 18px;
+}
+/* The step of a card is a phrase of the person's: it wraps on a phone and is never cut. */
+.hx-dot__layout button.hx-dot__action[data-kind='next_step'] {
+  height: auto;
+  min-height: 34px;
+  padding: 7px 14px;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .hx-dot__muted,
 .hx-dot__quote {
   color: var(--hx-fg-2);

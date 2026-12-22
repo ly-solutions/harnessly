@@ -122,6 +122,20 @@ func (s *Service) eventText(ctx context.Context, userID, eventID string) string 
 	return strings.TrimSpace(text)
 }
 
+// foreignConnection tells a run placed on another machine than the event came from that the id in the event's ref is not
+// known where it runs: ids of a machine's own connections are its own. Without it every such run spent a refused call
+// on the ref, and one with no such service here went on guessing.
+func foreignConnection(run WorkerRun, e BusDeltaContext) string {
+	id := strings.TrimSpace(e.Connection)
+	if run.MachineID == "" || e.MachineID == "" || run.MachineID == e.MachineID || id == "" ||
+		strings.HasPrefix(id, "conn_") || strings.HasPrefix(id, "hub-") {
+		return ""
+	}
+	return fmt.Sprintf("Событие пришло с другой машины: подключения %s на этой машине нет, и команду из ref с этим id не запускай. "+
+		"Возьми в harnessly connectors id того же сервиса (%s) и того же аккаунта и читай с ним. Такого здесь нет — суди по тексту события "+
+		"и делам, не повторяй попытки и напиши в --body, что источник отсюда не прочитан.\n", id, e.Source)
+}
+
 // eventLead is what the worker reads before the event's JSON: the authorship, recent messages of the same chat from
 // the hub journal (so the worker keeps conversational context and never reads a joke or reply out of context), and the
 // text of the event (plus every message in a coalesced batch).
@@ -139,7 +153,7 @@ func (s *Service) eventLead(run WorkerRun, now time.Time) string {
 	if e.Type == "chat.message" {
 		person = s.personName(ctx, run.UserID)
 	}
-	lead := authorshipLead(e, person, now)
+	lead := foreignConnection(run, e) + authorshipLead(e, person, now)
 	seenIDs := map[string]bool{e.EventID: true}
 	for _, b := range e.Batch {
 		if b.EventID != "" {

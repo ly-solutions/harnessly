@@ -2,8 +2,8 @@
 // (docs/hub/api.md, «Feature flags»). Everything new in the hub ships dark behind one of them.
 //
 // A flag is on for an organization when, in this order: the instance forces it (HUB_FEATURES_FORCE, `name` on, `-name`
-// off); else the organization chose (table org_features); else the instance defaults it on (HUB_FEATURES_DEFAULT);
-// else it is off.
+// off, or `mode: locked` in the installation document, docs/hub/installation.md); else the organization chose (table
+// org_features); else the instance defaults it on (HUB_FEATURES_DEFAULT, then the document); else it is off.
 package features
 
 import (
@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/hub/config"
+	"github.com/ly-solutions/harnessly/internal/hub/features/names"
 	"github.com/ly-solutions/harnessly/internal/hub/store"
 )
 
@@ -54,8 +55,9 @@ const (
 	HooksNoSpool = "hooks.nospool"
 )
 
-// Known are the flag names in the order they are shown.
-var Known = []string{UIHX, Env, Catalog, MachineResources, OrgEvents, UIHXLive, RuntimeFleet, SecretsVault, Efficiency, ChatResume, MachineSeats, EnvPacks, EnvOwn, HooksNoSpool}
+// Known are the flag names in the order they are shown (names.Features: the hub's configuration checks a flag by the
+// same list).
+var Known = names.Features
 
 // IsKnown says that name is a flag of the hub.
 func IsKnown(name string) bool { return slices.Contains(Known, name) }
@@ -123,6 +125,13 @@ func decide(conf config.Features, rows map[string]bool, name string) bool {
 		return on
 	}
 	return conf.Default[name]
+}
+
+// Answer answers like On and says whether the answer may be relied on: false when it hangs on the organization's choice
+// and the table could not be read.
+func (s *Store) Answer(ctx context.Context, orgID, name string) (on, sure bool) {
+	rows, read := s.rows(ctx, orgID)
+	return decide(s.conf, rows, name), read || s.Forced(name)
 }
 
 // On is whether the flag is on for the organization. A table that cannot be read leaves only the instance's say.

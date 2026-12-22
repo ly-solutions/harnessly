@@ -56,7 +56,7 @@ describe('the assistant talk store', () => {
     let finish: (v: unknown) => void = () => undefined;
     api.appendLines.mockReturnValue(new Promise((r) => (finish = r)));
     const { result } = renderHook(() => useAssistantTalk(M));
-    let done: Promise<void> = Promise.resolve();
+    let done: Promise<unknown> = Promise.resolve();
     act(() => {
       done = appendToTalk(M, [{ role: 'user', text: 'привет' }]);
     });
@@ -72,9 +72,19 @@ describe('the assistant talk store', () => {
     api.loadTalk.mockResolvedValue(talk(1));
     await loadAssistantTalk(M);
     api.appendLines.mockRejectedValue(new Error('down'));
-    await appendToTalk(M, [{ role: 'user', text: 'x' }]);
+    expect(await appendToTalk(M, [{ role: 'user', text: 'x' }])).toBe(false);
     const { result } = renderHook(() => useAssistantTalk(M));
     expect(result.current.lines).toEqual([]);
+  });
+
+  it('tells that a read failed, and forgets it on the next good one', async () => {
+    api.loadTalk.mockRejectedValueOnce(new Error('down'));
+    const { result } = renderHook(() => useAssistantTalk(M));
+    await act(async () => undefined);
+    expect(result.current).toMatchObject({ loaded: false, failed: true });
+    api.loadTalk.mockResolvedValue(talk(1, line('a', 1)));
+    await act(async () => loadAssistantTalk(M));
+    expect(result.current).toMatchObject({ loaded: true, failed: false });
   });
 
   it('reads older lines before the oldest and stops when none come', async () => {

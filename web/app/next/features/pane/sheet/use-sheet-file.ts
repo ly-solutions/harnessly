@@ -1,9 +1,10 @@
 // The open spreadsheet's life: the worker, the rows it holds for the page, an edit, and the save that follows it. An edit
 // shows when the worker has taken it, and goes to disk a moment after the last one.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { MachineId } from '@/next/protocol/v2';
+import type { ConvId, MachineId } from '@/next/protocol/v2';
 import type { ICellStyle } from '@/next/features/pane/sheet/sheet-core';
 import {
+  SHEET_FILE,
   startSheetWorker,
   type ISheetClient,
   type IShownCell,
@@ -12,6 +13,15 @@ import {
 import { FileConflict, fileRevision, saveFileBytes } from '@/next/features/pane/sheet/file-bytes';
 import { useFileLook } from '@/next/features/pane/use-file-changes';
 import { SAVE, type TSave } from '@/next/features/pane/file-save-state';
+import {
+  askFile,
+  FAULT,
+  FileFault,
+  faultOf,
+  fileBytes,
+  onTheWay,
+  type TFileFault,
+} from '@/next/features/pane/file-fault';
 import { CHUNK_ROWS, type IRange, type IRangeStats } from '@/next/features/pane/sheet/sheet-model';
 
 const SAVE_PAUSE_MS = 700;
@@ -28,13 +38,14 @@ export interface ISheetShape {
 
 interface IUseSheetFile {
   machine: MachineId;
+  conv: ConvId;
   path: string;
   src: string;
   name: string;
   kind: TSheetFile;
 }
 
-export const useSheetFile = ({ machine, path, src, name, kind }: IUseSheetFile) => {
+export const useSheetFile = ({ machine, conv, path, src, name, kind }: IUseSheetFile) => {
   const client = useRef<ISheetClient | null>(null);
   const chunks = useRef(new Map<string, (IShownCell | null)[][]>());
   const asked = useRef(new Set<string>());
@@ -42,12 +53,14 @@ export const useSheetFile = ({ machine, path, src, name, kind }: IUseSheetFile) 
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const saving = useRef(false);
   const again = useRef(false);
+  /** An edit that did not reach the disk because of the way there: it goes again by itself. */
+  const saveAgain = useRef(false);
   const writeOutRef = useRef<(force: boolean) => Promise<void>>(() => Promise.resolve());
   const [sheets, setSheets] = useState<readonly string[]>([]);
   const [styles, setStyles] = useState<readonly ICellStyle[]>([]);
   const [sheet, setSheet] = useState(0);
   const [shape, setShape] = useState<ISheetShape | null>(null);
-  const [failed, setFailed] = useState<string | null>(null);
+  const [failed, setFailed] = useState<TFileFault | null>(null);
   const [save, setSave] = useState<TSave>(SAVE.clean);
   const [version, setVersion] = useState(0);
   const [attempt, setAttempt] = useState(0);
@@ -75,25 +88,25 @@ export const useSheetFile = ({ machine, path, src, name, kind }: IUseSheetFile) 
     const started = startSheetWorker();
     client.current = started;
     void (async () => {
-      revision.current = await fileRevision(machine, path, abort.signal);
+      revision.current = await fileRevision(machine, path, abort.signal, conv);
       setShownRevision(revision.current);
-      const res = await fetch(src, { credentials: 'same-origin', signal: abort.signal, cache: 'no-store' });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const bytes = new Uint8Array(await res.arrayBuffer());
+      const res = await askFile(src, { signal: abort.signal, cache: 'no-store' });
+      const bytes = new Uint8Array(await fileBytes(res, abort.signal));
+      if (bytes.length === 0 && kind === SHEET_FILE.xlsx) throw new FileFault(FAULT.empty);
       const opened = await started.ask({ op: 'open', kind, bytes, name });
       if (abort.signal.aborted) return;
       setSheets(opened.sheets);
       setStyles(opened.styles);
       setSave(SAVE.clean);
       await openSheet(0);
-    })().catch((failure: Error) => {
-      if (!abort.signal.aborted) setFailed(failure.message);
+    })().catch((failure: unknown) => {
+      if (!abort.signal.aborted) setFailed(faultOf(failure));
     });
     return () => {
       abort.abort();
       // An edit still waiting for its pause is saved on the way out: closing the tab is no reason to lose it.
-      if (saveTimer.current !== null) {
-        clearTimeout(saveTimer.current);
+      if (saveTimer.current !== null || saveAgain.current) {
+        if (saveTimer.current !== null) clearTimeout(saveTimer.current);
         saveTimer.current = null;
         void writeOutRef.current(false).finally(() => started.stop());
       } else if (saving.current) {
@@ -104,7 +117,7 @@ export const useSheetFile = ({ machine, path, src, name, kind }: IUseSheetFile) 
         }, 100);
       } else started.stop();
     };
-  }, [machine, path, src, name, kind, attempt, openSheet]);
+  }, [machine, conv, path, src, name, kind, attempt, openSheet]);
 
   /** A row's cells if its chunk is here; the chunk is asked for when it is not. */
   const rowOf = (row: number): readonly (IShownCell | null)[] | null => {
@@ -138,9 +151,7 @@ export const useSheetFile = ({ machine, path, src, name, kind }: IUseSheetFile) 
   );
 
   const readDisk = useCallback(async () => {
-    const res = await fetch(src, { credentials: 'same-origin', cache: 'no-store' });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return new Uint8Array(await res.arrayBuffer());
+    return new Uint8Array(await fileBytes(await askFile(src, { cache: 'no-store' })));
   }, [src]);
 
   // One save at a time: a second one, sent over the revision the first is about to replace, would refuse itself as a conflict.
@@ -155,6 +166,7 @@ export const useSheetFile = ({ machine, path, src, name, kind }: IUseSheetFile) 
         return;
       }
       saving.current = true;
+      saveAgain.current = false;
       setSave(SAVE.saving);
       try {
         let over = force ? null : revision.current;
@@ -167,7 +179,7 @@ export const useSheetFile = ({ machine, path, src, name, kind }: IUseSheetFile) 
           } catch (failure) {
             if (!(failure instanceof FileConflict) || merges >= MAX_MERGES) throw failure;
             merges += 1;
-            const rev = await fileRevision(machine, path);
+            const rev = await fileRevision(machine, path, undefined, conv);
             const merged = await worker.ask({ op: 'merge', kind, bytes: await readDisk(), name });
             if (!merged.merged) throw failure;
             revision.current = rev;
@@ -182,12 +194,13 @@ export const useSheetFile = ({ machine, path, src, name, kind }: IUseSheetFile) 
         setShownRevision(revision.current);
         setSave(SAVE.saved);
       } catch (failure) {
+        saveAgain.current = failure instanceof FileFault && onTheWay(failure.fault);
         setSave(failure instanceof FileConflict ? SAVE.conflict : SAVE.failed);
       } finally {
         saving.current = false;
       }
     },
-    [machine, path, kind, name, readDisk, showAgain],
+    [machine, conv, path, kind, name, readDisk, showAgain],
   );
 
   // The file on the disk moved on (the agent wrote it): with no edit waiting it is read again in place.
@@ -195,7 +208,14 @@ export const useSheetFile = ({ machine, path, src, name, kind }: IUseSheetFile) 
     const worker = client.current;
     if (!worker || shape === null || saving.current || saveTimer.current !== null || save === SAVE.conflict)
       return;
-    const rev = await fileRevision(machine, path).catch(() => null);
+    const rev = await fileRevision(machine, path, undefined, conv).catch(() => null);
+    // An edit that did not reach the disk stands on screen: it goes again when the machine answers, on top of what is there
+    // now, and the disk is never read over it.
+    if (save === SAVE.failed) {
+      if (rev !== null && saveAgain.current && !saving.current && saveTimer.current === null)
+        await writeOut(false);
+      return;
+    }
     if (rev === null || rev === revision.current || saving.current || saveTimer.current !== null) return;
     const opened = await worker.ask({ op: 'open', kind, bytes: await readDisk(), name });
     revision.current = rev;

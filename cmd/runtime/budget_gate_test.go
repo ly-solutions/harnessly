@@ -123,6 +123,15 @@ func TestNewChatIsRefusedInStopMode(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "All Claude chats are stopped") {
 		t.Fatalf("%v", err)
 	}
+	// A model this machine does not list is refused before that, unless it is the one a forked chat already runs on.
+	unlisted := convo.LaunchRequest{ID: "c2", Cwd: "/x", Provider: wire.ProviderClaude, Model: &wire.Model{ID: "claude-opus-4-1"}}
+	if err = l.Launch(unlisted); err == nil || !strings.Contains(err.Error(), "claude-opus-4-1") {
+		t.Fatalf("a model nobody lists: %v", err)
+	}
+	unlisted.KeptModel = true
+	if err = l.Launch(unlisted); err == nil || !strings.Contains(err.Error(), "All Claude chats are stopped") {
+		t.Fatalf("a fork's model: %v", err)
+	}
 	if l.starting.Load() != 0 {
 		t.Error("a start began")
 	}

@@ -543,7 +543,7 @@ func (s *Service) FinishSignIn(ctx context.Context, state, code, errParam string
 	}
 	ans, err := s.token(ctx, fl.d.Token, fl.client, form)
 	if errors.Is(err, errInvalidClient) {
-		s.forgetClient(fl.d.AuthServer, fl.redirectURI)
+		s.forgetClient(fl.d.AuthServer, fl.client.ID)
 	}
 	if errors.Is(err, errInvalidGrant) {
 		err = fmt.Errorf("%w: the code was refused", ErrOAuthFailed)
@@ -641,6 +641,8 @@ func (s *Service) Check(ctx context.Context, id string) (Server, error) {
 			tools, cerr = s.inspect(ctx, srv, header)
 		} else if errors.Is(err, ErrSignInRequired) {
 			return s.Get(id)
+		} else {
+			cerr = err // the sign-in's own server did not answer: a wait, not a new sign-in
 		}
 	}
 	return s.update(id, func(x *Server) error {
@@ -669,7 +671,7 @@ func (s *Service) applyCheck(srv *Server, tools []Tool, err error) {
 	srv.CheckedAt = s.now().UTC()
 	switch {
 	case err == nil:
-		srv.State = StateOK
+		srv.State, srv.Problem = StateOK, ""
 		srv.Tools = tools
 	case errors.Is(err, ErrSignInRequired):
 		srv.State = StateSignIn
@@ -680,6 +682,21 @@ func (s *Service) applyCheck(srv *Server, tools []Tool, err error) {
 	default:
 		srv.State = StateUnreachable
 	}
+}
+
+// Refused records that srv's server refused its credentials even afresh, as the caller saw it: the page then asks for a
+// new token or a sign-in. sent are the headers it refused. A sign-in made since srv was read is not touched, nor one
+// whose token another chat renewed meanwhile: some services end the previous token at once.
+func (s *Service) Refused(srv Server, sent http.Header) {
+	if cr, err := s.readCred(srv.ID); err == nil && cr.OAuth != nil && !strings.HasSuffix(sent.Get("Authorization"), " "+cr.OAuth.AccessToken) {
+		return
+	}
+	_, _ = s.update(srv.ID, func(x *Server) error {
+		if x.AuthRevision == srv.AuthRevision {
+			s.applyCheck(x, nil, ErrDenied)
+		}
+		return nil
+	})
 }
 
 // Authorize is the headers that sign a request to the server in, fresh: an OAuth token is refreshed when it is about
@@ -772,10 +789,15 @@ func (s *Service) Remove(id string) error {
 	}
 	lock := s.refreshLock(id)
 	lock.Lock()
+	old, _ := s.readCred(id)
 	err := s.secrets.Remove(secretName(id))
 	lock.Unlock()
 	if err != nil && !errors.Is(err, connections.ErrNotFound) && !errors.Is(err, ErrNotFound) {
 		return err
+	}
+	if old.OAuth != nil {
+		// Connected again, it registers anew: a client the service forgot is not kept for good.
+		s.forgetClient(old.OAuth.AuthServer, old.OAuth.ClientID)
 	}
 	s.dropFlows(id)
 	runner.drop(id)

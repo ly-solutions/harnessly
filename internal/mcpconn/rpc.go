@@ -65,6 +65,16 @@ type rpcError struct {
 	Message string `json:"message"`
 }
 
+// failure is the error for the caller; message is the server's own words without its keys. A wrong name or arguments is a
+// known rejection, after any other code the operation may have been done.
+func (e *rpcError) failure(message string) error {
+	switch e.Code {
+	case -32601, -32602:
+		return fmt.Errorf("%w: JSON-RPC %d: %s. Check tool_schema and correct the tool name or arguments", ErrBadRequest, e.Code, oneLine(journal.Redact(message)))
+	}
+	return fmt.Errorf("%w: JSON-RPC error %d", ErrUnreachable, e.Code)
+}
+
 type rpcMsg struct {
 	JSONRPC string          `json:"jsonrpc"`
 	ID      json.RawMessage `json:"id,omitempty"`
@@ -96,13 +106,7 @@ func reply(raw []byte, id int, header http.Header) (json.RawMessage, bool, error
 			continue
 		}
 		if m.Error != nil {
-			switch m.Error.Code {
-			case -32601, -32602:
-				message := oneLine(journal.Redact(redactHeaders(m.Error.Message, header)))
-				return nil, true, fmt.Errorf("%w: JSON-RPC %d: %s. Check tool_schema and correct the tool name or arguments", ErrBadRequest, m.Error.Code, message)
-			default:
-				return nil, true, fmt.Errorf("%w: JSON-RPC error %d", ErrUnreachable, m.Error.Code)
-			}
+			return nil, true, m.Error.failure(redactHeaders(m.Error.Message, header))
 		}
 		if m.Result == nil {
 			return nil, true, notMCP("reply without result")
@@ -581,15 +585,16 @@ func oneLine(s string) string {
 	return s
 }
 
-// redactErr strips the query of a URL in a transport error, where a token could hide.
+// redactErr leaves only the scheme and the host of a URL in a transport error: a token could hide in its path (a
+// Telegram bot's) or its query.
 func redactErr(err error) error {
 	var ue *url.Error
 	if errors.As(err, &ue) {
+		where := ""
 		if u, perr := url.Parse(ue.URL); perr == nil {
-			u.RawQuery = ""
-			u.User = nil
-			return &url.Error{Op: ue.Op, URL: u.String(), Err: ue.Err}
+			where = (&url.URL{Scheme: u.Scheme, Host: u.Host}).String()
 		}
+		return &url.Error{Op: ue.Op, URL: where, Err: ue.Err}
 	}
 	return err
 }

@@ -34,6 +34,9 @@ const (
 	// SecretsConn reads the key of a managed connection (Name is the connection): only the machine that holds its
 	// binding now gets it. The data has "value" and, for a header, "header".
 	SecretsConn = "conn"
+	// SecretsWho asks whose machine this is, before the machine puts a list of its person there or takes one: the
+	// answer has Person and Handed and nothing of the safe. A hub of before refuses it as an unknown operation.
+	SecretsWho = "who"
 )
 
 // SecretsRequest is one request to the hub's safe. Name is a secret of the machine's owner (read, write, delete); Path
@@ -44,7 +47,13 @@ type SecretsRequest struct {
 	Path    string            `json:"path,omitempty"`
 	Data    map[string]string `json:"data,omitempty"`
 	Binding *SecretBinding    `json:"binding,omitempty"`
+	// Person is the tag (SecretsWho) of the person the machine asks for. When it is another's by now the hub refuses with
+	// CodePersonChanged and does nothing. Without it the hub gives none of the person's lists by itself.
+	Person string `json:"person,omitempty"`
 }
+
+// CodePersonChanged is the hub's refusal of a request for a person who is not the machine's owner any more.
+const CodePersonChanged = "person_changed"
 
 // SecretBinding pins a credential request to the holder epoch and configuration revision it will use.
 // A hub that checks both echoes Binding in the sealed response; a missing echo is not an authorization.
@@ -53,10 +62,22 @@ type SecretBinding struct {
 	Version int64 `json:"version"`
 }
 
-// SecretsAnswer is the hub's answer: the names (list), or the data that was read, as JSON sealed in parts (read, ref).
+// SecretsAnswer is the hub's answer: the names (list), the data that was read, as JSON sealed in parts (read, ref), or
+// whose machine asks (who).
 type SecretsAnswer struct {
 	Names  []string   `json:"names,omitempty"`
 	Sealed []Envelope `json:"sealed,omitempty"`
+	// Person is the machine's owner as a stable tag that names nobody; Handed: somebody else had the machine before, and
+	// Since is when it became this person's (Unix milliseconds, 0: not known). They answer SecretsWho only.
+	Person string `json:"person,omitempty"`
+	Handed bool   `json:"handed,omitempty"`
+	Since  int64  `json:"since,omitempty"`
+}
+
+// PersonTag is the tag of a person's id in SecretsAnswer.Person.
+func PersonTag(userID string) string {
+	sum := sha256.Sum256([]byte("harnessly-person-v1:" + userID))
+	return hex.EncodeToString(sum[:16])
 }
 
 // secretsHost is the host line of the signed message with the digest of the body under it, so a signature is good for

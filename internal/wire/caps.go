@@ -41,6 +41,12 @@ const (
 	CapDesignKey Cap = "designkey"
 	// CapProjectRemoved: the page reads the event project_removed (README 80).
 	CapProjectRemoved Cap = "projectremoved"
+	// CapNextPrompt: the page reads the hint of the next message (Conversation.NextPrompt) and the two settings that came
+	// with it, RuntimeSettings.NextPrompt and RuntimeSettings.AutoTitles (README 81).
+	CapNextPrompt Cap = "nextprompt"
+	// CapGateReasons: the page reads that a gate was answered in the terminal (ClosedInTerminal) and that its time ran
+	// out (ClosedExpired). Without it both are ClosedAgentMovedOn, as before (README 82).
+	CapGateReasons Cap = "gatereasons"
 )
 
 // Caps is what a page reads.
@@ -56,6 +62,8 @@ type Caps struct {
 	RunsIn         bool
 	DesignKey      bool
 	ProjectRemoved bool
+	NextPrompt     bool
+	GateReasons    bool
 }
 
 // CapsOf reads the caps a page named in its request's address; an unknown one is ignored.
@@ -69,12 +77,13 @@ func CapsOf(r *http.Request) Caps {
 		Links: slices.Contains(names, string(CapLinks)), AppsSync: slices.Contains(names, string(CapAppsSync)),
 		MachineInfo: slices.Contains(names, string(CapMachineInfo)), Antigravity: slices.Contains(names, string(CapAntigravity)),
 		RunsIn: slices.Contains(names, string(CapRunsIn)), DesignKey: slices.Contains(names, string(CapDesignKey)),
-		ProjectRemoved: slices.Contains(names, string(CapProjectRemoved))}
+		ProjectRemoved: slices.Contains(names, string(CapProjectRemoved)), NextPrompt: slices.Contains(names, string(CapNextPrompt)),
+		GateReasons: slices.Contains(names, string(CapGateReasons))}
 }
 
 // AllCaps reads every optional part.
 var AllCaps = Caps{Delegation: true, Workflows: true, Profiles: true, MsgStatus: true, Links: true, AppsSync: true, MachineInfo: true, Antigravity: true,
-	RunsIn: true, DesignKey: true, ProjectRemoved: true}
+	RunsIn: true, DesignKey: true, ProjectRemoved: true, NextPrompt: true, GateReasons: true}
 
 // olderCaps is every Caps short of AllCaps that a page may have: the forms an event can go out in besides its own.
 // Each cap came with a build of the page that read the ones before it.
@@ -84,7 +93,9 @@ var olderCaps = []Caps{{}, {Delegation: true}, {Delegation: true, Workflows: tru
 	{Delegation: true, Workflows: true, Profiles: true, MsgStatus: true, Links: true, AppsSync: true, MachineInfo: true},
 	{Delegation: true, Workflows: true, Profiles: true, MsgStatus: true, Links: true, AppsSync: true, MachineInfo: true, Antigravity: true},
 	{Delegation: true, Workflows: true, Profiles: true, MsgStatus: true, Links: true, AppsSync: true, MachineInfo: true, Antigravity: true, RunsIn: true},
-	{Delegation: true, Workflows: true, Profiles: true, MsgStatus: true, Links: true, AppsSync: true, MachineInfo: true, Antigravity: true, RunsIn: true, DesignKey: true}}
+	{Delegation: true, Workflows: true, Profiles: true, MsgStatus: true, Links: true, AppsSync: true, MachineInfo: true, Antigravity: true, RunsIn: true, DesignKey: true},
+	{Delegation: true, Workflows: true, Profiles: true, MsgStatus: true, Links: true, AppsSync: true, MachineInfo: true, Antigravity: true, RunsIn: true, DesignKey: true, ProjectRemoved: true},
+	{Delegation: true, Workflows: true, Profiles: true, MsgStatus: true, Links: true, AppsSync: true, MachineInfo: true, Antigravity: true, RunsIn: true, DesignKey: true, ProjectRemoved: true, NextPrompt: true}}
 
 // eventFor is e as a page with caps gets it, and whether it differs from e.
 func eventFor(e Event, caps Caps) (Event, bool) {
@@ -142,6 +153,12 @@ func eventFor(e Event, caps Caps) (Event, bool) {
 			e, changed = up, true
 		}
 	}
+	if !caps.NextPrompt {
+		if up, ok := e.(ConversationUpsertEv); ok && up.Conv.NextPrompt != nil {
+			up.Conv.NextPrompt = nil
+			e, changed = up, true
+		}
+	}
 	if !caps.ProjectRemoved {
 		// The removal of a conversation the page does not hold (it reads only an id of the form tab-…): it changes nothing there, and the seq stays without a gap.
 		// The page shows the project, empty, until it is loaded again.
@@ -149,7 +166,43 @@ func eventFor(e Event, caps Caps) (Event, bool) {
 			e, changed = ConversationRemovedEv{ID: "tab-" + gone.ID}, true
 		}
 	}
+	if !caps.GateReasons {
+		if up, ok := e.(GateUpdatedEv); ok {
+			if st, cut := stateWithoutReasons(up.State); cut {
+				up.State = st
+				e, changed = up, true
+			}
+		}
+	}
 	return e, changed
+}
+
+// stateWithoutReasons is st as a page without CapGateReasons reads it: the agent went on past the gate.
+func stateWithoutReasons(st GateState) (GateState, bool) {
+	if st.K != GateStateClosed || st.Reason != ClosedInTerminal && st.Reason != ClosedExpired {
+		return st, false
+	}
+	st.Reason = ClosedAgentMovedOn
+	return st, true
+}
+
+// convWithoutReasons is cv with the gates a page without CapGateReasons reads; cv itself is not changed.
+func convWithoutReasons(cv ConvSnapshot) (ConvSnapshot, bool) {
+	newer := func(st GateState) bool { _, cut := stateWithoutReasons(st); return cut }
+	changed := false
+	if slices.ContainsFunc(cv.Questions, func(q Question) bool { return newer(q.State) }) {
+		cv.Questions, changed = slices.Clone(cv.Questions), true
+		for i := range cv.Questions {
+			cv.Questions[i].State, _ = stateWithoutReasons(cv.Questions[i].State)
+		}
+	}
+	if slices.ContainsFunc(cv.Permissions, func(p Permission) bool { return newer(p.State) }) {
+		cv.Permissions, changed = slices.Clone(cv.Permissions), true
+		for i := range cv.Permissions {
+			cv.Permissions[i].State, _ = stateWithoutReasons(cv.Permissions[i].State)
+		}
+	}
+	return cv, changed
 }
 
 // withoutAntigravity is e as a page that does not know the provider antigravity gets it. Such a page never learned of
@@ -485,10 +538,23 @@ func snapshotFor(f SnapshotFrame, caps Caps) SnapshotFrame {
 		}
 		f.Convs = &cs
 	}
+	if !caps.NextPrompt && f.Convs != nil && slices.ContainsFunc(f.Convs.Conversations, func(c Conversation) bool { return c.NextPrompt != nil }) {
+		cs := *f.Convs
+		cs.Conversations = slices.Clone(cs.Conversations)
+		for i := range cs.Conversations {
+			cs.Conversations[i].NextPrompt = nil
+		}
+		f.Convs = &cs
+	}
 	if !caps.Links && f.Conv != nil {
 		if turns, cut := turnsWithoutLinks(f.Conv.Turns); cut {
 			cv := *f.Conv
 			cv.Turns = turns
+			f.Conv = &cv
+		}
+	}
+	if !caps.GateReasons && f.Conv != nil {
+		if cv, cut := convWithoutReasons(*f.Conv); cut {
 			f.Conv = &cv
 		}
 	}
@@ -530,6 +596,9 @@ func delegated(c Conversation) bool { return c.ParentID != nil }
 func settingsFor(s RuntimeSettings, caps Caps) RuntimeSettings {
 	if !caps.Delegation {
 		s.Delegation = nil
+	}
+	if !caps.NextPrompt {
+		s.AutoTitles, s.NextPrompt = "", ""
 	}
 	return s
 }

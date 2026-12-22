@@ -343,6 +343,8 @@ func (a *Agent) automationReport(w http.ResponseWriter, r *http.Request) {
 	var problems []string
 	if checked {
 		wire := dotreport.Report{Summary: ev.Summary, Outcome: ev.Outcome, Error: ev.Error, Artifacts: ev.Artifacts}
+		// What the CLI could not read of the report's flags: told together with the rest.
+		wire.Form, _ = field[[]string](obj, "formProblems")
 		result := dotreport.CheckAttempt(attempt.policy, wire, attempt.rejected)
 		problems = result.Problems
 		switch {

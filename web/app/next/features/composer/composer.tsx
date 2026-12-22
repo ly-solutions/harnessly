@@ -48,6 +48,7 @@ import { NoteChips, type INoteChipGroup } from '@/next/ui/notes/note-chips';
 import type { IAnnotation } from '@/next/features/pane/annotations';
 import { usePromptHistory } from '@/next/features/composer/prompt-history';
 import { useSlashPalette, type ISlashSource } from '@/next/features/composer/slash-palette';
+import Suggestion, { type IComposerSuggestion } from '@/next/features/composer/suggestion';
 import type {
   ComposerAttachment,
   ComposerContext,
@@ -66,6 +67,7 @@ import { useMedia } from '@/next/ui/use-media';
 import usePending, { isBusy, PENDING } from '@/next/ui/use-pending';
 import { t } from '@/next/i18n';
 import { usePresence } from '@/next/ui/presence';
+import { keepPlace, type IDictated } from '@/next/features/composer/dictated-text';
 import { DictationMirror, RecordingTime, RecordingWave } from '@/next/features/composer/recording';
 import { FIELD_FLOOR, useVoiceField } from '@/next/features/voice-live/field';
 import VoiceHead, { HEAD, headOf } from '@/next/features/voice-live/voice-head';
@@ -141,6 +143,8 @@ export interface IComposerProps {
   mode: ComposerMode;
   /** Words for the empty field in place of the mode's own (a chat held on its usage limit says when a message goes). */
   placeholder?: string;
+  /** What the person may want to write next, shown in the empty field while the agent is at rest (suggestion.tsx). */
+  suggestion?: IComposerSuggestion | null;
   /** Stops the agent; the button waits for the runtime's answer. */
   onStop: () => Promise<unknown>;
   /** The agent only waits for its background agents: the stop button says it ends the wait. */
@@ -194,6 +198,8 @@ export interface IComposerProps {
   micOff?: string;
   /** Where the dictation wants the caret: after the words it put in. */
   caret?: number | null;
+  /** The dictated words that may still change: drawn as provisional. */
+  dictated?: IDictated | null;
   /** What is left of the agent's subscription, by the pill; no chip until the machine has answered. */
   limits?: LimitsView | null;
   /** How full the agent's window is; no ring until it is known. */
@@ -325,6 +331,13 @@ const Composer = (props: IComposerProps) => {
   useFieldValue(fieldRef, value);
   useFitField(fieldRef, value);
   useFieldEdges(fieldRef, value);
+  // A hint taken into the field: the caret goes to its end, where the person writes on.
+  const taken = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (taken.current !== null && taken.current === value)
+      fieldRef.current?.setSelectionRange(value.length, value.length);
+    taken.current = null;
+  }, [value]);
 
   // While it listens the layer over the field shows the same text: the newest words are in view, the layer scrolls with
   // the field and wraps where the field's scrollbar leaves room.
@@ -332,7 +345,13 @@ const Composer = (props: IComposerProps) => {
   // The caret follows the dictated words until the person puts it somewhere with a key or the pointer; then it
   // stays where they put it (the browser would move it to the end with every new text). On a desktop the field takes
   // the focus when it starts listening, so the person can edit while speaking.
-  const ownCaret = useRef<{ moved: boolean; start: number; end: number }>({ moved: false, start: 0, end: 0 });
+  // Words that come before it move it along with the text it is in.
+  const ownCaret = useRef({ moved: false, start: 0, end: 0, text: '' });
+  const noteCaret = (field: HTMLTextAreaElement) => {
+    ownCaret.current.start = field.selectionStart;
+    ownCaret.current.end = field.selectionEnd;
+    ownCaret.current.text = field.value;
+  };
   const startedListening = useRef(false);
   useLayoutEffect(() => {
     const input = fieldRef.current;
@@ -348,6 +367,11 @@ const Composer = (props: IComposerProps) => {
     }
     const own = ownCaret.current;
     const at = props.caret ?? value.length;
+    if (own.moved && own.text !== value) {
+      own.start = keepPlace(own.text, value, own.start);
+      own.end = keepPlace(own.text, value, own.end);
+      own.text = value;
+    }
     if (document.activeElement === input) {
       if (own.moved) input.setSelectionRange(own.start, own.end);
       else input.setSelectionRange(at, at);
@@ -585,13 +609,49 @@ const Composer = (props: IComposerProps) => {
   const cancelHint = useKeyHint('composer.cancelDictation');
   const stopHint = useKeyHint('composer.stopAgent');
 
+  // The hint of the next message: only in an empty field nothing else speaks from, of an agent at rest.
+  const offered =
+    props.suggestion &&
+    value === '' &&
+    !hasContent &&
+    attachments.length === 0 &&
+    (mode === 'idle' || mode === 'stopped') &&
+    !recording &&
+    !bar &&
+    !voice &&
+    !props.quiet &&
+    !props.sending &&
+    !props.automation?.intent &&
+    !palette.panel &&
+    !history.panel
+      ? props.suggestion
+      : null;
+  const takeSuggestion = () => {
+    if (!offered) return;
+    taken.current = offered.text;
+    onChange(offered.text);
+    offered.onDone();
+    fieldRef.current?.focus({ preventScroll: true });
+  };
+  /** Tab takes the hint and Esc puts it away; with no hint on the screen both keys are left to what they do. */
+  const suggestionKey = (event: KeyboardEvent<HTMLTextAreaElement>): boolean => {
+    const { key, shiftKey, ctrlKey, metaKey, altKey, nativeEvent } = event;
+    if (!offered || nativeEvent.isComposing || shiftKey || ctrlKey || metaKey || altKey) return false;
+    if (key === 'Tab') takeSuggestion();
+    else if (key === 'Escape') offered.onDone();
+    else return false;
+    event.preventDefault();
+    event.stopPropagation();
+    return true;
+  };
+
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (props.stash && isStashKey(event.nativeEvent)) {
       event.preventDefault();
       if (props.stash.canStash && !recording) props.stash.onStash();
       return;
     }
-    if (palette.onKeyDown(event) || history.onKeyDown(event)) return;
+    if (palette.onKeyDown(event) || history.onKeyDown(event) || suggestionKey(event)) return;
     let action = keyAction(event.nativeEvent, touch, props.enterSends ?? true);
     // «After the turn» is the action of the shortcuts list (composer.send): whatever it is bound to queues, and ⌥↵ no
     // longer does once it is bound elsewhere.
@@ -645,8 +705,8 @@ const Composer = (props: IComposerProps) => {
     narrowField && !intent && !bar && props.placeholder === undefined && shortKey
       ? t(shortKey)
       : fullPlaceholder;
-  // The voice's wave stands where the placeholder would.
-  if (voice) placeholder = '';
+  // The voice's wave, or the hint of the next message, stands where the placeholder would.
+  if (voice || offered) placeholder = '';
   // A recording's own words (getting ready, listen) come at once: they tell a state, not a kind of chat.
   const hint = useHintSwap(placeholder, calm || !!bar || voice !== null);
 
@@ -775,7 +835,12 @@ const Composer = (props: IComposerProps) => {
               </button>
             </span>
           ))}
-          <div className="hx-composer__field">
+          {/* The hint cut short is whole in the tooltip: the row's, for a title of the field's own is read at every focus. */}
+          <div
+            className="hx-composer__field"
+            data-next={offered ? 'true' : undefined}
+            title={offered && !touch ? offered.text : undefined}
+          >
             <textarea
               ref={fieldRef}
               className="hx-composer__input"
@@ -783,7 +848,7 @@ const Composer = (props: IComposerProps) => {
               disabled={props.quiet}
               placeholder={hint.text}
               data-hint={hint.out ? 'out' : undefined}
-              title={placeholder === fullPlaceholder ? undefined : fullPlaceholder}
+              title={offered || placeholder === fullPlaceholder ? undefined : fullPlaceholder}
               aria-label={t('next.composer.label')}
               aria-invalid={tooLong || undefined}
               onChange={(event) => {
@@ -798,17 +863,16 @@ const Composer = (props: IComposerProps) => {
                   palette.sync('', 0);
                   return;
                 }
-                ownCaret.current.start = event.target.selectionStart;
-                ownCaret.current.end = event.target.selectionEnd;
+                noteCaret(event.target);
                 onChange(event.target.value);
+                offered?.onDone();
                 history.onInput(event.target.value);
                 palette.sync(event.target.value, event.target.selectionStart);
               }}
               onSelect={(event) => {
                 const field = event.currentTarget;
                 palette.sync(field.value, field.selectionStart);
-                ownCaret.current.start = field.selectionStart;
-                ownCaret.current.end = field.selectionEnd;
+                noteCaret(field);
               }}
               onKeyDown={(event) => {
                 if (listening && event.key !== 'Enter' && event.key !== 'Escape')
@@ -829,7 +893,10 @@ const Composer = (props: IComposerProps) => {
               }}
               onPaste={onPaste}
             />
-            {bar && <DictationMirror text={value} ref={mirrorRef} />}
+            {props.suggestion !== undefined && (
+              <Suggestion hint={offered} touch={touch} onTake={takeSuggestion} />
+            )}
+            {bar && <DictationMirror text={value} dictated={props.dictated} ref={mirrorRef} />}
             {voice && (
               <div
                 className="hx-composer__voice"

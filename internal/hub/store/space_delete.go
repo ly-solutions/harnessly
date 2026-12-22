@@ -207,10 +207,12 @@ var SpaceCascade = []SpaceCascadeStep{
 
 // keptOnSpaceDelete lists the tables a space's deletion leaves alone, each with why.
 var keptOnSpaceDelete = map[string]string{
-	"automation_operators": "the person's right, not the space's",
+	"automation_operators":   "the person's right, not the space's",
+	"env_builtin_person_off": "person: the hub's own items they switched off, in every space",
 	// A row of the space stays too: an emptied list would make an upgraded installation look new (SafeRefTenant).
 	"safe_ref_tenants":  "installation",
 	"schema_migrations": "installation", "instance_defaults": "installation", "currency_rates": "installation", "prices": "installation",
+	"db_blobs":        "installation: the row names an object of the hub's bucket; dbblobs.Sweep removes both once the space's chats and recordings are gone",
 	"job_leases":      "installation: which replica does a background job",
 	"auth_challenges": "installation", "auth_events": "installation: the record of the deletion itself is here",
 	"users": "person", "identities": "person", "passkeys": "person", "person_settings": "person", "api_tokens": "person", "devices": "person", "device_links": "person", "admin_notification_reads": "person: only opaque read markers", "notice_items": "person", "notice_settings": "person",
@@ -313,13 +315,23 @@ func (s Store) MembersWithoutOtherSpace(ctx context.Context, spaceID, exceptUser
 // unless the same line (actor, action, scope, target) is already there since the given time: repeats collapse into one
 // line. It says whether it wrote.
 func (s Store) AddOperatorRead(ctx context.Context, e *AuditEvent, since time.Time) (bool, error) {
+	return s.addAuditOnce(ctx, e, since, ``)
+}
+
+// AddRepeatedRead is AddOperatorRead for a line whose After tells it apart as well: a machine that reads the same
+// secret again with the same outcome adds nothing, another machine or a refusal is a line of its own.
+func (s Store) AddRepeatedRead(ctx context.Context, e *AuditEvent, since time.Time) (bool, error) {
+	return s.addAuditOnce(ctx, e, since, ` AND after_json = ?`, e.After)
+}
+
+func (s Store) addAuditOnce(ctx context.Context, e *AuditEvent, since time.Time, cond string, args ...any) (bool, error) {
 	col, val := "org_id", e.OrgID
 	if e.SpaceID != "" {
 		col, val = "space_id", e.SpaceID
 	}
 	var n int
 	if err := s.q.QueryRow(ctx, `SELECT COUNT(*) FROM audit_events WHERE `+col+` = ? AND at > ? AND actor_id = ? AND action = ? AND scope_kind = ?
-		AND scope_id = ? AND target_kind = ? AND target_id = ?`, val, Ms(since), e.ActorID, e.Action, e.ScopeKind, e.ScopeID, e.TargetKind, e.TargetID).Scan(&n); err != nil {
+		AND scope_id = ? AND target_kind = ? AND target_id = ?`+cond, append([]any{val, Ms(since), e.ActorID, e.Action, e.ScopeKind, e.ScopeID, e.TargetKind, e.TargetID}, args...)...).Scan(&n); err != nil {
 		return false, err
 	}
 	if n > 0 {

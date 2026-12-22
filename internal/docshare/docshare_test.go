@@ -16,6 +16,9 @@ type fakeAgent struct {
 	reply   string
 	version int
 	err     error
+	// trashed: the hub has plan-x1 in the trash; next is the slug of a document made since.
+	trashed bool
+	next    string
 }
 
 func (f *fakeAgent) call(route string, body any) (int, []byte, error) {
@@ -25,13 +28,23 @@ func (f *fakeAgent) call(route string, body any) (int, []byte, error) {
 	raw, _ := json.Marshal(body)
 	var m map[string]any
 	_ = json.Unmarshal(raw, &m)
+	if slug, _ := m["slug"].(string); f.trashed && slug == "plan-x1" {
+		return 200, []byte(`{"status":410,"body":{"error":"in the trash","code":"trashed"}}`), nil
+	}
+	if route == "/docs/acl" {
+		return 200, []byte(`{"status":404,"body":{"error":"no such setting","code":"not_supported"}}`), nil
+	}
 	m["route"] = route
 	f.calls = append(f.calls, m)
 	if f.status != 0 && f.status != 200 {
 		return f.status, []byte(f.reply), nil
 	}
 	f.version++
-	out, _ := json.Marshal(map[string]any{"status": 201, "body": map[string]any{"slug": "plan-x1", "version": f.version}})
+	slug := "plan-x1"
+	if f.next != "" {
+		slug = f.next
+	}
+	out, _ := json.Marshal(map[string]any{"status": 201, "body": map[string]any{"slug": slug, "version": f.version}})
 	return 200, out, nil
 }
 
@@ -218,6 +231,82 @@ func TestASecretInASavedFileIsNotRetriedUntilTheFileChanges(t *testing.T) {
 	if st := s.State(path); st.RefusedLine != 0 || st.Version != 2 {
 		t.Errorf("after the fix: %+v", st)
 	}
+}
+
+func TestGoingBackToThePublishedTextClearsTheRefusal(t *testing.T) {
+	s, f, c, path := setup(t)
+	write(t, path, "# Plan\n")
+	if _, fail := s.Publish(Request{Path: path}); fail != nil {
+		t.Fatal(fail)
+	}
+	write(t, path, "# Plan\n\nleak\n")
+	f.status, f.reply = 422, `{"error":"secret","kind":"aws","line":3}`
+	c.t = c.t.Add(time.Minute)
+	s.Tick()
+	if st := s.State(path); st.RefusedLine != 3 {
+		t.Fatalf("refused: %+v", st)
+	}
+	write(t, path, "# Plan\n")
+	s.Tick()
+	if st := s.State(path); st.RefusedLine != 0 || st.Pending || st.Version != 1 || len(f.calls) != 2 {
+		t.Errorf("after going back: %+v, calls %d", st, len(f.calls))
+	}
+}
+
+// A document in the trash opens for nobody: the file's saves stop, the file is not shared, and sharing it makes a new
+// document; a document taken out of the trash is continued.
+func TestADocumentInTheTrash(t *testing.T) {
+	share := func(t *testing.T) (*Service, *fakeAgent, *clock, string) {
+		s, f, c, path := setup(t)
+		write(t, path, "# Plan\n")
+		if _, fail := s.Publish(Request{Path: path}); fail != nil {
+			t.Fatal(fail)
+		}
+		f.trashed, f.next = true, "plan-x2"
+		return s, f, c, path
+	}
+	save := func(t *testing.T, s *Service, c *clock, path string) {
+		write(t, path, "# Plan\n\nv2\n")
+		c.t = c.t.Add(time.Hour)
+		s.Tick()
+	}
+	t.Run("a save", func(t *testing.T) {
+		s, f, c, path := share(t)
+		save(t, s, c, path)
+		if st := s.State(path); st.Shared || st.Slug != "" || s.anyLinked() {
+			t.Fatalf("still shared: %+v", st)
+		}
+		if st, fail := s.Publish(Request{Path: path}); fail != nil || st.Slug != "plan-x2" || !st.Linked {
+			t.Fatalf("shared again: %+v %v", st, fail)
+		}
+		if last := f.calls[len(f.calls)-1]; last["slug"] != nil || last["visibility"] != "private" {
+			t.Errorf("the new document: %v", last)
+		}
+	})
+	t.Run("sharing a file not saved since", func(t *testing.T) {
+		s, _, _, path := share(t)
+		if st, fail := s.Publish(Request{Path: path}); fail != nil || st.Slug != "plan-x2" || !st.Linked {
+			t.Fatalf("shared again: %+v %v", st, fail)
+		}
+	})
+	t.Run("sharing an unlinked file", func(t *testing.T) {
+		s, _, _, path := share(t)
+		s.Unlink(path)
+		if st, fail := s.Publish(Request{Path: path}); fail != nil || st.Slug != "plan-x2" {
+			t.Fatalf("shared again: %+v %v", st, fail)
+		}
+	})
+	t.Run("taken out", func(t *testing.T) {
+		s, f, c, path := share(t)
+		save(t, s, c, path)
+		f.trashed, f.next = false, ""
+		if st, fail := s.Publish(Request{Path: path}); fail != nil || st.Slug != "plan-x1" || !st.Linked {
+			t.Fatalf("shared again: %+v %v", st, fail)
+		}
+		if last := f.calls[len(f.calls)-1]; last["slug"] != "plan-x1" {
+			t.Errorf("not the same document: %v", last)
+		}
+	})
 }
 
 func TestSourcesSurviveARestart(t *testing.T) {

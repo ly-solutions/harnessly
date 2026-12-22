@@ -44,6 +44,7 @@ import TurnView, { openByDefault, type ITurnHandlers } from '@/next/features/cha
 import type { FeedDensity, FeedItem, Ms, RefInfo, RefKind } from '@/next/features/chat/types';
 import AutoLine from '@/next/features/chat/auto-line';
 import ClearedLine from '@/next/features/chat/cleared-line';
+import GateAnswerRow from '@/next/features/chat/gate-answer';
 import ModelSwitchRow from '@/next/features/chat/model-switch';
 import OriginRow from '@/next/features/chat/origin-row';
 import PeerNotes from '@/next/features/chat/peer-note';
@@ -247,6 +248,7 @@ const Row = memo(({ item, open, enter, offline, machineName, handlers, modelLabe
       data-flight={flies || undefined}
     >
       {item.kind === 'switch' && <ModelSwitchRow item={item} label={modelLabel} />}
+      {item.kind === 'answered' && <GateAnswerRow answer={item.answer} />}
       {item.kind === 'rewound' && <RewoundRow item={item} />}
       {item.kind === 'origin' && <OriginRow item={item} />}
       {/* The runtime went on by itself with this message: a quiet line, in place of the bubble when it wrote it. */}
@@ -309,7 +311,8 @@ const Spacer = ({ px }: { px: number }) => (
 
 const startOf = (item: FeedItem): Ms => {
   if (item.kind === 'turn') return item.turn.startedAt;
-  if (item.kind === 'switch' || item.kind === 'rewound' || item.kind === 'origin') return item.at;
+  if (item.kind === 'switch' || item.kind === 'answered' || item.kind === 'rewound' || item.kind === 'origin')
+    return item.at;
   return item.message.createdAt;
 };
 

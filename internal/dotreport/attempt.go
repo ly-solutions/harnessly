@@ -2,6 +2,7 @@ package dotreport
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -15,8 +16,26 @@ type Attempt struct {
 	Salvaged  bool
 }
 
+// RefusedText opens every refusal of a report that its author can correct.
+const RefusedText = "Отчёт не принят"
+
+// Problem names one thing wrong with a report: the field, what it must be and a short example, so that the author fixes
+// everything in one go.
+func Problem(field, want, example string) string {
+	if example == "" {
+		return field + ": " + want
+	}
+	return field + ": " + want + ". Пример: " + example
+}
+
+// Refusal is the text of a refused report: all its problems at once.
+func Refusal(problems []string) string {
+	return RefusedText + ". Исправь всё перечисленное за один раз и отправь отчёт снова:\n- " + strings.Join(problems, "\n- ")
+}
+
 func CheckAttempt(policy Policy, wire Report, rejected int) Attempt {
 	_, problems := Inspect(policy, wire)
+	problems = append(slices.Clone(wire.Form), problems...)
 	// Ask for missing support while the author can still supply it.
 	// On the last submission let the hub keep the verified items of
 	// a mixed report. Never turn a missing quote into a verified fact.
@@ -87,11 +106,12 @@ func inspectDecision(p Policy, r Report) []string {
 	if quiet {
 		return nil
 	}
+	var problems []string
 	if p.ConditionRef != "" && v.SubjectRef != p.ConditionRef {
-		return []string{"Укажи в review.subjectRef точный ключ события " + p.ConditionRef + " или --outcome quiet."}
+		problems = append(problems, "Укажи в review.subjectRef точный ключ события "+p.ConditionRef+" или --outcome quiet.")
 	}
 	if v.Status != "verified" || v.StopReason != "answered" || strings.TrimSpace(v.Quote) == "" || v.Card != "upsert" || v.Notify != "normal" {
-		return []string{"Показ требует нового подтверждения из чтения. В review нужны status=verified, stopReason=answered, quote, card=upsert и notify=normal. Для неизвестного или снятого условия верни --outcome quiet без карточки."}
+		problems = append(problems, "Показ требует нового подтверждения из чтения. В review нужны status=verified, stopReason=answered, quote, card=upsert и notify=normal. Для неизвестного или снятого условия верни --outcome quiet без карточки.")
 	}
-	return nil
+	return problems
 }

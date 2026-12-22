@@ -72,6 +72,8 @@ export interface IConn {
   primary: boolean;
   /** Set by the machine's deployment: listed, not changed from here. */
   env: boolean;
+  /** The person's other machines have it too: removed here, it leaves them. */
+  shared?: boolean;
 }
 
 export interface IConnRefusal {
@@ -167,7 +169,13 @@ export const orRefusal =
     return read(o);
   };
 
-const readList = orRefusal((o) => list(o.connections, 'connections', readConn));
+const readList = orRefusal((o) => {
+  // A runtime of before the sync, or a machine without a hub's safe, names none.
+  const shared: readonly unknown[] = Array.isArray(o.shared) ? o.shared : [];
+  return list(o.connections, 'connections', readConn).map((conn) =>
+    shared.includes(conn.id) ? { ...conn, shared: true } : conn,
+  );
+});
 const readDetected = orRefusal((o) => readDetection(o.detection));
 const readOne = orRefusal((o) => readConn(o.connection));
 /** DELETE answers 204: nothing to read but a refusal. */

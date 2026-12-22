@@ -112,6 +112,12 @@ func (l Launcher) Lookup(id string) (via wire.Provider, configured bool, models 
 	return p.Via, l.Store.Ready(id), models, true
 }
 
+// OwnPlan says whether the profile is one more sign-in of the Codex CLI itself (convo.OwnPlans).
+func (Launcher) OwnPlan(id string) bool {
+	p, ok := Find(id)
+	return ok && p.Home != "" && p.Via == wire.ProviderCodex
+}
+
 // Model is the wire capability record of one of the profile's models.
 func (l Launcher) Model(profile, id string) (wire.AgentModel, bool) {
 	p, ok := Find(profile)

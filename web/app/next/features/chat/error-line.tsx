@@ -13,14 +13,39 @@ import '@/next/styles/error-line.css';
 const HEADLINE_KEYS: Record<TErrorKind, string | null> = {
   [ERROR_KIND.login]: 'next.error.login',
   [ERROR_KIND.guard]: 'next.error.guard',
+  [ERROR_KIND.proxy]: 'next.error.proxy',
   [ERROR_KIND.blocked]: 'next.error.blocked',
+  [ERROR_KIND.billing]: 'next.error.billing',
+  [ERROR_KIND.limit]: 'next.turnEnd.limitHit',
   [ERROR_KIND.rateLimit]: 'next.error.rateLimit',
   [ERROR_KIND.overloaded]: 'next.error.overloaded',
   [ERROR_KIND.server]: 'next.error.server',
   [ERROR_KIND.network]: 'next.error.network',
+  [ERROR_KIND.context]: 'next.error.context',
+  [ERROR_KIND.model]: 'next.error.model',
   [ERROR_KIND.request]: 'next.error.request',
   [ERROR_KIND.denied]: 'next.error.denied',
   [ERROR_KIND.unknown]: null,
+};
+
+/** What the person does about a failed call to the model. A lost sign-in and a used-up limit have cards of their own with
+ *  the buttons; a text nobody knows gets no advice. */
+const STEP_KEYS: Partial<Record<TErrorKind, string>> = {
+  [ERROR_KIND.guard]: 'next.error.step.guard',
+  [ERROR_KIND.proxy]: 'next.error.step.proxy',
+  [ERROR_KIND.blocked]: 'next.error.step.blocked',
+  [ERROR_KIND.billing]: 'next.error.step.billing',
+  [ERROR_KIND.rateLimit]: 'next.error.step.wait',
+  [ERROR_KIND.overloaded]: 'next.error.step.wait',
+  [ERROR_KIND.server]: 'next.error.step.wait',
+  [ERROR_KIND.network]: 'next.error.step.network',
+  [ERROR_KIND.context]: 'next.error.step.context',
+  [ERROR_KIND.model]: 'next.error.step.model',
+};
+
+export const errorStep = (error: ParsedError): string | null => {
+  const key = STEP_KEYS[error.kind];
+  return key === undefined ? null : t(key);
 };
 
 /** The headline of a failed call to the model in human words; null when the text is of no known kind. */
@@ -40,9 +65,11 @@ interface IErrorLineProps {
   error: ParsedError;
   /** What stands before the reason; null: the reason alone (the row around already says that it failed). */
   headline: string | null;
+  /** What to do about it, on a line of its own under the reason. */
+  step?: string | null;
 }
 
-const ErrorLine = ({ error, headline }: IErrorLineProps) => {
+const ErrorLine = ({ error, headline, step = null }: IErrorLineProps) => {
   const [open, setOpen] = useState(false);
   const seen = useSeen(open);
   const foldId = useId();
@@ -68,6 +95,7 @@ const ErrorLine = ({ error, headline }: IErrorLineProps) => {
           </button>
         )}
       </span>
+      {step && <span className="hx-err__step">{step}</span>}
       {more && (
         <span id={foldId} className="hx-err__fold" aria-hidden={!open}>
           <span className="hx-err__clip">

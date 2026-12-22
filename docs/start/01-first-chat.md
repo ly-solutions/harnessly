@@ -20,6 +20,12 @@ remembered for the next chats.
   field as it was.
 - **↑** in an empty field brings back an earlier message; **/** finds a saved quick prompt.
 - A message that starts with **!** runs as a command on the machine.
+- When the agent has finished, the empty field may show, half transparent, what you might want to write next. **Tab** puts
+  it into the field (on a phone, tap it), typing or **Esc** hides it, and nothing is sent by itself. It is the agent's
+  own suggestion or a small request to the same provider the chat runs on; **Settings → Virtual machines** turns it off.
+
+A chat is named by itself after its first answer, and anew only when its subject clearly changes; a name you give it
+stays.
 
 ## While the agent works
 

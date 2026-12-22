@@ -43,7 +43,7 @@ var DeckTones = []DeckTone{DeckToneTalk, DeckToneBiz, DeckToneShort}
 var DeckFonts = map[string]string{
 	"inter": "Inter, system-ui, sans-serif",
 	"golos": `"Golos Text", Inter, sans-serif`,
-	"serif": `Georgia, "PT Serif", serif`,
+	"serif": `"Source Serif 4", Georgia, "PT Serif", serif`,
 }
 
 // The bounds of a deck's settings.
@@ -489,7 +489,9 @@ type DeckExportJob struct {
 	Progress float64          `json:"progress"`
 	File     *string          `json:"file"`
 	Error    *string          `json:"error"`
-	At       string           `json:"at"`
+	// Note is what a finished file went without (a picture that did not load), worded for the person; "" for nothing.
+	Note string `json:"note,omitempty"`
+	At   string `json:"at"`
 }
 
 // DeckExportRun is what an exporter is given: the project, the recording (mp4 only), the one board to export ("" for
@@ -503,6 +505,10 @@ type DeckExportRun struct {
 	View     *BoardView
 	Out      string
 	Progress func(float64)
+	// Note tells the person what the finished file goes without; may be nil.
+	Note func(string)
+	// Lacks says that a slide went without something: what it was, by the slide's title.
+	Lacks func(title, what string)
 }
 
 // DeckExporter writes one export. Needs names what it runs ("chrome", "ffmpeg"): a machine without it fails the job

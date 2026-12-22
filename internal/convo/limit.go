@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"time"
 
+	"github.com/ly-solutions/harnessly/internal/agentproblem"
 	"github.com/ly-solutions/harnessly/internal/feed"
 	"github.com/ly-solutions/harnessly/internal/outbox"
 	"github.com/ly-solutions/harnessly/internal/screen"
@@ -51,11 +52,39 @@ func (c *conv) limitEnd(id string, st wire.TurnStatus, failure *wire.TurnFailure
 	}
 	l, detail, ok := c.fd.LimitEnd(id)
 	if !ok {
-		if l, ok = c.exhausted(st, failure, now); !ok {
+		if l, ok = c.saidLimit(st, failure, now); ok {
+			detail = *failure.Detail
+		} else if l, ok = c.exhausted(st, failure, now); !ok {
 			return st, failure, nil
 		}
 	}
 	return wire.TurnFailed, limitFailure(l, detail), &l
+}
+
+// saidLimit is the plan's limit the failure's own words name. The structured channels (Codex's app-server, the bridge
+// of Antigravity) tell a failed turn before the transcript does, and Antigravity's transcript never does.
+func (c *conv) saidLimit(st wire.TurnStatus, failure *wire.TurnFailure, now time.Time) (feed.Limit, bool) {
+	if st != wire.TurnFailed || failure == nil || failure.Detail == nil || c.onProfile() ||
+		agentproblem.Read(*failure.Detail).Kind != agentproblem.Limit {
+		return feed.Limit{}, false
+	}
+	l := feed.Limit{Window: wire.LimitOther}
+	switch c.rec.Provider {
+	case wire.ProviderCodex:
+		l = feed.CodexLimitText(*failure.Detail, now)
+	case wire.ProviderClaude:
+		if said, ok := feed.ClaudeLimitText(*failure.Detail, now); ok {
+			l = said
+		}
+	}
+	if in := agentproblem.ResetIn(*failure.Detail); l.ResetsAt == 0 && in > 0 {
+		l.ResetsAt = ms(now.Add(in))
+	}
+	if l.ResetsAt == 0 && c.d.LimitReset != nil {
+		// The words name no time: the limits the plan last reported may.
+		l.ResetsAt = c.d.LimitReset(c.rec.Provider, c.profile(), now)
+	}
+	return l, true
 }
 
 // limitFailure is a turn's failure on the usage limit l, with the notice's words.
@@ -82,7 +111,15 @@ func (c *conv) exhausted(st wire.TurnStatus, failure *wire.TurnFailure, now time
 		failure.Code != wire.TurnFailedRateLimit {
 		return feed.Limit{}, false
 	}
-	reset := c.d.LimitReset(c.rec.Provider, now)
+	if failure != nil && failure.Detail != nil {
+		// Its own words name another trouble: a lost sign-in under a plan that ran out is still cured by signing in.
+		switch agentproblem.Read(*failure.Detail).Kind {
+		case agentproblem.Unknown, agentproblem.Limit, agentproblem.RateLimit:
+		default:
+			return feed.Limit{}, false
+		}
+	}
+	reset := c.d.LimitReset(c.rec.Provider, c.profile(), now)
 	if reset <= ms(now) {
 		return feed.Limit{}, false
 	}
@@ -125,7 +162,7 @@ func (c *conv) hold(l feed.Limit, now time.Time) {
 	h := &wire.LimitHold{Provider: c.rec.Provider, Window: l.Window, At: ms(now)}
 	reset := l.ResetsAt
 	if reset <= ms(now) && c.d.LimitReset != nil && !c.onProfile() {
-		if r := c.d.LimitReset(c.rec.Provider, now); r > reset {
+		if r := c.d.LimitReset(c.rec.Provider, c.profile(), now); r > reset {
 			reset = r
 		}
 	}

@@ -28,6 +28,15 @@ type Service struct {
 	Local *Discoverer
 	// OnChange is told after the registry changed: what happened ("created", "updated", "removed") to which provider.
 	OnChange func(what string, before, after *Provider)
+	// Unique: the safe is shared by the person's machines, so ids and the names of keys are made one of a kind.
+	Unique func() bool
+	// Following: the accounts follow the person's list in the hub (shared.go), so a removal is told to the others.
+	Following func() bool
+	// Named says whether an account of the person's list names a secret; known is false when the list was not read, or
+	// may have changed since.
+	Named func(ref string) (named, known bool)
+	// OnEdit is told after the person, or an agent for them, changed an account.
+	OnEdit func()
 }
 
 func (s *Service) prober() *Prober {
@@ -58,10 +67,14 @@ func (s *Service) ViewOf(p Provider) View {
 	if models == nil {
 		models = []Model{}
 	}
-	return View{ID: p.ID, Name: p.Name, BaseURL: p.BaseURL, Host: p.Host(), API: p.API, Preset: p.Preset,
+	v := View{ID: p.ID, Name: p.Name, BaseURL: p.BaseURL, Host: p.Host(), API: p.API, Preset: p.Preset,
 		HasKey: s.holds(p.KeyRef), Models: models, ModelsAt: p.ModelsAt, ClaudeCLI: p.ClaudeCLI() || p.Proxied(), Proxied: p.Proxied(),
-		Group: p.Group(), Default: p.Default, Managed: p.Origin != "", Env: s.envView(p.Env), Proxy: ShownProxy(p.Proxy),
+		Group: p.Group(), Default: p.Default, Managed: p.Origin != "", Shared: p.SharedID != "" && s.following(), Env: s.envView(p.Env), Proxy: ShownProxy(p.Proxy),
 		CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt}
+	if !p.Texts.Empty() {
+		v.Texts, v.Description = &p.Texts, Localized(p.Texts.Description)
+	}
+	return v
 }
 
 // List is the providers as the page sees them.
@@ -80,12 +93,12 @@ func (s *Service) List() ([]View, error) {
 // Get is one provider as the registry keeps it.
 func (s *Service) Get(id string) (Provider, error) { return s.Store.Get(id) }
 
-// Key is the provider's key from the safe; "" for a provider that takes none.
+// Key is the provider's key from the safe, for its own server; "" for a provider that takes none.
 func (s *Service) Key(p Provider) (string, error) {
 	if !s.holds(p.KeyRef) {
 		return "", nil
 	}
-	return s.Secrets.Reveal(p.KeyRef)
+	return s.Secret(p.KeyRef, p.BaseURL)
 }
 
 // Input is the form of a new provider. Key may be empty: a local server takes none.
@@ -118,7 +131,7 @@ func (s *Service) Create(in Input) (View, error) {
 	if !in.API.Valid() || in.Preset == PresetLocal && in.API == APIHiggsfield {
 		return View{}, refuse(ReasonBadAPI)
 	}
-	if !validPreset(in.Preset) {
+	if !KnownPreset(in.Preset) {
 		in.Preset = ""
 	}
 	key, err := cleanKeyFor(in.API, in.Key)
@@ -127,9 +140,7 @@ func (s *Service) Create(in Input) (View, error) {
 	}
 	if len(in.Models) == 0 {
 		// The template knows the models of a vendor whose address lists none.
-		if k := slices.IndexFunc(presets, func(p Preset) bool { return p.ID == in.Preset }); k >= 0 {
-			in.Models = slices.Clone(presets[k].Models)
-		}
+		in.Models = presetModels(in.Preset)
 	}
 	models, err := cleanModels(in.Models)
 	if err != nil {
@@ -146,24 +157,15 @@ func (s *Service) Create(in Input) (View, error) {
 		}
 		// Another account of a provider the person has already: it is told apart by a number until it is given a name.
 		name = freeName(body.Providers, name)
-		id := slug(name)
-		taken := func(id string) bool {
+		id := s.newID(name, func(id string) bool {
 			return slices.ContainsFunc(body.Providers, func(p Provider) bool { return p.ID == id })
-		}
-		if id == "" || taken(id) {
-			stem := id
-			if stem == "" {
-				stem = "provider"
-			}
-			for id = stem + "-" + randomHex(3); taken(id); id = stem + "-" + randomHex(3) {
-			}
-		}
+		})
 		now := s.Store.now()
 		made = Provider{ID: id, Name: name, BaseURL: base, API: in.API, Preset: in.Preset, Models: models, Proxy: proxy, CreatedAt: now, UpdatedAt: now}
 		if key != "" {
 			made.KeyRef = "provider-" + id + "-key"
-			if err := s.Secrets.Put(made.KeyRef, key); err != nil {
-				return &Refusal{Reason: ReasonFailed, Err: err}
+			if err := s.put(made.KeyRef, key, made.BaseURL); err != nil {
+				return err
 			}
 		}
 		body.Providers = append(body.Providers, made)
@@ -172,9 +174,13 @@ func (s *Service) Create(in Input) (View, error) {
 		return nil
 	})
 	if err != nil {
+		if made.KeyRef != "" {
+			_ = s.Secrets.Remove(made.KeyRef)
+		}
 		return View{}, err
 	}
 	s.changed("created", nil, &made)
+	s.edited()
 	return s.ViewOf(made), nil
 }
 
@@ -198,7 +204,11 @@ type Patch struct {
 // brings its own.
 func (s *Service) Update(id string, patch Patch) (View, error) {
 	var before, after Provider
+	// Secrets change around the write of the registry: new ones are put before it, and the ones it does not name any
+	// more go after it.
+	var left, made []string
 	err := s.Store.change(func(body *fileBody) error {
+		left = nil
 		i := slices.IndexFunc(body.Providers, func(p Provider) bool { return p.ID == id })
 		if i < 0 {
 			return refuse(ReasonNotFound)
@@ -218,6 +228,9 @@ func (s *Service) Update(id string, patch Patch) (View, error) {
 			}
 			if slices.ContainsFunc(body.Providers, func(x Provider) bool { return x.ID != id && sameName(x.Name, name) }) {
 				return refuse(ReasonNameTaken)
+			}
+			if name != p.Name {
+				p.SharedName = ""
 			}
 			p.Name = name
 		}
@@ -245,10 +258,9 @@ func (s *Service) Update(id string, patch Patch) (View, error) {
 		}
 		// A key is saved for one server. An address that moves to another server drops it, unless the patch brings the
 		// key of the new one: the old key is never sent to a server the person did not give it to.
-		if !sameServer(before.BaseURL, p.BaseURL) && patch.Key == nil && p.KeyRef != "" {
-			if p.owns(p.KeyRef) {
-				_ = s.Secrets.Remove(p.KeyRef)
-			}
+		elsewhere := !sameServer(before.BaseURL, p.BaseURL)
+		var puts []typedValue
+		if elsewhere && patch.Key == nil {
 			p.KeyRef = ""
 		}
 		if patch.Models != nil {
@@ -263,20 +275,11 @@ func (s *Service) Update(id string, patch Patch) (View, error) {
 			if err != nil {
 				return err
 			}
-			switch {
-			case key != "":
+			p.KeyRef = ""
+			if key != "" {
 				// A key typed here is kept under the registry's own name: a secret that was only named is not overwritten.
-				if !p.owns(p.KeyRef) {
-					p.KeyRef = "provider-" + p.ID + "-key"
-				}
-				if err := s.Secrets.Put(p.KeyRef, key); err != nil {
-					return &Refusal{Reason: ReasonFailed, Err: err}
-				}
-			case p.KeyRef != "":
-				if p.owns(p.KeyRef) {
-					_ = s.Secrets.Remove(p.KeyRef)
-				}
-				p.KeyRef = ""
+				p.KeyRef = s.secretName(p, "key", before.KeyRef, elsewhere)
+				puts = append(puts, typedValue{p.KeyRef, key})
 			}
 		}
 		if patch.Proxy != nil && *patch.Proxy != ShownProxy(p.Proxy) {
@@ -287,13 +290,34 @@ func (s *Service) Update(id string, patch Patch) (View, error) {
 			p.Proxy = proxy
 		}
 		if patch.Env != nil {
-			env, err := s.applyEnv(p.ID, p.Env, *patch.Env)
+			env, err := s.applyEnv(p, *patch.Env, elsewhere)
 			if err != nil {
 				return err
 			}
-			p.Env = env
+			p.Env, left = env.vars, env.left
+			puts = append(puts, env.puts...)
+		} else if elsewhere {
+			p.Env = slices.DeleteFunc(slices.Clone(p.Env), func(v EnvVar) bool {
+				if !v.Secret || !s.bars(v.Ref, p.BaseURL) {
+					return false
+				}
+				left = append(left, v.Ref)
+				return true
+			})
 		}
-		p.UpdatedAt = s.Store.now()
+		if before.KeyRef != "" && before.KeyRef != p.KeyRef {
+			left = append(left, before.KeyRef)
+		}
+		// The safe changes only when the whole patch is taken.
+		for _, v := range puts {
+			if err := s.put(v.ref, v.value, p.BaseURL); err != nil {
+				return err
+			}
+			if !slices.Contains(before.secretRefs(), v.ref) {
+				made = append(made, v.ref)
+			}
+		}
+		p.UpdatedAt = later(s.Store.now(), before.UpdatedAt)
 		if patch.Default != nil && *patch.Default {
 			for j := range body.Providers {
 				if body.Providers[j].Group() == p.Group() {
@@ -309,15 +333,22 @@ func (s *Service) Update(id string, patch Patch) (View, error) {
 		return nil
 	})
 	if err != nil {
+		// Nothing names the new ones: the account is as it was.
+		for _, ref := range made {
+			_ = s.Secrets.Remove(ref)
+		}
 		return View{}, err
 	}
+	s.drop(before, slices.DeleteFunc(left, func(ref string) bool { return slices.Contains(after.secretRefs(), ref) }))
 	s.changed("updated", &before, &after)
+	s.edited()
 	return s.ViewOf(after), nil
 }
 
-// Remove deletes a provider and its key.
+// Remove deletes a provider and its key. One that is in the person's list leaves their other machines too (shared.go).
 func (s *Service) Remove(id string) error {
 	var gone Provider
+	var left []string
 	err := s.Store.change(func(body *fileBody) error {
 		i := slices.IndexFunc(body.Providers, func(p Provider) bool { return p.ID == id })
 		if i < 0 {
@@ -327,6 +358,7 @@ func (s *Service) Remove(id string) error {
 		if gone.Origin != "" {
 			return refuse(ReasonManaged)
 		}
+		left = s.unlist(body, gone)
 		body.Providers = slices.Delete(body.Providers, i, i+1)
 		// The default account is gone: the one added first among the rest of its provider takes its place.
 		settleDefaults(body.Providers)
@@ -335,13 +367,9 @@ func (s *Service) Remove(id string) error {
 	if err != nil {
 		return err
 	}
-	// A secret that was only named (by an agent, or by the person) is the person's and stays in the safe.
-	for _, ref := range gone.secretRefs() {
-		if gone.owns(ref) {
-			_ = s.Secrets.Remove(ref)
-		}
-	}
+	s.drop(gone, left)
 	s.changed("removed", &gone, nil)
+	s.edited()
 	return nil
 }
 
@@ -411,6 +439,20 @@ func (s *Service) RefreshCatalogs(ctx context.Context) {
 	}
 }
 
+// Reach asks a saved provider for its list of models and keeps nothing: whether a chat on it would be answered. It never
+// sends a message, so it costs nothing; a provider that lists no models passes (Check.Reason is CheckWrongAPI then).
+func (s *Service) Reach(ctx context.Context, id string) (Check, error) {
+	p, err := s.Store.Get(id)
+	if err != nil {
+		return Check{}, err
+	}
+	key, err := s.Key(p)
+	if err != nil {
+		return Check{}, &Refusal{Reason: ReasonFailed, Err: err}
+	}
+	return s.prober().Via(p.Proxy).check(ctx, p.BaseURL, p.API, key, false), nil
+}
+
 // Check asks a saved provider for its models and, when it answers, keeps them.
 func (s *Service) Check(ctx context.Context, id string) (Check, error) {
 	return s.check(ctx, id, true)
@@ -447,6 +489,7 @@ func (s *Service) check(ctx context.Context, id string, interactive bool) (Check
 		if before.Origin != "" && len(before.ManagedModels) > 0 {
 			models = offeredModels(before.ManagedModels, got.Models)
 		}
+		models = before.described(models)
 		body.Providers[i].Models, body.Providers[i].ModelsAt = models, s.Store.now()
 		after = body.Providers[i]
 		return nil

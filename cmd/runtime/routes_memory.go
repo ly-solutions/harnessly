@@ -4,107 +4,29 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"os"
-	"path/filepath"
-	"strings"
-	"sync/atomic"
 	"time"
 
-	"github.com/ly-solutions/harnessly/internal/agents"
 	"github.com/ly-solutions/harnessly/internal/gate"
+	"github.com/ly-solutions/harnessly/internal/hubproto"
 	"github.com/ly-solutions/harnessly/internal/memsync"
 )
 
-// The person's Claude Code memory, the same on all of the person's machines (docs/hub/memory-sync.md). It is on when
-// RUNTIME_MEMORY_SYNC_URL names the memory relay of this machine's agent (http://127.0.0.1:<agent port>/memory) and
-// the hub keeps memory (HUB_MEMORY_SYNC=on).
+// The routes of the person's Claude Code memory (memory_follow.go, docs/hub/memory-sync.md) for the harnessly CLI. The
+// page has it in routes_sync.go.
 //
-//	before a Claude conversation starts   the memory of its project is pulled and pushed (5 s at most)
-//	GET  /api/cli/memory                  the last sync (harnessly memory status)
+//	GET  /api/cli/memory                  {enabled, last, state, waiting} (harnessly memory status)
 //	POST /api/cli/memory/sync {cwd}       sync again: the project in cwd, or every project synced before
-
-type memoryService struct {
-	syncer   *memsync.Syncer
-	projects string
-	report   string
-	// localFolders: a folder without a git remote syncs under its path (RUNTIME_MEMORY_LOCAL_FOLDERS=on).
-	localFolders bool
-}
-
-// memorySync is the service when memory sync is on; the launcher reads it before each start.
-var memorySync atomic.Pointer[memoryService]
-
-const memorySyncAtStart = 5 * time.Second
-
-func newMemoryService(d deps) *memoryService {
-	u := strings.TrimSpace(os.Getenv("RUNTIME_MEMORY_SYNC_URL"))
-	if u == "" || len(d.Secret) == 0 {
-		return nil
-	}
-	return &memoryService{
-		syncer:   &memsync.Syncer{Client: &memsync.HTTPClient{URL: u, Secret: d.Secret}},
-		projects: filepath.Join(env("CLAUDE_CONFIG_DIR", filepath.Join(d.Home, ".claude")), "projects"),
-		report:   filepath.Join(d.DataDir, "v2", "memory-sync.json"),
-
-		localFolders: env("RUNTIME_MEMORY_LOCAL_FOLDERS", "") == "on",
-	}
-}
-
-func (m *memoryService) save(rep memsync.Report) {
-	raw, _ := json.MarshalIndent(rep, "", "  ")
-	_ = os.MkdirAll(filepath.Dir(m.report), 0o700)
-	tmp := m.report + ".tmp"
-	if os.WriteFile(tmp, raw, 0o600) == nil {
-		_ = os.Rename(tmp, m.report)
-	}
-}
-
-func (m *memoryService) last() *memsync.Report {
-	raw, err := os.ReadFile(m.report)
-	if err != nil {
-		return nil
-	}
-	var rep memsync.Report
-	if json.Unmarshal(raw, &rep) != nil {
-		return nil
-	}
-	return &rep
-}
-
-// sync syncs the project in cwd, or every project synced before when cwd is "".
-func (m *memoryService) sync(ctx context.Context, cwd string) memsync.Report {
-	var projects []memsync.Project
-	if cwd == "" {
-		projects = memsync.Known(m.projects)
-	} else if id := memsync.FolderID(ctx, cwd, m.localFolders); id != "" {
-		projects = []memsync.Project{{ID: id, Dir: memsync.MemoryDir(m.projects, cwd)}}
-	}
-	rep := m.syncer.Sync(ctx, projects)
-	m.save(rep)
-	return rep
-}
-
-// memoryBeforeAgent is the launcher's BeforeAgent: a Claude conversation starts with its person's memory.
-func memoryBeforeAgent(provider, cwd string) {
-	m := memorySync.Load()
-	if m == nil || provider != agents.Claude || cwd == "" {
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), memorySyncAtStart)
-	defer cancel()
-	rep := m.sync(ctx, cwd)
-	if len(rep.Errors) > 0 || len(rep.Conflicts) > 0 {
-		coreLog("warn", "memory sync", "cwd", cwd, "conflicts", len(rep.Conflicts), "errors", rep.Errors)
-	}
-}
 
 type memoryStatus struct {
 	Enabled bool            `json:"enabled"`
 	Last    *memsync.Report `json:"last"`
+	// State is what is true of the sync now, Waiting the projects the hub has notes of and this machine no folder.
+	State   *syncView                `json:"state,omitempty"`
+	Waiting []hubproto.MemoryProject `json:"waiting,omitempty"`
 }
 
 func memoryRoutes(d deps) []gate.Route {
-	m := newMemoryService(d)
+	m := memoryFor(d)
 	if m != nil {
 		memorySync.Store(m)
 	}
@@ -119,9 +41,9 @@ func memoryRoutes(d deps) []gate.Route {
 	}
 	return []gate.Route{
 		route("/api/cli/memory", func(w http.ResponseWriter, r *http.Request) {
-			st := memoryStatus{Enabled: m != nil}
-			if m != nil {
-				st.Last = m.last()
+			st := memoryStatus{Enabled: m.served()}
+			if m.served() {
+				st.Last, st.State, st.Waiting = m.last(), m.view(), m.missing()
 			}
 			peerJSON(w, http.StatusOK, st)
 		}),
@@ -130,7 +52,7 @@ func memoryRoutes(d deps) []gate.Route {
 				peerJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "POST {cwd}"})
 				return
 			}
-			if m == nil {
+			if !m.served() {
 				peerJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "memory sync is off on this machine (RUNTIME_MEMORY_SYNC_URL is not set)"})
 				return
 			}
@@ -140,7 +62,7 @@ func memoryRoutes(d deps) []gate.Route {
 			_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&b)
 			ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 			defer cancel()
-			peerJSON(w, http.StatusOK, m.sync(ctx, b.Cwd))
+			peerJSON(w, http.StatusOK, m.byHand(ctx, b.Cwd))
 		}),
 	}
 }

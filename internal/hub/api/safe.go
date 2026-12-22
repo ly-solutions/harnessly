@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/ly-solutions/harnessly/internal/hub/features"
 	"github.com/ly-solutions/harnessly/internal/hub/httpx"
@@ -18,6 +19,9 @@ import (
 	"github.com/ly-solutions/harnessly/internal/hubproto"
 	"github.com/ly-solutions/harnessly/internal/secrets"
 )
+
+// errPersonChanged: the machine asks for one person and is another's by now. It has to ask whose it is again.
+var errPersonChanged = httpx.New(http.StatusConflict, hubproto.CodePersonChanged, "У машины сменился владелец")
 
 var errSafeOff = httpx.New(http.StatusNotFound, "not_enabled", "Сейф хаба не включён")
 
@@ -29,6 +33,10 @@ var safeAudit = map[string]string{
 	hubproto.SecretsRef:    "secret.ref",
 	hubproto.SecretsConn:   "secret.conn",
 }
+
+// secretReadWindow is how long the reads of one secret by one machine with one outcome stay one line of the journal: a
+// runtime reads its records again in the background every few minutes, and those reads were nearly the whole journal.
+const secretReadWindow = time.Hour
 
 // agentSecrets is POST /agent/secrets: a machine, proving itself with its own key over the body, reads or changes the
 // secrets of its owner in the hub's safe (docs/safe.md, "The hub's safe"). The folder is the hub's choice, from the
@@ -65,7 +73,13 @@ func (h *Hub) agentSecrets(w http.ResponseWriter, r *http.Request) error {
 	if h.Safe == nil || !h.Features.On(ctx, org, features.SecretsVault) {
 		return errSafeOff
 	}
-	if secrets.ValidSysName(req.Name) && !h.sysRecordOn(ctx, req.Name, m.CreatedBy, m.ID) {
+	if req.Op == hubproto.SecretsWho {
+		return h.safeWho(w, r, m)
+	}
+	if req.Person != "" && req.Person != hubproto.PersonTag(m.CreatedBy) {
+		return errPersonChanged
+	}
+	if secrets.ValidSysName(req.Name) && !h.sysRecordOn(ctx, req.Name, m.CreatedBy, m.ID, req.Person != "") {
 		return safeError(&secrets.Refusal{Reason: secrets.ReasonDenied})
 	}
 	broker := h.Safe
@@ -77,7 +91,7 @@ func (h *Hub) agentSecrets(w http.ResponseWriter, r *http.Request) error {
 		broker = broker.For(refs)
 	}
 	names, data, err := broker.Do(ctx, m.CreatedBy, req)
-	if action, ok := safeAudit[req.Op]; ok {
+	if action, ok := safeAudit[req.Op]; ok && !quietRead(req, err) {
 		target := req.Name
 		if req.Op == hubproto.SecretsRef {
 			target = req.Path
@@ -87,11 +101,18 @@ func (h *Hub) agentSecrets(w http.ResponseWriter, r *http.Request) error {
 			outcome = secrets.ReasonOf(err)
 		}
 		// The journal is the hub's record of who got what; a failure to write it is logged, not shown to the machine.
-		if aerr := h.db.S().AddAudit(ctx, &store.AuditEvent{
+		line := &store.AuditEvent{
 			OrgID: sp.OrgID, SpaceID: sp.ID, ActorID: m.CreatedBy, ScopeKind: store.ScopeTenant, ScopeID: sp.ID,
 			Action: action, TargetKind: "secret", TargetID: target,
-			After: mustJSON(map[string]string{"machine": m.ID, "outcome": outcome}),
-		}); aerr != nil {
+			After: mustJSON(map[string]string{"machine": m.ID, "outcome": outcome}), At: time.Now().UTC(),
+		}
+		var aerr error
+		if req.Op == hubproto.SecretsRead {
+			_, aerr = h.db.S().AddRepeatedRead(ctx, line, line.At.Add(-secretReadWindow))
+		} else {
+			aerr = h.db.S().AddAudit(ctx, line)
+		}
+		if aerr != nil {
 			h.log.Warn("safe: journal not written", "machine", m.ID, "action", action, "err", aerr)
 		}
 	}
@@ -100,6 +121,35 @@ func (h *Hub) agentSecrets(w http.ResponseWriter, r *http.Request) error {
 		return safeError(err)
 	}
 	return writeSealed(w, r, m, names, data)
+}
+
+// quietRead: a machine looks at its person's lists every few minutes. They hold no secret, and the journal would hold
+// little else: a look that was answered, the answer that there is no list yet among them, is not written there. Every
+// change of a list is.
+func quietRead(req hubproto.SecretsRequest, err error) bool {
+	return (err == nil || secrets.ReasonOf(err) == secrets.ReasonNotFound) && req.Op == hubproto.SecretsRead && secrets.ValidSysName(req.Name)
+}
+
+// safeWho answers whose machine asks: a tag of its owner, whether somebody else had it before, and since when it is
+// theirs. AdmitSecrets has refused a revoked or disabled machine, one its owner did not accept and one whose owner is
+// off; a machine nobody owns passes there and is refused here.
+func (h *Hub) safeWho(w http.ResponseWriter, r *http.Request, m store.Machine) error {
+	if m.CreatedBy == "" {
+		return safeError(&secrets.Refusal{Reason: secrets.ReasonDenied})
+	}
+	if _, err := h.db.S().UserByID(r.Context(), m.CreatedBy); errors.Is(err, store.ErrNotFound) {
+		return safeError(&secrets.Refusal{Reason: secrets.ReasonDenied})
+	} else if err != nil {
+		return err
+	}
+	out := hubproto.SecretsAnswer{Person: hubproto.PersonTag(m.CreatedBy)}
+	before, since := m.Before()
+	if out.Handed = before != ""; since != nil {
+		out.Since = since.UnixMilli()
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	httpx.WriteJSON(w, http.StatusOK, out)
+	return nil
 }
 
 // writeSealed answers a request of the safe: the names, or the data sealed to the machine's key and to the request.
@@ -123,18 +173,35 @@ func writeSealed(w http.ResponseWriter, r *http.Request, m store.Machine, names 
 	return nil
 }
 
-// sysRecordOn says whether a machine may keep harnessly's record name in its owner's folder: each record ships dark
-// behind its rollout switch, by the owner and the machine (docs/hub/rollout-switches.md).
-func (h *Hub) sysRecordOn(ctx context.Context, name, ownerID, machineID string) bool {
-	feature := map[string]string{secrets.SysConnections: switches.ConnectionsShared, secrets.SysProviders: switches.ConnectionsShared}[name]
-	if feature == "" || h.Switches == nil {
+// sysSwitches are the rollout switches each of harnessly's records needs. Both records lay behind connections-shared
+// before the accounts had a switch of their own, so a row that turned it off still blocks both.
+var sysSwitches = map[string][]string{
+	secrets.SysConnections: {switches.ConnectionsShared},
+	secrets.SysProviders:   {switches.ConnectionsShared, switches.ProvidersShared},
+}
+
+// sysRecordOn says whether a machine may keep harnessly's record name in its owner's folder: every switch of the
+// record is on, by the owner and the machine (docs/hub/rollout-switches.md). A machine that did not name the person it
+// reads or writes for (named: false) is of before the question and does not know what on it is a previous owner's: it
+// gets a record only where a row turned the lists on for it, as before they were on by themselves.
+func (h *Hub) sysRecordOn(ctx context.Context, name, ownerID, machineID string, named bool) bool {
+	need := sysSwitches[name]
+	if len(need) == 0 || h.Switches == nil {
 		return false
 	}
 	u, err := h.db.S().UserByID(ctx, ownerID)
 	if err != nil {
 		return false
 	}
-	return h.Switches.On(ctx, feature, u.Email, machineID)
+	if !named && !h.Switches.RowOn(ctx, switches.ConnectionsShared, u.Email, machineID) {
+		return false
+	}
+	for _, feature := range need {
+		if !h.Switches.On(ctx, feature, u.Email, machineID) {
+			return false
+		}
+	}
+	return true
 }
 
 // refPrefixes are the folders the machines of a tenant may read as references: its own list and the one for every tenant

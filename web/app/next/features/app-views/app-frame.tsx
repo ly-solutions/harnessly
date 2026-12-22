@@ -57,6 +57,7 @@ import {
 } from '@/next/features/app-views/bridge';
 import AppFail from '@/next/features/app-views/app-fail';
 import { logCall, logKey } from '@/next/features/app-views/bridge-log';
+import { queueViewConsole, viewConsoleOf } from '@/next/features/app-views/view-console-report';
 import { bridgeLine, consoleLine, queueViewLog } from '@/next/features/app-views/view-log-report';
 import { cleanUrl, followTrace, journal, newTrace } from '@/next/core/journal';
 import {
@@ -270,6 +271,8 @@ interface IOpened {
   session: string | null;
   /** The nonce of the view's pages; null for a view the app's own server hosts. */
   nonce: string | null;
+  /** The preview slot the view is shown in, as the runtime names it. */
+  slotOrigin?: string;
 }
 
 const isSlotTarget = (target: string) =>
@@ -497,6 +500,7 @@ const AppFrame = ({
             src: withTraceParam(o.enterUrl, mount.trace),
             session: made.session,
             nonce: made.nonce,
+            slotOrigin: o.origin,
           });
         })
         .catch(failError);
@@ -599,6 +603,7 @@ const AppFrame = ({
   const session = shown?.session ?? null;
   const nonce = shown?.nonce ?? null;
   const src = shown?.src ?? null;
+  const slotOrigin = shown?.slotOrigin ?? null;
 
   // A mounted view keeps its session while nobody uses it (a pane tab left open); if the runtime lost it, mount anew.
   const renewed = session ?? (lateSession?.key === key ? lateSession.session : null);
@@ -1293,6 +1298,8 @@ const AppFrame = ({
     const logKeyOfApp = logKey(app.id, chat);
     const onMessage = (event: MessageEvent) => {
       if (event.source !== frame.contentWindow) return;
+      const logged = viewConsoleOf(event.data);
+      if (logged !== null && slotOrigin !== null) queueViewConsole(machine, slotOrigin, logged);
       const said = viewErrorOf(event.data);
       if (said === null) return;
       const failure = failureOfViewError(said, app.id);
@@ -1334,7 +1341,7 @@ const AppFrame = ({
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [frame, ready, machine, app.id, view.id, chat, key, send, mountOf]);
+  }, [frame, ready, machine, app.id, view.id, chat, key, send, mountOf, slotOrigin]);
 
   // `storage`: a key of the app's storage was written (by the agent, another view of the app, the view itself), told at
   // once from the runtime's stream. It names the scope and the key, never the value; the view reads the key again.

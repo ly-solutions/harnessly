@@ -92,10 +92,15 @@ func (n *chatNotices) notice(x convo.Notice) {
 		return
 	}
 	if x.Kind == convo.NoticeState {
+		if rec.State.K == wire.StateStopped || rec.State.K == wire.StateGone {
+			memoryAfterAgent(string(rec.Provider), rec.Cwd)
+		}
 		n.queueMirror(rec)
 		return
 	}
 	if x.Kind == convo.NoticeTurnEnded {
+		// The agent writes its notes during the turn: they go to the person's other machines a moment later.
+		memoryAfterAgent(string(rec.Provider), rec.Cwd)
 		n.after(chatSnapshotDelay, func() { n.turnEnded(rec) })
 		return
 	}

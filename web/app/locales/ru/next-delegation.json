@@ -20,6 +20,14 @@
   "next.settings.delegation.deliveryHint": "Когда работающий агент читает сообщение другого агента: на ближайшем шаге или после хода. Вопросы приходят сразу.",
   "next.settings.delegation.delivery.step": "Сразу",
   "next.settings.delegation.delivery.turn": "После хода",
+  "next.settings.delegation.answers": "Кто отвечает порученному чату",
+  "next.settings.delegation.answersHint": "На запросы разрешений и вопросы. Поручивший чат может разрешить один вызов или отказать; планы, вход, секреты и оплата остаются за вами.",
+  "next.settings.delegation.answers.person": "Только я",
+  "next.settings.delegation.answers.parent": "И поручивший чат",
   "next.delegation.made": "Сделано: {count}",
-  "next.delegation.waitingBelow": "Ждёт ответа в «{title}»"
+  "next.delegation.waitingBelow": "Ждёт ответа в «{title}»",
+  "next.delegation.standing": "Субагенты этого чата работают на: {model}",
+  "next.delegation.standingReset": "Сбросить",
+  "next.delegation.standingDefault": "по умолчанию для новых чатов",
+  "next.delegation.standingAbove": "задано в чате выше"
 }

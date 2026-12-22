@@ -301,6 +301,7 @@ var Routes = all(
 	guarded("internal/hub/api", Agent, "memoryOwner: the machine's key and its owner",
 		"POST <hubproto.MemoryPullPath>",
 		"POST <hubproto.MemoryPutPath>",
+		"POST <hubproto.MemoryProjectsPath>",
 	),
 	guarded("internal/hub/api", Agent, "historyOwner: the machine's signature and its creator, a member of its space",
 		"POST <hubproto.HistoryReadPath>",

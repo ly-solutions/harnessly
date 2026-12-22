@@ -28,6 +28,7 @@ import (
 //
 //	GET|POST <platform>/connections, POST <platform>/connections/detect, GET <platform>/connections/resolve,
 //	PATCH|DELETE <platform>/connections/<id>, POST <platform>/connections/<id>/check,
+//	PUT|POST <platform>/connections/sync (connections_sync.go),
 //	GET|POST <platform>/connections/<id>/issues|pages, GET|PATCH <platform>/connections/<id>/issue|page,
 //	POST <platform>/connections/<id>/issue/comments, GET <platform>/connections/<id>/projects|mrs
 //	                                     the person's page: a page session, same origin
@@ -133,30 +134,6 @@ func (a *connSecrets) Reveal(name string) (string, error) {
 	return values[name], nil
 }
 
-// connRecord is the person's record of their connections in the hub's safe (sys/connections of their folder).
-type connRecord struct{ remote *secrets.Remote }
-
-func (c connRecord) ReadIndex() (string, error) {
-	v, err := c.remote.ReadSys(secrets.SysConnections)
-	switch {
-	case err == nil:
-		return v, nil
-	case secrets.ReasonOf(err) == secrets.ReasonNotFound:
-		return "", nil
-	case secrets.ReasonOf(err) == secrets.ReasonDenied:
-		return "", fmt.Errorf("%w: the hub keeps no list of connections for this machine", connections.ErrDenied)
-	}
-	return "", err
-}
-
-func (c connRecord) WriteIndex(v string) error {
-	err := c.remote.WriteSys(secrets.SysConnections, v)
-	if secrets.ReasonOf(err) == secrets.ReasonDenied {
-		return fmt.Errorf("%w: the hub keeps no list of connections for this machine", connections.ErrDenied)
-	}
-	return err
-}
-
 // loadConnAdapters registers the declared connection adapters once per process.
 var loadConnAdapters sync.Once
 
@@ -182,9 +159,10 @@ func connectionsFor(d deps) *connections.Service {
 	sec.svc = s
 	// With the hub's safe the credentials are already in the person's folder; the list goes there too, so a new machine
 	// of the person has their connections. The hub keeps it behind its switch connections-shared.
-	if r, ok := sf.store.Primary.(*secrets.Remote); ok && sf.where.Mode == safeModeHub {
-		s.SetShared(connRecord{r})
-	}
+	s.Log = syncLog
+	s.SetFollowing(connSwitch(d).on)
+	sf.conns = sec
+	shareConnections(s, sf)
 	connsFor[d.CLI] = s
 	return s
 }
@@ -372,6 +350,11 @@ func connectionRoutesOf(d deps, cs *connections.Service) []gate.Route {
 		out := map[string]any{"connections": conns, "kinds": kinds}
 		if strict {
 			out["accountSelection"] = true
+		}
+		if v := connSyncView(d, cs); v != nil {
+			out["sync"] = v
+			// The ones the person's other machines have too.
+			out["shared"] = append([]string{}, cs.SharedIDs()...)
 		}
 		connJSON(w, http.StatusOK, out)
 	}
@@ -773,6 +756,9 @@ func connectionRoutesOf(d deps, cs *connections.Service) []gate.Route {
 				return
 			}
 			resolve(w, r)
+			return
+		case rest == "sync":
+			connSyncRoute(d, cs, w, r)
 			return
 		}
 		id, what, _ := strings.Cut(rest, "/")

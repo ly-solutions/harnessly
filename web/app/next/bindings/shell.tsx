@@ -189,6 +189,7 @@ import {
   useResumeDialog,
 } from '@/next/bindings/shell-dialogs';
 import { useAppUpdate } from '@/next/bindings/use-app-update';
+import { useCodexResetNotice } from '@/next/bindings/use-codex-reset-notice';
 import { useRelease } from '@/next/bindings/use-release';
 import ReleaseNotice from '@/next/features/update/release-notice';
 import ShellNotice from '@/next/features/update/shell-notice';
@@ -819,6 +820,7 @@ const Shell = ({ owner }: IShellProps) => {
   const now = useClock();
   useCentralList();
   const update = useAppUpdate(routePath(route));
+  useCodexResetNotice();
   const release = useRelease(model.active);
   const currentId = route.kind === ROUTE.chat ? route.id : null;
   // a new chat that waits in the hub for its machine has an address of its own.

@@ -239,3 +239,23 @@ func TestCodexLoginTranscriptReplacesOnlyItsOwnWindows(t *testing.T) {
 		t.Fatalf("limits: %+v", got)
 	}
 }
+
+// A chat waits for the reset of the sign-in it runs on: another one of Codex, or the main one.
+func TestAChatsPlanLimitsAreOfItsOwnSignIn(t *testing.T) {
+	dir := t.TempDir()
+	c := &core{cfg: coreConfig{DataDir: dir}, limits: &limits.Cache{File: filepath.Join(dir, "rate-limits.json")}}
+	usedUp := func(resets float64) limits.Data {
+		return limits.Data{"ts": 1000.0, "five_hour": limits.Data{"used_percentage": 100.0, "resets_at": resets}}
+	}
+	if _, err := c.limits.Write("codex", usedUp(2000)); err != nil {
+		t.Fatal(err)
+	}
+	if err := profileCacheFor(dir).Put(limits.Account{Profile: "cx-second"}, usedUp(3000), 1000); err != nil {
+		t.Fatal(err)
+	}
+	for profile, want := range map[string]float64{"": 2000, "cx-second": 3000, "cx-third": 0} {
+		if got := limits.ExhaustedReset(c.planLimits(wire.ProviderCodex, profile), 1500); got != want {
+			t.Errorf("%q: resets at %v, want %v", profile, got, want)
+		}
+	}
+}

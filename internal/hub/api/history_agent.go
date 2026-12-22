@@ -104,6 +104,7 @@ func (h *Hub) agentHistoryRead(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	page.Entries = h.History.FillPictures(r.Context(), page.MachineID, in.Conversation, page.Entries)
 	httpx.WriteJSON(w, http.StatusOK, hubproto.HistoryPage{MachineID: page.MachineID, Conversation: page.Conversation, Turns: page.Turns, Entries: page.Entries, BeforeTurnID: page.BeforeTurnID, Complete: page.Complete})
 	return nil
 }

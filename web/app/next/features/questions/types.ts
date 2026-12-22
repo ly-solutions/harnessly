@@ -2,14 +2,15 @@
 // (re-exports once it is on this branch).
 import type { EntryId, Ms } from '@/next/features/chat/types';
 
-export type GateCloseReason = 'agent-moved-on' | 'chat-about' | 'turn-ended' | 'agent-gone';
+export type GateCloseReason =
+  'agent-moved-on' | 'chat-about' | 'turn-ended' | 'agent-gone' | 'answered-in-terminal' | 'expired';
 
 export type GateRefusal = 'menu-unmatched';
 
 export type GateState =
   | { k: 'open'; refused?: GateRefusal; autoDenyAt?: Ms }
   | { k: 'answering'; opId: string }
-  | { k: 'answered'; at: Ms; byDevice: string }
+  | { k: 'answered'; at: Ms; byDevice: string; byChat?: string }
   | { k: 'closed'; reason: GateCloseReason };
 
 export interface QuestionItem {

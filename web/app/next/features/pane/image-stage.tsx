@@ -24,6 +24,8 @@ interface IImageStageProps {
   src: string;
   name: string;
   onSelection?: (selection: IFileSelection | null) => void;
+  /** The browser did not take the picture. */
+  onFailed?: () => void;
   /** The field the marked picture goes to (the chat the pane is beside). */
   markTo?: DraftKey;
 }
@@ -31,7 +33,8 @@ interface IImageStageProps {
 const SMALLEST_SHARE = 0.005;
 const clampShare = (value: number) => Math.min(1, Math.max(0, value));
 
-const ImageStage = ({ src, name, onSelection, markTo }: IImageStageProps) => {
+const ImageStage = ({ src, name, onSelection, onFailed, markTo }: IImageStageProps) => {
+  const [ready, setReady] = useState(false);
   const [editing, setEditing] = useState(false);
   const annotate = useMarkupTarget({ to: markTo });
   const stage = useRef<HTMLDivElement | null>(null);
@@ -123,7 +126,17 @@ const ImageStage = ({ src, name, onSelection, markTo }: IImageStageProps) => {
         onSelection?.(null);
       }}
     >
-      <img ref={image} className="hx-deliv__image" src={src} alt={name} draggable={false} />
+      {!ready && <span className="hx-sk hx-deliv__wait" role="status" aria-label={t('next.pdf.opening')} />}
+      <img
+        ref={image}
+        className="hx-deliv__image"
+        data-ready={ready || undefined}
+        src={src}
+        alt={name}
+        draggable={false}
+        onLoad={() => setReady(true)}
+        onError={onFailed}
+      />
       {region && <div className="hx-deliv__region" ref={box} aria-hidden="true" />}
       <button
         type="button"

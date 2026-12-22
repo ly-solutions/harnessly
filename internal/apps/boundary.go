@@ -107,6 +107,10 @@ func (b *Boundary) probe(dir string) error {
 // ErrSelfSSH: the person's own login over ssh from this machine works, and such a shell is outside the wall.
 var ErrSelfSSH = errors.New("ssh from this machine to itself logs in, and a shell got that way is outside the wall")
 
+// ErrKernelGap: the wall is up, and the kernel is too old (or set up) to also close what sandbox-exec asks of it. No
+// command of bwrap's changes that.
+var ErrKernelGap = errors.New("the wall is up, but the kernel does not close every way around it")
+
 // SelfSSHFix refuses logins that come from the machine itself. sshd has no way to refuse a user in a Match block, so it
 // takes away every way of proving who one is; logins from elsewhere are as they were.
 const SelfSSHFix = `printf 'Match Address 127.0.0.0/8,::1,%s\n  PubkeyAuthentication no\n  PasswordAuthentication no\n  KbdInteractiveAuthentication no\n  HostbasedAuthentication no\n' "$(hostname -I | tr ' ' ',' | sed 's/,*$//')" | sudo tee /etc/ssh/sshd_config.d/10-no-self-login.conf && sudo systemctl reload ssh`
@@ -126,9 +130,9 @@ func (b *Boundary) Gaps() error {
 	}
 	switch abi := landlockABI(); {
 	case abi < 1:
-		return errors.New("the kernel has Landlock off: boot it with lsm=landlock,… so that the agent cannot reach a process outside the wall")
+		return fmt.Errorf("%w: Landlock is off, boot the kernel with lsm=landlock,… so that the agent cannot reach a process outside the wall", ErrKernelGap)
 	case abi < landlockScopesABI:
-		return fmt.Errorf("the kernel's Landlock is version %d: signals and abstract sockets out of the wall need 6 (Linux 6.12)", abi)
+		return fmt.Errorf("%w: its Landlock is version %d, signals and abstract sockets out of the wall need %d (Linux 6.12)", ErrKernelGap, abi, landlockScopesABI)
 	}
 	return nil
 }

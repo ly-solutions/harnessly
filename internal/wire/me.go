@@ -210,6 +210,10 @@ var VoiceEngines = []string{VoiceEngineLocal, VoiceEngineChatGPT, VoiceEngineOpe
 type VoiceSettings struct {
 	Engine string      `json:"engine"`
 	Words  []VoiceWord `json:"words"`
+	// Live: the person agreed that the ChatGPT plan's model gets the recording in pieces while they speak, before the
+	// stop, so the words come at once. false is their no, kept when another model is picked meanwhile; nil is a record from
+	// before the choice. Both get it whole after the stop.
+	Live *bool `json:"live,omitempty"`
 }
 
 // VoiceWord is a word the recognizer gets wrong: how it is written and, optionally, how it is heard.

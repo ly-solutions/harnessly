@@ -19,12 +19,14 @@ import (
 
 	"github.com/ly-solutions/harnessly/internal/agentbrowser/provision"
 	"github.com/ly-solutions/harnessly/internal/agentlogin"
+	"github.com/ly-solutions/harnessly/internal/agentnet"
 	"github.com/ly-solutions/harnessly/internal/agents"
 	"github.com/ly-solutions/harnessly/internal/agents/cliupdate"
 	"github.com/ly-solutions/harnessly/internal/apps"
 	"github.com/ly-solutions/harnessly/internal/basepkg"
 	"github.com/ly-solutions/harnessly/internal/extproviders"
 	"github.com/ly-solutions/harnessly/internal/gate"
+	"github.com/ly-solutions/harnessly/internal/hubproto"
 	"github.com/ly-solutions/harnessly/internal/preflight"
 	"github.com/ly-solutions/harnessly/internal/preview"
 	"github.com/ly-solutions/harnessly/internal/selfupdate"
@@ -33,8 +35,8 @@ import (
 
 // Settings → General → «Проверка машины»: what may quietly not work on this machine, and how to put it right.
 //
-//	GET  <platform>/machine/checks       {checks: [{id, ok, title, detail, fix_command, fixable}]}
-//	POST <platform>/machine/checks/fix   {id}: the fix of that check, then the checks again
+//	GET  <platform>/machine/checks       {checks: [{id, ok, title, detail, fix_command, fixable, …}]}
+//	POST <platform>/machine/checks/fix   {id, explicit?}: the fix of that check, then the checks again
 //
 // Every check and every fix is in the table below; the page names a check by its id and nothing else, so it can make
 // the runtime run no command of its own. A fix the button may do needs no root and touches only the account's own
@@ -51,6 +53,13 @@ type machineCheck struct {
 	FixCommand string `json:"fix_command"`
 	// Fixable: POST …/fix with this id does it.
 	Fixable bool `json:"fixable"`
+
+	// The rest is there only when the installation document says it (machine_checks_custom.go). Description and Button are
+	// in the runtime's language, Texts in both; Source is sourceInstallation for a check of the installation's own.
+	Description string      `json:"description,omitempty"`
+	Button      string      `json:"button,omitempty"`
+	Texts       *checkTexts `json:"texts,omitempty"`
+	Source      string      `json:"source,omitempty"`
 }
 
 // machineProbe is what the checks look at; a test puts its own in.
@@ -104,6 +113,14 @@ type machineProbe struct {
 	// LaunchEnvUndeclared: the machine is a hub's and its deployment has not said which variables of its own a
 	// provider's launch may not set (extproviders.ReservedPrefixesEnv; set and empty says "none").
 	LaunchEnvUndeclared func() bool
+	// Connected says the person has a connection of their own beside the agents' accounts (agent_checks.go).
+	Connected func() bool
+	// Answered says an agent finished a turn since then: its way to the model is open.
+	Answered func(cli string, since time.Time) bool
+	// Net looks whether a model's address answers through a proxy (nil for direct); nil leaves the network unchecked.
+	Net func(ctx context.Context, cli, host string, light bool, proxy *agentnet.ProxyURL) hubproto.ProviderCheck
+	// Defaults is what the machine took of the installation's settings (hub_defaults.go); nil shows nothing of them.
+	Defaults func() *defaultsState
 	// RunLogin runs a shell script in the account's login shell (used by install:* fixes).
 	RunLogin func(ctx context.Context, script string, extraEnv ...string) (preflight.LoginResult, error)
 	// EnvDir holds per-agent env files (proxy, keys) sourced before running agent installers.
@@ -233,8 +250,13 @@ func (p machineProbe) run(ctx context.Context) []machineCheck {
 			probe(eng.BinaryURL())
 		}
 	}
+	var network []machineCheck
 	wg.Add(2)
-	go func() { defer wg.Done(); tools = p.Tools() }()
+	go func() {
+		defer wg.Done()
+		tools = p.Tools()
+		network = p.networkChecks(ctx, installedAgents(tools, nativeAntigravityEnabled()))
+	}()
 	go func() { defer wg.Done(); author = p.GitIdentity() }()
 	wg.Wait()
 
@@ -256,12 +278,16 @@ func (p machineProbe) run(ctx context.Context) []machineCheck {
 		git.FixCommand = p.pkgInstall("git")
 	}
 	add(git)
-	agentCLI := machineCheck{ID: "agent_cli", OK: tools.Claude.Installed || tools.Codex.Installed, Title: "Claude Code / Codex"}
+	installed := installedAgents(tools, nativeAntigravityEnabled())
+	agentCLI := machineCheck{ID: "agent_cli", OK: len(installed) > 0, Title: "Claude Code / Codex"}
 	if !agentCLI.OK {
 		agentCLI.FixCommand = "curl -fsSL https://claude.ai/install.sh | bash"
 		agentCLI.Detail = "npm install -g @openai/codex"
 	}
 	add(agentCLI)
+	out = append(out, p.loginChecks(installed)...)
+	out = append(out, versionChecks(installed)...)
+	out = append(out, network...)
 	if p.CLIs != nil {
 		for _, c := range cliChecks(p.CLIs()) {
 			add(c)
@@ -361,6 +387,10 @@ func (p machineProbe) run(ctx context.Context) []machineCheck {
 			if err != nil {
 				wall.Detail, wall.FixCommand = err.Error(), p.boundaryFix(err)
 			}
+			if errors.Is(err, apps.ErrKernelGap) {
+				// bwrap works here: the words about installing it would send the person after the wrong thing.
+				wall.ID, wall.Title = "apps_boundary_kernel", "kernel (Landlock)"
+			}
 			add(wall)
 		}
 	}
@@ -386,11 +416,56 @@ func (p machineProbe) run(ctx context.Context) []machineCheck {
 	if c := p.previewCheck(ctx); c != nil {
 		add(*c)
 	}
+	if p.Defaults != nil {
+		out = append(out, defaultsChecks(p.Defaults())...)
+	}
 	if p.LaunchEnvUndeclared != nil && p.LaunchEnvUndeclared() {
 		add(machineCheck{ID: "launch_env_reserved", Title: extproviders.ReservedPrefixesEnv,
 			FixCommand: extproviders.ReservedPrefixesEnv + "=ACME_,WRAPPER_"})
 	}
 	return out
+}
+
+// defaultsChecks are where the machine differs from what the installation declared for it. Both appear only then: a machine
+// with a policy or a line of its own on purpose has nothing to put right unless the installation locks the value.
+func defaultsChecks(s *defaultsState) []machineCheck {
+	if s == nil {
+		return nil
+	}
+	var out []machineCheck
+	// `peers = false` is the operator's answer; a file that does not know the key is one written before it.
+	if s.of(hubproto.DefaultMessages).Why == whyPolicyUnset && s.PolicyFile != "" {
+		out = append(out, machineCheck{ID: "installation_peers_off", Title: filepath.Base(s.PolicyFile), Detail: s.PolicyFile,
+			FixCommand: appendLineCommand(s.PolicyFile, hubproto.PolicyKeyPeers+" = true")})
+	}
+	// The same for `setup`: without it neither the checks nor the providers of the document reach the machine.
+	if s.SetupUnset && s.PolicyFile != "" {
+		out = append(out, machineCheck{ID: "installation_setup_off", Title: filepath.Base(s.PolicyFile), Detail: s.PolicyFile,
+			FixCommand: appendLineCommand(s.PolicyFile, hubproto.PolicyKeySetup+" = true")})
+	}
+	var differs []string
+	for _, v := range s.Settings {
+		if v.Deviation {
+			by := v.Variable
+			if v.Why == whyRefused {
+				by = hubDefaultsEnv
+			}
+			differs = append(differs, fmt.Sprintf("machines.%s: %s, %s (%s)", v.Key, v.Installation.Value, v.Value, by))
+		}
+	}
+	if len(differs) > 0 {
+		out = append(out, machineCheck{ID: "installation_deviation", Title: s.Source, Detail: strings.Join(differs, "; ")})
+	}
+	return out
+}
+
+// appendLineCommand is the shell command that adds a line to a file, as root when this account cannot write it.
+func appendLineCommand(file, line string) string {
+	quoted := "'" + strings.ReplaceAll(file, "'", `'\''`) + "'"
+	if syscall.Access(file, 2) == nil {
+		return fmt.Sprintf(`printf '\n%s\n' >> %s`, line, quoted)
+	}
+	return fmt.Sprintf(`printf '\n%s\n' | sudo tee -a %s`, line, quoted)
 }
 
 // previewCheck is the preview_dns check, nil when the slots have no public names.
@@ -432,6 +507,9 @@ func (p machineProbe) boundaryFix(err error) string {
 	}
 	if errors.Is(err, apps.ErrSelfSSH) {
 		return apps.SelfSSHFix
+	}
+	if errors.Is(err, apps.ErrKernelGap) {
+		return ""
 	}
 	sysctl := func(name string) string {
 		if p.ReadFile == nil {
@@ -479,6 +557,9 @@ func (p machineProbe) fix(ctx context.Context, id string) error {
 	if strings.HasPrefix(id, "agent_cli_version_") && p.UpdateCLIs != nil {
 		p.UpdateCLIs(ctx)
 		return nil
+	}
+	if target, ok := strings.CutPrefix(id, "agent_cli_old_"); ok && loginCommands[target] != "" {
+		return p.install(ctx, target) // The vendor's installer puts the newest version in place.
 	}
 	if target, ok := strings.CutPrefix(id, "install:"); ok {
 		return p.install(ctx, target)
@@ -850,7 +931,11 @@ func newMachineProbe(d deps, self *selfupdate.Updater) machineProbe {
 		SetGitIdentity: func(name, email string) error { return setGitIdentity(tools.ShellPath())(name, email) },
 		LookPath:       exec.LookPath, Exists: pathExists, Invalidate: tools.Invalidate, ReadFile: os.ReadFile,
 		LaunchEnvUndeclared: func() bool { return launchEnvUndeclared(os.Getenv, os.LookupEnv) },
+		Defaults:            func() *defaultsState { return defaultsNow(d.DataDir) },
 		RunLogin:            tools.RunLogin,
+		Connected:           connectedModels(d),
+		Answered:            answeredLately(d),
+		Net:                 agentNetLook(),
 		EnvDir:              agentEnvDir(d.DataDir),
 		RefreshMachine:      d.RefreshMachine,
 		AskBasepkg: func(id string) (bool, error) {
@@ -861,7 +946,7 @@ func newMachineProbe(d deps, self *selfupdate.Updater) machineProbe {
 				return true, nil
 			}
 			if os.Getenv("HARNESSLY_BASEPKG_STATE") == "" {
-				return false, nil
+				return installOwnTool(context.Background(), d.DataDir, id)
 			}
 			return true, basepkg.Ask(inbox, time.Now())
 		},
@@ -889,16 +974,21 @@ func newMachineProbe(d deps, self *selfupdate.Updater) machineProbe {
 
 func machineCheckRoutes(d deps, self *selfupdate.Updater) []gate.Route {
 	probe := newMachineProbe(d, self)
+	if h := machineDefaults.Load(); h != nil {
+		h.followChecks(customChecksFor(d))
+	}
 	answer := func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 		defer cancel()
 		ctx = withSessionPerson(ctx, d, r)
+		installation := installationChecksOf(d)
+		own := installation.results(ctx)
 		checks := probe.run(ctx)
 		// The self-test needs tmux: without it the tmux check already says what is wrong.
 		if d.Tmux != nil && tmuxReady(checks) {
 			checks = append(checks, withScreenChecks(newSelftest(d.Tmux).run(ctx))...)
 		}
-		peerJSON(w, http.StatusOK, map[string]any{"checks": checks})
+		peerJSON(w, http.StatusOK, map[string]any{"checks": installation.merge(checks, own())})
 	}
 	return []gate.Route{
 		{
@@ -930,6 +1020,8 @@ func machineCheckRoutes(d deps, self *selfupdate.Updater) []gate.Route {
 				}
 				var body struct {
 					ID string `json:"id"`
+					// Explicit: the person pressed this check's own button.
+					Explicit bool `json:"explicit"`
 				}
 				raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<10))
 				if err == nil {
@@ -937,6 +1029,14 @@ func machineCheckRoutes(d deps, self *selfupdate.Updater) []gate.Route {
 				}
 				if err != nil {
 					peerJSON(w, http.StatusBadRequest, map[string]string{"error": "id"})
+					return
+				}
+				if strings.HasPrefix(body.ID, hubproto.CustomCheckPrefix) {
+					if status, err := fixInstallationCheck(d, body.ID, body.Explicit); err != nil {
+						peerJSON(w, status, map[string]string{"error": err.Error()})
+						return
+					}
+					answer(w, r)
 					return
 				}
 				ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 10*time.Minute)
@@ -955,6 +1055,38 @@ func machineCheckRoutes(d deps, self *selfupdate.Updater) []gate.Route {
 					probe.RefreshMachine()
 				}
 				answer(w, r)
+			}),
+		},
+		{
+			// What the installation declared for this machine and what is in force (hub_defaults.go): no secret and no address.
+			Match: func(r *http.Request) bool { return pathIs(r, platformAPI+"/machine/config") },
+			Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodGet {
+					w.Header().Set("Allow", "GET")
+					peerJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
+					return
+				}
+				if !d.SessionOK(r) {
+					peerJSON(w, http.StatusUnauthorized, map[string]string{"error": "Unauthorized"})
+					return
+				}
+				peerJSON(w, http.StatusOK, machineConfig(d))
+			}),
+		},
+		{
+			// harnessly doctor config: the same for the command on this machine.
+			Match: func(r *http.Request) bool { return pathIs(r, "/api/cli/machine/config") },
+			Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if d.CLI == nil || !d.CLI.OK(r) {
+					peerJSON(w, http.StatusForbidden, map[string]string{"error": "Forbidden"})
+					return
+				}
+				if r.Method != http.MethodGet {
+					w.Header().Set("Allow", "GET")
+					peerJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
+					return
+				}
+				peerJSON(w, http.StatusOK, machineConfig(d))
 			}),
 		},
 		{

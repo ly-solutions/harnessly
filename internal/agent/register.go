@@ -94,8 +94,13 @@ func Register(ctx context.Context, o RegisterOptions) (*MachineFile, error) {
 	if err == nil && !o.Force {
 		return nil, fmt.Errorf("this machine is already registered as %s with %s; use --force to register it again", existing.MachineID, existing.HubURL)
 	}
+	// A machine.json that is there and cannot be read is of a machine that was at work before: it is not a new one.
+	hubDefaults := errors.Is(err, os.ErrNotExist)
 	if err != nil {
 		existing = nil
+	}
+	if existing != nil {
+		hubDefaults = existing.HubDefaults || !sameHub(existing.HubURL, hub)
 	}
 
 	keys, err := newMachineKeys()
@@ -175,6 +180,7 @@ func Register(ctx context.Context, o RegisterOptions) (*MachineFile, error) {
 		now = o.Now
 	}
 	m := keys.file(out, o.Profile, now())
+	m.HubDefaults = hubDefaults
 	if err := m.validate(); err != nil {
 		return nil, fmt.Errorf("the hub's answer is not usable: %w", err)
 	}

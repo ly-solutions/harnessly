@@ -46,6 +46,8 @@
   "next.connections.rename": "Rename",
   "next.connections.disconnect": "Disconnect",
   "next.connections.disconnectSure": "Disconnect «{name}»? Agents stop reading it, and its token is removed from the safe.",
+  "next.connections.disconnectSureShared": "Disconnect «{name}»? Agents stop reading it, it leaves your other machines too, and its token is removed from the safe.",
+  "next.connections.sync.title": "Connections on all my machines",
   "next.connections.reason.denied": "The service refused these credentials — check the token and its permissions",
   "next.connections.reason.unreachable": "The service did not answer. Check the address, or try again in a minute.",
   "next.connections.reason.unknown-product": "We could not recognize this link. Paste the address of the tracker or wiki itself.",

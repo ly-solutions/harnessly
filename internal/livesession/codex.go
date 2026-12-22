@@ -64,6 +64,45 @@ func codexArgs(cfg CodexConfig, others []string) []string {
 	return append(args, cfg.Args...)
 }
 
+// CodexAlone are the arguments that leave one `codex exec` nothing to act with: no shell, web, patches or extensions, no
+// hooks, no notify program and no project notes. home is the CODEX_HOME whose config.toml the run reads, for the MCP
+// servers in it to stay off; "" when it reads none. The features go as settings, which a Codex that does not know one
+// ignores (--disable refuses to start).
+func CodexAlone(home string) []string {
+	var args []string
+	for _, f := range codexOff {
+		args = append(args, "-c", "features."+f+"=false")
+	}
+	args = append(args, "-c", `web_search="disabled"`, "-c", "include_apply_patch_tool=false", "-c", "tools.view_image=false",
+		"-c", "notify=[]", "-c", "project_doc_max_bytes=0")
+	for _, name := range personsMCPServers(home) {
+		args = append(args, "-c", "mcp_servers."+tomlKey(name)+".enabled=false")
+	}
+	return args
+}
+
+// CodexOwnProvider says whether the config.toml of home sends Codex to a provider the person set there instead of
+// OpenAI, whose models are not on that provider.
+func CodexOwnProvider(home string) bool {
+	var cfg struct {
+		Provider string `toml:"model_provider"`
+		Profile  string `toml:"profile"`
+		Profiles map[string]struct {
+			Provider string `toml:"model_provider"`
+		} `toml:"profiles"`
+	}
+	if home == "" {
+		return false
+	}
+	if _, err := toml.DecodeFile(filepath.Join(home, "config.toml"), &cfg); err != nil {
+		return false
+	}
+	if p := cfg.Profiles[cfg.Profile].Provider; p != "" {
+		cfg.Provider = p
+	}
+	return cfg.Provider != "" && cfg.Provider != "openai"
+}
+
 func tomlString(s string) string {
 	raw, _ := json.Marshal(s)
 	return string(raw)

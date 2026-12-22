@@ -227,6 +227,44 @@
   font-weight: 400;
 }
 
+/* The accounts on all the person's machines: the switch, the round by hand and what did not travel */
+.hx-extp-sync {
+  margin-bottom: 10px;
+}
+.hx-extp-sync__acts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 16px 12px;
+}
+.hx-extp-sync__acts > .hx-extp__toggle {
+  margin: 0;
+}
+.hx-extp-sync__err {
+  margin: 0 16px 12px;
+}
+.hx-extp-sync__list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0 16px 14px;
+  list-style: none;
+}
+.hx-extp-sync__left {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--hx-fg-3);
+  font-size: var(--hx-text-xs);
+  line-height: 1.45;
+}
+.hx-extp-sync__left > b {
+  color: var(--hx-fg-1);
+  font-size: var(--hx-text-sm);
+  font-weight: 500;
+}
+
 /* The variables of a launch: a name and its value in a row */
 .hx-extp__env {
   align-items: stretch;

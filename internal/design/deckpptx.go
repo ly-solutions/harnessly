@@ -8,7 +8,6 @@ import (
 	"io"
 	"math"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -25,6 +24,7 @@ type pptxRun struct {
 	Br        bool
 	Size      float64
 	Bold      bool
+	Weight    int // the board's own weight, 0 when it is not known
 	Italic    bool
 	Underline bool
 	Strike    bool
@@ -33,47 +33,94 @@ type pptxRun struct {
 	Alpha   float64
 	Font    string
 	Spacing float64
-	// Href is an optional external hyperlink (http://, https://, mailto:).
+	// Href is an optional hyperlink: an address (http://, https://, mailto:) or a slide of the deck ("#3").
 	Href string
+	// Shadow is the glow or shadow of the words; nil for none.
+	Shadow *pptxShadow
+}
+
+// pptxShadow is a shadow in the board's pixels: how far it is moved and how soft it is.
+type pptxShadow struct {
+	Color      string
+	Alpha      float64
+	X, Y, Blur float64
+}
+
+// pptxLink is a place on a slide that opens an address or a slide when pressed.
+type pptxLink struct {
+	X, Y, W, H float64
+	Href       string
 }
 
 // pptxText is a text box: its place in the board's pixels, the text's alignment ("l", "ctr", "r", "just") and line
-// height, optional reveal step/motion/delay, and the paragraph's runs. Wrap is true for a text of several lines.
+// height, how it comes and changes, and the paragraph's runs. Wrap is true for a text of several lines.
 type pptxText struct {
 	X, Y, W, H float64
 	Align      string
 	LineH      float64
-	Wrap       bool
-	Step       int
-	Motion     string
-	DelayMs    int
-	Runs       []pptxRun
+	// Indent is how much further the first line starts.
+	Indent float64
+	Wrap   bool
+	// Step is the click it comes on (0: with the slide), Enter how; Recolor and Leave are clicks after that.
+	Step    int
+	Enter   *pptxEffect
+	Recolor []pptxRecolor
+	Leave   *pptxLeave
+	Runs    []pptxRun
+}
+
+// pptxCut is how a picture or a video is shown in its box: the part cut on each side (left, top, right, bottom; 0..1)
+// and the radius of its corners.
+type pptxCut struct {
+	Crop   [4]float64
+	Radius float64
+}
+
+// fill is the picture's stretch, geometry the shape of its box of w by h.
+func (c pptxCut) fill() string {
+	if c.Crop == [4]float64{} {
+		return `<a:stretch><a:fillRect/></a:stretch>`
+	}
+	at := func(i int) int { return int(math.Round(min(max(c.Crop[i], 0), 0.99) * 100000)) }
+	return fmt.Sprintf(`<a:srcRect l="%d" t="%d" r="%d" b="%d"/><a:stretch><a:fillRect/></a:stretch>`, at(0), at(1), at(2), at(3))
+}
+
+func (c pptxCut) geometry(w, h float64) string {
+	if c.Radius < 1 || w <= 0 || h <= 0 {
+		return `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>`
+	}
+	return fmt.Sprintf(`<a:prstGeom prst="roundRect"><a:avLst><a:gd name="adj" fmla="val %d"/></a:avLst></a:prstGeom>`,
+		int(math.Round(min(c.Radius/min(w, h), 0.5)*100000)))
 }
 
 // pptxImage is an overlay picture placed on a slide (e.g. an animated GIF so it stays live instead of flattening).
 type pptxImage struct {
 	X, Y, W, H float64
-	Ext        string // lowercase without dot: "gif", "png", "jpg"
-	Data       []byte
-	Name       string
-	Step       int
-	Motion     string
-	DelayMs    int
+	pptxCut
+	// Over: it lies over the slide's videos, not under them.
+	Over  bool
+	Ext   string // lowercase without dot: "gif", "png", "jpg"
+	Data  []byte
+	Name  string
+	Step  int
+	Enter *pptxEffect
 }
 
 // pptxVideo is a playable media clip embedded on a slide, with a poster image as preview.
 type pptxVideo struct {
 	X, Y, W, H float64
-	Ext        string // lowercase without dot: "mp4", "m4v", "mov"
-	Media      []byte
-	Poster     []byte
-	PosterExt  string // "png" or "jpg"
-	Name       string
-	Autoplay   bool
-	Loop       bool
-	Muted      bool
-	DelayMs    int
-	Step       int
+	pptxCut
+	Ext       string // lowercase without dot: "mp4", "m4v", "mov"
+	Media     []byte
+	Poster    []byte
+	PosterExt string // "png" or "jpg"
+	Name      string
+	Autoplay  bool
+	Loop      bool
+	Muted     bool
+	DelayMs   int
+	Step      int
+	Enter     *pptxEffect
 }
 
 // pptxThemeSpec defines the presentation's theme colours (6-char uppercase hex) and default typeface.
@@ -94,8 +141,12 @@ type pptxThemeSpec struct {
 }
 
 type pptxSlide struct {
-	Title      string
-	Picture    []byte
+	Title   string
+	Picture []byte
+	// At is the place of the picture on the slide (x, y, w, h); zero for the whole of it. Back is the colour beside it.
+	At         [4]float64
+	Back       string
+	Links      []pptxLink
 	Images     []pptxImage
 	Texts      []pptxText
 	Videos     []pptxVideo
@@ -112,16 +163,21 @@ type pptxDeck struct {
 	Fonts  []pptxEmbeddedFont
 }
 
+// pptxStepFadeMs is how long what a click brings fades in when the board does not say.
+const pptxStepFadeMs = 360
+
 const (
-	pptxWidthEMU  = 12192000
-	pptxNSa       = "http://schemas.openxmlformats.org/drawingml/2006/main"
-	pptxNSr       = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
-	pptxNSp       = "http://schemas.openxmlformats.org/presentationml/2006/main"
-	pptxNSp14     = "http://schemas.microsoft.com/office/powerpoint/2010/main"
-	pptxRelBase   = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/"
-	pptxRelMedia  = "http://schemas.microsoft.com/office/2007/relationships/media"
-	pptxXMLHeader = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` + "\n"
-	pptxMaxBoxes  = 300
+	pptxWidthEMU = 12192000
+	// pptxSideMaxEMU is 56 inches, the longest side a slide may have.
+	pptxSideMaxEMU = 51206400
+	pptxNSa        = "http://schemas.openxmlformats.org/drawingml/2006/main"
+	pptxNSr        = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+	pptxNSp        = "http://schemas.openxmlformats.org/presentationml/2006/main"
+	pptxNSp14      = "http://schemas.microsoft.com/office/powerpoint/2010/main"
+	pptxRelBase    = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/"
+	pptxRelMedia   = "http://schemas.microsoft.com/office/2007/relationships/media"
+	pptxXMLHeader  = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` + "\n"
+	pptxMaxBoxes   = 300
 )
 
 // pptxType is the content type of a part kind.
@@ -178,8 +234,14 @@ func relsListXML(rels []pptxRel) string {
 
 func emu(px, scale float64) int { return int(math.Round(px * scale)) }
 
-func (d pptxDeck) heightEMU() int {
-	return int(math.Round(float64(pptxWidthEMU) * float64(d.H) / float64(d.W)))
+// size is the slide's size. PowerPoint opens no slide with a side over 56 inches: a long page is made smaller whole.
+func (d pptxDeck) size() (cx, cy int) {
+	w := float64(pptxWidthEMU)
+	h := w * float64(d.H) / float64(d.W)
+	if h > pptxSideMaxEMU {
+		w, h = w*pptxSideMaxEMU/h, pptxSideMaxEMU
+	}
+	return int(math.Round(w)), int(math.Round(h))
 }
 
 func pptxSizeAttr(px, scale float64) string {
@@ -226,6 +288,11 @@ func (r pptxRun) props(tag string, scale float64, lang string, linkRID string) s
 		fmt.Fprintf(&b, `<a:alpha val="%d"/>`, int(math.Round(r.Alpha*100000)))
 	}
 	b.WriteString(`</a:srgbClr></a:solidFill>`)
+	if sh := r.Shadow; sh != nil && pptxHexColor.MatchString(sh.Color) && sh.Alpha > 0 {
+		dir := math.Mod(math.Atan2(sh.Y, sh.X)*180/math.Pi+360, 360)
+		fmt.Fprintf(&b, `<a:effectLst><a:outerShdw blurRad="%d" dist="%d" dir="%d" algn="ctr" rotWithShape="0"><a:srgbClr val="%s"><a:alpha val="%d"/></a:srgbClr></a:outerShdw></a:effectLst>`,
+			maxInt(emu(sh.Blur, scale), 0), emu(math.Hypot(sh.X, sh.Y), scale), int(math.Round(dir*60000)), strings.ToUpper(sh.Color), int(math.Round(min(sh.Alpha, 1)*100000)))
+	}
 	font := r.Font
 	if font == "" {
 		font = "Arial"
@@ -233,10 +300,22 @@ func (r pptxRun) props(tag string, scale float64, lang string, linkRID string) s
 	escFont := pptxEsc(font)
 	b.WriteString(`<a:latin typeface="` + escFont + `"/><a:ea typeface="` + escFont + `"/><a:cs typeface="` + escFont + `"/>`)
 	if linkRID != "" && tag == "rPr" {
-		b.WriteString(`<a:hlinkClick r:id="` + linkRID + `"/>`)
+		b.WriteString(hlinkXML(r.Href, linkRID, true))
 	}
 	b.WriteString(`</a:` + tag + `>`)
 	return b.String()
+}
+
+// hlinkXML is a link to an address or to a slide. The words of a link keep their colour (words) instead of the theme's.
+func hlinkXML(href, rid string, words bool) string {
+	action, keep := "", ""
+	if strings.HasPrefix(href, "#") {
+		action = ` action="ppaction://hlinksldjump"`
+	}
+	if words {
+		keep = `<a:extLst><a:ext uri="{A12FA001-AC4F-418D-AE19-62706E023703}"><ahyp:hlinkClr xmlns:ahyp="http://schemas.microsoft.com/office/drawing/2018/hyperlinkcolor" val="tx"/></a:ext></a:extLst>`
+	}
+	return `<a:hlinkClick r:id="` + rid + `"` + action + `>` + keep + `</a:hlinkClick>`
 }
 
 // alignment is the paragraph's alignment, one of the four the format has; anything else is left.
@@ -270,7 +349,7 @@ func (t pptxText) xml(id int, scale float64, lang string, linkRIDs map[string]st
 		emu(x, scale), emu(t.Y, scale), maxInt(emu(w, scale), 1), maxInt(emu(t.H, scale), 1))
 	fmt.Fprintf(&b, `<p:txBody><a:bodyPr wrap="%s" lIns="0" tIns="0" rIns="0" bIns="0" rtlCol="0" anchor="t"><a:noAutofit/></a:bodyPr><a:lstStyle/>`, wrap)
 	align := t.alignment()
-	b.WriteString(`<a:p><a:pPr marL="0" indent="0" algn="` + align + `">`)
+	fmt.Fprintf(&b, `<a:p><a:pPr marL="0" indent="%d" algn="%s">`, emu(t.Indent, scale), align)
 	if t.LineH > 0 {
 		fmt.Fprintf(&b, `<a:lnSpc><a:spcPts val="%d"/></a:lnSpc>`, int(math.Round(t.LineH*scale/12700*100)))
 	}
@@ -322,235 +401,57 @@ type pptxVideoRelIDs struct {
 	media  string
 }
 
-type pptxAnimItem struct {
-	shapeID  int
-	step     int
-	motion   string
-	delayMs  int
-	isVideo  bool
-	autoplay bool
-	loop     bool
-	muted    bool
-}
-
-func slideTransitionXML(tr string) string {
-	switch strings.ToLower(strings.TrimSpace(tr)) {
-	case "fade":
-		return `<p:transition spd="med"><p:fade/></p:transition>`
-	case "slide":
-		return `<p:transition spd="med"><p:push dir="l"/></p:transition>`
-	case "zoom":
-		return `<p:transition spd="med"><p:zoom dir="in"/></p:transition>`
-	case "lift":
-		return `<p:transition spd="med"><p:push dir="u"/></p:transition>`
-	default:
-		return ""
-	}
-}
-
-func entranceEffectXML(nextTnID *int, spID int, motion string, nodeType string, delayMs int) string {
-	id := func() int {
-		v := *nextTnID
-		*nextTnID++
-		return v
-	}
-	if delayMs < 0 {
-		delayMs = 0
-	}
-	// Map Sinopia data-motion values to PowerPoint OOXML entrance presets.
-	presetID, subtype, dur := 10, 0, 450 // Fade
-	switch strings.ToLower(strings.TrimSpace(motion)) {
-	case "rise":
-		presetID, subtype, dur = 2, 4, 500 // Fly In from bottom
-	case "left":
-		presetID, subtype, dur = 2, 8, 480 // Fly In from left
-	case "right":
-		presetID, subtype, dur = 2, 2, 480 // Fly In from right
-	case "scale", "zoom":
-		presetID, subtype, dur = 23, 16, 480 // Zoom in
-	case "fade", "blur", "":
-		presetID, subtype, dur = 10, 0, 450 // Fade
-	}
-	p1, p2, p3, p4, p5 := id(), id(), id(), id(), id()
+func (d pptxDeck) slideXML(s pptxSlide, scale float64, cx, cy int, imgRels []string, vidRels []pptxVideoRelIDs, linkRIDs map[string]string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, `<p:par><p:cTn id="%d" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>`, p1)
-	fmt.Fprintf(&b, `<p:par><p:cTn id="%d" presetID="%d" presetClass="entr" presetSubtype="%d" fill="hold" nodeType="%s">`, p2, presetID, subtype, nodeType)
-	fmt.Fprintf(&b, `<p:stCondLst><p:cond delay="%d"/></p:stCondLst><p:childTnLst>`, delayMs)
-	// Make shape visible at start of entrance animation.
-	fmt.Fprintf(&b, `<p:set><p:cBhvr><p:cTn id="%d" dur="1" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst></p:cTn>`+
-		`<p:tgtEl><p:spTgt spid="%d"/></p:tgtEl><p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr>`+
-		`<p:to><p:strVal val="visible"/></p:to></p:set>`, p3, spID)
-	// Visual entrance behavior.
-	switch presetID {
-	case 2: // Fly In (translate + fade)
-		fromX, fromY := "ppt_x", "ppt_y"
-		switch subtype {
-		case 4: // from bottom
-			fromY = "ppt_y+0.04"
-		case 8: // from left
-			fromX = "ppt_x-0.05"
-		case 2: // from right
-			fromX = "ppt_x+0.05"
-		}
-		fmt.Fprintf(&b, `<p:animEffect transition="in" filter="fade"><p:cBhvr><p:cTn id="%d" dur="%d"/><p:tgtEl><p:spTgt spid="%d"/></p:tgtEl></p:cBhvr></p:animEffect>`, p4, dur, spID)
-		if fromY != "ppt_y" {
-			fmt.Fprintf(&b, `<p:anim calcmode="lin" valueType="num"><p:cBhvr additive="base"><p:cTn id="%d" dur="%d" fill="hold"/><p:tgtEl><p:spTgt spid="%d"/></p:tgtEl>`+
-				`<p:attrNameLst><p:attrName>ppt_y</p:attrName></p:attrNameLst></p:cBhvr><p:tavLst><p:tav tm="0"><p:val><p:strVal val="%s"/></p:val></p:tav><p:tav tm="100000"><p:val><p:strVal val="ppt_y"/></p:val></p:tav></p:tavLst></p:anim>`,
-				p5, dur, spID, fromY)
-		} else {
-			fmt.Fprintf(&b, `<p:anim calcmode="lin" valueType="num"><p:cBhvr additive="base"><p:cTn id="%d" dur="%d" fill="hold"/><p:tgtEl><p:spTgt spid="%d"/></p:tgtEl>`+
-				`<p:attrNameLst><p:attrName>ppt_x</p:attrName></p:attrNameLst></p:cBhvr><p:tavLst><p:tav tm="0"><p:val><p:strVal val="%s"/></p:val></p:tav><p:tav tm="100000"><p:val><p:strVal val="ppt_x"/></p:val></p:tav></p:tavLst></p:anim>`,
-				p5, dur, spID, fromX)
-		}
-	case 23: // Zoom
-		fmt.Fprintf(&b, `<p:animEffect transition="in" filter="fade"><p:cBhvr><p:cTn id="%d" dur="%d"/><p:tgtEl><p:spTgt spid="%d"/></p:tgtEl></p:cBhvr></p:animEffect>`, p4, dur, spID)
-		fmt.Fprintf(&b, `<p:animScale><p:cBhvr><p:cTn id="%d" dur="%d" fill="hold"/><p:tgtEl><p:spTgt spid="%d"/></p:tgtEl></p:cBhvr><p:from x="92000" y="92000"/><p:to x="100000" y="100000"/></p:animScale>`, p5, dur, spID)
-	default: // Fade
-		_ = p5
-		fmt.Fprintf(&b, `<p:animEffect transition="in" filter="fade"><p:cBhvr><p:cTn id="%d" dur="%d"/><p:tgtEl><p:spTgt spid="%d"/></p:tgtEl></p:cBhvr></p:animEffect>`, p4, dur, spID)
+	b.WriteString(pptxRoot("sld") + `><p:cSld name="` + pptxEsc(s.Title) + `">`)
+	if pptxHexColor.MatchString(s.Back) {
+		b.WriteString(`<p:bg><p:bgPr><a:solidFill><a:srgbClr val="` + s.Back + `"/></a:solidFill><a:effectLst/></p:bgPr></p:bg>`)
 	}
-	b.WriteString(`</p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par>`)
-	return b.String()
-}
-
-func slideTimingXML(items []pptxAnimItem) string {
-	var videos []pptxAnimItem
-	var autoAnims []pptxAnimItem
-	stepGroups := map[int][]pptxAnimItem{}
-	for _, it := range items {
-		if it.isVideo {
-			videos = append(videos, it)
-			if it.autoplay && it.step == 0 {
-				autoAnims = append(autoAnims, it)
-			} else if it.step > 0 {
-				stepGroups[it.step] = append(stepGroups[it.step], it)
-			}
-			continue
-		}
-		if it.step > 0 {
-			stepGroups[it.step] = append(stepGroups[it.step], it)
-		} else if it.motion != "" || it.delayMs > 0 {
-			autoAnims = append(autoAnims, it)
+	b.WriteString(`<p:spTree>` + pptxGroupHead)
+	at := [4]int{0, 0, cx, cy}
+	if s.At != [4]float64{} {
+		for i, v := range s.At {
+			at[i] = emu(v, scale)
 		}
 	}
-	if len(videos) == 0 && len(autoAnims) == 0 && len(stepGroups) == 0 {
-		return ""
-	}
-
-	nextID := 3 // 1=tmRoot, 2=mainSeq
-	id := func() int {
-		v := nextID
-		nextID++
-		return v
-	}
-
-	var mainSeq strings.Builder
-	// 1. Automatic on-entry animations & autoplay videos (step == 0).
-	if len(autoAnims) > 0 {
-		sort.SliceStable(autoAnims, func(i, j int) bool { return autoAnims[i].delayMs < autoAnims[j].delayMs })
-		groupID := id()
-		fmt.Fprintf(&mainSeq, `<p:par><p:cTn id="%d" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>`, groupID)
-		for _, it := range autoAnims {
-			if it.isVideo {
-				p1, p2, p3 := id(), id(), id()
-				fmt.Fprintf(&mainSeq, `<p:par><p:cTn id="%d" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>`+
-					`<p:par><p:cTn id="%d" presetID="1" presetClass="mediacall" presetSubtype="0" fill="hold" nodeType="withEffect">`+
-					`<p:stCondLst><p:cond delay="%d"/></p:stCondLst><p:childTnLst>`+
-					`<p:cmd type="call" cmd="playFrom(0.0)"><p:cBhvr><p:cTn id="%d" dur="1" fill="hold"/><p:tgtEl><p:spTgt spid="%d"/></p:tgtEl></p:cBhvr></p:cmd>`+
-					`</p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par>`, p1, p2, maxInt(it.delayMs, 0), p3, it.shapeID)
-			} else {
-				mainSeq.WriteString(entranceEffectXML(&nextID, it.shapeID, it.motion, "withEffect", it.delayMs))
-			}
-		}
-		mainSeq.WriteString(`</p:childTnLst></p:cTn></p:par>`)
-	}
-
-	// 2. Click-triggered step groups (data-step="1", "2", ...).
-	if len(stepGroups) > 0 {
-		steps := make([]int, 0, len(stepGroups))
-		for s := range stepGroups {
-			steps = append(steps, s)
-		}
-		sort.Ints(steps)
-		for _, step := range steps {
-			group := stepGroups[step]
-			groupID := id()
-			fmt.Fprintf(&mainSeq, `<p:par><p:cTn id="%d" fill="hold"><p:stCondLst><p:cond delay="indefinite"/></p:stCondLst><p:childTnLst>`, groupID)
-			for idx, it := range group {
-				nt := "withEffect"
-				if idx == 0 {
-					nt = "clickEffect"
-				}
-				if it.isVideo {
-					p1, p2, p3 := id(), id(), id()
-					fmt.Fprintf(&mainSeq, `<p:par><p:cTn id="%d" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>`+
-						`<p:par><p:cTn id="%d" presetID="1" presetClass="mediacall" presetSubtype="0" fill="hold" nodeType="%s">`+
-						`<p:stCondLst><p:cond delay="%d"/></p:stCondLst><p:childTnLst>`+
-						`<p:cmd type="call" cmd="playFrom(0.0)"><p:cBhvr><p:cTn id="%d" dur="1" fill="hold"/><p:tgtEl><p:spTgt spid="%d"/></p:tgtEl></p:cBhvr></p:cmd>`+
-						`</p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par>`, p1, p2, nt, maxInt(it.delayMs, 0), p3, it.shapeID)
-				} else {
-					mainSeq.WriteString(entranceEffectXML(&nextID, it.shapeID, it.motion, nt, it.delayMs))
-				}
-			}
-			mainSeq.WriteString(`</p:childTnLst></p:cTn></p:par>`)
-		}
-	}
-
-	var b strings.Builder
-	b.WriteString(`<p:timing><p:tnLst><p:par><p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"><p:childTnLst>`)
-	if mainSeq.Len() > 0 {
-		b.WriteString(`<p:seq concurrent="1" nextAc="seek"><p:cTn id="2" dur="indefinite" nodeType="mainSeq"><p:childTnLst>`)
-		b.WriteString(mainSeq.String())
-		b.WriteString(`</p:childTnLst></p:cTn><p:prevCondLst><p:cond evt="onPrev" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:prevCondLst>` +
-			`<p:nextCondLst><p:cond evt="onNext" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:nextCondLst></p:seq>`)
-	}
-	// Media nodes for every video on the slide (controls mute, loop, and click playback).
-	for _, v := range videos {
-		attrs := `vol="80000"`
-		if v.muted {
-			attrs += ` mute="1"`
-		}
-		repeat := ""
-		if v.loop {
-			repeat = ` repeatCount="indefinite"`
-		}
-		fmt.Fprintf(&b, `<p:video><p:cMediaNode %s><p:cTn id="%d" fill="hold"%s><p:stCondLst><p:cond delay="indefinite"/></p:stCondLst></p:cTn><p:tgtEl><p:spTgt spid="%d"/></p:tgtEl></p:cMediaNode></p:video>`,
-			attrs, id(), repeat, v.shapeID)
-	}
-	b.WriteString(`</p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>`)
-	return b.String()
-}
-
-func (d pptxDeck) slideXML(s pptxSlide, scale float64, cy int, imgRels []string, vidRels []pptxVideoRelIDs, linkRIDs map[string]string) string {
-	var b strings.Builder
-	b.WriteString(pptxRoot("sld") + `><p:cSld name="` + pptxEsc(s.Title) + `"><p:spTree>` + pptxGroupHead)
 	fmt.Fprintf(&b, `<p:pic><p:nvPicPr><p:cNvPr id="2" name="Slide picture" descr="%s"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>`+
 		`<p:blipFill><a:blip r:embed="rId2"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>`+
-		`<p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="%d" cy="%d"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>`,
-		pptxEsc(s.Title), pptxWidthEMU, cy)
+		`<p:spPr><a:xfrm><a:off x="%d" y="%d"/><a:ext cx="%d" cy="%d"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>`,
+		pptxEsc(s.Title), at[0], at[1], at[2], at[3])
 	nextID := 3
 	var anims []pptxAnimItem
-
-	// Animated images (GIF overlays).
-	for i, img := range s.Images {
-		if i >= len(imgRels) {
-			break
+	var media []pptxMedia
+	// comes adds how a shape comes in; one that comes on a click and says no more fades in.
+	comes := func(id, step int, e *pptxEffect, words bool) {
+		if e == nil && step > 0 {
+			e = &pptxEffect{DurMs: pptxStepFadeMs, FadeMs: pptxStepFadeMs}
 		}
-		shapeID := nextID
-		nextID++
-		name := img.Name
-		if name == "" {
-			name = fmt.Sprintf("Image %d", i+1)
-		}
-		fmt.Fprintf(&b, `<p:pic><p:nvPicPr><p:cNvPr id="%d" name="%s"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>`+
-			`<p:blipFill><a:blip r:embed="%s"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>`+
-			`<p:spPr><a:xfrm><a:off x="%d" y="%d"/><a:ext cx="%d" cy="%d"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>`,
-			shapeID, pptxEsc(name), imgRels[i],
-			emu(img.X, scale), emu(img.Y, scale), maxInt(emu(img.W, scale), 1), maxInt(emu(img.H, scale), 1))
-		if img.Step > 0 || img.Motion != "" || img.DelayMs > 0 {
-			anims = append(anims, pptxAnimItem{shapeID: shapeID, step: img.Step, motion: img.Motion, delayMs: img.DelayMs})
+		if e != nil {
+			anims = append(anims, pptxAnimItem{shapeID: id, step: step, enter: e, words: words})
 		}
 	}
+
+	// Pictures of the slide's steps and animated images, under its videos; what covers a video, over them.
+	images := func(over bool) {
+		for i, img := range s.Images {
+			if i >= len(imgRels) || img.Over != over {
+				continue
+			}
+			shapeID := nextID
+			nextID++
+			name := img.Name
+			if name == "" {
+				name = fmt.Sprintf("Image %d", i+1)
+			}
+			fmt.Fprintf(&b, `<p:pic><p:nvPicPr><p:cNvPr id="%d" name="%s"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>`+
+				`<p:blipFill><a:blip r:embed="%s"/>%s</p:blipFill>`+
+				`<p:spPr><a:xfrm><a:off x="%d" y="%d"/><a:ext cx="%d" cy="%d"/></a:xfrm>%s</p:spPr></p:pic>`,
+				shapeID, pptxEsc(name), imgRels[i], img.fill(),
+				emu(img.X, scale), emu(img.Y, scale), maxInt(emu(img.W, scale), 1), maxInt(emu(img.H, scale), 1), img.geometry(img.W, img.H))
+			comes(shapeID, img.Step, img.Enter, false)
+		}
+	}
+	images(false)
 
 	// Embedded videos.
 	for i, v := range s.Videos {
@@ -567,14 +468,30 @@ func (d pptxDeck) slideXML(s pptxSlide, scale float64, cy int, imgRels []string,
 		fmt.Fprintf(&b, `<p:pic><p:nvPicPr><p:cNvPr id="%d" name="%s"><a:hlinkClick r:id="" action="ppaction://media"/></p:cNvPr>`+
 			`<p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr>`+
 			`<p:nvPr><a:videoFile r:link="%s"/><p:extLst><p:ext uri="{DAA4B4D4-6D71-4841-9C94-3DE7FCFB9230}"><p14:media xmlns:p14="%s" r:embed="%s"/></p:ext></p:extLst></p:nvPr></p:nvPicPr>`+
-			`<p:blipFill><a:blip r:embed="%s"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>`+
-			`<p:spPr><a:xfrm><a:off x="%d" y="%d"/><a:ext cx="%d" cy="%d"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>`,
-			shapeID, pptxEsc(name), r.video, pptxNSp14, r.media, r.poster,
-			emu(v.X, scale), emu(v.Y, scale), maxInt(emu(v.W, scale), 1), maxInt(emu(v.H, scale), 1))
-		anims = append(anims, pptxAnimItem{
-			shapeID: shapeID, step: v.Step, delayMs: v.DelayMs,
-			isVideo: true, autoplay: v.Autoplay, loop: v.Loop, muted: v.Muted,
-		})
+			`<p:blipFill><a:blip r:embed="%s"/>%s</p:blipFill>`+
+			`<p:spPr><a:xfrm><a:off x="%d" y="%d"/><a:ext cx="%d" cy="%d"/></a:xfrm>%s</p:spPr></p:pic>`,
+			shapeID, pptxEsc(name), r.video, pptxNSp14, r.media, r.poster, v.fill(),
+			emu(v.X, scale), emu(v.Y, scale), maxInt(emu(v.W, scale), 1), maxInt(emu(v.H, scale), 1), v.geometry(v.W, v.H))
+		comes(shapeID, v.Step, v.Enter, false)
+		if v.Autoplay || v.Step > 0 {
+			anims = append(anims, pptxAnimItem{shapeID: shapeID, step: v.Step, play: true, delayMs: v.DelayMs})
+		}
+		media = append(media, pptxMedia{shapeID: shapeID, loop: v.Loop, muted: v.Muted})
+	}
+
+	images(true)
+
+	// Links that are not words: see-through places to press, under the text boxes.
+	for i, l := range s.Links {
+		rid := linkRIDs[l.Href]
+		if rid == "" {
+			continue
+		}
+		fmt.Fprintf(&b, `<p:sp><p:nvSpPr><p:cNvPr id="%d" name="Link %d">%s</p:cNvPr><p:cNvSpPr/><p:nvPr/></p:nvSpPr>`+
+			`<p:spPr><a:xfrm><a:off x="%d" y="%d"/><a:ext cx="%d" cy="%d"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>`+
+			`<a:solidFill><a:srgbClr val="FFFFFF"><a:alpha val="0"/></a:srgbClr></a:solidFill><a:ln><a:noFill/></a:ln></p:spPr></p:sp>`,
+			nextID, i+1, hlinkXML(l.Href, rid, false), emu(l.X, scale), emu(l.Y, scale), maxInt(emu(l.W, scale), 1), maxInt(emu(l.H, scale), 1))
+		nextID++
 	}
 
 	// Editable text boxes.
@@ -586,14 +503,18 @@ func (d pptxDeck) slideXML(s pptxSlide, scale float64, cy int, imgRels []string,
 		shapeID := nextID
 		nextID++
 		b.WriteString(t.xml(shapeID, scale, d.lang(), linkRIDs))
-		if t.Step > 0 || t.Motion != "" || t.DelayMs > 0 {
-			anims = append(anims, pptxAnimItem{shapeID: shapeID, step: t.Step, motion: t.Motion, delayMs: t.DelayMs})
+		comes(shapeID, t.Step, t.Enter, true)
+		for i := range t.Recolor {
+			anims = append(anims, pptxAnimItem{shapeID: shapeID, step: t.Recolor[i].Step, recolor: &t.Recolor[i], words: true})
+		}
+		if t.Leave != nil {
+			anims = append(anims, pptxAnimItem{shapeID: shapeID, step: t.Leave.Step, leave: t.Leave, words: true})
 		}
 	}
 
 	b.WriteString(`</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>`)
 	b.WriteString(slideTransitionXML(s.Transition))
-	b.WriteString(slideTimingXML(anims))
+	b.WriteString(slideTimingXML(anims, media))
 	b.WriteString(`</p:sld>`)
 	return b.String()
 }
@@ -712,8 +633,8 @@ func writePPTX(out io.Writer, d pptxDeck) error {
 	if d.W <= 0 || d.H <= 0 || len(d.Slides) == 0 {
 		return fmt.Errorf("a presentation needs a size and a slide")
 	}
-	scale := float64(pptxWidthEMU) / float64(d.W)
-	cy := d.heightEMU()
+	cx, cy := d.size()
+	scale := float64(cx) / float64(d.W)
 	zw := zip.NewWriter(out)
 	// Every part is deflated: LibreOffice cannot read a stored part whose size is only in a trailing descriptor.
 	put := func(name string, data []byte) error {
@@ -868,7 +789,7 @@ func writePPTX(out io.Writer, d pptxDeck) error {
 	}
 	if err := str("ppt/presentation.xml", pptxRoot("presentation")+` saveSubsetFonts="1"`+embedAttr+`><p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst>`+
 		`<p:notesMasterIdLst><p:notesMasterId r:id="rId2"/></p:notesMasterIdLst><p:sldIdLst>`+ids.String()+`</p:sldIdLst>`+
-		fmt.Sprintf(`<p:sldSz cx="%d" cy="%d"/>`, pptxWidthEMU, cy)+`<p:notesSz cx="6858000" cy="9144000"/>`+fontLst.String()+`</p:presentation>`); err != nil {
+		fmt.Sprintf(`<p:sldSz cx="%d" cy="%d"/>`, cx, cy)+`<p:notesSz cx="6858000" cy="9144000"/>`+fontLst.String()+`</p:presentation>`); err != nil {
 		return err
 	}
 	if err := str("ppt/_rels/presentation.xml.rels", relsXML(presRels)); err != nil {
@@ -990,24 +911,36 @@ func writePPTX(out io.Writer, d pptxDeck) error {
 			}
 		}
 
-		// External hyperlinks on text runs.
+		// Links: addresses, and slides of this deck.
 		linkRIDs := map[string]string{}
+		link := func(href string) {
+			if _, exists := linkRIDs[href]; exists {
+				return
+			}
+			rel := pptxRel{ID: fmt.Sprintf("rId%d", nextRel), Type: pptxRelBase + "hyperlink", Target: href, External: true}
+			if to, ok := strings.CutPrefix(href, "#"); ok {
+				at, err := strconv.Atoi(to)
+				if err != nil || at < 1 || at > len(d.Slides) {
+					return
+				}
+				rel = pptxRel{ID: rel.ID, Type: pptxRelBase + "slide", Target: fmt.Sprintf("slide%d.xml", at)}
+			} else if !safePPTXHref(href) {
+				return
+			}
+			nextRel++
+			linkRIDs[href] = rel.ID
+			rels = append(rels, rel)
+		}
 		for _, t := range s.Texts {
 			for _, r := range t.Runs {
-				if r.Href == "" || !safePPTXHref(r.Href) {
-					continue
-				}
-				if _, exists := linkRIDs[r.Href]; exists {
-					continue
-				}
-				rid := fmt.Sprintf("rId%d", nextRel)
-				nextRel++
-				linkRIDs[r.Href] = rid
-				rels = append(rels, pptxRel{ID: rid, Type: pptxRelBase + "hyperlink", Target: r.Href, External: true})
+				link(r.Href)
 			}
 		}
+		for _, l := range s.Links {
+			link(l.Href)
+		}
 
-		if err := str(fmt.Sprintf("ppt/slides/slide%d.xml", n), d.slideXML(s, scale, cy, imgRels, vidRels, linkRIDs)); err != nil {
+		if err := str(fmt.Sprintf("ppt/slides/slide%d.xml", n), d.slideXML(s, scale, cx, cy, imgRels, vidRels, linkRIDs)); err != nil {
 			return err
 		}
 		if err := str(fmt.Sprintf("ppt/slides/_rels/slide%d.xml.rels", n), relsListXML(rels)); err != nil {

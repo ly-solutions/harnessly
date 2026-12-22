@@ -1,6 +1,6 @@
 // Shapes of what the runtime answers; the runtime itself is Go.
 
-export type TCheckView = 'desktop' | 'phone';
+export type TCheckView = 'desktop' | 'phone' | 'slide';
 
 export type TCheckStatus = 'ok' | 'warning' | 'error' | 'blank';
 

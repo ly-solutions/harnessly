@@ -5,21 +5,28 @@ import { useState, type ReactNode } from 'react';
 import { markOf, type TChangedMarks } from '@/next/features/settings/changed-mark';
 import FoldersGroup from '@/next/features/settings/folders-group';
 import {
+  configuredText,
+  isCustomCheck,
+  fixableTogether,
   installActionOfCheck,
-  isKnownCheck,
+  checkLabel,
+  shortCheckSub,
   type IMachineCheck,
 } from '@/next/features/settings/machine-checks';
 import type { IMachineRow } from '@/next/features/settings/machines';
 import { Group, SegRow, SetButton, SwitchRow } from '@/next/features/settings/rows';
 import { plural, t } from '@/next/i18n';
 import {
+  DELEGATION_ANSWERS,
   DELEGATION_DELIVERY,
   DELEGATION_MAX_CHILDREN,
   IDLE_STOPS,
+  NEXT_PROMPT_MODES,
   type DelegationSettings,
   type IdleStop,
   type MachineAgent,
   type MachineLoad,
+  type NextPromptMode,
   type OnOff,
   type Provider,
 } from '@/next/protocol/v2';
@@ -42,12 +49,16 @@ export interface IHostsListPageProps {
   idleStop: IdleStop | null;
   limitContinue: OnOff | null;
   restartContinue: OnOff | null;
+  autoTitles: OnOff | null;
+  nextPrompt: NextPromptMode | null;
   delegation: DelegationSettings | null;
   onOpenHost: (id: string) => void;
   onMakeMain: (id: string) => void;
   onIdleStop: (value: IdleStop) => void;
   onLimitContinue: (on: boolean) => void;
   onRestartContinue: (on: boolean) => void;
+  onAutoTitles: (on: boolean) => void;
+  onNextPrompt: (mode: NextPromptMode) => void;
   onDelegation: (value: DelegationSettings) => void;
 }
 
@@ -67,12 +78,16 @@ export const HostsListPage = ({
   idleStop,
   limitContinue,
   restartContinue,
+  autoTitles,
+  nextPrompt,
   delegation,
   onOpenHost,
   onMakeMain,
   onIdleStop,
   onLimitContinue,
   onRestartContinue,
+  onAutoTitles,
+  onNextPrompt,
   onDelegation,
 }: IHostsListPageProps) => {
   const [addOpen, setAddOpen] = useState(addOpenDefault);
@@ -256,6 +271,35 @@ export const HostsListPage = ({
         </Group>
       )}
 
+      {(autoTitles !== null || nextPrompt !== null) && (
+        <Group title={t('next.settings.general.chatHelp')}>
+          {autoTitles !== null && (
+            <SwitchRow
+              label={t('next.settings.general.autoTitles')}
+              hint={t('next.settings.general.autoTitles.hint')}
+              on={autoTitles === 'on'}
+              busy={busy.has('autoTitles')}
+              mark={markOf(marks, 'runtime.autoTitles')}
+              onChange={onAutoTitles}
+            />
+          )}
+          {nextPrompt !== null && (
+            <SegRow
+              label={t('next.settings.general.nextPrompt')}
+              hint={t('next.settings.general.nextPrompt.hint')}
+              value={nextPrompt}
+              choices={NEXT_PROMPT_MODES.map((value) => ({
+                value,
+                label: t(`next.settings.general.nextPrompt.${value}`),
+              }))}
+              busy={busy.has('nextPrompt')}
+              mark={markOf(marks, 'runtime.nextPrompt')}
+              onPick={onNextPrompt}
+            />
+          )}
+        </Group>
+      )}
+
       <FoldersGroup />
 
       {delegation !== null && (
@@ -288,6 +332,18 @@ export const HostsListPage = ({
             busy={busy.has('delegation')}
             mark={markOf(marks, 'runtime.delegation.delivery')}
             onPick={(delivery) => onDelegation({ ...delegation, delivery })}
+          />
+          <SegRow
+            label={t('next.settings.delegation.answers')}
+            hint={t('next.settings.delegation.answersHint')}
+            value={delegation.answers ?? 'person'}
+            choices={DELEGATION_ANSWERS.map((value) => ({
+              value,
+              label: t(`next.settings.delegation.answers.${value}`),
+            }))}
+            busy={busy.has('delegation')}
+            mark={markOf(marks, 'runtime.delegation.answers')}
+            onPick={(answers) => onDelegation({ ...delegation, answers })}
           />
         </Group>
       )}
@@ -325,6 +381,7 @@ export interface IHostDetailPageProps {
 // All icon names here MUST exist in web/app/next/styles/icons.css (missing icon renders as a solid square).
 const iconForCheck = (c: IMachineCheck): string => {
   const id = c.id.toLowerCase();
+  if (isCustomCheck(c)) return c.ok ? 'circle-check' : 'triangle-alert';
   if (id === 'tmux') return 'terminal';
   if (id === 'git') return 'git-branch';
   if (id === 'git_identity') return 'user';
@@ -335,7 +392,7 @@ const iconForCheck = (c: IMachineCheck): string => {
   if (id === 'voice_engine') return 'mic';
   if (id === 'voice_download') return 'audio-lines';
   if (id === 'disk') return 'hard-drive';
-  if (id === 'apps_boundary') return c.ok ? 'shield-check' : 'shield-x';
+  if (id === 'apps_boundary' || id === 'apps_boundary_kernel') return c.ok ? 'shield-check' : 'shield-x';
   if (id === 'preview_dns') return 'globe';
   if (id === 'agent_cli') return 'cpu';
   if (id.includes('browser') || id.includes('chrome')) return 'agent-browser';
@@ -350,9 +407,14 @@ const SKIP_ENV_CHECKS = new Set([
   'pane_program',
   'pane_keys',
   'launch_env_reserved',
+  'installation_peers_off',
+  'installation_setup_off',
+  'installation_deviation',
 ]);
 
 const isInternalProbeCheck = (c: IMachineCheck): boolean => {
+  // The installation's own checks may be called anything, and are there to be seen.
+  if (isCustomCheck(c)) return false;
   const id = c.id.toLowerCase();
   if (SKIP_ENV_CHECKS.has(id)) return true;
   if (
@@ -370,30 +432,22 @@ const isInternalProbeCheck = (c: IMachineCheck): boolean => {
   return false;
 };
 
-const shortCheckSub = (c: IMachineCheck): string => {
-  if (!c.ok) return 'Требует настройки';
-  if (c.id.toLowerCase().includes('browser')) {
-    const m = /Chrome\/([\d.]+)/i.exec(c.detail);
-    return m ? `Chrome ${m[1].split('.')[0]}` : 'Установлен';
-  }
-  if (!c.detail || c.detail.length > 36) return 'Установлен';
-  return c.detail;
-};
-
 const checkTitle = (c: IMachineCheck): string => {
+  const said = configuredText(c, 'title');
+  if (said) return said;
   if (c.id === 'tmux') return 'tmux';
   if (c.id === 'git') return 'Git';
   if (c.id === 'cli') return 'CLI';
   if (c.id === 'ffmpeg') return 'ffmpeg';
   if (c.id === 'voice_engine') return 'Голос';
-  if (c.id === 'apps_boundary') return 'Изоляция';
+  if (c.id === 'apps_boundary' || c.id === 'apps_boundary_kernel') return 'Изоляция';
   if (c.id === 'preview_dns') return 'Превью DNS';
   if (c.id === 'git_identity') return 'Git-подпись';
   if (c.id === 'local_bin_path') return 'PATH ~/.local/bin';
   if (c.id === 'linger') return 'Фон systemd';
   if (c.id === 'disk') return 'Диск';
   if (c.id === 'agent_cli') return 'Агенты CLI';
-  return isKnownCheck(c.id) ? t(`next.settings.checks.${c.id}`) : c.title;
+  return checkLabel(c);
 };
 
 export const HostDetailPage = ({
@@ -415,12 +469,8 @@ export const HostDetailPage = ({
   onCopyCommand,
 }: IHostDetailPageProps) => {
   const [envFilter, setEnvFilter] = useState<'all' | 'ok' | 'missing'>('all');
-  const total = Math.max(1, checks.length + agents.length);
   const issues = checks.filter((c) => !c.ok);
-  const missingAgents = agents.filter((a) => a.status !== 'ready');
-  const ready = Math.max(0, total - issues.length - missingAgents.length);
-  const pct = Math.round((ready / total) * 100);
-  const fixableCount = issues.filter((c) => c.fixable).length;
+  const fixableCount = fixableTogether(checks).length;
 
   const cpuPct = load ? Math.min(100, Math.max(0, Math.round(load.cpu * 100))) : null;
   const memPct =
@@ -457,6 +507,8 @@ export const HostDetailPage = ({
     st: 'ok' | 'missing';
     installId?: string;
     installKind?: 'install' | 'fix';
+    /** The installation's words for the button. */
+    button?: string;
     fixCommand?: string;
   }[] = [];
   if (designEngine) {
@@ -469,11 +521,16 @@ export const HostDetailPage = ({
       installId: designEngine.chrome ? undefined : 'install:chrome',
       installKind: 'install',
     });
+    // This row stands for the check of the same id, so it says what the installation says of it.
+    const ffmpeg = checks.find((c) => c.id === 'ffmpeg');
     envTools.push({
       id: 'ffmpeg',
       icon: 'film',
-      label: t('next.settings.design.ffmpeg'),
-      sub: t(designEngine.ffmpeg ? 'next.settings.design.installed' : 'next.settings.design.missing'),
+      label: (ffmpeg && configuredText(ffmpeg, 'title')) || t('next.settings.design.ffmpeg'),
+      sub:
+        (!designEngine.ffmpeg && ffmpeg && configuredText(ffmpeg, 'description')) ||
+        t(designEngine.ffmpeg ? 'next.settings.design.installed' : 'next.settings.design.missing'),
+      button: ffmpeg && configuredText(ffmpeg, 'button'),
       st: designEngine.ffmpeg ? 'ok' : 'missing',
       installId: designEngine.ffmpeg ? undefined : 'install:ffmpeg',
       installKind: 'install',
@@ -503,6 +560,7 @@ export const HostDetailPage = ({
       st: c.ok ? 'ok' : 'missing',
       installId: act?.id,
       installKind: act?.kind,
+      button: configuredText(c, 'button'),
       fixCommand: !c.ok && c.fixCommand ? c.fixCommand : undefined,
     });
   }
@@ -512,6 +570,11 @@ export const HostDetailPage = ({
   const shownAgents = envAgents.filter((a) => filterMatch(a.st));
   const shownTools = envTools.filter((tool) => filterMatch(tool.st));
   const envTotal = envAgents.length + envTools.length;
+  // The ring counts what the list under it shows, and a failed check the list leaves out.
+  const hiddenIssues = issues.filter(isInternalProbeCheck).length;
+  const total = Math.max(1, envTotal + hiddenIssues);
+  const ready = [...envAgents, ...envTools].filter((x) => x.st === 'ok').length;
+  const pct = Math.round((ready / total) * 100);
 
   return (
     <>
@@ -736,9 +799,12 @@ export const HostDetailPage = ({
                       >
                         {busy
                           ? t('next.settings.installing')
-                          : tool.installKind === 'fix'
-                            ? t('next.settings.checks.fix')
-                            : t('next.settings.install')}
+                          : tool.button ||
+                            t(
+                              tool.installKind === 'fix'
+                                ? 'next.settings.checks.fix'
+                                : 'next.settings.install',
+                            )}
                       </button>
                     )}
                     {canCopy && tool.fixCommand && (

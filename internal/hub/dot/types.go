@@ -302,7 +302,7 @@ type ActionButton struct {
 	ID       string `json:"id"`
 	Label    string `json:"label"`
 	Primary  bool   `json:"primary,omitempty"`
-	Kind     string `json:"kind,omitempty"` // "ack" | "merge" | "send" | "open_pane" | "edit" | "dismiss"
+	Kind     string `json:"kind,omitempty"` // "ack" | "merge" | "send" | "open_pane" | "edit" | "dismiss" | "next_step"
 	Done     bool   `json:"done,omitempty"`
 	DoneText string `json:"doneText,omitempty"`
 	Payload  string `json:"payload,omitempty"`
@@ -421,6 +421,7 @@ type StateResponse struct {
 	PinnedMessages    []Message       `json:"pinnedMessages"`
 	Activity          string          `json:"activity,omitempty"`
 	Sources           []SourceRow     `json:"sources,omitempty"`
+	Watched           *int            `json:"watched,omitempty"` // how many connections Metis hears from (watchedSources)
 	Paused            bool            `json:"paused"`
 	ActiveSlots       int             `json:"activeSlots"`
 	MaxSlots          int             `json:"maxSlots"`

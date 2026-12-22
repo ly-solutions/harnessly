@@ -98,29 +98,6 @@ const deckFluidMax = 19000
 
 const deckPageHeight = `Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0)`
 
-// measureFluid makes every fluid slide as tall as its page shows at its width (never shorter than it was).
-func measureFluid(ctx context.Context, tab *deckTab, slides []deckSlideSrc) error {
-	for i := range slides {
-		if !slides[i].Fluid {
-			continue
-		}
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if err := tab.open(slides[i], 1); err != nil {
-			return fmt.Errorf("%s: %w", slides[i].Title, err)
-		}
-		v, err := tab.eval(deckPageHeight)
-		if err != nil {
-			continue
-		}
-		if h, ok := v.(float64); ok && int(h) > slides[i].H {
-			slides[i].H = min(int(h), deckFluidMax)
-		}
-	}
-	return nil
-}
-
 // sendLong is send with a wait of its own: printing a deck takes longer than the 15 s of an ordinary call.
 func (p *cdpPipe) sendLong(method string, params map[string]any, session string, wait time.Duration) (map[string]any, error) {
 	p.mu.Lock()
@@ -154,7 +131,7 @@ func (p *cdpPipe) sendLong(method string, params map[string]any, session string,
 		p.mu.Lock()
 		delete(p.pending, id)
 		p.mu.Unlock()
-		return nil, errors.New("CDP timeout: " + method)
+		return nil, fmt.Errorf("%w: %s", errCDPTimeout, method)
 	}
 }
 
@@ -170,6 +147,16 @@ type deckShooter struct {
 func errNoChrome() error {
 	return errors.New(locale.Pick("Chrome is not installed on this machine: install google-chrome or set RUNTIME_DESIGN_CHROME",
 		"На машине нет Chrome: поставьте google-chrome или задайте RUNTIME_DESIGN_CHROME"))
+}
+
+// exportShooter is newDeckShooter for a job: when the job is stopped its browser goes at once, so that no call to it is
+// waited out. done closes the browser.
+func (l *Library) exportShooter(ctx context.Context, artifact string) (sh *deckShooter, done func(), err error) {
+	if sh, err = l.newDeckShooter(artifact); err != nil {
+		return nil, nil, err
+	}
+	stop := context.AfterFunc(ctx, func() { sh.br.cdp.close(context.Cause(ctx)) })
+	return sh, func() { stop(); sh.close() }, nil
 }
 
 func (l *Library) newDeckShooter(artifact string) (*deckShooter, error) {
@@ -200,6 +187,10 @@ type deckTab struct {
 	session string
 	// lossless: a video's frames are PNGs (a final render), not JPEGs.
 	lossless bool
+	// framed: boards are shown in a frame, the way the deck's player shows them (deckpptx_motion.go).
+	framed bool
+	// net follows what the tab loads, once it is watched (decksettle.go).
+	net *deckNet
 }
 
 func (s *deckShooter) tab() (*deckTab, error) {
@@ -236,8 +227,30 @@ func (t *deckTab) callLong(method string, params map[string]any) (map[string]any
 }
 
 // eval runs a script of ours in the page through the browser's DevTools protocol (Runtime.evaluate, not JavaScript's
-// eval; the scripts are constants of this package or built from numbers). A promise is awaited and and gives back its value; a thrown error is an error.
+// eval; the scripts are constants of this package or built from numbers). A promise is awaited and gives back its value; a thrown error is an error.
 func (t *deckTab) eval(expr string) (any, error) {
+	if t.framed {
+		expr = fmt.Sprintf(deckInFrame, jsString(expr), deckFrameWait.Milliseconds())
+	}
+	return t.evalPage(expr)
+}
+
+// deckFrameWait is how long a script in a player's frame may take.
+var deckFrameWait = 30 * time.Second
+
+// deckInFrame runs a script in the board of a player's frame. A promise of a board that is opened anew never comes to
+// its end: that is an error at once, not a wait.
+const deckInFrame = `(() => {
+  const w = document.querySelector('iframe').contentWindow, v = w.eval(%s);
+  if (!(v instanceof w.Promise)) return v;
+  return Promise.race([v, new Promise((_, no) => {
+    w.addEventListener('pagehide', () => no(new Error('the board was opened anew')), { once: true });
+    setTimeout(() => no(new Error('the board does not answer')), %d);
+  })]);
+})()`
+
+// evalPage runs a script in the tab's own page, also when a board is in a frame of it.
+func (t *deckTab) evalPage(expr string) (any, error) {
 	r, err := t.s.br.cdp.sendLong("Runtime.evaluate", map[string]any{"expression": expr, "awaitPromise": true, "returnByValue": true},
 		t.session, deckLongCall)
 	if err != nil {
@@ -277,12 +290,12 @@ func (t *deckTab) navigate(url string) error {
 }
 
 // view sets the size of the tab and the scale of its pixels. Motion is reduced so that a slide that fades in is shown
-// as it ends up.
+// as it ends up; a printed page keeps the look of the screen, not the rules a board has for paper.
 func (t *deckTab) view(w, h int, scale float64) error {
 	if _, err := t.call("Emulation.setDeviceMetricsOverride", map[string]any{"width": w, "height": h, "deviceScaleFactor": scale, "mobile": false}); err != nil {
 		return err
 	}
-	_, err := t.call("Emulation.setEmulatedMedia", map[string]any{"features": []map[string]any{{"name": "prefers-reduced-motion", "value": "reduce"}}})
+	_, err := t.call("Emulation.setEmulatedMedia", map[string]any{"media": "screen", "features": []map[string]any{{"name": "prefers-reduced-motion", "value": "reduce"}}})
 	return err
 }
 
@@ -292,25 +305,73 @@ const deckReady = `(async () => {
   return true;
 })()`
 
-// open shows a slide in the tab at its own size, fonts loaded and the library's bar gone.
-func (t *deckTab) open(sl deckSlideSrc, scale float64) error {
+// open shows a slide in the tab at its own size, whole: with its fonts, pictures and components, and without the
+// library's bar. It gives back what the slide lacks for good.
+func (t *deckTab) open(ctx context.Context, sl deckSlideSrc, scale float64) ([]string, error) {
 	if err := t.view(sl.W, sl.H, scale); err != nil {
-		return err
+		return nil, err
 	}
-	if err := t.navigate(t.s.url(sl)); err != nil {
-		return err
+	if err := t.watch(); err != nil {
+		return nil, err
 	}
-	if _, err := t.eval(deckReady); err != nil {
-		return err
+	t.net.reset()
+	if t.framed {
+		if err := t.place(t.s.url(sl)); err != nil {
+			return nil, err
+		}
+		lacks, err := t.settle(ctx, deckPlayerWindow)
+		if err != nil {
+			return nil, err
+		}
+		return lacks, t.tell("{type:'tk:deck',on:true,mode:'show'}")
 	}
-	time.Sleep(deckSettle)
-	_, err := t.eval(deckReady)
-	return err
+	if err := t.visit(t.s.url(sl)); err != nil {
+		return nil, err
+	}
+	return t.settle(ctx, "[window]")
+}
+
+// show is open for an export: the job is told what the slide lacks, and a failure names the slide. A fluid board is
+// shown as tall as its page (never shorter than it was), so that nothing of it is cut.
+func (r DeckExportRun) show(ctx context.Context, t *deckTab, sl *deckSlideSrc, scale float64) error {
+	lacks, err := t.open(ctx, *sl, scale)
+	if err != nil {
+		return fmt.Errorf("%s: %w", sl.Title, err)
+	}
+	if sl.Fluid {
+		v, err := t.eval(deckPageHeight)
+		if err != nil {
+			return fmt.Errorf("%s: %w", sl.Title, err)
+		}
+		if h, _ := v.(float64); int(h) > sl.H {
+			sl.H = min(int(h), deckFluidMax)
+			// A picture of a long page is not sharper than Chrome can make it.
+			if err := t.view(sl.W, sl.H, min(scale, max(1, float64(pageViewMaxPx)/float64(sl.H)))); err != nil {
+				return err
+			}
+			in := "[window]"
+			if t.framed {
+				in = deckPlayerWindow
+			}
+			if lacks, err = t.settle(ctx, in); err != nil {
+				return fmt.Errorf("%s: %w", sl.Title, err)
+			}
+		}
+	}
+	r.lacking(sl.Title, t.net.missing(), lacks)
+	return nil
 }
 
 // png is a picture of the tab (the whole viewport).
-func (t *deckTab) png() ([]byte, error) {
-	r, err := t.callLong("Page.captureScreenshot", map[string]any{"format": "png"})
+func (t *deckTab) png() ([]byte, error) { return t.picture(map[string]any{"format": "png"}) }
+
+// quickPNG is a picture to look at and throw away: the same points, packed worse and sooner.
+func (t *deckTab) quickPNG() ([]byte, error) {
+	return t.picture(map[string]any{"format": "png", "optimizeForSpeed": true})
+}
+
+func (t *deckTab) picture(how map[string]any) ([]byte, error) {
+	r, err := t.callLong("Page.captureScreenshot", how)
 	if err != nil {
 		return nil, err
 	}

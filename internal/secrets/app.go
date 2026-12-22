@@ -68,6 +68,80 @@ func (s *Store) SetShared(sh AppShared) {
 	s.mu.Unlock()
 }
 
+// The names of the app's secrets that stay with this machine alone: it had them before it was given a shared safe it did
+// not ask for (the installation's default, docs/hub/installation.md), and its secrets are not copied anywhere by themselves.
+// A new value the person puts is shared like any other.
+func (s *Store) apartFile() string { return filepath.Join(s.dir, "app-apart.json") }
+
+// KeepApart keeps the app's secrets the file has now, and has not shared, out of the shared safe. Call it before
+// SetShared. now is a switch while the runtime works; without it the names are those of the first time, so that a
+// secret put while the shared safe was away still goes up after a restart.
+func (s *Store) KeepApart(now bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var names []string
+	raw, err := os.ReadFile(s.apartFile())
+	first := err != nil
+	if !first {
+		_ = json.Unmarshal(raw, &names)
+	}
+	if first || now {
+		f, err := s.read()
+		if err != nil {
+			return err
+		}
+		for _, e := range f.Secrets {
+			if ValidAppName(e.Name) && !slices.Contains(names, e.Name) && !s.marked(e.Name) {
+				names = append(names, e.Name)
+			}
+		}
+	}
+	s.apart = map[string]bool{}
+	for _, n := range names {
+		s.apart[n] = true
+	}
+	return s.writeApart()
+}
+
+// ShareAll takes KeepApart back: the machine's operator chose the shared safe for everything.
+func (s *Store) ShareAll() {
+	s.mu.Lock()
+	s.apart = nil
+	s.mu.Unlock()
+}
+
+func (s *Store) writeApart() error {
+	names := make([]string, 0, len(s.apart))
+	for n := range s.apart {
+		names = append(names, n)
+	}
+	slices.Sort(names)
+	raw, err := json.Marshal(names)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(s.dir, 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(s.apartFile(), raw, 0o600)
+}
+
+func (s *Store) keptApart(full string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.apart[full]
+}
+
+// joined: the person gave the secret a new value or removed it, so it is not one of those that stay apart.
+func (s *Store) joined(full string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.apart[full] {
+		delete(s.apart, full)
+		_ = s.writeApart()
+	}
+}
+
 func (s *Store) sharedSafe() AppShared {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -94,6 +168,7 @@ func (s *Store) PutApp(app, name, value string) error {
 	s.mu.Lock()
 	delete(s.sharedMiss, full)
 	s.mu.Unlock()
+	s.joined(full)
 	if sh := s.sharedSafe(); sh != nil {
 		// The file has it already; a shared safe that is down now gets it on the next reveal.
 		if sh.WriteApp(full, Clean(value)) == nil {
@@ -176,6 +251,11 @@ func (s *Store) RemoveApp(app, name string) error {
 	if full == "" {
 		return refuse(ReasonBadName, nil)
 	}
+	if s.keptApart(full) {
+		// The shared safe may keep one of the same name, of another machine: this removes only the one here.
+		s.joined(full)
+		return s.Remove(full)
+	}
 	if sh := s.sharedSafe(); sh != nil {
 		if err := sh.DeleteApp(full); err != nil && ReasonOf(err) != ReasonNotFound {
 			return err
@@ -204,6 +284,9 @@ func (s *Store) RevealApp(app string, names []string) (map[string]string, error)
 	shared := map[string]string{}
 	if sh := s.sharedSafe(); sh != nil {
 		for _, f := range full {
+			if s.keptApart(f) {
+				continue
+			}
 			v, err := sh.ReadApp(f)
 			switch {
 			case err == nil && v != "":
@@ -265,7 +348,7 @@ func (s *Store) ShareApps() int {
 	}
 	var names []string
 	for _, e := range f.Secrets {
-		if ValidAppName(e.Name) && !s.marked(e.Name) {
+		if ValidAppName(e.Name) && !s.marked(e.Name) && !s.keptApart(e.Name) {
 			names = append(names, e.Name)
 		}
 	}

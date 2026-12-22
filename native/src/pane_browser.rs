@@ -8,7 +8,9 @@ use std::sync::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::webview::{NewWindowResponse, PageLoadEvent, WebviewBuilder};
-use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Webview, WebviewUrl, Window};
+use tauri::{AppHandle, Manager, Webview, WebviewUrl, Window};
+#[cfg(desktop)]
+use tauri::{LogicalPosition, LogicalSize};
 use url::Url;
 
 /// What the page last heard of each pane, by the pane's webview label.
@@ -83,13 +85,13 @@ fn find(webview: &Webview, tab: &str) -> Result<Webview, String> {
     window.app_handle().get_webview(&label).ok_or_else(|| "no page in this tab".to_string())
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(all(desktop, not(target_os = "linux")))]
 fn place(view: &Webview, b: Bounds) -> tauri::Result<()> {
     view.set_position(LogicalPosition::new(b.x, b.y))?;
     view.set_size(LogicalSize::new(b.width, b.height))
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(all(desktop, not(target_os = "linux")))]
 fn set_shown(view: &Webview, shown: bool) -> tauri::Result<()> {
     if shown {
         view.show()
@@ -98,8 +100,20 @@ fn set_shown(view: &Webview, shown: bool) -> tauri::Result<()> {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(all(desktop, not(target_os = "linux")))]
 fn adopt(_window: &Window, _view: &Webview) {}
+
+/// A phone's window holds one webview: the page is told that this shell has no pane browser (`pane_browser_enabled`),
+/// and a call that comes anyway is refused in `build`.
+#[cfg(mobile)]
+fn place(_view: &Webview, _b: Bounds) -> tauri::Result<()> {
+    Ok(())
+}
+
+#[cfg(mobile)]
+fn set_shown(_view: &Webview, _shown: bool) -> tauri::Result<()> {
+    Ok(())
+}
 
 /// WebKitGTK: tauri packs a window's webviews one under another in its box, so the pane's webview is moved into a GTK
 /// overlay over the page's own and placed there by its margins.
@@ -303,9 +317,17 @@ fn build(app: &AppHandle, window: &Window, label: &str, url: Url) -> tauri::Resu
     if let Some(agent) = USER_AGENT {
         builder = builder.user_agent(agent);
     }
-    let view = window.add_child(builder, LogicalPosition::new(0.0, 0.0), LogicalSize::new(1.0, 1.0))?;
-    adopt(window, &view);
-    Ok(view)
+    #[cfg(desktop)]
+    {
+        let view = window.add_child(builder, LogicalPosition::new(0.0, 0.0), LogicalSize::new(1.0, 1.0))?;
+        adopt(window, &view);
+        Ok(view)
+    }
+    #[cfg(mobile)]
+    {
+        let _ = (window, builder);
+        Err(tauri::Error::WebviewNotFound)
+    }
 }
 
 /// Opens the tab's page over the box, or shows the one the tab already has (it keeps its page and history).
@@ -339,7 +361,10 @@ pub fn pane_browser_open(
             can_forward: false,
         },
     );
-    let view = build(&app, &window, &label, url).map_err(|e| e.to_string())?;
+    let view = build(&app, &window, &label, url).map_err(|e| {
+        app.state::<Panes>().0.lock().unwrap().remove(&label);
+        e.to_string()
+    })?;
     place(&view, bounds).map_err(|e| e.to_string())?;
     set_shown(&view, true).map_err(|e| e.to_string())
 }
@@ -381,7 +406,9 @@ pub fn pane_browser_close(app: AppHandle, webview: Webview, tab: String) -> Resu
     app.state::<Panes>().0.lock().unwrap().remove(view.label());
     #[cfg(target_os = "linux")]
     gtk_pane::forget(&view);
-    view.close().map_err(|e| e.to_string())
+    #[cfg(desktop)]
+    view.close().map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 #[cfg(test)]

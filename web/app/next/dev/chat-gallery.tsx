@@ -803,6 +803,8 @@ interface IScene {
   notice?: DockNotice | null;
   mode?: ComposerMode;
   draft?: string;
+  /** The hint of the next message in the empty field. */
+  suggestion?: string;
   attachments?: ComposerAttachment[];
   /** Words picked in the answers (the «Annotate» button) and waiting in the field. */
   quotes?: IComposerQuote[];
@@ -1971,6 +1973,21 @@ const SCENES: Record<string, { title: string; build: (now: Ms) => IScene }> = {
       };
     },
   },
+  hint: {
+    title: 'Подсказка следующего сообщения',
+    build: (now) => ({
+      items: [
+        turnOf({
+          prompt: 'Сделай форму оплаты',
+          at: now - 3 * MIN,
+          minutes: 2,
+          steps: null,
+          answer: 'Форма готова, проверка карты работает. Тестов на неё пока нет.',
+        }),
+      ],
+      suggestion: 'Напиши тесты к форме оплаты и покажи, какие случаи они проверяют',
+    }),
+  },
   long: {
     title: 'Лента на 5000 ходов',
     build: (now) => ({
@@ -2285,6 +2302,15 @@ const SceneView = ({ build }: { build: (now: Ms) => IScene }) => {
         noteGroups={noteGroups}
         sendRef={feedSend}
         mode={scene.mode ?? 'idle'}
+        suggestion={
+          scene.suggestion === undefined
+            ? null
+            : {
+                key: 'gallery',
+                text: scene.suggestion,
+                onDone: () => setScene((current) => ({ ...current, suggestion: undefined })),
+              }
+        }
         placeholder={scene.limited ? limitPlaceholder(scene.limited, startedAt) : undefined}
         onStop={() => later()}
         picker={{
@@ -2335,6 +2361,11 @@ const SceneView = ({ build }: { build: (now: Ms) => IScene }) => {
         ]}
         onContext={() => {}}
         recording={scene.recording ?? null}
+        dictated={
+          scene.dictate && scene.recording && draft !== scene.draft
+            ? { from: (scene.draft?.length ?? -1) + 1, to: draft.length, text: draft }
+            : null
+        }
         onMic={() =>
           setScene((current) => ({
             ...current,

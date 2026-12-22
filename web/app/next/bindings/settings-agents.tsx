@@ -1,8 +1,14 @@
 // The Settings pages that are about the agent CLIs on the machine: one CLI's own page, «Models and keys», and
 // «Skills and MCP». They read the CLIs' files through the runtime and write one change at a time; a row shows the old
 // value until the machine has taken the new one.
-import { useMachineLimits } from '@/next/bindings/use-limits';
-import { useEffect, useState } from 'react';
+import {
+  AccountLimits,
+  ANTIGRAVITY_POOL,
+  antigravityUsage,
+  OtherMachinesLimits,
+} from '@/next/bindings/account-limits';
+import { refreshLimits, useKnownLimits, useMachineLimits } from '@/next/bindings/use-limits';
+import { useCallback, useEffect, useState } from 'react';
 import { useAccountSpend } from '@/next/bindings/use-account-spend';
 import { loadCodexLogins } from '@/next/features/settings/codex-logins-api';
 import { isRefused } from '@/next/features/settings/platform-answer';
@@ -51,9 +57,12 @@ import { connectedOptions } from '@/next/features/settings/connection-defaults';
 import AgentSection from '@/next/features/settings/agent-section';
 import { AgentAccount, AgentFileNote } from '@/next/features/settings/agent-account';
 import { AntigravityAccount } from '@/next/features/settings/antigravity-account';
+import { CodexResets } from '@/next/features/limits/codex-resets';
+import { useResetNews } from '@/next/stores/codex-resets';
 import ProviderCard, { PROVIDER_CARD_STATE } from '@/next/features/limits/provider-card';
 import { useMachineInstall } from '@/next/bindings/use-machine-install';
 import { OWN_ACCOUNT, spendKey } from '@/next/features/limits/card-model';
+import { profileLimitsOf } from '@/next/features/limits/model';
 import { EnvGroup, RulesGroup } from '@/next/features/settings/rules-groups';
 import {
   EMPTY_RULES,
@@ -137,7 +146,8 @@ interface IAgentPageProps {
 export const AgentPage = (props: IAgentPageProps) => {
   const { state } = props.handle;
   const isAntigravity = props.provider === 'antigravity';
-  const limits = useMachineLimits(isAntigravity ? props.machine : null);
+  const known = useKnownLimits(isAntigravity ? props.machine : null);
+  const agyLimits = known?.antigravity ?? null;
   const installer = useMachineInstall(props.machine);
   const installId = `install:${props.provider}`;
   const installing = installer.installing.has(installId);
@@ -153,7 +163,16 @@ export const AgentPage = (props: IAgentPageProps) => {
       {isAntigravity && (
         <AntigravityAccount
           agent={props.antigravity}
-          limits={limits?.antigravity}
+          limits={agyLimits}
+          usage={
+            <AccountLimits
+              machine={props.machine}
+              account="antigravity"
+              limits={antigravityUsage(agyLimits)}
+              loading={known === undefined}
+              pool={ANTIGRAVITY_POOL}
+            />
+          }
           installing={installing}
           installError={installError}
           onInstall={onInstall}
@@ -189,6 +208,7 @@ export const AgentPage = (props: IAgentPageProps) => {
         ))}
       {/* Google's models by a key of AI Studio sit beside its CLI: the Gemini tile opens this one page for both. */}
       {isAntigravity && <ExtProvidersPage machine={props.machine} focusPreset="gemini" />}
+      <OtherMachinesLimits machine={props.machine} of={{ provider: props.provider }} />
     </>
   );
 };
@@ -219,9 +239,17 @@ const AgentLoaded = ({
   const { run, pending: waiting } = pending;
   // «Подключение»: the agent is signed in on its own page. The vendors' profiles are read for what the page shows of
   // them: the GPT switch on Codex's, the other vendors' keys on Claude Code's.
-  const credentials = useAgentCredentials(machine, provider, settings, handle.retry);
+  const { retry } = handle;
+  // A new sign-in: who it is, and what the new account has left.
+  const onSignedIn = useCallback(() => {
+    retry();
+    void refreshLimits(machine, [provider]).catch(() => undefined);
+  }, [retry, machine, provider]);
+  const credentials = useAgentCredentials(machine, provider, settings, onSignedIn);
   const vendors = vendorsOf(useProviders(machine));
-  const limits = useMachineLimits(machine);
+  const known = useKnownLimits(machine);
+  const limits = known ?? null;
+  const resets = useResetNews(provider === 'codex');
   const spend = useAccountSpend(machine);
   const key = (name: string) => `${provider}/${name}`;
   const onOption = (option: AgentOptionKey, value: AgentOptionValue) =>
@@ -299,7 +327,20 @@ const AgentLoaded = ({
           />
         </>
       )}
-      {provider === 'claude' && <VendorKeys vendors={vendors} />}
+      {provider === 'claude' && (
+        <VendorKeys
+          vendors={vendors}
+          limits={limits}
+          usage={(preset) => (
+            <AccountLimits
+              machine={machine}
+              account={preset}
+              limits={limits ? profileLimitsOf(limits, preset) : null}
+              loading={known === undefined}
+            />
+          )}
+        />
+      )}
     </>
   );
 
@@ -309,8 +350,15 @@ const AgentLoaded = ({
         <AgentAccount
           usage={
             provider === 'codex' ? (
-              <CodexAccountUsage machine={machine} limits={limits?.codex ?? null} />
-            ) : undefined
+              <CodexAccountUsage machine={machine} known={known} />
+            ) : (
+              <AccountLimits
+                machine={machine}
+                account={provider}
+                limits={limits?.[provider] ?? null}
+                loading={known === undefined}
+              />
+            )
           }
           settings={settings}
           credentials={credentials}
@@ -319,6 +367,7 @@ const AgentLoaded = ({
         />
       )}
       {provider === 'codex' && <CodexLogins machine={machine} />}
+      {provider === 'codex' && <CodexResets news={resets} />}
       <AgentSection
         settings={{ ...settings, options: connectedOptions(settings, agent) }}
         models={models}

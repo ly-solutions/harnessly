@@ -235,7 +235,8 @@ event (`prompt_state`, `message_upsert`); the page never decides that a message 
     in a turn, asking, not started (stopped, gone, still starting) — is never refused for it: the answer is `accepted`
     at once with the change on the record as `pendingModel {id, effort, ultracode?, since, applying}`, and the runtime applies it
     at the first moment the agent is at its prompt, before the next queued message is typed (an agent not started: right
-    after the launch a message brings about, before that message). The latest ask replaces the one waiting; asking for
+    after the launch a message brings about, before that message). A stopped chat whose own model its profile no longer
+    lists comes back on the waiting one, which moves to `model` with the resume. The latest ask replaces the one waiting; asking for
     the model the agent runs on takes it back. An applied change moves `model` and adds `{at, from, to}` to `modelLog`
     (the last 20), which the feed draws where it happened. An effort the model does not take is
     `refused{option-unknown}`, a Codex conversation `refused{unsupported}`; the record keeps the old model on any
@@ -675,7 +676,8 @@ event (`prompt_state`, `message_upsert`); the page never decides that a message 
     in its transcript or, the last thing above its composer, on its screen — ends `failed{rate-limit}` with `retryAt`
     the reset, and the record gets `limited: {provider, window: "session" | "weekly" | "other", at, resetsAt,
     continueAt}`. `resetsAt` is the reset the notice names, else the one of the provider's exhausted window in the
-    limits it last reported, else null. The queue is paused `limited`; its messages have no term while it is (they were
+    limits it last reported, else null. A chat on one more ChatGPT sign-in of Codex (a `cx-` profile) is held the same way,
+    by that account's own limits; one on a vendor's profile never goes on by itself. The queue is paused `limited`; its messages have no term while it is (they were
     sent for after the reset). At `continueAt` — `resetsAt` and 22–90 s of the conversation's own jitter, at least 5 min
     from the hold when `resetsAt` was already past — the hold ends and the work goes on: the head of the queue if the
     person queued something, else the runtime's own message «Продолжай с того места, где остановился» (`auto: "limit"`
@@ -699,8 +701,11 @@ event (`prompt_state`, `message_upsert`); the page never decides that a message 
 63. **Delegated chats.** `conversation.create` may carry `parentId` (a conversation of this machine; an unknown one is
     `refused{not_found}`) and `title` (at most 200 characters, the name from the start): an agent's `delegate_task`
     starts a chat so, and the record carries `parentId` for as long as it lives. `RuntimeSettings.delegation`
-    `{maxChildren 1–10, anyChat, delivery?}` bounds what agents may delegate (`delivery`: `step`, the default — an
-    agent's message goes into the running turn of the chat it is sent to — or `turn`, after that turn); a PUT without it keeps the saved one. Both go only to
+    `{maxChildren 1–10, anyChat, delivery?, answers?}` bounds what agents may delegate (`delivery`: `step`, the default — an
+    agent's message goes into the running turn of the chat it is sent to — or `turn`, after that turn; `answers`: `person`,
+    the default, or `parent` — the chat that delegated one may answer its gates. Such an answer is
+    `answered{at, byDevice: <that chat's id>, byChat: <its title>}` and is kept in the record's `gateLog`, the last 50, which
+    the feed draws where it happened); a PUT without it keeps the saved one. Both go only to
     a page that names the cap (`/api/v2/socket?caps=delegation`, and `?caps=delegation` on `/api/v2/runtime-settings`):
     any other page gets the record without `parentId` (an event's older form is encoded with the same seq) and the
     settings without `delegation`.
@@ -862,3 +867,20 @@ event (`prompt_state`, `message_upsert`); the page never decides that a message 
     `convs` at the seq of `project_removed {id}`. The folder and its files stay. Only a page that names the cap
     (`?caps=projectremoved` on the socket) gets the event: any other page gets a `conversation_removed` of
     `tab-<project id>`, a conversation it does not hold, and shows the project until it is loaded again.
+81. **The hint of the next message.** `Conversation.nextPrompt {text, turnId, by}` is what the person may want to write
+    next, one line of at most 200 characters, for the empty composer: `by` `harness` when the agent's own CLI wrote it
+    (Claude Code's prompt suggestion, read off its input box), `model` when harnessly asked a small model on the chat's
+    own provider. It belongs to the turn it names: it goes when the person writes, a question or a permission opens or
+    another turn begins, and nothing but the person ever sends it. A page that shows the chat with an empty composer
+    asks for one with `conversation.suggest {id, turnId}`, once a turn; `accepted` promises nothing (the hint comes on
+    the record or does not), `refused{unsupported}` is a setting that makes none, `refused{conflict}` a chat that is at
+    work, waits for an answer or has a queue, `refused{bad-request}` a turn that is not the last one or did not end
+    done. `RuntimeSettings.nextPrompt` (`off`, `native`: only the CLI's own, `everywhere`) and
+    `RuntimeSettings.autoTitles` are its machine's settings. Only a page that names the cap (`?caps=nextprompt`) gets
+    the three fields.
+82. **How a gate ended without the page.** `closed` names two more reasons to a page that asks for them
+    (`?caps=gatereasons` on the socket): `answered-in-terminal` — somebody answered in the agent's own terminal, and the
+    answers entry of the feed says what — and `expired` — the agent waited its time and went on by itself (Claude Code's
+    `askUserQuestionTimeout`, a Codex question that does not block). Any other page gets `agent-moved-on` for both, as
+    before. A gate answered over a channel that dropped before the answer stays open: the agent still asks in its
+    terminal, and the answer goes there.

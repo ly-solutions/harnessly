@@ -264,7 +264,8 @@ Owners receive `job` and `login`; members receive `machine`, `machineRemoved`, `
 Parts of the hub that are new ship dark: each is a flag, off until switched on for an organization. A flag is on for an
 organization when, in this order: the instance forces it (`HUB_FEATURES_FORCE`: `name` on, `-name` off); else the
 organization chose (the `org_features` table); else the instance defaults it on (the built-in `org.events` and
-`machine.seats`, which need no service or secret, then `HUB_FEATURES_DEFAULT`); else it is off. A choice made by this process is seen at once, one made by another replica within 5 seconds.
+`machine.seats`, which need no service or secret, the [installation document](installation.md) over them, then `HUB_FEATURES_DEFAULT`); else it is off. A flag the document
+locks is forced like one of `HUB_FEATURES_FORCE`, which wins over it. A choice made by this process is seen at once, one made by another replica within 5 seconds.
 
 | Flag | Switches on |
 | --- | --- |
@@ -372,6 +373,7 @@ these routes answer 404 `not_enabled` (the proxy: 404 `not_found`).
 | --- | --- | --- |
 | `GET /api/me/machines` | signed in | `{machines: [{id, name, host, online, status, lastSeenAt, orgId, orgName, tenantId, tenant}]}`. With `?approval=1`, the optional `awaitingApproval` array lists only the viewer’s own machines waiting for trust as `{id, name}`. They remain outside `machines`. |
 | `GET /api/v2/machines` | signed in | the same list as the runtime's `Machine[]` (`reach`, `lastSeenAt`, `orgName`, `tenant`) |
+| `GET /api/v2/codex-resets` | signed in | the news of Codex resets: `{ on, announced?, last?, forecast?, source?, checkedAt?, failed? }` ([machines-resources.md](machines-resources.md#the-news-of-codex-resets)); the same for everybody |
 | `GET /api/v2/machines/events` | signed in | `text/event-stream`: `event: fleet`, `data: {}` when the answer of `GET /api/v2/machines` may have changed for this person (a machine of a space they see was added, removed, renamed, switched on or off, or went on or off line; they joined or left a space, or their role changed). It carries nothing else: the page reads the list again. A comment line every 20 seconds keeps it open. The bus is one process's: with several replicas a page hears only the changes made on its own replica, and reads the list when its tab comes back into view |
 | `ANY /api/v2/…?machine=<id>` | signed in | the runtime's own `/api/v2/…` on that machine through its agent tunnel; sockets too |
 | `GET /api/v2/me`, `PATCH /api/v2/me/settings` | signed in | the hub's own, never sent to a machine, whatever `?machine=` says (also `/agents/api/v2/me…` and `/m/<id>/api/v2/me…`): the signed-in user's settings, kept by the hub per user with their own revision; `email` and `name` are the account's. A new account has the default settings at revision 1. Answers as a runtime's: `{r: accepted, me}`, `conflict` (409) on a stale `rev`, `bad-request` (400) on a patch that is not settings or a `defaultMachine` the user may not open. A main machine is a preference, not access: it is checked when saved, and every call to a machine is checked again |
@@ -421,8 +423,11 @@ anything is asked of the source. Flag off: 404 `not_enabled`.
 | `POST /api/v2/chat-move` | body `{opId, machineId, convId, targetMachineId, provider, profile?, model: {id, effort?}, withoutFiles}`; `{targetMachineId, targetName, convId}` |
 
 A refusal is `{error, code}` with the words for the person: 409 `machine_offline`, 403 `no_access`, 400 `same_machine`,
-and the runtime's own (`changed`, `commit_missing`, …). If the old machine cannot be sealed after the import, the
-import is discarded and the chat stays where it was.
+409 `move_running` for a repeat of an `opId` that still runs, and the runtime's own (`changed`, `commit_missing`, …).
+If the old machine refuses to be sealed after the import, or the import's answer is lost, the import is discarded and
+the chat stays where it was. If the old machine does not answer the seal, the hub asks it again a few times, and then
+answers 502 `seal_unknown` and keeps the import: the old machine may be sealed already, and then the new chat is the only
+one that goes on.
 
 With `chat.resume` on for both machines' organizations, a move from a machine that is off between two machines the
 person made goes on from the chat's snapshot instead of answering `machine_offline`: the hub asks only the target, the
@@ -655,7 +660,7 @@ Protocol 2 error strings start with a code and a colon. Codes and the hub's HTTP
 | `usage.read` | `{ epoch, after, max }` | `{ epoch, records, last, more }` — facts of spend, [usage.md](usage.md); only when `hello.features` has `usage` |
 | `usage.ack` | `{ epoch, seq }` | `{}` — [usage.md](usage.md) |
 | `budget.set` | `{ version, mode, issuedAt, entries }` | `{ version }` — the limits the machine applies, [limits.md](limits.md#on-the-machine); only when `hello.features` has `budget` |
-| `env.set` | `{ rev, hash, items: EnvItem[] }` | `EnvState` `{ rev, hash, applied: { itemId, status: 'ok' \| 'error' \| 'pending', message? }[] }` — the machine's whole environment list, [environment.md](environment.md#machines); only when `hello.features` has `environment`. A wrong `hash` is refused |
+| `env.set` | `{ rev, hash, items: EnvItem[], installation? }` (`installation`: what the [installation document](installation.md) says for machines, only to an agent with `environment.installation`; its `checks` carry scripts and go only to one with `environment.installation.checks`) | `EnvState` `{ rev, hash, applied: { itemId, status: 'ok' \| 'error' \| 'pending', message? }[] }` — the machine's whole environment list, [environment.md](environment.md#machines); only when `hello.features` has `environment`. A wrong `hash` is refused |
 | `peers.deliver` | `{ sender, message }` | `PeerResult` — a message from an agent of another machine for a chat of this one, [peers.md](peers.md); `policy_denied` with the policy's `peers` off |
 | `peers.directory` | `{ sender }` | `{ chats }` — the chats of this machine that sender may write to, [peers.md](peers.md) |
 | `job.caps` | `{}` | `{ caps, slots, tools }` — what this machine can run as a builder, [builders.md](builders.md); `policy_denied` without `AGENT_HUB_JOBS=on` |
@@ -1023,6 +1028,8 @@ requests already carry the base path and pass the route filter unchanged, `X-For
 | `HUB_ORGS` | `on` | organizations, tenants and teams ([orgs.md](orgs.md)): `on` — everyone; `off` — the schema is there, the endpoints answer 404 (the hub UI needs `on`: a person starts by making an organization). Any other value, the former `shadow` included, stops the hub at start |
 | `HUB_ENV_FEATURES` | | environment and catalog ([environment.md](environment.md)): `env`, `catalog` (comma separated) or `all`; empty — off, the endpoints answer 404 `not_enabled` and no machine gets a list. Needs `HUB_ORGS` other than `off`; tool numbers need `HUB_USAGE_INGEST=on` |
 | `HUB_HISTORY` | `on` | the people's chats in the hub ([history.md](history.md)): the machines' agents send their chat list and feeds, and the workspace reads them from here while a machine is off; `off`: the hub takes no chat and the workspace asks the home machine |
+| `HUB_DB_BLOBS` | `db` | `s3`: the pictures of the chats and the audio of the dictation recordings are kept in the hub's bucket (`HUB_STORAGE=s3`, else `HUB_STORE_S3_*`) instead of the database, and the ones already there are moved in the background. Upgrade every replica before turning it on ([db-blobs.md](db-blobs.md)) |
+| `HUB_AUDIT_DAYS` | not set | How many days a line of the audit journal (`audit_events`) is kept. Not set or `0`: for good, the hub never removes a line by itself. At least `30`: the lines older than that are removed in the background, 20 000 a pass at most. Take a copy of the table first when the journal has to be kept elsewhere |
 | `HUB_HISTORY_DELETED_DAYS` | `30` | how many days the hub keeps its copy of a chat after the chat was deleted on its machine ([history.md](history.md), [data-owners.md](data-owners.md)); then a background sweep removes the copy with its turns, a little at a time. `0`: the copies of deleted chats are kept for good. `harnessly_hub_history_chats_purged_total` and `harnessly_hub_history_rows_purged_total` count what was removed |
 | `HUB_VOICE_TAKES` | `off` | the people's dictation recordings («Записи» of the composer) kept in the hub ([voice-takes.md](voice-takes.md)); off: `voice/takes` answers 404 and the takes stay in the browser |
 | `HUB_USAGE_INGEST` | `off` | `on`: the hub pulls the machines' spend facts ([usage.md](usage.md)) and keeps the price list; `off`: it never asks |
@@ -1042,8 +1049,10 @@ requests already carry the base path and pass the route filter unchanged, `X-For
 | `HUB_EFFICIENCY_TRACKER_TOKEN` | | permanent token that reads issues and activities (also `_FILE`); never logged |
 | `HUB_EFFICIENCY_TRACKER_PROJECT` | | short name of the project whose issues count (`TCK`) |
 | `HUB_LIMITS_ENFORCE` | `off` | limits on machines ([limits.md](limits.md#enforcement)): `off` — computed and shown only; `warn` — machines notify; `stop` — machines do not start chats past a limit |
+| `HUB_CODEX_RESETS_URL` | `https://codex-resets.com/api/v1/status,https://gpt-resets.com/api/v1/status` | the open sources of the news of Codex resets, in the order they are asked ([machines-resources.md](machines-resources.md#the-news-of-codex-resets)); `off` asks nobody |
 | `HUB_RATES_URL` | `https://www.cbr.ru/scripts/XML_daily.asp` | the Central Bank's daily rates the organizations' money is shown in ([analytics.md](analytics.md#money-and-periods)); `off` never fetches: dollars unless an admin put a rate in `currency_rates` |
 | `HUB_AGENT_URL` | `HUB_PUBLIC_URL` | the address machines reach the hub at (`http(s)://host[:port][/path]`), when it differs from the people's one: the install command and script, registration, the signature of a machine's dial, the ssh install and the runtime domain use it; people's links, cookies and sign-in keep `HUB_PUBLIC_URL`; reported as `agentUrl` in `/api/config` |
+| `HUB_INSTALLATION_FILE`, `HUB_INSTALLATION` | | the [installation document](installation.md), as a file or as its text; empty: none |
 | `HUB_FEATURES_FORCE` | | comma-separated flags the instance decides for every organization: `name` forces on, `-name` forces off ([Feature flags](#feature-flags)) |
 | `HUB_FEATURES_DEFAULT` | `org.events,machine.seats` built in | comma-separated flags that are on for every organization that has not chosen, on top of the built-in two: `name` adds one, `-name` takes a built-in one away |
 | `HUB_PROXY_JWT_JWKS_URL` | | the identity provider's key set; setting it turns [proxy sign-in](#proxy-sign-in) on |

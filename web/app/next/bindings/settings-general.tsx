@@ -7,8 +7,10 @@ import InterfacePage from '@/next/features/settings/interface-page';
 import { HostDetailPage, HostsListPage } from '@/next/features/settings/hosts-page';
 import MorePage from '@/next/features/settings/more-page';
 import VoiceLiveSettings from '@/next/features/voice-live/settings';
+import PersonSync from '@/next/bindings/settings-person-sync';
 import { PeersPage } from '@/next/bindings/settings-peers';
 import { DesignPage } from '@/next/bindings/settings-design';
+import { useMachineChecks } from '@/next/bindings/use-machine-checks';
 import { useMachineInstall } from '@/next/bindings/use-machine-install';
 import { fetchEngine } from '@/next/features/designly/api';
 import { patchBundleDesign } from '@/next/stores/settings-bundle';
@@ -28,12 +30,6 @@ import MachineMoveCard from '@/next/bindings/machine-move-card';
 import ChecksGroup from '@/next/features/settings/checks-group';
 import BaseSkipped from '@/next/features/settings/base-skipped';
 import { askBaseSkip, loadBase, type IBaseItem } from '@/next/features/setup/api';
-import {
-  browserChecks,
-  fixMachineCheck,
-  loadMachineChecks,
-  type IMachineCheck,
-} from '@/next/features/settings/machine-checks';
 import { applyMachineUpdate, loadUpdateInfo, type TUpdateInfo } from '@/next/features/update/machine-update';
 import { machineRows } from '@/next/features/settings/machines';
 import { ObjectActions } from '@/next/features/app-views/slot-pages';
@@ -80,12 +76,7 @@ import {
 } from '@/next/stores/pane-sites';
 import PaneSitesGroup from '@/next/features/settings/pane-sites-group';
 import { setFeedKind, useFeedKinds } from '@/next/stores/feed-kinds';
-import {
-  patchBundleChecks,
-  patchBundleRuntime,
-  patchBundleUpdate,
-  useSettingsBundle,
-} from '@/next/stores/settings-bundle';
+import { patchBundleRuntime, patchBundleUpdate, useSettingsBundle } from '@/next/stores/settings-bundle';
 import { useTheme } from '@/platform/theme';
 
 /** The words for a change of the person's settings that did not go through. */
@@ -184,51 +175,6 @@ const useUpdateInfo = (machine: MachineId) => {
     );
   };
   return { value, busy, apply, copy };
-};
-
-/** «Проверка машины»: the machine's checks and this browser's, read when the page opens; empty until they come. */
-const useMachineChecks = (machine: MachineId) => {
-  const bundle = useSettingsBundle(machine);
-  const [read, setRead] = useState<{ machine: MachineId; value: readonly IMachineCheck[] } | null>(null);
-  const [browser, setBrowser] = useState<IMachineCheck[]>([]);
-  const [fixing, setFixing] = useState<string | null>(null);
-  useEffect(() => {
-    let live = true;
-    void loadMachineChecks(machine).then((value) => {
-      if (live && value) {
-        patchBundleChecks(machine, value);
-        setRead({ machine, value });
-      }
-    });
-    void browserChecks().then((value) => {
-      if (live) setBrowser(value);
-    });
-    return () => {
-      live = false;
-    };
-  }, [machine]);
-  const serverChecks = read?.machine === machine ? read.value : (bundle?.checks ?? []);
-  const checks = [...serverChecks, ...browser];
-  // Pessimistic: the row goes when the machine says the check passes now.
-  const fix = async (id: string) => {
-    setFixing(id);
-    const next = await fixMachineCheck(machine, id);
-    setFixing(null);
-    if (!next) {
-      toast(t('next.settings.checks.fixFailed'), { tone: 'error' });
-      return;
-    }
-    patchBundleChecks(machine, next);
-    setRead({ machine, value: next });
-    if (next.find((c) => c.id === id)?.ok) toast(t('next.settings.checks.fixed'));
-  };
-  const copy = (command: string) => {
-    void navigator.clipboard.writeText(command).then(
-      () => toast(t('next.settings.checks.copied')),
-      () => toast(t('next.shellData.noClipboard'), { tone: 'error' }),
-    );
-  };
-  return { checks, fixing, fix, copy };
 };
 
 /** The base package's skipped tools, read when the page opens. */
@@ -604,10 +550,6 @@ const HostDetailBinding = ({
   const machineChecks = useMachineChecks(targetMachine);
   const baseSkipped = useBaseSkipped(targetMachine);
   const installer = useMachineInstall(targetMachine);
-  const fixAll = async () => {
-    const fixable = machineChecks.checks.filter((c) => !c.ok && c.fixable);
-    for (const c of fixable) await machineChecks.fix(c.id);
-  };
   const onInstallItem = (id: string, fallbackCommand?: string) => {
     if (!id.startsWith('install:')) {
       void machineChecks.fix(id);
@@ -637,7 +579,7 @@ const HostDetailBinding = ({
       busyMain={busyMain}
       onBack={onBack}
       onMakeMain={onMakeMain}
-      onFixAll={() => void fixAll()}
+      onFixAll={() => void machineChecks.fixAll()}
       onOpenAgent={onOpenAgent}
       installingIds={installingIds}
       onInstallItem={onInstallItem}
@@ -733,9 +675,15 @@ export const HostsSettingsPage = ({
       hubUrl={hubUrl}
       addOpenDefault={item === 'add'}
       thisComputer={
-        <ThisComputerCard
-          machines={(rows ?? []).filter((row) => row.online).map((row) => ({ id: row.id, name: row.name }))}
-        />
+        <>
+          <ThisComputerCard
+            machines={(rows ?? []).filter((row) => row.online).map((row) => ({ id: row.id, name: row.name }))}
+          />
+          <PersonSync
+            machine={machine}
+            name={machines?.find((m) => m.machine.id === machine)?.machine.name ?? ''}
+          />
+        </>
       }
       peers={<PeersPage machine={machine} now={now} pending={pending} />}
       below={(row) => <MachineMoveCard machine={row.id} name={row.name} online={row.online} />}
@@ -764,6 +712,12 @@ export const HostsSettingsPage = ({
       onRestartContinue={(on) =>
         void run('restartContinue', failure, () => runtime.save({ restartContinue: on ? 'on' : 'off' }))
       }
+      autoTitles={runtime.value?.autoTitles ?? null}
+      nextPrompt={runtime.value?.nextPrompt ?? null}
+      onAutoTitles={(on) =>
+        void run('autoTitles', failure, () => runtime.save({ autoTitles: on ? 'on' : 'off' }))
+      }
+      onNextPrompt={(nextPrompt) => void run('nextPrompt', failure, () => runtime.save({ nextPrompt }))}
       onDelegation={(delegation: DelegationSettings) =>
         void run('delegation', failure, () => runtime.save({ delegation }))
       }

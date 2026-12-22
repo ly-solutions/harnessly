@@ -2,6 +2,7 @@ package hlcli
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
 	"time"
@@ -23,6 +24,7 @@ type exportAnswer struct {
 		ID    string  `json:"id"`
 		State string  `json:"state"`
 		Error *string `json:"error"`
+		Note  string  `json:"note"`
 	} `json:"job"`
 	Path string `json:"path"`
 }
@@ -81,6 +83,10 @@ func (c *cli) designExport(args []string) error {
 		if err := json.Unmarshal(raw, &out); err != nil {
 			return err
 		}
+	}
+	if out.Job.Note != "" {
+		// Beside the path, not in it: a script reads only the path.
+		_, _ = fmt.Fprintf(c.errOut(), "note: %s\n", out.Job.Note)
 	}
 	if on["no-deliver"] || c.session() == "" {
 		c.out("%s\n", out.Path)

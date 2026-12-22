@@ -59,6 +59,15 @@ type resCase struct {
 // (none when withProvider is false).
 func newRes(t *testing.T, withProvider bool) resCase {
 	t.Helper()
+	if !withProvider {
+		return newResOn(t, nil)
+	}
+	return newResOn(t, func(mem *provider.Memory) provider.Provider { return mem })
+}
+
+// newResOn is newRes with the provider on makes of the one in memory; nil: no provider.
+func newResOn(t *testing.T, on func(*provider.Memory) provider.Provider) resCase {
+	t.Helper()
 	rc := resCase{mem: provider.NewMemory(), gate: &fakeGate{}, pub: &fakePub{}}
 	rc.gate.on.Store(true)
 	rc.mem.Auto = true
@@ -72,8 +81,8 @@ func newRes(t *testing.T, withProvider bool) resCase {
 		return provider.Price{Amount: int64(r.CPU*40000 + r.RAMGB*10000 + r.DiskGB*100), Currency: "RUB", Period: "month"}
 	}
 	rc.veraCase = newVera(t, hubtest.WithOptions(func(o *api.Options) {
-		if withProvider {
-			o.Provider = rc.mem
+		if on != nil {
+			o.Provider = on(rc.mem)
 		}
 		o.Features = rc.gate
 		o.Publisher = rc.pub
@@ -513,6 +522,133 @@ func TestRestartMachine(t *testing.T) {
 	time.Sleep(60 * time.Millisecond)
 	if got := rc.mem.Calls(); len(got) != 2 {
 		t.Errorf("provider calls = %v", got)
+	}
+}
+
+// slowReboot is a provider that takes its time to accept a reboot.
+type slowReboot struct {
+	*provider.Memory
+	asked, accept chan struct{}
+}
+
+func (p *slowReboot) Reboot(ctx context.Context, m provider.Machine) (provider.OpRef, error) {
+	close(p.asked)
+	<-p.accept
+	return p.Memory.Reboot(ctx, m)
+}
+
+// The chats are done and the reboot is being asked of the provider. The agent has no job left to cancel, and the
+// operation is not called cancelled while the server reboots.
+func TestARebootOnItsWayToTheProviderIsNotCancelled(t *testing.T) {
+	slow := &slowReboot{asked: make(chan struct{}), accept: make(chan struct{})}
+	rc := newResOn(t, func(mem *provider.Memory) provider.Provider { slow.Memory = mem; return slow })
+	a := rc.agent(t, hubproto.FeatureDrain)
+	id := a.MachineID
+	rc.manage(t, id)
+	a.Handle(hubproto.OpRuntimeRestart, func(c hubtest.Call) (any, error) {
+		return hubproto.RestartEvent{JobID: c.Str("jobId"), State: hubproto.RestartWaiting, ChatsNow: intp(1)}, nil
+	})
+	a.Handle(hubproto.OpRuntimeRestartCancel, func(hubtest.Call) (any, error) {
+		return nil, hubtest.Fail(hubproto.CodeNotFound, "no such restart")
+	})
+	start := func() string {
+		t.Helper()
+		var out struct{ JobID string }
+		r := rc.anna.Do("POST", "/api/machines/"+id+"/restart", map[string]any{"what": "machine", "when": "drain"})
+		if r.JSON(&out); r.Code != http.StatusAccepted {
+			t.Fatalf("restart: %s", r)
+		}
+		return out.JobID
+	}
+	cancel := func(op string) hubtest.Resp {
+		return rc.anna.Do("POST", "/api/machines/"+id+"/ops/"+op+"/cancel", map[string]any{})
+	}
+	// One the agent forgot while it waited is taken back, and nothing reboots.
+	if r := cancel(start()); r.Code != http.StatusOK {
+		t.Errorf("cancel of a forgotten restart: %s", r)
+	}
+	op := start()
+	restartEvent(a, op, hubproto.RestartDone, nil)
+	<-slow.asked
+	if r := cancel(op); r.Code != http.StatusConflict || r.Err() != "not_cancellable" {
+		t.Errorf("cancel while the provider is asked: %s", r)
+	}
+	close(slow.accept)
+	rc.waitOp(t, id, op, "done")
+	if got := rc.mem.Calls(); len(got) != 1 {
+		t.Errorf("provider calls = %v", got)
+	}
+}
+
+// The agent keeps a restart in memory: one it forgot, or whose end the hub did not hear, does not hold the machine.
+func TestARestartTheAgentForgotDoesNotHoldTheMachine(t *testing.T) {
+	rc := newRes(t, false)
+	a := rc.agent(t, hubproto.FeatureDrain)
+	id := a.MachineID
+	ctx := context.Background()
+	a.Handle(hubproto.OpRuntimeRestart, func(c hubtest.Call) (any, error) {
+		return hubproto.RestartEvent{JobID: c.Str("jobId"), State: hubproto.RestartWaiting, ChatsNow: intp(1)}, nil
+	})
+	gone := func(hubtest.Call) (any, error) { return nil, hubtest.Fail(hubproto.CodeNotFound, "no such restart") }
+	old := func(hubtest.Call) (any, error) { return nil, hubtest.Fail(hubproto.CodeUnsupported, "unknown op") }
+	start := func() string {
+		t.Helper()
+		r := rc.anna.Do("POST", "/api/machines/"+id+"/restart", map[string]any{"what": "runner", "when": "after_chats"})
+		var out struct{ JobID string }
+		r.JSON(&out)
+		if r.Code != http.StatusAccepted {
+			t.Fatalf("restart: %s", r)
+		}
+		return out.JobID
+	}
+	state := func(opID string) string {
+		t.Helper()
+		op, err := rc.s.DB.S().OpByID(ctx, opID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return op.Status
+	}
+
+	// The person takes it back: there is nothing to take back, so it is over.
+	a.Handle(hubproto.OpRuntimeRestartCancel, gone)
+	a.Handle(hubproto.OpRuntimeRestartStatus, old)
+	op := start()
+	if r := rc.anna.Do("POST", "/api/machines/"+id+"/ops/"+op+"/cancel", map[string]any{}); r.Code != http.StatusOK || state(op) != store.OpCancelled {
+		t.Errorf("cancel of a forgotten restart: %s, %s", r, state(op))
+	}
+
+	// The upkeep leaves alone a fresh one, one the agent still runs and one of an agent too old to be asked.
+	op = start()
+	a.Handle(hubproto.OpRuntimeRestartStatus, gone)
+	rc.s.Hub.Machines.Maintain(ctx)
+	if got := state(op); got != store.OpPending {
+		t.Errorf("a restart just started = %s", got)
+	}
+	rc.s.Clock.Advance(2 * time.Minute)
+	for name, h := range map[string]hubtest.Handler{"an old agent": old, "a waiting one": func(c hubtest.Call) (any, error) {
+		return hubproto.RestartEvent{JobID: c.Str("jobId"), State: hubproto.RestartWaiting, ChatsNow: intp(1)}, nil
+	}} {
+		a.Handle(hubproto.OpRuntimeRestartStatus, h)
+		rc.s.Hub.Machines.Maintain(ctx)
+		if got := state(op); got != store.OpPending {
+			t.Errorf("%s: %s", name, got)
+		}
+	}
+	// One the agent does not know is over, and one that ended unheard ends as it did.
+	a.Handle(hubproto.OpRuntimeRestartStatus, gone)
+	rc.s.Hub.Machines.Maintain(ctx)
+	if got := state(op); got != store.OpFailed {
+		t.Errorf("a forgotten restart = %s", got)
+	}
+	op = start()
+	rc.s.Clock.Advance(2 * time.Minute)
+	a.Handle(hubproto.OpRuntimeRestartStatus, func(c hubtest.Call) (any, error) {
+		return hubproto.RestartEvent{JobID: c.Str("jobId"), State: hubproto.RestartDone}, nil
+	})
+	rc.s.Hub.Machines.Maintain(ctx)
+	if got := state(op); got != store.OpDone {
+		t.Errorf("a restart whose end was not heard = %s", got)
 	}
 }
 

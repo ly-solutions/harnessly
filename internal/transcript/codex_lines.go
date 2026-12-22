@@ -65,7 +65,10 @@ type codexState struct {
 	inFlightOrder []string
 	staleWarnings map[string]bool
 	suppressed    map[string]bool
-	pending       *codexMessage
+	// asks are the questions of the calls of request_user_input that have no answer yet, by call id: the answer names a
+	// question by the id only the call has.
+	asks    map[string][]codexAsk
+	pending *codexMessage
 	// imageCall is the call id of the latest code-mode script that draws pictures and has not ended: the pictures Codex
 	// reports as done (it writes no start event) belong to it.
 	imageCall string
@@ -81,6 +84,7 @@ func newCodexState(imageURL func(string) string) *codexState {
 		inFlight:      map[string]*codexInFlight{},
 		staleWarnings: map[string]bool{},
 		suppressed:    map[string]bool{},
+		asks:          map[string][]codexAsk{},
 	}
 }
 
@@ -497,6 +501,9 @@ func (s *codexState) responseItem(p *jsvalue.Object, ts float64) []*jsvalue.Obje
 		}
 		if name == "request_user_input" || name == "RequestUserInput" {
 			if e := codexAskUserQuestion(args, callID, ts, s.syntheticCallID); e != nil {
+				if asks := codexAsks(args); len(asks) > 0 && callID != "" {
+					s.asks[callID] = asks
+				}
 				return []*jsvalue.Object{e}
 			}
 		}
@@ -526,6 +533,12 @@ func (s *codexState) responseItem(p *jsvalue.Object, ts float64) []*jsvalue.Obje
 		}
 		// A script that printed exec_command's whole answer shows the command's output, not the JSON around it.
 		text, linkText := codexPrinted(codexOutputText(prop(p, "output")))
+		if asks, asked := s.asks[callID]; asked {
+			delete(s.asks, callID)
+			if e := codexAnswers(asks, callID, text, ts); e != nil {
+				return []*jsvalue.Object{e}
+			}
+		}
 		result := codexEntry("tool-result", ts, "toolUseId", callID, "isError", false, "summary", summarizeCodexOutput(text))
 		if text != "" && cardResult(text) == "" {
 			setResultText(result, text)
@@ -1214,6 +1227,68 @@ func codexAskUserQuestion(p any, callID string, ts float64, synth func() string)
 	e.Set("toolUseId", callID)
 	e.Set("questions", qs)
 	e.Set("status", "pending")
+	return e
+}
+
+// codexAsk is one question of a request_user_input call.
+type codexAsk struct{ id, question string }
+
+func codexAsks(p any) []codexAsk {
+	list, _ := prop(p, "questions").([]any)
+	var asks []codexAsk
+	for _, q := range list {
+		if a := (codexAsk{safeString(prop(q, "id")), safeString(prop(q, "question"))}); a.id != "" && a.question != "" {
+			asks = append(asks, a)
+		}
+	}
+	return asks
+}
+
+const (
+	codexNote  = "user_note: "
+	codexOther = "None of the above"
+)
+
+// codexAnswers is the answer of a request_user_input call, {"answers":{"<id>":{"answers":["Label","user_note: …"]}}},
+// as a tool-result with the answers by question, the way Claude's come. No answer at all is a question whose time ran
+// out: Codex goes on by itself from one that does not block it. nil for anything else, an error's words.
+func codexAnswers(asks []codexAsk, callID, text string, ts float64) *jsvalue.Object {
+	var out struct {
+		Answers map[string]struct {
+			Answers []string `json:"answers"`
+		} `json:"answers"`
+	}
+	if json.Unmarshal([]byte(text), &out) != nil || out.Answers == nil {
+		return nil
+	}
+	e := codexEntry("tool-result", ts, "toolUseId", callID, "isError", false)
+	if len(out.Answers) == 0 {
+		e.Set("summary", "")
+		e.Set("expired", true)
+		return e
+	}
+	answers := jsvalue.NewObject()
+	var all []string
+	for _, a := range asks {
+		var words []string
+		for _, w := range out.Answers[a.id].Answers {
+			if note, isNote := strings.CutPrefix(w, codexNote); isNote {
+				words = slices.DeleteFunc(words, func(w string) bool { return w == codexOther })
+				w = strings.TrimSpace(note)
+			}
+			if w != "" {
+				words = append(words, w)
+			}
+		}
+		if len(words) > 0 {
+			answers.Set(a.question, strings.Join(words, ", "))
+			all = append(all, strings.Join(words, ", "))
+		}
+	}
+	e.Set("summary", strings.Join(all, ", "))
+	if len(all) > 0 {
+		e.Set("answers", answers)
+	}
 	return e
 }
 

@@ -46,6 +46,8 @@ type Remote struct {
 	// names is the last list, with when it was taken.
 	names   map[string]bool
 	namesAt time.Time
+	// seen is the last list whatever its age (Known).
+	seen map[string]bool
 }
 
 // NewRemote is a server safe under prefix, its ledger in dir.
@@ -120,7 +122,8 @@ func (r *Remote) listNames(fresh bool) (map[string]bool, error) {
 	ctx, cancel := ctxCall()
 	defer cancel()
 	keys, err := r.KV.List(ctx, r.Prefix)
-	if err != nil {
+	// A person with nothing on the server yet has no folder there, and some servers say so with a refusal.
+	if err != nil && ReasonOf(err) != ReasonNotFound {
 		return nil, err
 	}
 	names := make(map[string]bool, len(keys))
@@ -131,7 +134,7 @@ func (r *Remote) listNames(fresh bool) (map[string]bool, error) {
 		}
 	}
 	r.mu.Lock()
-	r.names, r.namesAt = names, r.Now()
+	r.names, r.namesAt, r.seen = names, r.Now(), names
 	r.mu.Unlock()
 	return names, nil
 }
@@ -169,6 +172,14 @@ func (r *Remote) List() ([]View, error) {
 func (r *Remote) Has(name string) bool {
 	names, err := r.listNames(false)
 	return err == nil && names[name]
+}
+
+// Known says whether the server is known to keep a secret of that name without asking it: by the last list, however old,
+// and by the ledger of what this machine put there or used.
+func (r *Remote) Known(name string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.seen[name] || r.readLedger().Secrets[name] != nil
 }
 
 // Put writes the value to the server.
@@ -230,15 +241,7 @@ func (r *Remote) put(name, value string, asked *Ask) (View, bool, error) {
 			return View{}, false, err
 		}
 	} else {
-		raw, err := json.Marshal(limits{Projects: next.Projects, Origins: next.Origins})
-		if err != nil {
-			return View{}, false, err
-		}
-		err = r.KV.Write(ctx, r.path(name), map[string]string{ValueKey: value, LimitsKey: string(raw)})
-		if ReasonOf(err) == ReasonEmpty {
-			err = r.KV.Write(ctx, r.path(name), data)
-		}
-		if err != nil {
+		if err := r.storeLimited(ctx, name, value, next); err != nil {
 			return View{}, false, err
 		}
 	}
@@ -441,11 +444,11 @@ func (r *Remote) Reveal(names []string, use Use) (map[string]string, error) {
 			if !known.Allowed(use.Project) {
 				return nil, refuse(ReasonNotFound, errors.New(name))
 			}
-			if use.Origin != "" && !slices.Contains(known.Origins, use.Origin) {
-				return nil, refuse("origin-denied", nil)
+			if use.Origin != "" && !slices.Contains(known.Origins, use.Origin) || use.elsewhere(known.Origins) {
+				return nil, refuse(ReasonOriginDenied, nil)
 			}
 		} else if use.Origin != "" {
-			return nil, refuse("origin-denied", nil)
+			return nil, refuse(ReasonOriginDenied, nil)
 		}
 		v, ok := valueOf(data, ValueKey)
 		if !ok {
@@ -551,13 +554,14 @@ func (r *Remote) DeleteApp(full string) error {
 }
 
 // ReadSys reads one of harnessly's own records of the person (sys/<name>); not-found when the server keeps none.
-func (r *Remote) ReadSys(name string) (string, error) {
+// person is whose it is to be (Owner), "" when the server cannot say.
+func (r *Remote) ReadSys(person, name string) (string, error) {
 	if !ValidSysName(name) {
 		return "", refuse(ReasonBadName, nil)
 	}
 	ctx, cancel := ctxCall()
 	defer cancel()
-	data, err := r.KV.Read(ctx, r.path(name))
+	data, err := r.KV.Read(withPerson(ctx, person), r.path(name))
 	if err != nil {
 		return "", err
 	}
@@ -568,8 +572,8 @@ func (r *Remote) ReadSys(name string) (string, error) {
 	return v, nil
 }
 
-// WriteSys keeps one of harnessly's own records of the person on the server.
-func (r *Remote) WriteSys(name, value string) error {
+// WriteSys keeps one of harnessly's own records of the person on the server, person as in ReadSys.
+func (r *Remote) WriteSys(person, name, value string) error {
 	if !ValidSysName(name) {
 		return refuse(ReasonBadName, nil)
 	}
@@ -578,5 +582,5 @@ func (r *Remote) WriteSys(name, value string) error {
 	}
 	ctx, cancel := ctxCall()
 	defer cancel()
-	return r.KV.Write(ctx, r.path(name), map[string]string{ValueKey: value})
+	return r.KV.Write(withPerson(ctx, person), r.path(name), map[string]string{ValueKey: value})
 }

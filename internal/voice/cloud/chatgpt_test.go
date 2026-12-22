@@ -86,6 +86,7 @@ func TestChatGPTAutoLanguage(t *testing.T) {
 
 // A refusal says what to do in the person's words, and nothing of the server's answer or the token gets into them.
 func TestChatGPTRefusals(t *testing.T) {
+	t.Setenv("RUNTIME_LOCALE", "ru")
 	for status, want := range map[int]string{
 		http.StatusUnauthorized:        "codex login",
 		http.StatusForbidden:           "другую модель",
@@ -131,6 +132,7 @@ func TestChatGPTSendsNothing(t *testing.T) {
 }
 
 func TestChatGPTTooLong(t *testing.T) {
+	t.Setenv("RUNTIME_LOCALE", "ru")
 	_, final, failure := chatGPTRun(t, context.Background(), Options{Key: "tok"}, [][]byte{make([]byte, chatGPTHoldMax+1)},
 		func(http.ResponseWriter, *http.Request) { t.Error("a request") })
 	if final != nil || !strings.Contains(failure, "30 минут") {

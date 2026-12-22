@@ -6,6 +6,7 @@
 // what the machine answered; nothing moves before it does.
 import { Menu } from '@base-ui/react/menu';
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
+import ExtSyncLine from '@/next/features/settings/ext-providers-sync';
 import EnvEditor, { envDirty, inputsOf, rowsOf, type IEnvRow } from '@/next/features/settings/ext-env-editor';
 import ExtModelsEditor, {
   modelRowsOf,
@@ -14,11 +15,13 @@ import ExtModelsEditor, {
   type IModelRow,
 } from '@/next/features/settings/ext-models-editor';
 import {
+  aboutIn,
   EXT_API,
   type IExtEnvInput,
   type IExtModel,
   type IExtPreset,
   type IExtProvider,
+  type IExtSync,
   type TExtApi,
 } from '@/next/features/settings/ext-providers-api';
 import { spendKey, type AccountSpendMap } from '@/next/features/limits/card-model';
@@ -26,9 +29,9 @@ import ProviderCard, {
   PROVIDER_CARD_STATE,
   type ProviderCardState,
 } from '@/next/features/limits/provider-card';
-import { API_PROFILE, profileLimitsOf, type MachineLimits } from '@/next/features/limits/model';
+import { apiLimitsOf, type MachineLimits } from '@/next/features/limits/model';
 import { FormError, SegControl, SetButton } from '@/next/features/settings/rows';
-import { plural, t } from '@/next/i18n';
+import { locale, plural, t } from '@/next/i18n';
 import Icon from '@/next/ui/icon';
 import LoadFailed, { LOAD_FAILED_SIZE } from '@/next/ui/load-failed';
 import MenuPanel, { MenuRoot, useMenuActions } from '@/next/ui/menu-panel';
@@ -120,6 +123,8 @@ export type TExtProvidersState =
       accounts: boolean;
       /** The machine starts Claude Code chats on an Anthropic-compatible provider. */
       launch: boolean;
+      /** The sync of the accounts over the person's machines; absent where there is none. */
+      sync?: IExtSync;
     };
 
 interface IExtProvidersSectionProps {
@@ -130,6 +135,8 @@ interface IExtProvidersSectionProps {
   focusPreset?: string;
   /** The machine's limits: a provider whose vendor tells the balance of a key shows it in its row. */
   limits?: MachineLimits | null;
+  /** What a connected provider's account has left, spelled out under its card. */
+  account?: (provider: IExtProvider) => ReactNode;
   /** What each account spent (the machine's report), by spendKey; absent or null while unknown. */
   spend?: AccountSpendMap | null;
   /** What each provider does now, by its id: the titles of the features given to it. null: not known yet. */
@@ -144,6 +151,9 @@ interface IExtProvidersSectionProps {
   onCheck: (id: string) => Promise<{ ok: boolean; text: string }>;
   /** Asks the provider for its models again. */
   onRefresh: (id: string) => TDone;
+  /** Turns the sync of the accounts on or off, and makes one round now. */
+  onSync?: (on: boolean) => TDone;
+  onSyncNow?: () => TDone;
 }
 
 const apiChoices = () => [
@@ -162,9 +172,17 @@ const Logo = ({ preset, name }: { preset: string; name: string }) => {
 
 /** The line under a provider to connect: what it gives. */
 const offerLine = (preset: IExtPreset, launch: boolean): string => {
+  const about = aboutIn(preset.about, locale());
+  if (about !== '') return about;
   if (preset.id === CUSTOM_PRESET) return t('next.extProviders.offer.custom');
   if (launch) return t('next.extProviders.offer.chats');
   return t('next.extProviders.offer');
+};
+
+/** A text of the installation's before a sentence of ours. */
+const asSentence = (text: string): string => {
+  if (text === '') return '';
+  return /[.!?…]$/.test(text) ? `${text} ` : `${text}. `;
 };
 
 /** The line under a provider's name: how many models it has and what it does. */
@@ -494,7 +512,10 @@ const EditForm = ({
       onKeyDown={escTo(onClose, busy !== null)}
     >
       {managed && (
-        <small className="hx-extp__hint">{t('next.extProviders.managedHint', { host: provider.host })}</small>
+        <small className="hx-extp__hint">
+          {asSentence(aboutIn(provider.about, locale()))}
+          {t('next.extProviders.managedHint', { host: provider.host })}
+        </small>
       )}
       {!managed && (
         <>
@@ -560,6 +581,11 @@ const EditForm = ({
       {sure && used !== '' && (
         <small className="hx-extp__hint" data-warn>
           {t(several ? 'next.extProviders.removeUsedSeveral' : 'next.extProviders.removeUsed', { used })}
+        </small>
+      )}
+      {sure && provider.shared && (
+        <small className="hx-extp__hint" data-warn>
+          {t('next.extProviders.removeEverywhere')}
         </small>
       )}
       {error && <FormError>{error}</FormError>}
@@ -693,13 +719,15 @@ const CardMenu = ({ provider, onAnother, onOpen }: ICardMenuProps) => {
 
 interface IConnectedCardProps extends Pick<
   IExtProvidersSectionProps,
-  'onSave' | 'onRemove' | 'onDefault' | 'onCheck' | 'onRefresh' | 'limits' | 'spend'
+  'onSave' | 'onRemove' | 'onDefault' | 'onCheck' | 'onRefresh' | 'limits' | 'account' | 'spend'
 > {
   provider: IExtProvider;
   /** What of this card is open; null: closed. */
   open: TOpen | null;
   fresh: boolean;
   several: boolean;
+  /** The sync is on and this account does not take part in it. */
+  stays: boolean;
   used: string;
   sub: string;
   launch: boolean;
@@ -714,21 +742,20 @@ const ConnectedCard = ({
   open,
   fresh,
   several,
+  stays,
   used,
   sub,
   launch,
   anotherOf,
   limits,
+  account,
   spend,
   onOpen,
   onAdd,
   ...actions
 }: IConnectedCardProps) => {
   const shown = usePresence(open, FOLD_EXIT_MS);
-  const own =
-    limits && provider.preset
-      ? profileLimitsOf(limits, `${API_PROFILE}${provider.preset}`, provider.id)
-      : null;
+  const own = limits ? apiLimitsOf(limits, provider.id) : null;
   const toggle = () =>
     onOpen(open?.k === 'edit' ? null : { k: 'edit', id: provider.id, mode: EDIT_MODE.edit });
   let state: ProviderCardState = PROVIDER_CARD_STATE.on;
@@ -748,6 +775,7 @@ const ConnectedCard = ({
           {several && provider.isDefault && (
             <span className="hx-extp__tag">{t('next.extProviders.default')}</span>
           )}
+          {stays && <span className="hx-extp__tag">{t('next.extProviders.sync.stays')}</span>}
         </>
       }
       sub={sub}
@@ -772,6 +800,7 @@ const ConnectedCard = ({
       onOpen={toggle}
       onAction={() => onOpen({ k: 'edit', id: provider.id, mode: EDIT_MODE.key })}
     >
+      {fold === null && provider.hasKey && account?.(provider)}
       {fold?.k === 'edit' && (
         <Fold state={shown.state}>
           <EditForm
@@ -850,6 +879,7 @@ const ExtProvidersSection = ({
   focusId,
   focusPreset,
   limits,
+  account,
   spend,
   usage,
   onAdd,
@@ -858,6 +888,8 @@ const ExtProvidersSection = ({
   onDefault,
   onCheck,
   onRefresh,
+  onSync,
+  onSyncNow,
 }: IExtProvidersSectionProps) => {
   const [open, setOpen] = useState<TOpen | null>(() =>
     focusPreset ? { k: 'add', preset: focusPreset } : null,
@@ -918,6 +950,7 @@ const ExtProvidersSection = ({
       </div>
     );
 
+  const sync = state.sync;
   const accountsOf = (group: string) => providers.filter((p) => p.group === group).length;
   const severalOf = (provider: IExtProvider) => state.accounts && accountsOf(provider.group) > 1;
   const usedBy = (provider: IExtProvider) => (usage?.[provider.id] ?? []).join(', ').toLocaleLowerCase();
@@ -944,6 +977,9 @@ const ExtProvidersSection = ({
   return (
     <div className="hx-set__group">
       {!focusId && <div className="hx-set__group-title">{t('next.extProviders.title')}</div>}
+      {sync && !focusId && !focusPreset && onSync && onSyncNow && (
+        <ExtSyncLine sync={sync} onSync={onSync} onSyncNow={onSyncNow} />
+      )}
       <div className="hx-extp__list">
         {providers.map((provider) => (
           <ConnectedCard
@@ -952,6 +988,7 @@ const ExtProvidersSection = ({
             open={open !== null && open.k !== 'add' && open.id === provider.id ? open : null}
             fresh={provider.id === fresh}
             several={severalOf(provider)}
+            stays={!provider.managed && sync?.on === true && sync.here.some((l) => l.id === provider.id)}
             used={usedBy(provider)}
             sub={
               provider.hasKey
@@ -961,6 +998,7 @@ const ExtProvidersSection = ({
             launch={state.launch && provider.api === EXT_API.anthropic}
             anotherOf={state.accounts ? presetOf(provider) : null}
             limits={limits}
+            account={account}
             spend={spend}
             onOpen={setOpen}
             onAdd={added}
@@ -1105,7 +1143,7 @@ const ExtProvidersSection = ({
           <Icon name="chevron-down" size="sm" />
         </button>
       )}
-      <div className="hx-set__foot">{t('next.extProviders.foot')}</div>
+      <div className="hx-set__foot">{t(sync ? 'next.extProviders.foot.hub' : 'next.extProviders.foot')}</div>
     </div>
   );
 };

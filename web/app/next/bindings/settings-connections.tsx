@@ -13,6 +13,14 @@ import {
 } from '@/next/features/connections/cli-api';
 import CliManage from '@/next/features/connections/cli-manage';
 import UnifiedCatalog from '@/next/features/connections/unified-catalog';
+import ExtSyncLine from '@/next/features/settings/ext-providers-sync';
+import type { IExtSync } from '@/next/features/settings/ext-providers-api';
+import {
+  loadPersonSync,
+  syncConnectionsNow,
+  syncOutcome,
+  turnConnectionsSync,
+} from '@/next/features/settings/person-sync-api';
 import { SetButton } from '@/next/features/settings/rows';
 import { t } from '@/next/i18n';
 import { draftText, NEW_CHAT, setDraftText } from '@/next/stores/drafts';
@@ -382,11 +390,12 @@ const useConnectorSettings = (machine: MachineId) => {
     [state],
   );
 
-  const render = (mode?: 'catalog' | 'account' | 'waiting', accountId?: string) =>
+  const render = (mode?: 'catalog' | 'account' | 'waiting', accountId?: string, only?: string) =>
     state.k === 'absent' ? null : (
       <>
         <ConnectorsSection
           mode={mode}
+          only={only}
           accountId={accountId}
           ruled={state.k === 'ready' ? state.list.ruled : undefined}
           hubConfigured={state.k === 'ready' && state.list.hubConfigured}
@@ -524,6 +533,17 @@ const ConnectionsSettings = ({
   const cli = useCliSettings(machine, unified);
   const [state, setState] = useState<TLoad>({ k: 'loading' });
   const [attempt, setAttempt] = useState(0);
+  // How the list follows the person; none from a machine without a hub's safe and from a runtime of before.
+  const [sync, setSync] = useState<{ machine: MachineId; value: IExtSync } | null>(null);
+  useEffect(() => {
+    let live = true;
+    void loadPersonSync(machine).then((got) => {
+      if (live) setSync(got?.connections ? { machine, value: got.connections } : null);
+    });
+    return () => {
+      live = false;
+    };
+  }, [machine]);
 
   useEffect(() => {
     let live = true;
@@ -554,6 +574,24 @@ const ConnectionsSettings = ({
     change((conns) => withConn(conns, got.value));
     return null;
   };
+
+  /** Shows the sync as the machine answered, then reads the list: a round may have changed it. */
+  const tookSync = async (res: ReturnType<typeof syncConnectionsNow>): Promise<string | null> => {
+    const got = syncOutcome(await res);
+    if ('error' in got) return got.error;
+    setSync({ machine, value: got.sync });
+    setAttempt((n) => n + 1);
+    return null;
+  };
+  const syncLine =
+    item === null && sync?.machine === machine ? (
+      <ExtSyncLine
+        title={t('next.connections.sync.title')}
+        sync={sync.value}
+        onSync={(on) => tookSync(turnConnectionsSync(machine, on))}
+        onSyncNow={() => tookSync(syncConnectionsNow(machine))}
+      />
+    ) : null;
 
   const native = (showRows = true, accountId?: string, initialStart = start) => (
     <ConnectionsSection
@@ -588,6 +626,7 @@ const ConnectionsSettings = ({
     return (
       <div className="hx-cn" ref={root} data-service={item !== null || undefined}>
         <div className="hx-cn__lists" hidden={item !== null}>
+          {syncLine}
           {native()}
           {connectors.render()}
         </div>
@@ -611,6 +650,7 @@ const ConnectionsSettings = ({
   }
   return (
     <div className="hx-cn" ref={root} data-service={item !== null || undefined}>
+      {syncLine}
       <AccountScreen
         accounts={accounts}
         pending={[state, mcp.state, connectors.state].some((load) => load.k === 'loading')}
@@ -636,7 +676,7 @@ const ConnectionsSettings = ({
               initialUrl={start}
               onOpenMcp={(id) => goTo({ kind: ROUTE.settings, section: 'connections', item: id })}
               renderNativeConnect={(url) => native(false, undefined, url)}
-              renderConnectorCatalog={() => connectors.render('catalog')}
+              renderConnectorCatalog={(id) => connectors.render('catalog', undefined, id)}
               renderMcpCustom={() => mcp.render(true)}
             />
           )

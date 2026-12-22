@@ -781,4 +781,122 @@ describe('DotPage', () => {
     );
     expect(await screen.findByText('Отправил в Telegram · Организатор Тимофей')).toBeTruthy();
   });
+
+  describe('HRN-2040 and the states of the feed', () => {
+    const state = (over: Partial<dotApi.IDotState> = {}): dotApi.IDotState => ({
+      activeSlots: 0,
+      maxSlots: 2,
+      paused: false,
+      messages: feedMessages,
+      watchItems: [],
+      readThrough: feedMessages[2],
+      ...over,
+    });
+
+    it.each([
+      [state({ watched: 3 }), 'Слежу за 3 источниками'],
+      [state({ watched: 1 }), 'Слежу за 1 источником'],
+      [state({ watched: 0 }), 'Источники не подключены'],
+      [
+        state({ sources: [{ id: 's', name: 'CRM', label: 'Сделки', enabled: true, broken: false }] }),
+        'Слежу за 1 источником',
+      ],
+    ])('counts the sources the hub hears from: %#', async (next, text) => {
+      vi.mocked(dotApi.fetchDotState).mockResolvedValue(next);
+      render(<DotPage />);
+      expect(await screen.findByText(text)).toBeTruthy();
+    });
+
+    it('says «quiet today» only of a day without events', async () => {
+      vi.mocked(dotApi.fetchDotState).mockResolvedValue(state());
+      const { unmount } = render(<DotPage />);
+      expect(await screen.findByText('Сегодня тихо')).toBeTruthy();
+      unmount();
+      // The newer part of the feed is not loaded: nothing is known about today.
+      vi.mocked(dotApi.fetchDotState).mockResolvedValue(state({ unreadAfterWindow: 4 }));
+      const second = render(<DotPage />);
+      await screen.findByText('Третье');
+      expect(screen.queryByText('Сегодня тихо')).toBeNull();
+      second.unmount();
+      vi.mocked(dotApi.fetchDotState).mockResolvedValue(state());
+      vi.mocked(dotApi.fetchDotRail).mockResolvedValueOnce({
+        date: '2026-12-07',
+        tz: 'Europe/Moscow',
+        isToday: true,
+        alerts: [],
+        today: [{ id: 'e1', kind: 'ev', title: 'Созвон', sub: '' }],
+        focus: { items: [] },
+      } as unknown as dotApi.IDotRail);
+      render(<DotPage />);
+      await screen.findByText('Созвон');
+      expect(screen.queryByText('Сегодня тихо')).toBeNull();
+    });
+
+    it('shows the step of a card once, as a button that opens the source, and its area', async () => {
+      const opened = vi.fn();
+      vi.stubGlobal('open', opened);
+      const step = 'Оплати сервер до 16 декабря';
+      vi.mocked(dotApi.fetchDotState).mockResolvedValue(
+        state({
+          messages: [
+            {
+              ...feedMessages[0],
+              area: 'work',
+              body: `Хостинг выставил счёт.\n\n${step}\n\n_Откуда: Почта · 16:06_`,
+              actions: [
+                { id: 'next_step', kind: 'next_step', label: step, payload: 'https://pay.example.com/1' },
+              ],
+            },
+            { ...feedMessages[1], area: 'life', body: 'Билеты куплены.' },
+          ],
+        }),
+      );
+      render(<DotPage />);
+      const button = await screen.findByRole('button', { name: step });
+      expect(screen.getAllByText(step)).toHaveLength(1);
+      expect(screen.getByText(/Откуда: Почта/)).toBeTruthy();
+      expect(screen.getByText('Работа')).toBeTruthy();
+      expect(screen.getByText('Жизнь')).toBeTruthy();
+      fireEvent.click(button);
+      expect(opened).toHaveBeenCalledWith('https://pay.example.com/1', '_blank', 'noopener,noreferrer');
+    });
+
+    it('offers to try again when the feed did not load', async () => {
+      vi.mocked(dotApi.fetchDotState).mockRejectedValueOnce(new Error('502')).mockResolvedValue(state());
+      render(<DotPage />);
+      expect(await screen.findByText(/Не удалось загрузить Метис/)).toBeTruthy();
+      expect(screen.queryByText('Пока тихо')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Повторить' }));
+      expect(await screen.findByText('Третье')).toBeTruthy();
+      expect(screen.queryByText(/Не удалось загрузить Метис/)).toBeNull();
+    });
+
+    it('says that the feed is old when the hub does not answer, and heals by itself', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      vi.mocked(dotApi.fetchDotState)
+        .mockResolvedValueOnce(state({ watched: 2 }))
+        .mockRejectedValue(new Error());
+      render(<DotPage />);
+      await screen.findByText('Слежу за 2 источниками');
+      await act(() => vi.advanceTimersByTimeAsync(20_000));
+      expect(screen.queryByText(/Нет связи/)).toBeNull();
+      await act(() => vi.advanceTimersByTimeAsync(20_000));
+      expect(screen.getByText('Нет связи, показываю последнее')).toBeTruthy();
+      expect(screen.getByText('Третье')).toBeTruthy();
+      vi.mocked(dotApi.fetchDotState).mockResolvedValue(state({ watched: 2 }));
+      await act(() => vi.advanceTimersByTimeAsync(20_000));
+      expect(screen.getByText('Слежу за 2 источниками')).toBeTruthy();
+    });
+
+    it('keeps the text and says so when a message was not sent', async () => {
+      vi.mocked(dotApi.fetchDotState).mockResolvedValue(state());
+      vi.mocked(dotApi.sendDotMessage).mockRejectedValue(new Error('offline'));
+      render(<DotPage />);
+      const field = await screen.findByPlaceholderText('Написать Метису…');
+      fireEvent.change(field, { target: { value: 'Что с оплатой?' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Отправить' }));
+      expect(await screen.findByText(/Не удалось отправить сообщение/)).toBeTruthy();
+      expect((field as HTMLTextAreaElement).value).toBe('Что с оплатой?');
+    });
+  });
 });

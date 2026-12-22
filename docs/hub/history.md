@@ -20,6 +20,11 @@ center).
    (`history.from`), the hub moves the chat's cursor on, and the page with no older turn marks the chat whole. A walk
    cut short (the link went, the runtime restarted) goes on from the cursor next time.
 
+What a machine sends again (a link that came back, a new baseline after a restart of either side) is compared with the
+stored rows first, and a row that already says it is not written: a deploy of the hub, which makes every machine connect
+again, changes nothing in the database. The comparison is a read before the write, not a condition of the upsert, because
+Postgres locks the row, and so writes, before it looks at the condition of `ON CONFLICT DO UPDATE`.
+
 Nothing is sent before the hub's `history.start`. The owner of what a machine sends is the person who added the machine,
 never anything a frame says. `HUB_HISTORY=off` switches it off: the hub subscribes to nothing and the workspace asks the
 home machine, as before.
@@ -71,7 +76,8 @@ Nothing is stored with a secret in it: every event is cut with the rules of the 
 
 `history_conversations` (a chat per machine: its record, revision, the cursor of its walk), `history_turns`,
 `history_entries` (the wire's turns and entries as JSON) and `history_cursors` (a channel's last seq per machine). Both
-SQLite and Postgres; migration `0028_history.sql`.
+SQLite and Postgres; migration `0028_history.sql`. The pictures of a message are inline in its entry, or in the hub's
+bucket with `HUB_DB_BLOBS=s3` ([db-blobs.md](db-blobs.md)).
 
 ## What the workspace reads
 

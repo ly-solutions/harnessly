@@ -175,7 +175,7 @@ func (s *MessageState) UnmarshalJSON(b []byte) error {
 var gateStateFields = map[string]fieldSet{
 	string(GateStateOpen):      {"refused?", "autoDenyAt?"},
 	string(GateStateAnswering): {"opId", "wait"},
-	string(GateStateAnswered):  {"at", "byDevice"},
+	string(GateStateAnswered):  {"at", "byDevice", "byChat?"},
 	string(GateStateClosed):    {"reason"},
 }
 
@@ -631,6 +631,7 @@ var commands = map[Op]func([]byte) (Command, error){
 	OpConversationRename:    as[ConversationRenameCmd, Command],
 	OpConversationRetitle:   as[ConversationRetitleCmd, Command],
 	OpConversationSummarize: as[ConversationSummarizeCmd, Command],
+	OpConversationSuggest:   as[ConversationSuggestCmd, Command],
 	OpConversationPin:       as[ConversationPinCmd, Command],
 	OpConversationApps:      as[ConversationAppsCmd, Command],
 	OpConversationTest:      as[ConversationTestCmd, Command],

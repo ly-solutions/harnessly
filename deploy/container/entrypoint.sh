@@ -100,6 +100,14 @@ main() {
 		export RUNTIME_HUB_URL="${RUNTIME_HUB_URL:-$hub}"
 	fi
 
+	# A machine registered by this version says that its deployment reserves no variables of its own for the providers'
+	# launches (docs/hub/environment.md); one registered before keeps its silence. The mark is the agent's, so it outlives
+	# the container.
+	if [ -z "${RUNTIME_LAUNCH_ENV_RESERVED+set}" ] && [ -f "$machine" ] &&
+		grep -q '"hubDefaults"[[:space:]]*:[[:space:]]*true' "$machine"; then
+		export RUNTIME_LAUNCH_ENV_RESERVED=''
+	fi
+
 	rport=${MACHINE_RUNTIME_PORT:-18022}
 	aport=${MACHINE_AGENT_PORT:-18023}
 	export RUNTIME_GATE_LISTEN="127.0.0.1:$rport" RUNTIME_GATE_UPSTREAM='' RUNTIME_PREVIEW_MODE=path

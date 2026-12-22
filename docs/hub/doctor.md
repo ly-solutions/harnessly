@@ -15,6 +15,7 @@ Exit code: `0` nothing failed (warnings do not fail), `1` a check failed, `2` th
 
 | Line | What it looks at |
 |------|------------------|
+| installation | the installation document and `HUB_SWITCHES`: what of them will not work as written ([installation.md](installation.md)) |
 | address | `HUB_PUBLIC_URL` and the path in it |
 | database | it connects; the embedded migrations against `schema_migrations` (nothing is written) |
 | sites storage | the S3 bucket of the sites, when `HARNESSLY_SITES_S3_ENDPOINT` is set |
@@ -27,6 +28,28 @@ Exit code: `0` nothing failed (warnings do not fail), `1` a check failed, `2` th
 
 ## HUB-C001
 A variable is missing or wrong; the message names it. `hub check-config` shows the result of a fix without starting the hub.
+
+## HUB-C010
+A field of the installation document ([installation.md](installation.md)) cannot be used: an unknown or repeated name, a
+value of another kind, a missing one. The message has the file, the line and the path of the field, and the nearest name it
+could mean. All problems are printed at once, and the hub does not start on any of them: `hub config check --file F` says the
+same before the restart, without any other setting. `hub config schema` prints the format as a JSON Schema for an editor.
+
+## HUB-C011
+Something in the installation document looks like a key or a token, or is an address with a password. The document is kept in git, so it holds only the names
+of secrets: put the value into the safe ([../safe.md](../safe.md)) and write its name, or `vault:<path>#<key>`. The value is not
+shown in the message. If the file was committed already, replace the key at its vendor. A script of `checks` names the secret
+in `secrets` and uses its variable. As a warning the same code points at a long word of a script, which may be a checksum.
+
+## HUB-C012
+A warning: the document is valid and the hub runs, and one of these keeps a value from working as written.
+
+- The hub cannot serve what the document asks for; the message names the setting that is missing (`HUB_PEERS=on`,
+  `HUB_MEMORY_SYNC=on`, `HUB_SECRETS_VAULT_ADDR`, the flag `secrets.vault`).
+- A `HUB_*` variable says something about the same flag or switch, and the variable wins. Keep it in one place.
+- A provider that names a secret and has a plain `http://` address: the key can be read on the way.
+- A rollout switch this hub does not know: likely a misspelt name.
+- `HUB_SWITCHES` has a row that cannot be read, and none of its rows are written.
 
 ## HUB-A001
 `HUB_PUBLIC_URL` or `HUB_AGENT_URL` is not `http(s)://host[:port][/path]`, or the path starts with a path of the hub itself

@@ -96,6 +96,7 @@
   "pane.paneRegistry.vault": "Сейф",
   "pane.paneRegistry.app": "Приложение",
   "pane.designCheckPanel.desktop": "десктоп",
+  "pane.designCheckPanel.slide": "слайд",
   "pane.designCheckPanel.phone": "телефон",
   "pane.designCheckPanel.open": "Открыть «{title}»",
   "pane.designCheckPanel.noShot": "нет снимка",

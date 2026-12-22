@@ -5,6 +5,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -188,6 +189,15 @@ func (l *Library) KitBrief(project string) string {
 	if pin.Draft {
 		where = pin.ID + " (draft)"
 	}
+	if l.IsSlides(project) && !l.kitHasSlides(pin.ID) {
+		files := filepath.Join(l.KitsDir(), pin.ID, pin.Version)
+		return locale.Pick("The project's UI kit "+where+" has no slide layouts, so it does not draw the slides, but the deck is its brand's: take the colours from its tokens for "+
+			"`"+cli+" design deck "+project+" --colors …`, its font (one that is not Inter, Golos or serif: copy the files into project/fonts and set --deck-font in deck-base.css), "+
+			"and its logo as it is, on the first and the last slide. The kit is in "+files+". Its components stand only where a slide shows the product's own screen (that block carries data-mock).",
+			"В UI-ките проекта "+where+" нет макетов слайдов, поэтому слайды рисует не он, но презентация — его бренда: возьми цвета из его токенов для "+
+				"`"+cli+" design deck "+project+" --colors …`, его шрифт (если это не Inter, Golos и не serif: скопируй файлы в project/fonts и задай --deck-font в deck-base.css) "+
+				"и его логотип как есть, на первый и последний слайд. Кит лежит в "+files+". Его компоненты — только там, где слайд показывает экран продукта (на этом блоке data-mock).")
+	}
 	mount := l.pinMount(pin)
 	ns, root := "", ""
 	if c, err := l.strictCanvas(project); err == nil {
@@ -235,6 +245,10 @@ func (l *Library) kitAskBrief(project, cli string) string {
 		return ""
 	}
 	kits := l.installedKits()
+	if l.IsSlides(project) {
+		// A kit of an application's components does not make slides: only one with slide layouts is worth the question.
+		kits = slices.DeleteFunc(slices.Clone(kits), func(k designkit.Kit) bool { return !l.kitHasSlides(k.ID) })
+	}
 	if len(kits) == 0 {
 		return ""
 	}
@@ -248,6 +262,9 @@ func (l *Library) kitAskBrief(project, cli string) string {
 	}
 	return "У проекта нет UI-кита, а на машине есть: " + list + ". Если задача — НОВЫЙ дизайн и человек не назвал кит, один раз спроси карточкой notice_ask (вопрос с вариантами, первый — подходящий к задаче, с пометкой «рекомендуется»): «Есть кит X, кажется, он подходит к задаче. Использовать его или другой?» Варианты: X (рекомендуется), другой из установленных, без кита. Потом выполни `" + cli + " design kit use " + project + " <кит>` (или `none`): ответ запомнится, второй раз не спрашивай. Кит назван в просьбе — сразу `kit use`, ничего не спрашивай."
 }
+
+// kitHasSlides: an installed kit brings layouts of slides.
+func (l *Library) kitHasSlides(kit string) bool { return len(designkit.Layouts(l.KitsDir(), kit)) > 0 }
 
 // BriefOnce is KitBrief the first time a chat session asks for a project, "" after that.
 func (l *Library) BriefOnce(session, project string) string {

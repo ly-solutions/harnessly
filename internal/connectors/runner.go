@@ -40,6 +40,15 @@ type Destination interface {
 	Deliver(ctx context.Context, batch []Envelope) (taken []string, err error)
 }
 
+// absentDest is a destination that may not exist on this machine (an inbox app nobody installed). While it is absent it
+// gets no events, and the ones that wait for it are let go without a word: nobody was to read them there.
+type absentDest interface{ Absent() bool }
+
+func absent(d Destination) bool {
+	a, ok := d.(absentDest)
+	return ok && a.Absent()
+}
+
 type outItem struct {
 	Envelope Envelope `json:"envelope"`
 	// To are the destinations that have not taken it yet.
@@ -371,8 +380,11 @@ func (r *runner) watch(ctx context.Context, c Conn, conn Connector, src Watcher)
 func (r *runner) commit(sp Spec, in Instance, account string, events []Event, next Cursor) error {
 	now := r.s.now().UTC()
 	r.mu.Lock()
-	dests := r.dests
+	dests := slices.Clone(r.dests)
 	r.mu.Unlock()
+	if len(events) > 0 {
+		dests = slices.DeleteFunc(dests, absent)
+	}
 	r.stateMu.Lock()
 	st := r.load(in.ID)
 	seen := map[string]bool{}
@@ -482,6 +494,7 @@ func (r *runner) deliver(ctx context.Context, id string) {
 		return
 	}
 	taken := map[string]map[string]bool{} // destination → fingerprints
+	gone := map[string]bool{}             // destinations this machine does not have
 	for _, d := range dests {
 		var batch []Envelope
 		for _, it := range box {
@@ -490,6 +503,10 @@ func (r *runner) deliver(ctx context.Context, id string) {
 			}
 		}
 		if len(batch) == 0 {
+			continue
+		}
+		if absent(d) {
+			gone[d.Name()] = true
 			continue
 		}
 		got, err := d.Deliver(ctx, batch)
@@ -522,7 +539,7 @@ func (r *runner) deliver(ctx context.Context, id string) {
 	for _, it := range st.Outbox {
 		left := it.To[:0]
 		for _, to := range it.To {
-			if taken[to][it.Envelope.Fingerprint] {
+			if gone[to] || taken[to][it.Envelope.Fingerprint] {
 				continue
 			}
 			if now.Sub(it.Since) > giveUp {

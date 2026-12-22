@@ -3,8 +3,9 @@
 // answers with partial and final text. No audio is written to disk and no transcript is logged.
 //
 // The page sends {type: "start", lang}, binary audio, {type: "stop" | "abort"}; it gets {type: "ready" | "partial" |
-// "final" | "preparing" | "error"}, an error carrying code "unavailable" when this machine cannot recognize at all (the page then
-// tries another engine) and "failed" otherwise.
+// "final" | "preparing" | "notice" | "error"}, an error carrying code "unavailable" when this machine cannot recognize at all (the
+// page then tries another engine) and "failed" otherwise. A notice says why the words stopped coming (cloud.Notice…) while
+// the recording goes on.
 package voice
 
 import (
@@ -240,7 +241,8 @@ func (ss *session) onClient(raw []byte) {
 		lang, _ := msg.Get("lang")
 		eng, _ := msg.Get("engine")
 		words, _ := msg.Get("dict")
-		ss.start(lang, eng, words)
+		live, _ := msg.Get("live")
+		ss.start(lang, eng, words, live == true)
 	case "stop":
 		if !ss.started || ss.ended || ss.stopping {
 			return
@@ -286,7 +288,9 @@ func (ss *session) finish(f *failure) {
 	}
 }
 
-func (ss *session) start(lang, eng, words any) {
+// start begins the recognition; live: the person agreed that an engine without a stream of its own gets the recording in
+// pieces while they speak.
+func (ss *session) start(lang, eng, words any, live bool) {
 	if ss.started || ss.ended {
 		return
 	}
@@ -305,7 +309,7 @@ func (ss *session) start(lang, eng, words any) {
 	var dial dialFunc
 	if engine != "" && engine != "local" {
 		var f *failure
-		if dial, f = ss.s.cloudDial(engine, ss.dict, resolved); f != nil {
+		if dial, f = ss.s.cloudDial(engine, ss.dict, resolved, live); f != nil {
 			ss.finish(f)
 			return
 		}
@@ -559,6 +563,13 @@ func (a *asrConn) handle(ss *session, ev event) {
 			}
 		case "partial":
 			ss.send(withText("partial"))
+		case "notice":
+			o := jsvalue.NewObject("type", "notice")
+			for _, k := range []string{"code", "message"} {
+				o.Set(k, rawValue(ev.msg[k]))
+			}
+			ss.s.cfg.Log("warn", "voice session goes on without words: "+jscompat.String(rawValue(ev.msg["code"])))
+			ss.send(o)
 		case "final":
 			a.done = true
 			a.endWriting()

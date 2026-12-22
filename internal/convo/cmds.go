@@ -134,7 +134,8 @@ func (c *conv) do(device string, cmd wire.Command, now time.Time) wire.CmdResult
 		return c.goal(m, now)
 	case wire.LimitCmd:
 		return c.limitCmd(m, now)
-	case wire.ModelCmd, wire.BgStopCmd, wire.TerminalStopCmd, wire.ConversationRetitleCmd, wire.ConversationSummarizeCmd:
+	case wire.ModelCmd, wire.BgStopCmd, wire.TerminalStopCmd, wire.ConversationRetitleCmd, wire.ConversationSummarizeCmd,
+		wire.ConversationSuggestCmd:
 		// The runtime routes these to model, bgStop and stopTerminal, which answer when the work is done.
 		return wire.Refused(wire.RefuseUnsupported)
 	}
@@ -461,7 +462,7 @@ func (c *conv) keys(g *gate, work func(p typist.Pane) error, ok func(now time.Ti
 				// call now, this gate is stale and the look that follows opens the screen's own; when it is the same
 				// call, the gate opens again for the page to decide anew.
 				c.read(now)
-				if e, ok := c.fd.PendingTool(); ok && wire.PermissionID(e.ToolUseID) != g.p.ID && !c.foreignGate(g) {
+				if e, ok := c.fd.PendingTool(); g.p != nil && ok && wire.PermissionID(e.ToolUseID) != g.p.ID && !c.foreignGate(g) {
 					c.closeGate(g.id(), wire.ClosedAgentMovedOn, now)
 					c.input(agentstate.Input{K: agentstate.GateResolved}, now)
 					c.observe(now)
@@ -489,7 +490,8 @@ func (c *conv) answer(device string, m wire.AnswerCmd, now time.Time) wire.CmdRe
 	if g.q == nil {
 		return wire.Refused(wire.RefuseGateClosed)
 	}
-	if g.replyQ != nil {
+	// Codex has no word on its channel for «not this way»: its dialog stays up until the terminal's Esc.
+	if g.replyQ != nil && !(m.ChatAbout && c.rec.Provider == wire.ProviderCodex) {
 		if m.ChatAbout {
 			ch := g.replyQ
 			g.replyQ = nil
@@ -530,6 +532,9 @@ func (c *conv) answer(device string, m wire.AnswerCmd, now time.Time) wire.CmdRe
 				cid = g.id()
 			}
 			if res := c.send(wire.SendCmd{OpID: m.OpID, ClientID: cid, Text: text, Mode: wire.ModeQueue, Kind: wire.KindPrompt}, now); res.R == wire.ResultRefused {
+				// Not taken: the question stands as it did.
+				c.setGateState(g, wire.GateState{K: wire.GateStateOpen}, now)
+				c.resumeGates(now)
 				return res
 			}
 		}
@@ -537,9 +542,9 @@ func (c *conv) answer(device string, m wire.AnswerCmd, now time.Time) wire.CmdRe
 	}
 	if m.ChatAbout {
 		c.answering(g, m.OpID, device, now)
-		clock := c.d.Clock
+		clock, provider := c.d.Clock, c.rec.Provider
 		c.keys(g, func(p typist.Pane) error {
-			if !typist.ChatAbout(p, clock) {
+			if !typist.ChatAbout(p, clock, provider) {
 				return typist.ErrDialogStayed
 			}
 			return nil
@@ -553,8 +558,12 @@ func (c *conv) answer(device string, m wire.AnswerCmd, now time.Time) wire.CmdRe
 		return wire.Refused(code)
 	}
 	c.answering(g, m.OpID, device, now)
-	clock := c.d.Clock
-	c.keys(g, func(p typist.Pane) error { return typist.Answer(p, clock, shapes, choices) }, nil)
+	clock, provider := c.d.Clock, c.rec.Provider
+	questions := make([]string, len(g.q.Items))
+	for i, item := range g.q.Items {
+		questions[i] = item.Question
+	}
+	c.keys(g, func(p typist.Pane) error { return typist.Answer(p, clock, provider, questions, shapes, choices) }, nil)
 	return wire.Accepted(wire.ConvChannel(c.rec.ID), c.convSeq())
 }
 
@@ -593,7 +602,19 @@ func answerKeys(items []wire.QuestionItem, answers []wire.QuestionAnswer) ([]scr
 		}
 		shapes[i] = s
 	}
-	if screen.ValidateAnswerRequest(shapes, choices) != nil {
+	// A question without options takes the person's own words and nothing else: Codex and Antigravity ask such, Claude's
+	// dialog has none.
+	var optioned []screen.QuestionShape
+	var chosen []screen.QuestionChoice
+	for i, s := range shapes {
+		switch {
+		case s.OptionCount > 0:
+			optioned, chosen = append(optioned, s), append(chosen, choices[i])
+		case strings.TrimSpace(choices[i].Other) == "":
+			return nil, nil, wire.RefuseOptionUnknown
+		}
+	}
+	if len(optioned) > 0 && screen.ValidateAnswerRequest(optioned, chosen) != nil {
 		return nil, nil, wire.RefuseOptionUnknown
 	}
 	return shapes, choices, ""

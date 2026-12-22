@@ -1,7 +1,10 @@
 // Settings → «Провайдеры» → «По API» on the machine the person has open: the registry is read when the page
 // opens and changes only from the machine's answers. Adding a provider first checks its address and key, and the
 // models the check found are kept with it.
-import { useMachineLimits } from '@/next/bindings/use-limits';
+import { AccountLimits, OtherMachinesLimits } from '@/next/bindings/account-limits';
+import { refreshLimits, useKnownLimits } from '@/next/bindings/use-limits';
+import { API_PROFILE, apiAccountKey, apiLimitsOf } from '@/next/features/limits/model';
+import { AccountUsage } from '@/next/features/settings/account-usage';
 import { useAccountSpend } from '@/next/bindings/use-account-spend';
 import { useCallback, useEffect, useState } from 'react';
 import { refusalOf } from '@/next/bindings/settings-changes';
@@ -15,12 +18,16 @@ import {
   patchExtProvider,
   refreshExtModels,
   removeExtProvider,
+  syncExtProviders,
+  turnExtSync,
   type IExtModel,
   type IExtPreset,
   type IExtProvider,
+  type IExtSync,
   type ILocalServer,
 } from '@/next/features/settings/ext-providers-api';
 import ExtProvidersSection, {
+  CUSTOM_PRESET,
   type IExtAdd,
   type IExtEdit,
   type TExtProvidersState,
@@ -41,7 +48,13 @@ type TLoad =
       presets: readonly IExtPreset[];
       accounts: boolean;
       launch: boolean;
+      sync?: IExtSync;
     };
+
+/** What the machine's own round of the sync changes shows a moment later: the list is read again after this long, */
+const SYNC_REREAD_MS = 4_000;
+/** and no more often than this many times for one change. */
+const SYNC_REREADS = 5;
 
 const usageOfSmart = (smart: ISmartView | null): Readonly<Record<string, readonly string[]>> | null => {
   if (!smart) return null;
@@ -150,7 +163,7 @@ export const ExtProvidersPage = ({
   // Moves with every change of the list, so what the providers do is read again (a removed one does nothing).
   const [edits, setEdits] = useState(0);
   const usage = useUsage(machine, edits);
-  const limits = useMachineLimits(machine);
+  const known = useKnownLimits(machine);
   const spend = useAccountSpend(machine);
 
   useEffect(() => {
@@ -179,6 +192,20 @@ export const ExtProvidersPage = ({
       ? box.load
       : (bundledLoad ?? (box.machine === machine ? box.load : { k: 'loading' }));
 
+  // The machine syncs shortly after a change, and once when it starts: the page looks again for how that went.
+  const syncing = load.k === 'ready' && load.sync?.on === true;
+  const starting = syncing && load.sync?.state === 'starting';
+  useEffect(() => {
+    if (!syncing || (edits === 0 && !starting)) return undefined;
+    let left = starting ? SYNC_REREADS : 1;
+    const timer = window.setInterval(() => {
+      setAttempt((n) => n + 1);
+      left -= 1;
+      if (left <= 0) window.clearInterval(timer);
+    }, SYNC_REREAD_MS);
+    return () => window.clearInterval(timer);
+  }, [syncing, starting, edits]);
+
   /** Changes the list as the machine answered. */
   const change = useCallback(
     (next: (providers: readonly IExtProvider[]) => readonly IExtProvider[]) => {
@@ -196,6 +223,7 @@ export const ExtProvidersPage = ({
           presets: base.presets,
           accounts: base.accounts,
           launch: base.launch,
+          ...(base.sync ? { sync: base.sync } : {}),
         });
         return { machine, load: { ...base, providers } };
       });
@@ -211,6 +239,28 @@ export const ExtProvidersPage = ({
     );
   const putModels = (id: string, models: readonly IExtModel[]) =>
     change((list) => list.map((p) => (p.id === id ? { ...p, models } : p)));
+
+  /** The machine's key of the provider's account; null when its vendor is not one that tells limits by a key. */
+  const limitsKeyOf = (provider: IExtProvider): string | null => {
+    const profile =
+      (known && apiLimitsOf(known, provider.id)?.profile) ||
+      (provider.preset && provider.preset !== CUSTOM_PRESET ? API_PROFILE + provider.preset : null);
+    return profile ? apiAccountKey(profile, provider.id) : null;
+  };
+  /** A new key: what its account has left, at once. */
+  const readLimits = (provider: IExtProvider) => {
+    const key = limitsKeyOf(provider);
+    if (key) void refreshLimits(machine, [key]).catch(() => undefined);
+  };
+  const accountOf = (provider: IExtProvider) => {
+    if (provider.preset === LOCAL_PRESET) return null;
+    const key = limitsKeyOf(provider);
+    const usage = {
+      limits: known ? apiLimitsOf(known, provider.id) : null,
+      loading: known === undefined,
+    };
+    return key ? <AccountLimits machine={machine} account={key} {...usage} /> : <AccountUsage {...usage} />;
+  };
 
   const onAdd = async (draft: IExtAdd): Promise<{ id: string } | { error: string }> => {
     const probe = await checkExtDraft(machine, {
@@ -236,6 +286,7 @@ export const ExtProvidersPage = ({
     if (refused !== null || !('ok' in res) || isRefused(res.value))
       return { error: refused ?? t('next.settings.failed') };
     put(res.value);
+    readLimits(res.value);
     return { id: res.value.id };
   };
 
@@ -246,11 +297,26 @@ export const ExtProvidersPage = ({
     if (refused !== null || !('ok' in res) || isRefused(res.value))
       return refused ?? t('next.settings.failed');
     put(res.value);
+    if (key !== undefined && key !== '') readLimits(res.value);
     return null;
   };
 
   /** The list as the machine has it now: a default that moved changes more accounts than the one that was touched. */
   const reread = () => setAttempt((n) => n + 1);
+  /** Shows the sync as the machine answered, then reads the list: a round may have changed it. */
+  const tookSync = (res: Awaited<ReturnType<typeof syncExtProviders>>): string | null => {
+    const refused = refusalOf(res);
+    if (refused !== null || !('ok' in res) || isRefused(res.value))
+      return refused ?? t('next.settings.failed');
+    const sync = res.value;
+    setBox((now) =>
+      now.machine === machine && now.load.k === 'ready' ? { machine, load: { ...now.load, sync } } : now,
+    );
+    reread();
+    return null;
+  };
+  const onSync = async (on: boolean) => tookSync(await turnExtSync(machine, on));
+  const onSyncNow = async () => tookSync(await syncExtProviders(machine));
   const onRemove = async (id: string): Promise<string | null> => {
     const refused = refusalOf(await removeExtProvider(machine, id));
     if (refused !== null) return refused;
@@ -308,6 +374,10 @@ export const ExtProvidersPage = ({
       },
     };
 
+  /** Whose accounts the page is about: one provider's, or none when it lists them all. */
+  const preset = focusId
+    ? load.k === 'ready' && load.providers.find((p) => p.id === focusId)?.preset
+    : focusPreset;
   return (
     <>
       {focusPreset !== LOCAL_PRESET && (
@@ -316,7 +386,8 @@ export const ExtProvidersPage = ({
           state={state}
           focusId={focusId}
           focusPreset={focusPreset}
-          limits={limits}
+          limits={known}
+          account={accountOf}
           spend={spend}
           usage={usage}
           onAdd={onAdd}
@@ -325,11 +396,14 @@ export const ExtProvidersPage = ({
           onDefault={onDefault}
           onCheck={onCheck}
           onRefresh={onRefresh}
+          onSync={onSync}
+          onSyncNow={onSyncNow}
         />
       )}
       {load.k === 'ready' && !focusId && (!focusPreset || focusPreset === LOCAL_PRESET) && (
         <LocalModel machine={machine} providers={load.providers} onMade={put} onCheck={onCheck} />
       )}
+      {preset && <OtherMachinesLimits machine={machine} of={{ preset }} />}
     </>
   );
 };

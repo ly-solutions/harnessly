@@ -84,6 +84,9 @@ func TestTheCreatePromptOfADeckCarriesTheSettingsAndTheRules(t *testing.T) {
 			t.Errorf("the task lacks %q:\n%s", want, task)
 		}
 	}
+	if strings.Contains(task, "_ds/") || !strings.Contains(task, "acme design guide slides") || !strings.Contains(task, "acme design deck pitch") {
+		t.Errorf("a deck is told to use a UI kit it does not have, or not how to work:\n%s", task)
+	}
 	// Without notes the agent is told not to write them; without a count it picks.
 	c.Deck.Script, c.Deck.Slides, c.Deck.Style = false, nil, nil
 	task = createTask(lib, "pitch", "Pitch", "About acme", c, "")
@@ -93,7 +96,7 @@ func TestTheCreatePromptOfADeckCarriesTheSettingsAndTheRules(t *testing.T) {
 	// A length and a count nobody asked for are left to the agent, with no number of words to hit.
 	c.Deck.Script, c.Deck.Minutes = true, 0
 	task = createTask(lib, "pitch", "Pitch", "About acme", c, "Build it on the kit.")
-	for _, want := range []string{"choose both yourself", "as long as each slide needs", "acme design notes set pitch", "carry them into the --deck-* variables"} {
+	for _, want := range []string{"choose both yourself", "as long as each slide needs", "acme design notes set pitch", "its logo as it is on the first and the last slide"} {
 		if !strings.Contains(task, want) {
 			t.Errorf("an open deck lacks %q:\n%s", want, task)
 		}

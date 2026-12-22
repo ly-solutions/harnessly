@@ -196,14 +196,14 @@ test('1. the person signs in and lands on the home screen', async () => {
 });
 
 test('2. a first message on the home screen starts a chat the agent answers', async () => {
-  await page.locator('.hx-composer__input').fill('hello agent');
+  await page.locator('.hx-composer__input').fill('check workspace status');
   await page.locator('.hx-composer__input').press('Enter');
 
   await expect(page).toHaveURL(/\/c\/[^/]+$/);
-  await expect(feed().getByText('hello agent', { exact: true })).toBeVisible();
-  await expect(feed().getByText(reply('hello agent'))).toBeVisible({ timeout: 60_000 });
+  await expect(feed().getByText('check workspace status', { exact: true })).toBeVisible();
+  await expect(feed().getByText(reply('check workspace status'))).toBeVisible({ timeout: 60_000 });
   // The sidebar lists it under its first message.
-  await expect(page.locator('.hx-sidebar').getByText('hello agent')).toBeVisible();
+  await expect(page.locator('.hx-sidebar').getByText('check workspace status')).toBeVisible();
 });
 
 test('3. the composer of the chat sends the next message; to an idle agent it goes straight, never through the queue', async () => {

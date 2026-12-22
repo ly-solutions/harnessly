@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -29,7 +30,7 @@ func fakeProbe(t *testing.T) (machineProbe, string) {
 		User: "someone", Shell: "/bin/bash",
 		Tools: func() preflight.Result {
 			return preflight.Result{Tmux: preflight.Tmux{Tool: preflight.Tool{Installed: true, Version: &ver}, Compatible: true},
-				Git: preflight.Tool{Installed: true}, Claude: preflight.Claude{Installed: true}}
+				Git: preflight.Tool{Installed: true}, Claude: preflight.Claude{Installed: true, LoggedIn: true}}
 		},
 		ShellPath:   func() string { return "/usr/bin:/bin" },
 		HasDecoder:  func() bool { return true },
@@ -238,6 +239,7 @@ func TestInstallAgentCLIsAndBasepkg(t *testing.T) {
 func TestMachineCheckRoutes(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("RUNTIME_VOICE_ENGINE", "off")
+	t.Setenv("RUNTIME_AGENT_NETWORK_CHECK", "off") // a signed-in agent of the machine that runs the test is not asked about
 	d := deps{Home: home, DataDir: filepath.Join(home, ".harnessly"), Tools: preflight.New(home),
 		SessionOK: func(r *http.Request) bool { return r.Header.Get("X-Session") == "1" }}
 	routes := machineCheckRoutes(d, nil)
@@ -306,6 +308,16 @@ func TestMachineCheckAppsBoundary(t *testing.T) {
 		if c.OK || c.Detail != tc.err.Error() || c.FixCommand != tc.want {
 			t.Fatalf("%v: %+v", tc.err, c)
 		}
+	}
+	// The wall is up and only the kernel is short of something: AppArmor's command would change nothing.
+	wallErr = fmt.Errorf("%w: its Landlock is version 4", apps.ErrKernelGap)
+	sysctls = map[string]string{"/proc/sys/kernel/apparmor_restrict_unprivileged_userns": "1"}
+	got := checksByID(p.run(context.Background()))
+	if _, ok := got["apps_boundary"]; ok {
+		t.Fatal("a kernel gap is not a missing wall")
+	}
+	if c := got["apps_boundary_kernel"]; c.OK || c.FixCommand != "" || c.Detail != wallErr.Error() {
+		t.Fatalf("%+v", c)
 	}
 }
 

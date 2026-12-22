@@ -18,6 +18,8 @@ const MemoryDomain = "harnessly-agent-memory-v1"
 const (
 	MemoryPullPath = "/agent/memory/pull"
 	MemoryPutPath  = "/agent/memory/put"
+	// MemoryProjectsPath names the projects the person has notes of. A hub of before does not serve it.
+	MemoryProjectsPath = "/agent/memory/projects"
 )
 
 // Limits of the memory a hub keeps for a person.
@@ -28,6 +30,8 @@ const (
 	MemoryMaxNotes = 1000
 	// MemoryMaxProjects is the most projects one pull asks for.
 	MemoryMaxProjects = 200
+	// MemoryMaxListed is the most projects the list of projects names: the ones changed last.
+	MemoryMaxListed = 1000
 	// MemoryMaxProject is the longest project id.
 	MemoryMaxProject = 300
 )
@@ -48,11 +52,33 @@ type MemoryNote struct {
 // MemoryPull is the body of POST /agent/memory/pull: the projects whose notes the machine wants.
 type MemoryPull struct {
 	Projects []string `json:"projects"`
+	MemoryFor
+}
+
+// MemoryFor is in every request: Person is the tag (SecretsWho) of the person whose memory the machine means, "" when it
+// does not know. The hub refuses with CodePersonChanged when the machine is another person's by now; whose memory it is
+// the hub decides alone, as ever.
+type MemoryFor struct {
+	Person string `json:"for,omitempty"`
 }
 
 // MemoryNotes is the answer of a pull: every note of those projects, tombstones included.
 type MemoryNotes struct {
 	Notes []MemoryNote `json:"notes"`
+}
+
+// MemoryProject is a project the hub keeps notes of: Notes counts the ones that are there now, UpdatedAt is the last
+// change of any (Unix milliseconds), a removal among them.
+type MemoryProject struct {
+	ID        string `json:"id"`
+	Notes     int    `json:"notes"`
+	UpdatedAt int64  `json:"updatedAt"`
+}
+
+// MemoryProjects is the answer of POST /agent/memory/projects, the project changed last first. The request is a
+// MemoryFor.
+type MemoryProjects struct {
+	Projects []MemoryProject `json:"projects"`
 }
 
 // MemoryPut is the body of POST /agent/memory/put: write (or, with Delete, remove) one note. Base is the version the
@@ -64,6 +90,7 @@ type MemoryPut struct {
 	Body    string `json:"body,omitempty"`
 	Delete  bool   `json:"delete,omitempty"`
 	Base    string `json:"base"`
+	MemoryFor
 }
 
 // MemoryPutResult is the answer of a put: the note as kept now, or the newer note that stopped the write.

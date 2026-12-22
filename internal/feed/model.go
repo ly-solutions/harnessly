@@ -45,6 +45,9 @@ type Signal struct {
 	Detail     string
 	// Text is the line a user signal stands for when its entry is not a user message (a command: «/compact», «! ls»).
 	Text string
+	// Answered and Expired say how a question went without the page's answer: the transcript holds its answers, or that
+	// its time ran out.
+	Answered, Expired bool
 }
 
 // ShellCommand is the name the transcript gives a bash-mode line («! cmd»).
@@ -261,6 +264,11 @@ func (b *builder) add(o *jsvalue.Object, offset int64) step {
 			b.push(&s, wire.Entry{ID: id, At: at, Rev: 1, T: wire.EntryThink, Text: text}, offset)
 		}
 	case "error-notice":
+		if hook := str(o, "hook"); hook != "" {
+			b.hookFailed(&s, wire.Entry{ID: id, At: at, Rev: 1, T: wire.EntryNotice, Level: wire.NoticeWarn, Code: hookFailedCode,
+				Detail: sptr(strings.TrimSpace(hook + "\n" + str(o, "message")))}, offset)
+			return s
+		}
 		level := wire.NoticeInfo
 		switch str(o, "severity") {
 		case "error":
@@ -822,6 +830,7 @@ func (b *builder) result(s *step, o *jsvalue.Object, id string, at wire.Ms, offs
 		return
 	}
 	delete(b.gates, use)
+	resolved := Signal{K: SignalGateResolved, EntryID: id, GateID: gate, Offset: offset, At: at}
 	if wire.ValidQuestionID(gate) {
 		pairs := []wire.AnswerPair{}
 		if av, has := o.Get("answers"); has {
@@ -834,22 +843,26 @@ func (b *builder) result(s *step, o *jsvalue.Object, id string, at wire.Ms, offs
 		if len(pairs) > 0 {
 			b.push(s, wire.Entry{ID: id, At: at, Rev: 1, T: wire.EntryAnswers, QuestionID: gate, Pairs: pairs}, offset)
 		}
+		resolved.Answered, resolved.Expired = len(pairs) > 0, len(pairs) == 0 && truthy(o, "expired")
 	}
-	s.signals = append(s.signals, Signal{K: SignalGateResolved, EntryID: id, GateID: gate, Offset: offset, At: at})
+	answer := ""
 	if b.provider == wire.ProviderAntigravity && wire.ValidQuestionID(gate) {
-		if answer := antigravityAnswerText(str(o, "text")); answer != "" {
-			// Antigravity records the user's answer to ask_question as a GENERIC step instead of USER_INPUT.
-			// Close the previous turn so the agent's question stays visible and open a new turn for the reply.
-			b.endTurn(s, at, wire.TurnDone)
-			b.late = nil
-			b.openTurn(s, id, at)
-			b.open.sure = true
-			b.push(s, wire.Entry{ID: id, At: at, Rev: 1, T: wire.EntryUser, Text: answer}, offset)
-			s.signals = append(s.signals,
-				Signal{K: SignalTurnOpened, EntryID: id, TurnID: id, Offset: offset, At: at},
-				Signal{K: SignalUser, EntryID: id, TurnID: id, Offset: offset, At: at},
-			)
-		}
+		answer = antigravityAnswerText(str(o, "text"))
+		resolved.Answered = resolved.Answered || answer != ""
+	}
+	s.signals = append(s.signals, resolved)
+	if answer != "" {
+		// Antigravity records the user's answer to ask_question as a GENERIC step instead of USER_INPUT.
+		// Close the previous turn so the agent's question stays visible and open a new turn for the reply.
+		b.endTurn(s, at, wire.TurnDone)
+		b.late = nil
+		b.openTurn(s, id, at)
+		b.open.sure = true
+		b.push(s, wire.Entry{ID: id, At: at, Rev: 1, T: wire.EntryUser, Text: answer}, offset)
+		s.signals = append(s.signals,
+			Signal{K: SignalTurnOpened, EntryID: id, TurnID: id, Offset: offset, At: at},
+			Signal{K: SignalUser, EntryID: id, TurnID: id, Offset: offset, At: at},
+		)
 	}
 }
 

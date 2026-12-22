@@ -95,6 +95,9 @@ func keepLonger(ctx context.Context, q store.Q, o Owner, conv, id string, rev in
 	if err != nil {
 		return raw
 	}
+	if sameJSON(json.RawMessage(body), b) {
+		return json.RawMessage(body) // as it is stored, so that the entry sent again writes nothing
+	}
 	return b
 }
 

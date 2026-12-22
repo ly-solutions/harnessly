@@ -27,7 +27,7 @@ const (
 
 func (c *cli) design(args []string) error {
 	if len(args) == 0 {
-		return usageErr("design needs a subcommand: new, guide, check, code, page, notes, export, migrate, kit, pack, layouts, engine, timeline, moment, video, comments, props, list, state, logs, panel, claim, release, who, history, restore, delete")
+		return usageErr("design needs a subcommand: new, deck, guide, check, code, page, notes, export, migrate, kit, pack, layouts, engine, timeline, moment, video, comments, props, list, state, logs, panel, claim, release, who, history, restore, delete")
 	}
 	switch args[0] {
 	case "check":
@@ -38,6 +38,8 @@ func (c *cli) design(args []string) error {
 		return c.designCode(args[1:])
 	case "new":
 		return c.designNew(args[1:])
+	case "deck":
+		return c.designDeck(args[1:])
 	case "page", "pages":
 		return c.designPage(args[1:])
 	case "notes", "note":
@@ -330,18 +332,29 @@ func (c *cli) pageCommand(body map[string]any, format string) error {
 // drawn on a board of Sinopia Studio, which the pane shows and whose logic runs, not in a file served from the chat's
 // folder. From a chat, the board opens in its pane.
 func (c *cli) designNew(args []string) error {
-	f, err := parseFlags(args, map[string]string{"page": "page", "p": "page", "kit": "kit"})
+	args, on := switches(args, "slides")
+	f, err := parseFlags(args, map[string]string{"page": "page", "p": "page", "kit": "kit", "count": "count"})
 	if err != nil {
 		return err
 	}
 	if len(f.pos) != 1 || strings.TrimSpace(f.pos[0]) == "" {
-		return usageErr("design new \"<project title>\" [--page \"<first page title>\"] [--kit ID[@VERSION][/THEME]]")
+		return usageErr("design new \"<project title>\" [--slides [--count N]] [--page \"<first page title>\"] [--kit ID[@VERSION][/THEME]]")
 	}
 	body := map[string]any{"action": "new", "title": f.pos[0]}
 	for _, k := range []string{"page", "kit"} {
 		if v, ok := f.values[k]; ok {
 			body[k] = v
 		}
+	}
+	if on["slides"] {
+		body["slides"] = true
+	}
+	if v, ok := f.values["count"]; ok {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < design.DeckSlidesMin || n > design.DeckSlidesMax || !on["slides"] {
+			return usageErr("--count is the number of slides, %d to %d, with --slides", design.DeckSlidesMin, design.DeckSlidesMax)
+		}
+		body["count"] = n
 	}
 	if s := c.session(); s != "" {
 		body["session"] = s
@@ -368,6 +381,10 @@ func (c *cli) designNew(args []string) error {
 	}
 	if out.Rules != "" {
 		c.out("Read the board format and rules before you write it: %s\n", out.Rules)
+	}
+	if on["slides"] {
+		c.out("The deck has one empty slide; the first one you make takes its place: harnessly design page create %s --title … --layout deck/<id>\n", out.Project)
+		return nil
 	}
 	c.out("Write the screen into the board (markup in <x-dc>, logic in <script type=\"text/x-dc\" data-dc-script>, steps and states as data-props); "+
 		"more pages: harnessly design page create %s --title …; show it: harnessly design panel %s show --board %q\n",
@@ -979,6 +996,12 @@ func (c *cli) designCheck(args []string) error {
 	c.boardsChecked(project, boards)
 	if strictFailed > 0 {
 		return fmt.Errorf("strict check: %d finding(s)", strictFailed)
+	}
+	var rep design.AgentReport
+	if json.Unmarshal(raw, &rep) == nil {
+		if n := rep.SlideErrors(boards...); n > 0 {
+			return fmt.Errorf("the slides have %d error(s): fix the entries of findings and deck with level error, and check again", n)
+		}
 	}
 	return nil
 }

@@ -33,8 +33,9 @@ type Store struct {
 	// Secrets turns the name of a secret of the safe (Preset.KeyRef of a profile of the profiles file) into its value; nil
 	// for none, and a profile with a KeyRef then takes the key typed on the Settings screen like any other.
 	Secrets func(name string) (string, error)
-	// Safe reads a secret of the machine's safe: the key and the secret variables of a custom profile (Preset.Custom).
-	Safe func(name string) (string, error)
+	// Safe reads a secret of the machine's safe for a request to base: the key and the secret variables of a custom
+	// profile (Preset.Custom). ErrUnbound: the secret is for another server, and no copy of it is kept for this one.
+	Safe func(name, base string) (string, error)
 	// Proxy is the runtime's proxy a profile of an OpenAI-compatible provider runs on (Preset.Proxied); nil for none,
 	// and such a profile is then never ready.
 	Proxy ExtProxy
@@ -70,6 +71,9 @@ type mask struct{ key, escaped, bullets []byte }
 
 // ErrNoKey: no key is saved for the profile.
 var ErrNoKey = errors.New("providers: no key saved")
+
+// ErrUnbound: the secret a profile names is for another server than the profile's.
+var ErrUnbound = errors.New("providers: the secret is for another server")
 
 // Switch is a profile that runs on a local proxy the runtime keeps instead of a key (Preset.Switched): the person turns
 // it on and off, and while it is on Claude Code is pointed at the proxy.
@@ -184,7 +188,10 @@ func (s *Store) refresh(id string) {
 	p, ok := Find(id)
 	read := s.Secrets
 	if p.Custom || p.Backed {
-		read = s.Safe
+		read = nil
+		if s.Safe != nil {
+			read = func(name string) (string, error) { return s.Safe(name, p.BaseURL) }
+		}
 	}
 	if ok && (p.Custom || p.Backed) && p.KeyRef == "" {
 		// The person took the provider's key away: no file of it is left for a launch to read.
@@ -200,6 +207,10 @@ func (s *Store) refresh(id string) {
 		return
 	}
 	val, err := read(p.KeyRef)
+	if errors.Is(err, ErrUnbound) {
+		_ = s.removeKeyFile(id)
+		return
+	}
 	val = strings.TrimSpace(val)
 	if err != nil || len(val) < wire.ProfileKeyMin {
 		return
@@ -224,6 +235,22 @@ func (s *Store) Stale(id string) {
 	s.mu.Lock()
 	delete(s.refreshed, id)
 	s.mu.Unlock()
+}
+
+// Forget deletes this machine's copy of the key of a provider that is gone, or whose key is another one now. Unlike
+// Remove it asks for no profile: there is none any more. A copy that cannot be deleted is an error; none is not.
+func (s *Store) Forget(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.refreshed, id)
+	err := s.removeKeyFile(id)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err == nil {
+		s.rebuildLocked()
+	}
+	return err
 }
 
 // Remove deletes the saved key; a profile with none stays as it is.
@@ -392,7 +419,7 @@ func (s *Store) rebuildLocked() {
 				continue
 			}
 			for _, ref := range p.SecretEnv {
-				if v, err := s.Safe(ref); err == nil {
+				if v, err := s.Safe(ref, p.BaseURL); err == nil {
 					if v = strings.TrimSpace(v); len(v) >= wire.ProfileKeyMin && !slices.Contains(hidden, v) {
 						hidden = append(hidden, v)
 					}

@@ -55,7 +55,7 @@ type person struct {
 
 func newPerson() *person { return &person{secrets: map[string]string{}} }
 
-func (p *person) ReadIndex() (string, error) {
+func (p *person) ReadIndex(string) (string, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.reads++
@@ -68,7 +68,7 @@ func (p *person) ReadIndex() (string, error) {
 	return p.record, nil
 }
 
-func (p *person) WriteIndex(v string) error {
+func (p *person) WriteIndex(_, v string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.down || p.denied {
@@ -291,8 +291,11 @@ func TestSharedAccountsDoNotPublishAV1LoginCollision(t *testing.T) {
 	ann.down = true
 	b := connectSync(t, offline, clk, "tok-other-1", "Account B")
 	ann.down = false
-	if err := offline.Sync(); !errors.Is(err, ErrSharedAccountConflict) {
-		t.Fatalf("reconnecting published an unsafe index: %v", err)
+	if err := offline.Sync(); err != nil {
+		t.Fatalf("a clash stopped the whole sync: %v", err)
+	}
+	if got := offline.SyncState(); len(got.Here) != 1 || got.Here[0].ID != b.ID || len(got.Waiting) != 1 || got.Waiting[0].ID != a.ID {
+		t.Fatalf("what is held: %+v", got)
 	}
 	if ann.record != raw || tokenOf(t, offline, b.ID) != "tok-other-1" || tokenOf(t, first, a.ID) != "tok-1" {
 		t.Fatal("the conflicting sync changed either credential or the shared index")

@@ -680,8 +680,58 @@ const rollupSelect = `SELECT org_key, CAST(? AS BIGINT), user_id, team_id, space
 		WHERE c.org_key = ? AND c.ts >= ? AND c.ts < ?) x
 	GROUP BY org_key, user_id, team_id, space_id, account_id, funding, model`
 
+const (
+	rollupCut  = `user_id, team_id, space_id, account_id, funding, model`
+	rollupCols = `org_key, hour, ` + rollupCut + `, calls, unpriced_calls, input, output, cache_read, cache_write, list_cost_micros, paid_cost_micros`
+)
+
+// staleKeys are the values of the columns key for which the sums worked out now (calc, a SELECT of cols) differ from
+// the kept ones (kept, a table and its WHERE): changed, missing or no longer there. The sums are caches worked out
+// again on every start of a leader and every hour, and nearly all of them come out as they are kept: writing them all
+// again was most of what the hub wrote to its database.
+//
+// A changed key is then deleted and inserted again in two statements, not updated from what was read here: a call taken
+// by another transaction in between is in the second statement's snapshot, so it is never lost.
+func (s Store) staleKeys(ctx context.Context, key, cols, calc, kept string, args ...any) ([][]any, error) {
+	rows, err := s.q.Query(ctx, `WITH calc (`+cols+`) AS (`+calc+`), kept (`+cols+`) AS (SELECT `+cols+` FROM `+kept+`)
+		SELECT `+key+` FROM (SELECT `+cols+` FROM calc EXCEPT SELECT `+cols+` FROM kept) a
+		UNION SELECT `+key+` FROM (SELECT `+cols+` FROM kept EXCEPT SELECT `+cols+` FROM calc) b ORDER BY `+key, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out [][]any
+	for rows.Next() {
+		vals := make([]string, strings.Count(key, ",")+1)
+		scan, k := make([]any, len(vals)), make([]any, len(vals))
+		for i := range vals {
+			scan[i] = &vals[i]
+		}
+		if err := rows.Scan(scan...); err != nil {
+			return nil, err
+		}
+		for i := range vals {
+			k[i] = vals[i]
+		}
+		out = append(out, k)
+	}
+	return out, rows.Err()
+}
+
+// eachChunk calls fn with the keys a hundred at a time, as the list for an IN and its arguments.
+func eachChunk(keys [][]any, fn func(in string, args []any) error) error {
+	for chunk := range slices.Chunk(keys, 100) {
+		row := `(` + strings.TrimSuffix(strings.Repeat(`?, `, len(chunk[0])), `, `) + `)`
+		if err := fn(`VALUES `+strings.TrimSuffix(strings.Repeat(row+`, `, len(chunk)), `, `), slices.Concat(chunk...)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // Rollup sums the organization's calls of these hours (HourMs) anew. It is a pure function of usage_calls and
-// agent_sessions, so it is right whatever came first: a call before its session, a session that changed person.
+// agent_sessions, so it is right whatever came first: a call before its session, a session that changed person. Only the
+// cuts whose sums changed are written.
 func (s Store) Rollup(ctx context.Context, orgKey string, hours []int64) error {
 	seen := map[int64]bool{}
 	for _, h := range hours {
@@ -689,11 +739,21 @@ func (s Store) Rollup(ctx context.Context, orgKey string, hours []int64) error {
 			continue
 		}
 		seen[h] = true
-		if _, err := s.q.Exec(ctx, `DELETE FROM usage_rollup_hour WHERE org_key = ? AND hour = ?`, orgKey, h); err != nil {
+		calls := []any{h, orgKey, h, h + 3600000}
+		stale, err := s.staleKeys(ctx, rollupCut, rollupCols, rollupSelect, `usage_rollup_hour WHERE org_key = ? AND hour = ?`,
+			append(slices.Clone(calls), orgKey, h)...)
+		if err != nil {
 			return err
 		}
-		if _, err := s.q.Exec(ctx, `INSERT INTO usage_rollup_hour (org_key, hour, user_id, team_id, space_id, account_id, funding, model, calls,
-			unpriced_calls, input, output, cache_read, cache_write, list_cost_micros, paid_cost_micros) `+rollupSelect, h, orgKey, h, h+3600000); err != nil {
+		if err := eachChunk(stale, func(in string, keys []any) error {
+			if _, err := s.q.Exec(ctx, `DELETE FROM usage_rollup_hour WHERE org_key = ? AND hour = ? AND (`+rollupCut+`) IN (`+in+`)`,
+				append([]any{orgKey, h}, keys...)...); err != nil {
+				return err
+			}
+			_, err := s.q.Exec(ctx, `WITH calc (`+rollupCols+`) AS (`+rollupSelect+`) INSERT INTO usage_rollup_hour (`+rollupCols+`)
+				SELECT `+rollupCols+` FROM calc WHERE (`+rollupCut+`) IN (`+in+`)`, append(slices.Clone(calls), keys...)...)
+			return err
+		}); err != nil {
 			return err
 		}
 		if err := s.sumSessionsOfHour(ctx, orgKey, h); err != nil {
@@ -718,27 +778,41 @@ const sessionSumsSelect = `SELECT org_key, provider, session_key, model, COUNT(*
 	SUM(CASE WHEN input + cache_read + cache_write_5m + cache_write_1h >= 250000 THEN cache_write_5m + cache_write_1h ELSE 0 END)
 	FROM usage_calls WHERE %s GROUP BY org_key, provider, session_key, model`
 
-const sessionSumsInsert = `INSERT INTO usage_session_sums (org_key, provider, session_key, model, calls, list_cost_micros, input, output, cache_read,
-	cache_write, long_calls, long_list_micros, long_input, long_output, long_cache_read, long_cache_write) `
+const (
+	sessionSumsCols = `org_key, provider, session_key, model, calls, list_cost_micros, input, output, cache_read, cache_write, long_calls,
+	long_list_micros, long_input, long_output, long_cache_read, long_cache_write`
+	sessionSumsInsert = `INSERT INTO usage_session_sums (` + sessionSumsCols + `) `
+)
 
 // sumSessionsOfHour sums anew every session that has a call in the hour, all its calls, of every hour, included.
 func (s Store) sumSessionsOfHour(ctx context.Context, orgKey string, hour int64) error {
-	touched := `(provider, session_key) IN (SELECT DISTINCT provider, session_key FROM usage_calls WHERE org_key = ? AND ts >= ? AND ts < ?)`
-	if _, err := s.q.Exec(ctx, `DELETE FROM usage_session_sums WHERE org_key = ? AND `+touched, orgKey, orgKey, hour, hour+3600000); err != nil {
-		return err
-	}
-	_, err := s.q.Exec(ctx, sessionSumsInsert+fmt.Sprintf(sessionSumsSelect, `org_key = ? AND `+touched), orgKey, orgKey, hour, hour+3600000)
-	return err
+	return s.resum(ctx, orgKey, ` AND (provider, session_key) IN (SELECT DISTINCT provider, session_key FROM usage_calls WHERE org_key = ? AND ts >= ? AND ts < ?)`,
+		orgKey, hour, hour+3600000)
 }
 
 // ResumSessions sums every session of the organization anew from its calls: the catch-up for what usage_session_sums
 // missed, such as the calls a previous release took while both ran, or calls removed with a space.
 func (s Store) ResumSessions(ctx context.Context, orgKey string) error {
-	if _, err := s.q.Exec(ctx, `DELETE FROM usage_session_sums WHERE org_key = ?`, orgKey); err != nil {
+	return s.resum(ctx, orgKey, ``)
+}
+
+// resum sums the organization's sessions the condition picks anew and writes those whose sums changed.
+func (s Store) resum(ctx context.Context, orgKey, cond string, args ...any) error {
+	args = append([]any{orgKey}, args...)
+	stale, err := s.staleKeys(ctx, `provider, session_key`, sessionSumsCols, fmt.Sprintf(sessionSumsSelect, `org_key = ?`+cond),
+		`usage_session_sums WHERE org_key = ?`+cond, slices.Concat(args, args)...)
+	if err != nil {
 		return err
 	}
-	_, err := s.q.Exec(ctx, sessionSumsInsert+fmt.Sprintf(sessionSumsSelect, `org_key = ?`), orgKey)
-	return err
+	return eachChunk(stale, func(in string, keys []any) error {
+		of := `org_key = ? AND (provider, session_key) IN (` + in + `)`
+		keys = append([]any{orgKey}, keys...)
+		if _, err := s.q.Exec(ctx, `DELETE FROM usage_session_sums WHERE `+of, keys...); err != nil {
+			return err
+		}
+		_, err := s.q.Exec(ctx, sessionSumsInsert+fmt.Sprintf(sessionSumsSelect, of), keys...)
+		return err
+	})
 }
 
 // RollupRow is one row of usage_rollup_hour.

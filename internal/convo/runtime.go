@@ -20,6 +20,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ly-solutions/harnessly/internal/agentproblem"
 	"github.com/ly-solutions/harnessly/internal/agents/antigravity"
 	"github.com/ly-solutions/harnessly/internal/agentstate"
 	"github.com/ly-solutions/harnessly/internal/fsguard"
@@ -108,10 +109,12 @@ type recView struct {
 	rec     wire.Conversation
 	deleted bool
 	left    []string
+	// titled: harnessly named the conversation or looks after its name (titleMemo.At).
+	titled bool
 }
 
 func (a *actor) publish() {
-	a.last.Store(&recView{rec: a.c.rec, deleted: a.c.deletedAt != 0, left: a.c.left})
+	a.last.Store(&recView{rec: a.c.rec, deleted: a.c.deletedAt != 0, left: a.c.left, titled: a.c.titles.At != 0})
 }
 
 // listWait is how long a list waits for one actor before it takes that actor's last published record.
@@ -293,7 +296,7 @@ func (r *Runtime) wake(f convFile, parked bool) *actor {
 	}
 	c.bgAtStop, c.lostAtWork = bgAtStop, f.LostAtWork
 	c.handoffArtifact, c.handoffArtifactClientID = f.HandoffArtifact, f.HandoffArtifactClientID
-	c.metisThreadContext = f.MetisThreadContext
+	c.metisThreadContext, c.titles = f.MetisThreadContext, f.Titles
 	c.deletedAt = f.DeletedAt
 	c.rewinds, c.left = f.Rewinds, f.Left
 	c.rec.Rewinds = c.marks()
@@ -739,7 +742,8 @@ func (r *Runtime) QuestionRequest(ctx context.Context, id, toolUseID string, ite
 	case ans, ok := <-reply:
 		return ans, ok
 	case <-ctx.Done():
-		_ = r.on(a, func(c *conv, now time.Time) { c.questionHookGone(reply, now) })
+		lost := !errors.Is(context.Cause(ctx), context.Canceled)
+		_ = r.on(a, func(c *conv, now time.Time) { c.questionHookGone(reply, lost, now) })
 		return nil, false
 	}
 }
@@ -903,7 +907,7 @@ func (r *Runtime) InputTurnEnded(id string, failed bool, detail string) error {
 		}
 		in := c.stopInput("")
 		if failed {
-			in = agentstate.Input{K: agentstate.StopFailure, TurnFailure: wire.TurnFailedUnknown, TurnDetail: detail}
+			in = agentstate.Input{K: agentstate.StopFailure, TurnFailure: agentproblem.Read(detail).Kind.Turn(), TurnDetail: detail}
 		}
 		c.input(in, now)
 		c.observe(now)
@@ -964,6 +968,19 @@ func (r *Runtime) Busy() int {
 		}
 	}
 	return n
+}
+
+// Answered says a chat on the provider's own account finished a turn since then: the way to its model was open. An agent
+// at work proves nothing by itself, it may be trying again and again.
+func (r *Runtime) Answered(provider wire.Provider, since time.Time) bool {
+	for _, a := range r.all() {
+		rec := a.last.Load().rec
+		if t := rec.LastTurn; rec.Provider == provider && t != nil && t.Status == wire.TurnDone && t.EndedAt != nil &&
+			*t.EndedAt >= since.UnixMilli() && (rec.Model == nil || rec.Model.Profile == "") {
+			return true
+		}
+	}
+	return false
 }
 
 // Record is a conversation as its actor last left it, with its tmux session and folder; false for one the runtime does
@@ -1068,7 +1085,7 @@ func (c *conv) file() convFile {
 	return convFile{Conv: rec, Session: c.rec.Session, TranscriptPath: c.rec.TranscriptPath,
 		AgentSessionID: c.rec.AgentSessionID, Person: c.rec.Person, HandoffArtifact: c.handoffArtifact,
 		HandoffArtifactClientID: c.handoffArtifactClientID, MetisThreadContext: c.metisThreadContext, Outbox: c.box.State(), Questions: c.questions(), Permissions: c.permissions(),
-		DeletedAt: c.deletedAt, Rewinds: c.rewinds, Left: c.left, Rest: c.rest(), LostAtWork: c.lostAtWork}
+		DeletedAt: c.deletedAt, Rewinds: c.rewinds, Left: c.left, Rest: c.rest(), LostAtWork: c.lostAtWork, Titles: c.titles}
 }
 
 // save writes the conversation when it changed, at most every SaveEvery; a conversation deleted longer than
@@ -1494,6 +1511,12 @@ func (r *Runtime) Tasks(ctx context.Context, id string) ([]wire.Task, error) {
 	return live(r, ctx, id, func(c *conv, now time.Time) ([]wire.Task, error) { return c.fd.Tasks(), nil })
 }
 
+// AnsweredBy is the model the conversation's agent last answered with, as its transcript names it; "" when it does not say.
+func (r *Runtime) AnsweredBy(ctx context.Context, id string) string {
+	m, _ := live(r, ctx, id, func(c *conv, _ time.Time) (string, error) { return c.fd.Model(), nil })
+	return m
+}
+
 // Do answers a command once per opId: the same body gets the same answer for OpsKept, another body conflict. It
 // answers within the budget; a command still running then answers refused{timeout}, and its retry waits for the
 // first one's answer.
@@ -1672,6 +1695,8 @@ func (r *Runtime) route(device, person string, cmd wire.Command, finish func(wir
 		return r.on(a, func(c *conv, now time.Time) { c.retitle(finish, now) })
 	case wire.ConversationSummarizeCmd:
 		return r.on(a, func(c *conv, now time.Time) { finish(c.summarize(m.TurnID, now)) })
+	case wire.ConversationSuggestCmd:
+		return r.on(a, func(c *conv, now time.Time) { finish(c.suggest(m.TurnID, now)) })
 	case wire.TerminalStopCmd:
 		return r.on(a, func(c *conv, now time.Time) {
 			if c.deletedAt != 0 {
@@ -1753,6 +1778,8 @@ func convOf(cmd wire.Command) string {
 	case wire.ConversationRetitleCmd:
 		return m.ID
 	case wire.ConversationSummarizeCmd:
+		return m.ID
+	case wire.ConversationSuggestCmd:
 		return m.ID
 	case wire.RewindCmd:
 		return m.ID
@@ -2067,7 +2094,7 @@ func (r *Runtime) create(m wire.ConversationCreateCmd, person string) wire.CmdRe
 		}
 	}
 	if m.First != nil {
-		rec.Title = titleOf(firstMessageTitle(m.First.Text))
+		rec.Title = ruleTitle(firstMessageTitle(m.First.Text))
 	}
 	if t := strings.TrimSpace(m.Title); t != "" {
 		rec.Title, rec.TitleSource = t, wire.TitleFromUser
@@ -2305,14 +2332,12 @@ func (r *Runtime) ProjectList() []wire.Project {
 // StopFailureCode is the failure of a turn by what Claude's StopFailure hook said (its error and error_details): a
 // limit, a context too long for the model, any other refused call; "" when the hook did not say.
 func StopFailureCode(err, details string) wire.TurnFailureCode {
-	d := strings.ToLower(details)
 	switch {
 	case err == "":
 		return ""
 	case err == "rate_limit":
 		return wire.TurnFailedRateLimit
-	case strings.Contains(d, "prompt is too long") || strings.Contains(d, "prompt_too_long") ||
-		strings.Contains(d, "context window") || strings.Contains(d, "context limit"):
+	case agentproblem.Read(details).Kind == agentproblem.Context:
 		return wire.TurnFailedContextOverflow
 	case err == "unknown":
 		return wire.TurnFailedUnknown

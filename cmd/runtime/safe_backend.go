@@ -68,6 +68,8 @@ func (b brokenProvider) PutAsked(secrets.Ask, string) (secrets.View, bool, error
 	return secrets.View{}, false, b.refusal()
 }
 
+// Without a line of its own a machine takes local or hub from the installation (hub_defaults.go), also while it runs.
+//
 // newSafeBackend is the safe the settings ask for, around the machine's file; dir is the safe's folder (the ledger of
 // a server safe lies there).
 func newSafeBackend(getenv func(string) string, local *secrets.Store, dir, dataDir string) (*secrets.Safe, safeStore) {

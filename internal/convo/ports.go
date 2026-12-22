@@ -89,6 +89,12 @@ type Profiles interface {
 	Window(profile, model string) int
 }
 
+// OwnPlans is what Profiles may say besides: the profile is one more sign-in of the agent CLI itself (another ChatGPT
+// account of Codex). Its chats run on a plan of the CLI, whose words name the usage limit and its reset.
+type OwnPlans interface {
+	OwnPlan(profile string) bool
+}
+
 // Input is the agents' structured channel: a message handed over it is a record with the client's id, and the agent's
 // own protocol says it has it — nothing is typed and no screen is read. Send returns nil once the agent has the
 // message. ErrInputUncertain: it may have it, and only the transcript can say. Any other error: it does not, and the
@@ -147,6 +153,10 @@ type LaunchRequest struct {
 	Cwd      string
 	Provider wire.Provider
 	Model    *wire.Model
+	// KeptModel: nobody picked Model for this launch, it is the one the conversation forked off runs on. The CLI may no
+	// longer list it (a full id out of an old session, a model since renamed), and the agent starts on it all the same,
+	// as that conversation's own resume does.
+	KeptModel bool
 	// ResumeSessionID starts the agent on a session it kept (the model stays the session's own); TranscriptPath is that
 	// session's transcript, which the conversation already shows.
 	ResumeSessionID string
@@ -314,8 +324,25 @@ type Deps struct {
 	// the feed read its transcript itself.
 	Transcripts *transcriptindex.Index
 	// Titler names a conversation from its first message and the agent's first answer, for an agent that wrote no title
-	// of its own (Codex, or Claude before it did); nil never names one, and the first message stays the title.
-	Titler func(p wire.Provider, firstMessage, firstAnswer string) (string, error)
+	// of its own (Codex, or Claude before it did), and looks at its subject again later (TitleAsk.Now); nil never names
+	// one, and the first message stays the title.
+	Titler func(ask TitleAsk) (string, error)
+	// AutoTitles is the setting of the automatic titles; nil is on. Off, a conversation is named only by a person: by
+	// their rename, or by their ask to name it anew.
+	AutoTitles func() bool
+	// SessionName is the name an agent keeps of a session beside its transcript (Codex's /rename), "" when it has none;
+	// nil knows none.
+	SessionName func(c wire.Conversation) string
+	// Spare says whether the plan the conversation runs on has room for a call nobody asked for: false near its limit.
+	// nil is always.
+	Spare func(c wire.Conversation) bool
+	// NextPrompt is the setting of the hint of the next message; nil is off.
+	NextPrompt func() wire.NextPromptMode
+	// Suggester asks a small model of the chat's own provider for that hint, "" when it has none; nil leaves the hints
+	// to the agent's own CLI.
+	Suggester func(ask SuggestAsk) (string, error)
+	// Secret says whether a text holds what looks like a secret: such a hint is not shown. nil finds none.
+	Secret func(text string) bool
 	// Summarizer writes a few lines on what the agent did in a turn, from the person's message and the agent's replies
 	// (never the tools' input or output); nil writes none, and the notification keeps the start of the answer.
 	// provider and model are the ones SummaryModel picked, else the chat's provider and ""; the implementation takes its
@@ -394,8 +421,9 @@ type Deps struct {
 	// the tokens it compacts at); 0 where nothing is set. nil: nothing is ever set.
 	Compact func(p wire.Provider, cwd, model string) (window, at int64)
 	// LimitReset is when the provider's usage limit resets by the limits it last reported — the window it ran out of —
-	// for a notice that names no time; 0 when they say nothing. nil: never known.
-	LimitReset func(p wire.Provider, now time.Time) wire.Ms
+	// for a notice that names no time; 0 when they say nothing. profile is the sign-in of the CLI the chat runs on
+	// (OwnPlans), "" for the main one. nil: never known.
+	LimitReset func(p wire.Provider, profile string, now time.Time) wire.Ms
 
 	// TerminalOff says that the machine's policy keeps the terminal off for the hub; nil: it is on. While it is, a
 	// message that would start Claude's bash mode ("!…") is refused{forbidden}, and one queued earlier is not typed

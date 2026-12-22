@@ -7,6 +7,7 @@ import type {
   AutoMark,
   FeedItem,
   Message,
+  GateAnswerItem,
   ModelSwitchItem,
   NoticeEntry,
   OriginItem,
@@ -25,6 +26,7 @@ import type {
   ConvId,
   Entry,
   MachineId,
+  GateAnswer,
   ModelSwitch,
   Now,
   RewindMark,
@@ -223,18 +225,19 @@ const sameModel = (a: SwitchModel | null, b: SwitchModel | null): boolean =>
  * The applied changes of model among the turns: each stands before the first turn that started after it, so it reads
  * where it happened. One older than the first turn on screen belongs to history that is not loaded and waits for it.
  */
-export const withSwitches = (
+export const withSwitches = <T extends { at: number }>(
   turns: readonly FeedItem[],
-  log: readonly ModelSwitch[],
+  log: readonly T[],
   hasOlder: boolean,
-  itemOf: (sw: ModelSwitch) => ModelSwitchItem,
+  itemOf: (sw: T) => ModelSwitchItem | GateAnswerItem,
 ): FeedItem[] => {
   if (log.length === 0) return [...turns];
   const out: FeedItem[] = [];
   const pending = [...log].sort((a, b) => a.at - b.at);
   let next = 0;
   for (const item of turns) {
-    const startedAt = item.kind === 'turn' ? item.turn.startedAt : Infinity;
+    const startedAt =
+      item.kind === 'turn' ? item.turn.startedAt : item.kind === 'switch' ? item.at : Infinity;
     while (next < pending.length && pending[next].at < startedAt) {
       if (out.length > 0 || !hasOlder) out.push(itemOf(pending[next]));
       next += 1;
@@ -299,6 +302,7 @@ export const withOrigin = (
 
 export class ItemsBuilder {
   private switches = new Map<number, ModelSwitchItem>();
+  private answers = new Map<string, GateAnswerItem>();
   private rewinds = new Map<number, RewoundItem>();
   private turns = new Map<string, ICachedTurn>();
   private gateEntries = new Map<string, Entry>();
@@ -363,7 +367,12 @@ export class ItemsBuilder {
     const log = conversationsStore.get(this.conv)?.modelLog ?? [];
     const marks = conversationsStore.get(this.conv)?.rewinds ?? [];
     const placed = withRewinds(
-      withSwitches(items, log, feed.beforeTurnId !== null, (sw) => this.switchItem(sw)),
+      withSwitches(
+        withSwitches(items, log, feed.beforeTurnId !== null, (sw) => this.switchItem(sw)),
+        conversationsStore.get(this.conv)?.gateLog ?? [],
+        feed.beforeTurnId !== null,
+        (answer) => this.answeredItem(answer),
+      ),
       marks,
       feed.beforeTurnId !== null,
       (mark, n) => this.rewoundItem(mark, n, n === marks.length - 1),
@@ -431,6 +440,16 @@ export class ItemsBuilder {
       undoUntil,
     };
     this.rewinds.set(n, item);
+    return item;
+  }
+
+  /** The same object for the same answer; an answer never changes once it is on record. */
+  private answeredItem(answer: GateAnswer): GateAnswerItem {
+    const key = `answered:${answer.gateId}:${answer.at}`;
+    const have = this.answers.get(key);
+    if (have) return have;
+    const item: GateAnswerItem = { kind: 'answered', key, at: answer.at, answer };
+    this.answers.set(key, item);
     return item;
   }
 

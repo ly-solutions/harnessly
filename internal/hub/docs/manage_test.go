@@ -388,10 +388,23 @@ func TestTrashReachesTheDocumentsService(t *testing.T) {
 	if code, _ := call(s.detail, "plan"); code != http.StatusNotFound {
 		t.Fatalf("a document the agent trashed opens: %d", code)
 	}
-	if rep := s.acl(ctx, owner, aclEvent{Slug: "plan", Route: "/plan/access", Body: json.RawMessage(`{"public":true}`)}); rep.Status != http.StatusNotFound {
+	if rep := s.acl(ctx, owner, aclEvent{Slug: "plan", Route: "/plan/access", Body: json.RawMessage(`{"public":true}`)}); rep.Status != http.StatusGone {
 		t.Fatalf("a trashed document is shared: %d", rep.Status)
+	}
+	if rep := s.acl(ctx, Who{OwnerID: who["mate"].User.ID}, aclEvent{Slug: "plan", Route: "/plan/acl"}); rep.Status != http.StatusNotFound {
+		t.Fatalf("another's machine hears of the trash: %d", rep.Status)
+	}
+	// Nor does a save of its file go into it: the machine hears where the document is.
+	calls := len(f.calls)
+	rep := s.publish(ctx, owner, publishEvent{Title: "plan", Content: "# v2", Slug: "plan"})
+	if said, _ := rep.Body.(map[string]any); rep.Status != http.StatusGone || said["code"] != "trashed" || len(f.calls) != calls {
+		t.Fatalf("published into the trash: %d %v, calls %v", rep.Status, rep.Body, f.calls[calls:])
 	}
 	if rep := s.acl(ctx, owner, aclEvent{Slug: "plan", Route: "/plan/trash", Body: json.RawMessage(`{"trashed":false}`)}); rep.Status != 200 || f.trashed["plan"] {
 		t.Fatalf("the agent restores: %d %v", rep.Status, rep.Body)
+	}
+	// What a machine asks to learn whether a document is in the trash (docshare) changes nothing and says it is not.
+	if rep := s.acl(ctx, owner, aclEvent{Slug: "plan", Method: "GET", Route: "/docs/plan/acl"}); rep.Status != http.StatusNotFound || rep.Body.(map[string]any)["code"] != "not_supported" {
+		t.Fatalf("asked of a document out of the trash: %d %v", rep.Status, rep.Body)
 	}
 }

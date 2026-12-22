@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import ProviderCard, { PROVIDER_CARD_STATE } from '@/next/features/limits/provider-card';
 import { thirdPartyLimits, type ProviderLimits } from '@/next/features/limits/model';
 import { FormError, Group, Note, SetButton } from '@/next/features/settings/rows';
@@ -18,12 +19,15 @@ export const antigravityStatus = (agent: MachineAgent) => t(`next.settings.antig
 export const AntigravityAccount = ({
   agent,
   limits,
+  usage,
   installing = false,
   installError = null,
   onInstall,
 }: {
   agent?: MachineAgent;
   limits?: ProviderLimits | null;
+  /** Its limits spelled out under the card. */
+  usage?: ReactNode;
   installing?: boolean;
   installError?: string | null;
   onInstall?: () => void;
@@ -51,7 +55,9 @@ export const AntigravityAccount = ({
             ) : undefined
           }
           accounts={agyAccounts(limits ?? null)}
-        />
+        >
+          {ready && usage}
+        </ProviderCard>
       </Group>
       {installError && <FormError>{installError}</FormError>}
       {agent?.status === 'login-required' && (
@@ -59,7 +65,6 @@ export const AntigravityAccount = ({
           {t('next.settings.antigravity.login')} <code>agy acp --login</code>
         </Note>
       )}
-      {ready && !limits && <Note>{t('next.settings.antigravity.quotaUnavailable')}</Note>}
     </>
   );
 };

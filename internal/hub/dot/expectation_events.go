@@ -127,7 +127,7 @@ func (s *Service) evaluateQueuedExpectations(ctx context.Context) error {
 		AND (w.pending_run = '' OR EXISTS (SELECT 1 FROM dot_worker_runs r WHERE r.id = w.pending_run AND r.status IN ('failed', 'skipped')))
 		AND (i.parent_id = '' OR EXISTS (SELECT 1 FROM dot_watch_items p WHERE p.id = i.parent_id AND p.status = 'active'))
 		AND (EXISTS (SELECT 1 FROM dot_watchers x WHERE x.item_id=w.item_id AND i.parent_id='') OR NOT EXISTS (SELECT 1 FROM dot_settings d WHERE d.user_id = i.user_id AND d.paused = 1))
-		AND NOT EXISTS (SELECT 1 FROM dot_watchers x WHERE x.item_id = w.item_id AND (x.broken_at > 0 OR x.throttled_until > ?))
+		AND NOT EXISTS (SELECT 1 FROM dot_watchers x WHERE x.item_id = w.item_id AND (x.broken_at > 0 AND COALESCE(x.outage_at, 0) = 0 OR x.throttled_until > ?))
 		GROUP BY w.item_id ORDER BY MIN(e.seq) LIMIT 32`, StatusActive, store.Ms(s.d.Now()), store.Ms(s.d.Now()))
 	if err != nil {
 		return err

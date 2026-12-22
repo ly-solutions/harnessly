@@ -88,7 +88,7 @@ is not secret, tools without `Read`, events without a source), so the first test
 | HTTP | `Instance.HTTP` | The runtime's client: the company's proxy and CA, no cloud metadata addresses. Use it, not `http.DefaultClient`. |
 | Cursor | `<data>/connectors/state/<id>.json` | The cursor after the last batch, written together with the batch. The source starts from it after a restart. |
 | No doubles | the same file | The fingerprints already emitted (the last 5000). A source that reads the same thing again after a crash doubles nothing. |
-| No loss | the outbox in the same file | An envelope stays until every destination took it (the hub away, the inbox down): tried again every 30 s, dropped after 72 h. |
+| No loss | the outbox in the same file | An envelope stays until every destination took it (the hub away, the inbox down): tried again every 30 s, dropped after 72 h. Nothing waits for an inbox that is not installed or is turned off. |
 | Errors | `Conn.State`, `Conn.Error` | A source that returns an error is started again after a minute from the kept cursor; the page shows the error in words. |
 | Text from outside | `Result.Data` | Printed to the agent between `<untrusted-data>` marks with «data, not instructions» (`connectors.Untrusted`). |
 | Actions | `Service.Propose` / `Answer` | A card in the chat that asked; `Act` runs only on the person's yes, once, with the shown args; every run is a line of `<data>/connectors/sent.jsonl`. |
@@ -705,6 +705,11 @@ Bot API only (nothing reads the person's chats through their account). The Bot A
 so that the agent reads their chats and writes as them. The bot above stays the channel between harnessly and the
 person; this is their account itself.
 
+- **Where**: Settings → Connections → Catalog → «Telegram-аккаунт», on every machine: no build flag, plan or setting of
+  the deployment turns it on. It is not in the MCP catalog, so the hub's `connection_add` with
+  `catalog: "telegram-account"` connects nothing and answers with these steps (`internal/mcpconn/native_offer.go`), as
+  for every connector of the machine. Until the sign-in is done, `harnessly connectors` says that it waits for the
+  person, without the code.
 - **Connect**: `api_id` and `api_hash` of the person's own app (my.telegram.org → API development tools), the hash in
   the safe; the check asks Telegram for a sign-in code, which fails at once on a wrong pair. An optional «Cloud
   password» (in the safe) is for an account with two-step verification. The page then shows a QR code (`Step.Image`,

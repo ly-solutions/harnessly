@@ -27,10 +27,12 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ly-solutions/harnessly/internal/extproviders"
 	"github.com/ly-solutions/harnessly/internal/hub/auth"
 	"github.com/ly-solutions/harnessly/internal/hub/automations"
 	"github.com/ly-solutions/harnessly/internal/hub/buildinfo"
 	"github.com/ly-solutions/harnessly/internal/hub/config"
+	"github.com/ly-solutions/harnessly/internal/hub/dbblobs"
 	"github.com/ly-solutions/harnessly/internal/hub/designaccess"
 	"github.com/ly-solutions/harnessly/internal/hub/designrender"
 	"github.com/ly-solutions/harnessly/internal/hub/devices"
@@ -83,6 +85,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/hub/vaultsvc"
 	"github.com/ly-solutions/harnessly/internal/hub/webpkg"
 	"github.com/ly-solutions/harnessly/internal/hubproto"
+	"github.com/ly-solutions/harnessly/internal/resetnews"
 	"github.com/ly-solutions/harnessly/internal/safego"
 	"github.com/ly-solutions/harnessly/internal/secrets"
 	"github.com/ly-solutions/harnessly/internal/secrets/vaultkv"
@@ -117,6 +120,8 @@ type Options struct {
 	SSHOnlineWait time.Duration
 	// SiteBlobs replaces the store of the sites' files (tests); nil: the configured folder or bucket.
 	SiteBlobs sites.Blobs
+	// DBBucket stands for the hub's bucket with HUB_DB_BLOBS=s3 (tests); nil: what the settings say.
+	DBBucket sites.Blobs
 	// AgentTimeout shortens every wait for an agent's answer in the owner endpoints (tests).
 	AgentTimeout time.Duration
 	// EnvFeatures says which parts of the environment section are on for an organization; nil: the ones HUB_ENV_FEATURES
@@ -172,6 +177,8 @@ type Hub struct {
 	History *history.Service
 	// historySweep removes the copies of chats deleted on their machines after their term; nil: nothing is removed.
 	historySweep *history.Sweeper
+	// blobs is the part of the database kept in the hub's bucket (HUB_DB_BLOBS); nil without a bucket.
+	blobs *dbblobs.Blobs
 	// Limits sends the machines their limit lists; nil while HUB_LIMITS_ENFORCE=off.
 	Limits *limits.Pusher
 	// EnvPush sends the machines their environment lists; nil without a feature on.
@@ -338,7 +345,7 @@ func New(o Options) (*Hub, error) {
 	}
 	rb := &rates.Book{DB: db, URL: cfg.RatesURL, Client: o.HTTPClient, Log: log, Now: o.Now}
 	h.Features = features.New(db, cfg.Features, o.Now)
-	h.Switches = switches.New(db, o.Now)
+	h.Switches = switches.New(db, o.Now).WithDefaults(cfg.SwitchDefaults())
 	h.Auth.SetSwitches(h.Switches)
 	if kv := o.SafeKV; kv != nil || cfg.SafeVault != nil {
 		if kv == nil {
@@ -389,10 +396,15 @@ func New(o Options) (*Hub, error) {
 	installValues := env.InstallValues(cfg.BoardsPublicURL, cfg.ArtifactsPublicURL)
 	var builtInApps []env.BuiltInApp
 	if cfg.EnvApps {
-		builtInApps = env.BuiltInApps(env.BuiltInAppSource{RepoURL: cfg.BoardsAppRepo, Branch: cfg.BoardsAppBranch},
-			env.BuiltInAppSource{RepoURL: cfg.ArtifactsAppRepo, Branch: cfg.ArtifactsAppBranch})
+		builtInApps = env.WithFlags(env.BuiltInApps(env.BuiltInAppSource{RepoURL: cfg.BoardsAppRepo, Branch: cfg.BoardsAppBranch},
+			env.BuiltInAppSource{RepoURL: cfg.ArtifactsAppRepo, Branch: cfg.ArtifactsAppBranch}), cfg.Features.Force, cfg.Features.Default)
 	}
-	h.Env = env.New(env.Deps{DB: db, Gate: h.Orgs.Gate, Features: envFeatures, Recommended: cfg.EnvRecommended, Install: installValues, Apps: builtInApps, Publisher: orgEvents{db: db, broker: h.Events}, Reg: h.Registry, Log: log, Now: o.Now,
+	// The templates the document adds are known to this hub from here on: an organization's provider may name one.
+	if err := extproviders.SetConfigured(cfg.Installation.Presets()); err != nil {
+		return nil, fmt.Errorf("installation document: providerPresets: %w", err)
+	}
+	providers := installationProviders(cfg.Installation)
+	h.Env = env.New(env.Deps{DB: db, Providers: providers, Gate: h.Orgs.Gate, Features: envFeatures, Recommended: cfg.EnvRecommended, Install: installValues, Apps: builtInApps, Installation: h.installationBlock, Publisher: orgEvents{db: db, broker: h.Events}, Reg: h.Registry, Log: log, Now: o.Now,
 		Changed: func() {
 			if h.EnvPush != nil {
 				h.EnvPush.Kick()
@@ -427,7 +439,7 @@ func New(o Options) (*Hub, error) {
 	var envSink machines.EnvSink
 	// An organization may switch the environment on at any time, so the pusher is always there; it pushes nothing to the
 	// machines of an organization whose feature is off.
-	h.EnvPush = env.NewPusher(env.PushDeps{DB: db, Reg: h.Registry, Features: envFeatures, Recommended: cfg.EnvRecommended, Install: installValues, Apps: builtInApps, Publisher: orgEvents{db: db, broker: h.Events}, Log: log, Now: o.Now})
+	h.EnvPush = env.NewPusher(env.PushDeps{DB: db, Providers: providers, Reg: h.Registry, Features: envFeatures, Recommended: cfg.EnvRecommended, Install: installValues, Apps: builtInApps, Installation: h.installationBlock, Publisher: orgEvents{db: db, broker: h.Events}, Log: log, Now: o.Now})
 	h.Env.UsePusher(h.EnvPush)
 	envSink = h.EnvPush
 	machineFeatures := o.Features
@@ -574,9 +586,14 @@ func New(o Options) (*Hub, error) {
 			}})
 		h.Sources.UseRouter(h.OrgTriggers)
 	}
+	if o.DBBucket != nil {
+		h.blobs = dbblobs.New(db, o.DBBucket, true, log, o.Now)
+	} else if h.blobs, err = dbblobs.FromConfig(cfg, db, log, o.Now); err != nil {
+		return nil, fmt.Errorf("HUB_DB_BLOBS: %w", err)
+	}
 	var historySink machines.HistorySink
 	if cfg.History {
-		h.History = history.New(history.Deps{DB: db, Reg: h.Registry, Log: log, Now: o.Now,
+		h.History = history.New(history.Deps{DB: db, Blobs: h.blobs, Reg: h.Registry, Log: log, Now: o.Now,
 			OnChatChange: func(userID string) {
 				if h.Devices != nil {
 					h.Devices.ChatsChanged(userID)
@@ -616,7 +633,7 @@ func New(o Options) (*Hub, error) {
 	h.Machines = machines.New(machines.Deps{
 		FleetFeatures: h.Features, EnvFeatures: envFeatures,
 		Config: cfg, DB: db, Auth: h.Auth, Spaces: h.Spaces, Reg: h.Registry, Tickets: h.Tickets, Limiter: o.Limiter, Log: log, Now: o.Now,
-		OnRevoked: func(machineID string) { px.Forget(machineID) }, Usage: usageSink, Budget: budgetSink, Env: envSink,
+		OnRevoked: func(machineID string) { px.Forget(machineID) }, OnClaimed: func() { h.EnvPush.Kick() }, Usage: usageSink, Budget: budgetSink, Env: envSink,
 		Provider: prov, Features: machineFeatures, Publisher: o.Publisher, Design: h.Design, Projects: &projreg.Service{DB: db, Log: log, Now: o.Now}, NoticeSlot: hubNoticeSlot{h}, Docs: h.Docs, Proposals: h.Env, TbotJoin: h.TbotJoin, APNs: apnsSink, Automations: hubAutomationsSink{h},
 		History: historySink, Sources: sourcesSink, Switches: h.Switches, Notice: noticeOf(o.Mailer),
 	})
@@ -650,7 +667,8 @@ func New(o Options) (*Hub, error) {
 		deliver = h.Notices.Relay(send)
 	}
 	webAssets := newWebAssetsFallback(cfg, log)
-	px = proxy.New(proxy.Deps{Config: cfg, DB: db, Auth: h.Auth, Spaces: h.Spaces, Reg: h.Registry, Tickets: h.Tickets, Log: log, Now: o.Now, Design: noticehub.Chain{h.Notices, h.Design}, Features: h.Features, Workspace: o.Workspace, WebAssets: webAssets, History: cfg.History, VoiceTakes: cfg.VoiceTakes, Fleet: h.Fleet, Switches: h.Switches, SlotKey: slotKey, Rollout: h.Rollout.ServeState})
+	px = proxy.New(proxy.Deps{Config: cfg, DB: db, Auth: h.Auth, Spaces: h.Spaces, Reg: h.Registry, Tickets: h.Tickets, Log: log, Now: o.Now, Design: noticehub.Chain{h.Notices, h.Design}, Features: h.Features, Workspace: o.Workspace, WebAssets: webAssets, History: cfg.History, VoiceTakes: cfg.VoiceTakes, Blobs: h.blobs, Pictures: h.History.FillPictures, Fleet: h.Fleet, Switches: h.Switches, SlotKey: slotKey, Rollout: h.Rollout.ServeState,
+		CodexResets: &resetnews.Checker{URLs: cfg.CodexResetsURLs, Client: o.HTTPClient, Now: o.Now, Log: func(msg string, err error) { log.Info(msg, "err", err) }}})
 	// a comment to the agent kept while the machine was off goes on as its author once the machine is back.
 	h.Design.UseForward(px.ForwardAs)
 	// A person whose sessions were all ended at once holds nothing open: neither the live streams of their spaces nor
@@ -674,6 +692,7 @@ func New(o Options) (*Hub, error) {
 	})
 	h.Proxy = px
 	h.Dist = dist.New(cfg.DistDir, cfg.AgentURL, buildinfo.Version, cfg.ContainerImage)
+	h.Dist.PlatformAPI = cfg.DesignPlatformAPI
 	if cfg.WebPackageURL != "" {
 		// each replica keeps its own verified copy of the machines' page in its data folder.
 		h.Dist.WebDir = filepath.Join(cfg.DataDir, "web-package")
@@ -946,6 +965,7 @@ func New(o Options) (*Hub, error) {
 	if h.cfg.Memory {
 		mux.Handle("POST "+hubproto.MemoryPullPath, httpx.Handler(h.memoryPull))
 		mux.Handle("POST "+hubproto.MemoryPutPath, httpx.Handler(h.memoryPut))
+		mux.Handle("POST "+hubproto.MemoryProjectsPath, httpx.Handler(h.memoryProjects))
 	}
 	if h.History != nil {
 		mux.Handle("POST "+hubproto.HistoryReadPath, httpx.Handler(h.agentHistoryRead))
@@ -1197,6 +1217,18 @@ func (h *Hub) Run(ctx context.Context) {
 		// the copies of chats deleted on their machines, removed after their term (HUB_HISTORY_DELETED_DAYS)
 		safego.Go("history sweep", func() { h.lead.Lead(ctx, "history sweep", h.historySweep.Run) })
 	}
+	if h.blobs != nil {
+		// objects of removed chats and recordings, and the values that leave the database (HUB_DB_BLOBS)
+		var movers []dbblobs.Mover
+		if h.History != nil {
+			movers = append(movers, h.History.MovePictures)
+		}
+		safego.Go("db blobs", func() { h.lead.Lead(ctx, "db blobs", func(ctx context.Context) { h.blobs.Run(ctx, movers...) }) })
+	}
+	if h.cfg.AuditKeep > 0 {
+		// lines of the audit journal past their term (HUB_AUDIT_DAYS; without it they are kept for good)
+		safego.Go("audit sweep", func() { h.lead.Lead(ctx, "audit sweep", h.sweepAudit) })
+	}
 	// queued automation runs, started on their owners' machines (HUB_AUTOMATIONS)
 	safego.Go("automations", func() { h.lead.Lead(ctx, "automations", h.Automations.Run) })
 	// proactive agent Dot alarms, TTL cleanup, timeout reaper, and hidden worker pool
@@ -1325,6 +1357,33 @@ func (h *Hub) resumSessions(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-time.After(time.Hour):
+		}
+	}
+}
+
+// auditSweepRows is how many lines one pass of the audit sweep removes; the rest waits for the next pass.
+const auditSweepRows = 20_000
+
+// sweepAudit removes the lines of the audit journal older than HUB_AUDIT_DAYS, a pass every ten minutes while a pass
+// finds a full share of them and one a day after that.
+func (h *Hub) sweepAudit(ctx context.Context) {
+	wait := 2 * time.Minute
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		n, err := h.db.S().DeleteAuditBefore(ctx, time.Now().Add(-h.cfg.AuditKeep), auditSweepRows)
+		if err != nil && ctx.Err() == nil {
+			h.log.Warn("audit journal: old lines not removed", "error", err)
+		}
+		if n > 0 {
+			h.log.Info("audit journal: old lines removed", "lines", n, "keep", h.cfg.AuditKeep.String())
+		}
+		wait = 24 * time.Hour
+		if err != nil || n >= auditSweepRows {
+			wait = 10 * time.Minute
 		}
 	}
 }

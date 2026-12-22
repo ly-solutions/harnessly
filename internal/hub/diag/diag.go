@@ -57,13 +57,17 @@ func Describe(err error) string {
 // The codes. They are part of the documentation: never renumber, add new ones at the end of their group.
 const (
 	// Configuration and address.
-	ConfigInvalid  = "HUB-C001" // a variable is missing or wrong
-	AddressInvalid = "HUB-A001" // HUB_PUBLIC_URL or HUB_AGENT_URL is not a usable address
-	AddressUnreach = "HUB-A002" // the public address does not reach this hub
-	BaseNoRuntime  = "HUB-A003" // a base path without HUB_RUNTIME_DOMAIN: machine pages do not work
-	ProxyNoTrusted = "HUB-P001" // https address and no HUB_TRUSTED_PROXIES
-	ProxyWebSocket = "HUB-P002" // the proxy does not pass WebSocket upgrades
-	ClockSkew      = "HUB-T001" // the clock differs from the proxy's / the world's
+	ConfigInvalid = "HUB-C001" // a variable is missing or wrong
+	// The installation document (docs/hub/installation.md; internal/hub/installation has the same codes).
+	InstallationField    = "HUB-C010" // a field of it cannot be used
+	InstallationSecret   = "HUB-C011" // a key stands where only the name of one belongs
+	InstallationUnserved = "HUB-C012" // a warning: valid, and something else keeps it from working as written
+	AddressInvalid       = "HUB-A001" // HUB_PUBLIC_URL or HUB_AGENT_URL is not a usable address
+	AddressUnreach       = "HUB-A002" // the public address does not reach this hub
+	BaseNoRuntime        = "HUB-A003" // a base path without HUB_RUNTIME_DOMAIN: machine pages do not work
+	ProxyNoTrusted       = "HUB-P001" // https address and no HUB_TRUSTED_PROXIES
+	ProxyWebSocket       = "HUB-P002" // the proxy does not pass WebSocket upgrades
+	ClockSkew            = "HUB-T001" // the clock differs from the proxy's / the world's
 	// Database.
 	DBUnreachable   = "HUB-D001"
 	MigrationsLeft  = "HUB-D002" // migrations not applied (the hub applies them at start)

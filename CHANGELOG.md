@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Security
 
+- Unpacking a release refuses to write through links the tarball itself made: links laid through one another could point
+  out of the release's folder.
 - A machine's keys reach its owner's own data (safe, memory, history, routines and automation runs, app tokens, Claude
   profile and the person's rooms of the store) only while the owner has accepted them and their account is on
  . A machine handed to another member from now on waits until the new owner presses «Принять машину» on the
@@ -20,14 +22,80 @@ All notable changes to this project are documented here. The format follows
 - The shared `/hook` of automations and merging or closing merge requests with the hub's token are for operators:
   administrators, everybody who had a rule at the upgrade, and `HUB_AUTOMATIONS_OPERATORS`.
 
+- An API connection whose address holds its key (a Telegram bot's) no longer names it in an error: a refused
+  `api_request` path answered with the whole address, so the token reached the agent and the chat. A bot token that was
+  shown this way should be replaced.
+
 ### Added
 
+- Presentations of Sinopia start from slide layouts chosen by what a slide says, with type sizes, real fonts and a palette
+  of the story's own; `harnessly design guide slides` tells an agent how to make a deck. `harnessly design check` looks at a
+  slide at its own size and names what is wrong: text over text or a line, small type, weak contrast, one frame repeated
+  through the deck. It fails on serious defects.
+- A delegated chat that stops on a permission card or a question can be answered by the chat that delegated it
+  (docs/agents/orchestration.md): the MCP tool `answer_gate` and `harnessly chat answer` allow that one call, refuse it
+  with a reason the agent reads, or pick an answer. The person decides with `runtime.delegation.answers`: `person` (the
+  default, as before) or `parent`. Only a chat above the one that asks may answer, and only the gate it was shown; a chat that
+  must ask itself cannot allow; plans, sign-in, secrets, payments, consents and an agent's own rules stay with the person.
+  The feed of the asking chat says which chat allowed or refused what.
+- The API accounts of a person (Settings → Providers) are the same on all their machines by themselves
+  (docs/hub/store.md «API accounts»): an account added, changed or removed on one machine follows to the others, and a new
+  machine gets them once it is linked. It works where the safe is the hub's (`RUNTIME_SECRETS_MODE=hub`) and is on from the
+  start; Settings → Providers has the switch, the last sync, «Sync now» and what did not travel with the reason,
+  `harnessly settings get sync.providers` says the same, `RUNTIME_PROVIDERS_SYNC` sets it for a machine. Claude sign-ins,
+  local servers, accounts with a proxy and accounts that were on a handed-over machine stay where they are. Keys lie only
+  in the safe, each with the one server it is for.
+- Connections and Claude's memory follow the person as the accounts do. A new machine has the trackers, wikis and code
+  hosts of its person with working credentials without anybody opening a page (docs/connections.md «On every machine of
+  the person»): the credentials of a connection made before the hub's safe move into it, a clash of two connections holds
+  that pair only, and connections that were on a handed-over machine are not published. The setting `sync.connections` and
+  `RUNTIME_CONNECTIONS_SYNC` switch it. Memory notes come at the start of the runtime for every project that has a folder
+  on the machine, every ten minutes and after a turn of Claude (docs/hub/memory-sync.md); the setting `sync.memory`
+  switches it. `harnessly connections` and `harnessly memory` say the state, what waits and what is held; Settings →
+  Machines shows accounts, connections and memory in one group.
+- `POST /agent/memory/projects`: the projects a machine's person has notes of, with their count and last change.
+- The hub's rollout switch `providers-shared`, and with it `connections-shared`, is on when no row speaks. A row with
+  `enabled = false` keeps its machines apart, as before.
+- The limits of every connected account in Settings: each window of Claude, of every sign-in of Codex, of Antigravity and
+  of the providers by API that tell them, with what is used, the reset as a span and as a moment, when it was read, and
+  «not known» where the provider tells nothing. The person's other machines are listed by name. «Refresh» and a new
+  sign-in ask the provider at once and within its pace (`POST <platform api>/limits/refresh`).
+- The news of extra Codex resets beside the Codex limits: announced, happened or nothing announced, with the date, the
+  source and when it was checked, and one notice for a new one. It is read by the hub or the runtime from an open source
+  that is not OpenAI's, one answer for everybody; `HUB_CODEX_RESETS_URL` and `RUNTIME_CODEX_RESETS_URL` name another one
+  or turn it `off`.
+- The installation document ([docs/hub/installation.md](docs/hub/installation.md)): your own defaults for the whole
+  installation in one YAML file kept in git. It holds the flags of the organizations (`mode: locked` keeps one as it is),
+  the rollout switches, and what machines start with: the hub's safe, the agents' memory, messages between machines, the
+  profile. `HUB_INSTALLATION_FILE` names it; compose, the chart (`installation`) and systemd have a place for it. `hub config
+  check` finds every problem at once and refuses a key written into it, `hub config explain` says where a value comes from,
+  `hub config schema` is for an editor, and `harnessly doctor config` says the same on a machine. An existing `HUB_` variable
+  wins over it, and an upgrade without the file changes no flag and no switch.
+- Your own model providers on every machine, and your own list in the «add a provider» form: the sections `providers` and
+  `providerPresets` of the installation document. A provider has a title and a line of text in English and Russian, its
+  models with their context windows and prices, and names the secrets it needs; a machine without one asks its person as
+  usual. A person can switch a provider off for their machines unless the document locks it. They reach every space of
+  the hub, `harnessly doctor config providers` says what keeps one out on a machine, and an organization's own provider may
+  describe its models the same way (`modelInfo`, `defaultModel`, `texts`). `RUNTIME_ENV_SETUP=off` and a `policy.toml`
+  without `setup = true` keep them out.
+- Your own checks on the page of a machine: the section `checks` of the installation document. Each has a title, a line of
+  text and a button in English and Russian, a script that looks and a script the button runs; the built-in checks take
+  other words, another place, or are hidden. The scripts run as the person, only on a machine whose `policy.toml` says
+  `setup = true`, and a fix only when its button is pressed: «Fix all» leaves it out. `harnessly doctor config checks` says
+  what each said last. A machine whose policy file does not mention `setup` shows which line is missing, when the document has
+  checks or providers for it.
 - «Что нового» as slides: one card per feature, leafed to the right by a swipe, the arrows or the arrow keys,
   the untold ones first and marked «Новое», a few told ones after them. Every entry is a file of its own in
   `web/app/next/features/whats-new/entries/` with both languages side by side, so two branches that each add one merge
   without conflicts; the order comes from the day in the file. A test and the build refuse an entry without a language,
   a day or a known icon. The entries of the old list moved into the same files; a browser told of a release before is
   not told of it again.
+- Dictation on the ChatGPT plan (unofficial) shows the words while you speak: the recording is recognized in pieces at your
+  pauses and once more in longer runs for the exact text. It has no stream, so this is as live as it gets
+  (docs/voice.md). The recording so goes to OpenAI before the stop: picking the model agrees to it, a switch under it
+  turns it off, and an account that had picked the plan before keeps the old way until it turns the switch on. The
+  plan's limit, a refused sign-in or a lost connection are told while you speak, and the recording is kept.
+- Dictated words are paler in the field until they are final, for every model.
 - Your own service in Settings → Connections (docs/mcp-connections.md): the company's internal API, a self-made
   MCP server or a local one gets the same record, page and hub tools as a catalog service, and a stable id `custom-<slug>`
   that an app's manifest can name. An agent connects it with the hub's `connection_add` (kind found out from the address,
@@ -57,8 +125,94 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Exports of a Sinopia deck keep what the slides show. A PDF of a deck of seven slides and more no longer loses pages under
+  the word "done"; a PowerPoint embeds whole fonts of the slides' weights (digits, % and quotes were missing) and shows a
+  slide at rest; an HTML keeps web fonts, videos, inner frames and links; an export says what the file goes without.
+- Files in the right pane say in plain words why they did not open (the link is down, the file is gone, no right to it)
+  and open by themselves once they can; an upload the link broke goes on by itself, and an edit of a document is not lost.
+- Several files handed over by one command each get their card; archives made on Windows show their names, and a resumed
+  download never joins two versions of a file.
+- The page stays quick: a PDF's text is laid out off the page, its place is kept when the size changes, what the agent
+  opens appears as its step ends, and an agent at work no longer keeps the browser busy.
+- A greeting or a hint the login shell prints (Ubuntu's note about sudo in a new home) is no longer taken for a part of
+  the PATH, which made installed agents look missing.
+- The iOS build: the push plugin imports the Swift bridge by its real name, and the calls of a computer's window (the pane
+  browser, maximize, the dock badge) stay out of the phone app.
+- `harnessly --json design engine check` and `fetch` answer JSON on failure too, and tell a used up Claude plan
+  (`plan-limit`) from a broken engine; `scripts/design-engine-watch.sh` no longer fails on the plan's limit.
+- Video: a render survives a browser that gives no answer to one picture (the scene is opened again, and a second failure
+  names the scene, the moment and the machine's load); the check's warning of a block outside the frame names the camera as
+  a possible cause; `design video frame --sheet` no longer marks its picture `0s`; `design video guide motion` has a whole
+  scene to start from, and `guide check` says how long `render --wait` holds the command.
+- An agent's `preview_console` shows the console and the errors of an app's window; the window's sandbox and policy are
+  as they were (docs/build-apps/06-debugging.md).
+- Marks drawn over a board and not sent stayed on it with no way to remove them outside the drawing mode: while they are
+  there and nothing is drawn, a strip above the board names them and has «Убрать пометки».
+- The hub wrote a chat's whole history, its usage sums and an audit line again every time a machine repeated itself, and
+  the write-ahead log filled the database's disk. The same content is now not written at all, and repeated reads of a
+  secret by one machine are one audit line an hour. New settings, both off by default: `HUB_DB_BLOBS=s3` keeps the chats'
+  pictures and the voice recordings in the hub's bucket (docs/hub/db-blobs.md), `HUB_AUDIT_DAYS` gives the audit a term.
+- Dictation: a stream that breaks off or falls silent before the final text no longer passes the words heard so far for the whole
+  recording; the recording is recognized anew, and its text takes the place of those words instead of being added after
+  them. The caret stays with your text when dictated words come before it.
+- Connecting the person's own Telegram account: a tile of the catalog opens that connector's form, the QR code shows
+  right there after the keys, and the form says that it comes. An agent's `connection_add` and search know the
+  machine's own connectors (`telegram-account`, `imap`…) and answer with the person's steps instead of «no catalog
+  entry». `harnessly connectors` tells an account that waits for its sign-in from a working one, and what is connected
+  from what can be; an incoming webhook on a machine without a hub is listed with the reason, not offered.
+- `harnessly connect`, `harnessly desktop list` and the `device_not_found` refusal say that Harnessly Connect and the
+  desktop app are paired separately, and what to do next.
+- The news that a delegated chat stands still says what it asks — the tool, the whole command or question, the reason, the
+  options, the time limit — and no longer advises to answer with `send_to_conversation`, which only queued a message behind
+  the card. An unanswered card is told once more before the agent's CLI stops waiting, when that moment is known.
+- A structured question of Codex or Antigravity carries the turn it was asked in; without one the page dropped the event.
+- Connections stop asking for a sign-in that is not needed: one tool the account may not use (403), a declined consent for
+  more scopes and a token endpoint that does not answer leave the connection as it is, and a spent GitHub rate limit is
+  not a refused token. A token the service revoked now shows on the page also when agents reach the server directly.
+- «Sign in» works again after a service forgot harnessly's OAuth client, and a refresh is not lost when its chat stops.
+- A wrong argument to a local MCP server, or one stopped call, no longer ends the calls of the other chats, and the agent
+  gets the reason. Local Yandex servers start with a renewed token.
+- Without an inbox app, events of mail, calendars and feeds no longer wait three days for it and warn of a loss.
+- A Linear link opens only on the connection of its own workspace.
+- A working agent is no longer stopped with «Ключ доступа к модели недействителен (401)» or a used-up limit because a
+  diff, a file or a command's output on its screen names a status and a retry, or an answer speaks of a limit: only the
+  CLI's own notice counts.
+- «Auto · GLM + Kimi»: a passing throttle rests a subscription for 20 seconds instead of 15 minutes, and when every one
+  rests the first to come back is asked and its own answer shown, instead of 503. After a restart the router still knows
+  which vendors answered in a chat.
+- Claude Code chats on an OpenAI-compatible provider keep working after harnessly restarts with GPT off or signed out:
+  their local proxy comes up again.
+- A stopped chat whose model the provider retired comes back on the model picked instead.
+- A chat on a second ChatGPT sign-in of Codex waits for its usage limit's reset and goes on by itself.
+- A fork starts on its chat's model and effort even when the CLI's list no longer has them.
+- A change of model or effort made while Plan, Fast or Ultracode waits for the agent no longer takes them back.
+- Metis answers when it could not answer: a message whose run failed or ended without words gets a line under it that
+  says why and whether Metis tries again by itself. Before, the question stayed with nothing under it.
+- A watcher whose machine does not answer for a moment waits and tries again (15 seconds to 5 minutes apart) and shows as
+  broken only after an hour, healing by itself. Before, the first lost call marked it broken and started a repair.
+- `harnessly dot report` names every problem of a report at once, each with the form it needs and an example.
+- A Metis run gets the cases that matter to its event, at most 8, and how many were left out. Before, alarms long overdue
+  filled all 25 lines. A run on another machine is told that the event's connection is not there.
+- The read-only step of Metis lets harmless reads through (`harnessly dot --help`, `dot case get`, `git log`, quoted text)
+  and refuses more ways round it: the command line is read as a shell reads it.
+- The Metis feed counts its real sources, shows the next step of a card as a button and its area, and says when it is
+  loading, offline or failed instead of «nothing here». A message that was not sent stays in the field, on the voice
+  assistant's screen too.
+- A new machine no longer shows «The reserved launch variables are not set»: the installer and the machine image say so for
+  it. The field names of `HUB_EXTENSIONS_FILE` in [docs/hub/extensions.md](docs/hub/extensions.md) are those the hub reads
+  (`tokenFile`, `timeoutSeconds`).
 - Beside a design or an app's space the agent's `open` no longer brings the shut right pane out over the screen the
   person is on: the tab waits behind with a dot.
+- Moving a chat between machines: when the old machine does not confirm the last step, the moved copy is kept instead of
+  deleted, so a sealed chat always has a place to go on.
+- Memory sync: a note over 256 KiB or one that cannot be read is no longer taken for a deleted one.
+- Folder sync: a local file over the size limit no longer stops everything after it, and a file whose download failed
+  after a change of roles is tried again.
+- A local machine just connected, or one moved to another tenant, tells its events to its new space at once.
+- A restart that waits for chats and was forgotten by the agent can be cancelled, and the hub closes it by itself.
+- Aborted downloads through the hub no longer leave connections open on the machine.
+- `harnessly fleet rollback` writes the units of the release it goes back to; `harnessly upgrade rollback` undoes the last
+  upgrade only.
 - An agent asked to write to a teammate's agent looks in `harnessly peers`: the harnessly MCP server's
   instructions now say that a chat of another person or machine is listed by `harnessly peers` and written to with
   `harnessly peers send`, and that Claude Code's ListAgents sees only this machine. Before, the agent checked ListAgents,
@@ -73,6 +227,16 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- A memory note with an unmerged `<name>.conflict-*.md` beside it is neither sent nor replaced until the copy is deleted.
+  Before, the next sync sent the local version over the other machine's. A note that cannot be read or is longer than
+  256 KiB no longer counts as deleted.
+- With `autoMemoryDirectory` set in Claude Code's settings, memory syncs only by `harnessly memory sync`.
+- A machine registered for the first time by this version uses what its hub serves without a line in `runtime.env`: the
+  hub's safe (`HUB_SECRETS_VAULT_ADDR` and `secrets.vault`), the memory (`HUB_MEMORY_SYNC=on`) and the messages between
+  machines (`HUB_PEERS=on`; those of other people wait for the owner). Machines registered before stay as they are, a line of
+  the machine always wins, and `RUNTIME_HUB_DEFAULTS=off` refuses all of it. The installer writes `peers = true` into the
+  policy of a new machine; a policy that is there is not touched, and one without the key gets a check that says which line
+  to add.
 - The agent's browser keeps no network rule of its own: its egress proxy is gone, so Chrome reaches private networks
   and every port of `localhost`, and what it may reach is the deployment's network to decide. A proxy for it goes in
   `RUNTIME_BROWSER_CHROME_ARGS` (`--proxy-server`, `--proxy-bypass-list`). `RUNTIME_PREVIEW_PRIVATE_HOSTS` is gone
@@ -389,7 +553,7 @@ All notable changes to this project are documented here. The format follows
   audio leaves the machine only for the picked cloud model.
 
 - Dictation: the recognition model «ChatGPT plan (unofficial)» recognizes on the plan the machine's Codex CLI is signed in
-  with, whole after the stop, through an undocumented endpoint (docs/voice.md says what that costs).
+  with, through an undocumented endpoint (docs/voice.md says what that costs).
 
 - «Сразу» (⌃↵ in the field, ↑ on a queued message) while several messages wait sends them all as one message now, in
   the queue's order, a blank line between them, every attachment kept; the queue is empty after it. Commands («/…»,

@@ -189,7 +189,21 @@
         "restartContinue": {"$ref": "#/$defs/OnOff"},
         "confirmConnectorActions": {"$ref": "#/$defs/OnOff"},
         "delegation": {"$ref": "#/$defs/DelegationSettings"},
-        "noticeSummary": {"$ref": "#/$defs/NoticeSummaryModel"}
+        "noticeSummary": {"$ref": "#/$defs/NoticeSummaryModel"},
+        "autoTitles": {"$ref": "#/$defs/OnOff"},
+        "nextPrompt": {"$ref": "#/$defs/NextPromptMode"}
+      }
+    },
+    "NextPromptMode": {"enum": ["off", "native", "everywhere"]},
+    "NextPromptBy": {"enum": ["harness", "model"]},
+    "NextPrompt": {
+      "type": "object",
+      "required": ["text", "turnId", "by"],
+      "additionalProperties": false,
+      "properties": {
+        "text": {"type": "string", "minLength": 1, "maxLength": 200},
+        "turnId": {"$ref": "#/$defs/TurnId"},
+        "by": {"$ref": "#/$defs/NextPromptBy"}
       }
     },
     "NoticeSummaryModel": {
@@ -208,7 +222,8 @@
       "properties": {
         "maxChildren": {"type": "integer", "minimum": 1, "maximum": 10},
         "anyChat": {"type": "boolean"},
-        "delivery": {"enum": ["step", "turn"]}
+        "delivery": {"enum": ["step", "turn"]},
+        "answers": {"enum": ["person", "parent"]}
       }
     },
     "LimitWindow": {"enum": ["session", "weekly", "other"]},
@@ -275,7 +290,7 @@
     "PermissionKind": {"enum": ["tool", "plan", "dialog"]},
     "PermissionScope": {"enum": ["once", "always", "deny", "plan-auto", "plan-ask", "revise"]},
     "GateStateKind": {"enum": ["open", "answering", "answered", "closed"]},
-    "GateCloseReason": {"enum": ["agent-moved-on", "chat-about", "turn-ended", "agent-gone"]},
+    "GateCloseReason": {"enum": ["agent-moved-on", "chat-about", "turn-ended", "agent-gone", "answered-in-terminal", "expired"]},
     "GateRefusal": {"enum": ["menu-unmatched"]},
     "BackgroundKind": {"enum": ["subagent", "command", "workflow"]},
     "BackgroundStatus": {"enum": ["running", "done", "stopped", "failed", "idle"]},
@@ -300,7 +315,7 @@
         "conversation.create", "conversation.rename", "conversation.pin", "conversation.apps", "conversation.test", "conversation.view", "conversation.move",
         "conversation.delete", "conversation.restore", "conversation.resume", "model", "bg.stop",
         "project.create", "project.update", "project.delete", "favorites.group.create", "favorites.group.rename", "favorites.group.delete",
-        "favorites.group.move", "favorites.place", "goal", "conversation.retitle", "conversation.summarize", "draft.set", "queue.move", "terminal.stop", "rewind", "rewind.undo",
+        "favorites.group.move", "favorites.place", "goal", "conversation.retitle", "conversation.summarize", "conversation.suggest", "draft.set", "queue.move", "terminal.stop", "rewind", "rewind.undo",
         "conversation.fork", "conversation.handoff", "conversation.merge",
         "limit"
       ]
@@ -1444,6 +1459,22 @@
         "applying": {"type": "boolean"}
       }
     },
+    "GateDecision": {"enum": ["allow", "deny", "pick"]},
+    "GateAnswer": {
+      "type": "object",
+      "required": ["at", "gateId", "by", "decision"],
+      "additionalProperties": false,
+      "properties": {
+        "at": {"type": "integer", "minimum": 0},
+        "gateId": {"type": "string", "minLength": 1},
+        "by": {"$ref": "#/$defs/ConvId"},
+        "byTitle": {"type": "string"},
+        "decision": {"$ref": "#/$defs/GateDecision"},
+        "tool": {"type": "string"},
+        "what": {"type": "string"},
+        "reason": {"type": "string"}
+      }
+    },
     "ModelSwitch": {
       "type": "object",
       "required": ["at", "from", "to"],
@@ -1696,9 +1727,11 @@
         "apps": {"type": "array", "items": {"type": "string", "minLength": 1}, "maxItems": 8},
         "view": {"type": "object"},
         "recap": {"$ref": "#/$defs/Recap"},
+        "nextPrompt": {"$ref": "#/$defs/NextPrompt"},
         "pendingModel": {"$ref": "#/$defs/PendingModel"},
         "runsIn": {"$ref": "#/$defs/PermissionMode"},
         "modelLog": {"type": "array", "maxItems": 20, "items": {"$ref": "#/$defs/ModelSwitch"}},
+        "gateLog": {"type": "array", "maxItems": 50, "items": {"$ref": "#/$defs/GateAnswer"}},
         "bgAgents": {"type": "integer", "minimum": 1},
         "bgWait": {"$ref": "#/$defs/BgWait"},
         "terminalStop": {"$ref": "#/$defs/TerminalStop"},
@@ -2088,7 +2121,8 @@
           "properties": {
             "k": {"const": "answered"},
             "at": {"type": "integer", "minimum": 0},
-            "byDevice": {"type": "string", "minLength": 1}
+            "byDevice": {"type": "string", "minLength": 1},
+            "byChat": {"type": "string", "minLength": 1}
           }
         },
         {
@@ -3054,6 +3088,16 @@
         "turnId": {"$ref": "#/$defs/TurnId"}
       }
     },
+    "Cmd_conversation_suggest": {
+      "type": "object",
+      "required": ["opId", "id", "turnId"],
+      "additionalProperties": false,
+      "properties": {
+        "opId": {"type": "string", "minLength": 1},
+        "id": {"$ref": "#/$defs/ConvId"},
+        "turnId": {"$ref": "#/$defs/TurnId"}
+      }
+    },
     "Cmd_conversation_apps": {
       "type": "object",
       "required": ["opId", "id", "apps"],
@@ -3584,6 +3628,12 @@
           "type": "object",
           "required": ["op", "body"],
           "additionalProperties": false,
+          "properties": {"op": {"const": "conversation.suggest"}, "body": {"$ref": "#/$defs/Cmd_conversation_suggest"}}
+        },
+        {
+          "type": "object",
+          "required": ["op", "body"],
+          "additionalProperties": false,
           "properties": {"op": {"const": "draft.set"}, "body": {"$ref": "#/$defs/Cmd_draft_set"}}
         },
         {
@@ -3977,6 +4027,16 @@
           "properties": {
             "op": {"const": "conversation.summarize"},
             "body": {"$ref": "#/$defs/Cmd_conversation_summarize"},
+            "result": {"$ref": "#/$defs/CmdResult"}
+          }
+        },
+        {
+          "type": "object",
+          "required": ["op", "body", "result"],
+          "additionalProperties": false,
+          "properties": {
+            "op": {"const": "conversation.suggest"},
+            "body": {"$ref": "#/$defs/Cmd_conversation_suggest"},
             "result": {"$ref": "#/$defs/CmdResult"}
           }
         },

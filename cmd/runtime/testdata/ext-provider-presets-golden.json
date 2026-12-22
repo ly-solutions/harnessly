@@ -1,0 +1,195 @@
+[
+  {
+    "id": "deepseek",
+    "name": "DeepSeek",
+    "baseUrl": "https://api.deepseek.com/v1",
+    "api": "openai",
+    "keyUrl": "https://platform.deepseek.com/api_keys"
+  },
+  {
+    "id": "groq",
+    "name": "Groq",
+    "baseUrl": "https://api.groq.com/openai/v1",
+    "api": "openai",
+    "keyUrl": "https://console.groq.com/keys"
+  },
+  {
+    "id": "xai",
+    "name": "xAI",
+    "baseUrl": "https://api.x.ai/v1",
+    "api": "openai",
+    "keyUrl": "https://console.x.ai"
+  },
+  {
+    "id": "openrouter",
+    "name": "OpenRouter",
+    "baseUrl": "https://openrouter.ai/api/v1",
+    "api": "openai",
+    "keyUrl": "https://openrouter.ai/keys"
+  },
+  {
+    "id": "gemini",
+    "name": "Google Gemini",
+    "baseUrl": "https://generativelanguage.googleapis.com/v1beta/openai",
+    "api": "openai",
+    "keyUrl": "https://aistudio.google.com/apikey"
+  },
+  {
+    "id": "mistral",
+    "name": "Mistral",
+    "baseUrl": "https://api.mistral.ai/v1",
+    "api": "openai",
+    "keyUrl": "https://console.mistral.ai/api-keys"
+  },
+  {
+    "id": "qwen",
+    "name": "Qwen Cloud",
+    "baseUrl": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+    "api": "openai",
+    "keyUrl": "https://modelstudio.console.alibabacloud.com/?tab=playground#/api-key"
+  },
+  {
+    "id": "anthropic",
+    "name": "Anthropic API",
+    "baseUrl": "https://api.anthropic.com",
+    "api": "anthropic",
+    "keyUrl": "https://console.anthropic.com/settings/keys"
+  },
+  {
+    "id": "kimi-code",
+    "name": "Kimi Code",
+    "baseUrl": "https://api.kimi.com/coding",
+    "api": "anthropic",
+    "keyUrl": "https://www.kimi.com/code",
+    "models": [
+      {
+        "id": "k3.1-pro",
+        "label": "K3.1 Pro"
+      },
+      {
+        "id": "k3",
+        "label": "K3"
+      },
+      {
+        "id": "kimi-for-coding",
+        "label": "Kimi for Coding"
+      }
+    ]
+  },
+  {
+    "id": "kimi",
+    "name": "Kimi · Moonshot",
+    "baseUrl": "https://api.moonshot.ai/anthropic",
+    "api": "anthropic",
+    "keyUrl": "https://platform.moonshot.ai/console/api-keys",
+    "models": [
+      {
+        "id": "kimi-k3.1-pro",
+        "label": "K3.1 Pro"
+      },
+      {
+        "id": "kimi-k2.7-code",
+        "label": "K2.7 Code"
+      }
+    ]
+  },
+  {
+    "id": "glm",
+    "name": "GLM · Z.ai",
+    "baseUrl": "https://api.z.ai/api/anthropic",
+    "api": "anthropic",
+    "keyUrl": "https://z.ai/manage-apikey/apikey-list",
+    "models": [
+      {
+        "id": "glm-5.3",
+        "label": "GLM 5.3"
+      },
+      {
+        "id": "glm-5.3-flash",
+        "label": "GLM 5.3 Flash"
+      }
+    ]
+  },
+  {
+    "id": "glm-cn",
+    "name": "GLM · bigmodel.cn",
+    "baseUrl": "https://open.bigmodel.cn/api/anthropic",
+    "api": "anthropic",
+    "keyUrl": "https://open.bigmodel.cn/usercenter/apikeys",
+    "models": [
+      {
+        "id": "glm-5.3",
+        "label": "GLM 5.3"
+      },
+      {
+        "id": "glm-5.3-flash",
+        "label": "GLM 5.3 Flash"
+      }
+    ]
+  },
+  {
+    "id": "higgsfield",
+    "name": "Higgsfield",
+    "baseUrl": "https://api.higgsfield.ai",
+    "api": "higgsfield",
+    "keyUrl": "https://console.higgsfield.ai",
+    "models": [
+      {
+        "id": "kling-video/v3.0/std/image-to-video",
+        "label": "Kling 3.0 Std · image → video"
+      },
+      {
+        "id": "kling-video/v3.0/pro/image-to-video",
+        "label": "Kling 3.0 Pro · image → video"
+      },
+      {
+        "id": "kling-video/v3.0-turbo/image-to-video",
+        "label": "Kling 3.0 Turbo · image → video"
+      },
+      {
+        "id": "kling-video/v2.5-turbo/standard/image-to-video",
+        "label": "Kling 2.5 Turbo Std · image → video"
+      },
+      {
+        "id": "kling-video/v3.0/std/text-to-video",
+        "label": "Kling 3.0 Std · text → video"
+      },
+      {
+        "id": "bytedance/seedance-2.5/image-to-video",
+        "label": "Seedance 2.5 · image → video"
+      },
+      {
+        "id": "bytedance/seedance-2.5/text-to-video",
+        "label": "Seedance 2.5 · text → video"
+      },
+      {
+        "id": "lightricks/ltx-2.5/image-to-video/fast",
+        "label": "LTX 2.5 Fast · image → video"
+      },
+      {
+        "id": "lightricks/ltx-2.5/text-to-video/fast",
+        "label": "LTX 2.5 Fast · text → video"
+      },
+      {
+        "id": "higgsfield-ai/soul/v2/standard",
+        "label": "Soul 2.0 · picture"
+      },
+      {
+        "id": "z-image/turbo",
+        "label": "Z-Image Turbo · picture"
+      }
+    ]
+  },
+  {
+    "id": "local",
+    "name": "Локальная модель",
+    "baseUrl": "",
+    "api": "openai"
+  },
+  {
+    "id": "custom",
+    "name": "Свой адрес",
+    "baseUrl": "",
+    "api": "openai"
+  }
+]

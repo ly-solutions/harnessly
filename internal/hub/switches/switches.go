@@ -1,8 +1,9 @@
 // Package switches is the rollout switches: a feature turned on or off for a person on a machine without a release
 // (docs/hub/rollout-switches.md). A row names a feature, a person's email and a machine id; "*" in either matches anyone.
 // The most specific row wins (both named, then the person, then the machine, then both "*"); no row means off, so a
-// new feature ships dark and is turned on pair by pair, then with a "*" row for everyone. The exception is DefaultOn:
-// a feature that has needed nothing but the hub since it shipped is on until a row says it is off.
+// new feature ships dark and is turned on pair by pair, then with a "*" row for everyone. The exceptions are DefaultOn,
+// a feature that has needed nothing but the hub since it shipped is on until a row says it is off, and the installation
+// document (docs/hub/installation.md), whose switches answer when no row speaks.
 package switches
 
 import (
@@ -24,7 +25,10 @@ const CacheTTL = 5 * time.Second
 // «automation-triggers» is the schedule and the waiting of the automations and the routines (docs/hub/routines.md);
 // «hub-design-home» is Sinopia's home in one answer and the library's long poll (docs/hub/rollout-switches.md): it falls
 // back to the machine, or to the page's own reads, whenever the hub has no answer.
-var DefaultOn = map[string]bool{"automation-triggers": true, "hub-design-home": true}
+// «connections-shared» and «providers-shared» need the hub's safe, and are harmless without it: a machine asks for the
+// two lists only through the safe's route, which answers not_enabled before any switch is read. For a machine too old to
+// say whose lists it wants they are off until a row turns them on (RowOn).
+var DefaultOn = map[string]bool{"automation-triggers": true, "hub-design-home": true, ConnectionsShared: true, ProvidersShared: true}
 
 // Gate answers whether a feature is on for a person on a machine.
 // The switches of the hub-first plan: what the person's pages read from the hub instead of from a machine.
@@ -36,6 +40,9 @@ const (
 	// ConnectionsShared: a machine keeps the list of its owner's connections in the hub's safe, so every machine of the
 	// person has them.
 	ConnectionsShared = "connections-shared"
+	// ProvidersShared: the same for the list of its owner's API accounts (Settings → Providers). It lies behind
+	// ConnectionsShared as well: a row that turned both lists off before this switch existed still does.
+	ProvidersShared = "providers-shared"
 	// ConnectionsLocalTools: a machine publishes its own MCP servers, APIs, trackers and wikis to the hub with their keys
 	// left on it, and the agents of the person's other machines call them through it.
 	ConnectionsLocalTools = "connections-local-tools"
@@ -65,10 +72,12 @@ type entry struct {
 
 // Store is the Gate over the rollout_switches table.
 type Store struct {
-	db    *store.DB
-	now   func() time.Time
-	mu    sync.Mutex
-	cache map[string]entry
+	db  *store.DB
+	now func() time.Time
+	// defaults are the installation document's switches: over DefaultOn, under every row.
+	defaults map[string]bool
+	mu       sync.Mutex
+	cache    map[string]entry
 }
 
 // New makes the gate; now is the clock, nil means time.Now.
@@ -77,6 +86,20 @@ func New(db *store.DB, now func() time.Time) *Store {
 		now = time.Now
 	}
 	return &Store{db: db, now: now, cache: map[string]entry{}}
+}
+
+// WithDefaults gives the store the installation's answers for when no row speaks. It is called before the store is used.
+func (s *Store) WithDefaults(defaults map[string]bool) *Store {
+	s.defaults = defaults
+	return s
+}
+
+// unsaid is the answer for a feature no row speaks of.
+func (s *Store) unsaid(feature string) bool {
+	if on, ok := s.defaults[feature]; ok {
+		return on
+	}
+	return DefaultOn[feature]
 }
 
 // rank orders the rows of one feature: the higher, the more specific (the person counts more than the machine).
@@ -133,8 +156,24 @@ func (s *Store) On(ctx context.Context, feature, person, machine string) bool {
 	}
 	on, ok := decide(rows)
 	if !ok {
-		on = DefaultOn[feature]
+		on = s.unsaid(feature)
 	}
+	s.put(key, entry{on: on})
+	return on
+}
+
+// RowOn is On without DefaultOn: whether a row turned the feature on for the person on the machine.
+func (s *Store) RowOn(ctx context.Context, feature, person, machine string) bool {
+	person = strings.ToLower(person)
+	key := "r|" + feature + "|" + person + "|" + machine
+	if e, ok := s.get(key); ok {
+		return e.on
+	}
+	rows, err := s.db.S().SwitchesFor(ctx, feature, false, person, machine)
+	if err != nil {
+		return false
+	}
+	on, _ := decide(rows)
 	s.put(key, entry{on: on})
 	return on
 }
@@ -156,6 +195,11 @@ func (s *Store) ByPrefix(ctx context.Context, prefix, person, machine string) []
 		by[w.Feature] = append(by[w.Feature], w)
 	}
 	out := []string{}
+	for f, on := range s.defaults {
+		if on && strings.HasPrefix(f, prefix) && by[f] == nil {
+			out = append(out, strings.TrimPrefix(f, prefix))
+		}
+	}
 	for f, rs := range by {
 		if on, _ := decide(rs); on {
 			out = append(out, strings.TrimPrefix(f, prefix))

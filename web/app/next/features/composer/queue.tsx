@@ -7,11 +7,12 @@
 // runtime has said so — the other rows then slide to their new places.
 import AttachmentThumb from '@/next/ui/attachment-thumb';
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { LOGIN_COMMANDS } from '@/next/features/composer/agents';
 import { readAutomation } from '@/next/features/composer/automation-context';
 import { readAnnotated } from '@/next/features/designly/annotation';
 import { attachedOf, REF_ICON, refKey } from '@/next/features/chat/attached';
 import { parsePeer, type IPeerMessage } from '@/next/features/chat/peer';
-import type { LaunchFailure, MessageRef } from '@/next/protocol/v2';
+import type { LaunchFailure, MessageRef, Provider } from '@/next/protocol/v2';
 import { NoteLine } from '@/next/features/designly/note-chip';
 import type { MessageFailure } from '@/next/features/chat/types';
 import {
@@ -81,10 +82,30 @@ const PAUSE_KEYS: Partial<Record<QueuePause['reason'], string>> = {
   'resume-blocked': 'next.queue.pausedBlocked',
 } as const;
 
-const pauseNote = (pause: QueuePause | null, launchFailure: LaunchFailure | null): string => {
-  // A launch that failed because the machine is overloaded says so: the person waits instead of hunting for a fault.
-  if (pause?.reason === 'launch-failed' && launchFailure === 'machine-busy')
-    return t('next.queue.pausedBusy');
+/** What the page can say of a launch that failed beyond «did not start»: the cause and what to do about it. The rest
+ *  («no-process», «no-session») is the machine's own trouble with nothing for the person to fix. */
+const LAUNCH_KEYS: Partial<Record<LaunchFailure, string>> = {
+  'machine-busy': 'next.queue.pausedBusy',
+  'cli-missing': 'next.picker.notInstalled',
+  'login-required': 'next.picker.loginRequired',
+  exited: 'next.queue.pausedExited',
+  'no-prompt-box': 'next.queue.pausedNoPrompt',
+};
+
+const launchCause = (pause: QueuePause | null, failure: LaunchFailure | null): string | undefined =>
+  pause?.reason === 'launch-failed' && failure ? LAUNCH_KEYS[failure] : undefined;
+
+const pauseNote = (
+  pause: QueuePause | null,
+  launchFailure: LaunchFailure | null,
+  provider: Provider | null,
+): string => {
+  const cause = launchCause(pause, launchFailure);
+  if (cause)
+    return t(cause, {
+      agent: provider ? t(`next.settings.accounts.name.${provider}`) : t('next.queue.agent'),
+      command: provider ? LOGIN_COMMANDS[provider] : '',
+    });
   const key = pause ? PAUSE_KEYS[pause.reason] : undefined;
   return t(key ?? 'next.queue.paused');
 };
@@ -108,6 +129,10 @@ interface IQueueProps {
   paused: QueuePause | null;
   /** Why the agent did not start, while the conversation is in launch-failed. */
   launchFailure?: LaunchFailure | null;
+  /** Whose program did not start; null while the conversation's record is on its way. */
+  provider?: Provider | null;
+  /** Installs the agent's program on the machine and goes on sending; settles false when the machine could not. */
+  onInstall?: () => Promise<boolean>;
   /** The subscription's limit holds the queue until it is back. */
   waitingLimit: boolean;
   onRemove: (clientId: string) => Promise<unknown>;
@@ -148,7 +173,7 @@ const Row = ({
   grip: IGrip | null;
   props: IQueueProps;
 }) => {
-  const action = usePending<'remove' | 'resume' | 'retry' | 'edit' | 'now'>();
+  const action = usePending<'remove' | 'resume' | 'retry' | 'edit' | 'now' | 'install'>();
   const mainRef = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => rowStands(row.clientId), [row.clientId]);
   // Where the words stood when the row went: a bubble that takes the message into the feed flies out of this place.
@@ -165,9 +190,12 @@ const Row = ({
     if (leaving && mainRef.current) noteExit(row.clientId, boxOf(mainRef.current), words);
   }, [leaving, row.clientId, words]);
   const busy = isBusy(action.phase);
-  const { onEdit, onSendNow } = props;
+  const { onEdit, onSendNow, onInstall } = props;
   let note = '';
-  if (state === 'paused') note = pauseNote(props.paused, props.launchFailure ?? null);
+  if (state === 'paused') note = pauseNote(props.paused, props.launchFailure ?? null, props.provider ?? null);
+  // The cause of a failed start names what to do: it is read whole, not cut at the row's edge.
+  const whole =
+    state === 'paused' && first && launchCause(props.paused, props.launchFailure ?? null) !== undefined;
   if (state === 'limit') note = t('next.queue.limit');
   // A message handed into the agent's turn says nothing more: it is in the turn.
   if (state === 'sending') note = row.handed ? '' : t('next.queue.sending');
@@ -240,7 +268,11 @@ const Row = ({
           <NoteLine notes={notes} />
           <RefLine refs={placed.refs} />
         </span>
-        {note && <span className="hx-queue__note">{note}</span>}
+        {note && (
+          <span className="hx-queue__note" data-whole={whole || undefined}>
+            {note}
+          </span>
+        )}
       </span>
       {row.attachments.length > 0 && (
         <span className="hx-queue__files">
@@ -250,6 +282,23 @@ const Row = ({
             </span>
           ))}
         </span>
+      )}
+      {state === 'paused' && first && props.launchFailure === 'cli-missing' && onInstall && (
+        <button
+          type="button"
+          className="hx-queue__steer"
+          data-busy={(busy && action.key === 'install') || undefined}
+          disabled={busy}
+          onClick={() =>
+            action.run('install', async () => {
+              if (!(await onInstall())) throw new Error(t('next.settings.failed'));
+            })
+          }
+        >
+          <Icon name="download" size="sm" />
+          {t('next.settings.install')}
+          <span className="hx-spin" aria-hidden="true" />
+        </button>
       )}
       {state === 'paused' && first && props.paused?.reason !== 'needs-target' && (
         <button

@@ -19,7 +19,8 @@ import WorkflowCard from '@/next/features/workflows/workflow-card';
 import PeerNotes from '@/next/features/chat/peer-note';
 import SystemNote, { SYSTEM_NOTE } from '@/next/features/chat/system-note';
 import ErrorLine, { errorHeadline } from '@/next/features/chat/error-line';
-import { parseErrorText } from '@/next/features/chat/error-text';
+import { clip, parseErrorText } from '@/next/features/chat/error-text';
+import { HOOK_FAILED, readHookNotice } from '@/next/features/chat/hook-notice';
 import { parsePeerOut } from '@/next/features/chat/peer';
 import { PeerOutStep } from '@/next/features/chat/peer-card';
 import { parseAskCall } from '@/next/features/asks/parse';
@@ -44,7 +45,7 @@ import { cutBySize } from '@/next/i18n/format';
 const TOOL_KINDS = [
   // Delegating a chat and following it up (the runtime's MCP tools): before «read», which would take read_conversation.
   {
-    re: /^(delegate_task|read_conversation|send_to_conversation|wait_conversation|list_children)$/,
+    re: /^(delegate_task|read_conversation|send_to_conversation|wait_conversation|list_children|answer_gate)$/,
     icon: 'workflow',
     key: 'next.tool.delegated',
   },
@@ -394,6 +395,21 @@ const NoticeText = ({ entry }: { entry: NoticeEntry }) => {
   return <ErrorLine error={error} headline={errorHeadline(error)} />;
 };
 
+/** A hook that failed did not stop the agent: which one, what it printed, and where it is put right. */
+const HookNotice = ({ entry }: { entry: NoticeEntry }) => {
+  const { hook, said } = readHookNotice(entry.detail);
+  return (
+    <div className="hx-notice" data-level={entry.level}>
+      <Icon name={NOTICE_ICONS[entry.level]} size="sm" />
+      <ErrorLine
+        error={{ ...parseErrorText(null), reason: said === '' ? null : clip(said), raw: said }}
+        headline={t('next.notice.hookFailed', { hook })}
+        step={t('next.notice.hookFailedStep')}
+      />
+    </div>
+  );
+};
+
 const Notice = ({ entry }: { entry: NoticeEntry }) => (
   <div className="hx-notice" data-level={entry.level}>
     <Icon name={NOTICE_ICONS[entry.level]} size="sm" />
@@ -615,6 +631,7 @@ const Step = ({ entry, renderGate }: { entry: Entry; renderGate?: (permissionId:
       return <Compaction entry={entry} />;
     case 'notice':
       if (entry.code === SYSTEM_NOTE) return <SystemNote entry={entry} />;
+      if (entry.code === HOOK_FAILED) return <HookNotice entry={entry} />;
       return <Notice entry={entry} />;
     case 'answers':
       return <Answers entry={entry} />;

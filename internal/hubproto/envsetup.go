@@ -45,6 +45,9 @@ const (
 	// FeatureEnvProviders is in `hello` when the machine's runtime keeps the provider kind in its registry of model
 	// providers; the hub sends it only to such a machine.
 	FeatureEnvProviders = "environment.providers"
+	// FeatureEnvProvidersV2: it also reads what a provider's source says beyond the first version: the models' labels,
+	// windows, efforts and prices, the default model and the texts. Another machine gets the source without them.
+	FeatureEnvProvidersV2 = "environment.providers.v2"
 
 	// FeatureEnvSetup is in `hello` when the agent hands the setup kinds to its runtime and serves env.run. The hub sends
 	// script and access items, and the order of the list, only to such a machine: an older agent would refuse a list
@@ -107,7 +110,20 @@ type EnvRunnerBeat struct {
 type EnvAllow struct {
 	Setup bool  `json:"setup"`
 	At    int64 `json:"at"`
+	// Peers is whether the agent lets the chats of this machine exchange messages with those of other machines; nil from
+	// an agent before it.
+	Peers *bool `json:"peers,omitempty"`
+	// Unmentioned are the keys the policy file does not have and that are off for that reason (PolicyKeyPeers): the operator
+	// said nothing about them, which a file written before they existed cannot. PolicyFile is that file.
+	Unmentioned []string `json:"unmentioned,omitempty"`
+	PolicyFile  string   `json:"policyFile,omitempty"`
 }
+
+// The keys of the policy file whose absence means off.
+const (
+	PolicyKeySetup = "setup"
+	PolicyKeyPeers = "peers"
+)
 
 // EnvRunRequest is what the hub asks for. Items is only for a sandbox try of a list that is not saved (an editor's
 // draft); empty, the run takes the list the machine holds.

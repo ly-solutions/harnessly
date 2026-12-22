@@ -120,7 +120,9 @@ const MediaPlayer = ({
   const [rate, setRate] = useState<TRate>(1);
   const [full, setFull] = useState(false);
   const [idle, setIdle] = useState(false);
-  const [failure, setFailure] = useState<TMediaFailure | null>(null);
+  // Of one address: a file written anew (a render finished) is a new try.
+  const [failed, setFailed] = useState<{ src: string; what: TMediaFailure } | null>(null);
+  const failure = failed?.src === src ? failed.what : null;
   const [hover, setHover] = useState<number | null>(null);
   const [previewOn, setPreviewOn] = useState(false);
   const [mark, setMark] = useState<IMediaMark | null>(null);
@@ -293,7 +295,7 @@ const MediaPlayer = ({
       // A video whose picture the browser cannot decode loads as sound alone: a black frame is no player.
       if (element instanceof HTMLVideoElement) {
         if (element.videoWidth === 0) {
-          setFailure(MEDIA_FAILURE.format);
+          setFailed({ src, what: MEDIA_FAILURE.format });
           return;
         }
         root.current?.style.setProperty('--ar', String(element.videoWidth / element.videoHeight));
@@ -330,7 +332,7 @@ const MediaPlayer = ({
     // from one the browser cannot play.
     onError: () => {
       const code = media.current?.error?.code ?? null;
-      void mediaReachable(src).then((reachable) => setFailure(mediaFailureOf(code, reachable)));
+      void mediaReachable(src).then((reachable) => setFailed({ src, what: mediaFailureOf(code, reachable) }));
     },
   };
 
@@ -342,7 +344,7 @@ const MediaPlayer = ({
         <button
           type="button"
           className="hx-media__failed-save hx-media__failed-retry"
-          onClick={() => setFailure(null)}
+          onClick={() => setFailed(null)}
         >
           {t('next.media.retry')}
         </button>

@@ -151,7 +151,10 @@ item; `source` comes with the person's own items only. Fixture: `fixtures/env/me
 ### `PUT /api/me/env/{itemId}?space=…`
 
 `{off: boolean}` (`space` may also be in the body) → 200 `MeItem`. 409 `locked` for a pinned item, 404 for an item the
-person does not have. Recorded in the audit trail only; it changes nothing of the organization.
+person does not have. Recorded in the audit trail only; it changes nothing of the organization. For a provider of the
+installation (`builtin-installation-<id>`) the choice holds in all the person's spaces, and `space` may be one outside an
+organization or without the flag `env`. The other built-in items answer 409 `built_in`: an app is switched off on the
+machine («Приложения»), an item of a group with the group's switch.
 
 ## Own layer
 
@@ -392,14 +395,18 @@ Like «Рекомендованное», the items and their entries (`builtin-e
   minutes while a view of one is on screen: a new version starts the view anew, and the view opens what it had open
   (`data.object`), so an open board stays open.
 - **A person** turns an app off for themselves on their machine («Приложения», or the settings), as any app of the
-  environment that is not pinned. The hub's personal switch (`PUT /api/me/env/{itemId}`) answers 409 `built_in` for a
-  platform's item, and `GET /api/me/env` lists it with `canToggle: false`.
+  environment that is not pinned. The hub's personal switch (`PUT /api/me/env/{itemId}`) answers 409 `built_in` for an
+  app of the platform, and `GET /api/me/env` lists it with `canToggle: false`.
 - **The organization** turns one off for everybody with the same «Выключено у всех» as its own apps:
   `PATCH /api/orgs/{org}/catalog/builtin-app-boards` with `{"source": {"off": true}}` (an organization's admin; in
   «Окружение», the item's card). It is the one thing an organization changes in the item: a name, a hint or an archive
   in the request answers 409 `built_in`. The choice is kept as a row of `org_features` (`env.app.boards`,
-  `env.app.docs`; no row means on), which is not one of the hub's flags and is not listed among them. The machines get
+  `env.app.docs`; no row means what the installation says, else on), which is not one of the hub's flags and is not listed among them. The machines get
   the item with `source.off`, so the app stays installed with its data and is not there for anybody.
+- **The installation** says it for all organizations with the same names under `features` of the
+  [installation document](installation.md#flags) (or in `HUB_FEATURES_DEFAULT` and `HUB_FEATURES_FORCE`): `env.app.boards:
+  off` is for an organization that has not chosen, `mode: locked` is for every one, and the organization's request to change
+  it answers 409 `locked`. The machines get the item with `source.off` as above.
 - **The hub** leaves them out everywhere with `HUB_ENV_APPS=off`; an organization then puts the apps in with `app`
   items of its own.
 - **No doubles.** When the list of a person or a machine has an `app` item of the organization's own for the same
@@ -443,9 +450,9 @@ A machine gets the list of its team: what the layers put in for the machine's te
 - `env.state` (agent → hub, event) `{"event":"env.state","state":{…EnvState}}` after connect and when the outcome of
   applying changed.
 - The hub sends when the machine's hash differs from the computed one, per online machine with the feature and only
-  while the `env` flag is on. `rev` grows by one with each changed list. It does not send a first empty list, and it
-  sends again on every pass while the agent reports another hash than the hub's. The agent's last state is kept per
-  machine (`env_state`).
+  while the `env` flag is on (what the [installation document](installation.md) declares goes without the flag too).
+  `rev` grows by one with each changed list. It does not send a first empty list, and it sends again on every pass while
+  the agent reports another hash than the hub's. The agent's last state is kept per machine (`env_state`).
 
 The agent keeps the list in `environment.json` in its data folder (atomic write, `0600`). An identical hash only bumps the
 rev; a list whose hash does not match its items is refused (`invalid`). An observe link (`AGENT_HUB_OBSERVE_FILE`)
@@ -463,6 +470,19 @@ stays the items', as the setup reads it); the runtime reads it from every link f
 install, an update or a dev edit that would wait for the person gets its rights at once (the journal line
 `consent.policy` with the version), and what waited is granted when the rule comes on. Turned off, it takes nothing
 back; new asks wait for the person again. A machine without a hub has no such file and asks.
+
+**The installation's part** (`installation`, features `environment.installation`, for its `providerPresets` and
+`providers` `environment.installation.presets`, and for its `checks` `environment.installation.checks`, which an agent names only
+while it offers `environment.setup`, for they carry scripts). The [document's](installation.md) defaults for machines, the templates of
+the «add a provider» form, and which of its providers this machine was sent: `providers: [{id, title, locked?, state}]` with
+`state` `sent`, `off` (the machine's owner switched it off) or `notSent` (the agent cannot keep it). `checks: [{id, hidden?,
+title?, description?, button?, order?, platforms?, secrets?, check?, timeoutSeconds?, fix?: {script, timeoutSeconds}}]`: one with
+`check` is the installation's own, one without it changes a built-in check; those of another system than the machine's are
+left out. `needsSetup` (`checks`, `providers`) is sent without the scripts too: a machine whose policy file does not mention
+`setup` then says which line is missing. A part takes part in
+the hash and is left out for an agent without its feature. The agent checks the part again; a bad one refuses the list and
+leaves what was held. `GET <platform>/machine/config` on the machine's runtime, and `harnessly doctor config`, say what
+became of each value.
 
 The agent writes the list as a Claude plugin `hub-environment` in `<link folder>/environment/claude-plugin`
 (`hubproto.EnvPluginDir`): a skill with a body becomes `skills/<itemId>/SKILL.md`; a document, a repository or a reference
@@ -485,7 +505,7 @@ logged in, Linux scripts run in order. Machines are Linux only. Types: `internal
 | `access` | `service` (`gitlab` or `github`), `host` (empty: `gitlab.com` / `github.com`), `secret` (the safe's name of the token; empty: `gitlab-token` / `github-token`) |
 | `script` | `from` (`text`, `repo`, `file`, `url`); `body` (the commands for `text`, the file's text for `file`, ≤ 48 KiB); `fileName` (for `file`); `repo` (the item id of a `repo` of the list, for `repo`), `repoUrl` + `branch` (a repository outside the list, cloned only to run the script); `path` (the file in the repository); `url` (for `url`, https only); `run` (how to start it, ≤ 4 KiB, lines run in order; empty: `bash <file>`); `rerun` (`once` or `check`); `check` (for `check`: a command, exit 0 means ready); `secrets` (≤ 16 names of the safe, `[A-Za-z0-9][A-Za-z0-9._-]{0,63}`) |
 
-| `provider` | `api` (`anthropic` or `openai`), `baseUrl`, `models` (the model ids offered; empty: the machine asks the provider), `key` (the secret with the provider's key; empty: none), `env` (plain variables of a launch, `NAME=value`), `secretEnv` (secret variables, `NAME=<secret>`), `preset` |
+| `provider` | `api` (`anthropic` or `openai`), `baseUrl`, `models` (the model ids offered; empty: the machine asks the provider), `key` (the secret with the provider's key; empty: none), `env` (plain variables of a launch, `NAME=value`), `secretEnv` (secret variables, `NAME=<secret>`), `preset` (a built-in template or one of the [installation document](installation.md#templates-of-the-add-form)); optional: `modelInfo` (`{id, label?, window?, efforts?, effortKnown?, defaultEffort?, inPrice?, outPrice?}` of the `models`), `defaultModel` (one of `models`, comes first), `texts` (`{title?, description?}`, each `{en?, ru?}`) |
 
 A script that calls `brew` is refused (400, `details.field` `source.body` or `source.run`): the machines are Linux.
 
@@ -521,10 +541,20 @@ proxy variables, `NODE_TLS_REJECT_UNAUTHORIZED`, the switches to another cloud. 
 in no log: the registry keeps the names.
 
 A deployment names more families of its own in the runtime's `RUNTIME_LAUNCH_ENV_RESERVED` (prefixes, comma-separated;
-empty says there are none). A hub's machine without it says so in its log at start and in the machine checks.
+empty says there are none). A hub's machine without it says so in its log at start and in the machine checks. The installer and the
+machine image write the empty value for a new machine; add the prefixes there if your deployment has some.
 
 The hub sends the kind only to a machine whose `hello` has `environment.providers` (and the machine setup); an older
-machine gets the list without it. Only an organization admin writes such an item (as an `access`).
+machine gets the list without it. Only an organization admin writes such an item (as an `access`). `modelInfo`,
+`defaultModel` and `texts` go to an agent with `environment.providers.v2`; for another the hub takes them out before it
+hashes the list.
+
+**The installation's providers.** Whoever runs the hub declares providers for all machines in the
+[installation document](installation.md#model-providers). In an organization's layer they are items
+`builtin-installation-<id>` (entries `builtin-entry-installation-<id>`), pinned when the document locks them, and the
+organization changes nothing of them (409 `built_in`). They are also the whole list of a machine whose space is in no
+organization, or whose organization does not have the flag `env`. A person switches one off with
+`PUT /api/me/env/{itemId}`, for all their machines at once; 409 `locked` for a locked one.
 
 The person's own accounts are set up on the machine: on the Settings screen, or by an agent with `harnessly settings`
 (the key `providers`: the list in JSON to read; an account in the same form as the source, with a `name`, to write).

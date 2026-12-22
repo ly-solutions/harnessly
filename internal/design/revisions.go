@@ -100,7 +100,7 @@ func (l *Library) storeHistory(r Revisions, project string, file *string, limit 
 		if len(out.entries) == n {
 			break
 		}
-		if e.Deleted {
+		if _, ok := versionRel(project, e.Path); e.Deleted || !ok {
 			continue
 		}
 		who := strings.TrimSpace(strings.Trim(e.Author+" · "+e.Machine, " ·"))

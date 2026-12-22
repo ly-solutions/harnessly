@@ -49,7 +49,8 @@ type Account struct {
 	Account string
 	// Credential is read when the request is made and never kept.
 	Credential func(ctx context.Context) (Credential, error)
-	// A renewed sign-in need not wait for the backoff of its old token.
+	// LoginUpdated is when the sign-in or the key was last changed (epoch seconds): a new one is asked at once, whatever
+	// the old one met. Nil when it cannot be told.
 	LoginUpdated func() float64
 }
 
@@ -114,13 +115,30 @@ func (c *ProfileCache) Put(a Account, data Data, now float64) error {
 			return
 		}
 		next := copyObject(data)
+		// A transcript of Codex tells the plan's own windows and nothing of the per-model ones.
+		if extra, had := entries[a.Key()]["extra"]; had && next["extra"] == nil && strings.HasPrefix(a.Profile, CodexLoginPrefix) {
+			next["extra"] = extra
+		}
 		next["profile"], next["account"] = a.Profile, a.Account
 		entries[a.Key()] = next
 	})
 }
 
+// Forget drops the account's entry: another person's sign-in took its place.
+func (c *ProfileCache) Forget(key string, now float64) error {
+	if _, has := c.Read()[key]; !has {
+		return nil
+	}
+	return c.update(now, func(entries map[string]Data) { delete(entries, key) })
+}
+
 // Fail notes a failed request on the account's entry and keeps what it last answered; with forget, nothing of it.
 func (c *ProfileCache) Fail(a Account, message string, forget bool, now float64) error {
+	return c.fail(a, message, 0, forget, now)
+}
+
+// fail is Fail of a vendor that asked to be left alone for a while (0: it did not).
+func (c *ProfileCache) fail(a Account, message string, wait time.Duration, forget bool, now float64) error {
 	return c.update(now, func(entries map[string]Data) {
 		if strings.HasPrefix(a.Profile, CodexLoginPrefix) && orZero(entries[a.Key()]["ts"]) > now {
 			return
@@ -132,6 +150,9 @@ func (c *ProfileCache) Fail(a Account, message string, forget bool, now float64)
 		failure := map[string]any{"message": message, "at": now}
 		if message == keyRefused() {
 			failure["rejected"] = true
+		}
+		if wait > 0 {
+			failure["until"] = now + wait.Seconds()
 		}
 		next["error"] = failure
 		entries[a.Key()] = next
@@ -182,6 +203,8 @@ type Profiles struct {
 
 	mu      sync.Mutex
 	running bool
+	// asking is held for one account's request: a pass and a person's refresh never ask side by side.
+	asking sync.Mutex
 }
 
 var profileClient = &http.Client{
@@ -221,60 +244,107 @@ func (p *Profiles) Touch() {
 
 // Refresh is one pass over the accounts.
 func (p *Profiles) Refresh(ctx context.Context) {
-	accounts := p.Accounts()
-	stored := p.Cache.Read()
 	keys := map[string]bool{}
-	for _, a := range accounts {
+	for _, a := range p.Accounts() {
 		v, ok := VendorOf(a.Profile)
 		if !ok {
 			continue
 		}
-		keys[a.Key()] = true
-		now := p.clock()
-		if prev := stored[a.Key()]; prev != nil {
-			at, failed := askedAt(prev)
-			wait := ProfileMinInterval
-			if v.Source == SourceCodexUsage {
-				wait = CodexUsageInterval
-			}
-			if failed {
-				wait = ProfileFailedInterval
-				if v.Source == SourceCodexUsage && a.LoginUpdated != nil && a.LoginUpdated() > at {
-					wait = 0
-				}
-			}
-			if now-at < wait.Seconds() {
-				continue
-			}
-		}
-		data, failure := p.ask(ctx, a, v, now)
-		var err error
-		switch {
-		case data != nil:
-			if v.Unofficial {
-				data["unofficial"] = true
-			}
-			err = p.Cache.Put(a, data, now)
-		case failure != "":
-			err = p.Cache.Fail(a, failure, v.Unofficial, now)
-		default: // the credential cannot ask (an API key where only a sign-in can): unknown, and not a failure
-			delete(keys, a.Key())
-		}
-		if err != nil && p.Warn != nil {
-			p.Warn("failed to write provider limits", err)
-		}
+		// A credential that cannot ask (an API key where only a sign-in can) leaves no entry: unknown, not a failure.
+		keys[a.Key()] = p.refreshAccount(ctx, a, v, byPass).State != AskedNone
 	}
 	if err := p.Cache.Keep(keys, p.clock()); err != nil && p.Warn != nil {
 		p.Warn("failed to write provider limits", err)
 	}
 }
 
-func (p *Profiles) ask(ctx context.Context, a Account, v Vendor, now float64) (Data, string) {
+// Who asks for an account: a pass while someone looks, or a person who wants it now.
+type askBy int
+
+const (
+	byPass askBy = iota
+	byHand
+)
+
+func (v Vendor) interval() time.Duration {
+	if v.Source == SourceCodexUsage {
+		return CodexUsageInterval
+	}
+	return ProfileMinInterval
+}
+
+// nextAsk is when the account may be asked again, by its entry: 0 for one never asked.
+func nextAsk(prev Data, a Account, v Vendor, by askBy) float64 {
+	if prev == nil {
+		return 0
+	}
+	at, failed := askedAt(prev)
+	if a.LoginUpdated != nil && a.LoginUpdated() > at {
+		return 0
+	}
+	wait, until := v.interval(), 0.0
+	if failed {
+		wait = ProfileFailedInterval
+		if e, ok := object(prev["error"]); ok {
+			until = orZero(e["until"])
+		}
+	}
+	if by == byHand {
+		wait = v.interval() / 2
+	}
+	return max(at+wait.Seconds(), until)
+}
+
+// anotherKey says the key was changed after the entry was last asked: what it holds may be of another account. The
+// sign-in of Codex rewrites its file whenever it renews a token, and AccountChanged tells of a new one.
+func anotherKey(prev Data, a Account) bool {
+	if prev == nil || a.LoginUpdated == nil || strings.HasPrefix(a.Profile, CodexLoginPrefix) {
+		return false
+	}
+	at, _ := askedAt(prev)
+	return a.LoginUpdated() > at
+}
+
+// refreshAccount asks for one account when its pace allows.
+func (p *Profiles) refreshAccount(ctx context.Context, a Account, v Vendor, by askBy) Asked {
+	p.asking.Lock()
+	defer p.asking.Unlock()
+	// The turn came too late: nobody was asked, so nothing is noted against the provider.
+	if ctx.Err() != nil {
+		return asked(a.Key(), AskedFailed, 0)
+	}
+	now := p.clock()
+	prev := p.Cache.Read()[a.Key()]
+	if next := nextAsk(prev, a, v, by); next > now {
+		return asked(a.Key(), AskedWait, next)
+	}
+	data, failure, wait := p.ask(ctx, a, v, now)
+	var err error
+	state := AskedRead
+	switch {
+	case data != nil:
+		if v.Unofficial {
+			data["unofficial"] = true
+		}
+		err = p.Cache.Put(a, data, now)
+	case failure != "":
+		state = AskedFailed
+		err = p.Cache.fail(a, failure, wait, v.Unofficial || anotherKey(prev, a), now)
+	default:
+		return asked(a.Key(), AskedNone, 0)
+	}
+	if err != nil && p.Warn != nil {
+		p.Warn("failed to write provider limits", err)
+	}
+	return asked(a.Key(), state, nextAsk(p.Cache.Read()[a.Key()], a, v, byHand))
+}
+
+func (p *Profiles) ask(ctx context.Context, a Account, v Vendor, now float64) (Data, string, time.Duration) {
 	ctx, cancel := context.WithTimeout(ctx, profileTimeout)
 	defer cancel()
 	cred, err := a.Credential(ctx)
 	if err != nil || cred.Token == "" || (v.LoginOnly && !cred.Login) {
-		return nil, ""
+		return nil, "", 0
 	}
 	url := v.URL
 	if p.URL != nil {
@@ -282,7 +352,7 @@ func (p *Profiles) ask(ctx context.Context, a Account, v Vendor, now float64) (D
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return nil, "fetch failed"
+		return nil, "fetch failed", 0
 	}
 	req.Header.Set("Accept", "application/json")
 	v.Auth(req, cred.Token)
@@ -296,32 +366,32 @@ func (p *Profiles) ask(ctx context.Context, a Account, v Vendor, now float64) (D
 	res, err := client.Do(req)
 	if err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return nil, locale.Pick("the provider did not answer in time", "провайдер не ответил вовремя")
+			return nil, locale.Pick("the provider did not answer in time", "провайдер не ответил вовремя"), 0
 		}
-		return nil, locale.Pick("the provider could not be reached", "до провайдера не удалось достучаться")
+		return nil, locale.Pick("the provider could not be reached", "до провайдера не удалось достучаться"), 0
 	}
 	defer res.Body.Close()
 	switch {
 	case res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden:
-		return nil, keyRefused()
+		return nil, keyRefused(), 0
 	case res.StatusCode < 200 || res.StatusCode > 299:
-		return nil, "HTTP " + strconv.Itoa(res.StatusCode)
+		return nil, "HTTP " + strconv.Itoa(res.StatusCode), leaveAlone(res)
 	}
 	raw, err := io.ReadAll(io.LimitReader(res.Body, profileMaxBody))
 	if err != nil {
-		return nil, "fetch failed"
+		return nil, "fetch failed", 0
 	}
 	var body any
 	if json.Unmarshal(raw, &body) != nil {
-		return nil, locale.Pick("the answer could not be read", "ответ не удалось прочитать")
+		return nil, locale.Pick("the answer could not be read", "ответ не удалось прочитать"), 0
 	}
 	if v.Refused != nil && v.Refused(body) {
-		return nil, keyRefused()
+		return nil, keyRefused(), 0
 	}
 	if data := v.Parse(body, now); data != nil {
-		return data, ""
+		return data, "", 0
 	}
-	return nil, locale.Pick("the answer has no limits", "в ответе нет лимитов")
+	return nil, locale.Pick("the answer has no limits", "в ответе нет лимитов"), 0
 }
 
 // keyRefused is the failure of an account whose key the vendor did not accept (401, 403, or its own refusal); the entry

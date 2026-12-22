@@ -177,7 +177,8 @@ type PageSpec struct {
 	Expand    bool
 	Widths    []int
 	// Layout is a slide layout of an installed kit, <kit>[@version]/<theme>/<layout>: the page starts as that board and the
-	// theme's folder is put into the project as ds/<theme>/. Not with VariantOf or File.
+	// theme's folder is put into the project as ds/<theme>/; or a built-in one of a deck, deck/<layout> (deckstart.go).
+	// Not with VariantOf or File.
 	Layout string
 	// Seed is the board's content as it is (a chat's mockup, BoardFromHTML), instead of the template. Not with Layout,
 	// VariantOf or File.
@@ -225,10 +226,21 @@ func (l *Library) CreatePage(id string, s PageSpec) (Page, error) {
 	}
 	var layoutBoard []byte
 	var layoutRoot, layoutTheme, layoutKit, layoutVersion string
+	builtin := false
 	if s.Layout != "" {
 		if s.VariantOf != "" || s.File != "" {
 			return Page{}, pageErr(400, locale.Pick("A layout comes with its own file: leave out --file and --variant-of", "Макет приносит свой файл: уберите --file и --variant-of"))
 		}
+		board, mine, err := builtinLayout(s.Layout)
+		if err != nil {
+			return Page{}, err
+		}
+		if mine && !l.IsSlides(id) {
+			return Page{}, pageErr(409, locale.Pick("The layout "+s.Layout+" is a slide's, and the project is not a presentation", "Макет "+s.Layout+" — это слайд, а проект не презентация"))
+		}
+		layoutBoard, builtin = board, mine
+	}
+	if s.Layout != "" && !builtin {
 		addr := s.Layout
 		// a project pinned to the kit takes the layout from its own version
 		if kit, version, theme, layout, err := designkit.ParseLayoutAddress(addr); err == nil && version == "" {
@@ -276,6 +288,11 @@ func (l *Library) CreatePage(id string, s PageSpec) (Page, error) {
 	if len(m.Pages) >= LimitBoards {
 		return Page{}, pageErr(422, locale.Pick("The project has too many pages", "В проекте слишком много страниц"))
 	}
+	// A slide has a size: it is shown, drawn and exported at it, not stretched to a window.
+	if s.W == nil && s.H == nil && s.VariantOf == "" && l.IsSlides(id) {
+		w, h := deckSlideDefaultW, deckSlideDefaultH
+		s.W, s.H = &w, &h
+	}
 	order := maxOrder(m) + 1
 	p := Page{ID: NewPageID(), Title: title, File: file, Route: route, W: s.W, H: s.H, Widths: s.Widths, Order: &order}
 	if s.Expand {
@@ -289,7 +306,7 @@ func (l *Library) CreatePage(id string, s PageSpec) (Page, error) {
 			p.W, p.H = base.W, base.H
 		}
 	}
-	if layoutBoard != nil {
+	if layoutBoard != nil && !builtin {
 		if err := l.mountLayoutTheme(id, layoutRoot, layoutKit, layoutVersion, layoutTheme); err != nil {
 			return Page{}, err
 		}
@@ -370,11 +387,13 @@ func (l *Library) RenamePage(id, ref string, title, file *string) (Page, error) 
 				}
 				return Page{}, err
 			}
+			old := p.File
 			p.File = name
 			if _, err := l.writePage(id, p); err != nil {
 				_ = renameInDir(filepath.Dir(src), name, filepath.Base(src))
 				return Page{}, err
 			}
+			l.moveSiteComments(id, old, name)
 			l.afterPageChange(id)
 			return p, nil
 		}

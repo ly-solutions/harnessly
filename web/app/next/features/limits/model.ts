@@ -86,6 +86,8 @@ export interface LimitForecast {
 
 export interface LimitWindow {
   resetUnknown?: boolean;
+  /** Last read before this window began: the machine carried the old one over its reset, so the share is its guess. */
+  carried?: boolean;
   usedPct: number;
   /** Epoch seconds. */
   resetsAt: number;
@@ -164,6 +166,23 @@ export interface MachineLimits {
   claudeSpend: ClaudeSpend | null;
 }
 
+/** What became of asking for an account's limits (the machine's POST …/limits/refresh). */
+export const ASKED = {
+  read: 'read',
+  wait: 'wait',
+  failed: 'failed',
+  expired: 'expired',
+  none: 'none',
+} as const;
+export type TAsked = (typeof ASKED)[keyof typeof ASKED];
+
+export interface IAsked {
+  key: string;
+  state: TAsked;
+  /** When a press asks the provider again, epoch ms; null when the machine does not say. */
+  nextAt: number | null;
+}
+
 // ---- the reader
 
 type Rec = Record<string, unknown>;
@@ -194,16 +213,27 @@ const readForecast = (v: unknown): LimitForecast | null => {
   };
 };
 
+const PERIOD_SEC: Record<WindowKind, number> = {
+  five_hour: 5 * 3600,
+  seven_day: 7 * 86400,
+  month: 31 * 86400,
+};
+/** A reading and the reset it names are of clocks that differ a little. */
+const CARRIED_SLACK_SEC = 300;
+
 /** A window without a reading or a reset is not a window. */
-const readWindow = (v: unknown): LimitWindow | null => {
+const readWindow = (v: unknown, kind: WindowKind): LimitWindow | null => {
   const w = rec(v);
   if (!w) return null;
   const usedPct = finite(w.usedPct);
   const resetsAt = finite(w.resetsAt);
   if (usedPct === null || resetsAt === null) return null;
+  const readAt = finite(w.sampledAt);
+  const carried = readAt !== null && readAt < resetsAt - PERIOD_SEC[kind] - CARRIED_SLACK_SEC;
   return {
     usedPct,
     resetsAt,
+    ...(carried && w.resetUnknown !== true ? { carried } : {}),
     ...(w.resetUnknown === true ? { resetUnknown: true } : {}),
     forecast: w.resetUnknown === true ? null : readForecast(w.forecast),
   };
@@ -214,9 +244,9 @@ const readProvider = (v: unknown): ProviderLimits | null => {
   if (!p) return null;
   const updated = finite(p.updatedAt);
   return {
-    fiveHour: readWindow(p.fiveHour),
-    sevenDay: readWindow(p.sevenDay),
-    month: readWindow(p.month),
+    fiveHour: readWindow(p.fiveHour, WINDOW.fiveHour),
+    sevenDay: readWindow(p.sevenDay, WINDOW.sevenDay),
+    month: readWindow(p.month, WINDOW.month),
     balance: readBalance(p.balance),
     estimate: p.estimate === true,
     unofficial: p.unofficial === true,
@@ -234,7 +264,7 @@ const readExtra = (v: unknown): ExtraWindow[] =>
         const e = rec(item);
         const id = text(e?.id);
         const title = text(e?.title);
-        const window = readWindow(e);
+        const window = readWindow(e, e?.kind === WINDOW.fiveHour ? WINDOW.fiveHour : WINDOW.sevenDay);
         return id && title && window
           ? [{ id, title, window, ...(e?.kind === WINDOW.fiveHour ? { kind: WINDOW.fiveHour } : {}) }]
           : [];
@@ -269,6 +299,18 @@ const readProfiles = (v: unknown): Record<string, ProfileLimits> => {
   return out;
 };
 
+/** The answer of the machine to a refresh, by the account's key. */
+export const readAsked = (doc: unknown): IAsked[] => {
+  const list = rec(doc)?.accounts;
+  if (!Array.isArray(list)) return [];
+  return list.flatMap((item) => {
+    const a = rec(item);
+    const key = text(a?.key);
+    const state = Object.values(ASKED).find((s) => s === a?.state);
+    return key && state ? [{ key, state, nextAt: finite(a?.nextAt) }] : [];
+  });
+};
+
 /** The limits of a profile's account: the named one, else the profile's only (or first) account. */
 export const profileLimitsOf = (
   limits: MachineLimits,
@@ -283,19 +325,20 @@ export const profileLimitsOf = (
 /** The profile of a provider's account the person added starts so, then the account's id (cmd/runtime/ext_profiles.go). */
 const ACCOUNT_PROFILE = 'x-';
 
-/** The limits of the account a chat's profile is: the key of that account alone, never another account's of the vendor. */
-const accountLimitsOf = (limits: MachineLimits, profile: string): ProfileLimits | null => {
-  const account = profile.slice(ACCOUNT_PROFILE.length);
-  return (
-    Object.values(limits.profiles).find((p) => p.profile.startsWith(API_PROFILE) && p.account === account) ??
-    null
-  );
-};
+/** The limits of a provider's account added by API, by the account's id: that account's alone, never another's. */
+export const apiLimitsOf = (limits: MachineLimits, account: string): ProfileLimits | null =>
+  Object.values(limits.profiles).find((p) => p.profile.startsWith(API_PROFILE) && p.account === account) ??
+  null;
+
+/** The machine's key of an account added by API: what its limits are asked and kept by. */
+export const apiAccountKey = (profile: string, account: string): string => `${profile}/${account}`;
 
 /** What the owner of a chat's quota has left on the machine; null when the machine does not say. */
 export const limitsOfOwner = (limits: MachineLimits, owner: LimitsOwner): ProviderLimits | null => {
   if (owner.profile === null) return limits[owner.provider] ?? null;
-  if (owner.profile.startsWith(ACCOUNT_PROFILE)) return accountLimitsOf(limits, owner.profile);
+  if (owner.profile.startsWith(ACCOUNT_PROFILE)) {
+    return apiLimitsOf(limits, owner.profile.slice(ACCOUNT_PROFILE.length));
+  }
   return profileLimitsOf(limits, owner.profile);
 };
 
@@ -467,6 +510,16 @@ export const clockOf = (epochSec: number, withDay: boolean): string => {
   if (!withDay) return hm.format(date);
   return `${new Intl.DateTimeFormat(locale(), { weekday: 'short' }).format(date)} ${hm.format(date)}`;
 };
+
+/** «21 дек., 18:40 GMT+3»: a moment (epoch ms) in full, on the person's clock with its zone named. */
+export const stamp = (ms: number): string =>
+  new Intl.DateTimeFormat(locale(), {
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZoneName: 'short',
+  }).format(ms);
 
 /** When a window resets, as the card tells it: the time, with the weekday for a week and the date for a month. */
 export const resetClock = (kind: WindowKind, epochSec: number): string => {

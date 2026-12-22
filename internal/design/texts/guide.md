@@ -1,4 +1,4 @@
-<!-- {{tag}}-library-guide v17 -->
+<!-- {{tag}}-library-guide v18 -->
 # Sinopia Studio projects: how to edit them
 
 This folder is the shared library of the whole team's designs (on {{host}} it is `{{shared}}`): the agents of several
@@ -117,18 +117,20 @@ a deck editor with the slides beside the chat, speaker notes, comments, a show m
   font from `var(--deck-font)`. No hard-coded colours or fonts: a theme change then restyles every slide at once.
 - **Blocks.** Name the parts of a slide with `data-block="<Name>"` (the person points at a block, moves it, and comments on
   it by that name). What appears on a click carries `data-step="1"`, `"2"`, and so on.
-- **Art-direction brief enhancer before building (loaded on demand for decks; an attached UI kit always leads visual tokens):**
-  - **Concept first, code second.** Even from a raw 3-word prompt ("make a deck about X"), formulate an art-direction brief before writing HTML: (1) **a bespoke visual metaphor fitting the subject** instead of a generic corporate template (engineering atlas, magazine spread, architectural cutaway, exhibition poster, data/acoustic diagram, each with its own typographic voice); (2) **custom inline SVG visual artifacts** on key slides (at least 1–2 slides with original vector diagrams, cutaways, maps, waveforms, funnels, or isometric art, never walls of plain text); (3) **editorial pacing** (every slide has a distinct composition, scale contrast, and visual breath).
-  - **No unsolicited card borders or boxed grids.** Do not wrap every text chunk in bordered cards or identical 3-column icon grids unless asked. Separate ideas with open whitespace (at least 30–40% of the slide), bold typographic scale contrast, a clean top accent rule, or subtle tonal surfaces.
-  - **One slide, one core idea.** Keep slides concise (≤30–45 words, no bullet walls); put narrative detail in speaker notes.
-  - **Clean typography, no AI punctuation tells.** Never use em-dashes (`—`) in slide headlines or copy (use colons, line breaks, or crisp short sentences). Minimize middots (`·`): separate metadata with spacing and alignment instead of chaining `·` everywhere.
-  - **Built-in image generation for slides.** You have `generate_images` (in the `harnessly` MCP): use it when a slide benefits from real editorial photography, 3D art, or bespoke illustration instead of an empty placeholder. Default to the standard subscription models (**Nano Banana** or **GPT Image**); reach for **Higgsfield** only when a hero cinematic/editorial visual calls for it. Save generated assets into the project folder and reference them via relative paths.
-  - **Steps, element motion & slide transitions (PDF-safe).**
-    - **Step-by-step reveals:** Put `data-step="1"`, `"2"`, … on elements that should appear on click/arrow (elements sharing the same number reveal together; gaps like `1`, `3` do not create empty clicks). Add optional `data-step-label="<Short name>"` so the expandable step folder in the left filmstrip names each step clearly (otherwise it falls back to `data-block`).
-    - **Element entrance motion:** Combine `data-motion="fade|rise|scale|left|right|zoom|blur"` (and optional `data-delay="1|2|3"`) with `data-step="N"` so the animation plays exactly when step `N` is revealed, or use `data-motion` without `data-step` for permanent elements that animate in as the slide opens.
-    - **Slide-to-slide transitions:** Put `data-transition="fade|slide|zoom|lift|none"` on the slide root container (`<section class="slide" data-transition="slide">`) to control how the slide enters in view, fullscreen, show, and public guest modes.
-    - **Editor, Print/PDF & reduced-motion:** The editor shows the full final slide by default (with an expandable step folder and step preview in the filmstrip/pager); print/PDF (`@media print`) forces all `data-step` and `data-motion` elements to 100% visible final state; `prefers-reduced-motion: reduce` disables motion while keeping step visibility toggling intact.
-  - **Visual & overlap verification.** Run `{{cli}} design check <id>` and inspect rendered slides before finishing: zero overflowing text, zero overlapping blocks, clear visual focus.
+- **How to make one**: `{{cli}} design guide slides` (the story in titles, one look, a layout per slide, pictures, the check).
+  The look is changed with `{{cli}} design deck <id>`, the layouts are listed by `{{cli}} design layouts deck`, and
+  `{{cli}} design page create <id> --title "…" --layout deck/<layout>` makes a slide from one. The deck's margins and type
+  sizes are in `project/deck-base.css`; the slides link it after `deck-theme.css`.
+- **What the check finds** (`{{cli}} design check <id>`): text off the slide, cut off, covered or overlapping, type under
+  28 px, weak contrast, a line of a drawing running into a caption, sample text left in, a number torn by
+  the end of a line, and across the deck one composition or
+  one frame repeated, rows of equal boxes, a small label above every title. A block that shows an interface with its own small type carries `data-mock`.
+- **Steps, movement, transitions.** Elements with one `data-step` number appear together on one click; a gap in the numbers
+  makes no empty click. `data-step-label="<Short name>"` names the step in the filmstrip (without it, `data-block` does).
+  `data-motion="fade|rise|scale|left|right|zoom|blur"` with `data-delay="1|2|3"` is an entrance: at its step on an element
+  with `data-step`, as the slide opens on any other. `data-transition="fade|slide|zoom|lift|none"` on the slide's root
+  (`<section class="slide" data-transition="slide">`) is how the slide comes in. The editor shows the final slide; print and
+  PDF take everything in its final state; with reduced motion the steps stay and the movement goes.
 - **Hand edits.** The person retypes text and moves blocks on the slide by hand; that lands in the board's source as changed
   text and as `translate: Xpx Ypx` in a block's `style`, with a "Manual edit" entry in the history. Change such a block
   only when asked, and keep its `translate`.

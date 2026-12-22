@@ -610,7 +610,7 @@ func TestShellLaunchCommandEnvironment(t *testing.T) {
 	if err := os.WriteFile(shell, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	tm := NewConfig(Config{Names: Names{Socket: "main"}, PaneBinDir: "/app/bin/pane", Env: []string{
+	tm := NewConfig(Config{Names: Names{Socket: "main"}, PaneBinDir: "/app/bin/pane", PaneBinLast: "/app/own/bin", Env: []string{
 		"NODE_ENV=test", "HOME=" + dir, "SHELL=" + shell, "PATH=/service/private/bin", "KUBECONFIG=/machine/kube config's.yaml",
 		"TELEPORT_IDENTITY_FILE=/machine/identity", "TELEPORT_PROXY=proxy.example:443", "GATEWAY_SECRET=private", "TERM=dumb", "LC_TIME=C",
 	}})
@@ -622,7 +622,7 @@ func TestShellLaunchCommandEnvironment(t *testing.T) {
 	}
 	lines := strings.Split(string(out), "\n")
 	want := []string{
-		"/app/bin/pane:" + loginShellBasePath + ":" + filepath.Join(dir, ".local", "bin"), "unset", "/test/socket",
+		"/app/bin/pane:" + loginShellBasePath + ":" + filepath.Join(dir, ".local", "bin") + ":/app/own/bin", "unset", "/test/socket",
 		"/machine/kube config's.yaml", "/machine/identity", "proxy.example:443", "xterm-256color", "C",
 	}
 	if !reflect.DeepEqual(lines, want) {

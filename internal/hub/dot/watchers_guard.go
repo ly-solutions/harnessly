@@ -260,7 +260,7 @@ func (s *Service) agentAllowed(ctx context.Context, r watcherRow) (bool, error) 
 func (s *Service) pulseWatchers(ctx context.Context) error {
 	now := store.Ms(s.d.Now())
 	rows, err := s.d.DB.Query(ctx, `SELECT w.item_id FROM dot_watchers w JOIN dot_watch_items i ON i.id = w.item_id
-		WHERE i.status = ? AND w.pulse_ms > 0 AND w.broken_at = 0
+		WHERE i.status = ? AND w.pulse_ms > 0 AND (w.broken_at = 0 OR w.outage_at > 0)
 		AND CASE WHEN w.last_event_at > w.created_at THEN w.last_event_at ELSE w.created_at END + w.pulse_ms < ?
 		AND w.pulse_told_at < CASE WHEN w.last_event_at > w.created_at THEN w.last_event_at ELSE w.created_at END
 		LIMIT 20`, StatusActive, now)

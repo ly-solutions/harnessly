@@ -5,6 +5,7 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -14,6 +15,9 @@ import {
 import { textSelection, type IFileSelection } from '@/next/features/pane/file-selection';
 import { parsePagePlace } from '@/next/features/pane/file-place';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
+import type { ConvId, MachineId } from '@/next/protocol/v2';
+import FileFailed from '@/next/features/pane/file-failed';
+import { faultAt, type TFileFault } from '@/next/features/pane/file-fault';
 import Icon from '@/next/ui/icon';
 import Tooltip from '@/next/ui/tooltip';
 import Segmented from '@/next/ui/segmented';
@@ -23,6 +27,7 @@ import { PdfCanvas } from '@/next/features/pane/pdf/pdf-page';
 import { usePdfSearch } from '@/next/features/pane/pdf/use-pdf-search';
 import {
   NEAR_PAGES,
+  keptTop,
   offsetsOf,
   PAGE_GAP,
   pageAt,
@@ -32,6 +37,9 @@ import {
 } from '@/next/features/pane/pdf/pdf-model';
 
 export interface IPdfViewProps {
+  machine: MachineId;
+  conv: ConvId;
+  path: string;
   src: string;
   name: string;
   saveHref: string;
@@ -54,9 +62,18 @@ interface IOutlineEntry {
   items: IOutlineEntry[];
 }
 
+const LOCKED = 'locked';
+/** .hx-pdf__rail's width with it out, px. */
+const RAIL_WIDTH = 172;
+const RAIL_MS = 240;
+const RAIL_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
+const CALM_QUERY = '(prefers-reduced-motion: reduce)';
+
 const usePdf = (src: string) => {
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
-  const [failed, setFailed] = useState<'locked' | 'broken' | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  // Of one address: the file read again from its next one is a new try, whatever the last one ended with.
+  const [failure, setFailure] = useState<{ src: string; what: TFileFault | typeof LOCKED } | null>(null);
   useEffect(() => {
     let stopped = false;
     const task = openPdf(src);
@@ -68,15 +85,24 @@ const usePdf = (src: string) => {
         // A view that left destroys its loading: that is no failure.
         if (stopped) return;
         console.warn('pdf open', failure.name, failure.message);
-        setFailed(failure.name === 'PasswordException' ? 'locked' : 'broken');
+        if (failure.name === 'PasswordException') setFailure({ src, what: LOCKED });
+        else
+          void faultAt(src).then((what) => {
+            if (!stopped) setFailure({ src, what });
+          });
       },
     );
     return () => {
       stopped = true;
       void task.destroy();
     };
-  }, [src]);
-  return { doc, failed };
+  }, [src, attempt]);
+  const retry = () => {
+    setFailure(null);
+    setDoc(null);
+    setAttempt((n) => n + 1);
+  };
+  return { doc, failed: failure?.src === src ? failure.what : null, retry };
 };
 
 /** Every page's height for a width of 1. Until they are read, all are taken to be like the first. */
@@ -140,8 +166,18 @@ const Outline = ({
   </ul>
 );
 
-const PdfView = ({ src, name, saveHref, onSelection, place, onPlaced }: IPdfViewProps) => {
-  const { doc, failed } = usePdf(src);
+const PdfView = ({
+  machine,
+  conv,
+  path,
+  src,
+  name,
+  saveHref,
+  onSelection,
+  place,
+  onPlaced,
+}: IPdfViewProps) => {
+  const { doc, failed, retry } = usePdf(src);
   const proportions = useProportions(doc);
   const scroller = useRef<HTMLDivElement | null>(null);
   const railRef = useRef<HTMLDivElement | null>(null);
@@ -159,12 +195,39 @@ const PdfView = ({ src, name, saveHref, onSelection, place, onPlaced }: IPdfView
   const heights = useMemo(() => proportions.map((p) => Math.round(p * width)), [proportions, width]);
   const offsets = useMemo(() => offsetsOf(heights), [heights]);
   const now = pageAt(offsets, top + PAGE_GAP);
+
+  // The place read stays under the eye when the pages change their size: page 100 became page 138 with the rail out.
+  const drawnAt = useRef(offsets);
+  const lastTop = useRef(0);
+  useLayoutEffect(() => {
+    const was = drawnAt.current;
+    drawnAt.current = offsets;
+    const box = scroller.current;
+    if (!box || was === offsets || was.length !== offsets.length || lastTop.current === 0) return;
+    lastTop.current = keptTop(was, offsets, lastTop.current);
+    box.scrollTop = lastTop.current;
+  }, [offsets]);
+
+  // The rail takes its width at once and the pages glide to their new place: a width that grew by the frame laid every
+  // page out again on each of them.
+  const toggleRail = () => {
+    setRailOn(!railOn);
+    if (window.matchMedia(CALM_QUERY).matches) return;
+    const from = railOn ? RAIL_WIDTH : -RAIL_WIDTH;
+    scroller.current?.animate([{ transform: `translateX(${from}px)` }, { transform: 'none' }], {
+      duration: RAIL_MS,
+      easing: RAIL_EASE,
+    });
+  };
   const count = doc?.numPages ?? 0;
 
   const goTo = useCallback(
     (page: number) => {
       const box = scroller.current;
-      if (box && offsets[page] !== undefined) box.scrollTop = offsets[page];
+      if (box && offsets[page] !== undefined) {
+        box.scrollTop = offsets[page];
+        lastTop.current = box.scrollTop;
+      }
     },
     [offsets],
   );
@@ -242,6 +305,7 @@ const PdfView = ({ src, name, saveHref, onSelection, place, onPlaced }: IPdfView
 
   const onScrollFrame = useRef<number | null>(null);
   const onScroll = () => {
+    lastTop.current = scroller.current?.scrollTop ?? 0;
     if (onScrollFrame.current !== null) return;
     onScrollFrame.current = requestAnimationFrame(() => {
       onScrollFrame.current = null;
@@ -271,13 +335,23 @@ const PdfView = ({ src, name, saveHref, onSelection, place, onPlaced }: IPdfView
     if (event.key === '0') setZoom(1);
   };
 
+  if (failed !== null && failed !== LOCKED)
+    return (
+      <FileFailed
+        machine={machine}
+        conv={conv}
+        path={path}
+        fault={failed}
+        title={t('next.pdf.broken')}
+        saveHref={saveHref}
+        onRetry={retry}
+      />
+    );
   if (failed !== null)
     return (
       <div className="hx-media__failed" role="status">
         <Icon name="file-text" />
-        <span className="hx-media__failed-title">
-          {t(failed === 'locked' ? 'next.pdf.locked' : 'next.pdf.broken')}
-        </span>
+        <span className="hx-media__failed-title">{t('next.pdf.locked')}</span>
         <a className="hx-media__failed-save" href={saveHref} download>
           {t('next.delivered.save')}
         </a>
@@ -298,12 +372,7 @@ const PdfView = ({ src, name, saveHref, onSelection, place, onPlaced }: IPdfView
       data-ready={doc ? 'true' : undefined}
     >
       <div className="hx-pdf__bar">
-        <ToolButton
-          icon="panel-left"
-          label={t('next.pdf.pages')}
-          pressed={railOn}
-          onClick={() => setRailOn((on) => !on)}
-        />
+        <ToolButton icon="panel-left" label={t('next.pdf.pages')} pressed={railOn} onClick={toggleRail} />
         <span className="hx-pdf__page">
           <input
             className="hx-pdf__page-input"

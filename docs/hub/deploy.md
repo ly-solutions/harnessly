@@ -42,7 +42,8 @@ hub. The address the hub announces to machines, `HUB_PUBLIC_URL`, has to work fo
 The try-out name is `hub.localhost`: browsers send `*.localhost` to the host's loopback, where the port is published,
 and the machine's container is told (`extra_hosts`) that the name is the hub's address on their network. The port inside
 the container is `HUB_PORT` too, for the same reason. Moving the port means setting `HUB_PORT` (and `HUB_PUBLIC_URL` if
-you set it) in `.env`, copied from [`.env.hub.example`](../../.env.hub.example).
+you set it) in `.env`, copied from [`.env.hub.example`](../../.env.hub.example). The flags of the organizations, the rollout switches and what machines start with
+can be written in one file instead and kept in git: the [installation document](installation.md).
 
 The hub believes `X-Forwarded-For` from one address only: the gateway of that network (`HUB_TRUSTED_PROXIES`, exactly
 `<HUB_NET>.1/32`), which is where a connection to the published port, the reverse proxy on the host, comes from. The
@@ -131,6 +132,9 @@ install -Dm600 deploy/systemd/hub.env.example /etc/harnessly/hub.env     # edit 
 systemctl daemon-reload && systemctl enable --now harnessly-hub
 ```
 
+Your own defaults for the whole installation go into one file, the [installation document](installation.md)
+(`HUB_INSTALLATION_FILE` in `hub.env`).
+
 The unit runs `harnessly-hub check-config` before every start: a bad setting stops it with the reason in
 `journalctl -u harnessly-hub`. Put Caddy (or nginx) in front, as above.
 
@@ -198,6 +202,8 @@ secret; it exits with 2 and every problem it found when the settings are wrong. 
 | `HUB_DB_SCHEMA` | not set | Postgres schema for the hub's tables instead of `public` ([migrations](migrations.md)) |
 | `HUB_DB_POOLER` | not set | `transaction` behind PgBouncer in transaction mode: simple protocol, transaction-scoped migration lock |
 | `HUB_DB_MIGRATE_URL` | not set | direct `postgres://` URL for the migrations when `HUB_DATABASE_URL` goes through a pooler |
+| `HUB_DB_BLOBS` | `db` | `s3`: the pictures of the chats and the audio of the dictation recordings are kept in the hub's bucket (`HUB_STORAGE=s3`, else `HUB_STORE_S3_*`) instead of the database, and the ones already there are moved in the background. Upgrade every replica before turning it on ([db-blobs.md](db-blobs.md)) |
+| `HUB_AUDIT_DAYS` | not set | How many days a line of the audit journal (`audit_events`) is kept. Not set or `0`: for good, the hub never removes a line by itself. At least `30`: the lines older than that are removed in the background, 20 000 a pass at most. Take a copy of the table first when the journal has to be kept elsewhere |
 | `HUB_HISTORY_DELETED_DAYS` | `30` | How many days the hub keeps its copy of a chat after the chat was deleted on its machine ([history.md](history.md), [data-owners.md](data-owners.md)); then a background sweep removes the copy with its turns, a little at a time. `0`: the copies of deleted chats are kept for good. `1` to `6` is refused: a machine keeps a deleted chat in its bin for 7 days, and a chat restored from there must find its copy here. `harnessly_hub_history_chats_purged_total` and `harnessly_hub_history_rows_purged_total` count what was removed |
 | `HUB_DB_CHECK` | `warn` | `warn`, `strict` (refuse to start on a database newer than the binary or on schema drift; exit 70/71/72/73) or `off` |
 | `HUB_SIGNUP` | `open` (the Helm chart and `compose.hub.yaml`: `invite`) | `open`, or `invite`: administrators and people with an invitation |
@@ -225,6 +231,7 @@ secret; it exits with 2 and every problem it found when the settings are wrong. 
 | `HUB_APP_TOKEN`, `HUB_APP_TOKEN_KEY_FILE`, `HUB_APP_TOKEN_PREVIOUS_KEYS` | `on`, `<HUB_DATA_DIR>/app-token.pem`, none | The platform token the hub signs for apps' backends. The key is an Ed25519 PKCS#8 PEM, made when missing; every replica reads the same file. `HUB_APP_TOKEN_PREVIOUS_KEYS` is a comma-separated list of public-key files of earlier rotations, still published; `off` mints no tokens |
 | `HUB_APP_TOKEN_EXCHANGE_URL`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_SUBJECT_TOKEN_TYPE`, `_AUDIENCE`, `_SCOPE`, `_AUDIENCES` | no exchange | The hub as a client of your identity provider for token exchange (RFC 8693). `_URL` and `_CLIENT_ID` turn it on and `_AUDIENCES` is then required: `audience=https://host,…`, the provider audiences apps may get, each with the one backend origin it may be sent to. `_AUDIENCE` (default: the client id) is the `aud` of the platform token handed to the provider |
 | `HUB_INBOX_TRIAGE_TOKEN` | none | Bearer token of the inbox triage endpoint, at least 32 characters and not equal to `HUB_LAUNCH_TOKEN`; without it the endpoint answers 404 |
+| `HUB_INSTALLATION_FILE`, `HUB_INSTALLATION` | none | The [installation document](installation.md): a file, or its text. The hub does not start on one it cannot use; `hub config check` checks it before |
 | `HUB_FEATURES_DEFAULT` | `org.events,machine.seats` built in | Flags on for every organization that has not chosen, added to the built-in two (`name` adds, `-name` takes one away); `HUB_FEATURES_FORCE` decides over the organizations' own choice ([Feature flags](api.md#feature-flags)). What is on, off and why, per switch: «Возможности» in an organization's settings |
 | `HARNESSLY_SITES_DOMAIN` | path fallback | [Published sites](sites.md) at `<site>--<space>.<domain>`: a domain of its own, with a wildcard record and certificate. Without it a self-hosted hub serves sites under `/sites/` sandboxed; the cloud edition serves none |
 | `HARNESSLY_SITES`, `HARNESSLY_SITES_ABUSE_URL` | `on`, none | `off` switches sites off; the complaint link on the 404 page of the bare sites domain |

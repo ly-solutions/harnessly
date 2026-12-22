@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"net/http"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/ly-solutions/harnessly/internal/hub/auth"
+	"github.com/ly-solutions/harnessly/internal/hub/features/names"
 	"github.com/ly-solutions/harnessly/internal/hub/httpx"
 	"github.com/ly-solutions/harnessly/internal/hub/store"
 	"github.com/ly-solutions/harnessly/internal/hubproto"
@@ -30,6 +32,23 @@ type BuiltInApp struct {
 	InstallKey string
 	// RepoURL, Branch and Path are where the package is.
 	RepoURL, Branch, Path string
+	// off: the app is off for an organization that has not chosen; locked: for every one it is as off says.
+	off, locked bool
+}
+
+// WithFlags gives the apps the installation's say over their flags (`env.app.<key>`): force beats an organization's
+// choice, byDefault is for one that has not chosen. An app nobody spoke of is on.
+func WithFlags(apps []BuiltInApp, force, byDefault map[string]bool) []BuiltInApp {
+	out := slices.Clone(apps)
+	for i := range out {
+		flag := builtInAppFlag(out[i].Key)
+		if on, said := force[flag]; said {
+			out[i].off, out[i].locked = !on, true
+		} else if on, said := byDefault[flag]; said {
+			out[i].off = !on
+		}
+	}
+	return out
 }
 
 // The default places of the packages: the folder harnessly-app of each service's public repository.
@@ -72,6 +91,8 @@ type builtIns struct {
 	// apps are the platform's apps (nil: HUB_ENV_APPS=off); install are the installation's values (InstallValues).
 	apps    []BuiltInApp
 	install map[string]string
+	// providers are the installation's model providers (installproviders.go).
+	providers []InstallationProvider
 	// feat says which organizations have a person's own layer (FeatureOwn); nil: none.
 	feat FeatureGate
 }
@@ -82,9 +103,9 @@ const builtInAppPrefix = "app-"
 func BuiltInAppItemID(key string) string { return recommendedItemPrefix + builtInAppPrefix + key }
 
 // builtInAppFlag is the organization's switch of a platform's app: a row of org_features that is not one of the hub's
-// flags (features.Known), so the flags screen does not list it. No row, or enabled: the app is on; enabled false: the
-// organization turned it off for everybody.
-func builtInAppFlag(key string) string { return "env.app." + key }
+// flags (features.Known), so the flags screen does not list it. Enabled false: the organization turned the app off for
+// everybody. No row: as the installation says (WithFlags), else on.
+func builtInAppFlag(key string) string { return names.EnvAppPrefix + key }
 
 // builtInApp finds a platform's app of this hub by its catalog id.
 func (b builtIns) builtInApp(itemID string) (BuiltInApp, bool) {
@@ -106,7 +127,7 @@ func builtInAppSource(a BuiltInApp, off bool) string {
 }
 
 // addBuiltInApps puts the platform's apps whose service has an address into an organization's world; off are the apps
-// the organization turned off (by key).
+// that are off for the organization (by key).
 func (w *world) addBuiltInApps(b builtIns, off map[string]bool) {
 	for i, a := range b.apps {
 		if b.install[a.InstallKey] == "" {
@@ -130,20 +151,20 @@ func (b builtIns) hasApps() bool {
 	return false
 }
 
-// bareWorld is an organization with nothing of its own in the environment: the platform's apps alone. It is what the
-// machines of an organization without «Окружение» hold, so that the apps of the installation's services need no
-// setting up at all.
+// bareWorld is an organization with nothing of its own in the environment: the platform's apps and the installation's
+// providers alone. It is what the machines of an organization without «Окружение» hold, so that they need no setting up
+// at all.
 func bareWorld(ctx context.Context, st store.Store, o store.Org, b builtIns) (*world, error) {
-	w := &world{org: o, items: map[string]store.CatalogItem{}, install: b.install}
+	w := &world{org: o, items: map[string]store.CatalogItem{}, install: b.install, installationOnly: !b.hasApps()}
 	off, err := builtInAppsOff(ctx, st, o.ID, b)
 	if err != nil {
 		return nil, err
 	}
 	w.addBuiltInApps(b, off)
-	return w, nil
+	return w, w.loadProviders(ctx, st, b)
 }
 
-// builtInAppsOff reads which of the platform's apps the organization turned off.
+// builtInAppsOff reads which of the platform's apps are off for the organization: by its choice or the installation's.
 func builtInAppsOff(ctx context.Context, st store.Store, orgID string, b builtIns) (map[string]bool, error) {
 	if len(b.apps) == 0 {
 		return nil, nil
@@ -154,9 +175,10 @@ func builtInAppsOff(ctx context.Context, st store.Store, orgID string, b builtIn
 	}
 	off := map[string]bool{}
 	for _, a := range b.apps {
+		off[a.Key] = a.off
 		for _, f := range rows {
-			if f.Feature == builtInAppFlag(a.Key) && !f.Enabled {
-				off[a.Key] = true
+			if f.Feature == builtInAppFlag(a.Key) && !a.locked {
+				off[a.Key] = !f.Enabled
 			}
 		}
 	}
@@ -246,6 +268,9 @@ func (s *Service) patchBuiltInApp(w http.ResponseWriter, r *http.Request, p *aut
 		out = c
 		if was == src.Off {
 			return nil
+		}
+		if a.locked {
+			return httpx.Conflict("locked", "Закреплено установкой: изменить нельзя")
 		}
 		touched = true
 		if err := st.SetOrgFeature(r.Context(), q.w.org.ID, builtInAppFlag(a.Key), !src.Off, p.User.ID, s.now()); err != nil {

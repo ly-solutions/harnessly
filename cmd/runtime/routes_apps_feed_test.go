@@ -39,6 +39,18 @@ func TestAppFeedRoute(t *testing.T) {
 	t.Cleanup(func() { apps.SetNetwork(apps.DeployNetwork{}) })
 
 	call, _ := appRig(t)
+	// The connectors' events go to the same app: they wait for one that is installed, never for one that is not.
+	ingest := func(when, wantToken string, wantInstalled bool) {
+		t.Helper()
+		u, token, ok := inboxIngest(rigDeps)
+		if ok != (wantToken != "") || token != wantToken || ok && u != remote.URL+"/api/ingest" {
+			t.Errorf("%s: the inbox is %q %q %t", when, u, token, ok)
+		}
+		if got := inboxInstalled(rigDeps); got != wantInstalled {
+			t.Errorf("%s: installed is %t", when, got)
+		}
+	}
+	ingest("nothing installed", "", false)
 	page := map[string]string{"X-Test-Session": "yes"}
 	pkg := filepath.Join(t.TempDir(), "day")
 	if err := apps.Scaffold(pkg, "acme.day", "День", "pane-chat"); err != nil {
@@ -63,6 +75,7 @@ func TestAppFeedRoute(t *testing.T) {
 		t.Fatalf("install: %d %s", code, body)
 	}
 	agreeRig(t)
+	ingest("no secret", "", true)
 	feed := platformAPI + feedProxyPath("acme.day", "home")
 
 	if code, _ := call("GET", feed, "", nil); code != http.StatusUnauthorized {
@@ -75,6 +88,7 @@ func TestAppFeedRoute(t *testing.T) {
 	if err := store.Local.PutApp("acme.day", "token", "feed-token"); err != nil {
 		t.Fatal(err)
 	}
+	ingest("signed in", "feed-token", true)
 	if code, body := call("GET", feed, "", page); code != http.StatusOK || !strings.Contains(body, `"path":"/api/day"`) {
 		t.Fatalf("the day: %d %s", code, body)
 	}
@@ -107,4 +121,8 @@ func TestAppFeedRoute(t *testing.T) {
 	if strings.Join(seen, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("the feed saw:\n%s", strings.Join(seen, "\n"))
 	}
+	if err := apps.Open(rigDeps.DataDir).SetOff("acme.day", true); err != nil {
+		t.Fatal(err)
+	}
+	ingest("turned off", "", false)
 }

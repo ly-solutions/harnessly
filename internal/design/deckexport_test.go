@@ -204,7 +204,7 @@ func TestPPTXRefusesInjection(t *testing.T) {
 
 func TestDeckFrameIsSandboxed(t *testing.T) {
 	f := deckFrame(deckSlideSrc{W: 1920, H: 1080, Title: `a"b`}, `<p class="x">&</p>`)
-	if !strings.Contains(f, ` sandbox=""`) || !strings.Contains(f, `title="a&#34;b"`) || !strings.Contains(f, `srcdoc="<p class=&quot;x&quot;>&amp;</p>"`) {
+	if !strings.Contains(f, ` sandbox="allow-same-origin"`) || !strings.Contains(f, `title="a&#34;b"`) || !strings.Contains(f, `srcdoc="<p class=&quot;x&quot;>&amp;</p>"`) {
 		t.Errorf("frame = %s", f)
 	}
 }
@@ -627,7 +627,7 @@ func TestExportersInChrome(t *testing.T) {
 		if bad := remoteResources(page); len(bad) > 0 {
 			t.Errorf("the page still reaches for %v", bad)
 		}
-		if strings.Count(page, ` sandbox=""`) != len(titles) || strings.Contains(page, "javascript:") ||
+		if strings.Count(page, ` sandbox="allow-same-origin"`) != len(titles) || strings.Contains(page, "javascript:") ||
 			strings.Contains(page, "&lt;animate") || strings.Contains(page, "evil()") {
 			t.Error("a frame is not sandboxed, or the page kept something that acts")
 		}

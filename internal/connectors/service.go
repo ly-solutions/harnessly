@@ -398,19 +398,74 @@ func (s *Service) Views(ctx context.Context) ([]Conn, error) {
 	for i := range list {
 		s.withNext(ctx, &list[i])
 		s.withHub(ctx, &list[i])
+		if c := &list[i]; c.Hub != nil && c.Hub.Machine != "" && !c.Hub.Here && !s.assigned(*c) {
+			// Another machine holds it: the step is shown there.
+			c.Next = nil
+		}
 	}
 	return list, nil
 }
 
+// Listed is the connections as an agent sees them: a step the person still has to do is named in words only, never with
+// its link or code, and asking starts no sign-in.
+func (s *Service) Listed() ([]Conn, error) {
+	list, err := s.List()
+	if err != nil {
+		return nil, err
+	}
+	for i := range list {
+		if !list[i].HubPending && !s.assigned(list[i]) {
+			// Another machine may hold it, signed in: this one cannot tell.
+			continue
+		}
+		if text, waits := s.waits(list[i]); waits {
+			list[i].Next = &Step{Text: text}
+		}
+	}
+	return list, nil
+}
+
+// assigned says this machine can reach the connection's record: it is this machine's own, or the hub runs it here.
+func (s *Service) assigned(c Conn) bool {
+	if c.HubID == "" {
+		return true
+	}
+	_, _, ok := s.runner.managed.memoOf(c.HubID)
+	return ok
+}
+
+// waits asks the connector what the person still has to do, without doing anything.
+func (s *Service) waits(c Conn) (Text, bool) {
+	conn, ok := Lookup(c.Connector)
+	if !ok {
+		return Text{}, false
+	}
+	w, ok := conn.(Waiter)
+	if !ok {
+		return Text{}, false
+	}
+	in := s.instance(c, nil)
+	if !s.assigned(c) {
+		in.Load = nil
+	}
+	return w.Waits(in)
+}
+
 // withNext fills in the step a connection still waits for from the person.
 func (s *Service) withNext(ctx context.Context, c *Conn) {
-	if c.HubPending {
-		return
-	}
-	if c.HubID != "" {
-		if _, _, ok := s.runner.managed.memoOf(c.HubID); !ok {
-			return
+	// The hub has not taken the connection, or has not handed it to this machine yet: its step cannot run, but the page
+	// must know one is coming (it asks again only while there is a step).
+	if c.HubPending || !s.assigned(*c) {
+		if _, waits := s.waits(*c); waits {
+			text := T("Waiting for the hub to assign the connection to this machine: the sign-in appears here after that",
+				"Жду, когда хаб закрепит подключение за этой машиной: после этого здесь появится вход")
+			if c.HubPending {
+				text = T("Waiting for the hub to save the connection: the sign-in appears here after that",
+					"Жду, когда хаб сохранит подключение: после этого здесь появится вход")
+			}
+			c.Next = &Step{Text: text}
 		}
+		return
 	}
 	conn, ok := Lookup(c.Connector)
 	if !ok {

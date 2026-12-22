@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/agent"
+	"github.com/ly-solutions/harnessly/internal/connectors"
 	"github.com/ly-solutions/harnessly/internal/egress"
 	"github.com/ly-solutions/harnessly/internal/gate"
 	"github.com/ly-solutions/harnessly/internal/locale"
@@ -574,11 +575,19 @@ func mcpRoutesOf(d deps, ms *mcpconn.Service, transport http.RoundTripper, confi
 	hub := &mcpconn.Hub{
 		S: ms, Results: filepath.Join(os.TempDir(), "harnessly-mcp-results"), Confirm: confirm,
 		NativeReads: func() []mcpconn.NativeRead {
-			list, err := connectorsFor(d).List()
+			list, err := connectorsFor(d).Listed()
 			if err != nil {
 				return nil
 			}
 			return localReadGuides(list)
+		},
+		NativeOffers: func() []mcpconn.NativeOffer {
+			// Without the list an account that is there would be offered anew.
+			list, err := connectorsFor(d).Listed()
+			if err != nil {
+				return nil
+			}
+			return ownConnectors(connectors.Catalog(), list)
 		},
 		Triggers: triggerPlanner(d), TriggerDraft: triggerDrafter(d), Webhooks: webhookPlanner(d), Remote: newHubConnections(d, callers...),
 		StrictAccounts: pageFeatures(os.Getenv("RUNTIME_WEB_FEATURES"))["unified-connections"],
@@ -828,9 +837,12 @@ func (p *mcpProxy) serve(w http.ResponseWriter, r *http.Request, rest string) {
 	defer res.Body.Close()
 	agent.Log("debug", "mcp proxy", agent.F{K: "id", V: id}, agent.F{K: "status", V: res.StatusCode})
 	if res.StatusCode == http.StatusUnauthorized {
-		// Still refused after a fresh sign-in: the person signs in again on the page. Not a 401, which the agent's
-		// CLI would take for its own sign-in to start.
+		// Still refused after a fresh sign-in: the person signs in again on the page, which now says so. Not a 401, which
+		// the agent's CLI would take for its own sign-in to start.
 		_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 64<<10))
+		if srv.Auth != mcpconn.AuthNone {
+			p.ms.Refused(srv, auth)
+		}
 		p.refuse(w, http.StatusConflict, "signin-required")
 		return
 	}

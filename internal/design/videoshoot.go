@@ -35,7 +35,13 @@ const (
 	// videoLoadMinFrames: a run of this many frames or fewer (a look at a frame, the check) is someone waiting for it
 	// and does not wait for the machine.
 	videoLoadMinFrames = 10
+	// videoCaptureRetries is how many times one scene is opened anew after the browser gave no answer to a frame.
+	videoCaptureRetries = 2
 )
+
+// videoCaptureWait bounds one picture. It takes a fraction of a second, seconds on a busy machine; Chrome now and then
+// never answers one at all, and then waiting longer does not help. A variable for the tests.
+var videoCaptureWait = time.Minute
 
 // videoTabSlots holds at most VideoRenderTabs video tabs open on this machine at once (the render's, the frame route's
 // and the check's together).
@@ -189,7 +195,7 @@ func (t *deckTab) capture() ([]byte, error) {
 	if t.lossless {
 		params = map[string]any{"format": "png", "optimizeForSpeed": true}
 	}
-	r, err := t.callLong("Page.captureScreenshot", params)
+	r, err := t.s.br.cdp.sendLong("Page.captureScreenshot", params, t.session, videoCaptureWait)
 	if err != nil {
 		return nil, err
 	}
@@ -209,7 +215,13 @@ func (l *Library) videoFrames(ctx context.Context, tab *deckTab, artifact string
 	if !f.Valid() {
 		return fmt.Errorf("unknown video format %q", f)
 	}
-	if err := tab.videoOpen(artifact, sc, f, draft); err != nil {
+	retries := videoCaptureRetries
+	err := tab.videoOpen(artifact, sc, f, draft)
+	if errors.Is(err, errCDPTimeout) && ctx.Err() == nil {
+		retries--
+		err = tab.videoOpen(artifact, sc, f, draft)
+	}
+	if err != nil {
 		return err
 	}
 	var prev []byte
@@ -224,24 +236,55 @@ func (l *Library) videoFrames(ctx context.Context, tab *deckTab, artifact string
 				return err
 			}
 		}
-		same, err := tab.videoSeek(ms)
-		if err != nil {
-			return err
-		}
 		shot := videoShot{I: i, T: ms}
-		if same && prev != nil {
-			shot.Image, shot.Same = prev, true
-		} else {
-			if shot.Image, err = tab.capture(); err != nil {
+		for {
+			var err error
+			if shot.Image, shot.Same, err = tab.videoDraw(ms, prev); err == nil {
+				break
+			}
+			if !errors.Is(err, errCDPTimeout) || ctx.Err() != nil {
 				return err
 			}
-			prev = shot.Image
+			if retries == 0 {
+				return videoStuck(sc, ms, err)
+			}
+			retries--
+			// The browser went silent on this frame. A frame depends on its time only, so the board opened anew gives the
+			// same one.
+			prev = nil
+			if err := tab.videoOpen(artifact, sc, f, draft); err != nil {
+				return videoStuck(sc, ms, err)
+			}
 		}
+		prev = shot.Image
 		if err := each(shot); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// videoDraw seeks the scene to ms and takes its picture; same: nothing changed since prev, which is the picture then.
+func (t *deckTab) videoDraw(ms int64, prev []byte) (image []byte, same bool, err error) {
+	if same, err = t.videoSeek(ms); err != nil {
+		return nil, false, err
+	}
+	if same && prev != nil {
+		return prev, true, nil
+	}
+	image, err = t.capture()
+	return image, false, err
+}
+
+// videoStuck names the frame the browser did not give, and the machine's load, the usual reason for it.
+func videoStuck(sc VideoScene, ms int64, err error) error {
+	load := ""
+	if v, ok := videoLoad(); ok {
+		load = locale.Pick(fmt.Sprintf("; the machine's load is %.1f on %d CPUs", v, runtime.NumCPU()),
+			fmt.Sprintf("; нагрузка машины %.1f на %d CPU", v, runtime.NumCPU()))
+	}
+	return fmt.Errorf(locale.Pick("The browser did not draw \"%s\" at %s, also after the scene was opened again. Start the render once more: what is drawn is kept%s: %w",
+		"Браузер не нарисовал «%s» на %s, и после повторного открытия сцены тоже. Запустите рендер ещё раз: готовые сцены сохранены%s: %w"), sc.Title, videoSecondsText(ms), load, err)
 }
 
 // videoLoad is the machine's load over the last minute; false when it cannot be read.

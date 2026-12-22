@@ -13,6 +13,7 @@ const doctorHelp = `harnessly doctor render [--json]
 harnessly doctor share [--library DIR] [--json]
 harnessly doctor preview [--json]
 harnessly doctor update [--json]
+harnessly doctor config [KEY] [--json]
 
 Checks that this machine can draw designs: renders a real picture (PNG) and a 2-second MP4 with the built-in engine's
 browser pipeline, then reads the video back with ffprobe (codec, length, size). Prints each step with its result; a
@@ -34,6 +35,13 @@ said, not failed: a reverse proxy or a balancer may stand there (docs/deploy.md,
 doctor update asks the running runtime where its updates come from: the update channel (RUNTIME_UPDATE_CHANNEL: stable,
 the default, or latest), the running version, the newest release of the channel, and the reason when the channel has
 no answer. A machine a hub carries follows its hub and has no channel (docs/update-channels.md).
+
+doctor config says where this machine keeps the secrets and the memory, whether it writes to other machines and syncs the
+profile, and why: what the hub's installation declared, the machine's own line, the person's choice, or what a machine does
+by itself. KEY is one of machines.safe, machines.memory, machines.messages, machines.profile, or providers (providers.<id> for one):
+the installation's model providers, with what keeps one out: a secret to put in the safe, your own switch, the policy
+file, an older agent; or checks (checks.<id> for one): the installation's machine checks, with what each said last, how long
+ago, and why one did not run. It runs none of them (docs/hub/installation.md).
 `
 
 // harnessly doctor render: the render kit's real check.
@@ -51,8 +59,11 @@ func (c *cli) doctor(args []string) error {
 	if args[0] == "update" {
 		return c.doctorUpdate(args[1:])
 	}
+	if args[0] == "config" {
+		return c.doctorConfig(args[1:])
+	}
 	if args[0] != "render" {
-		return usageErr("unknown doctor check %q (there are: render, share, preview, update)", args[0])
+		return usageErr("unknown doctor check %q (there are: render, share, preview, update, config)", args[0])
 	}
 	for _, a := range args[1:] {
 		if a != "--json" {

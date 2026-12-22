@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // The review of a GitHub pull request behind the same ReviewSource as GitLab's: the review threads at their lines
@@ -87,11 +88,35 @@ func (c *ghClient) send(ctx context.Context, method, path string, body, out any)
 
 // ghStatusErr is StatusErr with GitHub's way of saying the token lacks a scope.
 func ghStatusErr(res *Response) error {
+	if err := ghLimited(res); err != nil {
+		return err
+	}
 	// A classic token names its scopes; a fine-grained one names none and is refused like any other.
 	if scopes := res.Header.Get("X-OAuth-Scopes"); res.Status == http.StatusForbidden && scopes != "" && !strings.Contains(scopes, "repo") {
 		return &RejectedError{Message: "the token lacks the repo scope", reason: ErrDenied}
 	}
 	return StatusErr(res)
+}
+
+// ghLimited is the error of a request GitHub refused for its rate limit, nil for any other answer. The primary limit is a
+// 403 or a 429 with X-RateLimit-Remaining: 0, a secondary one a 403 with Retry-After or only the words: the token is good.
+func ghLimited(res *Response) error {
+	if res == nil || res.Status != http.StatusForbidden && res.Status != http.StatusTooManyRequests {
+		return nil
+	}
+	spent := res.Header.Get("X-RateLimit-Remaining") == "0"
+	wait := RetryAfter(res.Header.Get("Retry-After"))
+	message := cleanServiceMessage(serviceMessage(res.Body), res.credentials...)
+	if res.Status == http.StatusForbidden && !spent && wait == "" && !strings.Contains(strings.ToLower(message), "rate limit") {
+		return nil
+	}
+	if at, err := strconv.ParseInt(res.Header.Get("X-RateLimit-Reset"), 10, 64); err == nil && spent && wait == "" {
+		wait = "Retry at " + time.Unix(at, 0).UTC().Format(time.RFC3339)
+	}
+	if message != "" && wait != "" {
+		message = strings.TrimSuffix(message, ".") + ". "
+	}
+	return &RejectedError{Status: res.Status, Message: message + wait, reason: ErrRateLimited}
 }
 
 // gql is one GraphQL call; the first error GitHub names is the answer's error.
@@ -124,6 +149,8 @@ func (c *ghClient) gql(ctx context.Context, query string, vars map[string]any, o
 			return &RejectedError{Message: cleanServiceMessage(e.Message, c.token), reason: ErrNotFound}
 		case "FORBIDDEN":
 			return &RejectedError{Message: cleanServiceMessage(e.Message, c.token), reason: ErrDenied}
+		case "RATE_LIMITED", "RATE_LIMIT":
+			return &RejectedError{Message: cleanServiceMessage(e.Message, c.token), reason: ErrRateLimited}
 		case "INSUFFICIENT_SCOPES":
 			return &RejectedError{Message: "the token lacks the repo scope", reason: ErrDenied}
 		}

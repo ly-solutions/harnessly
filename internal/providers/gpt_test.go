@@ -510,6 +510,40 @@ func TestTheProxyRunsForTheProvidersWithoutTheSwitch(t *testing.T) {
 	}
 }
 
+// The agents of a provider's chats outlive the runtime: its next start brings their proxy up on the same port, with the
+// gpt switch off. A machine whose proxy never ran starts none.
+func TestTheProxyComesBackForTheProvidersAfterARestart(t *testing.T) {
+	ext := []ExtUpstream{{ID: "ds", Models: []ExtModel{{Name: "m", Alias: "ds--m"}}}}
+	g, _ := newGPT(t)
+	g.ExtRelayBase = "http://127.0.0.1:1" + ExtRelayPath
+	g.SetExt(ext)
+	g.Resume()
+	if g.extServed() {
+		t.Fatal("a proxy that never ran is started")
+	}
+	if _, _, err := g.ExtEndpoint(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	port, _ := g.savedPort()
+	g.Close()
+	if !portFree(port) {
+		t.Fatal("the proxy outlived its runtime")
+	}
+
+	next := &GPTProxy{Dir: g.Dir, OnFile: g.OnFile, OffFile: g.OffFile, Login: g.Login, RelayBase: g.RelayBase,
+		ExtRelayBase: g.ExtRelayBase, Install: g.Install, Command: g.Command}
+	t.Cleanup(next.Close)
+	next.SetExt(ext)
+	next.Resume()
+	key, _ := next.clientKey()
+	for until := time.Now().Add(10 * time.Second); !proxyAnswers(context.Background(), port, key); {
+		if time.Now().After(until) {
+			t.Fatal("nothing answers on the port the chats have")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
 // The key of the proxy never leaves for the provider's address: a proxied profile has no credential to send there.
 func TestAProxiedProfileHasNoCredential(t *testing.T) {
 	g, _ := newGPT(t)
@@ -548,6 +582,10 @@ func TestGPTAccountBridgeIsolatedFromDefault(t *testing.T) {
 	}
 	if !st.Ready(id) || !st.Ready("cx-work") {
 		t.Fatal("both CLI routes should be ready")
+	}
+	// Only the CLI on its own home speaks of its plan's limits in its own words.
+	if l := (Launcher{Store: st}); !l.OwnPlan("cx-work") || l.OwnPlan(id) || l.OwnPlan("gpt") || l.OwnPlan("xai") {
+		t.Fatal("whose plan a profile runs on")
 	}
 	proxy := st.SwitchOf(id).(*GPTProxy)
 	if proxy == g || proxy.Dir == g.Dir || proxy.Secret() == g.Secret() || proxy.Login.Path != filepath.Join(home, "auth.json") {

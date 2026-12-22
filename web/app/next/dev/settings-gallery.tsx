@@ -1,4 +1,4 @@
-// The redesigned 7-section Settings on mock data (?dev=settings&section=models|look|hosts|more&theme=dark|light).
+// The redesigned 7-section Settings on mock data (?dev=settings&section=models|look|hosts|voice|more&theme=dark|light).
 import '@/next/styles/tokens.css';
 import '@/next/styles/base.css';
 import '@/next/styles/shell.css';
@@ -19,10 +19,17 @@ import GptSwitch from '@/next/features/providers/gpt-switch';
 import InterfacePage, { ThemesSubPage } from '@/next/features/settings/interface-page';
 import { HostDetailPage, HostsListPage } from '@/next/features/settings/hosts-page';
 import MorePage from '@/next/features/settings/more-page';
+import VoiceSection from '@/next/features/settings/voice-section';
 import AccountScreen from '@/next/features/connections/account-screen';
 import type { ConnectionAccount } from '@/next/features/connections/account-inventory';
 import { Group, LinkRow, SwitchRow } from '@/next/features/settings/rows';
-import { DEFAULT_LIMIT_RESET, type LimitResetSettings } from '@/next/stores/me';
+import {
+  DEFAULT_LIMIT_RESET,
+  withVoiceEngine,
+  type LimitResetSettings,
+  type VoiceSettings,
+} from '@/next/stores/me';
+import { DEFAULT_VOICE_PREFS } from '@/next/stores/voice';
 import { DEFAULT_FEED_KINDS } from '@/next/stores/feed-kinds';
 import type { TPalette } from '@/platform/theme';
 import { pinLocale } from '@/next/i18n';
@@ -110,6 +117,8 @@ const Gallery = () => {
   const [topTabs, setTopTabs] = useState(true);
   const [paneAuto, setPaneAuto] = useState(true);
   const [enterSends, setEnterSends] = useState(true);
+  // An account that had picked the ChatGPT plan before words while speaking: picking another model and back asks anew.
+  const [voice, setVoice] = useState<VoiceSettings>({ engine: 'chatgpt', words: [] });
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme === 'light' ? 'light' : 'dark';
@@ -424,11 +433,11 @@ const Gallery = () => {
             fixable: false,
           },
           {
-            id: 'apps_boundary',
+            id: 'apps_boundary_kernel',
             ok: false,
             title: 'Изоляция',
             detail: 'kernel Landlock v4, нужно 6',
-            fixCommand: 'sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict',
+            fixCommand: '',
             fixable: false,
           },
           {
@@ -469,12 +478,16 @@ const Gallery = () => {
         idleStop="2h"
         limitContinue="on"
         restartContinue="on"
+        autoTitles="on"
+        nextPrompt="everywhere"
         delegation={{ maxChildren: 4, anyChat: true, delivery: 'step' }}
         onOpenHost={(id) => setItem(id)}
         onMakeMain={() => {}}
         onIdleStop={() => {}}
         onLimitContinue={() => {}}
         onRestartContinue={() => {}}
+        onAutoTitles={() => {}}
+        onNextPrompt={() => {}}
         onDelegation={() => {}}
       />
     );
@@ -584,6 +597,36 @@ const Gallery = () => {
         catalog={null}
         waiting={null}
         manage={() => null}
+      />
+    );
+  } else if (section === 'voice') {
+    body = (
+      <VoiceSection
+        engine={null}
+        prefs={DEFAULT_VOICE_PREFS}
+        microphones={null}
+        modelBusy={false}
+        engineBusy={false}
+        voice={voice}
+        speechKeys={{
+          openai: { configured: true, tail: '….abcd' },
+          yandex: { configured: false, tail: null },
+          'yandex-folder': { configured: false, tail: null },
+          chatgpt: true,
+        }}
+        voiceBusy={false}
+        onVoiceEngine={(next) => setVoice(withVoiceEngine(voice, next))}
+        onLive={(live) => setVoice({ ...voice, live })}
+        onWords={async (words) => {
+          setVoice({ ...voice, words });
+          return null;
+        }}
+        onDevice={() => {}}
+        onLang={() => {}}
+        onModel={() => {}}
+        onBuiltin={() => {}}
+        onRemote={async () => null}
+        onCopyInstall={() => {}}
       />
     );
   } else if (section === 'antigravity') {

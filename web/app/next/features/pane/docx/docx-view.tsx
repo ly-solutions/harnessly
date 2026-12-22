@@ -1,10 +1,10 @@
 // A Word file in the pane: a sheet of paper with the file's own text, typed into in place. A change goes into the file's XML at
 // once and to the disk a moment later; what is not text stays in the file as it came. Its own chunk.
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef } from 'react';
-import type { MachineId } from '@/next/protocol/v2';
+import type { ConvId, MachineId } from '@/next/protocol/v2';
 import { t } from '@/next/i18n';
-import LoadFailed from '@/next/ui/load-failed';
 import { parsePagePlace } from '@/next/features/pane/file-place';
+import FileFailed from '@/next/features/pane/file-failed';
 import FileHistory from '@/next/features/pane/file-history';
 import { passageSelection, type IFileSelection } from '@/next/features/pane/file-selection';
 import { SAVE, SaveConflict, SaveWord } from '@/next/features/pane/file-save-state';
@@ -31,9 +31,11 @@ import { HeadTools } from '@/next/features/pane/pane-head';
 
 export interface IDocxViewProps {
   machine: MachineId;
+  conv: ConvId;
   path: string;
   src: string;
   name: string;
+  saveHref: string;
   onSelection?: (selection: IFileSelection | null) => void;
   /** A paragraph, from 1, the agent asked to show; onPlaced when it is there. */
   place?: string | null;
@@ -49,8 +51,18 @@ const DOCX: IOfficeKind<IDocxBook, readonly string[]> = {
 
 const REPORT_PAUSE_MS = 200;
 
-const DocxView = ({ machine, path, src, name, onSelection, place, onPlaced }: IDocxViewProps) => {
-  const file = useOfficeFile({ machine, path, src, kind: DOCX });
+const DocxView = ({
+  machine,
+  conv,
+  path,
+  src,
+  name,
+  saveHref,
+  onSelection,
+  place,
+  onPlaced,
+}: IDocxViewProps) => {
+  const file = useOfficeFile({ machine, path, src, kind: DOCX, conv });
   const { book, touch } = file;
   const scroller = useRef<HTMLDivElement | null>(null);
   const page = useRef<HTMLDivElement | null>(null);
@@ -147,7 +159,17 @@ const DocxView = ({ machine, path, src, name, onSelection, place, onPlaced }: ID
   }, [place, ready]);
 
   if (file.failed !== null)
-    return <LoadFailed title={t('next.docx.failed')} reason={file.failed} onRetry={file.reload} />;
+    return (
+      <FileFailed
+        machine={machine}
+        conv={conv}
+        path={path}
+        fault={file.failed}
+        title={t('next.docx.failed')}
+        saveHref={saveHref}
+        onRetry={file.reload}
+      />
+    );
 
   return (
     <div className="hx-docx">

@@ -84,6 +84,30 @@ func Known(provider string) bool { return len(providerHosts[provider]) > 0 }
 // one light request to the API. proxy is the proxy to go through, nil for direct. No country logic and no judging of
 // the answer beyond ok, network and rejected.
 func (c *Checker) Check(ctx context.Context, provider string, proxy *ProxyURL) hubproto.ProviderCheck {
+	res := c.CheckHosts(ctx, provider, proxy)
+	if res.Verdict != hubproto.VerdictOK {
+		return res
+	}
+	rctx, cancel := context.WithTimeout(ctx, perHost)
+	defer cancel()
+	status, body, err := c.lightRequest(rctx, c.request(provider), proxy, nil)
+	if err != nil {
+		msg := describe(err)
+		res.Verdict, res.Detail = hubproto.VerdictNetwork, &msg
+		return res
+	}
+	res.Status = &status
+	if lightOK(status, body) {
+		return res
+	}
+	res.Verdict = hubproto.VerdictRejected
+	text := cutText(strings.TrimSpace(body), 300)
+	res.Detail = &text
+	return res
+}
+
+// CheckHosts is Check without the request: DNS, TCP and TLS to each host.
+func (c *Checker) CheckHosts(ctx context.Context, provider string, proxy *ProxyURL) hubproto.ProviderCheck {
 	res := hubproto.ProviderCheck{Provider: provider, Via: "direct", At: c.now().UnixMilli(), Hosts: []hubproto.HostCheck{}}
 	if proxy != nil {
 		res.Via = "proxy"
@@ -114,23 +138,7 @@ func (c *Checker) Check(ctx context.Context, provider string, proxy *ProxyURL) h
 			return res
 		}
 	}
-	res.Host = hosts[0]
-	rctx, cancel := context.WithTimeout(ctx, perHost)
-	defer cancel()
-	status, body, err := c.lightRequest(rctx, c.request(provider), proxy, nil)
-	if err != nil {
-		msg := describe(err)
-		res.Verdict, res.Detail = hubproto.VerdictNetwork, &msg
-		return res
-	}
-	res.Status = &status
-	if lightOK(status, body) {
-		res.Verdict = hubproto.VerdictOK
-		return res
-	}
-	res.Verdict = hubproto.VerdictRejected
-	text := cutText(strings.TrimSpace(body), 300)
-	res.Detail = &text
+	res.Verdict, res.Host = hubproto.VerdictOK, hosts[0]
 	return res
 }
 
@@ -220,7 +228,6 @@ func (c *Checker) checkHost(ctx context.Context, host string, proxy *ProxyURL) h
 		res.DNS, res.TCP = true, true
 	} else {
 		dial := c.dialer()
-		address := target
 		if net.ParseIP(host) == nil {
 			lookup := c.LookupHost
 			if lookup == nil {
@@ -233,11 +240,13 @@ func (c *Checker) checkHost(ctx context.Context, host string, proxy *ProxyURL) h
 				}
 				return done(lerr)
 			}
-			// Dial the address found, so the TCP step is only TCP.
-			address = net.JoinHostPort(addrs[0], "443")
+			// Dial the addresses found, so the TCP step is only TCP.
+			res.DNS = true
+			conn, err = dialEither(ctx, dial, addrs)
+		} else {
+			res.DNS = true
+			conn, err = dial(ctx, "tcp", target)
 		}
-		res.DNS = true
-		conn, err = dial(ctx, "tcp", address)
 		if err != nil {
 			return done(err)
 		}
@@ -253,6 +262,51 @@ func (c *Checker) checkHost(ctx context.Context, host string, proxy *ProxyURL) h
 	}
 	res.TLS = true
 	return done(nil)
+}
+
+// dialEither connects to the first address of each family at once and keeps the connection that opens first, as the
+// agents' own clients do: a machine with a dead IPv6 route is not cut off. The error is the first address's.
+func dialEither(ctx context.Context, dial dialFunc, addrs []string) (net.Conn, error) {
+	isV4 := func(addr string) bool { ip := net.ParseIP(addr); return ip != nil && ip.To4() != nil }
+	tries := addrs[:1:1]
+	for _, addr := range addrs[1:] {
+		if isV4(addr) != isV4(addrs[0]) {
+			tries = append(tries, addr)
+			break
+		}
+	}
+	type result struct {
+		at   int
+		conn net.Conn
+		err  error
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	results := make(chan result, len(tries))
+	for i, addr := range tries {
+		go func() {
+			conn, err := dial(ctx, "tcp", net.JoinHostPort(addr, "443"))
+			results <- result{i, conn, err}
+		}()
+	}
+	var firstErr error
+	for left := len(tries) - 1; left >= 0; left-- {
+		r := <-results
+		if r.err == nil {
+			go func() {
+				for range left {
+					if late := <-results; late.err == nil {
+						_ = late.conn.Close()
+					}
+				}
+			}()
+			return r.conn, nil
+		}
+		if r.at == 0 {
+			firstErr = r.err
+		}
+	}
+	return nil, firstErr
 }
 
 // dialThrough opens a connection to target through the proxy.

@@ -9,6 +9,7 @@
 // it outlives the browser and the machine: the audio for 30 days, the text for good.
 import { createKeyedStore, sameItems, useAll } from '@/next/core/store';
 import { uuidv7 } from '@/next/core/ids';
+import type { IHeard } from '@/next/features/composer/dictated-text';
 import type { MachineId, Ms } from '@/next/protocol/v2';
 import { meStore, personKey, useMe } from '@/next/stores/me';
 import { deleteCloudTake, patchCloudTake, putCloudTake } from '@/next/features/composer/voice-cloud';
@@ -34,6 +35,8 @@ export interface VoiceTake {
   state: TakeState;
   /** What was recognized; null until then. */
   text: string | null;
+  /** What a dictation that broke off had put into its field: the whole text takes its place later. */
+  heard?: IHeard;
   audio: Blob;
   /** The cluster has its audio (and its state and text as of the last write there). */
   cloud?: boolean;
@@ -195,10 +198,10 @@ export const recordTake = (id: string, chunks: Blob[]) => {
   write({ ...take, seen: now, ms: now - take.at, audio: new Blob(chunks, { type: take.mime }) });
 };
 
-export const failTake = (id: string) => {
+export const failTake = (id: string, heard?: IHeard) => {
   const take = takesStore.get(id);
   if (!take || take.state === 'done') return;
-  write({ ...take, state: 'failed' });
+  write({ ...take, state: 'failed', ...(heard ? { heard } : {}) });
   void sync(id);
 };
 

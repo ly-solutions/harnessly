@@ -354,3 +354,69 @@ describe('the variables of a launch', () => {
     expect(screen.queryByLabelText('ANTHROPIC_BASE_URL')).toBeNull();
   });
 });
+
+describe('what the installation declares', () => {
+  // The runtime answers in its own language and sends both (internal/extproviders: Texts).
+  const about = (en: string, ru: string) => ({
+    description: ru,
+    texts: { title: { en: 'Company gateway', ru: 'Шлюз компании' }, description: { en, ru } },
+  });
+  const read = (over: object) => {
+    const got = readExtRegistry({ ...answer, ...over });
+    if (isRefused(got)) throw new Error('refused');
+    return got;
+  };
+  const gateway = {
+    id: 'company-gateway',
+    name: 'Шлюз компании',
+    baseUrl: 'https://llm.example.com/v1',
+    api: 'openai',
+    source: 'installation',
+    ...about('For work code', 'Для рабочего кода'),
+  };
+  const show = (got: IExtRegistry) =>
+    render(<ExtProvidersSection state={{ k: 'ready', ...got }} usage={null} {...actions()} />);
+  const card = (name: string) => screen.getByText(name).closest('.hx-pcard') ?? document.body;
+  afterEach(() => pinLocale('en'));
+
+  it('shows a preset with its own line in the page’s language, and one without as before', () => {
+    show(read({ presets: [gateway, ...answer.presets] }));
+    expect(screen.getByText('For work code')).toBeTruthy();
+    expect(screen.queryByText('Для рабочего кода')).toBeNull();
+    expect(card('Groq').textContent).toContain('For summaries and suggestions');
+    cleanup();
+    pinLocale('ru');
+    show(read({ presets: [gateway, ...answer.presets] }));
+    expect(screen.getByText('Для рабочего кода')).toBeTruthy();
+  });
+
+  it('takes the one text there is when the installation wrote it in one language', () => {
+    const one = { ...gateway, description: 'Для кода', texts: { description: { ru: 'Для кода' } } };
+    show(read({ presets: [one] }));
+    expect(screen.getByText('Для кода')).toBeTruthy();
+  });
+
+  it('says what a managed provider is for before the sentence that was there', async () => {
+    const managed = { ...answer.providers[0], managed: true };
+    show(read({ providers: [{ ...managed, ...about('For work code', 'Для кода') }] }));
+    fireEvent.click(screen.getByRole('button', { name: /DeepSeek.*model/ }));
+    const hint = await screen.findByText(/comes from the team's environment/);
+    expect(hint.textContent).toMatch(
+      /^For work code\. This provider comes from the team's environment: api\.deepseek\.com\./,
+    );
+    cleanup();
+    show(read({ providers: [managed] }));
+    fireEvent.click(screen.getByRole('button', { name: /DeepSeek.*model/ }));
+    expect((await screen.findByText(/comes from the team's environment/)).textContent).toMatch(
+      /^This provider/,
+    );
+  });
+
+  it('reads an older runtime, and texts it does not know, as no words at all', () => {
+    expect(read({}).presets[0]).not.toHaveProperty('about');
+    expect(read({}).providers[0]).not.toHaveProperty('about');
+    expect(read({ presets: [{ ...gateway, description: 7, texts: 'x' }] }).presets[0]).not.toHaveProperty(
+      'about',
+    );
+  });
+});

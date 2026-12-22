@@ -100,7 +100,8 @@ machine**: a second request gets 409 `op_busy`.
 `{ machineId, ops: Op[] }`.
 `POST /api/machines/{id}/ops/{opId}/cancel` (manager) cancels an operation that waits for chats (`restart_*` with
 `when=after_chats` or `drain`); 200 `{ op }`, 409 `not_cancellable` for anything else, 409 `op_finished` when it is over,
-422 `drain_unsupported` when the agent is too old to be asked.
+422 `drain_unsupported` when the agent is too old to be asked. An operation the agent does not know any more is
+cancelled too; if its restart was over already, the answer carries how it ended.
 
 ### Move to another tenant
 
@@ -138,8 +139,10 @@ Limits worth knowing:
 
 - A `restart_machine` that waits for chats is written off (`failed`) if the hub restarts in the meantime; it is not
   resumed.
-- A link lost during a drain is only cleaned up by the stale reaper: a restart that waits more than 24 hours, or a call
-  that never reached the provider for 5 minutes, is failed.
+- Once a minute the hub asks a machine that is online how its unfinished restart stands. So the end of a restart that
+  came while the link was down is learned late rather than lost, and a restart the agent does not know any more (it was
+  restarted itself) is `failed`. An agent too old to be asked is left to `cancel` and to the stale reaper: a restart
+  that waits more than 24 hours, or a call that never reached the provider for 5 minutes, is failed.
 - The hub asks a provider about an operation until it finishes, for at most 30 minutes or 8 failed answers in a row.
 - Counting chats is best effort: the number comes from the runtime when it answers and from the hub's own sessions
   otherwise.
@@ -156,6 +159,65 @@ The hub keeps only the last reading of each window per machine (table `machine_p
 organization has the feature on, deleted with the machine's space). Efficiency reads it: the person's `limit.weekUsedPct`
 and `limit.resetsAt` on the personal screen are the fullest `seven_day` window of Claude among the machines the person
 made, from a reading no older than two hours; with none, both are `null`.
+
+### The limits of every account
+
+The runtime keeps the limits of each account of its machine and answers them in `GET <platform api>/machines`:
+`limits.claude`, `limits.codex` and `limits.antigravity` are the agents' own sign-ins, `limits.profiles` has one entry
+for every other account (`cx-<id>` one more sign-in of Codex, a subscription such as `glm` or `kimi-code`,
+`api:<preset>/<provider>` a provider by API). A window has the share used, its reset and when it was read; `extra` lists
+the windows of one model or of a pool of models. A provider that tells nothing has no window, and the page says «not
+known».
+
+| Account | How often it is asked | By hand, no oftener than |
+| --- | --- | --- |
+| Codex, each sign-in | 2 minutes | 1 minute |
+| Claude | 5 minutes, while a chat of Claude runs | 2.5 minutes |
+| Antigravity | 3 minutes | 1.5 minutes |
+| subscriptions and providers by API | 5 minutes, while a page looks | 2.5 minutes |
+
+`POST <platform api>/limits/refresh` `{accounts: ["claude", "cx-…"]}` (a page session, same origin; no list: every
+account) asks at once and answers `{accounts: [{key, state, nextAt?}]}`: `read`, `wait` (asked lately, or the provider
+wants to be left alone; `nextAt` is when it may be asked, epoch ms), `failed`, `expired` (the token ran out and the CLI
+renews it when it next runs) or `none` (no sign-in, or the provider tells no limits). A 429 is honoured as long as its
+`Retry-After` says (a day at most), and at least 15 minutes, by the timer and by hand. After a sign-in or a sign-out on
+the page the numbers of the last account are dropped and the new one is asked at once; a sign-in made in a terminal is
+noticed the next time the account is asked.
+
+In Settings each account has its windows under its card, on the page of its provider, with the reset in the person's own
+time zone. The group «On other machines» lists the same provider's accounts on the person's other machines by the
+machine's name; one that is offline shows what the hub last heard of it and cannot be refreshed.
+
+### The news of Codex resets
+
+OpenAI sometimes gives everybody their Codex limits back outside the schedule. It says so in posts of the Codex team on
+X and has no feed for it: its status page and the Codex changelog do not carry resets, and its help calls them
+promotional, with no schedule. Independent sites collect the posts. The hub, or a runtime that serves its own page, asks
+one of them and shows the news next to the Codex limits.
+
+| Source, in this order | Key | Terms |
+| --- | --- | --- |
+| `https://codex-resets.com/api/v1/status` ([API](https://codex-resets.com/api)) | none | free, with a link back |
+| `https://gpt-resets.com/api/v1/status` ([API](https://gpt-resets.com/api)), when the first does not answer | none | CC BY 4.0, with a link back |
+
+Neither is affiliated with OpenAI. `HUB_CODEX_RESETS_URL` and `RUNTIME_CODEX_RESETS_URL` name other addresses of the same
+format, or `off`.
+
+- Nobody is asked until a page is open whose person has Codex on one of their machines (the notice below needs it), or
+  Codex's page of Settings. One answer serves everybody for 30 minutes; after a failure the next try waits 10
+  minutes, then longer, up to 2 hours, and a source's `Retry-After` is honoured. The browser never asks a source.
+- The request is a plain `GET` without a cookie, a key or a word about the person, the machine or its accounts.
+- `GET /api/v2/codex-resets` answers `{on, announced?, last?, forecast?, source?, checkedAt?, failed?}`. `announced` and
+  `last` are `{id, kind: full|partial|banked, at, for?, text?, url?, observed?}`: `for` is the time the source read in the
+  announcement, `observed` a reset nobody announced. `forecast` is the source's guess and is shown as a forecast. Times
+  are epoch ms.
+- The post's words are somebody else's: plain text of 280 characters at most, without links; a link leads to X, OpenAI or
+  the source only. An answer of another format, or of a source that stood still for a day, is a failure and not «nothing
+  announced»; after a day without any answer the page says «not known».
+- The news never changes the limits: those come from the provider alone.
+- The page shows it on Codex's page of Settings and, while a reset is announced or has just been, in the card of the
+  limits in a chat. A new reset makes one notice in a browser whose person has Codex on one of their machines: the
+  announcement, or the reset itself when nothing was announced before it. A forecast makes none.
 
 ## Load
 

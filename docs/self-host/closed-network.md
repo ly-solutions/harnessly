@@ -18,6 +18,7 @@ Example names below are `example.corp`.
 | demo projects | `fonts.googleapis.com` | the sample decks and sites | Cosmetic: the page falls back to system fonts. Delete the demo or ignore it |
 | Connections | the hosts of the services you connect (`github.com`, a GitLab, …) | boards, repositories, documents | Only what you connect; internal services are listed in the network policy below |
 | apps | what an app's `.mcp.json` names | the app's own backend | Your service; listed in the network policy below |
+| hub, or a runtime with a page of its own | `codex-resets.com`, else `gpt-resets.com` | the news of Codex resets, asked while a page of a person with Codex is open | `HUB_CODEX_RESETS_URL=off` and `RUNTIME_CODEX_RESETS_URL=off`, or the address of your mirror |
 | hub | your OIDC provider, your SMTP | sign-in | Inside: see «Hub sign-in» |
 
 `harnessly selftest` and Settings → General → «Проверка машины» show what of this the machine can reach.

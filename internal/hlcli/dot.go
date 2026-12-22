@@ -234,42 +234,57 @@ func (c *cli) dotReplay(op string, args []string) error {
 	return nil
 }
 
-// dotDocument publishes what the run prepared for the person (--doc-title with --doc-md or --doc-html) as a document only
-// they see, and returns its card; nil when the report brings none. It is the one thing a read-only run may make: the
-// text comes in the report's own arguments, so the run needs no right to write files or run anything else.
-func (c *cli) dotDocument(v map[string]string, runID string) (map[string]any, error) {
-	title, content, format := strings.TrimSpace(v["doc-title"]), v["doc-md"], "md"
-	if html := v["doc-html"]; strings.TrimSpace(html) != "" {
-		if strings.TrimSpace(content) != "" {
-			return nil, usageErr("give --doc-md or --doc-html, not both")
-		}
-		content, format = html, "html"
+// dotReportDoc is the document a report brings: what the run prepared for the person (--doc-title with --doc-md or
+// --doc-html).
+type dotReportDoc struct{ title, content, format string }
+
+// readDotDocument reads the document of a report and what is wrong with its flags; an empty content is no document.
+func readDotDocument(v map[string]string, runID string) (doc dotReportDoc, problems []string) {
+	doc = dotReportDoc{title: strings.TrimSpace(v["doc-title"]), content: v["doc-md"], format: "md"}
+	bad := func(field, want, example string) {
+		problems = append(problems, dotreport.Problem(field, want, example))
 	}
-	if strings.TrimSpace(content) == "" {
-		if title != "" {
-			return nil, usageErr("--doc-title needs the document itself: --doc-md or --doc-html")
-		}
-		return nil, nil
-	}
+	html := v["doc-html"]
 	switch {
-	case title == "":
-		return nil, usageErr("a document needs --doc-title")
-	case v["result"] != "":
-		return nil, usageErr("the document is the report's card: leave --result out")
-	case strings.EqualFold(strings.TrimSpace(v["outcome"]), "quiet"):
-		return nil, usageErr("a quiet report carries no document")
-	case strings.HasPrefix(runID, hubproto.DotReplayRunPrefix):
-		return nil, usageErr("a replay makes no documents")
+	case strings.TrimSpace(html) != "" && strings.TrimSpace(doc.content) != "":
+		bad("--doc-md, --doc-html", "только одно из двух", "--doc-title 'Итоги встречи' --doc-md '# Итоги'")
+	case strings.TrimSpace(html) != "":
+		doc.content, doc.format = html, "html"
 	}
+	if strings.TrimSpace(doc.content) == "" {
+		if doc.title != "" {
+			bad("--doc-title", "вместе с самим документом: --doc-md или --doc-html", "--doc-title 'Итоги встречи' --doc-md '# Итоги'")
+		}
+		return dotReportDoc{}, problems
+	}
+	if doc.title == "" {
+		bad("--doc-title", "название документа", "--doc-title 'Итоги встречи'")
+	}
+	if v["result"] != "" {
+		bad("--result", "без него: документ и есть карточка отчёта", "--doc-title 'Итоги встречи' --doc-md '# Итоги'")
+	}
+	if strings.EqualFold(strings.TrimSpace(v["outcome"]), "quiet") {
+		bad("--outcome", "не quiet: тихий отчёт документа не несёт", "убери --outcome quiet или --doc-*")
+	}
+	if strings.HasPrefix(runID, hubproto.DotReplayRunPrefix) {
+		bad("--doc-title", "не в прогоне дня: он документов не делает", "убери --doc-*")
+	}
+	return doc, problems
+}
+
+// publishDotDocument publishes a report's document as one only the person sees, and returns its card. It is the one thing
+// a read-only run may make: the text comes in the report's own arguments, so the run needs no right to write files or
+// run anything else.
+func (c *cli) publishDotDocument(doc dotReportDoc) (map[string]any, error) {
 	base := c.docsBase()
 	if base == "" {
 		return nil, fail("this machine has no documents: send the report without --doc-*")
 	}
-	out, _, err := c.sendDoc(map[string]any{"title": title, "format": format, "content": content, "visibility": "private"})
+	out, _, err := c.sendDoc(map[string]any{"title": doc.title, "format": doc.format, "content": doc.content, "visibility": "private"})
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"kind": "doc", "title": title, "url": base + "/a/" + out.Slug}, nil
+	return map[string]any{"kind": "doc", "title": doc.title, "url": base + "/a/" + out.Slug}, nil
 }
 
 func (c *cli) dotReport(args []string) error {
@@ -323,11 +338,15 @@ func (c *cli) dotReport(args []string) error {
 	if len(f.pos) > 0 {
 		return usageErr("dot report takes no words besides its options: --summary TEXT [--outcome quiet|urgent] [--body TEXT] [--watch-title TEXT --watch-wake TIME] [--watch-done ID] [--draft TEXT]")
 	}
+	// What is wrong with the flags is told in one answer: each refusal costs the run a turn.
+	var form []string
+	bad := func(field, want, example string) { form = append(form, dotreport.Problem(field, want, example)) }
 	outcome := strings.ToLower(strings.TrimSpace(f.values["outcome"]))
 	switch outcome {
 	case "", "quiet", "urgent", "start_task", "thread_summary":
 	default:
-		return usageErr("--outcome is quiet, urgent, start_task, or thread_summary")
+		bad("--outcome", "quiet, urgent, start_task или thread_summary; обычный пункт — без флага", "--outcome quiet")
+		outcome = ""
 	}
 	summary := strings.TrimSpace(f.values["summary"])
 	runID, token, port, checked, err := c.dotRun()
@@ -335,7 +354,7 @@ func (c *cli) dotReport(args []string) error {
 		return err
 	}
 	if !checked && summary == "" && outcome != "quiet" {
-		return usageErr("dot report needs --summary: one line of what the run found")
+		bad("--summary", "одна строка о том, что нашёл запуск", "--summary 'Олег ждёт итог по рассылке'")
 	}
 	var artifacts []map[string]any
 	if checked || f.values["action"] != "" || f.values["source"] != "" || f.values["source-name"] != "" || f.values["source-at"] != "" {
@@ -344,7 +363,7 @@ func (c *cli) dotReport(args []string) error {
 	}
 	if area := strings.ToLower(strings.TrimSpace(f.values["area"])); area != "" {
 		if !checked && area != "work" && area != "life" {
-			return usageErr("--area is work or life")
+			bad("--area", "work или life", "--area work")
 		}
 		artifacts = append(artifacts, map[string]any{"kind": "area", "value": area})
 	}
@@ -355,22 +374,22 @@ func (c *cli) dotReport(args []string) error {
 	if raw := strings.TrimSpace(f.values["layers"]); raw != "" {
 		var layers map[string]any
 		if len(raw) > 16<<10 || json.Unmarshal([]byte(raw), &layers) != nil || layers == nil {
-			return usageErr(`--layers expects a JSON object up to 16 KiB: {"signals":[],"context":"","action":[],"temporal":[],"knowledge":[],"state":[],"attention":{}}`)
+			bad("--layers", "JSON-объект до 16 КиБ", `--layers '{"signals":[],"context":"","action":[],"temporal":[],"knowledge":[],"state":[],"attention":{"importance":3,"confidence":0.9,"novelty":0.5,"relevance":0.5}}'`)
+		} else {
+			artifacts = append(artifacts, map[string]any{"kind": dotreport.LayersKind, "layers": layers})
 		}
-		artifacts = append(artifacts, map[string]any{"kind": dotreport.LayersKind, "layers": layers})
 	}
 	if raw := strings.TrimSpace(f.values["ask"]); raw != "" {
 		// A question to the person: one object or a list; the hub queues and merges them.
 		var one map[string]any
 		var many []map[string]any
 		switch {
-		case len(raw) > 8<<10:
-			return usageErr("--ask is up to 8 KiB")
-		case json.Unmarshal([]byte(raw), &one) == nil && one != nil:
+		case len(raw) <= 8<<10 && json.Unmarshal([]byte(raw), &one) == nil && one != nil:
 			many = []map[string]any{one}
-		case json.Unmarshal([]byte(raw), &many) == nil:
+		case len(raw) <= 8<<10 && json.Unmarshal([]byte(raw), &many) == nil:
 		default:
-			return usageErr(`--ask expects {"text":"…","subject":"…","case":"dw_…","why":"…","default":"…","tried":["…"],"urgent":false} or a list of them`)
+			many = nil
+			bad("--ask", "JSON-объект вопроса или список таких, до 8 КиБ", `--ask '{"text":"Кто такой Жорен?","subject":"Жорен","case":"dw_…","why":"чтобы понимать его сообщения","default":"организатор","tried":["чат, 60 сообщений"],"urgent":false}'`)
 		}
 		for _, q := range many {
 			artifacts = append(artifacts, map[string]any{"kind": dotreport.QuestionKind, "question": q})
@@ -379,32 +398,42 @@ func (c *cli) dotReport(args []string) error {
 	if raw := strings.TrimSpace(f.values["answers"]); raw != "" {
 		var answers map[string]any
 		if len(raw) > 8<<10 || json.Unmarshal([]byte(raw), &answers) != nil || answers == nil {
-			return usageErr(`--answers expects {"q_…":"ответ человека"}`)
+			bad("--answers", "JSON-объект «id вопроса — ответ», до 8 КиБ", `--answers '{"q_1":"да, это организатор"}'`)
+		} else {
+			artifacts = append(artifacts, map[string]any{"kind": dotreport.AnswersKind, "answers": answers})
 		}
-		artifacts = append(artifacts, map[string]any{"kind": dotreport.AnswersKind, "answers": answers})
 	}
 	if raw := strings.TrimSpace(f.values["importance"]); raw != "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil || n < 1 || n > 5 {
-			return usageErr("--importance is 1 to 5")
+			bad("--importance", "целое число от 1 до 5", "--importance 3 --why 'сегодня срок'")
+		} else {
+			artifacts = append(artifacts, map[string]any{"kind": "importance", "value": n, "why": strings.TrimSpace(f.values["why"])})
 		}
-		artifacts = append(artifacts, map[string]any{"kind": "importance", "value": n, "why": strings.TrimSpace(f.values["why"])})
 	}
-	if made, err := c.dotDocument(f.values, runID); err != nil {
-		return err
-	} else if made != nil {
-		artifacts = append(artifacts, map[string]any{"kind": "dot_result", "result": made})
+	// What a report makes (its document, its widget) is made after its flags are known to be right.
+	var effects []func() error
+	doc, docProblems := readDotDocument(f.values, runID)
+	form = append(form, docProblems...)
+	if doc.content != "" && len(docProblems) == 0 {
+		card := map[string]any{"kind": "dot_result"}
+		artifacts = append(artifacts, card)
+		effects = append(effects, func() error {
+			made, err := c.publishDotDocument(doc)
+			card["result"] = made
+			return err
+		})
 	}
 	if raw := f.values["result"]; raw != "" {
 		if !checked && outcome == "quiet" {
-			return usageErr("--outcome quiet несовместим с --result")
+			bad("--result", "не вместе с --outcome quiet: тихий отчёт карточки не несёт", "убери --result или --outcome quiet")
 		}
 		var result map[string]any
 		switch {
 		case len(raw) > widgetcatalog.MaxTreeBytes || json.Unmarshal([]byte(raw), &result) != nil ||
 			(result["kind"] == nil && !widgetcatalog.IsWidget(result)):
 			if !checked {
-				return usageErr("--result expects a widget tree, a catalog block, or a typed JSON object up to 32 KiB")
+				bad("--result", "дерево виджета, блок каталога или объект с kind, JSON до 32 КиБ", `--result '{"type":"alert","version":1,"props":{"title":"Диск базы почти полон"}}'`)
 			}
 			artifacts = append(artifacts, map[string]any{"kind": "dot_invalid_result"})
 		default:
@@ -416,13 +445,11 @@ func (c *cli) dotReport(args []string) error {
 					findings = widgetcatalog.Check(result)
 				}
 				if len(findings) > 0 {
-					return usageErr("--result refused, fix the widget and report again:\n%s", widgetcatalog.Format(findings))
+					bad("--result", "виджет, который проходит harnessly widget check; исправь:\n"+widgetcatalog.Format(findings), "harnessly widget show alert")
 				}
 			}
 			if !checked && result["kind"] == "widget" {
-				if err := c.saveDotWidget(result, runID); err != nil {
-					return err
-				}
+				effects = append(effects, func() error { return c.saveDotWidget(result, runID) })
 			}
 			artifacts = append(artifacts, map[string]any{"kind": "dot_result", "result": result})
 		}
@@ -430,9 +457,10 @@ func (c *cli) dotReport(args []string) error {
 	if raw := f.values["watch-plan"]; raw != "" {
 		var plan map[string]any
 		if len(raw) > 64<<10 || json.Unmarshal([]byte(raw), &plan) != nil || plan == nil {
-			return usageErr("--watch-plan must be a JSON object up to 64 KiB")
+			bad("--watch-plan", "JSON-объект до 64 КиБ, как его печатает harnessly dot watch", `--watch-plan '{"connections":["c-…"],"code":"…"}'`)
+		} else {
+			artifacts = append(artifacts, map[string]any{"kind": "watch_plan", "plan": plan})
 		}
-		artifacts = append(artifacts, map[string]any{"kind": "watch_plan", "plan": plan})
 	}
 	if strings.TrimSpace(f.values["rule-preset"]) != "" || strings.TrimSpace(f.values["rule-instruction"]) != "" {
 		artifacts = append(artifacts, map[string]any{
@@ -448,7 +476,7 @@ func (c *cli) dotReport(args []string) error {
 	}
 	if doc := strings.TrimSpace(f.values["doc"]); doc != "" {
 		if !checked && !strings.HasPrefix(doc, "https://") {
-			return usageErr("--doc expects an HTTPS document URL")
+			bad("--doc", "HTTPS-ссылка на документ", "--doc https://docs.example.com/a/itogi")
 		}
 		artifacts = append(artifacts, map[string]any{"kind": "doc", "title": "Открыть документ", "url": doc})
 	}
@@ -503,6 +531,15 @@ func (c *cli) dotReport(args []string) error {
 		artifacts = append(artifacts, d)
 	}
 
+	if len(form) > 0 && !checked {
+		return usageErr("%s", dotreport.Refusal(form))
+	}
+	for _, f := range effects {
+		if err := f(); err != nil {
+			return err
+		}
+	}
+
 	payload := map[string]any{
 		"runId":   runID,
 		"summary": summary,
@@ -515,6 +552,10 @@ func (c *cli) dotReport(args []string) error {
 	}
 	if len(artifacts) > 0 {
 		payload["artifacts"] = artifacts
+	}
+	if len(form) > 0 {
+		// The machine's agent adds them to what it finds itself, and forgives them on the last try.
+		payload["formProblems"] = form
 	}
 
 	body, _ := json.Marshal(payload)
@@ -533,14 +574,14 @@ func (c *cli) dotReport(args []string) error {
 		return fmt.Errorf("the machine's agent did not take the report: %w", err)
 	}
 	defer res.Body.Close()
-	answer, _ := io.ReadAll(io.LimitReader(res.Body, 4096))
+	answer, _ := io.ReadAll(io.LimitReader(res.Body, 256<<10)) // every problem of a report, whole
 	if res.StatusCode == http.StatusUnprocessableEntity {
 		var rejected struct {
 			Problems  []string `json:"problems"`
 			Remaining int      `json:"remaining"`
 		}
 		if json.Unmarshal(answer, &rejected) == nil && len(rejected.Problems) > 0 {
-			return fail("Отчёт не принят. Осталось исправлений: %d\n- %s", rejected.Remaining, strings.Join(rejected.Problems, "\n- "))
+			return fail("%s\nОсталось исправлений: %d", dotreport.Refusal(rejected.Problems), rejected.Remaining)
 		}
 	}
 	if res.StatusCode >= 300 {
@@ -831,6 +872,10 @@ func (c *cli) dotCost(args []string) error {
 func (c *cli) dotCase(args []string) error {
 	if len(args) == 0 {
 		args = []string{"focus"}
+	}
+	if args[0] == "help" || args[0] == "-h" || args[0] == "--help" {
+		c.out("%s\n", commandHelp["dot"])
+		return nil
 	}
 	rest := append([]string(nil), args[1:]...)
 	for i, a := range rest {

@@ -246,7 +246,13 @@ type Conversation struct {
 	// ModelLog is the changes of model the runtime applied, oldest first, the last ModelLogMax of them: the feed shows
 	// each where it happened. Absent when there were none.
 	ModelLog []ModelSwitch `json:"modelLog,omitempty"`
-	Recap    *Recap        `json:"recap,omitempty"` // Claude's latest «while you were away» summary; absent when it has none
+	// GateLog is what the chats that delegated this one answered in the person's place, oldest first, the last
+	// GateLogMax of them: the feed shows who allowed what where it happened. Absent when there were none.
+	GateLog []GateAnswer `json:"gateLog,omitempty"`
+	Recap   *Recap       `json:"recap,omitempty"` // Claude's latest «while you were away» summary; absent when it has none
+	// NextPrompt is a hint of what the person may write next, for the empty composer. It is of the last turn only: it
+	// goes when the person writes or another turn begins. Nothing sends it but the person. Absent when there is none.
+	NextPrompt *NextPrompt `json:"nextPrompt,omitempty"`
 	// BgAgents is how many pieces of background work the agent waits for now — subagents, commands, monitors and a
 	// scheduled wakeup together: a chat that waits for them is still at work although its prompt is free. Absent when
 	// it waits for nothing. The name is from when only subagents counted; a client that knows nothing else still
@@ -602,7 +608,29 @@ type RuntimeSettings struct {
 	// NoticeSummary is the model that sums up a finished turn for the «готово» notification; absent is
 	// «Авто»: the chat's own provider and its cheap model. A PUT without it keeps what was set.
 	NoticeSummary *NoticeSummaryModel `json:"noticeSummary,omitempty"`
+	// AutoTitles: a chat gets a title of its own after its first exchange, and a new one when its subject clearly
+	// changes. Off: it keeps the words of its first message until somebody names it. Absent from an older runtime.
+	AutoTitles OnOff `json:"autoTitles,omitempty"`
+	// NextPrompt is where the hint of the person's next message (Conversation.NextPrompt) may come from. Absent from an
+	// older runtime.
+	NextPrompt NextPromptMode `json:"nextPrompt,omitempty"`
 }
+
+// NextPromptMode is who may write the hint of the next message.
+type NextPromptMode string
+
+const (
+	// NextPromptOff: nobody, no hints.
+	NextPromptOff NextPromptMode = "off"
+	// NextPromptNative: only the agent's own CLI, where it makes one (Claude Code's prompt suggestions): harnessly calls
+	// no model for it.
+	NextPromptNative NextPromptMode = "native"
+	// NextPromptEverywhere: the agent's own, else one small call on the provider the chat already runs on.
+	NextPromptEverywhere NextPromptMode = "everywhere"
+)
+
+// NextPromptModes is every NextPromptMode, in the schema's order.
+var NextPromptModes = []NextPromptMode{NextPromptOff, NextPromptNative, NextPromptEverywhere}
 
 // NoticeSummaryOff as NoticeSummaryModel.Provider turns the summaries off; NoticeSummaryAuto picks the default (a PUT
 // that leaves the field out keeps the old one, so «back to Авто» has to be said).
@@ -633,7 +661,25 @@ type DelegationSettings struct {
 	MaxChildren int                `json:"maxChildren"`
 	AnyChat     bool               `json:"anyChat"`
 	Delivery    DelegationDelivery `json:"delivery,omitempty"`
+	Answers     DelegationAnswers  `json:"answers,omitempty"`
 }
+
+// DelegationAnswers is who answers the permission cards and questions of a delegated chat.
+type DelegationAnswers string
+
+const (
+	// AnswersPerson: only the person. What a setting nobody set means: a card asks the person, and an update does not
+	// hand that over to an agent.
+	AnswersPerson DelegationAnswers = "person"
+	// AnswersParent: the chat that delegated it too, once per card and within its own limits (internal/delegation).
+	AnswersParent DelegationAnswers = "parent"
+)
+
+// DelegationAnswerers is every DelegationAnswers, in the schema's order.
+var DelegationAnswerers = []DelegationAnswers{AnswersPerson, AnswersParent}
+
+// ParentAnswers says whether a chat may answer the cards of the chats it delegated.
+func (d DelegationSettings) ParentAnswers() bool { return d.Answers == AnswersParent }
 
 // DelegationDelivery is when a message an agent sends to another chat (send_to_conversation without its own choice, the
 // news that a delegated chat finished) reaches an agent in the middle of a turn.
@@ -693,11 +739,66 @@ type ModelSwitch struct {
 	Refused *RefuseCode `json:"refused,omitempty"`
 }
 
+// GateLogMax is how many answers of the parent chats a conversation keeps, GateLogText how long What and Reason may be.
+const (
+	GateLogMax  = 50
+	GateLogText = 500
+)
+
+// GateAnswer is one gate of a delegated chat answered by a chat above it. By and ByTitle name the chat that answered;
+// What is the command, the path or the question; Reason is why it refused, or what it picked.
+type GateAnswer struct {
+	At       Ms           `json:"at"`
+	GateID   string       `json:"gateId"`
+	By       string       `json:"by"`
+	ByTitle  string       `json:"byTitle,omitempty"`
+	Decision GateDecision `json:"decision"`
+	Tool     string       `json:"tool,omitempty"`
+	What     string       `json:"what,omitempty"`
+	Reason   string       `json:"reason,omitempty"`
+}
+
+// GateDecision is what a chat answered a gate of a chat it delegated with.
+type GateDecision string
+
+const (
+	GateAllowed GateDecision = "allow" // this once
+	GateDenied  GateDecision = "deny"
+	GatePicked  GateDecision = "pick" // options of a question
+)
+
+// GateDecisions is every GateDecision, in the schema's order.
+var GateDecisions = []GateDecision{GateAllowed, GateDenied, GatePicked}
+
 // Goal is the /goal of an agent's session: the condition it keeps working toward. Since is when the goal was set.
 type Goal struct {
 	Text   string     `json:"text"`
 	Status GoalStatus `json:"status"`
 	Since  Ms         `json:"since"`
+}
+
+// NextPromptMax is the longest hint of a next message, in characters.
+const NextPromptMax = 200
+
+// NextPromptBy is who wrote the hint of a next message.
+type NextPromptBy string
+
+const (
+	// NextPromptByHarness: the agent's own CLI (Claude Code draws it in its input box).
+	NextPromptByHarness NextPromptBy = "harness"
+	// NextPromptByModel: a small call harnessly made on the chat's own provider.
+	NextPromptByModel NextPromptBy = "model"
+)
+
+// NextPromptBys is every NextPromptBy, in the schema's order.
+var NextPromptBys = []NextPromptBy{NextPromptByHarness, NextPromptByModel}
+
+// NextPrompt is a hint of the person's next message, one line of at most NextPromptMax characters. TurnID is the turn it
+// was made for: a page shows it only while that is the conversation's last turn.
+type NextPrompt struct {
+	Text   string       `json:"text"`
+	TurnID string       `json:"turnId"`
+	By     NextPromptBy `json:"by"`
 }
 
 // Recap is the summary Claude Code writes for the person who comes back after being away. At is when it was written.
@@ -1171,7 +1272,7 @@ type PermissionOption struct {
 
 // GateState is where a question or a permission is. Only the fields of K are on the wire:
 //
-//	open{} · answering{opId, wait} · answered{at, byDevice} · closed{reason}
+//	open{} · answering{opId, wait} · answered{at, byDevice, byChat} · closed{reason}
 type GateState struct {
 	K        GateStateKind   `json:"k"`
 	OpID     string          `json:"opId"`
@@ -1185,6 +1286,9 @@ type GateState struct {
 	// AutoDenyAt: an open permission whose prompt says Claude denies it by itself (an unattended session) — when it
 	// does (epoch ms), read off the screen. Absent otherwise.
 	AutoDenyAt *Ms `json:"autoDenyAt"`
+	// ByChat is set on a gate the chat that delegated this one answered, not a person: that chat's title (its id when
+	// it has none). ByDevice is then its id.
+	ByChat *string `json:"byChat"`
 }
 
 // BgWait is what an agent whose prompt is free still waits for, by kind; the counts that are 0 are absent. Its parts
@@ -2076,6 +2180,16 @@ type ConversationSummarizeCmd struct {
 	TurnID string `json:"turnId"`
 }
 
+// ConversationSuggestCmd asks for a hint of the person's next message after the conversation's last turn: the page that
+// shows the chat with an empty composer asks once a turn. The hint comes back on the record (Conversation.NextPrompt),
+// or never does: the runtime waits for the agent's own first, and makes one only within its limits (internal/convo
+// suggest.go). An accepted answer promises nothing.
+type ConversationSuggestCmd struct {
+	OpID   string `json:"opId"`
+	ID     string `json:"id"`
+	TurnID string `json:"turnId"`
+}
+
 // ConversationPinCmd pins or unpins a conversation.
 type ConversationPinCmd struct {
 	OpID   string `json:"opId"`
@@ -2345,6 +2459,7 @@ func (ConversationTestCmd) Op() Op      { return OpConversationTest }
 func (ConversationViewCmd) Op() Op      { return OpConversationView }
 func (ConversationRetitleCmd) Op() Op   { return OpConversationRetitle }
 func (ConversationSummarizeCmd) Op() Op { return OpConversationSummarize }
+func (ConversationSuggestCmd) Op() Op   { return OpConversationSuggest }
 func (ConversationMoveCmd) Op() Op      { return OpConversationMove }
 func (ConversationDeleteCmd) Op() Op    { return OpConversationDelete }
 func (TerminalStopCmd) Op() Op          { return OpTerminalStop }
@@ -2387,6 +2502,7 @@ func (c ConversationTestCmd) OpKey() string      { return c.OpID }
 func (c ConversationViewCmd) OpKey() string      { return c.OpID }
 func (c ConversationRetitleCmd) OpKey() string   { return c.OpID }
 func (c ConversationSummarizeCmd) OpKey() string { return c.OpID }
+func (c ConversationSuggestCmd) OpKey() string   { return c.OpID }
 func (c ConversationMoveCmd) OpKey() string      { return c.OpID }
 func (c ConversationDeleteCmd) OpKey() string    { return c.OpID }
 func (c TerminalStopCmd) OpKey() string          { return c.OpID }
@@ -2960,6 +3076,10 @@ const (
 	ClosedChatAbout    GateCloseReason = "chat-about"
 	ClosedTurnEnded    GateCloseReason = "turn-ended"
 	ClosedAgentGone    GateCloseReason = "agent-gone"
+	// ClosedInTerminal: somebody answered in the agent's own terminal. ClosedExpired: the agent waited its time and went
+	// on without an answer. Only a page that reads them gets them (CapGateReasons).
+	ClosedInTerminal GateCloseReason = "answered-in-terminal"
+	ClosedExpired    GateCloseReason = "expired"
 )
 
 // GateRefusal is why a decision taken on the page did not reach the agent's menu.
@@ -2974,7 +3094,7 @@ const (
 var GateRefusals = []GateRefusal{GateRefusedMenuUnmatched}
 
 // GateCloseReasons is every GateCloseReason, in the schema's order.
-var GateCloseReasons = []GateCloseReason{ClosedAgentMovedOn, ClosedChatAbout, ClosedTurnEnded, ClosedAgentGone}
+var GateCloseReasons = []GateCloseReason{ClosedAgentMovedOn, ClosedChatAbout, ClosedTurnEnded, ClosedAgentGone, ClosedInTerminal, ClosedExpired}
 
 // BackgroundKind is a subagent, a command or a dynamic workflow.
 type BackgroundKind string
@@ -3137,6 +3257,7 @@ const (
 	OpConversationView      Op = "conversation.view"
 	OpConversationRetitle   Op = "conversation.retitle"
 	OpConversationSummarize Op = "conversation.summarize"
+	OpConversationSuggest   Op = "conversation.suggest"
 	OpConversationMove      Op = "conversation.move"
 	OpConversationDelete    Op = "conversation.delete"
 	OpConversationRestore   Op = "conversation.restore"
@@ -3164,7 +3285,7 @@ const (
 )
 
 // Ops is every Op, in the schema's order.
-var Ops = []Op{OpSend, OpCancel, OpRetry, OpPromote, OpAnswer, OpDecide, OpInterrupt, OpQueueResume, OpSeen, OpConversationCreate, OpConversationRename, OpConversationPin, OpConversationApps, OpConversationTest, OpConversationView, OpConversationMove, OpConversationDelete, OpConversationRestore, OpConversationResume, OpModel, OpBgStop, OpProjectCreate, OpProjectUpdate, OpProjectDelete, OpFavGroupCreate, OpFavGroupRename, OpFavGroupDelete, OpFavGroupMove, OpFavPlace, OpGoal, OpConversationRetitle, OpConversationSummarize, OpDraftSet, OpQueueMove, OpTerminalStop, OpRewind, OpRewindUndo, OpConversationFork, OpConversationHandoff, OpConversationMerge, OpLimit}
+var Ops = []Op{OpSend, OpCancel, OpRetry, OpPromote, OpAnswer, OpDecide, OpInterrupt, OpQueueResume, OpSeen, OpConversationCreate, OpConversationRename, OpConversationPin, OpConversationApps, OpConversationTest, OpConversationView, OpConversationMove, OpConversationDelete, OpConversationRestore, OpConversationResume, OpModel, OpBgStop, OpProjectCreate, OpProjectUpdate, OpProjectDelete, OpFavGroupCreate, OpFavGroupRename, OpFavGroupDelete, OpFavGroupMove, OpFavPlace, OpGoal, OpConversationRetitle, OpConversationSummarize, OpConversationSuggest, OpDraftSet, OpQueueMove, OpTerminalStop, OpRewind, OpRewindUndo, OpConversationFork, OpConversationHandoff, OpConversationMerge, OpLimit}
 
 // PromoteTo is where promote moves a queued message.
 type PromoteTo string

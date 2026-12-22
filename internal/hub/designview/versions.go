@@ -40,7 +40,7 @@ func (v *View) Versions(ctx context.Context, spaceID, project string, limit int)
 	var out []designaccess.Version
 	for _, e := range entries {
 		rel, ok := strings.CutPrefix(e.Path, project+"/")
-		if !ok || rel == "" {
+		if !ok || rel == "" || design.OutsideVersions(rel) {
 			continue
 		}
 		kind := "changed"
@@ -63,7 +63,8 @@ func (v *View) Versions(ctx context.Context, spaceID, project string, limit int)
 	return out, nil
 }
 
-// then and now are the files of the project at a revision and at its newest one, by path under the project.
+// then and now are the files of the project at a revision and at its newest one, by path under the project, without
+// what is the project's and not a version's (the comments, the owner file).
 func (v *View) then(ctx context.Context, spaceID, project string, at int64) (room Room, then, now map[string]filestore.Entry, err error) {
 	if !design.IsLibraryID(project) {
 		return nil, nil, nil, ErrMissing
@@ -86,7 +87,7 @@ func (v *View) then(ctx context.Context, spaceID, project string, at int64) (roo
 		}
 		files := make(map[string]filestore.Entry, len(s.Entries))
 		for _, e := range s.Entries {
-			if rel, ok := strings.CutPrefix(e.Path, project+"/"); ok && rel != "" && path.Clean(rel) == rel {
+			if rel, ok := strings.CutPrefix(e.Path, project+"/"); ok && rel != "" && path.Clean(rel) == rel && !design.OutsideVersions(rel) {
 				files[rel] = e
 			}
 		}
@@ -142,8 +143,8 @@ func (v *View) Compare(ctx context.Context, spaceID, project string, at int64) (
 
 // Restore commits the files of revision at as new revisions on top of the project's newest one: each file only when
 // it differs, on the revision it has now, so a write that came between ends it with ErrConflict. base, when set, is
-// the newest revision the editor saw: a newer one is a conflict at once. The owner file is the project's, not the
-// version's, and stays.
+// the newest revision the editor saw: a newer one is a conflict at once. The owner file and the comments are the
+// project's, not the version's, and stay.
 func (v *View) Restore(ctx context.Context, spaceID, project string, at, base int64, author string) (designaccess.Written, error) {
 	room, then, now, err := v.then(ctx, spaceID, project, at)
 	if err != nil {
@@ -185,9 +186,6 @@ func (v *View) Restore(ctx context.Context, spaceID, project string, at, base in
 	}
 	sort.Strings(rels)
 	for _, rel := range rels {
-		if strings.EqualFold(rel, filestore.OwnerFile) {
-			continue
-		}
 		t, had := then[rel]
 		n, has := now[rel]
 		if had && has && sameFile(t, n) {

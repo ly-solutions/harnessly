@@ -2,9 +2,15 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import QuestionCard, { type TCardSend } from '@/next/features/questions/question-card';
-import type { Question } from '@/next/features/questions/types';
+import type { AnswerItem, Question } from '@/next/features/questions/types';
+import { toast } from '@/next/ui/toast';
 
-beforeEach(() => vi.useFakeTimers());
+vi.mock('@/next/ui/toast', () => ({ toast: vi.fn() }));
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.mocked(toast).mockClear();
+});
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
@@ -171,5 +177,117 @@ describe('own words on a card of several questions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Send to chat' }));
     expect(onWrite).toHaveBeenCalledTimes(1);
     expect(onAnswer).not.toHaveBeenCalled();
+  });
+});
+
+describe('how the question ended without this page', () => {
+  const card = (state: Question['state']) => (
+    <QuestionCard question={{ ...question, state }} device="d1" ownAnswer="" onAnswer={vi.fn()} />
+  );
+
+  it.each([
+    [{ k: 'answered', at: 1, byDevice: 'd2' }, 'You answered on another device'],
+    [{ k: 'closed', reason: 'answered-in-terminal' }, 'The question was answered in the terminal'],
+    [
+      { k: 'closed', reason: 'expired' },
+      'The question timed out: the agent went on without an answer. Write to it if your answer still matters',
+    ],
+  ] as [Question['state'], string][])('says it once: %o', (state, words) => {
+    const { rerender } = render(card({ k: 'open' }));
+    rerender(card(state));
+    rerender(card(state));
+    expect(vi.mocked(toast).mock.calls).toEqual([[words]]);
+    expect(document.querySelector('.hx-ask')?.getAttribute('data-state')).toBe('closing');
+  });
+
+  it('says nothing of this page’s own answer', () => {
+    const { rerender } = render(card({ k: 'open' }));
+    rerender(card({ k: 'answered', at: 1, byDevice: 'd1' }));
+    expect(toast).not.toHaveBeenCalled();
+  });
+});
+
+describe('an answer the agent did not take', () => {
+  it('offers to send it again, and the terminal where the dialog is not the one on the card', async () => {
+    const onAnswer = vi.fn((_id: string, _answers: AnswerItem[]) => Promise.resolve());
+    const terminal = vi.fn();
+    const one: Question = { ...question, items: [question.items[0]] };
+    const card = (state: Question['state']) => (
+      <QuestionCard
+        question={{ ...one, state }}
+        device="d1"
+        ownAnswer=""
+        onAnswer={onAnswer}
+        onOpenTerminal={terminal}
+      />
+    );
+    const { rerender } = render(card({ k: 'open' }));
+    fireEvent.click(screen.getByText('One screen'));
+    fireEvent.click(screen.getByText('Send answers'));
+    await act(async () => {});
+    rerender(card({ k: 'answering', opId: 'o1' }));
+    rerender(card({ k: 'open' }));
+    expect(screen.getByText('The answer did not reach the agent')).toBeTruthy();
+    fireEvent.click(screen.getByText('Retry'));
+    expect(onAnswer.mock.calls).toEqual([
+      ['q1', [{ i: 0, choices: [1] }]],
+      ['q1', [{ i: 0, choices: [1] }]],
+    ]);
+    rerender(card({ k: 'open', refused: 'menu-unmatched' }));
+    expect(screen.getByText('The terminal shows something else now. Answer there')).toBeTruthy();
+    fireEvent.click(screen.getByText('Open the terminal'));
+    expect(terminal).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not offer to repeat an answer of another device', () => {
+    const card = (state: Question['state']) => (
+      <QuestionCard question={{ ...question, state }} device="d1" ownAnswer="" onAnswer={vi.fn()} />
+    );
+    const { rerender } = render(card({ k: 'open' }));
+    rerender(card({ k: 'answering', opId: 'o1' }));
+    rerender(card({ k: 'open' }));
+    expect(screen.queryByText('The answer did not reach the agent')).toBeNull();
+    expect(screen.queryByText('Retry')).toBeNull();
+  });
+});
+
+describe('several questions', () => {
+  const words: Question = {
+    ...question,
+    items: [{ header: 'Name', question: 'What to call it?', multi: false, options: [] }, question.items[0]],
+  };
+
+  it('keeps the words of a question without options and goes on', () => {
+    const onAnswer = vi.fn((_id: string, _answers: AnswerItem[]) => Promise.resolve());
+    const onTaken = vi.fn();
+    const card = (own: string) => (
+      <QuestionCard question={words} device="d1" ownAnswer={own} onAnswer={onAnswer} onTaken={onTaken} />
+    );
+    const { rerender } = render(card('Harbour'));
+    fireEvent.click(screen.getByText('Next'));
+    expect(onTaken).toHaveBeenCalledTimes(1);
+    rerender(card(''));
+    expect(activePane()).toBe('How to show the steps?');
+    fireEvent.click(screen.getByText('One screen'));
+    fireEvent.click(screen.getByText('Send answers'));
+    expect(onAnswer).toHaveBeenCalledWith('q1', [
+      { i: 0, choices: [], text: 'Harbour' },
+      { i: 1, choices: [1] },
+    ]);
+  });
+
+  it('sends the choice made last, not the one before it', () => {
+    const onAnswer = vi.fn((_id: string, _answers: AnswerItem[]) => Promise.resolve());
+    render(<QuestionCard question={question} device="d1" ownAnswer="" onAnswer={onAnswer} />);
+    fireEvent.click(screen.getByText('Step by step'));
+    act(() => void vi.advanceTimersByTime(260));
+    fireEvent.click(screen.getByText('Other card'));
+    fireEvent.click(screen.getByText('Layout'));
+    fireEvent.click(screen.getByText('One screen'));
+    act(() => void vi.advanceTimersByTime(260));
+    expect(onAnswer).toHaveBeenCalledWith('q1', [
+      { i: 0, choices: [1] },
+      { i: 1, choices: [1] },
+    ]);
   });
 });

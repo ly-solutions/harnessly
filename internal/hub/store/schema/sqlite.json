@@ -2443,6 +2443,63 @@
         "day"
       ]
     },
+    "db_blobs": {
+      "columns": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "kind",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "scope",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "item",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "sha256",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "size",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "created_at",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "orphan_since",
+          "type": "BIGINT"
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "indexes": [
+        {
+          "name": "db_blobs_item",
+          "columns": [
+            "kind",
+            "scope",
+            "item",
+            "sha256"
+          ]
+        }
+      ]
+    },
     "design_access_log": {
       "columns": [
         {
@@ -7178,6 +7235,14 @@
         {
           "name": "next_fire_at",
           "type": "BIGINT"
+        },
+        {
+          "name": "outage_at",
+          "type": "BIGINT"
+        },
+        {
+          "name": "outage_tries",
+          "type": "INTEGER"
         }
       ],
       "primaryKey": [
@@ -7751,6 +7816,35 @@
             "org_id"
           ]
         }
+      ]
+    },
+    "env_builtin_person_off": {
+      "columns": [
+        {
+          "name": "user_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "scope",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "item_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "at",
+          "type": "BIGINT",
+          "notNull": true
+        }
+      ],
+      "primaryKey": [
+        "user_id",
+        "scope",
+        "item_id"
       ]
     },
     "env_entries": {
@@ -10544,6 +10638,14 @@
         {
           "name": "keys_by",
           "type": "TEXT"
+        },
+        {
+          "name": "taken_from",
+          "type": "TEXT"
+        },
+        {
+          "name": "owner_at",
+          "type": "BIGINT"
         }
       ],
       "primaryKey": [
@@ -14240,6 +14342,10 @@
           "name": "changed_at",
           "type": "BIGINT",
           "notNull": true
+        },
+        {
+          "name": "audio_blob",
+          "type": "TEXT"
         }
       ],
       "primaryKey": [

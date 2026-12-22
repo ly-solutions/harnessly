@@ -22,6 +22,7 @@ import {
   effortHint,
   effortLabel,
   unavailableNote,
+  waitingChoice,
   catalogNote,
   modelLine,
   modelName,
@@ -50,7 +51,7 @@ import {
   type PermissionMode,
 } from '@/next/protocol/v2';
 import Icon from '@/next/ui/icon';
-import { useNow } from '@/next/features/limits/limits-chip';
+import { useNow } from '@/next/features/limits/use-now';
 import {
   clockOf,
   leftOf,
@@ -693,10 +694,7 @@ const ModelPicker = ({
     { mode: t(`next.picker.permission.${permission}`) },
   );
 
-  const keep = {
-    ...(fastWaits !== null ? { fast: fastWaits } : {}),
-    ...(permissionWaits !== null ? { permission: permissionWaits } : {}),
-  };
+  const base = waitingChoice(value, { ultracodeAsked, fastAsked, permissionAsked });
 
   const along = (i: number) => String(stops.length > 1 ? i / (stops.length - 1) : 0);
   useLayoutEffect(() => {
@@ -736,7 +734,7 @@ const ModelPicker = ({
       if (step >= 0 && clamped !== step) {
         setThumbDir((d) => ({ ...d, effort: clamped > step ? 1 : -1 }));
       }
-      onChange({ ...value, ...keep, effort: next });
+      onChange({ ...base, effort: next });
     }
   };
 
@@ -847,10 +845,10 @@ const ModelPicker = ({
       if (vendor) savePrefs(target.profile, countUse(prefsOf(target.profile), vendor));
     }
     if (add && multi) {
-      multi.onToggle(withModel(value, target, next));
+      multi.onToggle(withModel(base, target, next));
       return;
     }
-    onChange(withModel(value, target, next));
+    onChange(withModel(base, target, next));
     setShowOlder(false);
     navigate(VIEW.main);
   };
@@ -1001,7 +999,7 @@ const ModelPicker = ({
       return;
     }
     const sameModel = target.models.find((m) => m.id === value.model) ?? target.models[0];
-    onChange(withModel(value, target, sameModel));
+    onChange(withModel(base, target, sameModel));
   };
 
   const openProviderGroup = (g: IPickerGroup, memberKey?: string) => {
@@ -1411,7 +1409,7 @@ const ModelPicker = ({
                             aria-pressed={current}
                             disabled={frozen}
                             onClick={() => {
-                              if (!current) onChange({ ...value, ...keep, effort: mode ?? standard ?? null });
+                              if (!current) onChange({ ...base, effort: mode ?? standard ?? null });
                             }}
                           >
                             {mode ? effortLabel(mode) : t('next.picker.normalMode')}
@@ -1537,7 +1535,7 @@ const ModelPicker = ({
                           if (mode !== permissionShown) {
                             const prevIdx = Math.max(0, PERMISSION_MODES.indexOf(permissionShown));
                             setThumbDir((d) => ({ ...d, mode: modeIdx > prevIdx ? 1 : -1 }));
-                            onChange({ ...value, ...keep, permission: mode });
+                            onChange({ ...base, permission: mode });
                           }
                         }}
                       >
@@ -1568,7 +1566,7 @@ const ModelPicker = ({
                         data-on={fast || undefined}
                         data-pending={fastWaits !== null || undefined}
                         disabled={frozen}
-                        onClick={() => onChange({ ...value, ...keep, fast: !(fastWaits ?? fast) })}
+                        onClick={() => onChange({ ...base, fast: !(fastWaits ?? fast) })}
                       >
                         <Icon name="zap" size="sm" className="hx-pk__ic" />
                         <span className="hx-pk__nm2">
@@ -1589,7 +1587,7 @@ const ModelPicker = ({
                         data-on={ultracode || undefined}
                         data-pending={asked !== null || undefined}
                         disabled={frozen}
-                        onClick={() => onChange({ ...value, ...keep, ultracode: !switchOn })}
+                        onClick={() => onChange({ ...base, ultracode: !switchOn })}
                       >
                         <Icon name="workflow" size="sm" className="hx-pk__ic" />
                         <span className="hx-pk__nm2">
@@ -1619,7 +1617,7 @@ const ModelPicker = ({
                           data-mode={`agy-${m}`}
                           data-on={on || undefined}
                           disabled={frozen}
-                          onClick={() => onChange({ ...value, ...keep, agyMode: on ? null : m })}
+                          onClick={() => onChange({ ...base, agyMode: on ? null : m })}
                         >
                           <Icon name={AGY_MODE_ICON[m]} size="sm" className="hx-pk__ic" />
                           <span className="hx-pk__nm2">
@@ -2143,7 +2141,7 @@ const ModelPicker = ({
                       data-mode={`agy-${m}`}
                       data-on={on || undefined}
                       disabled={frozen}
-                      onClick={() => onChange({ ...value, ...keep, agyMode: on ? null : m })}
+                      onClick={() => onChange({ ...base, agyMode: on ? null : m })}
                     >
                       <Icon name={AGY_MODE_ICON[m]} size="sm" className="hx-pk__ic" />
                       <span className="hx-pk__nm2">

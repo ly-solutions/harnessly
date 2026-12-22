@@ -11,7 +11,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 // TestFakeLocalServer is not a test: started by a local server's command (the test binary itself), it is a tiny MCP
@@ -23,7 +25,7 @@ func TestFakeLocalServer(t *testing.T) {
 	fmt.Println("a banner a careless server prints") // not JSON: must be skipped
 	sc := bufio.NewScanner(os.Stdin)
 	sc.Buffer(make([]byte, 1<<20), 1<<20)
-	out := json.NewEncoder(os.Stdout)
+	out := &lockedEncoder{to: json.NewEncoder(os.Stdout)}
 	for sc.Scan() {
 		var m struct {
 			ID     json.RawMessage `json:"id"`
@@ -49,6 +51,18 @@ func TestFakeLocalServer(t *testing.T) {
 				} `json:"arguments"`
 			}
 			_ = json.Unmarshal(m.Params, &p)
+			switch p.Arguments.Text {
+			case "":
+				if p.Arguments.Big == 0 {
+					_ = out.Encode(map[string]any{"jsonrpc": "2.0", "id": m.ID, "error": map[string]any{"code": -32602, "message": "Missing argument text (key " + os.Getenv("FAKE_KEY") + ")"}})
+					continue
+				}
+			case "slow":
+				time.AfterFunc(1500*time.Millisecond, func() {
+					_ = out.Encode(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": map[string]any{"content": []map[string]any{{"type": "text", "text": "slow done"}}}})
+				})
+				continue
+			}
 			text := p.Arguments.Text + " key=" + os.Getenv("FAKE_KEY")
 			if p.Arguments.Big > 0 {
 				text = strings.Repeat("x", p.Arguments.Big)
@@ -68,6 +82,88 @@ func TestFakeLocalServer(t *testing.T) {
 		}
 		_ = out.Encode(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": result})
 	}
+}
+
+// lockedEncoder writes one answer at a time: a slow one comes from its own goroutine.
+type lockedEncoder struct {
+	mu sync.Mutex
+	to *json.Encoder
+}
+
+func (e *lockedEncoder) Encode(v any) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.to.Encode(v)
+}
+
+// One process serves every chat: a wrong argument is told to the chat that sent it, and neither it nor a call another
+// chat gives up ends the calls that still run.
+func TestLocalServerSurvivesARefusedAndACancelledCall(t *testing.T) {
+	withEntry(t, fakeLocalEntry(t))
+	s, _ := newService(t)
+	srv, _, err := s.Add(ctx(t), AddInput{CatalogID: "fake-local", Env: map[string]string{"FAKE_KEY": "s3cret-value"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { runner.drop(srv.ID) })
+	call := func(ctx context.Context, text string) (string, error) {
+		args, _ := json.Marshal(map[string]string{"text": text})
+		out, err := s.CallTool(ctx, srv.ID, "echo", args)
+		return string(out), err
+	}
+	if _, err := call(ctx(t), "warm"); err != nil {
+		t.Fatal(err)
+	}
+	proc := runner.running(srv.ID)
+	type answer struct {
+		out string
+		err error
+	}
+	other := make(chan answer, 1)
+	go func() {
+		out, err := call(context.Background(), "slow")
+		other <- answer{out, err}
+	}()
+	for proc.waiting() == 0 {
+		time.Sleep(5 * time.Millisecond)
+	}
+	_, err = call(ctx(t), "")
+	if !errors.Is(err, ErrBadRequest) || !strings.Contains(err.Error(), "Missing argument text") || strings.Contains(err.Error(), "s3cret") {
+		t.Errorf("a missing argument: %v", err)
+	}
+	brief, cancel := context.WithTimeout(ctx(t), 50*time.Millisecond)
+	defer cancel()
+	if _, err := call(brief, "slow"); !errors.Is(err, ErrOutcomeUnknown) {
+		t.Errorf("a call given up: %v", err)
+	}
+	if got := <-other; got.err != nil || !strings.Contains(got.out, "slow done") {
+		t.Errorf("the other chat's call: %s %v", got.out, got.err)
+	}
+	if runner.running(srv.ID) != proc {
+		t.Error("the shared process was replaced")
+	}
+	// Alone, a call given up drops the process: it may hang.
+	brief, cancel = context.WithTimeout(ctx(t), 50*time.Millisecond)
+	defer cancel()
+	_, _ = call(brief, "slow")
+	if runner.running(srv.ID) == proc {
+		t.Error("a process that did not answer its only call is kept")
+	}
+	if out, err := call(ctx(t), "again"); err != nil || !strings.Contains(out, "again") {
+		t.Errorf("after the restart: %s %v", out, err)
+	}
+}
+
+func (r *localRunner) running(id string) *localProc {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.procs[id]
+}
+
+func (p *localProc) waiting() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return len(p.pending)
 }
 
 // withEntry puts e in the catalog for the test.
@@ -282,5 +378,35 @@ func TestHubProtocol(t *testing.T) {
 	got := post(`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"connections","arguments":{"query":"почта"}}}`)
 	if b, _ := json.Marshal(got); !strings.Contains(string(b), "Nothing is connected") {
 		t.Fatalf("connections: %s", b)
+	}
+}
+
+// A process is stopped only between requests: one that waits keeps it, and after the stop nothing is sent to it.
+func TestLocalServerStopsOnlyUnused(t *testing.T) {
+	withEntry(t, fakeLocalEntry(t))
+	s, _ := newService(t)
+	srv, _, err := s.Add(ctx(t), AddInput{CatalogID: "fake-local", Env: map[string]string{"FAKE_KEY": "s3cret-value"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { runner.drop(srv.ID) })
+	if _, err := s.CallTool(ctx(t), srv.ID, "echo", json.RawMessage(`{"text":"warm"}`)); err != nil {
+		t.Fatal(err)
+	}
+	p := runner.running(srv.ID)
+	p.mu.Lock()
+	p.pending[-1] = make(chan rpcIn, 1)
+	p.mu.Unlock()
+	if p.stopUnused() || !p.alive() {
+		t.Fatal("stopped under a waiting request")
+	}
+	p.mu.Lock()
+	delete(p.pending, -1)
+	p.mu.Unlock()
+	if !p.stopUnused() || p.alive() {
+		t.Fatal("an unused process goes on")
+	}
+	if _, err := p.request(ctx(t), "tools/list", nil); !errors.Is(err, ErrUnreachable) || p.waiting() != 0 {
+		t.Fatalf("a request after the stop: %v", err)
 	}
 }

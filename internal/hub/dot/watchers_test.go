@@ -526,7 +526,7 @@ func TestWatchersStayOutOfCaseLists(t *testing.T) {
 	if err != nil || len(items) != 1 || items[0].Title != "Настоящее дело" {
 		t.Fatalf("items %+v %v", items, err)
 	}
-	if list := r.s.formatActiveWatchList("u1"); strings.Contains(list, "Да в чате") {
+	if list := r.s.formatActiveWatchList(WorkerRun{UserID: "u1"}); strings.Contains(list, "Да в чате") {
 		t.Fatalf("watcher in «На контроле»: %s", list)
 	}
 }

@@ -9,6 +9,7 @@ package proxy
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"html"
@@ -25,6 +26,7 @@ import (
 
 	"github.com/ly-solutions/harnessly/internal/hub/auth"
 	"github.com/ly-solutions/harnessly/internal/hub/config"
+	"github.com/ly-solutions/harnessly/internal/hub/dbblobs"
 	"github.com/ly-solutions/harnessly/internal/hub/events"
 	"github.com/ly-solutions/harnessly/internal/hub/httpx"
 	"github.com/ly-solutions/harnessly/internal/hub/link"
@@ -37,6 +39,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/hub/ticket"
 	"github.com/ly-solutions/harnessly/internal/hub/vaultsvc"
 	"github.com/ly-solutions/harnessly/internal/hubproto"
+	"github.com/ly-solutions/harnessly/internal/resetnews"
 	"github.com/ly-solutions/harnessly/internal/sameorigin"
 	"github.com/ly-solutions/harnessly/internal/viewonly"
 	"github.com/ly-solutions/harnessly/internal/webstatic"
@@ -83,6 +86,11 @@ type Deps struct {
 	History bool
 	// VoiceTakes: the person's dictation recordings are kept here (voicetakes.go); false answers 404.
 	VoiceTakes bool
+	// Blobs has the audio of the recordings that is in the hub's bucket (internal/hub/dbblobs); nil: all of it is in
+	// the database.
+	Blobs *dbblobs.Blobs
+	// Pictures gives a page of a chat its pictures back from there (history.Service.FillPictures); nil: they are inline.
+	Pictures func(ctx context.Context, machine, conv string, entries []json.RawMessage) []json.RawMessage
 	// Fleet is the bus of the workspace page's live channel (fleet.go, GET /api/v2/machines/events); nil: there is none.
 	Fleet *events.FleetBus
 	// Switches are the rollout switches (stale.go, the «fleet-stale» switch); nil: all off. The owner\'s rule of opening a machine
@@ -93,6 +101,8 @@ type Deps struct {
 	SlotKey []byte
 	// Rollout answers GET /api/v2/rollout: whether a rollout is under way (internal/hub/rollout); nil answers «no».
 	Rollout http.HandlerFunc
+	// CodexResets are the news of Codex resets, one answer for everybody (codex_resets.go); nil: the hub asks nobody.
+	CodexResets *resetnews.Checker
 }
 
 // Interceptor answers some requests of a signed-in person to a machine itself; false lets them through to it.
@@ -158,15 +168,22 @@ type Service struct {
 	docsPrefix string
 	// voiceTakes: HUB_VOICE_TAKES.
 	voiceTakes bool
-	fleetBus   *events.FleetBus
+	blobs      *dbblobs.Blobs
+	// fillPictures: Deps.Pictures.
+	fillPictures func(ctx context.Context, machine, conv string, entries []json.RawMessage) []json.RawMessage
+	fleetBus     *events.FleetBus
 	// switches: the rollout switches; stale: the silent machines and the last lists (stale.go).
 	switches switches.Gate
 	stale    staleBook
 	slotKey  []byte
 	rollout  http.HandlerFunc
+	// codexResets: the news of Codex resets (codex_resets.go).
+	codexResets *resetnews.Checker
 	// bell and notices: Inbox's urgent notices (inbox_notice.go).
 	bell    Bell
 	notices noticeBook
+	// moves: the chat moves that run now, by person and operation (move.go).
+	moves sync.Map
 
 	mu         sync.Mutex
 	transports map[string]*http.Transport
@@ -203,7 +220,7 @@ type grantCall struct {
 // New makes the proxy.
 func New(d Deps) *Service {
 	s := &Service{
-		cfg: d.Config, db: d.DB, auth: d.Auth, spaces: d.Spaces, reg: d.Reg, tickets: d.Tickets, log: d.Log, now: d.Now, design: d.Design, gate: d.Features, web: d.Workspace, webAssets: d.WebAssets, history: d.History, voiceTakes: d.VoiceTakes, fleetBus: d.Fleet, switches: d.Switches, slotKey: d.SlotKey, rollout: d.Rollout,
+		cfg: d.Config, db: d.DB, auth: d.Auth, spaces: d.Spaces, reg: d.Reg, tickets: d.Tickets, log: d.Log, now: d.Now, design: d.Design, gate: d.Features, web: d.Workspace, webAssets: d.WebAssets, history: d.History, voiceTakes: d.VoiceTakes, blobs: d.Blobs, fillPictures: d.Pictures, fleetBus: d.Fleet, switches: d.Switches, slotKey: d.SlotKey, rollout: d.Rollout, codexResets: d.CodexResets,
 		clientLim: ratelimit.New(), transports: map[string]*http.Transport{}, grants: map[string]grantEntry{}, calls: map[string]*grantCall{},
 		authz: map[string]time.Time{}, access: map[string]accessYes{}, trust: map[string]time.Time{}, pages: map[string]workspaceConfig{}, asks: map[string]cardAsk{}, bundleRefresh: map[string]time.Time{}, legacy: map[string]time.Time{}, tracked: map[string]map[uint64]context.CancelFunc{},
 	}

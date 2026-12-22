@@ -165,7 +165,9 @@ func (r Rule) names(s Sender) bool {
 // Store keeps the settings in a file of the runtime's data folder; a missing or unreadable file is the defaults.
 type Store struct {
 	Path string
-	mu   sync.Mutex
+	// Initial is what the settings are until the person saves some; nil: Defaults.
+	Initial func() Settings
+	mu      sync.Mutex
 }
 
 // Get is the settings as kept.
@@ -177,6 +179,9 @@ func (st *Store) Get() Settings {
 
 func (st *Store) read() Settings {
 	s := Defaults()
+	if st.Initial != nil {
+		s = st.Initial()
+	}
 	raw, err := os.ReadFile(st.Path)
 	if err != nil {
 		return s

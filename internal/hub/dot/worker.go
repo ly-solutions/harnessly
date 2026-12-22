@@ -891,7 +891,7 @@ func (s *Service) formatSourcesStatusBlock(ctx context.Context, userID string) s
 
 // feedTextRule is how a feed line reads (4.12: «очень странные непонятные описания»): what happened in plain words, why
 // it matters to the person, what to do or what Dot does; Moscow time in one form; the service's jargon only in --body.
-const feedTextRule = `Как писать --summary — строку ленты, понятную за 5 секунд:
+const feedTextRule = `Как писать --summary — строку ленты, понятную за 5 секунд, одна мысль до 280 знаков, без догадок («возможно», «похоже», «вероятно» — проверь или убери):
 1) что случилось и откуда это известно: «Ромыч написал в Telegram, ждёт ответа», «Grafana: ночной бэкап дизайна не прошёл»;
 2) чем это важно человеку и что показала твоя проверка, с цифрами;
 3) шаг, который может сделать только он: ответить, одобрить, выбрать, заплатить, дать доступ, прийти. Он идёт в --action одним глаголом («Оплати сервер до 16 декабря»), а вещь для него — в --result (черновик message, issue, alert, doc). Проверить, посмотреть файл, разобраться и починить — твоя работа, человеку её не поручай; не смог — скажи, чего не хватило.
@@ -916,7 +916,7 @@ const commandRule = `Команды запускай по одной: без &&,
 // 2) External inputs run strictly in read-only + draft mode.
 // 3) Watch items (alarms/cases) and draft cards flow back through `harnessly dot report`.
 func (s *Service) buildWorkerPrompt(run WorkerRun) string {
-	watchBlock := s.formatActiveWatchList(run.UserID)
+	watchBlock := s.formatActiveWatchList(run)
 	if rules := s.formatActiveRules(context.Background(), run.UserID); rules != "" {
 		if watchBlock != "" {
 			watchBlock += "\n"
@@ -1125,78 +1125,6 @@ curl -sS -X POST "http://127.0.0.1:$%[7]s/automations/report" -H 'content-type: 
 %[10]s
 %[11]s%[15]s`,
 		timeLine, watchBlock, run.TriggerKind, eventBlock, report, s.d.TokenEnv, s.d.PortEnv, run.ID, UrgentRule, feedTextRule, watchListRule, codeWorkLine, s.actionRule(run.UserID), workerRulesAnchor, catalog)
-}
-
-func (s *Service) formatActiveWatchList(userID string) string {
-	if userID == "" || s.d.DB == nil {
-		return ""
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	items, err := s.ListWatchItems(ctx, userID)
-	if err != nil || len(items) == 0 {
-		return "На контроле сейчас пусто."
-	}
-	var roots []WatchItem
-	children := map[string][]WatchItem{}
-	activeByID := map[string]bool{}
-	for _, it := range items {
-		if it.Status != StatusActive && it.Status != StatusFired {
-			continue
-		}
-		activeByID[it.ID] = true
-	}
-	for _, it := range items {
-		if !activeByID[it.ID] {
-			continue
-		}
-		if it.ParentID != "" && activeByID[it.ParentID] {
-			children[it.ParentID] = append(children[it.ParentID], it)
-		} else {
-			roots = append(roots, it)
-		}
-	}
-	if len(roots) == 0 {
-		return "На контроле сейчас пусто."
-	}
-	writeItem := func(sb *strings.Builder, prefix string, it WatchItem) {
-		sb.WriteString(prefix)
-		sb.WriteString("[")
-		sb.WriteString(it.ID)
-		sb.WriteString("] ")
-		sb.WriteString(it.Kind)
-		sb.WriteString(": ")
-		sb.WriteString(it.Title)
-		if it.ExternalRef != "" {
-			sb.WriteString(" (ref: ")
-			sb.WriteString(it.ExternalRef)
-			sb.WriteString(")")
-		}
-		if it.WakeAt > 0 {
-			sb.WriteString(" (будильник: ")
-			sb.WriteString(time.UnixMilli(it.WakeAt).UTC().Format(time.RFC3339))
-			sb.WriteString(")")
-		}
-		sb.WriteString("\n")
-	}
-	var sb strings.Builder
-	sb.WriteString("Сейчас на контроле (watch_items):\n")
-	count := 0
-	for _, root := range roots {
-		if count >= 25 {
-			break
-		}
-		writeItem(&sb, "- ", root)
-		count++
-		for _, ch := range children[root.ID] {
-			if count >= 25 {
-				break
-			}
-			writeItem(&sb, "  └─ ", ch)
-			count++
-		}
-	}
-	return strings.TrimRight(sb.String(), "\n")
 }
 
 // workerEnv are the run's variables: its report token, its id and mode, and the name of the variable the machine agent
@@ -1655,6 +1583,9 @@ func (s *Service) HandleReport(ctx context.Context, rep WorkerReport) (result *M
 			rep.Quiet = true
 		}
 		s.closeWatchRequest(ctx, run, rep.Error != "")
+		if run.TriggerKind == TriggerUserReply {
+			return nil, s.tellReplyFailed(ctx, run, rep.Error)
+		}
 		// Only the incoming delta owns the investigation. A separate echo
 		// of the owner's reply has already updated memory above.
 		if activeQuiet && !chat.Mine && rep.Error == "" && rep.Quiet {
@@ -1757,6 +1688,7 @@ func (s *Service) HandleReport(ctx context.Context, rep WorkerReport) (result *M
 	}
 	if checkedMeta != nil {
 		rep.Body = formatFeedBodyWithFallback(rep.Body, *checkedMeta, s.originLabel(ctx, run.UserID, run.PromptContext))
+		rep.Actions = withNextStep(rep.Actions, *checkedMeta)
 	} else if run.TriggerKind == TriggerDelta && threadID == "" {
 		if line := s.originLine(ctx, run.PromptContext); line != "" && !strings.Contains(rep.Body, "Откуда:") {
 			rep.Body = strings.TrimSpace(rep.Body) + "\n\n" + line

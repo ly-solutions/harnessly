@@ -12,6 +12,7 @@ import { t } from '@/next/i18n';
 import type { PersonSettings } from '@/next/stores/me';
 import type { TShownKind, TShownKinds } from '@/next/features/chat/outputs';
 import {
+  DELEGATION_ANSWERS,
   DELEGATION_DELIVERY,
   DELEGATION_MAX_CHILDREN,
   IDLE_STOPS,
@@ -293,6 +294,18 @@ const GeneralSection = ({
           busy={busy.has('delegation')}
           mark={markOf(marks, 'runtime.delegation.delivery')}
           onPick={(delivery) => onDelegation({ ...delegation, delivery })}
+        />
+        <SegRow
+          label={t('next.settings.delegation.answers')}
+          hint={t('next.settings.delegation.answersHint')}
+          value={delegation.answers ?? 'person'}
+          choices={DELEGATION_ANSWERS.map((value) => ({
+            value,
+            label: t(`next.settings.delegation.answers.${value}`),
+          }))}
+          busy={busy.has('delegation')}
+          mark={markOf(marks, 'runtime.delegation.answers')}
+          onPick={(answers) => onDelegation({ ...delegation, answers })}
         />
       </Group>
     )}

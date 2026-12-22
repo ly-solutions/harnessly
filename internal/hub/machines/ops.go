@@ -31,6 +31,8 @@ const (
 	staleWait = 24 * time.Hour
 	// staleProvider is how long an operation at the provider may stand without a word.
 	staleProvider = time.Hour
+	// restartAskAfter is how long after its start the hub begins to ask the agent how a restart stands.
+	restartAskAfter = time.Minute
 	// pruneEvery is how often old load buckets are deleted.
 	pruneEvery = 10 * time.Minute
 	pruneBatch = 2000
@@ -191,7 +193,7 @@ func (s *Service) publishOp(ctx context.Context, m store.Machine, op store.Machi
 
 // emit sends a live event of a machine to its organization (Deps.Publisher), or to its space's stream without one.
 func (s *Service) emit(ctx context.Context, m store.Machine, kind string, data any) {
-	if m.SpaceID == "" {
+	if m.SpaceID = s.spaceNow(ctx, m.ID); m.SpaceID == "" {
 		return
 	}
 	if s.pub != nil {
@@ -268,6 +270,47 @@ func (s *Service) askRestart(ctx context.Context, m store.Machine, op store.Mach
 		return ans, err
 	}
 	return ans, nil
+}
+
+// restartState asks the agent how the restart job of an operation stands.
+func (s *Service) restartState(ctx context.Context, m store.Machine, op store.MachineOp) (hubproto.RestartEvent, error) {
+	var ans hubproto.RestartEvent
+	err := s.reg.DoInto(ctx, m.ID, hubproto.OpRuntimeRestartStatus, map[string]any{"jobId": op.ID}, &ans, callTimeout)
+	return ans, err
+}
+
+// checkRestart asks after a restart that is not over. The agent keeps the job in memory and says its end once, to the
+// links that are up: when it was restarted, or the link was down at that moment, nobody would ever close the operation,
+// and the machine takes no other one meanwhile. A machine that is away, or an agent too old to be asked, is left alone.
+func (s *Service) checkRestart(ctx context.Context, op store.MachineOp) {
+	switch op.Kind {
+	case store.OpRestartRunner, store.OpDrain:
+	case store.OpRestartMachine:
+		s.res.mu.Lock()
+		waiting := s.res.waiters[op.ID]
+		s.res.mu.Unlock()
+		if !waiting {
+			return // the provider has it
+		}
+	default:
+		return
+	}
+	if s.now().Sub(op.CreatedAt) < restartAskAfter || s.reg.Get(op.MachineID) == nil {
+		return
+	}
+	m, err := s.db.S().MachineByID(ctx, op.MachineID)
+	if err != nil {
+		return
+	}
+	ev, err := s.restartState(ctx, m, op)
+	if err == nil {
+		s.applyRestart(ctx, m, op, ev)
+		return
+	}
+	var he *httpx.Error
+	if errors.As(err, &he) && he.Code == "not_found" {
+		s.finishOp(ctx, m, op.ID, store.OpFailed, "агент на машине перезапустился и не помнит эту операцию")
+	}
 }
 
 // applyRestart moves an operation along with what the agent says of its restart job.
@@ -360,7 +403,9 @@ func (s *Service) restartMachine(ctx context.Context, m store.Machine, by, when 
 func (s *Service) continueReboot(ctx context.Context, m store.Machine, op store.MachineOp) {
 	s.res.mu.Lock()
 	waiting := s.res.waiters[op.ID]
-	delete(s.res.waiters, op.ID)
+	if waiting {
+		s.res.waiters[op.ID] = false // until the operation ends (finishOp)
+	}
 	s.res.mu.Unlock()
 	if !waiting {
 		return
@@ -494,7 +539,8 @@ func (s *Service) afterResize(ctx context.Context, m store.Machine, want provide
 	s.Publish(ctx, m)
 }
 
-// Maintain writes off operations that stand without a word and deletes old load buckets. Call it every minute or so.
+// Maintain asks after the restarts the agents run, writes off operations that stand without a word and deletes old load
+// buckets. Call it every minute or so.
 func (s *Service) Maintain(ctx context.Context) {
 	if s.gate == nil {
 		return
@@ -510,6 +556,7 @@ func (s *Service) Maintain(ctx context.Context) {
 				limit = staleProvider
 			}
 			if now.Sub(op.UpdatedAt) < limit {
+				s.checkRestart(ctx, op)
 				continue
 			}
 			m, err := s.db.S().MachineByID(ctx, op.MachineID)

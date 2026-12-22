@@ -110,27 +110,36 @@ func EnvAlwaysSecret(name string) bool { return secretLooking.MatchString(name) 
 // EnvCredentials are the variables Claude Code takes a credential from.
 var EnvCredentials = []string{"ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY"}
 
-func envRef(provider, name string) string {
-	return "provider-" + provider + "-env-" + strings.ToLower(strings.ReplaceAll(name, "_", "-"))
+func envStem(name string) string {
+	return "env-" + strings.ToLower(strings.ReplaceAll(name, "_", "-"))
 }
 
-// applyEnv turns the variables of a patch into the ones the registry keeps, putting the values of the secret ones into
-// the safe. A plain variable with an empty value is left out: an empty field is «as the launch makes it».
-func (s *Service) applyEnv(provider string, have []EnvVar, in []EnvInput) ([]EnvVar, error) {
+// typedEnv are the variables of a patch as the registry keeps them, with the values to put and the secrets left over.
+type typedEnv struct {
+	vars []EnvVar
+	puts []typedValue
+	left []string
+}
+
+type typedValue struct{ ref, value string }
+
+// applyEnv turns the variables of a patch into the ones the registry keeps. p is the account with the address the patch
+// gives it, moved when that is another server: a secret variable that is for the old one and was not typed again goes,
+// as the key does. A plain variable with an empty value is left out: an empty field is «as the launch makes it».
+func (s *Service) applyEnv(p Provider, in []EnvInput, moved bool) (typedEnv, error) {
 	if len(in) > MaxEnv {
-		return nil, refuse(ReasonBadEnv)
+		return typedEnv{}, refuse(ReasonBadEnv)
 	}
-	out := make([]EnvVar, 0, len(in))
-	type put struct{ ref, value string }
-	var puts []put
+	have := p.Env
+	out := typedEnv{vars: make([]EnvVar, 0, len(in))}
 	seen := map[string]bool{}
 	for _, v := range in {
 		name := strings.TrimSpace(v.Name)
 		if !envName.MatchString(name) || seen[name] {
-			return nil, refuse(ReasonBadEnv)
+			return typedEnv{}, refuse(ReasonBadEnv)
 		}
 		if EnvReserved(name) {
-			return nil, refuse(ReasonEnvReserved)
+			return typedEnv{}, refuse(ReasonEnvReserved)
 		}
 		seen[name] = true
 		value := ""
@@ -138,43 +147,39 @@ func (s *Service) applyEnv(provider string, have []EnvVar, in []EnvInput) ([]Env
 			value = *v.Value
 		}
 		if len(value) > MaxEnvValue || strings.ContainsAny(value, "\r\n\x00") {
-			return nil, refuse(ReasonBadEnv)
+			return typedEnv{}, refuse(ReasonBadEnv)
 		}
+		if agents.ClaudeSubscriptionToken(value) {
+			return typedEnv{}, refuse(ReasonSubscriptionToken)
+		}
+		value = strings.TrimSpace(value)
 		if !v.Secret && !EnvAlwaysSecret(name) {
-			if agents.ClaudeSubscriptionToken(value) {
-				return nil, refuse(ReasonSubscriptionToken)
-			}
-			if value = strings.TrimSpace(value); value != "" {
-				out = append(out, EnvVar{Name: name, Value: value})
+			if value != "" {
+				out.vars = append(out.vars, EnvVar{Name: name, Value: value})
 			}
 			continue
 		}
-		ref := envRef(provider, name)
-		if agents.ClaudeSubscriptionToken(value) {
-			return nil, refuse(ReasonSubscriptionToken)
-		}
-		if value = strings.TrimSpace(value); value != "" {
-			puts = append(puts, put{ref, value})
-		} else {
-			// Nothing typed: the variable keeps the secret it has, its own or one that was only named.
-			k := slices.IndexFunc(have, func(x EnvVar) bool { return x.Name == name && x.Secret })
-			if k < 0 || !s.holds(have[k].Ref) {
-				// Nothing kept either: there is no value to launch with.
-				return nil, refuse(ReasonBadEnv)
-			}
+		k := slices.IndexFunc(have, func(x EnvVar) bool { return x.Name == name && x.Secret })
+		ref := ""
+		if k >= 0 {
 			ref = have[k].Ref
 		}
-		out = append(out, EnvVar{Name: name, Secret: true, Ref: ref})
-	}
-	// The safe changes only when the whole list is taken.
-	for _, p := range puts {
-		if err := s.Secrets.Put(p.ref, p.value); err != nil {
-			return nil, &Refusal{Reason: ReasonFailed, Err: err}
+		switch {
+		case value != "":
+			ref = s.secretName(p, envStem(name), ref, moved)
+			out.puts = append(out.puts, typedValue{ref, value})
+		case ref == "" || !s.holds(ref):
+			// Nothing typed and nothing kept: there is no value to launch with.
+			return typedEnv{}, refuse(ReasonBadEnv)
+		case moved && s.bars(ref, p.BaseURL):
+			continue
 		}
+		// Nothing typed: the variable keeps the secret it has, its own or one that was only named.
+		out.vars = append(out.vars, EnvVar{Name: name, Secret: true, Ref: ref})
 	}
 	for _, old := range have {
-		if old.Secret && strings.HasPrefix(old.Ref, "provider-"+provider+"-") && !slices.ContainsFunc(out, func(x EnvVar) bool { return x.Ref == old.Ref }) {
-			_ = s.Secrets.Remove(old.Ref)
+		if old.Secret && !slices.ContainsFunc(out.vars, func(x EnvVar) bool { return x.Ref == old.Ref }) {
+			out.left = append(out.left, old.Ref)
 		}
 	}
 	return out, nil

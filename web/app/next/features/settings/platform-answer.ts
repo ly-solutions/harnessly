@@ -14,9 +14,12 @@ export type TAnswerOutcome<T> = PageOutcome<TAnswer<T>>;
 
 export const isRefused = (v: unknown): v is IRefused => typeof v === 'object' && v !== null && 'refused' in v;
 
+export const isObj = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+
 export const obj = (v: unknown, what: string): Record<string, unknown> => {
-  if (typeof v !== 'object' || v === null || Array.isArray(v)) throw new Error(`answer: ${what}`);
-  return v as Record<string, unknown>;
+  if (!isObj(v)) throw new Error(`answer: ${what}`);
+  return v;
 };
 export const str = (v: unknown, what: string): string => {
   if (typeof v !== 'string') throw new Error(`answer: ${what}`);

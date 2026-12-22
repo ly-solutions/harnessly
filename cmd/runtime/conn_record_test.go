@@ -23,28 +23,28 @@ func (refusingKV) Write(context.Context, string, map[string]string) error {
 
 func TestConnRecordReadsTheHubsRecord(t *testing.T) {
 	kv := secretstest.New()
-	rec := connRecord{secrets.NewRemote(kv, "me", t.TempDir())}
-	if v, err := rec.ReadIndex(); err != nil || v != "" {
+	rec := connRecord{remote: secrets.NewRemote(kv, "me", t.TempDir())}
+	if v, err := rec.ReadIndex("me"); err != nil || v != "" {
 		t.Fatalf("no record yet: %q %v", v, err)
 	}
-	if err := rec.WriteIndex(`{"version":1}`); err != nil {
+	if err := rec.WriteIndex("me", `{"version":1}`); err != nil {
 		t.Fatal(err)
 	}
 	if kv.Data["me/sys/connections"]["value"] != `{"version":1}` {
 		t.Fatalf("kept at %v", kv.Data)
 	}
-	if v, err := rec.ReadIndex(); err != nil || v != `{"version":1}` {
+	if v, err := rec.ReadIndex("me"); err != nil || v != `{"version":1}` {
 		t.Fatalf("read back: %q %v", v, err)
 	}
-	off := connRecord{secrets.NewRemote(refusingKV{secretstest.New()}, "me", t.TempDir())}
-	if _, err := off.ReadIndex(); !errors.Is(err, connections.ErrDenied) {
+	off := connRecord{remote: secrets.NewRemote(refusingKV{secretstest.New()}, "me", t.TempDir())}
+	if _, err := off.ReadIndex("me"); !errors.Is(err, connections.ErrDenied) {
 		t.Fatalf("a refusing hub reads as %v", err)
 	}
-	if err := off.WriteIndex("{}"); !errors.Is(err, connections.ErrDenied) {
+	if err := off.WriteIndex("me", "{}"); !errors.Is(err, connections.ErrDenied) {
 		t.Fatalf("a refusing hub writes as %v", err)
 	}
 	kv.Down = true
-	if _, err := rec.ReadIndex(); err == nil || errors.Is(err, connections.ErrDenied) {
+	if _, err := rec.ReadIndex("me"); err == nil || errors.Is(err, connections.ErrDenied) {
 		t.Fatalf("a hub away reads as %v", err)
 	}
 }

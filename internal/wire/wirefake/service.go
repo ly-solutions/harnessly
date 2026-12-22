@@ -888,6 +888,12 @@ func (s *Service) Do(ctx context.Context, device string, cmd wire.Command) wire.
 		return s.edit(c.ID, func(cv *conv) { cv.rec.Title, cv.rec.TitleSource = c.Title, wire.TitleFromUser })
 	case wire.ConversationRetitleCmd:
 		return s.edit(c.ID, func(cv *conv) { cv.rec.Title, cv.rec.TitleSource = "Новое название", wire.TitleFromAgent })
+	case wire.ConversationSuggestCmd:
+		return s.edit(c.ID, func(cv *conv) {
+			if t := cv.rec.LastTurn; t != nil && t.ID == c.TurnID && t.Status == wire.TurnDone && cv.rec.NextPrompt == nil {
+				cv.rec.NextPrompt = &wire.NextPrompt{Text: "Покажи, что изменилось, одним списком", TurnID: t.ID, By: wire.NextPromptByModel}
+			}
+		})
 	case wire.ConversationPinCmd:
 		return s.edit(c.ID, func(cv *conv) { cv.rec.Pinned = c.Pinned })
 	case wire.ConversationTestCmd:

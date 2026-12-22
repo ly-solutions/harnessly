@@ -42,9 +42,11 @@ type envHeld struct {
 	Hash        string `json:"hash"`
 	AppsConsent string `json:"appsConsent,omitempty"`
 	// Links are the organization's integrations for the chat's links, which the runtime reads from here too.
-	Links   *hubproto.LinkSettings `json:"links,omitempty"`
-	Items   []hubproto.EnvItem     `json:"items"`
-	Applied []hubproto.EnvApplied  `json:"applied"`
+	Links *hubproto.LinkSettings `json:"links,omitempty"`
+	// Installation is what the installation declared for this machine; the runtime reads it from here and decides.
+	Installation *hubproto.InstallationBlock `json:"installation,omitempty"`
+	Items        []hubproto.EnvItem          `json:"items"`
+	Applied      []hubproto.EnvApplied       `json:"applied"`
 }
 
 // setHash is the hash the hub knows the list by: the items' with the rule for apps; "" before the first list.
@@ -52,7 +54,7 @@ func (h envHeld) setHash() string {
 	if h.Hash == "" {
 		return ""
 	}
-	return hubproto.EnvSetHashWith(h.Hash, h.AppsConsent, h.Links)
+	return hubproto.EnvSetHashWith(h.Hash, h.AppsConsent, h.Links, h.Installation)
 }
 
 // envKeeper is the list the agent holds.
@@ -120,8 +122,16 @@ func (k *envKeeper) Set(set hubproto.EnvSet) (hubproto.EnvState, error) {
 		return hubproto.EnvState{}, fmt.Errorf("too many items")
 	}
 	itemsHash := hubproto.EnvHash(set.Items)
-	if hubproto.EnvSetHashWith(itemsHash, set.AppsConsent, set.Links) != set.Hash {
+	if hubproto.EnvSetHashWith(itemsHash, set.AppsConsent, set.Links, set.Installation) != set.Hash {
 		return hubproto.EnvState{}, fmt.Errorf("the hash is not the list's")
+	}
+	// Checked here again, whatever the hub checked: only the known settings with their known values are kept.
+	if err := set.Installation.Validate(); err != nil {
+		return hubproto.EnvState{}, fmt.Errorf("the installation's settings: %w", err)
+	}
+	inst := set.Installation
+	if inst.Empty() {
+		inst = nil
 	}
 	consent := ""
 	if set.AppsConsent == hubproto.AppsConsentAuto {
@@ -135,16 +145,16 @@ func (k *envKeeper) Set(set hubproto.EnvSet) (hubproto.EnvState, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if itemsHash == k.held.Hash && k.held.Rev != 0 {
-		// The same list under a newer revision, or with another rule for apps: nothing to apply again.
+		// The same list under a newer revision, or with another rule for apps or other settings of the installation: nothing to apply again.
 		old := k.held
-		k.held.Rev, k.held.AppsConsent, k.held.Links = set.Rev, consent, links
+		k.held.Rev, k.held.AppsConsent, k.held.Links, k.held.Installation = set.Rev, consent, links, inst
 		if err := k.saveLocked(); err != nil {
 			k.held = old
 			return hubproto.EnvState{}, err
 		}
 		return k.stateLocked(), nil
 	}
-	next := envHeld{Rev: set.Rev, Hash: itemsHash, AppsConsent: consent, Links: links, Items: set.Items}
+	next := envHeld{Rev: set.Rev, Hash: itemsHash, AppsConsent: consent, Links: links, Installation: inst, Items: set.Items}
 	next.Applied = k.apply(set.Items)
 	old := k.held
 	k.held = next
@@ -535,10 +545,11 @@ func (h *hub) opEnvSet(req map[string]json.RawMessage) (any, func(), error) {
 	items, _ := field[[]hubproto.EnvItem](req, "items")
 	appsConsent, _ := field[string](req, "appsConsent")
 	links, _ := field[*hubproto.LinkSettings](req, "links")
+	inst, _ := field[*hubproto.InstallationBlock](req, "installation") // one that cannot be read fails the hash below
 	if rev <= 0 {
 		return nil, nil, invalid("rev must be a positive number")
 	}
-	st, err := h.environment.Set(hubproto.EnvSet{Rev: rev, Hash: hash, Items: items, AppsConsent: appsConsent, Links: links})
+	st, err := h.environment.Set(hubproto.EnvSet{Rev: rev, Hash: hash, Items: items, AppsConsent: appsConsent, Links: links, Installation: inst})
 	if err != nil {
 		return nil, nil, invalid("the environment list was not taken: %v", err)
 	}

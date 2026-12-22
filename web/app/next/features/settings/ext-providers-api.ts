@@ -2,7 +2,8 @@
 // changes it. A key goes one way only: out in the body of a POST or PATCH; the answers say only whether one is kept.
 import { getPage, sendBody, sendJson, sendPage } from '@/next/core/net/http';
 import { platformPath, runtimePath } from '@/next/core/net/machine';
-import { answer, bool, list, num, obj, opt, str } from '@/next/features/settings/platform-answer';
+import { answer, bool, isObj, list, num, obj, opt, str } from '@/next/features/settings/platform-answer';
+import type { TLang } from '@/next/i18n';
 import type { MachineId } from '@/next/protocol/v2';
 
 const TIMEOUT_MS = 10_000;
@@ -54,6 +55,9 @@ export interface IExtEnvInput {
   value?: string;
 }
 
+/** What the installation says of a provider, by the page's language; the runtime's own language where it is not given. */
+export type TExtAbout = Partial<Record<TLang | 'any', string>>;
+
 export interface IExtProvider {
   id: string;
   name: string;
@@ -74,6 +78,37 @@ export interface IExtProvider {
   env: readonly IExtEnvVar[];
   /** The account's own HTTP proxy ('' for the machine's), its password hidden. */
   proxy: string;
+  /** It is in the person's list in the hub: its removal reaches their other machines. */
+  shared?: boolean;
+  /** Only a provider of the installation has it (docs/hub/installation.md). */
+  about?: TExtAbout;
+}
+
+/** An account that does not travel, or not yet, and why in the runtime's words. Never a key: names and reasons only. */
+export interface IExtSyncLeft {
+  id: string;
+  name: string;
+  reason: string;
+  message: string;
+}
+
+/** The sync of one of the person's lists over their machines (cmd/runtime syncView): the accounts here, the connections
+ *  and the memory in person-sync-api.ts. */
+export interface IExtSync {
+  on: boolean;
+  /** The machine's environment set it: the switch is only shown. */
+  pinned: boolean;
+  /** off, starting, ok, older-hub, refused, away, idle or failed; the page only styles by it and shows the message. */
+  state: string;
+  message: string;
+  /** When the machine was in step last (ms); 0: never. */
+  at: number;
+  /** When this answer was read, by the device's clock. */
+  readAt: number;
+  /** What stays on this machine. */
+  here: readonly IExtSyncLeft[];
+  /** What this machine has not taken yet. */
+  waiting: readonly IExtSyncLeft[];
 }
 
 export interface IExtPreset {
@@ -83,6 +118,8 @@ export interface IExtPreset {
   api: TExtApi;
   /** Where the vendor gives out keys; '' when the preset names no page. */
   keyUrl: string;
+  /** Only a preset of the installation has it (docs/hub/installation.md). */
+  about?: TExtAbout;
 }
 
 /** What a check of the connection found: the models on success, else the reason in the runtime's words. */
@@ -100,6 +137,8 @@ export interface IExtRegistry {
   accounts: boolean;
   /** The runtime starts Claude Code chats on an Anthropic-compatible provider, with the variables typed for it. */
   launch: boolean;
+  /** Absent from an older runtime and on a machine whose safe is its own. */
+  sync?: IExtSync;
 }
 
 const readApi = (v: unknown): TExtApi => {
@@ -138,6 +177,22 @@ const readEnvVar = (v: unknown): IExtEnvVar => {
   };
 };
 
+const readAbout = (o: Record<string, unknown>): { about?: TExtAbout } => {
+  const texts = isObj(o.texts) && isObj(o.texts.description) ? o.texts.description : {};
+  const about: TExtAbout = {};
+  for (const [lang, text] of [
+    ['en', opt(texts.en)],
+    ['ru', opt(texts.ru)],
+    ['any', opt(o.description)],
+  ] as const)
+    if (text !== '') about[lang] = text;
+  return Object.keys(about).length > 0 ? { about } : {};
+};
+
+/** The installation's words in the page's language; '' when it says nothing. */
+export const aboutIn = (about: TExtAbout | undefined, lang: TLang): string =>
+  about?.[lang] ?? about?.any ?? about?.en ?? about?.ru ?? '';
+
 const readProvider = (v: unknown): IExtProvider => {
   const o = obj(v, 'provider');
   return {
@@ -155,6 +210,28 @@ const readProvider = (v: unknown): IExtProvider => {
     // An older runtime keeps no variables and sends none.
     env: o.env === undefined || o.env === null ? [] : list(o.env, 'env', readEnvVar),
     proxy: opt(o.proxy),
+    ...(o.shared === true ? { shared: true } : {}),
+    ...readAbout(o),
+  };
+};
+
+const readLeft = (v: unknown): IExtSyncLeft => {
+  const o = obj(v, 'left');
+  const id = opt(o.id);
+  return { id, name: opt(o.name) || id, reason: opt(o.reason), message: opt(o.message) };
+};
+
+export const readSync = (v: unknown): IExtSync => {
+  const o = obj(v, 'sync');
+  return {
+    on: bool(o.on, 'sync.on'),
+    pinned: o.pinned === true,
+    state: opt(o.state),
+    message: opt(o.message),
+    at: typeof o.at === 'number' ? o.at : 0,
+    readAt: Date.now(),
+    here: Array.isArray(o.here) ? list(o.here, 'sync.here', readLeft) : [],
+    waiting: Array.isArray(o.waiting) ? list(o.waiting, 'sync.waiting', readLeft) : [],
   };
 };
 
@@ -166,6 +243,7 @@ const readPreset = (v: unknown): IExtPreset => {
     baseUrl: str(o.baseUrl, 'baseUrl'),
     api: readApi(o.api),
     keyUrl: opt(o.keyUrl),
+    ...readAbout(o),
   };
 };
 
@@ -187,9 +265,22 @@ export const readExtRegistry = answer((o): IExtRegistry => ({
   presets: list(o.presets, 'presets', readPreset),
   accounts: o.accounts === true,
   launch: o.launch === true,
+  ...(o.sync === undefined || o.sync === null ? {} : { sync: readSync(o.sync) }),
 }));
 
 export const loadExtProviders = (machine: MachineId) => getPage(url(machine), readExtRegistry, TIMEOUT_MS);
+
+export const readSynced = answer((o) => readSync(o.sync));
+/** A round asks the hub and writes the keys one by one. */
+export const SYNC_TIMEOUT_MS = 60_000;
+
+/** The accounts of this machine follow the person's list, or not. */
+export const turnExtSync = (machine: MachineId, on: boolean) =>
+  sendBody('PUT', url(machine, '/sync'), { on }, readSynced, SYNC_TIMEOUT_MS);
+
+/** One round now; the answer says how it went. */
+export const syncExtProviders = (machine: MachineId) =>
+  sendPage('POST', url(machine, '/sync'), readSynced, SYNC_TIMEOUT_MS);
 
 export interface IExtDraft {
   name: string;

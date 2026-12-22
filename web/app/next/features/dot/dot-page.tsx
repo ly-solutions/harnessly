@@ -240,6 +240,12 @@ function cardTagDisplay(tag: string): { emoji: string; label: string } {
   return { emoji: '🏷️', label: tag.replace(/^custom:/, '') };
 }
 
+/** The words of the next step stand in the body for Telegram; a card with its button shows them once. */
+function bodyWithoutStep(m: IDotMessage): string {
+  const step = m.actions?.find((a) => a.kind === 'next_step')?.label;
+  return step ? m.body.replace(`\n\n${step}\n\n`, '\n\n') : m.body;
+}
+
 function clientTimeZone(): string | undefined {
   try {
     return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
@@ -254,6 +260,9 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
   const windowStart = useRef<string>(undefined);
   const loadingWindow = useRef(false);
   const [error, setError] = useState<string | null>(null);
+  // Two polls in a row did not come through: one lost request is not an outage.
+  const [missedPolls, setMissedPolls] = useState(0);
+  const offline = missedPolls >= 2;
   const [draft, setDraft] = useState('');
   const [draftEdits, setDraftEdits] = useState<Record<string, string>>({});
   const [replyTo, setReplyTo] = useState<ReplyTarget | null>(null);
@@ -324,6 +333,12 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
+  const [attempt, setAttempt] = useState(0);
+  const reload = () => {
+    setError(null);
+    setLoading(true);
+    setAttempt((n) => n + 1);
+  };
   useEffect(() => {
     let cancelled = false;
     // Keep the opening measurements stable when the feed's fonts are still loading.
@@ -343,7 +358,7 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [attempt]);
 
   const configuring = state?.messages.some((message) =>
     message.result?.ask?.some((ask) => ask.selections?.some((item) => item.enabled && item.runId)),
@@ -370,6 +385,7 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
           windowStart.current = next.windowStart;
           setState((previous) => (from ? mergeFeedWindow(previous, next) : next));
           setError(null);
+          setMissedPolls(0);
           if (awaitingReplyUntil > 0 && Date.now() >= awaitingReplyUntil) {
             setAwaitingReplyUntil(0);
           } else if (
@@ -380,7 +396,9 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
             setAwaitingReplyUntil(0);
           }
         })
-        .catch(() => {});
+        .catch(() => {
+          if (!cancelled) setMissedPolls((n) => n + 1);
+        });
     }, ms);
     return () => {
       cancelled = true;
@@ -404,12 +422,20 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
     const text = value.trim();
     if (!text || sending) return;
     setSending(true);
+    setActionError(null);
     try {
-      const { message, reply, runId } = await (context?.scope !== undefined
-        ? sendDotMessage(text, context.id, context.scope)
-        : context
-          ? sendDotMessage(text, context.id)
-          : sendDotMessage(text));
+      const sent = await (
+        context?.scope !== undefined
+          ? sendDotMessage(text, context.id, context.scope)
+          : context
+            ? sendDotMessage(text, context.id)
+            : sendDotMessage(text)
+      ).catch(() => null);
+      if (!sent) {
+        setActionError('Не удалось отправить сообщение, текст остался в поле');
+        return;
+      }
+      const { message, reply, runId } = sent;
       setDraft('');
       setReplyTo(null);
       if (runId) jumpOnSend.current = true;
@@ -453,13 +479,21 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
 
   const handleTogglePause = async () => {
     if (!state) return;
-    const { paused } = await setDotPaused(!state.paused);
-    setState((prev) => (prev ? { ...prev, paused } : prev));
+    try {
+      const { paused } = await setDotPaused(!state.paused);
+      setState((prev) => (prev ? { ...prev, paused } : prev));
+    } catch {
+      setActionError(state.paused ? 'Не удалось снять паузу' : 'Не удалось поставить на паузу');
+    }
   };
 
   const handleRemoveWatch = async (id: string) => {
-    await deleteDotWatchItem(id);
-    setState((prev) => (prev ? { ...prev, watchItems: prev.watchItems.filter((w) => w.id !== id) } : prev));
+    try {
+      await deleteDotWatchItem(id);
+      setState((prev) => (prev ? { ...prev, watchItems: prev.watchItems.filter((w) => w.id !== id) } : prev));
+    } catch {
+      setActionError('Не удалось убрать ожидание');
+    }
   };
 
   const toggleWatch = async (item: IDotWatchItem) => {
@@ -488,7 +522,8 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
   // Focus rail («Алерты», «Сегодня», «Регулярные задачи»).
   const [rail, setRail] = useState<IDotRail | null>(null);
   const [railDate, setRailDate] = useState<string | null>(null);
-  const [railRoutines, setRailRoutines] = useState<IDotRoutine[]>([]);
+  const [railFailed, setRailFailed] = useState(false);
+  const [railRoutines, setRailRoutines] = useState<IDotRoutine[] | null>(null);
   const [railRuns, setRailRuns] = useState<IDotRoutineRun[]>([]);
   const [railRoutinesFailed, setRailRoutinesFailed] = useState(false);
   const feedVersion = `${messages.length}:${messages[messages.length - 1]?.id ?? ''}`;
@@ -510,8 +545,9 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
           today: next.today ?? [],
           focus: normalizedFocus,
         });
+        setRailFailed(false);
       })
-      .catch(() => undefined);
+      .catch(() => live && setRailFailed(true));
     return () => {
       live = false;
     };
@@ -637,13 +673,20 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
     return visible[index] ?? message;
   });
   const today = new Date().toDateString();
-  const quietToday = !visible.some((m) => new Date(m.createdAt).toDateString() === today);
+  // «Quiet» is said of the day, not of a tag filter, of a feed whose newer part is not loaded, or of a day with events.
+  const quietToday =
+    !state?.unreadAfterWindow &&
+    !messages.some((m) => !m.cardHidden && new Date(m.createdAt).toDateString() === today) &&
+    !rail?.alerts.length &&
+    !(rail?.isToday && rail.today.length > 0);
   const pinned = state?.pinnedMessages ?? visible.filter((m) => m.pinned);
   const sources = state?.sources ?? [];
   const watchItems = state?.watchItems ?? [];
   const hasBroken = sources.some((source) => source.broken);
-  const sourceCount = new Set(sources.filter((source) => source.enabled).map((source) => source.name)).size;
+  const sourceCount =
+    state?.watched ?? new Set(sources.filter((source) => source.enabled).map((source) => source.name)).size;
   const sourceWord = new Intl.PluralRules('ru').select(sourceCount) === 'one' ? 'источником' : 'источниками';
+  const watching = sourceCount ? `Слежу за ${sourceCount} ${sourceWord}` : 'Источники не подключены';
   const settingsOpen = paneTab === 'settings';
   const { feed, divider, endPad, dividerID, dividerCount, below, updateBelow, jumpOnSend, jumpToBottom } =
     useDotFeedReading(loading ? null : state, visible, !!(thread || paneTab || replayId || menu));
@@ -954,6 +997,8 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
       const chat = m.workerChatId && chatTarget(`chat:${m.workerChatId}`);
       if (chat) openConversation(chat);
       else void open(m);
+    } else if (act.kind === 'next_step' && act.payload?.startsWith('https://')) {
+      window.open(act.payload, '_blank', 'noopener,noreferrer');
     } else if (act.kind === 'open_pane' && m.attachment) {
       openAttachment(m.attachment);
     } else if (act.kind === 'open_routine' && act.payload) {
@@ -994,7 +1039,11 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
         ) : (
           <div className="hx-dot__head-title">
             <b>{METIS_RU_NAME}</b>
-            {state && <small>{state.paused ? 'На паузе' : `Слежу за ${sourceCount} ${sourceWord}`}</small>}
+            {state && (
+              <small role={offline ? 'status' : undefined}>
+                {offline ? 'Нет связи, показываю последнее' : state.paused ? 'На паузе' : watching}
+              </small>
+            )}
           </div>
         )}
         {!selection && debugReplay && <ReplayControls onOpen={openReplay} />}
@@ -1086,8 +1135,19 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
       <div className="hx-dot__feed" ref={feed} onScroll={handleFeedScroll}>
         <div className="hx-dot__column hx-dot__stream">
           {loading && <p className="hx-dot__muted">Загрузка…</p>}
-          {error && <p role="alert">{error}</p>}
-          {!loading && !error && !visible.length && <p className="hx-dot__muted">Пока тихо</p>}
+          {error && (
+            <p role="alert">
+              {error}{' '}
+              <button type="button" className="hx-dot__action" onClick={reload}>
+                Повторить
+              </button>
+            </p>
+          )}
+          {!loading && !error && !visible.length && (
+            <p className="hx-dot__muted">
+              {tagFilter.length > 0 && baseVisible.length > 0 ? 'С этими тегами ничего нет' : 'Пока тихо'}
+            </p>
+          )}
           {visible.map((m, n) => {
             const previous = visible[n - 1];
             const continuation = sameDotTurn(previous, m);
@@ -1165,7 +1225,8 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
                 ? { kind: 'message' as const, recipient: m.attachment.title, text: m.attachment.preview }
                 : undefined;
             const draftCard = !own && (m.result?.kind === 'message' || !!legacyDraft);
-            const firstSentence = !own && /^([^.!?]{1,28}[.!?])(\s+)(.+)/s.exec(m.body);
+            const body = own ? m.body : bodyWithoutStep(m);
+            const firstSentence = !own && /^([^.!?]{1,28}[.!?])(\s+)(.+)/s.exec(body);
             const url = m.attachment?.meta?.url;
             const lastUser = visible
               .slice(0, n)
@@ -1326,6 +1387,11 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
                         {METIS_RU_NAME}
                       </span>
                     )}
+                    {!own && !isDailyDigest && m.area && (
+                      <span className="hx-dot__area" data-area={m.area}>
+                        {m.area === 'work' ? 'Работа' : 'Жизнь'}
+                      </span>
+                    )}
                     {quote && (
                       <a className="hx-dot__quote" href={`#dot-message-${quote.id}`}>
                         {quote.body}
@@ -1349,7 +1415,7 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
                               firstSentence &&
                               /^[\p{L}\p{N} ,–-]+[.!?]$/u.test(firstSentence[1])
                                 ? `**${firstSentence[1]}**${firstSentence[2]}${firstSentence[3]}`
-                                : m.body
+                                : body
                             }
                           />
                         </div>
@@ -1450,6 +1516,7 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
                               key={act.id}
                               type="button"
                               className="hx-dot__action"
+                              data-kind={act.kind}
                               data-main={
                                 index === 0 && m.result?.kind !== 'ticket' && m.result?.kind !== 'choice'
                               }
@@ -1996,6 +2063,7 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
       {!settingsOpen && !replayId && (
         <DotRail
           rail={rail}
+          railFailed={railFailed}
           routines={railRoutines}
           runs={railRuns}
           routinesFailed={railRoutinesFailed}

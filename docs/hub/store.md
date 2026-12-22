@@ -117,7 +117,11 @@ the owner's machine is on (`internal/design/revisions.go`).
 - `history?prefix=<project>/` lists a project's newest revisions; `snapshot?prefix=&at=` is the project as it was at a
   revision, which a pinned guest link is unpacked from.
 - Returning to a version writes its contents over the board; the sync sends them as a new revision, so the history only
-  grows.
+  grows. The same goes for a whole project (undo in the editor, the versions panel): what lies on the machine is pushed
+  first, only the files that differ are written, and a file whose last edit the store does not have yet refuses the
+  restore. The people's comments (`meta/comments/`) and the owner file belong to no version and stay as they are.
+- A project's versions on the machine are runs of revisions by one person within 15 seconds of each other; a version
+  saved under a name is always a line of its own.
 - In the store's library an owner file without a person makes no one its owner by the Unix user (every machine may run
   as the same one): the hub's record of the project decides.
 - An embedded store or no store keeps the git history as before.
@@ -330,23 +334,84 @@ skills. Native Claude subscription data, browser cookies, CLI login files,
 private keys, local transcripts and uncommitted changes stay on their machine.
 Sign in to each subscription on the new machine. See [chat recovery](resume.md).
 
+### What follows a person to a new machine
+
+| What | How | Where it is told |
+| --- | --- | --- |
+| API accounts with their keys | the hub's safe, by itself | below |
+| connections to trackers, wikis and code hosts with their credentials | the hub's safe, by itself | [connections](../connections.md) |
+| Claude's memory notes of the projects that have a folder there | the hub's memory, by itself where the hub keeps it | [memory sync](memory-sync.md) |
+| the Claude profile (settings, skills, agents, commands, hooks) | the store, once the person turns `sync.profile` on | above |
+
+These stay on their machine: Claude sign-ins (`~/.claude/.credentials.json`, `~/.claude.json` and the extra ones), CLI login
+files, browser cookies and private keys, which nothing here reads; MCP servers and their sign-ins; speech keys; local
+servers and accounts with a proxy; the settings of the runtime; the folders of the projects themselves. Everything goes
+only between machines of one person that the person has accepted in the hub; a machine that is revoked, disabled or
+handed over and not accepted gets nothing. Settings → Machines shows the first three in one group, with what did not come
+and why.
+
 ### API accounts
 
-For machines with the hub safe and `connections-shared`, publish the list from
-the source, then add missing accounts on the destination.
+On machines whose safe is the hub's (`RUNTIME_SECRETS_MODE=hub`) the model providers a person connected with a key
+(Settings → Providers) follow them by themselves: an account added, changed or removed on one machine is the same on
+their others, and a new machine has them soon after it is linked. The list is the record `sys/providers` of the
+person's folder in the safe, beside `sys/connections`. It holds names, addresses, models and the names of the keys;
+the keys themselves are secrets of the same safe.
+
+**When.** At the start of the runtime (tried again from 5 seconds on, less and less often, until the hub answers), every
+five minutes, two seconds after a change on the machine, and when somebody opens the list, at most every 30 seconds.
+After a refusal of the hub the machine asks again in 10 minutes.
+
+**In what order.** The machine asks whose it is, reads the record, puts the keys that are only in its own file into the
+safe, changes its registry, writes the record, and last deletes the keys of what was removed. A step that fails leaves
+the record and the registry as they were. A value the safe has is never replaced by one from a machine's file.
+
+**Which copy wins.** Of two changes of an account the later one. A removal leaves a mark that is kept 180 days and wins
+over every change made before it. Only a removal by the person, or one by an agent the person approved, makes a mark: a
+missing or unreadable `providers.json`, an empty record or a machine that is off remove nothing anywhere. Two accounts
+that machines added on their own for the same server with different keys both stay, under names of their own.
+
+**What stays on its machine**, with the reason in Settings → Providers and in `harnessly settings get sync.providers`:
+
+- a server of the machine or its network, or one without https; an account with its own proxy;
+- a launch variable that sends the requests elsewhere, may hold a secret in the open or names a file of the machine;
+- a secret given as a `vault:` reference, or one that is only in this machine's file;
+- a key that is the sign-in of a Claude subscription;
+- an account with a secret that cannot be read on this machine or that the safe does not take, and one whose key is
+  limited to some projects: it waits with its reason, and the others go on;
+- accounts that were on the machine before it became this person's ([whose data is on it](machine.md#whose-data-is-on-it)).
+  `publish` puts them into the list. On a machine that comes back to its first owner their accounts are the ones of the
+  list again, as the list has them.
+
+Accounts of the team's [environment](environment.md) are not part of the list, and Claude sign-ins, CLI login files,
+browser cookies and private keys are never read for it.
+
+**A key is for one server.** The safe keeps the server with the key, and a key is used only for the server it was typed
+or allowed for (`secret-unbound` otherwise). An account that moves to another server gets a secret with a new name, so
+machines that have not heard of the change go on with the old pair. In a shared safe the ids of accounts and the names
+of keys end in six random hex digits.
+
+**The switch.** On from the start. Settings → Providers has it with the last sync, «Sync now» and the list of what did
+not travel; `sync.providers` is the same for the CLI and the agents:
 
 ```sh
-# Source
-harnessly settings set sync.providers publish --why "Publish my API provider list for my new machine"
-# Destination
-harnessly settings set sync.providers import --why "Add my API providers on this machine"
+harnessly settings get sync.providers       # on or off, how the last sync went, what stays and why
+harnessly settings set sync.providers off --why "This machine keeps accounts of its own"
+harnessly settings set sync.providers publish --why "Put this machine's accounts into the list now"
+harnessly settings set sync.providers import --why "Take the accounts of the list now"
 ```
 
-The list replaces the owner's previous transfer list. It holds HTTPS provider
-descriptors and safe references. Accounts with proxies or launch variables,
-team-managed entries, subscription sessions and local servers are excluded.
-Large catalogs (over 64 models) need a refresh on the destination. If the safe
-asks to authorize a server, check its origin, approve it and repeat import.
-Import preserves existing accounts. Removing a copy leaves the source key alone.
-Publish and import again for new accounts. To manage team-wide providers,
-repositories and access rules use the [environment](environment.md).
+Off, the machine neither sends nor takes: removing an account that is in the list removes the copy of this machine
+only, and its key stays in the safe. So does the key of an account the machine cannot say is in no list (it never read
+it, or the hub refuses it). A key typed meanwhile gets a name of its own, and the others go on with theirs until the
+switch is on again. The choice is kept over a restart. `RUNTIME_PROVIDERS_SYNC=off` or `on` in the
+runtime's environment sets it for the machine and locks the switch. The hub refuses the record where its rollout
+switch `providers-shared` is off ([rollout-switches.md](rollout-switches.md)), and the machine's agent refuses it while
+its kill switch is on or its `policy.toml` refuses keys.
+
+**Older versions.** With a hub or an agent that cannot say whose machine it is nothing moves by itself: `publish` there
+and `import` here still work by hand. The list has version 2. An older machine cannot read version 2: its import says
+the list is invalid and changes nothing. If it publishes, it replaces the record with an array, and the next newer
+machine writes its merged list back. A record of a later version than the machine knows is left alone.
+
+To manage team-wide providers, repositories and access rules use the [environment](environment.md).

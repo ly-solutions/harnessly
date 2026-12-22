@@ -1,6 +1,7 @@
 package design
 
 import (
+	"context"
 	"encoding/json"
 	"net/url"
 	"os"
@@ -9,18 +10,31 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ly-solutions/harnessly/internal/filestore"
 	"github.com/ly-solutions/harnessly/internal/jscompat"
-	"github.com/ly-solutions/harnessly/internal/jsvalue"
 	"github.com/ly-solutions/harnessly/internal/locale"
 )
 
 // The versions of a project, on the library's history (history.go): every snapshot that touched the project is a
-// point of its history, and a named version is a point the person gave a name ("Для показа клиенту"). The names live
-// next to the history repository (versions/<project>.json) with a ref per version, so the point is never collected.
+// point of its history (under a hub the store's revisions are, revisions_project.go), and a named version is a point the
+// person gave a name ("Для показа клиенту"). The names live next to the history repository (versions/<project>.json)
+// with a ref per version, so the point is never collected.
 // A version can be opened read only (the pinned library of pinned.go serves it, with the kit it was on), compared with
 // the project as it is, and restored: what is there now is saved first, so a restore can be undone the same way.
 
 const maxNamedVersions = 200
+
+// OutsideVersions is whether a file of a project (its path under the project) belongs to the project itself and not to
+// a version of its design: the people's comments and who made it. A restore and a comparison leave these alone, so
+// taking a change back never takes back what people wrote since.
+func OutsideVersions(rel string) bool {
+	return strings.EqualFold(rel, filestore.OwnerFile) || strings.HasPrefix(rel, DeckCommentsDir+"/")
+}
+
+// versionPathspec is the project's files a version holds, for git.
+func versionPathspec(project string) []string {
+	return []string{"--", ":(literal)" + project, ":(exclude,literal)" + project + "/" + DeckCommentsDir, ":(exclude,literal)" + project + "/" + filestore.OwnerFile}
+}
 
 // NamedVersion is a point of the project's history with a name.
 type NamedVersion struct {
@@ -117,21 +131,36 @@ func (l *Library) ProjectHistory(project string, limit float64) (ProjectVersions
 	if l.ReadArtifact(project) == nil {
 		return ProjectVersions{}, historyErr(locale.Pick("No such project", "Нет такого проекта"))
 	}
-	h, err := l.readHistory(project, nil, limit)
-	if err != nil {
-		return ProjectVersions{}, err
-	}
 	named := l.readNamed(project)
 	names := map[string]string{}
 	for _, n := range named {
 		names[n.ID] = n.Name
 	}
-	out := ProjectVersions{Points: []ProjectPoint{}, Named: named, Unsaved: h.unsaved}
+	out := ProjectVersions{Points: []ProjectPoint{}, Named: named}
 	if m := l.ReadModel(project); m != nil {
 		out.CreatedAt = parseCreated(m.Meta.CreatedAt)
 	}
-	for _, e := range h.entries {
-		out.Points = append(out.Points, ProjectPoint{ID: e.ID, At: e.At, Who: WhoOf(e), Agent: isAgentEditor(e.Editors), Subject: e.Subject, Name: names[e.ID], Auto: len(e.Editors) == 0})
+	if r := l.revisions(); r != nil {
+		// An edit of a second ago is on its way to the store: without it «Назад» would step over two changes.
+		push, stop := context.WithTimeout(context.Background(), storeLookPush)
+		_ = l.pushProject(push, project)
+		stop()
+		ctx, cancel := context.WithTimeout(context.Background(), revisionsTimeout)
+		defer cancel()
+		points, err := l.storePoints(ctx, r, project, limit, names)
+		if err != nil {
+			return ProjectVersions{}, err
+		}
+		out.Points = points
+	} else {
+		h, err := l.readHistory(project, nil, limit)
+		if err != nil {
+			return ProjectVersions{}, err
+		}
+		out.Unsaved = h.unsaved
+		for _, e := range h.entries {
+			out.Points = append(out.Points, ProjectPoint{ID: e.ID, At: e.At, Who: WhoOf(e), Agent: isAgentEditor(e.Editors), Subject: e.Subject, Name: names[e.ID], Auto: len(e.Editors) == 0})
+		}
 	}
 	sort.SliceStable(out.Named, func(i, j int) bool { return out.Named[i].At > out.Named[j].At })
 	return out, nil
@@ -174,16 +203,30 @@ func (l *Library) SaveProjectVersion(project, name, who string) (NamedVersion, e
 	if !ok || clean == "" {
 		return NamedVersion{}, historyErr(locale.Pick("Name the version", "Назовите версию"))
 	}
+	r := l.revisions()
+	var rev string
+	if r != nil {
+		// The names stay beside the git repository; the point is a revision of the store, asked for before the lock: a
+		// slow hub does not hold the edits of other projects.
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		head, _, err := l.storeNow(ctx, r, project)
+		if err != nil {
+			return NamedVersion{}, err
+		}
+		rev = StoreRevID(head)
+	}
 	l.hist.chain.Lock()
 	defer l.hist.chain.Unlock()
 	now := l.clock()
-	rev, err := l.snapshotProject(who, locale.Pick("Version \""+clean+"\"", "Версия «"+clean+"»"), now)
-	if err != nil {
-		return NamedVersion{}, err
-	}
 	repo, err := l.ensureRepo()
 	if err != nil {
 		return NamedVersion{}, err
+	}
+	if r == nil {
+		if rev, err = l.snapshotProject(who, locale.Pick("Version \""+clean+"\"", "Версия «"+clean+"»"), now); err != nil {
+			return NamedVersion{}, err
+		}
 	}
 	v := NamedVersion{ID: rev, Name: clean, At: now.UnixMilli(), Who: who}
 	if pin, ok := l.KitPinOf(project); ok {
@@ -199,8 +242,10 @@ func (l *Library) SaveProjectVersion(project, name, who string) (NamedVersion, e
 	if len(kept) > maxNamedVersions {
 		return NamedVersion{}, historyErr(locale.Pick("The project has too many named versions", "У проекта слишком много именованных версий"))
 	}
-	if _, err := l.gitOK(repo, "update-ref", "refs/versions/"+project+"/"+rev, rev); err != nil {
-		return NamedVersion{}, err
+	if r == nil {
+		if _, err := l.gitOK(repo, "update-ref", "refs/versions/"+project+"/"+rev, rev); err != nil {
+			return NamedVersion{}, err
+		}
 	}
 	return v, l.writeNamed(project, kept)
 }
@@ -226,7 +271,7 @@ func (l *Library) RenameProjectVersion(project, rev, name string) error {
 	if !found {
 		return historyErr(locale.Pick("No such version", "Такой версии нет"))
 	}
-	if clean == "" {
+	if _, inStore := storeRevOf(rev); clean == "" && !inStore {
 		if repo, err := l.ensureRepo(); err == nil {
 			_, _ = l.git(repo, "update-ref", "-d", "refs/versions/"+project+"/"+rev)
 		}
@@ -280,21 +325,18 @@ func (l *Library) pinAt(repo historyRepo, rev, project string) *KitPin {
 	if err != nil || res.code != 0 {
 		return nil
 	}
-	raw, err := jsvalue.Parse([]byte(res.stdout))
-	if err != nil {
-		return nil
-	}
-	o, ok := raw.(*jsvalue.Object)
-	if !ok {
-		return nil
-	}
-	return parseKitPin(get(o, kitPinKey))
+	return kitPinIn([]byte(res.stdout))
 }
 
 // DiffProject compares a version of the project with the project as it is now (saved first).
 func (l *Library) DiffProject(project, rev string) (ProjectDiff, error) {
 	if l.ReadArtifact(project) == nil {
 		return ProjectDiff{}, historyErr(locale.Pick("No such project", "Нет такого проекта"))
+	}
+	if r := l.revisions(); r != nil {
+		if at, ok := storeRevOf(rev); ok {
+			return l.storeDiffProject(r, project, at)
+		}
 	}
 	l.hist.chain.Lock()
 	defer l.hist.chain.Unlock()
@@ -310,7 +352,7 @@ func (l *Library) DiffProject(project, rev string) (ProjectDiff, error) {
 	if err != nil {
 		return ProjectDiff{}, err
 	}
-	out, err := l.gitOK(repo, "diff", "--name-status", "-z", "--no-renames", full, head, "--", project)
+	out, err := l.gitOK(repo, append([]string{"diff", "--name-status", "-z", "--no-renames", full, head}, versionPathspec(project)...)...)
 	if err != nil {
 		return ProjectDiff{}, err
 	}
@@ -328,7 +370,8 @@ func (l *Library) DiffProject(project, rev string) (ProjectDiff, error) {
 
 // RestoreProjectVersion puts the whole project back as it was at a version: what is there now is saved first, the version's
 // files are checked out over the folder, files the version did not have are taken away, and the result is a snapshot
-// of its own. A project some other live chat holds a board of is not touched.
+// of its own. The people's comments and the owner's record stay (OutsideVersions). A project some other live chat holds a
+// board of is not touched.
 func (l *Library) RestoreProjectVersion(project, rev, who string) (Restored, error) {
 	if l.ReadArtifact(project) == nil {
 		return Restored{}, historyErr(locale.Pick("No such project", "Нет такого проекта"))
@@ -340,6 +383,11 @@ func (l *Library) RestoreProjectVersion(project, rev, who string) (Restored, err
 	}
 	l.hist.chain.Lock()
 	defer l.hist.chain.Unlock()
+	if r := l.revisions(); r != nil {
+		if at, ok := storeRevOf(rev); ok {
+			return l.storeRestoreProject(r, project, at)
+		}
+	}
 	repo, err := l.ensureRepo()
 	if err != nil {
 		return Restored{}, err
@@ -356,11 +404,11 @@ func (l *Library) RestoreProjectVersion(project, rev, who string) (Restored, err
 	if err != nil {
 		return Restored{}, err
 	}
-	added, err := l.gitOK(repo, "diff", "--name-only", "-z", "--no-renames", "--diff-filter=A", full, head, "--", project)
+	added, err := l.gitOK(repo, append([]string{"diff", "--name-only", "-z", "--no-renames", "--diff-filter=A", full, head}, versionPathspec(project)...)...)
 	if err != nil {
 		return Restored{}, err
 	}
-	if _, err := l.gitOK(repo, "restore", "--source="+full, "--worktree", "--", project); err != nil {
+	if _, err := l.gitOK(repo, append([]string{"restore", "--source=" + full, "--worktree"}, versionPathspec(project)...)...); err != nil {
 		return Restored{}, err
 	}
 	for _, rel := range strings.Split(added, "\x00") {

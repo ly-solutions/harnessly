@@ -162,13 +162,16 @@ type errClaudeUsage struct {
 
 func (e *errClaudeUsage) Error() string { return "claude usage: HTTP " + strconv.Itoa(e.status) }
 
-// retryAfter is the Retry-After header as a duration; 0 when absent or not seconds.
+// retryAfterMax bounds what a Retry-After may ask: a broken one must not silence an account for good.
+const retryAfterMax = 24 * time.Hour
+
+// retryAfter is the Retry-After header as a duration, a day at most; 0 when absent or not seconds.
 func retryAfter(h string) time.Duration {
 	n, err := strconv.Atoi(strings.TrimSpace(h))
 	if err != nil || n <= 0 {
 		return 0
 	}
-	return time.Duration(n) * time.Second
+	return time.Duration(min(n, int(retryAfterMax/time.Second))) * time.Second
 }
 
 // FetchClaudeUsage asks Anthropic once; nil data with an error on a refusal or a failure (the file keeps what it has).

@@ -53,6 +53,47 @@ describe('GateCard', () => {
     expect(screen.queryByText('No')).toBeNull();
   });
 
+  it('says which chat answered, not a device', () => {
+    render(
+      <GateCard
+        permission={permission({ k: 'answered', at: 1, byDevice: 'tab-lead', byChat: 'Release' })}
+        device="d1"
+        decided={null}
+        onDecide={() => Promise.resolve()}
+      />,
+    );
+    expect(document.querySelector('.hx-gate__done')?.textContent).toBe('Answered by the chat “Release”');
+  });
+
+  it("words a startup screen in the person's language: an unknown one, and the sign-in", () => {
+    const startup = (planMd: string): Permission => ({
+      ...permission({ k: 'open', refused: 'menu-unmatched' }),
+      kind: 'dialog',
+      tool: null,
+      command: null,
+      options: [],
+      planMd,
+    });
+    const card = (planMd: string) => (
+      <GateCard
+        permission={startup(planMd)}
+        device="d1"
+        decided={null}
+        onDecide={() => Promise.resolve()}
+        onOpenTerminal={vi.fn()}
+      />
+    );
+    const { rerender } = render(card('The agent needs input to finish starting.'));
+    expect(screen.getByText(/shows a screen harnessly does not know/)).toBeTruthy();
+    rerender(card('The agent asks to sign in before it starts.'));
+    expect(screen.getByText(/The agent is not signed in/)).toBeTruthy();
+    expect(screen.queryByText(/Could not match the request/)).toBeNull();
+    expect(screen.getByText('Open the terminal')).toBeTruthy();
+    rerender(card('Switch the model for this chat?'));
+    expect(screen.getByText('Switch the model for this chat?')).toBeTruthy();
+    expect(screen.getByText('Open the terminal')).toBeTruthy();
+  });
+
   it('draws a shell command with one prompt, not two', () => {
     const shell: Permission = { ...permission({ k: 'open' }), tool: 'Bash', command: '$ rm -f food/*' };
     render(<GateCard permission={shell} device="d1" decided={null} onDecide={() => Promise.resolve()} />);

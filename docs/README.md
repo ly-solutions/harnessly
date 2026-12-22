@@ -21,6 +21,7 @@ search and read it with `harnessly docs`. Sections are folders with a `section.j
 | Page | What it covers |
 | --- | --- |
 | [Hub deploy](hub/deploy.md) | Running a team hub with Docker Compose, Caddy TLS, systemd, or Helm |
+| [Installation document](hub/installation.md) ([RU](ru/hub/installation.md)) | Your own defaults for flags, switches and machines in one file kept in git, checked and explained |
 | [Connecting machines](hub/machine.md) | Outbound machine tunnels (no open inbound ports), profiles (`dir`, `container`, `full`) |
 | [Organizations & access](hub/orgs.md) | Orgs, spaces, teams, roles, invitations, and sign-in providers |
 | [Routines](hub/routines.md) & [Automations](hub/automations.md) | Recurring agent tasks with cross-run memory, deterministic checks, and event-driven triggers |
@@ -67,6 +68,7 @@ search and read it with `harnessly docs`. Sections are folders with a `section.j
 | Page | What it covers |
 | --- | --- |
 | [For agents](agents/README.md) ([RU](ru/agents/README.md)) | Agent orchestration, design kits, and how agents read docs |
+| [Agent CLIs](inside/harnesses.md) ([RU](ru/inside/harnesses.md)) | What Claude Code, Codex and Antigravity can do in a chat, and what is not possible and why |
 | [Architecture](architecture.md) | Runtime gate, Go core, tmux management, machine agent, repository layout |
 | [Slices](slices.md) & [Pane opening](pane-opening.md) | Route slices and how `harnessly open` drives the right pane |
 | [Agent evals](agent-evals.md) | Gating app releases and agent behaviors with automated evals |

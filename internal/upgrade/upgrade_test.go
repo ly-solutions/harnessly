@@ -111,6 +111,32 @@ func TestApplyKeepsDataAndLeavesPrev(t *testing.T) {
 	}
 }
 
+// The last upgrade changed only the runtime: a rollback undoes that one, and does not reach into the one before.
+func TestRollbackUndoesOnlyTheLastUpgrade(t *testing.T) {
+	r := newRig(t)
+	apply := func() {
+		t.Helper()
+		p, err := MakePlan(r.m, r.t, "linux", "amd64", nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Apply(context.Background(), p, r.opts()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	apply()
+	r.files["runtime-linux-amd64"] = "V3-RUNTIME"
+	r.m.Components[release.Runtime] = release.Component{Version: "3.0.0", Files: map[string]release.File{"runtime-linux-amd64": {SHA256: sum("V3-RUNTIME"), Size: 10}}}
+	apply()
+	back, err := Rollback(r.t)
+	if err != nil || len(back) != 1 {
+		t.Errorf("restored %v: %v", back, err)
+	}
+	if rt, cli := r.read("harnessly-runtime"), r.read("harnessly"); rt != "NEW-RUNTIME" || cli != "NEW-CLI" {
+		t.Errorf("after the rollback: %s with %s", rt, cli)
+	}
+}
+
 func TestFailedCheckRollsBack(t *testing.T) {
 	r := newRig(t)
 	p, _ := MakePlan(r.m, r.t, "linux", "amd64", nil, nil)

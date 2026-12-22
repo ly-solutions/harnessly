@@ -66,6 +66,9 @@ type Setting struct {
 	// Value is what the setting is now; ValueLabel the same in words.
 	Value      string `json:"value"`
 	ValueLabel string `json:"valueLabel"`
+	// State is how the thing the setting switches is doing now, a line each: whether it works, and what stands in its
+	// way. Not every setting has one.
+	State []string `json:"state,omitempty"`
 }
 
 // Item is a setting with the way to read and to change it.
@@ -92,6 +95,8 @@ type Item struct {
 	// Replaces says what a value that changes a part of a text takes the place of, in words ("" when it only adds);
 	// part is false when the value is the whole text. nil: every value is the whole.
 	Replaces func(value string) (label string, part bool)
+	// State says how what the setting switches is doing (Setting.State), asked each time it is read; nil: nothing to say.
+	State func() []string
 	// Shown says whether the catalog has the setting now (one that a rollout opens while the process runs); nil: always.
 	Shown func() bool
 }
@@ -161,6 +166,9 @@ func (it Item) view() (Setting, error) {
 	case KindNumber:
 		lo, hi := it.Min, it.Max
 		s.Min, s.Max = &lo, &hi
+	}
+	if it.State != nil {
+		s.State = it.State()
 	}
 	return s, nil
 }

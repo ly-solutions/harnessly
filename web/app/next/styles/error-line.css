@@ -18,6 +18,11 @@
   color: var(--hx-fg-2);
   white-space: nowrap;
 }
+.hx-err__step {
+  display: block;
+  overflow-wrap: anywhere;
+  color: var(--hx-fg-2);
+}
 .hx-err__more {
   display: inline-flex;
   align-items: center;

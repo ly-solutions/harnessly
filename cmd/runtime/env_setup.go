@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"slices"
 	"sync"
 	"time"
 
@@ -13,6 +12,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/apps"
 	"github.com/ly-solutions/harnessly/internal/envsetup"
 	"github.com/ly-solutions/harnessly/internal/extproviders"
+	"github.com/ly-solutions/harnessly/internal/hubproto"
 	"github.com/ly-solutions/harnessly/internal/locale"
 	"github.com/ly-solutions/harnessly/internal/secrets"
 )
@@ -89,26 +89,6 @@ func providerSecretAsk(sf *safe) func(name, origin, why string) {
 	}
 }
 
-// safeBound says whether the person allowed a secret of the safe for a site.
-func safeBound(store *secrets.Safe) func(name, origin string) bool {
-	return func(name, origin string) bool {
-		site := secrets.Origin(origin)
-		if site == "" {
-			return false
-		}
-		views, err := store.List()
-		if err != nil {
-			return false
-		}
-		for _, v := range views {
-			if v.Name == name {
-				return slices.Contains(v.Origins, site)
-			}
-		}
-		return false
-	}
-}
-
 // setupProviders is the registry of model providers as the machine's setup keeps the environment's ones in it.
 type setupProviders struct {
 	svc *extproviders.Service
@@ -134,8 +114,15 @@ func (s setupProviders) Apply(itemID, name string, source json.RawMessage) (bool
 	}
 	if s.ask != nil {
 		origin := extproviders.OriginOf(src.BaseURL)
+		why := locale.Pick("Team environment: the provider «", "Окружение команды: провайдер «")
+		if hubproto.IsInstallationItem(itemID) {
+			why = locale.Pick("The installation: the provider «", "Установка: провайдер «")
+			if title := extproviders.Localized(src.Texts.Title); title != "" {
+				name = title
+			}
+		}
 		for _, n := range waiting {
-			s.ask(n, origin, locale.Pick("Team environment: the provider «", "Окружение команды: провайдер «")+name+"» ("+origin+")")
+			s.ask(n, origin, why+name+"» ("+origin+")")
 		}
 	}
 	return changed, waiting, shared, nil

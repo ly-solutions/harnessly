@@ -672,3 +672,45 @@ func TestMoveWithChangesCarriesLocalCommitIndexAndWorktree(t *testing.T) {
 		t.Fatalf("source changed after export: %+v", ref)
 	}
 }
+
+// A seal that could not be written is refused, and the other machine then deletes its copy: this one stays open.
+func TestSealThatIsNotSavedDoesNotLockTheChat(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "moves.json")
+	s, _ := OpenStore(path)
+	if err := s.hold("tab-1", "op-1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path+".tmp", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.seal("tab-1", "op-1", Pointer{MachineID: "m", ConversationID: "c"}); err == nil {
+		t.Fatal("the seal was not saved and says it was")
+	}
+	if s.Sealed("tab-1") != nil {
+		t.Error("a refused seal still says the chat went away")
+	}
+	_ = os.Remove(path + ".tmp")
+	_ = s.release("tab-1", "op-1")
+	if s.Blocked("tab-1") {
+		t.Error("the chat takes no messages after a refused seal")
+	}
+}
+
+// The hub repeats a seal whose answer was lost. It stands already, so a disk that takes no writes now does not refuse it.
+func TestRepeatedSealStandsWithoutAWrite(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "moves.json")
+	s, _ := OpenStore(path)
+	to := Pointer{MachineID: "m", ConversationID: "c"}
+	if err := s.seal("tab-1", "op-1", to); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path+".tmp", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.seal("tab-1", "op-1", to); err != nil {
+		t.Errorf("a seal that stands was refused: %v", err)
+	}
+	if got := s.Sealed("tab-1"); got == nil || *got != to {
+		t.Errorf("sealed to %+v", got)
+	}
+}

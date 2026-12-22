@@ -15,6 +15,7 @@ import (
 
 	"github.com/ly-solutions/harnessly/internal/agent"
 	"github.com/ly-solutions/harnessly/internal/apps"
+	"github.com/ly-solutions/harnessly/internal/delegation"
 	"github.com/ly-solutions/harnessly/internal/egress"
 	"github.com/ly-solutions/harnessly/internal/gate"
 	"github.com/ly-solutions/harnessly/internal/journal"
@@ -293,7 +294,14 @@ func appRoutes(d deps, c *core) []gate.Route {
 	installShareGate(d, reg)
 	liveAppsOf.init(reg, c)
 	sideWidgetChatOf.Store(&chats.ofSession)
-	return append(appRouteList(d, reg, version, chats), chatRoutes(d, chats)...)
+	routes := append(appRouteList(d, reg, version, chats), chatRoutes(d, chats)...)
+	routes = append(routes, chatAnswerRoute(d, gateAnswersOf(c)))
+	return append(routes, subagentModelRoutes(d, func() *delegation.Service {
+		if v := c.v2.Load(); v != nil {
+			return v.delegation
+		}
+		return nil
+	})...)
 }
 
 // decisionRate is how many decisions a launch may journal in a minute.

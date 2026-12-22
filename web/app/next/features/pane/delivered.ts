@@ -4,6 +4,7 @@ import { gatewayPath, platformPath, runtimePath } from '@/next/core/net/machine'
 import { appConfig } from '@/platform/config';
 import { connectionStore } from '@/next/stores/connection';
 import { downloadHref } from '@/next/features/pane/download';
+import { askFile, FAULT, FileFault, faultOf } from '@/next/features/pane/file-fault';
 export { DELIVERED_VIEW, deliveredViewOf, type DeliveredView } from '@/next/features/pane/delivered-kind';
 import type { ConvId, MachineId } from '@/next/protocol/v2';
 
@@ -51,11 +52,19 @@ const keptUrl = (
 
 export const downloadUrl = (m: MachineId, path: string, file?: IKeptFile) =>
   keptUrl(m, path, file, true) ?? route(m, `download=1&path=${enc(path)}`);
-/** The file for a tab of the browser (⌘/Ctrl-click on its card): shown, not saved. */
-export const viewUrl = (m: MachineId, path: string, file?: IKeptFile) =>
-  keptUrl(m, path, file, false) ?? previewUrl(m, path);
-export const zipEntryUrl = (m: MachineId, path: string, name: string) =>
-  route(m, `zip=entry&path=${enc(path)}&name=${enc(name)}`);
+/** What a tab of the browser shows itself. */
+export const inTab = (path: string): boolean =>
+  /\.(?:png|jpe?g|gif|webp|svg|avif|bmp|ico|pdf|html?|mp4|m4v|webm|mov|mp3|wav|m4a|ogg|flac)$/i.test(path);
+
+/** The file for a tab of the browser (⌘/Ctrl-click on its card): shown, not saved. One the browser does not show is saved
+ *  under its name: asked to show it, the machine answered a zip or a text with a refusal and a table with a nameless file. */
+export const viewUrl = (m: MachineId, path: string, file?: IKeptFile) => {
+  if (!inTab(file?.name ?? path)) return downloadUrl(m, path, file);
+  return keptUrl(m, path, file, false) ?? previewUrl(m, path);
+};
+
+/** Where an archive is looked into: the viewer's own route, or its chat's for one of a folder outside the viewer's places. */
+type TArchiveAt = (query: string) => string;
 
 export interface IZipEntry {
   name: string;
@@ -65,6 +74,8 @@ export interface IZipEntry {
 export interface IZipList {
   entries: IZipEntry[];
   truncated: boolean;
+  /** Where one file out of it is saved from. */
+  hrefOf: (name: string) => string;
 }
 
 const isEntry = (v: unknown): v is IZipEntry =>
@@ -74,15 +85,34 @@ const isEntry = (v: unknown): v is IZipEntry =>
   typeof (v as IZipEntry).size === 'number' &&
   typeof (v as IZipEntry).directory === 'boolean';
 
-/** What is inside a zip. A refusal is thrown with the runtime's own words. */
-export const listZip = async (m: MachineId, path: string, signal?: AbortSignal): Promise<IZipList> => {
-  const res = await fetch(route(m, `zip=list&path=${enc(path)}`), { credentials: 'same-origin', signal });
-  const doc: unknown = await res.json().catch(() => null);
-  if (!res.ok) {
-    const error = (doc as { error?: unknown } | null)?.error;
-    throw new Error(typeof error === 'string' ? error : `HTTP ${res.status}`);
+const listAt = async (at: TArchiveAt, signal?: AbortSignal): Promise<IZipList> => {
+  const res = await askFile(at('zip=list'), { signal });
+  // A runtime that does not know the question by the chat's route answers with the archive.
+  if (!res.headers.get('content-type')?.startsWith('application/json')) {
+    void res.body?.cancel().catch(() => undefined);
+    throw new FileFault(FAULT.denied);
   }
+  const doc: unknown = await res.json().catch(() => null);
   const entries = (doc as { entries?: unknown } | null)?.entries;
-  if (!Array.isArray(entries) || !entries.every(isEntry)) throw new Error('bad answer');
-  return { entries, truncated: (doc as { truncated?: unknown }).truncated === true };
+  if (!Array.isArray(entries) || !entries.every(isEntry)) throw new FileFault(FAULT.machine);
+  return {
+    entries,
+    truncated: (doc as { truncated?: unknown }).truncated === true,
+    hrefOf: (name) => at(`zip=entry&name=${enc(name)}`),
+  };
+};
+
+/** What is inside an archive. A failure is a FileFault. */
+export const listZip = async (
+  m: MachineId,
+  conv: ConvId,
+  path: string,
+  signal?: AbortSignal,
+): Promise<IZipList> => {
+  try {
+    return await listAt((query) => route(m, `${query}&path=${enc(path)}`), signal);
+  } catch (failure) {
+    if (faultOf(failure) !== FAULT.denied) throw failure;
+    return listAt((query) => `${downloadHref(m, conv, [path])}&${query}`, signal);
+  }
 };

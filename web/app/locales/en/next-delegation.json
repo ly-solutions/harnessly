@@ -20,6 +20,14 @@
   "next.settings.delegation.deliveryHint": "When a working agent reads another agent's message: at its next step or after the turn. Questions arrive at once.",
   "next.settings.delegation.delivery.step": "At once",
   "next.settings.delegation.delivery.turn": "After the turn",
+  "next.settings.delegation.answers": "Who answers a delegated chat",
+  "next.settings.delegation.answersHint": "Its permission cards and questions. The chat that delegated it can allow one call at a time or refuse; plans, sign-in, secrets and payments stay with you.",
+  "next.settings.delegation.answers.person": "Only me",
+  "next.settings.delegation.answers.parent": "Its parent chat too",
   "next.delegation.made": "Made: {count}",
-  "next.delegation.waitingBelow": "Waits for you in «{title}»"
+  "next.delegation.waitingBelow": "Waits for you in «{title}»",
+  "next.delegation.standing": "Subagents of this chat run on: {model}",
+  "next.delegation.standingReset": "Reset",
+  "next.delegation.standingDefault": "default for new chats",
+  "next.delegation.standingAbove": "set in the chat above"
 }

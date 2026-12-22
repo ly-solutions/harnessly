@@ -395,6 +395,9 @@ func TestMCPProxy(t *testing.T) {
 	if w.Code != http.StatusConflict || decode(t, w)["error"] != "signin-required" || w.Header().Get("WWW-Authenticate") != "" {
 		t.Fatalf("refused twice: %d %s", w.Code, w.Body)
 	}
+	if got, _ := rig.ms.Get(id); got.State != mcpconn.StateSignIn {
+		t.Fatalf("refused twice, the page shows %q", got.State)
+	}
 	up.mu.Lock()
 	up.deny = false
 	up.mu.Unlock()
@@ -415,6 +418,24 @@ func TestMCPProxy(t *testing.T) {
 	}
 	if w := rig.call("POST", proxy, init, h); w.Code != http.StatusNotFound {
 		t.Fatalf("off: %d", w.Code)
+	}
+}
+
+// A typed token the service revoked: the agent gets 409, and the page asks for a new one.
+func TestMCPProxyShowsARevokedToken(t *testing.T) {
+	up := newMCPUpstream(t)
+	rig := newMCPRig(t)
+	up.access = "typed"
+	srv, _, err := rig.ms.Add(context.Background(), mcpconn.AddInput{URL: up.base + "/mcp", Header: &mcpconn.HeaderInput{Value: "typed"}})
+	if err != nil || srv.State != mcpconn.StateOK {
+		t.Fatalf("add: %v %s", err, srv.State)
+	}
+	up.mu.Lock()
+	up.deny = true
+	up.mu.Unlock()
+	w := rig.call("POST", "/api/cli/mcp-proxy/"+srv.ID, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`, mcpCLI)
+	if got, _ := rig.ms.Get(srv.ID); w.Code != http.StatusConflict || got.State != mcpconn.StateDenied {
+		t.Fatalf("a revoked token: %d, the page shows %q", w.Code, got.State)
 	}
 }
 

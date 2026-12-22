@@ -80,12 +80,16 @@ on a machine set up for it: its own owner (a service account), and no personal t
 
 ## Turning it on
 
+On a machine registered by this version the hub's `HUB_PEERS=on` is enough: the runtime finds its agent's relay by itself, and
+other people's messages wait for the owner until the owner chooses otherwise. A machine registered before needs the line of
+its runtime below, or `machines.messages` with `applyTo: all` in the [installation document](installation.md).
+
 | Where | Setting | Default |
 | --- | --- | --- |
 | hub | `HUB_PEERS=on` | `off`: the endpoints answer 404 and the agents tell their runtimes `no-relay` |
 | machine, policy | `peers = true` in [policy.toml](machine.md#the-local-policy) | on without a file; a file without the key means off |
 | machine, observe link | `AGENT_HUB_PEERS=on` in the agent's environment | off: a closed cluster's machine takes part only when its operator says so |
-| machine, runtime | `RUNTIME_PEER_RELAY_URL=http://127.0.0.1:<AGENT_PORT>/peers` | unset: the runtime has no way to other machines |
+| machine, runtime | `RUNTIME_PEER_RELAY_URL=http://127.0.0.1:<AGENT_PORT>/peers` | unset: a new machine follows the installation (above), an older one has no way to other machines |
 | machine, agent | `AGENT_RUNTIME_PEERS` | `<runtime base>/api/peers`: where the runtime's inbox and directory are |
 
 The kill switch turns it off with everything else. A refused delivery because of the policy answers the sender `off`.

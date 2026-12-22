@@ -39,6 +39,7 @@ func TestAgentSyncIgnoresClaudeJSONMetadataChurn(t *testing.T) {
 			return nil
 		},
 	}
+	t.Cleanup(s.checks.Wait)
 
 	if _, err := s.Run(context.Background(), false); err != nil {
 		t.Fatal(err)
@@ -87,6 +88,7 @@ func TestAgentSyncRetryBackoffSkipsAlreadySyncedLoopback(t *testing.T) {
 			return nil
 		},
 	}
+	t.Cleanup(s.checks.Wait)
 
 	// First tick: probes both; healthy is synced, down is skipped and schedules retry in 1m.
 	if _, err := s.Run(context.Background(), false); err != nil {
@@ -128,6 +130,7 @@ func TestAgentSyncRechecksAnUnreachableConnection(t *testing.T) {
 	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
 	ms := mcpconn.New(filepath.Join(dir, "mcp.json"), nil, nil)
 	s := &agentSyncer{d: deps{DataDir: dir}, ms: ms, now: func() time.Time { return now }}
+	t.Cleanup(s.checks.Wait)
 	_, err := ms.SyncAgents([]mcpconn.Found{{Name: "down", Transport: mcpconn.HTTP, URL: "http://127.0.0.1:41003/mcp"}}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -169,6 +172,7 @@ func TestAgentSyncRechecksSignInAndDeniedConnections(t *testing.T) {
 	}
 	ms := mcpconn.New(dir, nil, nil)
 	s := &agentSyncer{d: deps{DataDir: dir}, ms: ms, now: func() time.Time { return now }}
+	t.Cleanup(s.checks.Wait)
 	var ticks []int
 	for minute := range 40 {
 		due := s.dueRechecks()
@@ -209,6 +213,7 @@ func TestAgentSyncRechecksFailedTrackerConnections(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := &agentSyncer{d: deps{DataDir: dir}, cs: cs, now: func() time.Time { return now }}
+	t.Cleanup(s.checks.Wait)
 	var ticks []int
 	for minute := range 40 {
 		due := s.dueConnRechecks()

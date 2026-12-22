@@ -83,6 +83,11 @@ A run on someone else's words (a message, a mail, an alert, an event of a connec
   `find_…`/`get_…`/`list_…`, a gateway's call of a read, SQL that is one `SELECT`). It refuses the rest, whatever the
   person's own allow rules say. Edit, Write and WebFetch are denied in the settings too, and `dontAsk` refuses what
   nothing allows. A hook that fails refuses the call.
+  The line is read as a shell reads it (`shellline.go`: quotes, escapes, redirections, variables), so a quoted `|` or `;`
+  is text and a hidden flag is seen. Help, `harnessly dot case list|get|focus|questions|missed` and git's reads
+  (`git --no-pager log`, `git -C <folder> show`) go; a line that cannot be read, a variable that names a program
+  (`PATH`, `GIT_EXTERNAL_DIFF`) and a flag that writes or runs (`git log --output`, `git grep -O`, `find -fls`,
+  `rg --pre`, a second file of `uniq`) are refused (`look.go`). The same rules hold a chat whose plan is not approved.
 - **Two writes are allowed:** a task in the tracker (`harnessly issue create`) and the run's report
   (`harnessly dot report`), with the feed text, importance (1–5 with why) and area (work or life).
 - The sorting logic itself (what is noise, what is a case, what needs the person) is Roman's process, unchanged here.
@@ -93,6 +98,41 @@ A run on someone else's words (a message, a mail, an alert, an event of a connec
 
 A machine without the `harnessly` command for the hook starts the step in the older restricted mode:
 reading tools and the read-only hub only.
+
+## A refused report
+
+`harnessly dot report` answers with everything that is wrong at once (`internal/dotreport`): the field, what it must be
+and a short example, one line each. What the command cannot read of its own flags goes to the machine's agent with the
+report (`formProblems`) and comes back in the same list. A run has two corrections; the third submission is taken without
+the parts that do not pass, so a finding is not lost for its form. An isolated execution (Codex) has one correction turn,
+then its last report is submitted again for that. The line of the feed is one point of up to 280 characters with no
+guesses («возможно», «похоже»), except in quoted words.
+
+## What a run is told about the person's cases and the machine it is on
+
+- The run of an event gets at most 8 active cases and alarms: those of the event, alarms within 48 hours, and what moved
+  in the last three days. An answer to the person and other runs get up to 25, the most relevant first. The last line
+  says how many were left out and names `harnessly dot case list` (`internal/hub/dot/watch_list.go`).
+- An event from a connection that lives on another machine says so and names the kind of the connection, so the run looks
+  for its own one instead of calling an id that is not there (`foreignConnection`, `own_event.go`).
+
+## When the person's message gets no answer
+
+A run of the person's message that failed for good, or ended without words, puts a line under that message: why, and to
+write again (`internal/hub/dot/reply_failure.go`). While no machine is ready or its login is gone the hub tries again by
+itself, up to three times within a day, and the line says that Metis will answer. The raw error stays in the run's record.
+
+## The feed on the page
+
+- The header counts the connections Metis hears from: enabled polls and live triggers that sent an event in the last 30
+  days, each connection once (`watched` in `GET /api/dot/state`). After two lost requests it says that there is no
+  connection and the feed shown is the last one.
+- The action of a report becomes a button (`next_step`): it opens the source by its https link, or a thread of the card.
+  The text keeps the action too, for Telegram; the page shows it once. A draft has its own «Отправить».
+- A card shows «Работа» or «Жизнь» and its source by name with the time.
+- «Сегодня тихо» stands only when today has no message, alert or calendar item and the whole feed is loaded.
+- «Сейчас важно» (`harnessly dot case focus`, and the alerts beside the feed) leaves out a case whose deadline passed
+  more than a week ago with no change since, and shows a thing once; `more` says how many wait beyond the 7 lines.
 
 ## A created task: full chat, outward actions through a card
 

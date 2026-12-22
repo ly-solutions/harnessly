@@ -154,6 +154,8 @@ func (p *cliPerson) String() string {
 }
 
 type cliConnInventory struct {
+	// Sync: how the list follows the person; absent on a machine without a hub's safe.
+	Sync             *cliSync  `json:"sync"`
 	Connections      []cliConn `json:"connections"`
 	AccountSelection bool      `json:"accountSelection"`
 }
@@ -182,9 +184,8 @@ func (c *cli) connections(args []string) error {
 		return nil
 	}
 	list := inventory.Connections
-	if len(list) == 0 {
+	if len(list) == 0 && !inventory.Sync.explains() {
 		c.out("nothing is connected: ask the person to connect their tracker or wiki in Settings → Connections\n")
-		return nil
 	}
 	for _, x := range list {
 		marks := []string{x.State}
@@ -200,6 +201,7 @@ func (c *cli) connections(args []string) error {
 		}
 		c.out("%s\t%s\t%s\t%s\t%s\t%s%s\n", x.ID, x.Kind, x.Name, x.BaseURL, strings.Join(x.Capabilities, ","), strings.Join(marks, ","), who)
 	}
+	c.printSync("connections", inventory.Sync)
 	return nil
 }
 

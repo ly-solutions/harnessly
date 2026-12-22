@@ -11,7 +11,7 @@ import Steps, { isWorkflowCall } from '@/next/features/chat/steps';
 import WorkflowCard from '@/next/features/workflows/workflow-card';
 import SubsBlock from '@/next/features/subagents/subs-block';
 import CopyButton from '@/next/features/chat/copy-button';
-import ErrorLine, { errorHeadline } from '@/next/features/chat/error-line';
+import ErrorLine, { errorHeadline, errorStep } from '@/next/features/chat/error-line';
 import { isRetryable, parseErrorText, type ParsedError } from '@/next/features/chat/error-text';
 import UserMessage from '@/next/features/chat/user-message';
 import Outputs, { drawnOf, OutputsContext } from '@/next/features/chat/outputs';
@@ -158,6 +158,7 @@ const TurnEnd = ({ item, handlers }: { item: TurnItem; handlers: ITurnHandlers }
             <ErrorLine
               error={error}
               headline={compactTimeout ? t('next.now.compactTimeout') : failureHeadline(code, error)}
+              step={compactTimeout || code === 'agent-exited' ? null : errorStep(error)}
             />
           )}
         </span>

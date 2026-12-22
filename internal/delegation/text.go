@@ -8,6 +8,7 @@ import (
 
 	"github.com/ly-solutions/harnessly/internal/convo"
 	"github.com/ly-solutions/harnessly/internal/peers"
+	"github.com/ly-solutions/harnessly/internal/terminalfailure"
 	"github.com/ly-solutions/harnessly/internal/wire"
 )
 
@@ -37,7 +38,9 @@ func clip(s string, max int) string {
 func Head(c wire.Conversation) string {
 	model := "default model"
 	if c.Model != nil {
-		model = c.Model.ID
+		if model = c.Model.ID; c.Model.Profile != "" {
+			model = c.Model.Profile + "/" + model
+		}
 		if c.Model.Effort != nil {
 			model += " · " + string(*c.Model.Effort)
 		}
@@ -255,16 +258,107 @@ func ResultText(r Result) string {
 			b.WriteString("outcome: done — the agent finished and waits for the next message\n")
 		}
 	case NeedsPerson:
-		b.WriteString("outcome: needs-person — the agent waits for the person (a question, a permission or a paused queue); tell the person, or wait again\n")
+		if r.Gate != "" {
+			b.WriteString("outcome: needs-person — the agent stands still on a permission or a question\n" + r.Gate + "\n")
+			break
+		}
+		b.WriteString("outcome: needs-person — the agent waits for the person (" + needsWhy(r.Conv) + "); tell the person, or wait again. " +
+			"A message you send waits in its queue meanwhile\n")
+	case Limited:
+		b.WriteString("outcome: limited — the chat hit its plan's usage limit" + untilReset(r.Conv) + "; tell the person, and move the " +
+			"work to another model only when they say so\n")
+	case Failed:
+		b.WriteString("outcome: failed — asking again would fail the same way, so no reminder was sent; tell the person the reason, or give the work to " +
+			"another entry of the standing mix and say so\n")
 	case Ended:
+		if r.Conv.State.K == wire.StateLaunchFailed {
+			b.WriteString("outcome: ended — the agent did not start (" + r.Conv.State.Reason + "); tell the person\n")
+			break
+		}
 		b.WriteString("outcome: ended — the agent is not running; send_to_conversation starts it again\n")
 	case Timeout:
 		b.WriteString("outcome: timeout — the agent still works; wait again, or read_conversation to see how far it got\n")
 	}
+	b.WriteString(modelNews(r))
 	if r.Answer != "" {
 		b.WriteString("\nlast answer:\n" + r.Answer + "\n")
 	}
 	return b.String()
+}
+
+// untilReset is when the chat's limit resets and whether the chat goes on by itself then: one on a vendor's plan does
+// not, nor one whose person turned that off.
+func untilReset(c wire.Conversation) string {
+	if c.Limited == nil {
+		return ""
+	}
+	out := ""
+	if at := c.Limited.ResetsAt; at != nil {
+		out = ", which resets at " + time.UnixMilli(int64(*at)).UTC().Format("2006-01-02 15:04 UTC")
+	}
+	if c.Limited.ContinueAt != nil {
+		return out + ", and goes on by itself then"
+	}
+	return out + "; it does not go on by itself, send_to_conversation starts it again after the reset"
+}
+
+// switchedSince says whether the chat's model was changed after its last turn began: the last answer is then the old
+// model's, and rightly so.
+func switchedSince(c wire.Conversation) bool {
+	for _, sw := range c.ModelLog {
+		if sw.Refused == nil && (c.LastTurn == nil || sw.At >= c.LastTurn.StartedAt) {
+			return true
+		}
+	}
+	return false
+}
+
+// modelNews is what went wrong with the chat's model, a line each: its last turn failed, or another model answered.
+func modelNews(r Result) string {
+	news := ""
+	if r.Failure != "" {
+		news += "its last turn failed: " + r.Failure + "\n"
+	}
+	if r.AnsweredBy != "" {
+		news += "its last answer came from the model " + r.AnsweredBy + ", not from " + r.Conv.Model.ID + " it was started on; tell the person\n"
+	}
+	return news
+}
+
+// failureOf is why the chat's last turn failed, "" when it did not.
+func failureOf(snap wire.ConvSnapshot) string {
+	if len(snap.Turns) == 0 {
+		return ""
+	}
+	t := snap.Turns[len(snap.Turns)-1]
+	if t.Status != wire.TurnFailed || t.Failure == nil {
+		return ""
+	}
+	if t.Failure.Detail != nil && *t.Failure.Detail != "" {
+		return string(t.Failure.Code) + " — " + clip(*t.Failure.Detail, 300)
+	}
+	return string(t.Failure.Code)
+}
+
+// lastingFailure says whether the chat's last turn failed for a reason that asking again does not change. A used-up limit is
+// not one: while it holds, the chat is held on it (Conversation.Limited), and once it reset the work can go on.
+func lastingFailure(snap wire.ConvSnapshot) bool {
+	if len(snap.Turns) == 0 {
+		return false
+	}
+	t := snap.Turns[len(snap.Turns)-1]
+	return t.Status == wire.TurnFailed && t.Failure != nil && t.Failure.Code != wire.TurnFailedRateLimit && t.Failure.Detail != nil &&
+		terminalfailure.Lasting(*t.Failure.Detail)
+}
+
+// sameModel says whether the model an agent names in its transcript is the one a chat was started on: the CLIs and the
+// vendors name one model by an alias, by a full id with a date or without the profile's prefix.
+func sameModel(asked, said string) bool {
+	if strings.Contains(said, "synthetic") {
+		return true // no model's: Claude Code writes its own error lines so
+	}
+	a, b := words(strings.TrimSuffix(asked, "[1m]")), words(strings.TrimSuffix(said, "[1m]"))
+	return holds(a, b) || holds(b, a)
 }
 
 // wakeText is the message a finished chat wakes its parent with.
@@ -281,8 +375,9 @@ func wakeText(r Result) string {
 	case r.Outcome == Done:
 		b.WriteString("finished its turn.")
 	case r.Outcome == NeedsPerson:
-		b.WriteString("stands still waiting for an answer (" + string(r.Conv.State.K) + "): a question, a permission or a paused queue in its chat. " +
-			"Answer it with send_to_conversation if you know the answer; otherwise tell the person it waits for them.")
+		b.WriteString(standsStill(r))
+	case r.Outcome == Failed:
+		b.WriteString("cannot go on: its turn failed, and asking again would fail the same way, so it was not reminded.")
 	case r.Outcome == Limited:
 		b.WriteString("hit its plan's usage limit and stands still until it resets")
 		if l := r.Conv.Limited; l != nil && l.ResetsAt != nil {
@@ -292,6 +387,9 @@ func wakeText(r Result) string {
 	default:
 		b.WriteString("stopped running (" + string(r.Conv.State.K) + ").")
 	}
+	if news := modelNews(r); news != "" {
+		b.WriteString("\n\n" + strings.TrimSpace(news))
+	}
 	if r.Answer != "" {
 		b.WriteString("\n\nIts last answer:\n" + r.Answer)
 	}
@@ -299,8 +397,32 @@ func wakeText(r Result) string {
 	return b.String()
 }
 
-// rootText is what the root chat hears of a chat further down its delegation that needs the person: the
-// person reads the root, the chat in between was told too but cannot grant a permission or reach the person itself.
+// standsStill says what a chat that needs an answer waits for, and what the one who is told can do about it.
+func standsStill(r Result) string {
+	if r.Gate == "" {
+		return "stands still waiting for an answer: " + needsWhy(r.Conv) + ". Tell the person that it waits for them; a message you send it waits in its queue meanwhile."
+	}
+	if r.Again {
+		return "still stands on the same card: nobody has answered it, and its agent's CLI will soon stop waiting. This is the last reminder.\n\n" + r.Gate
+	}
+	return "stands still until its card is answered.\n\n" + r.Gate
+}
+
+// needsWhy is what a chat waits for when its card cannot be read.
+func needsWhy(c wire.Conversation) string {
+	switch {
+	case c.State.K == wire.StateWaitingQuestion:
+		return "a question is open in it"
+	case c.State.K == wire.StateWaitingPermission:
+		return "a permission is open in it"
+	case c.Queue.Paused != nil:
+		return "its queue is paused"
+	}
+	return "it waits for an answer"
+}
+
+// rootText is what the root chat hears of a chat further down its delegation that needs an answer: the person reads the
+// root, and the chat in between was told too.
 func rootText(r Result, via wire.Conversation) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "A chat further down your delegation, %s «%s» (delegated by your subchat %s «%s»), ", r.Conv.ID, r.Conv.Title, via.ID, via.Title)
@@ -310,10 +432,12 @@ func rootText(r Result, via wire.Conversation) string {
 			b.WriteString(" (" + time.UnixMilli(int64(*l.ResetsAt)).UTC().Format("2006-01-02 15:04 UTC") + ")")
 		}
 		b.WriteString(". Its parent was told and may give the work to another chat.")
+	} else if r.Outcome == Failed {
+		b.WriteString("cannot go on: its turn failed, and asking again would fail the same way: " + r.Failure + ". Its parent was told too. Tell the person: " +
+			"the key, the plan or the model of that chat is theirs to change.")
 	} else {
-		b.WriteString("stands still waiting for the person (" + string(r.Conv.State.K) + "): a question, a permission or a paused queue in its chat. " +
-			"Its parent was told too, but only the person can grant a permission. Tell the person in your answer that this chat waits for them " +
-			"(they answer it in that chat), or answer it with send_to_conversation if it is a question you know the answer to.")
+		b.WriteString(standsStill(r) + "\n\nIts parent was told too; the first answer counts. When it stays with the person, say in your answer that " +
+			"this chat waits for them (they answer it in that chat).")
 	}
 	if r.Answer != "" {
 		b.WriteString("\n\nIts last words:\n" + r.Answer)
@@ -350,7 +474,7 @@ func SentText(s Sent) string {
 func queuedWhy(r wire.QueueReason) string {
 	switch r {
 	case wire.QueuedBlockedMenu:
-		return "the agent asks the person for a permission or an answer, and the message goes in when they have answered."
+		return "the agent stands on a permission or a question, and the message goes in once that is answered (wait_conversation says what it asks and who may answer it; a message does not)."
 	case wire.QueuedBlockedText:
 		return "the agent's input box holds text someone is typing, and the message goes in when the box is free."
 	case wire.QueuedLaunching, wire.QueuedResuming:

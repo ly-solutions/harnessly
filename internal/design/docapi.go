@@ -778,7 +778,7 @@ func (l *Library) DocPatch(project string, ops []DocOp, who DocActor, now time.T
 
 // docClaimed refuses a write over a board another chat holds: the claim is that chat's word that it is editing it.
 func (l *Library) docClaimed(project string, p Page, who DocActor, now time.Time) error {
-	keys := map[string]bool{p.Title: true, BoardTitleOf(pageFileOf(p.File)): true, pageFileOf(p.File): true}
+	keys := map[string]bool{p.ID: true, p.Title: true, BoardTitleOf(pageFileOf(p.File)): true, pageFileOf(p.File): true}
 	for _, c := range l.LiveClaims(project, now.UnixMilli()) {
 		if !keys[c.Board] || (who.Tab != "" && c.Owner.TabID == who.Tab) {
 			continue

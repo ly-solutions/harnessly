@@ -21,6 +21,10 @@ import (
 type vendor struct {
 	mu     sync.Mutex
 	status int
+	// refusal is the body of an answer that is no 200, "" for a bare error; classify is the status of the classifier's
+	// answer when it has its own.
+	refusal  string
+	classify int
 	// verdict answers the classifier's question (a request with the classifier's system prompt) after hold.
 	verdict string
 	hold    time.Duration
@@ -37,8 +41,14 @@ func newVendor(t *testing.T, status int) *vendor {
 		v.mu.Lock()
 		v.got = append(v.got, body)
 		v.keys = append(v.keys, r.Header.Get("X-Api-Key"))
-		status, verdict, hold := v.status, v.verdict, v.hold
+		status, verdict, hold, refusal := v.status, v.verdict, v.hold, v.refusal
+		if rawString(body["system"]) == classifyPrompt && v.classify != 0 {
+			status = v.classify
+		}
 		v.mu.Unlock()
+		if refusal == "" {
+			refusal = `{"type":"error"}`
+		}
 		if rawString(body["system"]) == classifyPrompt && status == http.StatusOK {
 			select {
 			case <-time.After(hold):
@@ -53,7 +63,7 @@ func newVendor(t *testing.T, status int) *vendor {
 		if status != http.StatusOK {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(status)
-			_, _ = io.WriteString(w, `{"type":"error"}`)
+			_, _ = io.WriteString(w, refusal)
 			return
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -340,6 +350,34 @@ func TestRouterDropsForeignReasoningWhenVendorsMix(t *testing.T) {
 	}
 }
 
+// Who answered in a chat is known past a restart of the runtime and past the turn's own six hours.
+func TestRouterKnowsAnOldChatsVendors(t *testing.T) {
+	next := `{"model":"auto","metadata":{"user_id":"s1"},"messages":[` +
+		`{"role":"user","content":"rename the variable"},` +
+		`{"role":"assistant","content":[{"type":"thinking","thinking":"hm","signature":"x"},{"type":"text","text":"done"}]},` +
+		`{"role":"user","content":"now design the migration"}]}`
+	for name, later := range map[string]func(r *Router){
+		"restart": func(r *Router) { r.convs, r.history = nil, nil },
+		"rest":    func(r *Router) { r.now = func() time.Time { return time.Now().Add(routerConvTTL + time.Hour) } },
+	} {
+		rig := newRouterRig(t, "glm", "kimi-code")
+		rig.verdict = TierLight
+		rig.post(t, turnBody) // glm takes the turn
+		later(rig.r)
+		// The same vendor keeps its own reasoning.
+		rig.post(t, next)
+		if msgs := string(rig.vendors["glm"].last()["messages"]); !strings.Contains(msgs, `"thinking"`) {
+			t.Fatalf("%s: glm lost its own reasoning: %s", name, msgs)
+		}
+		later(rig.r)
+		rig.verdict = TierHeavy
+		rig.post(t, next)
+		if msgs := string(rig.vendors["kimi-code"].last()["messages"]); strings.Contains(msgs, `"thinking"`) {
+			t.Fatalf("%s: foreign reasoning sent to kimi: %s", name, msgs)
+		}
+	}
+}
+
 func TestRouterFastModelSkipsTheClassifier(t *testing.T) {
 	rig := newRouterRig(t, "glm", "kimi-code")
 	rig.post(t, `{"model":"auto-fast","messages":[{"role":"user","content":"title this chat"}]}`)
@@ -355,9 +393,112 @@ func TestRouterSaysWhenNothingIsUp(t *testing.T) {
 	if res.StatusCode != http.StatusTooManyRequests {
 		t.Fatalf("the last target's answer is passed through: %d", res.StatusCode)
 	}
+	// Nothing else is left to ask: the resting target's own answer, not one the router makes up.
 	res, body := rig.post(t, turnBody)
-	if res.StatusCode != http.StatusServiceUnavailable || !strings.Contains(body, "error") {
+	if res.StatusCode != http.StatusTooManyRequests || rig.vendors["glm"].calls() != 2 {
+		t.Fatalf("%d %s, asked %d times", res.StatusCode, body, rig.vendors["glm"].calls())
+	}
+	// Up again before its rest is over, it takes the chats at once.
+	rig.vendors["glm"].status = http.StatusOK
+	if res, body = rig.post(t, turnBody); res.StatusCode != http.StatusOK {
 		t.Fatalf("%d %s", res.StatusCode, body)
+	}
+	if rest := rig.r.RouterStatus(); len(rest) != 0 {
+		t.Fatalf("still resting after an answer: %v", rest)
+	}
+	if _, err := rig.store.Remove("glm"); err != nil {
+		t.Fatal(err)
+	}
+	if res, body = rig.post(t, turnBody); res.StatusCode != http.StatusServiceUnavailable || !strings.Contains(body, "error") {
+		t.Fatalf("without a key: %d %s", res.StatusCode, body)
+	}
+}
+
+// Every subscription rests: the one that comes back first is asked.
+func TestRouterAsksTheOneThatComesBackFirst(t *testing.T) {
+	rig := newRouterRig(t, "glm", "kimi-code")
+	rig.vendors["kimi-code"].status = http.StatusTooManyRequests
+	rig.vendors["glm"].status, rig.vendors["glm"].refusal = http.StatusTooManyRequests, glmThrottle
+	rig.post(t, turnBody)
+	rig.vendors["glm"].status = http.StatusOK
+	res, body := rig.post(t, turnBody)
+	if res.StatusCode != http.StatusOK || rig.vendors["kimi-code"].calls() != 1 || rawString(rig.vendors["glm"].last()["model"]) != "glm-5.3" {
+		t.Fatalf("%d %s, kimi asked %d times", res.StatusCode, body, rig.vendors["kimi-code"].calls())
+	}
+}
+
+const glmThrottle = `{"error":{"code":"1302","message":"Rate limit reached for requests"}}`
+
+// A throttle passes in seconds, a used-up quota does not; the CLI gets the vendor's words either way.
+func TestRouterRestsAThrottleShortly(t *testing.T) {
+	for _, tc := range []struct {
+		body string
+		want time.Duration
+	}{
+		{glmThrottle, downThrottle},
+		{`{"error":{"message":"Your account reached max concurrency","type":"rate_limit_reached_error"}}`, downThrottle},
+		{`{"error":{"code":"1308","message":"Usage limit reached for 5 hour. Your limit will reset at 2026-10-25 18:23:45"}}`, downQuota},
+		{`{"error":{"message":"You've reached your usage limit for this billing cycle.","type":"exceeded_current_quota_error"}}`, downQuota},
+		{`{"type":"error"}`, downQuota},
+	} {
+		rig := newRouterRig(t, "glm")
+		at := time.Now()
+		rig.r.now = func() time.Time { return at }
+		rig.vendors["glm"].status, rig.vendors["glm"].refusal = http.StatusTooManyRequests, tc.body
+		if res, body := rig.post(t, turnBody); res.StatusCode != http.StatusTooManyRequests || body != tc.body {
+			t.Fatalf("%s: passed on as %d %s", tc.body, res.StatusCode, body)
+		}
+		if got := rig.r.RouterStatus()["glm"].Sub(at); got != tc.want {
+			t.Fatalf("%s: rests %s, want %s", tc.body, got, tc.want)
+		}
+	}
+}
+
+// The limits of the router's side calls (the classifier, count_tokens) do not take the vendor from the chats.
+func TestRouterSideCallsDoNotRestAVendor(t *testing.T) {
+	rig := newRouterRig(t, "glm")
+	rig.r.Classify = nil
+	rig.vendors["glm"].classify, rig.vendors["glm"].refusal = http.StatusTooManyRequests, glmThrottle
+	if _, _, err := rig.r.classifyByModel(context.Background(), ClassifyRequest{Text: "x", Turns: 1}); err == nil || len(rig.r.RouterStatus()) != 0 {
+		t.Fatalf("the classifier's throttle: %v, resting %v", err, rig.r.RouterStatus())
+	}
+	if res, body := rig.post(t, turnBody); res.StatusCode != http.StatusOK {
+		t.Fatalf("the turn after its classifier's throttle: %d %s", res.StatusCode, body)
+	}
+	rig.vendors["glm"].status = http.StatusTooManyRequests
+	req, _ := http.NewRequest(http.MethodPost, rig.srv.URL+RouterPath+"/v1/messages/count_tokens", strings.NewReader(turnBody))
+	req.Header.Set("X-Api-Key", rig.key)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if rest := rig.r.RouterStatus(); res.StatusCode != http.StatusTooManyRequests || len(rest) != 0 {
+		t.Fatalf("count_tokens: %d, resting %v", res.StatusCode, rest)
+	}
+}
+
+// A quota the classifier finds used up rests its vendor: the steps of a turn on the other one do not ask it each time.
+// With no other subscription the turn is still asked of it.
+func TestRouterClassifierRestsAUsedUpVendor(t *testing.T) {
+	const usedUp = `{"error":{"code":"1308","message":"Usage limit reached for 5 hour. Your limit will reset at 2026-10-25 18:23:45"}}`
+	rig := newRouterRig(t, "glm", "kimi-code")
+	rig.r.Classify = nil
+	rig.vendors["glm"].status, rig.vendors["glm"].refusal = http.StatusTooManyRequests, usedUp
+	rig.vendors["kimi-code"].verdict = `{"tier":"heavy","reason":"x"}`
+	for _, body := range []string{turnBody, loopBody, loopBody} {
+		if res, got := rig.post(t, body); res.StatusCode != http.StatusOK {
+			t.Fatalf("%d %s", res.StatusCode, got)
+		}
+	}
+	if n := rig.vendors["glm"].calls(); n != 1 {
+		t.Fatalf("the vendor out of its quota was asked %d times", n)
+	}
+	rig = newRouterRig(t, "glm")
+	rig.r.Classify = nil
+	rig.vendors["glm"].classify, rig.vendors["glm"].refusal = http.StatusTooManyRequests, usedUp
+	if res, got := rig.post(t, turnBody); res.StatusCode != http.StatusOK {
+		t.Fatalf("the only subscription: %d %s", res.StatusCode, got)
 	}
 }
 

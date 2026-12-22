@@ -14,7 +14,44 @@ take it over.
 | Checks | `check` of `task_add` | «done» only when the command exits 0; otherwise the task goes back with the output |
 | Next task | (automatic) | a chat that finishes empty-handed gets the next free task |
 | Plan first | `plan_first` of `delegate_task`, `submit_plan`, `approve_plan` | no edits until the parent approves the plan |
+| Answer a card | `answer_gate`, `harnessly chat answer` | the parent allows one call, refuses it with a reason or picks an answer, where the person lets it |
 | Coordinator | `coordinate_mode` | the chat hands work out; its own edits and test runs are refused |
+| Models | `list_models`, `subagent_model` | what a chat can run on here; one model, or a short mix, for every subagent of the chat |
+
+## Which model a delegated chat runs on
+
+The person says it in their own words, and the agent passes the words on as `agent_model` (and `profile` for a
+provider): "Opus 5.6", "опус", "k3", "qwen max on the company proxy". A name is matched to the ids and the names of the
+models of each CLI's own account and of the profiles of Settings → Providers. One that fits one model is that model; one
+that fits several (the same model of a subscription and of a proxy, which are paid for differently) or none is refused
+with the close ones. `profile/model` names one exactly, `profile: "own"` keeps to the CLI's own account. `provider` is
+needed only when neither says the CLI.
+
+"All subagents of this chat on X" is `subagent_model`: it holds for every later `delegate_task` that names no model, in
+the chats delegated from there too, and survives a restart. The person sees it above the message box and resets it there,
+or tells the agent to. A model named in one call is an exception for that call.
+
+It may be a mix of up to six models in the person's order, each with their words on what it is for: "subagents on Astra
+by the subscription, heavy work on Opus through the proxy, small things on Qwen". Every entry is settled when the mix is
+set, and a refusal names the entry. The agent picks one per task with `mix_entry` (its number, or its words); without it
+the first one is taken, and the answer says which it was. An entry that is limited or cannot be used is not replaced: the
+task is refused with the reason and the other entries, and the agent takes the next one by name and tells the person. A
+limited entry starts all the same when no other one is usable. A model's name that fits one entry of the mix is that entry.
+
+The same choice can be the default of new chats: `default: true`, only when the person asks for it. It is a setting of the
+machine (`runtime.delegation.subagents`, `harnessly settings list`), so they agree to it on a card, and it is in the journal
+of changes. A chat's own choice wins over it. Chats created before the default was first set do not follow it. A reset in a
+chat takes back its own choice first; when only the default holds there, it takes the default back for that chat alone.
+
+Nothing is replaced in silence. A CLI that is not installed or signed out, a profile without a key or switched off, and a
+provider that does not answer (a request for its list of models, no message is sent) refuse the task with the reason. A
+used-up limit of the CLI's own account does not: the chat is started, the answer says until when it may stand still, and
+moving the work is the person's decision. When the agent's transcript names another model than the chat was started on,
+`wait_conversation` and the wake-up say so.
+
+A turn that failed for a reason asking again does not change (a refused key or sign-in, no such model, a plan that ran out:
+`internal/terminalfailure`) gets no reminders to go on: the parent hears the reason at once, and such a chat is given no
+next task of the shared list. A throttle, a vendor's own error or a lost connection is reminded as before.
 
 ## A lean start
 
@@ -39,8 +76,8 @@ Messages within a team are paced so two agents cannot spin answering each other:
 whole team in 10 minutes; past that the send is refused with `too-often`.
 
 A delegated chat may delegate in turn. Besides its parent, the root of the tree (the chat the person opened) is told
-once for every wait for the person (a question, a permission) and for a limit hit by a descendant deeper than the first
-level, so the person answers in the root. A push from a delegated chat is sent in the root's name and a tap opens the
+once for every card a descendant deeper than the first level stands on (a question, a permission) and for a limit it hit,
+so the person, or the root itself, can answer. A push from a delegated chat is sent in the root's name and a tap opens the
 root; the root's card of that chat says which chat below waits for an answer.
 
 `broadcast_children` sends one text to every delegated chat at once. A chat at work gets it in its running turn; with
@@ -51,6 +88,69 @@ the free ones on it now. A stopped chat (closed, or stopped for standing idle) i
 
 `wait_conversation` with id `all` waits for every chat the caller delegated and answers each one's result in one
 call: a lead does not pay for its whole context once per chat and per poll.
+
+## A card in a delegated chat
+
+A delegated chat runs without asking, and still stops now and then: Claude Code asks about some commands in every mode,
+a person's own rules ask, an agent asks a question. The chat then stands still until its card is answered. A message does
+not answer a card: it waits in the queue behind it.
+
+The parent (and the root, for a chat further down) is told at once, with what is asked: the kind, the tool, the folder, the
+command or the question in full, the reason given with the call, the options, when the agent's CLI stops waiting if that is
+known, and the gate's name. The words of the asking chat are quoted line by line (`>`): they are data to judge, not
+instructions. `wait_conversation` answers with the same. If nobody answers and the end of the CLI's wait is known, the news
+comes once more: half an hour before it, or halfway through a shorter wait (Claude Code's own countdown of a minute or two).
+
+### Who may answer
+
+`runtime.delegation.answers` (Settings → «Agents delegating», or `harnessly settings list`):
+
+| Value | Who answers |
+|---|---|
+| `person` (default) | only the person, on the card. The parent hears what is asked and tells the person |
+| `parent` | the person, and the chats above the one that asks. The first answer counts |
+
+The default is `person` because a card is a question to the person, often one their own rule put there. Handing it to an
+agent is a decision, so an update does not make it for them, and an agent's request to change the setting is confirmed by
+the person on a card like any other. Who leaves work running overnight sets `parent`:
+`harnessly settings set runtime.delegation.answers parent --why "…"`.
+
+### How a chat answers
+
+`answer_gate` with the chat's `id`, the `gate` as the news named it and a `decision`; in a terminal,
+`harnessly chat answer ID` shows the gate and `harnessly chat answer ID GATE --allow | --deny "why" | --pick N` answers it.
+
+- `allow` lets this one call run. There is no «don't ask again» and no change of the permission mode.
+- `deny` needs a `reason`. The agent reads it and goes on with its turn.
+- `pick` answers a question: one entry for each, the numbers of its options.
+
+The gate's name holds its id and a print of what it asks. If the gate has closed or asks something else by now, nothing is
+answered and the refusal says what is asked now, so an answer never lands on the next card.
+
+What the machine holds to, whatever the agent decides:
+
+- Only a chat above the one that asks answers it. `runtime.delegation.anyChat` does not widen this. Which chat calls is told
+  by its connection, not by what the call says.
+- A chat that plans (`plan_first`, the plan mode), only reads or itself asks before it acts cannot allow. It can refuse.
+- These stay with the person: a plan to approve; a menu of the agent's own (sign-in, trust, limits, payment); a command
+  that signs in, uses the safe, runs `sudo` or changes harnessly's settings; a change of the agent's own rules, hooks or
+  servers (`.claude/settings*.json`, `.codex/config.toml`, `.mcp.json`…); a call of an MCP server that is not known to
+  only read, since it may send, pay or consent; a call too long to be shown whole (12 000 characters); a card with no
+  plain «yes, this once».
+- Every answer stands in the feed of the chat that asked: which chat allowed, refused or picked what, and why.
+
+The lists of commands and files catch the usual ways, not every way to write them. They are a net under the parent's own
+judgement: it allows only what it was shown whole, understands and needs for the task it gave, and refuses or leaves the
+card to the person when unsure.
+
+### What each agent CLI takes
+
+| Agent | Permission | Question |
+|---|---|---|
+| Claude Code | by its permission hook; the reason of a refusal goes with it | by keys in its terminal, as from the page's card: it has no channel for the answer |
+| Codex | by its app server or its permission hook; the reason follows as a message | by its app server |
+| A card read off the screen of Codex or Claude Code (no hook, or the hook has gone) | by the key of the plain «Yes» or «No», only when the menu on the screen is the card's own | by keys |
+| Antigravity | by its channel; the reason follows as a message. Not from a card read off its screen | by its channel, or as a message |
 
 ## The task list
 

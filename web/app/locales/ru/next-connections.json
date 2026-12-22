@@ -46,6 +46,8 @@
   "next.connections.rename": "Переименовать",
   "next.connections.disconnect": "Отключить",
   "next.connections.disconnectSure": "Отключить «{name}»? Агенты перестанут его читать, а токен удалится из сейфа.",
+  "next.connections.disconnectSureShared": "Отключить «{name}»? Агенты перестанут его читать, оно исчезнет и с других ваших машин, а токен удалится из сейфа.",
+  "next.connections.sync.title": "Подключения на всех моих машинах",
   "next.connections.reason.denied": "Сервис не принял эти данные — проверьте токен и его права",
   "next.connections.reason.unreachable": "Сервис не ответил. Проверьте адрес или попробуйте через минуту.",
   "next.connections.reason.unknown-product": "Не удалось узнать эту ссылку. Вставьте адрес самого трекера или вики.",

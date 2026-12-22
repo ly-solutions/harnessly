@@ -13,7 +13,8 @@ import (
 
 // CLIPages is the agents' page commands of a project with meta/: GET ?project= lists the pages; POST
 // {action:'create', project, title, file?, route?, variantOf?, w?, h?, expand?},
-// {action:'new', title, page?, session?} makes a project of the person's with its first page, {action:'rename', project, page,
+// {action:'new', title, page?, slides?, count?, session?} makes a project of the person's with its first page (slides: a presentation
+// with its cover), {action:'deck', project, theme?, font?, bg?, ink?, acc?, force?} changes a presentation's look, {action:'rename', project, page,
 // title?, file?}, {action:'device', project, page, device} and {action:'remove', project, page} change them. A page is named by its id, file or title.
 func (a *API) CLIPages(r *http.Request) Answer {
 	raw, no := a.CLIGuard(r)
@@ -100,7 +101,7 @@ func (a *API) CLIPages(r *http.Request) Answer {
 		variant, _ := strField(body, "variantOf")
 		layout, _ := strField(body, "layout")
 		expand, _ := Field(body, "expand").(bool)
-		made, err := a.L.CreatePage(project, PageSpec{Title: title, File: file, Route: optional("route"), VariantOf: variant, Layout: layout,
+		made, err := a.L.CreateSlide(project, PageSpec{Title: title, File: file, Route: optional("route"), VariantOf: variant, Layout: layout,
 			W: size("w"), H: size("h"), Expand: expand, Widths: intList(Field(body, "widths"))})
 		if err == nil {
 			// The board an agent made opens in its chat's pane, on that board, not on the project's first page.
@@ -109,6 +110,18 @@ func (a *API) CLIPages(r *http.Request) Answer {
 			}
 		}
 		return answer(made, err)
+	case "deck":
+		str := func(k string) string { v, _ := strField(body, k); return strings.TrimSpace(v) }
+		force, _ := Field(body, "force").(bool)
+		s, err := a.L.SetDeckLook(project, DeckLook{Theme: str("theme"), Font: str("font"), Bg: str("bg"), Ink: str("ink"), Accent: str("acc"), Force: force})
+		if err != nil {
+			var de *DeckError
+			if errors.As(err, &de) {
+				return JSON(r, de.Status, errorBody(de.Msg), h)
+			}
+			return refuse(err)
+		}
+		return JSON(r, 200, deckLookOf(s), h)
 	case "kit":
 		ref, _ := strField(body, "kit")
 		pin, err := a.L.UseProjectKit(project, ref)
@@ -193,6 +206,7 @@ func (a *API) cliNewProject(r *http.Request, body *jsvalue.Object, h http.Header
 		}
 		pin = p
 	}
+	slides, _ := Field(body, "slides").(bool)
 	project, err := a.L.CreateProject(title)
 	if err != nil {
 		var ce *CreateError
@@ -206,6 +220,13 @@ func (a *API) cliNewProject(r *http.Request, body *jsvalue.Object, h http.Header
 	if pin != nil {
 		if err := a.L.SetKitPin(project.ID, pin); err != nil {
 			a.warn("design: a new project's kit was not pinned", err)
+		}
+	}
+	if slides {
+		in := DefaultDeckSettings()
+		if err := a.L.InitSlides(project.ID, DeckInit{Minutes: 0, Slides: metaSize(Field(body, "count")), Tone: in.Tone, Script: false}); err != nil {
+			a.warn("design library request failed", err)
+			return JSON(r, 500, errorBody(locale.Pick("Could not create the presentation", "Не удалось создать презентацию")), h)
 		}
 	}
 	pageTitle, _ := strField(body, "page")
@@ -234,6 +255,9 @@ func (a *API) cliNewProject(r *http.Request, body *jsvalue.Object, h http.Header
 		}
 	}
 	out.Brief = a.L.KitBrief(project.ID)
+	if slides {
+		out.Brief = strings.TrimSpace(a.L.workBrief(project.ID) + "\n" + out.Brief)
+	}
 	return JSON(r, 200, out, h)
 }
 

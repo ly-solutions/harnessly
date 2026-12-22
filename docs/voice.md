@@ -83,27 +83,64 @@ in the field as you speak, as with the machine's own model.
 ### The ChatGPT plan (unofficial)
 
 _Model_ → _ChatGPT plan_ recognizes on the plan the machine's Codex CLI is signed in with (`codex login`), with no key
-and no separate payment. The recording is held in memory and sent whole after the stop to
-`https://chatgpt.com/backend-api/transcribe`, so:
+and no separate payment. The runtime sends the audio to `https://chatgpt.com/backend-api/transcribe`.
 
 - This is **not a documented API**. OpenAI's
   [plan usage for other apps](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations.md)
   covers the Responses API and says the transcription API is not supported. The address can change or close at any time,
   and using it is at the risk of the account; read OpenAI's terms before relying on it. Use it for your own machine and
   your own sign-in; it is off until you pick it.
-- No words appear while you speak; the text comes after the stop. The endpoint takes no prompt, so _My words_ work only
-  as replacements.
 - The answer carries `asset_ttl: 30d`, so OpenAI appears to keep the recording for 30 days. Do not pick this model for what
   must not leave the machine.
-- The model cannot be chosen: the request names none. Limits are not published.
+- The model cannot be chosen: the request names none, and takes no prompt, so _My words_ work only as replacements.
+  Limits are not published.
+- The sign-in stays on the machine: the runtime reads it from the Codex CLI's own file for each dictation, puts it only
+  into the request's `Authorization` header, never logs it and never sends it to the page. Only the Codex CLI renews it;
+  a refused one is read once more, for the case that the CLI has renewed it meanwhile.
 - The request names this client as itself (`User-Agent: harnessly-voice`) and does not pass for one of OpenAI's apps.
+
+**Words while you speak.** The way takes finished recordings and has no stream, so the words are not live letter by
+letter: the recording is cut where you pause (450 ms; without a pause, at the quietest moment of every eight seconds) and
+each piece is recognized as you go on speaking. Its words are provisional and paler in the field. A run of pieces of
+20 to 40 seconds, or shorter when you stop to think, is recognized once more as a whole, which gives the text its
+punctuation; at the stop only the last of them is left to wait for. So:
+
+- The recording goes to OpenAI **before you stop**, and in all about twice: once in pieces, once whole. _Cancel_ sends
+  nothing more but does not take back what has gone. Silence is not sent; a single short phrase goes once if the room
+  around it is quiet. A recording that has to be recognized anew goes again.
+- Picking the model is your agreement to that, its line says so, and _Words while you speak_ under it turns it off: the
+  recording then goes whole after the stop, and the text comes then. An account that had picked the plan before this
+  existed keeps the whole recording until it turns the switch on. Turned off, it stays off when you pick another model
+  and come back.
+- A connection that drops keeps the words you have; the audio is held and recognized when it is back. If the text of a
+  whole run never comes but all its pieces did, their words are the text.
+- At the plan's limit, with a refused sign-in or request, or a closed address, the pieces stop and a notice says why
+  while you still speak. A wait the server names is kept to until the stop. The recording goes on and is tried once more at the stop; if that fails too, what was heard stays in the field
+  and the recording over it, to be recognized later or by another model. Its text then takes the place of the words heard.
+
+Why not a real stream: the open source Codex CLI
+([openai/codex](https://github.com/openai/codex), read on 2026-12-21) has a transcription session for the Realtime API,
+but its websocket [needs an API key](https://github.com/openai/codex/blob/main/codex-rs/core/src/realtime_conversation.rs)
+("realtime conversation requires API key auth"), and the call it makes on a plan's sign-in is a spoken conversation that
+refuses the transcription mode ("AVAS realtime calls require conversational realtime"). Opening that conversation only to
+read its transcript would be a use it is not made for, so harnessly does not. For a real stream pick OpenAI
+`gpt-4o-transcribe` with an API key.
 
 _My words_ (in the same section, kept with the account) fix what the recognizer gets wrong. A word may have _how it is
 heard_ variants (replaced exactly, ignoring case); without them it is found by how it sounds (a Cyrillic word that is
 a transliteration of a Latin one, conservatively: «синопию» becomes `Sinopia`). The replacement is made by the runtime on
 every partial and final text for any model. OpenAI also gets the words as a prompt; Yandex SpeechKit v3 takes no
 vocabulary, so for it the replacement alone works. A recording sent whole after the stop (a machine without the
-socket) is not corrected.
+socket, a dropped link) is corrected the same way.
+
+### In the field
+
+The words shown while you speak are provisional for every model: they are paler until the text is final, and each new
+text takes the place of the one before. What you type meanwhile is yours: the words heard so far become part of your
+text, later ones go after it, and your caret stays with the text you put it in. The same holds for a text that comes
+from another device of yours. If the link to the machine drops while you speak, the recording goes on in the browser and
+is recognized from its beginning after the stop, or kept until the machine is back; the same happens when the final text
+does not come in time (15 seconds, 65 for the ChatGPT plan). A cloud model then gets the recording again.
 
 
 Licences: [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).

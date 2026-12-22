@@ -4,6 +4,7 @@
   "order": 50,
   "pages": [
     "README.md",
+    "harnesses.md",
     "../architecture.md",
     "../slices.md",
     "../pane-opening.md",

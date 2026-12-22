@@ -344,13 +344,14 @@ func TestClosedListsMatchTheSchema(t *testing.T) {
 		"QueueReason": strs(QueueReasons), "MessageFailure": strs(MessageFailures),
 		"PauseReason": strs(PauseReasons), "TerminalFailureKind": strs(TerminalFailureKinds), "GateKind": strs(GateKinds), "PermissionKind": strs(PermissionKinds),
 		"PermissionScope": strs(PermissionScopes), "GateStateKind": strs(GateStateKinds),
-		"GateCloseReason": strs(GateCloseReasons), "GateRefusal": strs(GateRefusals), "BackgroundKind": strs(BackgroundKinds),
+		"GateCloseReason": strs(GateCloseReasons), "GateRefusal": strs(GateRefusals), "GateDecision": strs(GateDecisions), "BackgroundKind": strs(BackgroundKinds),
 		"BackgroundStatus": strs(BackgroundStatuses), "SnapshotMode": strs(SnapshotModes),
 		"FrameErrorCode": strs(FrameErrorCodes), "ClientFrameKind": strs(ClientFrameKinds),
 		"ServerFrameKind": strs(ServerFrameKinds), "MachineEventType": strs(MachineEventTypes),
 		"ConvsEventType": strs(ConvsEventTypes), "ConvEventType": strs(ConvEventTypes),
 		"CompactionPhase": strs(CompactionPhases), "Op": strs(Ops), "PromoteTo": strs(PromoteTos), "ProjectChats": strs(ProjectChatsAll),
 		"DesignKind": strs(DesignKinds), "DesignDeckTone": strs(DesignDeckTones), "DesignVideoFormat": strs(DesignVideoFormats), "DesignRole": strs(DesignRoles), "FileKind": strs(FileKinds), "FileGit": strs(FileGits), "AppID": strs(AppIDs), "OpenTab": strs(OpenTabs), "AppState": strs(AppStates), "AppReason": strs(AppReasons), "AppSectionID": strs(AppSectionIDs), "AppFlag": strs(AppFlags), "AppTone": strs(AppTones), "AppRole": strs(AppRoles), "AppPipeline": strs(AppPipelines), "AgentOptionKey": strs(AgentOptionKeys), "AgentMcpKind": strs(AgentMcpKinds), "AgentAccountMethod": strs(AgentAccountMethods), "DiskPartID": strs(DiskPartIDs), "MachineProcKind": strs(MachineProcKinds), "MachineStopReason": strs(MachineStopReasons), "TaskStatus": strs(TaskStatuses), "ResultKind": strs(ResultKinds), "RefuseCode": strs(RefuseCodes), "RetryableRefuseCode": strs(RetryableRefuseCodes), "HttpKind": httpKinds, "TerminalStopBy": strs(TerminalStopBys), "IdleStop": strs(IdleStops), "FileChange": strs(FileChanges), "OriginKind": strs(OriginKinds), "OriginVia": strs(OriginVias), "HandoffMode": strs(HandoffModes), "DraftMode": strs(DraftModes), "OnOff": strs(OnOffs), "LimitWindow": strs(LimitWindows), "LimitAction": strs(LimitActions), "AutoContinueWhy": strs(AutoContinueWhys), "TerminalAside": strs(TerminalAsides), "ProfileVendor": strs(ProfileVendors), "ProfileTestReason": strs(ProfileTestReasons), "ProfileSwitchReason": strs(ProfileSwitchReasons), "LoginMode": strs(LoginModes), "LoginState": strs(LoginStates), "MessageRole": strs(MessageRoles), "LoginInput": strs(LoginInputs), "LoginReason": strs(LoginReasons), "MessageStatusKind": strs(MessageStatusKinds), "HandedWhere": strs(HandedWheres), "PermissionMode": strs(PermissionModes),
+		"NextPromptMode": strs(NextPromptModes), "NextPromptBy": strs(NextPromptBys),
 	}
 	for name, def := range sc.defs {
 		if _, isEnum := def.(map[string]any)["enum"]; isEnum {

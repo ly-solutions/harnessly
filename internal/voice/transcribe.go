@@ -3,7 +3,6 @@ package voice
 import (
 	"bytes"
 	"context"
-	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -45,8 +44,13 @@ func (s *Server) Decodes() bool { return s.ffmpeg() != "" }
 // more than 12 s at once; a whole recording is cut the same way.
 const segmentMax = 15 * time.Second
 
+// planSegmentMax is the same for the ChatGPT plan, which takes long recordings: fewer requests of a limit nobody
+// publishes, and phrases heard in their context.
+const planSegmentMax = time.Minute
+
 // Transcribe recognizes a whole recording (whatever container ffmpeg reads: webm/opus, mp4/aac, wav) and returns its
-// text, empty for silence. The recording is decoded once, cut into pieces of at most segmentMax at its quietest moments,
+// text, empty for silence. The recording is decoded once, cut into pieces of at most segmentMax (planSegmentMax for the
+// ChatGPT plan) at its quietest moments,
 // and every piece is recognized as a dictation of its own, with the engine the person picked ("" or "local" is the
 // machine's service), as the live dictation does; lang is "ru", "en" or "auto" ("" is "ru"). Nothing is written to disk.
 func (s *Server) Transcribe(ctx context.Context, audio io.Reader, lang, engine string) (string, error) {
@@ -66,8 +70,12 @@ func (s *Server) Transcribe(ctx context.Context, audio io.Reader, lang, engine s
 		}
 		return "", &Error{Message: msgCannotDecode.String() + err.Error()}
 	}
+	longest := segmentMax
+	if engine == engineChatGPT {
+		longest = planSegmentMax
+	}
 	var said []string
-	for _, piece := range splitPCM(pcm, int(segmentMax/time.Second)*sampleRate) {
+	for _, piece := range splitPCM(pcm, int(longest/time.Second)*sampleRate) {
 		text, err := s.transcribeOne(ctx, bytes.NewReader(wavOf(piece)), lang, engine)
 		if err != nil {
 			return "", err
@@ -96,26 +104,16 @@ func decodeAll(ctx context.Context, bin string, raw []byte) ([]byte, error) {
 
 // splitPCM cuts PCM16LE into pieces of at most max samples, each cut at the quietest 30 ms of the second half of its
 // window, so a word is not cut through where a pause is near.
-func splitPCM(pcm []byte, max int) [][]byte {
+func splitPCM(samples []byte, max int) [][]byte {
 	const frame = 480
 	var pieces [][]byte
-	for len(pcm)/2 > max {
-		best, bestAt := -1.0, max
-		for at := max / 2; at+frame <= max; at += frame {
-			var sum float64
-			for i := at; i < at+frame; i++ {
-				v := float64(int16(binary.LittleEndian.Uint16(pcm[2*i:])))
-				sum += v * v
-			}
-			if best < 0 || sum < best {
-				best, bestAt = sum, at
-			}
-		}
-		pieces = append(pieces, pcm[:2*bestAt])
-		pcm = pcm[2*bestAt:]
+	for len(samples)/2 > max {
+		bestAt := pcm.Quietest(samples, max/2, max, frame)
+		pieces = append(pieces, samples[:2*bestAt])
+		samples = samples[2*bestAt:]
 	}
-	if len(pcm) > 0 {
-		pieces = append(pieces, pcm)
+	if len(samples) > 0 {
+		pieces = append(pieces, samples)
 	}
 	return pieces
 }

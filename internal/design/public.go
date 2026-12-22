@@ -11,6 +11,7 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -187,6 +188,45 @@ func (a *API) isChosenBoard(lib *Library, project string, boards []Board, scope 
 		}
 	}
 	return false
+}
+
+// hidesSource: the file tells of pages the guest may not open. canvas.json names every page of the project; what is
+// under pages/ is what the boards are built from (tsxpage.go), whole texts and data, and no built board loads its .ts
+// and .tsx; a script or data there, and a component source elsewhere, may be a part of a hidden page too, so it is open
+// only when a chosen board names it. The files of a design kit are nobody's page.
+func (l *Library) hidesSource(scope publicScope, project string, boards []Board, file string) bool {
+	if !scope.limited {
+		return false
+	}
+	file = path.Clean(file)
+	if strings.EqualFold(file, canvasJSONName) {
+		return true
+	}
+	ext := strings.ToLower(path.Ext(file))
+	first, _, _ := strings.Cut(file, "/")
+	switch first = strings.ToLower(first); {
+	case first == pagesDirname:
+		if ext == ".ts" || ext == ".tsx" {
+			return true
+		}
+		if !compilable[ext] && ext != ".json" {
+			return false
+		}
+	case first == "ds" || first == "_ds" || ext != ".ts" && ext != ".tsx" && ext != ".jsx":
+		return false
+	}
+	name := path.Base(file)
+	dir := l.ProjectDirOf(project)
+	for _, b := range boards {
+		if !scope.allows(b) {
+			continue
+		}
+		src, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(boardFile(b.Path))))
+		if err == nil && (strings.Contains(string(src), name) || strings.Contains(string(src), url.PathEscape(name))) {
+			return false
+		}
+	}
+	return true
 }
 
 // check verifies the token for one project and returns the scope it gives the guest: 0 when it is good, 401 for no,
@@ -604,7 +644,7 @@ func (a *API) servePublic(w http.ResponseWriter, r *http.Request, project string
 		publicText(w, 404, "Not found")
 		return
 	}
-	if scope.hides(art.Boards, strings.Join(segments, "/")) {
+	if rel := strings.Join(segments, "/"); scope.hides(art.Boards, rel) || lib.hidesSource(scope, project, art.Boards, rel) {
 		publicText(w, 404, "Not found")
 		return
 	}

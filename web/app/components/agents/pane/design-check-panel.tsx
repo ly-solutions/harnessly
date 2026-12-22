@@ -13,6 +13,7 @@ const STATUS_RANK = { error: 0, blank: 1, warning: 2, ok: 3 } as const satisfies
 
 const VIEW_LABEL = {
   desktop: t('pane.designCheckPanel.desktop'),
+  slide: t('pane.designCheckPanel.slide'),
   phone: t('pane.designCheckPanel.phone'),
 } as const;
 

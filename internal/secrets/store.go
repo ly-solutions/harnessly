@@ -29,6 +29,10 @@ const (
 	ReasonNotFound = "not-found"
 	ReasonKeyLost  = "key-lost"
 	ReasonFailed   = "failed"
+	// ReasonOriginDenied: the secret is for other sites.
+	ReasonOriginDenied = "origin-denied"
+	// ReasonExists: the name is taken already, and what lies under it is not overwritten.
+	ReasonExists = "exists"
 )
 
 // MaxValue is the largest value the safe keeps (a private key with its chain fits).
@@ -74,9 +78,17 @@ type Use struct {
 	// Project is verified by the caller and is never taken from agent request data.
 	Project string `json:"-"`
 	Origin  string `json:"origin,omitempty"`
-	Conv    string `json:"conv"`
-	Title   string `json:"title"`
-	At      int64  `json:"at"`
+	// Server is where the value is about to be sent. A secret that has sites and not this one among them is refused
+	// (ReasonOriginDenied); one with none recorded is given, unlike with Origin.
+	Server string `json:"-"`
+	Conv   string `json:"conv"`
+	Title  string `json:"title"`
+	At     int64  `json:"at"`
+}
+
+// elsewhere says whether a secret with these sites is not for the server the value would go to.
+func (u Use) elsewhere(sites []string) bool {
+	return u.Server != "" && len(sites) > 0 && !slices.Contains(sites, Origin(u.Server))
 }
 
 // View is a secret as anyone may see it: everything but the value.
@@ -115,6 +127,8 @@ type Store struct {
 	// shared mirrors the app's secrets (app.go); nil keeps them here alone.
 	shared     AppShared
 	sharedMiss map[string]time.Time
+	// apart are the app's secrets that stay out of the shared safe (KeepApart).
+	apart map[string]bool
 }
 
 // Open is the safe in dir (created on the first write) with its key in keyFile.
@@ -304,6 +318,40 @@ func (s *Store) PutAsked(a Ask, value string) (View, bool, error) {
 	return s.put(a.Name, value, &a)
 }
 
+// seal is a value sealed under a name with the installation's key, made when there is none yet.
+func (s *Store) seal(name, value string) (nonce, box []byte, err error) {
+	key, err := s.key(true)
+	if err != nil {
+		return nil, nil, err
+	}
+	aead, err := chacha20poly1305.NewX(key)
+	if err != nil {
+		return nil, nil, refuse(ReasonFailed, err)
+	}
+	nonce = make([]byte, aead.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		return nil, nil, refuse(ReasonFailed, err)
+	}
+	return nonce, aead.Seal(nil, nonce, []byte(value), aad(name)), nil
+}
+
+// open is the value of an entry.
+func (s *Store) open(e *entry) (string, error) {
+	key, err := s.key(false)
+	if err != nil {
+		return "", err
+	}
+	aead, err := chacha20poly1305.NewX(key)
+	if err != nil {
+		return "", refuse(ReasonFailed, err)
+	}
+	plain, err := aead.Open(nil, e.Nonce, e.Box, aad(e.Name))
+	if err != nil {
+		return "", refuse(ReasonKeyLost, errors.New(e.Name))
+	}
+	return string(plain), nil
+}
+
 // put keeps a value under a name its caller checked: a person's (ValidName) or an app's (AppName, with its slash).
 func (s *Store) put(name, value string, asked *Ask) (v View, created bool, err error) {
 	value = Clean(value)
@@ -327,17 +375,9 @@ func (s *Store) put(name, value string, asked *Ask) (v View, created bool, err e
 			return View{}, false, refuse(ReasonNotFound, nil)
 		}
 	}
-	key, err := s.key(true)
+	nonce, box, err := s.seal(name, value)
 	if err != nil {
 		return View{}, false, err
-	}
-	aead, err := chacha20poly1305.NewX(key)
-	if err != nil {
-		return View{}, false, refuse(ReasonFailed, err)
-	}
-	nonce := make([]byte, aead.NonceSize())
-	if _, err := rand.Read(nonce); err != nil {
-		return View{}, false, refuse(ReasonFailed, err)
 	}
 	now := s.now()
 	e := find(f, name)
@@ -356,7 +396,7 @@ func (s *Store) put(name, value string, asked *Ask) (v View, created bool, err e
 	}
 	e.UpdatedAt = now
 	e.Nonce = nonce
-	e.Box = aead.Seal(nil, nonce, []byte(value), aad(name))
+	e.Box = box
 	if err := s.write(f); err != nil {
 		return View{}, false, err
 	}
@@ -402,26 +442,18 @@ func (s *Store) Reveal(names []string, use Use) (map[string]string, error) {
 		if e == nil || !e.Allowed(use.Project) {
 			return nil, refuse(ReasonNotFound, errors.New(name))
 		}
-		if use.Origin != "" && !slices.Contains(e.Origins, use.Origin) {
-			return nil, refuse("origin-denied", nil)
+		if use.Origin != "" && !slices.Contains(e.Origins, use.Origin) || use.elsewhere(e.Origins) {
+			return nil, refuse(ReasonOriginDenied, nil)
 		}
 		entries = append(entries, e)
 	}
-	key, err := s.key(false)
-	if err != nil {
-		return nil, err
-	}
-	aead, err := chacha20poly1305.NewX(key)
-	if err != nil {
-		return nil, refuse(ReasonFailed, err)
-	}
 	out := make(map[string]string, len(entries))
 	for _, e := range entries {
-		plain, err := aead.Open(nil, e.Nonce, e.Box, aad(e.Name))
+		plain, err := s.open(e)
 		if err != nil {
-			return nil, refuse(ReasonKeyLost, errors.New(e.Name))
+			return nil, err
 		}
-		out[e.Name] = string(plain)
+		out[e.Name] = plain
 	}
 	use.At = s.now()
 	for _, e := range entries {

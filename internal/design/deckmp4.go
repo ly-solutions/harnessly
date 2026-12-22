@@ -37,14 +37,13 @@ const (
 	mp4Width   = 1920
 	mp4FPS     = 30
 	// The camera circle, as a share of the video's width, with its border and its distance from the edge.
-	mp4CamShare    = 0.104
-	mp4CamBorder   = 4
-	mp4CamMargin   = 36
-	mp4SubWords    = 9
-	mp4SubMinMs    = 700
-	mp4FrameSettle = 1200 * time.Millisecond
-	mp4StepSettle  = 350 * time.Millisecond
-	mp4PageWait    = 90 * time.Second
+	mp4CamShare   = 0.104
+	mp4CamBorder  = 4
+	mp4CamMargin  = 36
+	mp4SubWords   = 9
+	mp4SubMinMs   = 700
+	mp4StepSettle = 350 * time.Millisecond
+	mp4PageWait   = 90 * time.Second
 	// Progress: the pictures are the first part of the job, the encode the rest.
 	mp4FramesShare = 0.3
 )
@@ -341,105 +340,60 @@ var stepScript = `(function(n){document.querySelectorAll('[data-step]').forEach(
 const boardReady = `document.fonts.ready.then(function(){return !!document.body&&(document.body.innerText.trim().length>0||` +
 	`!!document.querySelector('img,svg,canvas'));})`
 
-// captureBoard opens the board once at its size and takes a picture of it for each of the steps.
-func (l *Library) captureBoard(ctx context.Context, br *browser, url string, w, h int, scale float64, steps []int, files []string) error {
-	t, err := br.cdp.send("Target.createTarget", map[string]any{"url": "about:blank"}, "")
+// captureBoard opens the board once at its size and takes a picture of it for each of the steps. It gives back what the
+// board went without.
+func (l *Library) captureBoard(ctx context.Context, br *browser, base, url string, w, h int, scale float64, steps []int, files []string) ([]deckRequest, []string, error) {
+	t, err := (&deckShooter{l: l, br: br, base: base}).tab()
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
-	targetID := t["targetId"]
-	defer func() { _, _ = br.cdp.send("Target.closeTarget", map[string]any{"targetId": targetID}, "") }()
-	a, err := br.cdp.send("Target.attachToTarget", map[string]any{"targetId": targetID, "flatten": true}, "")
+	defer t.close()
+	if err := t.watch(); err != nil {
+		return nil, nil, err
+	}
+	if _, err := t.call("Emulation.setDeviceMetricsOverride", map[string]any{"width": w, "height": h, "deviceScaleFactor": scale, "mobile": false}); err != nil {
+		return nil, nil, err
+	}
+	if err := t.visit(url); err != nil {
+		return nil, nil, err
+	}
+	lacks, err := t.settle(ctx, "[window]")
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
-	session, _ := a["sessionId"].(string)
-	for _, d := range []string{"Page", "Runtime"} {
-		if _, err := br.cdp.send(d+".enable", nil, session); err != nil {
-			return err
-		}
-	}
-	loaded := make(chan struct{})
-	var once sync.Once
-	stop := br.cdp.on(func(ev cdpEvent) {
-		if ev.SessionID == session && ev.Method == "Page.loadEventFired" {
-			once.Do(func() { close(loaded) })
-		}
-	})
-	defer stop()
-	if _, err := br.cdp.send("Emulation.setDeviceMetricsOverride", map[string]any{"width": w, "height": h, "deviceScaleFactor": scale, "mobile": false}, session); err != nil {
-		return err
-	}
-	if _, err := br.cdp.send("Page.navigate", map[string]any{"url": url}, session); err != nil {
-		return err
-	}
-	select {
-	case <-loaded:
-	case <-time.After(checkLoadTimeout):
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-	sleep := func(d time.Duration) error {
-		select {
-		case <-time.After(d):
-			return nil
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-	}
-	if err := sleep(mp4FrameSettle); err != nil {
-		return err
-	}
-	evaluate := func(expr string, wait bool) (map[string]any, error) {
-		return br.cdp.send("Runtime.evaluate", map[string]any{"expression": expr, "awaitPromise": wait, "returnByValue": true}, session)
-	}
-	if _, err := evaluate(dropBar, false); err != nil {
-		return err
-	}
-	ready := false
-	for i := 0; i < 6 && !ready; i++ {
-		if i > 0 {
-			if err := sleep(time.Second); err != nil {
-				return err
-			}
-		}
-		res, err := evaluate(boardReady, true)
-		if err != nil {
-			return err
-		}
-		if r, ok := res["result"].(map[string]any); ok {
-			ready, _ = r["value"].(bool)
-		}
-	}
-	if !ready {
-		return errors.New(locale.Pick("the slide is empty", "слайд пустой"))
+	if ready, err := t.eval(boardReady); err != nil {
+		return nil, nil, err
+	} else if ready != true {
+		return nil, nil, errors.New(locale.Pick("the slide is empty", "слайд пустой"))
 	}
 	for i, step := range steps {
-		if _, err := evaluate(fmt.Sprintf(stepScript, step), false); err != nil {
-			return err
+		if _, err := t.eval(fmt.Sprintf(stepScript, step)); err != nil {
+			return nil, nil, err
 		}
-		if err := sleep(mp4StepSettle); err != nil {
-			return err
+		select {
+		case <-time.After(mp4StepSettle):
+		case <-ctx.Done():
+			return nil, nil, ctx.Err()
 		}
-		shot, err := br.cdp.send("Page.captureScreenshot", map[string]any{"format": "png"}, session)
+		shot, err := t.callLong("Page.captureScreenshot", map[string]any{"format": "png"})
 		if err != nil {
-			return err
+			return nil, nil, err
 		}
 		data, _ := shot["data"].(string)
 		raw, err := base64.StdEncoding.DecodeString(data)
 		if err != nil || len(raw) == 0 {
-			return errors.New(locale.Pick("no picture of the slide", "нет картинки слайда"))
+			return nil, nil, errors.New(locale.Pick("no picture of the slide", "нет картинки слайда"))
 		}
 		if err := os.WriteFile(files[i], raw, 0o644); err != nil {
-			return err
+			return nil, nil, err
 		}
 	}
-	return nil
+	return t.net.missing(), lacks, nil
 }
 
 // drawBoards takes the pictures of the boards at the steps asked for: want maps a page to its steps, ascending; files
-// are named for page and step. It reports how many pictures are done.
-func (l *Library) drawBoards(ctx context.Context, id string, pages map[string]Page, want map[string][]int, dir string, width int, done func(n int)) (map[string]string, error) {
+// are named for page and step. It reports how many pictures are done, and tells run what the boards went without.
+func (l *Library) drawBoards(ctx context.Context, run DeckExportRun, id string, pages map[string]Page, want map[string][]int, dir string, width int, done func(n int)) (map[string]string, error) {
 	bin := l.findChrome()
 	if bin == "" {
 		return nil, errors.New(locale.Pick("no browser to draw the slides", "нет браузера, чтобы нарисовать слайды"))
@@ -481,7 +435,11 @@ func (l *Library) drawBoards(ctx context.Context, id string, pages map[string]Pa
 			}
 			cctx, cancel := context.WithTimeout(ctx, mp4PageWait)
 			defer cancel()
-			return l.captureBoard(cctx, br, base+BoardHref(id, page.File), w, h, scale, steps, names)
+			missing, lacks, err := l.captureBoard(cctx, br, base, base+BoardHref(id, page.File), w, h, scale, steps, names)
+			if err == nil {
+				run.lacking(page.Title, missing, lacks)
+			}
+			return err
 		}()
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", page.Title, err)
@@ -598,6 +556,7 @@ func runDeckMP4(ctx context.Context, run DeckExportRun) error {
 	renders := filepath.Join(dir, "renders")
 	cached := filepath.Join(renders, hash+".mp4")
 	chapters := mp4Chapters(frames, func(page string) string { return pages[page].Title })
+	lacking := false
 	if fileSize(cached) == 0 {
 		if err := os.MkdirAll(renders, 0o755); err != nil {
 			return err
@@ -620,7 +579,10 @@ func runDeckMP4(ctx context.Context, run DeckExportRun) error {
 		for _, s := range want {
 			totalPics += len(s)
 		}
-		pics, err := l.drawBoards(ctx, id, pages, want, work, w, func(n int) { progress(mp4FramesShare * float64(n) / float64(totalPics)) })
+		if tell := run.Lacks; tell != nil {
+			run.Lacks = func(title, what string) { lacking = true; tell(title, what) }
+		}
+		pics, err := l.drawBoards(ctx, run, id, pages, want, work, w, func(n int) { progress(mp4FramesShare * float64(n) / float64(totalPics)) })
 		if err != nil {
 			return err
 		}
@@ -665,6 +627,10 @@ func runDeckMP4(ctx context.Context, run DeckExportRun) error {
 	}
 	if err := publishCopy(cached, filepath.Join(pub, "video.mp4")); err != nil {
 		return err
+	}
+	if lacking {
+		// The next export draws the slides again: what did not come this time may come then.
+		_ = os.Remove(cached)
 	}
 	raw, err := json.Marshal(chapters)
 	if err != nil {

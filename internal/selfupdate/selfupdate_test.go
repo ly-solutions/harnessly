@@ -94,6 +94,29 @@ func TestApplyReplacesWhatDiffers(t *testing.T) {
 	}
 }
 
+// The .prev files of `harnessly upgrade apply` stay in step with a self-update: they are what it replaced, no older.
+func TestApplyKeepsThePreviousProgramsInStep(t *testing.T) {
+	srv := hub(t, map[string][]byte{
+		"agent-linux-amd64":   []byte("old harnessly-agent"),
+		"runtime-linux-amd64": []byte("new runtime"),
+	}, false)
+	u, dir, _ := setup(t, srv)
+	for _, n := range []string{"harnessly-agent.prev", "harnessly-runtime.prev"} {
+		if err := os.WriteFile(filepath.Join(dir, n), []byte("older"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := u.Apply(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "harnessly-runtime.prev")); string(b) != "old harnessly-runtime" {
+		t.Errorf("the runtime set aside is %q", b)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "harnessly-agent.prev")); !os.IsNotExist(err) {
+		t.Error("the agent was not replaced, and an older one is still set aside for it")
+	}
+}
+
 func TestApplyRefusesAWrongChecksum(t *testing.T) {
 	srv := hub(t, map[string][]byte{
 		"agent-linux-amd64":   []byte("new agent"),

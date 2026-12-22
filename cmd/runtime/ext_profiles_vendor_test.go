@@ -20,7 +20,7 @@ func vendorSetup(t *testing.T) (*extproviders.Service, *providers.Store, mapSecr
 	data := t.TempDir()
 	sec := mapSecrets{}
 	svc := &extproviders.Service{Store: &extproviders.Store{Dir: filepath.Join(data, "v2", "ext-providers")}, Secrets: sec}
-	store := &providers.Store{Dir: filepath.Join(data, "providers"), Safe: sec.Reveal}
+	store := &providers.Store{Dir: filepath.Join(data, "providers"), Safe: revealAny(sec)}
 	t.Cleanup(func() { providers.SetCustom(nil); providers.SetBacked(nil) })
 	return svc, store, sec
 }
@@ -187,7 +187,7 @@ func TestAKeyThatCouldNotBeMovedStaysTypedAndChangeable(t *testing.T) {
 	down := true
 	sec := failingSafe{mapSecrets: mapSecrets{}, down: &down}
 	svc := &extproviders.Service{Store: &extproviders.Store{Dir: filepath.Join(data, "v2", "ext-providers")}, Secrets: sec}
-	store := &providers.Store{Dir: filepath.Join(data, "providers"), Safe: sec.Reveal}
+	store := &providers.Store{Dir: filepath.Join(data, "providers"), Safe: revealAny(sec)}
 	t.Cleanup(func() { providers.SetCustom(nil); providers.SetBacked(nil) })
 	if _, err := store.Set("kimi-code", vendorKey); err != nil {
 		t.Fatal(err)

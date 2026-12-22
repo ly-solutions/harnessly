@@ -35,7 +35,7 @@ MCP-сервер по умолчанию называется `harnessly`; ра�
 | `deliver_file` | Передать файл человеку |
 | `generate_images`, `wait_images` | Картинки |
 | `file_selection`, `file_show` | Файл рядом с чатом |
-| `delegate_task`, `read_conversation`, `send_to_conversation`, `wait_conversation`, `list_children` | Другой агент. Не в чате с приложениями |
+| `delegate_task`, `read_conversation`, `send_to_conversation`, `wait_conversation`, `list_children`, `answer_gate` | Другой агент. Не в чате с приложениями |
 | `sinopia_view_*`, `sinopia_frame`, `sinopia_check`, `sinopia_video_render` | Только в чате, который работает в видеопроекте |
 
 ## Когда приложение включено

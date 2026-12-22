@@ -10,15 +10,12 @@ import { useEnterSends } from '@/next/stores/me';
 export const CardReply = (props: IReplyFieldProps) => {
   const machine = useContext(ReplyMachine);
   const enterSends = useEnterSends();
-  const { notice, recording, recognized, caret, onMic, onCancelRecording, onFinishRecording } = useVoice(
-    machine,
-    props.value,
-    props.onChange,
-  );
+  const { notice, recording, recognized, caret, dictated, onMic, onCancelRecording, onFinishRecording } =
+    useVoice(machine, props.value, props.onChange);
   return (
     <ReplyComposer
       {...props}
-      voice={{ recording, recognized, caret, onMic, onCancelRecording, onFinishRecording }}
+      voice={{ recording, recognized, caret, dictated, onMic, onCancelRecording, onFinishRecording }}
       maxText={(machine ? limitsOf(machine) : DEFAULT_LIMITS).maxText}
       enterSends={enterSends}
       bar={<DockBar notice={notice ?? null} />}

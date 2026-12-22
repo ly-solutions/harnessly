@@ -1,10 +1,8 @@
 package extproviders
 
 import (
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -31,12 +29,6 @@ type Declared struct {
 }
 
 var declaredID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,40}$`)
-
-// owns says whether a secret is the registry's own (made for a value typed on the Settings screen) and so goes with
-// the account; a secret that is only named stays in the safe.
-func (p Provider) owns(ref string) bool {
-	return p.Origin == "" && strings.HasPrefix(ref, "provider-"+p.ID+"-")
-}
 
 // secretRefs are the secrets an account names.
 func (p Provider) secretRefs() []string {
@@ -99,69 +91,57 @@ func ParseDeclared(raw string) (list []Declared, whole bool, err error) {
 	return []Declared{one}, false, nil
 }
 
+// LeavesOthers names the accounts a write would take off the person's other machines as well: the ones it removes that
+// are in their list in the hub.
+func (s *Service) LeavesOthers(list []Declared, whole bool) []string {
+	have, err := s.Store.List()
+	if err != nil || !s.following() {
+		return nil
+	}
+	var out []string
+	for _, p := range have {
+		k := slices.IndexFunc(list, func(d Declared) bool { return d.ID == p.ID })
+		if p.SharedID != "" && (k >= 0 && list[k].Remove || whole && k < 0) {
+			out = append(out, p.Name)
+		}
+	}
+	return out
+}
+
 // errDry ends a check before anything is written.
 var errDry = errors.New("extproviders: dry")
 
 // Declare writes accounts. All of it is taken or none: a refusal leaves the registry and the safe as they were. dry
 // only checks: the answer is what a write would say, and nothing changes.
 func (s *Service) Declare(list []Declared, whole, dry bool) error {
-	return s.declare(list, whole, dry, false)
-}
-
-// ImportMissing adds accounts from the owner’s hub safe. Never replace local
-// accounts, change existing defaults or remove a key from the shared safe.
-func (s *Service) ImportMissing(list []Declared) error {
-	return s.declare(list, false, false, true)
-}
-
-func (s *Service) declare(list []Declared, whole, dry, bootstrap bool) error {
 	type event struct {
 		what          string
 		before, after *Provider
 	}
+	type leaving struct {
+		of   Provider
+		refs []string
+	}
 	var events []event
-	var drop []string
+	var drop []leaving
 	err := s.Store.change(func(body *fileBody) error {
 		events, drop = nil, nil
 		next := slices.Clone(body.Providers)
 		index := func(id string) int { return slices.IndexFunc(next, func(p Provider) bool { return p.ID == id }) }
 		remove := func(i int) {
 			gone := next[i]
-			for _, ref := range gone.secretRefs() {
-				if gone.owns(ref) {
-					drop = append(drop, ref)
-				}
-			}
+			drop = append(drop, leaving{gone, s.unlist(body, gone)})
 			next = slices.Delete(next, i, i+1)
 			events = append(events, event{"removed", &gone, nil})
 		}
 		kept := map[string]bool{}
 		for _, d := range list {
-			if bootstrap && (d.Key == "" || d.ID == "" || d.Remove || len(d.Env) > 0 || len(d.SecretEnv) > 0 || !strings.HasPrefix(d.BaseURL, "https://")) {
-				return refuse(ReasonFailed)
-			}
 			i := -1
 			if d.ID != "" {
 				if !declaredID.MatchString(d.ID) {
 					return refuse(ReasonNotFound)
 				}
 				i = index(d.ID)
-			}
-			if bootstrap {
-				// A copy must never own (delete or rotate) the source registry's key.
-				// Use a separate deterministic ID on the destination.
-				if i >= 0 {
-					continue
-				}
-				sum := sha256.Sum256([]byte(d.ID))
-				target := fmt.Sprintf("copy-%x", sum[:12])
-				if index(target) >= 0 {
-					continue
-				}
-				if strings.HasPrefix(d.Key, "provider-") && d.Key != "provider-"+d.ID+"-key" {
-					return refuse(ReasonSecretUnbound)
-				}
-				d.ID = target
 			}
 			if i >= 0 && next[i].Origin != "" {
 				return refuse(ReasonManaged)
@@ -173,9 +153,14 @@ func (s *Service) declare(list []Declared, whole, dry, bootstrap bool) error {
 				remove(i)
 				continue
 			}
+			// What an item of the environment says of its models and its texts is not a part of a person's account.
+			d.ModelInfo, d.DefaultModel, d.Texts, d.Order = nil, "", Texts{}, 0
 			src, err := d.ManagedSource.Clean()
 			if err != nil {
 				return err
+			}
+			if !KnownPreset(src.Preset) && (i < 0 || next[i].Preset != src.Preset) {
+				return refuse(ReasonBadAPI)
 			}
 			name, err := cleanName(d.Name)
 			if err != nil {
@@ -189,7 +174,7 @@ func (s *Service) declare(list []Declared, whole, dry, bootstrap bool) error {
 					continue
 				}
 				switch {
-				case SharedRef(ref) || (strings.HasPrefix(ref, "provider-") && !bootstrap):
+				case SharedRef(ref) || strings.HasPrefix(ref, "provider-"):
 					return refuse(ReasonSecretUnbound)
 				case !s.Secrets.Has(ref):
 					return refuse(ReasonNoSecret)
@@ -199,9 +184,6 @@ func (s *Service) declare(list []Declared, whole, dry, bootstrap bool) error {
 			}
 			want := src.provider("", name)
 			want.Origin = ""
-			if bootstrap && slices.ContainsFunc(body.Providers, func(p Provider) bool { return p.Group() == want.Group() }) {
-				d.Default = false
-			}
 			now := s.Store.now()
 			if i < 0 {
 				if len(next) >= MaxProviders {
@@ -212,12 +194,7 @@ func (s *Service) declare(list []Declared, whole, dry, bootstrap bool) error {
 				}
 				want.ID = d.ID
 				if want.ID == "" {
-					stem := slug(name)
-					if stem == "" {
-						stem = "provider"
-					}
-					for want.ID = stem; index(want.ID) >= 0; want.ID = stem + "-" + randomHex(3) {
-					}
+					want.ID = s.newID(name, func(id string) bool { return index(id) >= 0 })
 				}
 				// The ids that start so are the environment's.
 				if strings.HasPrefix(want.ID, "env-") {
@@ -232,15 +209,25 @@ func (s *Service) declare(list []Declared, whole, dry, bootstrap bool) error {
 				if slices.ContainsFunc(next, func(p Provider) bool { return p.ID != have.ID && sameName(p.Name, name) }) {
 					return refuse(ReasonNameTaken)
 				}
-				want.ID, want.CreatedAt, want.UpdatedAt, want.Default = have.ID, have.CreatedAt, now, have.Default || d.Default
-				if len(want.Models) == 0 && sameServer(have.BaseURL, want.BaseURL) && have.API == want.API {
-					want.Models, want.ModelsAt = have.Models, have.ModelsAt
+				want.ID, want.CreatedAt, want.UpdatedAt, want.Default = have.ID, have.CreatedAt, later(now, have.UpdatedAt), have.Default || d.Default
+				want.SharedID, want.Private = have.SharedID, have.Private
+				if want.Name == have.Name {
+					want.SharedName = have.SharedName
 				}
-				for _, ref := range have.secretRefs() {
-					if have.owns(ref) && !slices.Contains(want.secretRefs(), ref) {
-						drop = append(drop, ref)
+				if sameServer(have.BaseURL, want.BaseURL) {
+					// The form has no proxy: the account keeps the one the person gave it.
+					want.Proxy = have.Proxy
+					if have.API == want.API {
+						want.Models, want.ModelsAt = keepModels(have, want.Models), have.ModelsAt
 					}
 				}
+				var left []string
+				for _, ref := range have.secretRefs() {
+					if !slices.Contains(want.secretRefs(), ref) {
+						left = append(left, ref)
+					}
+				}
+				drop = append(drop, leaving{have, left})
 				next[i] = want
 				events = append(events, event{"updated", &have, &next[i]})
 			}
@@ -282,34 +269,28 @@ func (s *Service) declare(list []Declared, whole, dry, bootstrap bool) error {
 	if err != nil {
 		return err
 	}
-	for _, ref := range drop {
-		_ = s.Secrets.Remove(ref)
+	for _, l := range drop {
+		s.drop(l.of, l.refs)
 	}
 	for _, e := range events {
 		s.changed(e.what, e.before, e.after)
 	}
+	s.edited()
 	return nil
 }
 
-// PortableAccounts leaves out local servers, proxies, launch variables and
-// environment accounts. Discovered catalogs are refreshed on the destination.
-func (s *Service) PortableAccounts() ([]Declared, error) {
-	ps, err := s.Store.List()
-	if err != nil {
-		return nil, err
+// keepModels is the list of models a form names by their ids, each with what the account knows of it already; a form
+// that names none leaves the account's.
+func keepModels(have Provider, named []Model) []Model {
+	if len(named) == 0 {
+		return have.Models
 	}
-	var list []Declared
-	for _, p := range ps {
-		if strings.HasPrefix(p.ID, "copy-") || p.Origin != "" || p.Proxy != "" || len(p.Env) != 0 || p.KeyRef == "" || !strings.HasPrefix(p.BaseURL, "https://") || SharedRef(p.KeyRef) {
-			continue
+	out := make([]Model, 0, len(named))
+	for _, m := range named {
+		if k := slices.IndexFunc(have.Models, func(x Model) bool { return x.ID == m.ID }); k >= 0 {
+			m = have.Models[k]
 		}
-		d := p.declared()
-		if len(d.Models) > MaxManagedModels {
-			d.Models = nil
-		}
-		if _, err := d.ManagedSource.Clean(); err == nil {
-			list = append(list, d)
-		}
+		out = append(out, m)
 	}
-	return list, nil
+	return out
 }

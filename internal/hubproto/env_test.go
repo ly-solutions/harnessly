@@ -113,11 +113,11 @@ func TestEnvSetHashCarriesTheAppsRule(t *testing.T) {
 
 func TestEnvSetHashWithLinks(t *testing.T) {
 	base := EnvSetHash("abc", AppsConsentAuto)
-	if EnvSetHashWith("abc", AppsConsentAuto, nil) != base || EnvSetHashWith("abc", AppsConsentAuto, &LinkSettings{}) != base {
+	if EnvSetHashWith("abc", AppsConsentAuto, nil, nil) != base || EnvSetHashWith("abc", AppsConsentAuto, &LinkSettings{}, nil) != base {
 		t.Fatal("no links must keep the old hash")
 	}
-	a := EnvSetHashWith("abc", "", &LinkSettings{StandDomain: "preview.example.com"})
-	b := EnvSetHashWith("abc", "", &LinkSettings{StandDomain: "stands.example.com"})
+	a := EnvSetHashWith("abc", "", &LinkSettings{StandDomain: "preview.example.com"}, nil)
+	b := EnvSetHashWith("abc", "", &LinkSettings{StandDomain: "stands.example.com"}, nil)
 	if a == EnvSetHash("abc", "") || a == b {
 		t.Fatal("links must change the hash")
 	}

@@ -118,16 +118,18 @@ func TestPPTXRichFeaturesAndOfficeValidation(t *testing.T) {
 				},
 				Texts: []pptxText{
 					{
-						X: 100, Y: 400, W: 600, H: 80, Align: "l", LineH: 60, Motion: "rise",
-						Runs: []pptxRun{{Text: "Заголовок", Size: 48, Bold: true, Color: "101118", Alpha: 1, Font: "Inter"}},
+						X: 100, Y: 400, W: 600, H: 80, Align: "l", LineH: 60,
+						Enter: &pptxEffect{DelayMs: 200, DurMs: 500, FadeMs: 300, Moves: []pptxMove{{DY: 0.02, SX: 1, SY: 1}, {At: 1, SX: 1, SY: 1}}},
+						Runs:  []pptxRun{{Text: "Заголовок", Size: 48, Bold: true, Color: "101118", Alpha: 1, Font: "Inter"}},
 					},
 					{
-						X: 100, Y: 520, W: 600, H: 60, Align: "l", LineH: 40, Step: 1, Motion: "fade",
+						X: 100, Y: 520, W: 600, H: 60, Align: "l", LineH: 40, Step: 1,
 						Runs: []pptxRun{{Text: "Шаг 1", Size: 32, Color: "7b61ff", Alpha: 0.7, Font: "Inter", Href: "https://harnessly.ru"}},
 					},
 					{
-						X: 100, Y: 600, W: 600, H: 60, Align: "l", LineH: 40, Step: 2, Motion: "zoom",
-						Runs: []pptxRun{{Text: "Шаг 2", Size: 32, Color: "d4ff3a", Alpha: 1, Font: "Inter"}},
+						X: 100, Y: 600, W: 600, H: 60, Align: "l", LineH: 40, Step: 2,
+						Enter: &pptxEffect{DurMs: 480, FadeMs: 480, Moves: []pptxMove{{SX: 0.86, SY: 0.86}, {At: 1, SX: 1, SY: 1}}},
+						Runs:  []pptxRun{{Text: "Шаг 2", Size: 32, Color: "d4ff3a", Alpha: 1, Font: "Inter"}},
 					},
 				},
 			},
@@ -179,7 +181,7 @@ func TestPPTXRichFeaturesAndOfficeValidation(t *testing.T) {
 	}
 	s1 := string(parts["ppt/slides/slide1.xml"])
 	for _, want := range []string{
-		`<p:transition spd="med"><p:fade/></p:transition>`,
+		`p14:dur="380"><p:fade/></p:transition>`,
 		`cmd="playFrom(0.0)"`,
 		`mute="1"`,
 		`repeatCount="indefinite"`,

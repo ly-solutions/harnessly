@@ -90,6 +90,31 @@ func TestUnknownStartupMenuOffersTerminal(t *testing.T) {
 	}
 }
 
+// The agent's own sign-in at the start is told apart from a screen nobody knows: the card names what to do.
+func TestStartupSignInIsNamed(t *testing.T) {
+	for provider, screen := range map[wire.Provider]string{
+		wire.ProviderClaude: "\n Login\n\n Select login method:\n\n ❯ 1. Claude account with subscription\n   2. Anthropic Console account\n\n Esc to cancel\n",
+		// codex-rs/tui/src/onboarding/auth.rs, its snapshot test.
+		wire.ProviderCodex: "\n  Choose how you want to use Codex.\n\n> 1. Sign in with ChatGPT\n     Usage included with Plus, Pro, Business, and Enterprise plans\n\n" +
+			"  2. Sign in with Device Code\n     Sign in from another device with a one-time code\n\n  Press enter to continue\n",
+	} {
+		t.Run(string(provider), func(t *testing.T) {
+			r := startingWithMenu(t, provider, screen, nil)
+			p := r.waitsOnOneCard(t)
+			if p.State.Refused == nil || len(p.Options) != 0 || p.PlanMD == nil || *p.PlanMD != startupSignInRequest || len(r.pane.calls) != 0 {
+				t.Fatalf("the sign-in's card: %+v", p)
+			}
+			r.idle()
+			for range 12 {
+				r.tick(time.Second)
+			}
+			if k := r.state().K; k == wire.StateWaitingPermission {
+				t.Fatalf("a sign-in done in the terminal left the card up: %s", k)
+			}
+		})
+	}
+}
+
 // The first message travels with the CLI launch. A person may leave the credential card open for minutes.
 func TestStartupGateKeepsTheCarriedFirstMessage(t *testing.T) {
 	r := startingWithMenu(t, wire.ProviderClaude, startupKeyScreen,

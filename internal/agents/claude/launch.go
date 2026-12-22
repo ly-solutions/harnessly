@@ -547,6 +547,9 @@ var (
 		"Bash(harnessly connectors)", "Bash(harnessly connectors:*)", "Bash(harnessly connector read:*)",
 		"Bash(harnessly connections)", "Bash(harnessly connections:*)",
 		"Bash(harnessly dot report:*)", "Bash(harnessly dot search:*)", "Bash(harnessly dot chat-search:*)",
+		"Bash(harnessly --help)", "Bash(harnessly dot --help)", "Bash(harnessly dot case)", "Bash(harnessly dot case --help)",
+		"Bash(harnessly dot case list:*)", "Bash(harnessly dot case get:*)", "Bash(harnessly dot case focus:*)",
+		"Bash(harnessly dot case questions:*)", "Bash(harnessly dot case missed:*)",
 		// The filters a read pipes into: «git log | head» refused made workers think all of Bash was, and
 		// end without a report.
 		"Bash(head:*)", "Bash(tail:*)", "Bash(wc:*)", "Bash(grep:*)", "Bash(sort:*)", "Bash(uniq:*)", "Bash(cut:*)",

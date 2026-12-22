@@ -25,6 +25,39 @@ const SafeRoute = "/secrets/hub"
 type SafeAnswer struct {
 	Names []string          `json:"names,omitempty"`
 	Data  map[string]string `json:"data,omitempty"`
+	// Person, Handed and Since answer hubproto.SecretsWho: whose machine this is.
+	Person string `json:"person,omitempty"`
+	Handed bool   `json:"handed,omitempty"`
+	Since  int64  `json:"since,omitempty"`
+}
+
+// Why the hub's safe or this machine's agent refused, for a caller that says it in the person's language (SafeSays).
+const (
+	// SafeNotEnabled: the hub keeps no safe for this machine.
+	SafeNotEnabled = "not_enabled"
+	// SafeRelink: the machine was handed over or registered with another person's code, and its owner has not accepted it.
+	SafeRelink = hubproto.CodeRelinkRequired
+	// SafeOwnerOff: the account of the machine's owner is switched off.
+	SafeOwnerOff = "owner_disabled"
+	// SafeRecordOff: the hub refused the record itself; its switch is off for the person or the machine.
+	SafeRecordOff = "safe_denied"
+	// SafeKillSwitch and SafePolicy: this machine's own word, given before anything goes to the hub.
+	SafeKillSwitch = "kill_switch"
+	SafePolicy     = "policy"
+)
+
+// SafeSays is a refusal's words with the code of what refused ("" when there is none).
+type SafeSays struct{ Code, Text string }
+
+func (s *SafeSays) Error() string { return s.Text }
+
+// SafeCode is the code an error of the hub's safe carries, or "".
+func SafeCode(err error) string {
+	var s *SafeSays
+	if errors.As(err, &s) {
+		return s.Code
+	}
+	return ""
 }
 
 // refusalFrom is the refusal a hub's error code carries back (safe_<reason>), or unavailable when it says none.
@@ -34,15 +67,17 @@ func refusalFrom(status int, raw []byte) error {
 	}
 	_ = json.Unmarshal(raw, &e)
 	if reason, ok := strings.CutPrefix(e.Error, "safe_"); ok && reason != "" {
-		return &secrets.Refusal{Reason: reason, Err: fmt.Errorf("the hub's safe refused: %s", reason)}
+		return &secrets.Refusal{Reason: reason, Err: &SafeSays{e.Error, "the hub's safe refused: " + reason}}
 	}
 	switch {
-	case e.Error == hubproto.CodeRelinkRequired:
-		return &secrets.Refusal{Reason: secrets.ReasonDenied, Err: errors.New("the hub keeps the owner's secrets from this machine's keys: its owner has to accept the machine in the hub's web page or register it again with their own code (the install command with --re-register)")}
-	case e.Error == "owner_disabled":
-		return &secrets.Refusal{Reason: secrets.ReasonDenied, Err: errors.New("the account of the machine's owner is switched off")}
-	case e.Error == "not_enabled":
-		return &secrets.Refusal{Reason: secrets.ReasonUnavailable, Err: errors.New("the hub's safe is not switched on for this machine")}
+	case e.Error == SafeRelink:
+		return &secrets.Refusal{Reason: secrets.ReasonDenied, Err: &SafeSays{e.Error, "the hub keeps the owner's secrets from this machine's keys: its owner has to accept the machine in the hub's web page or register it again with their own code (the install command with --re-register)"}}
+	case e.Error == SafeOwnerOff:
+		return &secrets.Refusal{Reason: secrets.ReasonDenied, Err: &SafeSays{e.Error, "the account of the machine's owner is switched off"}}
+	case e.Error == hubproto.CodePersonChanged:
+		return &secrets.Refusal{Reason: secrets.ReasonUnavailable, Err: &SafeSays{e.Error, "the machine has another owner by now"}}
+	case e.Error == SafeNotEnabled:
+		return &secrets.Refusal{Reason: secrets.ReasonUnavailable, Err: &SafeSays{e.Error, "the hub's safe is not switched on for this machine"}}
 	case status == http.StatusUnauthorized || status == http.StatusForbidden || status == http.StatusLocked:
 		return &secrets.Refusal{Reason: secrets.ReasonDenied, Err: fmt.Errorf("the hub did not accept this machine: HTTP %d", status)}
 	}
@@ -107,7 +142,7 @@ func RequestSafe(ctx context.Context, m *MachineFile, client *http.Client, now t
 	if err := json.Unmarshal(raw, &ans); err != nil {
 		return unavailable(errors.New("the hub gave an answer that is not the safe's"))
 	}
-	out := SafeAnswer{Names: ans.Names}
+	out := SafeAnswer{Names: ans.Names, Person: ans.Person, Handed: ans.Handed, Since: ans.Since}
 	if len(ans.Sealed) > 0 {
 		plain, err := hubproto.OpenSecret(m.SealingKey(), m.MachineID, signed.Nonce, ans.Sealed)
 		if err != nil {
@@ -137,13 +172,34 @@ func (a *Agent) safeRoute(w http.ResponseWriter, r *http.Request) {
 		reply(w, 400, map[string]string{"error": "not a request of the safe", "reason": secrets.ReasonFailed})
 		return
 	}
+	if says := a.recordRefused(req.Name); says != nil {
+		reply(w, 502, map[string]string{"error": says.Text, "reason": secrets.ReasonDenied, "code": says.Code})
+		return
+	}
 	ans, err := RequestSafe(r.Context(), m, nil, time.Now(), req)
 	if err != nil {
-		reply(w, 502, map[string]string{"error": err.Error(), "reason": secrets.ReasonOf(err)})
+		reply(w, 502, map[string]string{"error": err.Error(), "reason": secrets.ReasonOf(err), "code": SafeCode(err)})
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	reply(w, 200, ans)
+}
+
+// recordRefused is this machine's own word on the person's records in the hub (sys/connections, sys/providers), asked
+// before anything reaches the hub: the kill switch refuses them, and so does a policy file with keys = false or one that
+// cannot be understood (it allows nothing). An observe link is opted in by the operator (AGENT_HUB_SAFE=on) and has no
+// policy of its own: only the kill switch counts. The secrets a chat asks for by name are not records and go on.
+func (a *Agent) recordRefused(name string) *SafeSays {
+	if !strings.HasPrefix(name, "sys/") || a.hub == nil {
+		return nil
+	}
+	switch {
+	case a.hub.policy.Disabled():
+		return &SafeSays{SafeKillSwitch, "the machine agent is switched off on this machine (the kill switch): it reads and writes no list of the person in the hub"}
+	case !a.hub.observe && !a.hub.policy.Current().Keys:
+		return &SafeSays{SafePolicy, "this machine's policy (policy.toml) does not allow keys: it reads and writes no list of the person in the hub"}
+	}
+	return nil
 }
 
 // safeMachine is the machine the hub's safe knows this agent by: its own hub machine, or the machine of the observe link
@@ -182,7 +238,7 @@ func (l LocalSafe) callContext(ctx context.Context, req hubproto.SecretsRequest)
 		return SafeAnswer{}, &secrets.Refusal{Reason: secrets.ReasonUnavailable, Err: fmt.Errorf("the machine agent: %w", err)}
 	}
 	if status != http.StatusOK {
-		var e struct{ Error, Reason string }
+		var e struct{ Error, Reason, Code string }
 		_ = json.Unmarshal(raw, &e)
 		if e.Reason == "" {
 			e.Reason = secrets.ReasonUnavailable
@@ -190,7 +246,7 @@ func (l LocalSafe) callContext(ctx context.Context, req hubproto.SecretsRequest)
 		if e.Error == "" {
 			e.Error = fmt.Sprintf("the machine agent answered %d", status)
 		}
-		return SafeAnswer{}, &secrets.Refusal{Reason: e.Reason, Err: errors.New(e.Error)}
+		return SafeAnswer{}, &secrets.Refusal{Reason: e.Reason, Err: &SafeSays{e.Code, e.Error}}
 	}
 	var ans SafeAnswer
 	if err := json.Unmarshal(raw, &ans); err != nil {
@@ -209,22 +265,40 @@ func notOwn() error {
 	return &secrets.Refusal{Reason: secrets.ReasonDenied, Err: errors.New("the hub's safe changes the owner's secrets only")}
 }
 
+var _ secrets.Knower = LocalSafe{}
+
+// Who asks the hub whose machine this is. secrets.ErrWhoUnknown: the hub or the agent is of before the question.
+func (l LocalSafe) Who(ctx context.Context) (secrets.Owner, error) {
+	ans, err := l.callContext(ctx, hubproto.SecretsRequest{Op: hubproto.SecretsWho})
+	switch {
+	case err != nil && secrets.ReasonOf(err) == secrets.ReasonFailed:
+		// A hub of before does not know the operation; one that knows it never fails so.
+		return secrets.Owner{}, secrets.ErrWhoUnknown
+	case err != nil:
+		return secrets.Owner{}, err
+	case ans.Person == "":
+		// The agent of before drops the answer it does not know.
+		return secrets.Owner{}, secrets.ErrWhoUnknown
+	}
+	return secrets.Owner{Person: ans.Person, Handed: ans.Handed, Since: ans.Since}, nil
+}
+
 // Read reads a secret of the owner or a reference.
-func (l LocalSafe) Read(_ context.Context, path string) (map[string]string, error) {
+func (l LocalSafe) Read(ctx context.Context, path string) (map[string]string, error) {
 	req := hubproto.SecretsRequest{Op: hubproto.SecretsRef, Path: path}
 	if name, ok := own(path); ok {
-		req = hubproto.SecretsRequest{Op: hubproto.SecretsRead, Name: name}
+		req = hubproto.SecretsRequest{Op: hubproto.SecretsRead, Name: name, Person: secrets.PersonOf(ctx)}
 	}
 	ans, err := l.call(req)
 	return ans.Data, err
 }
 
-func (l LocalSafe) Write(_ context.Context, path string, data map[string]string) error {
+func (l LocalSafe) Write(ctx context.Context, path string, data map[string]string) error {
 	name, ok := own(path)
 	if !ok {
 		return notOwn()
 	}
-	_, err := l.call(hubproto.SecretsRequest{Op: hubproto.SecretsWrite, Name: name, Data: data})
+	_, err := l.call(hubproto.SecretsRequest{Op: hubproto.SecretsWrite, Name: name, Data: data, Person: secrets.PersonOf(ctx)})
 	return err
 }
 

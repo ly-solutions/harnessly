@@ -188,6 +188,22 @@ func ParseReport(v any, slot string, target *Target, now int64) *Report {
 	return r
 }
 
+// Record writes a report's events down, as many as the slot's quota grants, and says whether all of them fitted. A quiet
+// report is an app's view's, brought by the page that shows it: a widget that logs by itself does not become the slot
+// the person used last, and its errors are in the journal already.
+func (s *Store) Record(slot string, r *Report, quiet bool) bool {
+	granted := s.TakeQuota(slot, len(r.Network)+len(r.Console), s.Now().UnixMilli())
+	network := r.Network[:min(granted, len(r.Network))]
+	logged := r.Console[:min(granted-len(network), len(r.Console))]
+	for _, e := range network {
+		s.RecordRequest(slot, e)
+	}
+	for _, e := range logged {
+		s.recordConsole(slot, e, quiet)
+	}
+	return len(network)+len(logged) == len(r.Network)+len(r.Console)
+}
+
 type quota struct {
 	start int64
 	used  int

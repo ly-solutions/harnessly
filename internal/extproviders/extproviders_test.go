@@ -414,42 +414,6 @@ func TestBackgroundCatalogsOnlyListModels(t *testing.T) {
 	}
 }
 
-func TestPortableAccountsKeepKeysBoundAndOwnedBySource(t *testing.T) {
-	src, sec := newService(t)
-	v, err := src.Create(Input{Name: "Demo", BaseURL: "https://example.org/v1", API: APIOpenAI, Key: testKey})
-	if err != nil {
-		t.Fatal(err)
-	}
-	list, err := src.PortableAccounts()
-	if err != nil || len(list) != 1 {
-		t.Fatalf("accounts: %d %v", len(list), err)
-	}
-	b, _ := json.Marshal(list)
-	if strings.Contains(string(b), testKey) {
-		t.Fatal("key in account list")
-	}
-	dst, _ := newService(t)
-	dst.Secrets = sec
-	if err := dst.ImportMissing(list); ReasonOf(err) != ReasonSecretUnbound {
-		t.Fatalf("unbound: %v", err)
-	}
-	dst.Bound = func(name, origin string) bool {
-		return name == "provider-"+v.ID+"-key" && origin == "https://example.org"
-	}
-	for range 2 {
-		if err := dst.ImportMissing(list); err != nil {
-			t.Fatal(err)
-		}
-	}
-	have, _ := dst.Store.List()
-	if len(have) != 1 || have[0].ID == v.ID {
-		t.Fatal("duplicate or shared owner")
-	}
-	if err := dst.Remove(have[0].ID); err != nil || !sec.Has(list[0].Key) {
-		t.Fatal("source lost key")
-	}
-}
-
 func TestProviderCustomClientDoesNotFollowRedirects(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/" {

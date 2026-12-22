@@ -5,6 +5,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"compress/gzip"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +14,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 )
 
 func downloadFixture(t *testing.T) (root, outside string) {
@@ -167,5 +169,91 @@ func TestTarListsAndHandsOneFileOut(t *testing.T) {
 	a.ServePreview(rec, httptest.NewRequest(http.MethodGet, "/", nil), ParseQuery("zip=entry&name=css%2Fa.css&path="+EncodeURIComponent(p)))
 	if rec.Code != 200 || rec.Body.String() != "b{}" {
 		t.Fatalf("entry %d %q", rec.Code, rec.Body.String())
+	}
+}
+
+// A file written again within the same second is another file: a download that broke off starts over, not goes on with
+// the tail of the new one.
+func TestFileDownloadDoesNotResumeOverAnotherFile(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "report.bin")
+	at := time.Unix(1_700_000_000, 0)
+	put := func(body string, when time.Time) {
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(p, when, when); err != nil {
+			t.Fatal(err)
+		}
+	}
+	get := func(headers ...string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodGet, "/", nil)
+		for i := 0; i < len(headers); i += 2 {
+			r.Header.Set(headers[i], headers[i+1])
+		}
+		w := httptest.NewRecorder()
+		ServeFileDownload(w, r, p)
+		return w
+	}
+	put("first file", at)
+	tag := get().Header().Get("ETag")
+	if tag == "" {
+		t.Fatal("no tag to resume by")
+	}
+	if w := get("Range", "bytes=6-", "If-Range", tag); w.Code != http.StatusPartialContent || w.Body.String() != "file" {
+		t.Fatalf("the same file: %d %q", w.Code, w.Body)
+	}
+	put("other body", at.Add(time.Millisecond))
+	if w := get("Range", "bytes=6-", "If-Range", tag); w.Code != http.StatusOK || w.Body.String() != "other body" {
+		t.Fatalf("another file: %d %q", w.Code, w.Body)
+	}
+}
+
+// An archive made on Windows: names in the old code page and backslashes between folders. Each is listed as a name and
+// taken out by it; one that climbs out of the archive stays out, and one under a password says so.
+func TestZipOfWindowsListsItsNames(t *testing.T) {
+	t.Setenv("RUNTIME_LOCALE", "ru")
+	root, _ := Realpath(t.TempDir())
+	p := filepath.Join(root, "windows.zip")
+	f, err := os.Create(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zw := zip.NewWriter(f)
+	for name, body := range map[string]string{"\x8e\xe2\xe7\xf1\xe2.txt": "отчёт", `dir\file.txt`: "nested", `..\evil.txt`: "no"} {
+		w, err := zw.CreateHeader(&zip.FileHeader{Name: name, NonUTF8: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = w.Write([]byte(body))
+	}
+	w, err := zw.CreateRaw(&zip.FileHeader{Name: "locked.txt", Flags: encryptedEntry, CompressedSize64: 1, UncompressedSize64: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = w.Write([]byte("x"))
+	if err := errors.Join(zw.Close(), f.Close()); err != nil {
+		t.Fatal(err)
+	}
+	a := NewAccess([]string{root}, nil)
+	get := func(q string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		a.ServePreview(w, httptest.NewRequest(http.MethodGet, "/", nil), ParseQuery(q+"&path="+EncodeURIComponent(p)))
+		return w
+	}
+	list := get("zip=list").Body.String()
+	if !strings.Contains(list, `"Отчёт.txt"`) || !strings.Contains(list, `"dir/file.txt"`) || strings.Contains(list, "evil") {
+		t.Fatalf("list %s", list)
+	}
+	for name, want := range map[string]string{"Отчёт.txt": "отчёт", "dir/file.txt": "nested"} {
+		w := get("zip=entry&name=" + EncodeURIComponent(name))
+		if w.Code != http.StatusOK || w.Body.String() != want {
+			t.Errorf("%s: %d %q", name, w.Code, w.Body)
+		}
+	}
+	if w := get("zip=entry&name=" + EncodeURIComponent("../evil.txt")); w.Code != http.StatusBadRequest {
+		t.Errorf("a name that climbs out: %d", w.Code)
+	}
+	if w := get("zip=entry&name=locked.txt"); w.Code != http.StatusUnprocessableEntity {
+		t.Errorf("under a password: %d", w.Code)
 	}
 }

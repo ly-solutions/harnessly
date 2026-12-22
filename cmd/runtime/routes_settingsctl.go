@@ -151,6 +151,14 @@ func deliveryOf(d wire.DelegationSettings) wire.DelegationDelivery {
 	return wire.DelegationTurn
 }
 
+// answersOf is who answers the cards of delegated chats: the one set, else only the person.
+func answersOf(d wire.DelegationSettings) wire.DelegationAnswers {
+	if d.ParentAnswers() {
+		return wire.AnswersParent
+	}
+	return wire.AnswersPerson
+}
+
 // runtimeSettingValues are the runtime settings as the catalog's values, by key.
 func runtimeSettingValues(s wire.RuntimeSettings) map[string]string {
 	del := s.DelegationOf()
@@ -158,9 +166,12 @@ func runtimeSettingValues(s wire.RuntimeSettings) map[string]string {
 		"runtime.idleStop":               string(s.IdleStop),
 		"runtime.limitContinue":          onOff(s.LimitContinue),
 		"runtime.restartContinue":        onOff(s.RestartContinue),
+		"runtime.autoTitles":             onOff(s.AutoTitles),
+		"runtime.nextPrompt":             string(s.NextPrompt),
 		"runtime.delegation.maxChildren": strconv.Itoa(del.MaxChildren),
 		"runtime.delegation.anyChat":     boolOnOff(del.AnyChat),
 		"runtime.delegation.delivery":    string(deliveryOf(del)),
+		"runtime.delegation.answers":     string(answersOf(del)),
 	}
 }
 
@@ -222,7 +233,7 @@ func settingsItems(d deps) []settingsctl.Item {
 		wire.IdleStop6h:  locale.Pick("after 6 hours", "через 6 часов"),
 	}
 	items := []settingsctl.Item{
-		profileItem(d.DataDir), providerTransferItem(d, providers),
+		profileItem(d.DataDir), providerTransferItem(d), connectionsSyncItem(d), memorySyncItem(d),
 		{Key: "runtime.idleStop", Section: chats, Kind: settingsctl.KindEnum,
 			Title:       locale.Pick("Stop an idle chat", "Останавливать чат без работы"),
 			Description: locale.Pick("After how long without work a chat's agent is stopped to free the machine. The chat stays and starts again with the next message.", "Через сколько без работы агент чата останавливается, чтобы освободить машину. Чат остаётся и запускается снова со следующим сообщением."),
@@ -245,6 +256,25 @@ func settingsItems(d deps) []settingsctl.Item {
 			Description: locale.Pick("A chat a restart of the machine cut short goes on by itself.", "Чат, который прервал перезапуск машины, сам продолжает работу."),
 			Get:         runtimeValue("runtime.restartContinue"),
 			Set:         func(v string) error { return change(func(s *wire.RuntimeSettings) { s.RestartContinue = toOnOff(v) }) }},
+		{Key: "runtime.autoTitles", Section: chats, Kind: settingsctl.KindBool,
+			Title:       locale.Pick("Name chats automatically", "Называть чаты автоматически"),
+			Description: locale.Pick("After its first exchange a chat gets a short title, the agent's own where it makes one, else from a small call on the chat's own provider; a new one only when the subject clearly changes. A title you wrote is never replaced, and turning this on renames no old chat.", "После первого обмена чат получает короткое название: своё от агента, если он его даёт, иначе от небольшого запроса к провайдеру этого же чата; новое — только когда тема явно сменилась. Название, которое вы дали сами, не меняется, а старые чаты при включении не переименовываются."),
+			Get:         runtimeValue("runtime.autoTitles"),
+			Set:         func(v string) error { return change(func(s *wire.RuntimeSettings) { s.AutoTitles = toOnOff(v) }) }},
+		{Key: "runtime.nextPrompt", Section: chats, Kind: settingsctl.KindEnum,
+			Title:       locale.Pick("Hint of the next message", "Подсказка следующего сообщения"),
+			Description: locale.Pick("What you may want to write next, half transparent in the empty field when the agent has finished; Tab takes it, nothing is sent by itself. «native» shows only what the agent's own CLI suggests (Claude Code); «everywhere» also asks a small model of the chat's own provider where the CLI suggests nothing.", "Что вы, возможно, напишете дальше: полупрозрачно в пустом поле, когда агент закончил; Tab подставляет, само ничего не отправляется. «native» показывает только то, что предлагает сам CLI агента (Claude Code); «everywhere» ещё и спрашивает небольшую модель провайдера этого же чата там, где CLI ничего не предложил."),
+			Options: func() []settingsctl.Option {
+				return []settingsctl.Option{
+					{Value: string(wire.NextPromptOff), Label: locale.Pick("off", "выключена")},
+					{Value: string(wire.NextPromptNative), Label: locale.Pick("only the agent's own", "только от самого агента")},
+					{Value: string(wire.NextPromptEverywhere), Label: locale.Pick("everywhere", "везде")},
+				}
+			},
+			Get: runtimeValue("runtime.nextPrompt"),
+			Set: func(v string) error {
+				return change(func(s *wire.RuntimeSettings) { s.NextPrompt = wire.NextPromptMode(v) })
+			}},
 		{Key: "runtime.delegation.maxChildren", Section: delegation, Kind: settingsctl.KindNumber, Min: 0, Max: wire.DelegationMaxChildren,
 			Title:       locale.Pick("Chats one agent may delegate", "Сколько чатов может поручить один агент"),
 			Description: locale.Pick("The most chats one conversation's agent may start for its subtasks; 0 turns delegation off.", "Сколько чатов агент одного разговора может завести под свои подзадачи; 0 выключает делегирование."),
@@ -287,7 +317,25 @@ func settingsItems(d deps) []settingsctl.Item {
 				s.Delegation = &del
 			})
 		}})
-	items = append(items, telemetryItem())
+	items = append(items, settingsctl.Item{Key: "runtime.delegation.answers", Section: delegation, Kind: settingsctl.KindEnum,
+		Title: locale.Pick("Who answers the cards of a delegated chat", "Кто отвечает на карточки порученного чата"),
+		Description: locale.Pick("A delegated chat that asks for a permission or an answer: «person» leaves the card to you; «parent» also lets the chat that delegated it allow that one call, refuse it with a reason or pick an answer. It never gives a standing permission, and a chat that must itself ask cannot allow. Plans, sign-in, secrets, payments and consents always stay with you. The chat shows who answered.",
+			"Порученный чат просит разрешение или задаёт вопрос: «person» — карточка ждёт вас; «parent» — ответить может и чат, который поручил работу: разрешить один этот вызов, отказать с причиной или выбрать ответ. Постоянных разрешений он не даёт, а чат, который сам обязан спрашивать, разрешить не может. Планы, вход, секреты, оплата и согласия всегда остаются за вами. В чате видно, кто ответил."),
+		Options: func() []settingsctl.Option {
+			return []settingsctl.Option{
+				{Value: string(wire.AnswersPerson), Label: locale.Pick("only me", "только я")},
+				{Value: string(wire.AnswersParent), Label: locale.Pick("the delegating chat too", "и поручивший чат")},
+			}
+		},
+		Get: runtimeValue("runtime.delegation.answers"),
+		Set: func(v string) error {
+			return change(func(s *wire.RuntimeSettings) {
+				del := s.DelegationOf()
+				del.Answers = wire.DelegationAnswers(v)
+				s.Delegation = &del
+			})
+		}})
+	items = append(items, subagentDefaultItem(subagentDefaultFor(d.DataDir), delegation), telemetryItem())
 	items = append(items, providersItem(providers))
 	if strings.TrimSpace(os.Getenv("RUNTIME_HUB_URL")) != "" {
 		// A machine of a hub: its person's agent may propose a provider for the whole organization.
@@ -793,10 +841,14 @@ func providersItem(svc *extproviders.Service) settingsctl.Item {
 					names = append(names, d.Name)
 				}
 			}
+			said := strings.Join(names, ", ")
 			if whole && len(names) == 0 {
-				return locale.Pick("none", "нет")
+				said = locale.Pick("none", "нет")
 			}
-			return strings.Join(names, ", ")
+			if gone := svc.LeavesOthers(list, whole); len(gone) > 0 {
+				said += locale.Pick("; leaves your other machines too: ", "; исчезнет и с других ваших машин: ") + strings.Join(gone, ", ")
+			}
+			return said
 		},
 		Set: func(v string) error {
 			list, whole, err := extproviders.ParseDeclared(v)

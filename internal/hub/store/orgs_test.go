@@ -186,6 +186,8 @@ func TestMigrationsAreAdditive(t *testing.T) {
 	moves := map[string]*regexp.Regexp{
 		// Fills the column the migration adds: who a machine handed over before is held by.
 		"0090_machine_keys_by.sql": regexp.MustCompile(`(?is)^UPDATE machines SET keys_by = `),
+		// Fills the columns the migration adds: since when a machine is its owner's, and who had it before.
+		"0157_machine_taken_from.sql": regexp.MustCompile(`(?is)^UPDATE machines SET (owner_at|taken_from) = \(SELECT `),
 		// Fill the tables the migrations create with what the installation had before a stricter rule.
 		"0091_automation_operators.sql": regexp.MustCompile(`(?is)^INSERT INTO automation_operators `),
 		"0092_safe_ref_tenants.sql":     regexp.MustCompile(`(?is)^INSERT INTO safe_ref_tenants `),

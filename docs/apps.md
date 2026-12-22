@@ -104,7 +104,7 @@ starts instead of failing.
 
 A view is a page of the package (`views[].entry`, a file under `ui/` or its own folder) that the person sees in a pane
 tab or as a card in the chat. The runtime shows it in a sandboxed frame on an origin of its own (a preview slot), never
-the page's. The preview tools see the view's own file loads (`preview_network`), not its console or its bridge calls. Only the entry, its folder and `ui/`
+the page's. The preview tools see the view's own file loads (`preview_network`) and its console (`preview_console`), not its bridge calls. Only the entry, its folder and `ui/`
 are served; nothing else of the package is.
 
 - **Open one** with `harnessly open app:<id>` or `harnessly open app:<id>/<view>` (the app's first pane view when none

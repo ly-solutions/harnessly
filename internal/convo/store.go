@@ -86,6 +86,8 @@ type convFile struct {
 	// LostAtWork: the agent was lost (its tmux gone) while it was at work — a turn under way, a question or permission
 	// open, or background work it waited for — and has not gone on since. A start owes it the word to go on.
 	LostAtWork bool `json:"lostAtWork,omitempty"`
+	// Titles is what the automatic titles remember of the conversation (title.go).
+	Titles titleMemo `json:"titles,omitzero"`
 }
 
 func (s *Store) convPath(id string) string { return filepath.Join(s.dir, "convs", id+".json") }
@@ -473,6 +475,10 @@ func writeJSON(path string, v any) error {
 	return writeRaw(path, raw)
 }
 
+// syncFile is fsync. A variable for the tests: they write thousands of small files, and on a runner's slow disk the
+// waits were most of the package's time.
+var syncFile = (*os.File).Sync
+
 func writeRaw(path string, raw []byte) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -487,7 +493,7 @@ func writeRaw(path string, raw []byte) error {
 		tmp.Close()
 		return err
 	}
-	if err := tmp.Sync(); err != nil {
+	if err := syncFile(tmp); err != nil {
 		tmp.Close()
 		return err
 	}
@@ -498,7 +504,7 @@ func writeRaw(path string, raw []byte) error {
 		return err
 	}
 	if d, err := os.Open(dir); err == nil {
-		_ = d.Sync() // the file is already renamed; syncing the directory only makes it durable sooner
+		_ = syncFile(d) // the file is already renamed; syncing the directory only makes it durable sooner
 		d.Close()
 	}
 	return nil

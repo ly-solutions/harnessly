@@ -297,6 +297,9 @@ func (s *Service) failWorker(ctx context.Context, run WorkerRun, status, hash, c
 	if err == nil && failed {
 		s.ringSorted(ctx, run)
 	}
+	if err == nil && failed && run.TriggerKind == TriggerUserReply {
+		return s.tellReplyFailed(ctx, run, code)
+	}
 	if err == nil && failed && run.TriggerKind != triggerRoutine {
 		return s.remindAfterFailedWake(ctx, run.ID)
 	}

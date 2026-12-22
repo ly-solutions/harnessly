@@ -62,6 +62,10 @@ type Deps struct {
 	// Apps are the platform's apps every organization gets while their service has an address (BuiltInApps); nil: none
 	// (HUB_ENV_APPS=off).
 	Apps []BuiltInApp
+	// Installation is what the machines get of the installation document (docs/hub/installation.md); nil: nothing.
+	Installation InstallationFunc
+	// Providers are the installation document's model providers, which every machine gets; nil: none.
+	Providers []InstallationProvider
 }
 
 // Service is the environment and the catalog of the organizations.
@@ -79,11 +83,12 @@ type Service struct {
 	push       *Pusher
 	log        *slog.Logger
 	now        func() time.Time
+	inst       InstallationFunc
 }
 
 // New makes the service.
 func New(d Deps) *Service {
-	s := &Service{db: d.DB, gate: d.Gate, feat: d.Features, pub: d.Publisher, changed: d.Changed, reg: d.Reg, log: d.Log, now: d.Now, builtIn: builtIns{recommended: d.Recommended, apps: d.Apps, install: d.Install, feat: d.Features}, applyDelay: applyDelay}
+	s := &Service{db: d.DB, gate: d.Gate, feat: d.Features, pub: d.Publisher, changed: d.Changed, reg: d.Reg, log: d.Log, now: d.Now, builtIn: builtIns{recommended: d.Recommended, apps: d.Apps, install: d.Install, providers: d.Providers, feat: d.Features}, applyDelay: applyDelay, inst: d.Installation}
 	if s.now == nil {
 		s.now = time.Now
 	}
@@ -180,6 +185,22 @@ type world struct {
 	// and their switches are applied (offs: tenant id → user id → item ids switched off).
 	own  bool
 	offs map[string]map[string]map[string]bool
+	// providers are the installation's, which are among items and entries too; providerOffs are those people switched
+	// off for themselves in every space (user id → item ids).
+	providers    []InstallationProvider
+	providerOffs map[string]map[string]bool
+	// installationOnly: there is nothing here but the installation's providers. A machine that holds more keeps it.
+	installationOnly bool
+}
+
+// loadProviders adds the installation's providers and reads who switched them off.
+func (w *world) loadProviders(ctx context.Context, st store.Store, b builtIns) (err error) {
+	if len(b.providers) == 0 {
+		return nil
+	}
+	w.addProviders(b.providers)
+	w.providerOffs, err = st.AllEnvBuiltinOffs(ctx)
+	return err
 }
 
 // loadWorld reads an organization; b is what the platform itself puts into it.
@@ -225,6 +246,9 @@ func loadWorld(ctx context.Context, st store.Store, o store.Org, b builtIns) (*w
 		return nil, err
 	}
 	w.addBuiltInApps(b, off)
+	if err := w.loadProviders(ctx, st, b); err != nil {
+		return nil, err
+	}
 	w.own = b.feat != nil && b.feat.On(ctx, o.ID, FeatureOwn)
 	w.offs = map[string]map[string]map[string]bool{}
 	if w.own {

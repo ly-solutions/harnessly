@@ -196,7 +196,8 @@ func (s *state) forget(path string) error {
 	return err
 }
 
-// Quarantined is a file the agent cannot apply (no rights on the local copy): it is set aside so the rest of the
+// Quarantined is a file the agent could not apply (no rights on the local copy, a local copy over the size limit, a
+// download that failed while the whole room was read again): it is set aside so the rest of the
 // queue goes on, and tried again on every rescan and when a newer revision of it arrives.
 type Quarantined struct {
 	Path   string

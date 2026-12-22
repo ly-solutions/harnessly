@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ly-solutions/harnessly/internal/agentproblem"
 	"github.com/ly-solutions/harnessly/internal/agentstate"
 	"github.com/ly-solutions/harnessly/internal/chatguard"
 	"github.com/ly-solutions/harnessly/internal/feed"
@@ -103,6 +104,9 @@ func (c *conv) lookEvery() time.Duration {
 		if c.lateUntil.After(c.d.Clock.Now()) && c.fd != nil && c.fd.Late() {
 			return LookLate
 		}
+		if c.hint.until.After(c.d.Clock.Now()) {
+			return LookHint
+		}
 		if c.resting() {
 			return LookResting
 		}
@@ -144,6 +148,7 @@ type conv struct {
 	// promptHash is the prompt the prompt-submit hook being applied names, "" outside one or when it named none.
 	promptHash string
 	fd         *feed.Feed
+	hint       hintMemo // suggest.go
 	// lateUntil is how long the transcript is read at LookLate for the last lines of a turn its hook ended (endTurn).
 	lateUntil time.Time
 	// transcriptFindAt bounds searches for an agent session while its recorded transcript path is gone.
@@ -310,6 +315,12 @@ type conv struct {
 	titleDueAt time.Time
 	titling    bool
 	titleTried bool
+	// titles is what the automatic titles remember over a restart; titlePrompts counts the person's messages since the
+	// one titles.At names; nameReading and nameAt pace the reads of the name the agent keeps elsewhere (watchName).
+	titles       titleMemo
+	titlePrompts int
+	nameReading  bool
+	nameAt       time.Time
 	// summarized is the turn whose summary was asked of the model (one call a turn, whoever asks again); summary is
 	// the recap it made, which the transcript's own recaps do not push out while it is the newer.
 	summarized string
@@ -350,6 +361,8 @@ type gate struct {
 	replyQ chan []wire.QuestionAnswer
 	// ask is what the hook asked.
 	ask PermissionAsk
+	// by is the answer of the chat that delegated this one, from the moment it is given until it took (gateanswer.go).
+	by *wire.GateAnswer
 }
 
 // optionsOnMenu are the options that must stand on the screen for the card to work: none while the hook takes the answer.
@@ -416,8 +429,24 @@ func (c *conv) openFeed() {
 	}
 }
 
-// onProfile: the conversation runs on a backend profile (a vendor's API behind the agent CLI), not on the CLI's own plan.
-func (c *conv) onProfile() bool { return c.rec.Model != nil && c.rec.Model.Profile != "" }
+// onProfile: the conversation runs on a backend profile (a vendor's API behind the agent CLI), not on a plan of the
+// CLI's own. A profile that is one more sign-in of the CLI (OwnPlans) is such a plan.
+func (c *conv) onProfile() bool {
+	id := c.profile()
+	if id == "" {
+		return false
+	}
+	own, ok := c.d.Profiles.(OwnPlans)
+	return !ok || !own.OwnPlan(id)
+}
+
+// profile is the backend profile on the conversation's record, "" for none.
+func (c *conv) profile() string {
+	if c.rec.Model == nil {
+		return ""
+	}
+	return c.rec.Model.Profile
+}
 
 // --- publishing ---
 
@@ -510,6 +539,7 @@ func (c *conv) flush(now time.Time, force bool) {
 		c.recDirty, c.stateDirty = false, false
 		return
 	}
+	c.dropHint()
 	if c.recDirty {
 		c.emitConvs(wire.ConversationUpsertEv{Conv: c.rec})
 	} else {
@@ -703,7 +733,7 @@ func (c *conv) effects(effects []agentstate.Effect, before wire.AgentState, now 
 		case agentstate.CloseGate:
 			if g := c.openGate(e.ID); c.foreignGate(g) && e.Reason == wire.ClosedTurnEnded {
 				// The main agent's turn ended; the subagent's question did not. The chat leaves its wait, the card
-				// stays, and the chat waits again for it (resumeHookGates, the next look).
+				// stays, and the chat waits again for it (resumeGates, the next look).
 				c.setGate(nil)
 				continue
 			}
@@ -751,6 +781,9 @@ func (c *conv) endTurn(id string, st wire.TurnStatus, failure *wire.TurnFailure,
 	c.lastTurn()
 	c.notifyTurnEnded()
 	c.armTitle(now)
+	if st == wire.TurnDone {
+		c.watchSubject(now)
+	}
 	c.summarizeEnded(now)
 }
 
@@ -799,12 +832,17 @@ func (c *conv) openGate(id string) *gate {
 }
 
 func (c *conv) setGateState(g *gate, st wire.GateState, now time.Time) {
+	c.answeredBy(g, &st, now)
 	*g.state() = st
 	if st.K == wire.GateStateAnswered || st.K == wire.GateStateClosed {
 		g.closedAt = now
 		if g.reply != nil {
 			close(g.reply)
 			g.reply = nil
+		}
+		if g.replyQ != nil {
+			close(g.replyQ)
+			g.replyQ = nil
 		}
 		if c.rec.Gate != nil && c.rec.Gate.ID == g.id() {
 			c.setGate(nil)
@@ -826,6 +864,42 @@ func (c *conv) moveOn(id string, now time.Time) {
 		return
 	}
 	c.setGateState(g, wire.GateState{K: wire.GateStateClosed, At: ms(now), Reason: wire.ClosedAgentMovedOn}, now)
+}
+
+// asksBetweenTurns: Antigravity ends its turn with the question, and the next message is the answer.
+func (c *conv) asksBetweenTurns() bool { return c.rec.Provider == wire.ProviderAntigravity }
+
+func (c *conv) questionAsked(id string, now time.Time) {
+	c.input(agentstate.Input{K: agentstate.QuestionAsked, GateID: id, TurnEnded: c.asksBetweenTurns()}, now)
+}
+
+// answeredByTurn: a turn began while a question of Antigravity's stood. Its message is the answer: one of the chat's, or
+// one written in the terminal.
+func (c *conv) answeredByTurn(turnID string, now time.Time) {
+	g := c.openGate(c.rec.State.QuestionID)
+	if g == nil || !c.asksBetweenTurns() || g.q.TurnID == turnID {
+		return
+	}
+	reason := wire.ClosedInTerminal
+	if e, ok := c.fd.Entry(turnID); ok && e.ClientID != nil {
+		reason = wire.ClosedChatAbout
+	}
+	c.setGateState(g, wire.GateState{K: wire.GateStateClosed, At: ms(now), Reason: reason}, now)
+	c.input(agentstate.Input{K: agentstate.GateResolved}, now)
+}
+
+// endedWithoutUs: the transcript says how a question nobody answered on a page went. The channel may have closed the card
+// a moment earlier, knowing only that the agent went on.
+func (c *conv) endedWithoutUs(id string, expired bool, now time.Time) {
+	g := c.gates[id]
+	if g == nil || g.state().K != wire.GateStateOpen && (g.state().K != wire.GateStateClosed || g.state().Reason != wire.ClosedAgentMovedOn) {
+		return
+	}
+	reason := wire.ClosedInTerminal
+	if expired {
+		reason = wire.ClosedExpired
+	}
+	c.setGateState(g, wire.GateState{K: wire.GateStateClosed, At: ms(now), Reason: reason}, now)
 }
 
 func (c *conv) closeGate(id string, reason wire.GateCloseReason, now time.Time) {
@@ -901,6 +975,9 @@ func (c *conv) promptedAt(at wire.Ms) {
 // record's creation time, unlike lastPromptAt). A recap written before it is the one for an earlier absence: the
 // person came back and the chat went on, so it is no longer what is happening and is dropped.
 func (c *conv) personWroteAt(at wire.Ms) {
+	if at > c.titles.At && at > c.lastWroteAt {
+		c.titlePrompts++
+	}
 	if at > c.lastWroteAt {
 		c.lastWroteAt = at
 		if c.metisThreadContext != "" {
@@ -926,6 +1003,9 @@ func (c *conv) promptsOf(u feed.Update) {
 	for _, st := range u.Steps {
 		if st.Entry.T == wire.EntryUser {
 			c.promptedAt(st.Entry.At)
+			if st.Entry.At > c.lastWroteAt {
+				c.hintAnswered(st.Entry.Text)
+			}
 			c.personWroteAt(st.Entry.At)
 		}
 	}
@@ -1096,11 +1176,12 @@ func (c *conv) signal(s feed.Signal, now time.Time) {
 	}
 	switch s.K {
 	case feed.SignalTurnOpened:
+		c.answeredByTurn(s.TurnID, now)
 		c.input(agentstate.Input{K: agentstate.TurnOpened, TurnID: s.TurnID, At: s.At}, now)
 	case feed.SignalQuestion:
 		q := *s.Question
 		if c.addGate(&gate{q: &q}) {
-			c.input(agentstate.Input{K: agentstate.QuestionAsked, GateID: q.ID}, now)
+			c.questionAsked(q.ID, now)
 		}
 	case feed.SignalPlan:
 		p := *s.Permission
@@ -1120,12 +1201,19 @@ func (c *conv) signal(s feed.Signal, now time.Time) {
 			c.input(agentstate.Input{K: agentstate.PermissionPrompt, GateID: p.ID}, now)
 		}
 	case feed.SignalGateResolved:
+		if s.Answered || s.Expired {
+			c.endedWithoutUs(s.GateID, s.Expired, now)
+		}
 		if c.rec.State.QuestionID == s.GateID || c.rec.State.PermissionID == s.GateID {
 			c.input(agentstate.Input{K: agentstate.GateResolved}, now)
 		} else {
 			c.moveOn(s.GateID, now)
 		}
 	case feed.SignalTurnEnded:
+		if g := c.openGate(c.rec.State.QuestionID); g != nil && c.asksBetweenTurns() && g.q.TurnID == s.TurnID {
+			// The turn is over and its question is not: the message that opens the next one answers it.
+			return
+		}
 		c.input(c.stopInput(s.TurnID), now)
 		c.armTitle(now)
 	case feed.SignalInterrupt:
@@ -1182,7 +1270,11 @@ func (c *conv) failTerminal(turnID, failure, detail string, now time.Time) {
 // turn failed with what Claude said, it did not answer.
 func (c *conv) stopInput(turnID string) agentstate.Input {
 	if detail, ok := c.fd.ErrorEnd(turnID); ok {
-		return agentstate.Input{K: agentstate.StopFailure, TurnFailure: wire.TurnFailedApiError, TurnDetail: detail}
+		code := wire.TurnFailedApiError
+		if agentproblem.Read(detail).Kind == agentproblem.Context {
+			code = wire.TurnFailedContextOverflow
+		}
+		return agentstate.Input{K: agentstate.StopFailure, TurnFailure: code, TurnDetail: detail}
 	}
 	return agentstate.Input{K: agentstate.Stop}
 }
@@ -1318,13 +1410,16 @@ func (c *conv) seeing(s seen, now time.Time) {
 	}
 	startup := c.startupMenus
 	if g := c.openGate(c.rec.State.PermissionID); g != nil && g.p != nil && g.p.Kind == wire.PermDialog && g.p.PlanMD != nil {
-		startup = startup || *g.p.PlanMD == startupTerminalRequest
+		startup = startup || startupRequest(g.p.PlanMD)
 	}
 	if startup && !look.CodexRateLimit && c.probe.Foreground && look.CredentialPromptID == "" && !look.Busy &&
 		look.Menu != typist.MenuQuestion && look.StartupPicker() {
 		// Startup pickers vary across providers. Only recognized credential menus get chat actions.
 		// The contents of another picker may include account details or a tool confirmation.
 		look.Menu, look.Request, look.Options = typist.MenuOther, startupTerminalRequest, nil
+		if screen.SignIn(look.Plain) {
+			look.Request = startupSignInRequest
+		}
 		look.InputLine = false
 	}
 	c.look = &look
@@ -1441,10 +1536,11 @@ func (c *conv) seeing(s seen, now time.Time) {
 	}
 	if look.PromptReady() && look.Menu == typist.NoMenu {
 		c.limitOnScreen(look.Plain, now)
+		c.ghostOnScreen(look.Ghost, now)
 	}
 	c.promptUnseen(look, now)
 	c.closeStaleCodexCards(look, now)
-	c.resumeHookGates(now)
+	c.resumeGates(now)
 	c.updateNow(now)
 }
 
@@ -1720,7 +1816,17 @@ func (c *conv) screenPlanOf(turn *string) bool {
 // typist's own dialogs and the menus that go by themselves are gone by then.
 const DialogHold = 5 * time.Second
 
-const startupTerminalRequest = "The agent needs input to finish starting."
+// What the card of a startup screen asks when none of its own words may be shown (the page words both, gate-card.tsx):
+// a screen nobody read before, and the agent's sign-in.
+const (
+	startupTerminalRequest = "The agent needs input to finish starting."
+	startupSignInRequest   = "The agent asks to sign in before it starts."
+)
+
+// startupRequest: the request is one of a startup screen whose contents stay in the terminal.
+func startupRequest(request *string) bool {
+	return request != nil && (*request == startupTerminalRequest || *request == startupSignInRequest)
+}
 
 // dialogOnScreen: a menu no tool call named stands on the screen, in place of the input box, during a turn. The agent
 // waits on it, and whatever it is, the person gets the card; a picker the person opened between turns gets none.
@@ -1728,7 +1834,7 @@ func (c *conv) dialogOnScreen(look typist.Screen, now time.Time) {
 	if id := c.rec.State.PermissionID; id != "" {
 		// A card keeps the options it opened with: what it approves does not change under the person.
 		if g := c.openGate(id); g != nil && g.p != nil && g.p.Kind != wire.PermPlan {
-			if g.p.Kind == wire.PermDialog && g.p.PlanMD != nil && *g.p.PlanMD == startupTerminalRequest &&
+			if g.p.Kind == wire.PermDialog && startupRequest(g.p.PlanMD) &&
 				look.CredentialPromptID != "" && len(look.Options) > 0 {
 				// The person completed the terminal-only step; a recognized credential question came next.
 				c.input(agentstate.Input{K: agentstate.GateResolved}, now)
@@ -1747,7 +1853,7 @@ func (c *conv) dialogOnScreen(look typist.Screen, now time.Time) {
 	}
 	// A chat that works with no turn open (the turn ended, its stop never came) and a menu on the screen waits all the
 	// same: nothing else would ever end that work.
-	startup := c.probe.Foreground && (look.CredentialPromptID != "" || look.Request == startupTerminalRequest)
+	startup := c.probe.Foreground && (look.CredentialPromptID != "" || startupRequest(&look.Request))
 	if (!startup && c.rec.State.K != wire.StateWorking) || c.typing || look.Busy || look.InputLine {
 		c.dialogPlain, c.dialogSince = "", time.Time{}
 		return
@@ -1777,7 +1883,7 @@ func (c *conv) questionOnScreen(now time.Time) {
 	hid := false
 	for _, id := range c.order {
 		g := c.openGate(id)
-		if g == nil || g.p == nil || g.p.Kind != wire.PermDialog || g.p.PlanMD == nil || *g.p.PlanMD != startupTerminalRequest {
+		if g == nil || g.p == nil || g.p.Kind != wire.PermDialog || !startupRequest(g.p.PlanMD) {
 			continue
 		}
 		hid = true
@@ -1792,7 +1898,7 @@ func (c *conv) questionOnScreen(now time.Time) {
 	c.startupMenus = false
 	for i := len(c.order) - 1; i >= 0; i-- {
 		if g := c.openGate(c.order[i]); g != nil && g.q != nil && g.state().K == wire.GateStateOpen {
-			c.input(agentstate.Input{K: agentstate.QuestionAsked, GateID: g.id()}, now)
+			c.questionAsked(g.id(), now)
 			return
 		}
 	}
@@ -1806,7 +1912,7 @@ func (c *conv) openDialog(look typist.Screen, now time.Time) {
 		Options: permissionOptions(look.Options, false), State: wire.GateState{K: wire.GateStateOpen}}
 	c.placeScreenGate(&p)
 	in := agentstate.Input{K: agentstate.PermissionPrompt, GateID: p.ID,
-		Alive: c.probe.Foreground && (look.CredentialPromptID != "" || look.Request == startupTerminalRequest)}
+		Alive: c.probe.Foreground && (look.CredentialPromptID != "" || startupRequest(&look.Request))}
 	if in.Alive && c.fd.OpenTurn() == "" {
 		c.startupMenus = true
 	}
@@ -2170,6 +2276,11 @@ func (c *conv) sendStructured(job *outbox.Job, pane typist.Pane) {
 			c.inputTurns = true
 			c.change(c.box.Typed(job.ClientID, typist.Result{Outcome: typist.Sent, Typed: true}, now), now)
 			c.change(c.box.Delivered(job.ClientID, c.rec.State.TurnID, now), now)
+			if g := c.openGate(c.rec.State.QuestionID); g != nil && c.asksBetweenTurns() {
+				// Antigravity reads the next message as the answer to what it asked.
+				c.setGateState(g, wire.GateState{K: wire.GateStateClosed, At: ms(now), Reason: wire.ClosedChatAbout}, now)
+				c.input(agentstate.Input{K: agentstate.GateResolved}, now)
+			}
 		case failed && errors.Is(err, ErrInputUncertain):
 			c.d.Log.Warn("structured input did not confirm the message; waiting for the transcript", "conv", c.rec.ID, "clientId", job.ClientID)
 			c.change(c.box.Typed(job.ClientID, typist.Result{Outcome: typist.Sent, Typed: true}, now), now)
@@ -2215,9 +2326,42 @@ func (c *conv) typeJob(job *outbox.Job, pane typist.Pane, now time.Time) {
 var ErrResumeBlocked = errors.New("the tab's terminal is busy")
 
 func (c *conv) resume(now time.Time) {
-	if c.d.Launcher != nil && c.resumeRecord(c.rec, now) == nil {
-		c.resumed(now)
+	if c.d.Launcher == nil {
+		return
 	}
+	record, instead := c.rec, c.goneModelsHeir()
+	if instead != nil {
+		record.Model = instead
+	}
+	if c.resumeRecord(record, now) != nil {
+		return
+	}
+	if instead != nil {
+		c.dropPending()
+		c.applied(instead, now)
+	}
+	c.resumed(now)
+}
+
+// goneModelsHeir is the model the person picked for a chat whose own its profile no longer lists (the vendor retired
+// it): nothing starts on the old one, so the agent comes back on the new one instead of taking it at its prompt, which
+// would never be. nil when the chat's model is still there or no other that fits waits.
+func (c *conv) goneModelsHeir() *wire.Model {
+	cur, p := c.rec.Model, c.rec.PendingModel
+	if cur == nil || cur.Profile == "" || p == nil || c.d.Profiles == nil {
+		return nil
+	}
+	if _, listed := c.d.Profiles.Model(cur.Profile, cur.ID); listed {
+		return nil
+	}
+	if c.modelFits(wire.ModelCmd{Model: p.ID, Effort: p.Effort, Ultracode: &p.Ultracode, Fast: &p.Fast}) != "" {
+		return nil
+	}
+	next := wire.Model{ID: p.ID, Effort: p.Effort, Profile: cur.Profile, Ultracode: p.Ultracode, Fast: p.Fast, Permission: p.Permission}
+	if next.Permission == "" {
+		next.Permission = cur.Permission
+	}
+	return &next
 }
 
 func (c *conv) resumeRecord(record wire.Conversation, now time.Time) error {
@@ -2361,7 +2505,8 @@ func (c *conv) freshLaunch(now time.Time) {
 		c.d.Log.Info("the agent of a failed launch is still in its pane; waited for, not launched again", "conv", c.rec.ID)
 		return
 	}
-	req := LaunchRequest{ID: c.rec.ID, Cwd: c.rec.Cwd, Provider: c.rec.Provider, Model: c.rec.Model, Apps: c.rec.Apps}
+	req := LaunchRequest{ID: c.rec.ID, Cwd: c.rec.Cwd, Provider: c.rec.Provider, Model: c.rec.Model, Apps: c.rec.Apps,
+		KeptModel: c.rec.Origin != nil && c.rec.Origin.K == wire.OriginFork}
 	if head := c.box.Head(); head != "" {
 		ch, carried := c.box.Carry(head, now)
 		c.change(ch, now)
@@ -2429,7 +2574,9 @@ func (c *conv) tick(now time.Time) {
 	c.watchBackground(now)
 	c.watchMeta(now)
 	c.watchPictures(now)
+	c.watchName(now)
 	c.watchTitle(now)
+	c.watchHint(now)
 	c.releaseQuietFeed(now)
 	c.flush(now, false)
 }
@@ -2495,6 +2642,7 @@ func (c *conv) wake(now time.Time) time.Time {
 	if c.recDirty || c.stateDirty {
 		consider(c.flushedAt.Add(StateCoalesce))
 	}
+	consider(c.hint.until)
 	if !c.titling && c.deletedAt == 0 {
 		// watchTitle names no deleted chat, and its due time stays: past, it would be due at every turn.
 		consider(c.titleDueAt)

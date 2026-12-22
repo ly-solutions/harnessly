@@ -73,6 +73,11 @@ const (
 	connectorCallMax    = 45 * time.Second
 )
 
+// connectorListNote goes with the agents' listing: the catalog in it was taken for what is connected.
+const connectorListNote = "catalog is what this machine can connect, not what is connected: only connections can be read. " +
+	"The person connects an entry themselves in Settings → Connections (signIn: the steps of its sign-in, unavailable: why it cannot be connected here); " +
+	"a connection with next still waits for the person"
+
 var (
 	connectorsMu  sync.Mutex
 	connectorsAll = map[string]*connectors.Service{}
@@ -108,7 +113,7 @@ func connectorsFor(d deps) *connectors.Service {
 			}
 			return err
 		}),
-		connectors.Inbox(func() (string, string, bool) { return inboxIngest(d) }, nil),
+		connectors.Inbox(func() bool { return inboxInstalled(d) }, func() (string, string, bool) { return inboxIngest(d) }, nil),
 		rulesFor(d, s).Destination(),
 	)
 	startManaged(d, s, header)
@@ -132,16 +137,19 @@ func webhookBase(dataDir string) string {
 	return ""
 }
 
-// inboxIngest is where the person's inbox takes signals: the installed app whose start-page view is a day feed signed
-// in by the machine (feedSecret, docs/apps/day-feed.md) takes them at /api/ingest of the feed's origin, with the same
-// token. ok is false while no such app is installed or its secret has no value.
-func inboxIngest(d deps) (string, string, bool) {
-	list, err := apps.Open(d.DataDir).List()
+// inboxApp is an installed app that may take signals: ingest is where, secret the name of the token.
+type inboxApp struct{ id, ingest, secret string }
+
+// inboxApps are the installed apps whose start-page view is a day feed signed in by the machine (feedSecret,
+// docs/apps/day-feed.md), without the ones turned off. agreed leaves out those that wait for the person's agreement.
+func inboxApps(d deps, agreed bool) ([]inboxApp, error) {
+	list, err := apps.Open(d.DataDir).ListAll()
 	if err != nil {
-		return "", "", false
+		return nil, err
 	}
+	var out []inboxApp
 	for _, a := range list {
-		if a.Off || a.Muted || a.NeedsConsent() {
+		if a.Off || a.Muted || agreed && a.NeedsConsent() {
 			continue
 		}
 		m := a.LiveManifest()
@@ -157,11 +165,26 @@ func inboxIngest(d deps) (string, string, bool) {
 			if err != nil {
 				continue
 			}
-			token := revealApp(safeFor(d).store.Local, a.ID, []string{v.FeedSecret})[v.FeedSecret]
-			if token == "" {
-				continue
-			}
-			return u.Scheme + "://" + u.Host + "/api/ingest", token, true
+			out = append(out, inboxApp{a.ID, u.Scheme + "://" + u.Host + "/api/ingest", v.FeedSecret})
+		}
+	}
+	return out, nil
+}
+
+// inboxInstalled is whether there is an inbox to wait for: also one that cannot take events yet (no agreement, no token)
+// or an app list that cannot be read just now. It reads no secret: it is asked for every batch of events.
+func inboxInstalled(d deps) bool {
+	list, err := inboxApps(d, false)
+	return err != nil || len(list) > 0
+}
+
+// inboxIngest is where the person's inbox takes signals: /api/ingest of the feed's origin, with the feed's token. ok is
+// false while no such app is installed and agreed to, or its secret has no value.
+func inboxIngest(d deps) (string, string, bool) {
+	list, _ := inboxApps(d, true)
+	for _, a := range list {
+		if token := revealApp(safeFor(d).store.Local, a.id, []string{a.secret})[a.secret]; token != "" {
+			return a.ingest, token, true
 		}
 	}
 	return "", "", false
@@ -259,7 +282,7 @@ func connectorRoutes(d deps, c *core) []gate.Route {
 	// listing is the catalog and the connections; the page's also has the step each waits for (a pairing link that is
 	// the person's alone, never an agent's).
 	listing := func(w http.ResponseWriter, r *http.Request, page bool) {
-		list, err := svc.List()
+		list, err := svc.Listed()
 		if page {
 			list, err = svc.Views(r.Context())
 		}
@@ -307,6 +330,8 @@ func connectorRoutes(d deps, c *core) []gate.Route {
 			if len(hubWaiting) > 0 {
 				out["hubWaiting"] = hubWaiting
 			}
+		} else {
+			out["note"] = connectorListNote
 		}
 		secretJSON(w, http.StatusOK, out)
 	}

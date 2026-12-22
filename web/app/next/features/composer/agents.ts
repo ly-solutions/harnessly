@@ -110,7 +110,7 @@ export const catalogNote = (agent: Pick<IPickerAgent, 'provider' | 'profile' | '
 export const effortLabel = (effort: Effort): string => t(`next.picker.effort.${effort}`);
 export const effortHint = (effort: Effort): string => t(`next.picker.effortHint.${effort}`);
 
-const NAMES: Record<Provider, { name: string; short: string }> = {
+export const AGENT_NAMES: Record<Provider, { name: string; short: string }> = {
   claude: { name: 'Claude Code', short: 'Claude' },
   codex: { name: 'Codex', short: 'Codex' },
   antigravity: { name: 'Antigravity', short: 'Antigravity' },
@@ -127,7 +127,7 @@ export const choiceAgentKey = (c: Pick<IModelChoice, 'provider' | 'profile'>): s
 
 const pickerAgent = (agent: MachineAgent): IPickerAgent => ({
   provider: agent.provider,
-  ...NAMES[agent.provider],
+  ...AGENT_NAMES[agent.provider],
   ...(agent.provider === 'antigravity' ? { short: `Antigravity · ${t('next.agents.experimental')}` } : {}),
   models:
     agent.provider === 'antigravity'
@@ -288,6 +288,22 @@ export const firstChoice = (agent: IPickerAgent): IModelChoice => {
     ultracode: false,
   };
 };
+
+/** The modes a change that still waits for the agent asks for; null or absent: none waits. */
+export interface IAskedModes {
+  ultracodeAsked?: boolean | null;
+  fastAsked?: boolean | null;
+  permissionAsked?: PermissionMode | null;
+}
+
+/** The choice a further change starts from: `value` with the modes that wait already in it. The server keeps only the
+ *  latest ask, so a change made from the modes the agent runs in now would silently take the waiting ones back. */
+export const waitingChoice = (value: IModelChoice, asked: IAskedModes): IModelChoice => ({
+  ...value,
+  ultracode: asked.ultracodeAsked ?? value.ultracode,
+  ...(asked.fastAsked != null && asked.fastAsked !== (value.fast === true) ? { fast: asked.fastAsked } : {}),
+  ...(asked.permissionAsked ? { permission: asked.permissionAsked } : {}),
+});
 
 /** A model change keeps the depth when the new model takes it, else takes the new model's default; ultracode stays
  *  on only on a model that runs it. */

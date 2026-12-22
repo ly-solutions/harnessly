@@ -26,6 +26,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/ly-solutions/harnessly/internal/agents"
+	"github.com/ly-solutions/harnessly/internal/hubproto"
 )
 
 // API is the protocol a provider speaks.
@@ -176,6 +177,13 @@ type Provider struct {
 	Models []Model `json:"models"`
 	// ManagedModels are the IDs explicitly offered by the environment item. Empty lets the provider supply the list.
 	ManagedModels []string `json:"managedModels,omitempty"`
+	// ManagedInfo is what the item says of its models, over whatever the provider answers; ManagedDefault is the model
+	// that comes first; Texts are the item's title and description in both languages.
+	ManagedInfo    []hubproto.ModelInfo `json:"managedInfo,omitempty"`
+	ManagedDefault string               `json:"managedDefault,omitempty"`
+	Texts          Texts                `json:"texts,omitzero"`
+	// ManagedOrder is the place among the installation's providers; 0 for any other.
+	ManagedOrder int `json:"managedOrder,omitempty"`
 	// ModelsAt is when the models were last taken from the provider (ms); 0 when they never were.
 	ModelsAt int64 `json:"modelsAt,omitempty"`
 	// Env are the variables the provider adds to the launch of an agent on it (launchenv.go).
@@ -185,9 +193,15 @@ type Provider struct {
 	// Default marks the account of its provider that is used where no account is named: one of every Group.
 	Default bool `json:"default,omitempty"`
 	// Origin is the environment item the provider comes from; "" for one the person added.
-	Origin    string `json:"origin,omitempty"`
-	CreatedAt int64  `json:"createdAt"`
-	UpdatedAt int64  `json:"updatedAt"`
+	Origin string `json:"origin,omitempty"`
+	// SharedID is the account's id in the person's list in the hub (shared.go); "" while it is not there.
+	SharedID string `json:"sharedId,omitempty"`
+	// SharedName is the name the list has, when the account is called otherwise here: another one has the name.
+	SharedName string `json:"sharedName,omitempty"`
+	// Private: the account never goes into a person's list. It was here before the machine was somebody else's.
+	Private   bool  `json:"private,omitempty"`
+	CreatedAt int64 `json:"createdAt"`
+	UpdatedAt int64 `json:"updatedAt"`
 }
 
 // Group is what the accounts of one provider share: the template they were made from, or the host of an address of
@@ -261,9 +275,15 @@ type View struct {
 	Group   string `json:"group"`
 	Default bool   `json:"default"`
 	// Managed: the provider is the environment's; the page shows it and does not let it be changed or removed.
-	Managed   bool  `json:"managed"`
-	CreatedAt int64 `json:"createdAt"`
-	UpdatedAt int64 `json:"updatedAt"`
+	Managed bool `json:"managed"`
+	// Shared: it is in the person's list in the hub, so its changes and its removal reach their other machines.
+	Shared bool `json:"shared,omitempty"`
+	// Description is what the environment says the provider is for, in the runtime's language; Texts are its title and
+	// description in both. A provider the person added has neither.
+	Description string `json:"description,omitempty"`
+	Texts       *Texts `json:"texts,omitempty"`
+	CreatedAt   int64  `json:"createdAt"`
+	UpdatedAt   int64  `json:"updatedAt"`
 }
 
 // ClaudeCLI says whether Claude Code runs a chat straight on the provider: it speaks the Anthropic API.
@@ -301,6 +321,11 @@ type Preset struct {
 	// Models are the models an account of the template starts with when the form names none: a vendor that speaks the
 	// Anthropic API may list no models at its address.
 	Models []Model `json:"models,omitempty"`
+	// What the installation says of the template (presets.go): Description in the runtime's language, Texts in both, and
+	// SourceInstallation. A template harnessly comes with has none of them.
+	Description string `json:"description,omitempty"`
+	Texts       *Texts `json:"texts,omitempty"`
+	Source      string `json:"source,omitempty"`
 }
 
 // PresetCustom is the template of an address of the person's own.
@@ -331,13 +356,6 @@ var presets = []Preset{
 	// A server on the person's own machine (local.go): no key, its address found by a discovery, never typed into a form.
 	{ID: PresetLocal, Name: "Локальная модель", API: APIOpenAI},
 	{ID: PresetCustom, Name: "Свой адрес", API: APIOpenAI},
-}
-
-// Presets are the templates of the form, in the order it lists them.
-func Presets() []Preset { return slices.Clone(presets) }
-
-func validPreset(id string) bool {
-	return id == "" || slices.ContainsFunc(presets, func(p Preset) bool { return p.ID == id })
 }
 
 // CleanURL is a provider's address as it is kept: http or https, a host, no credentials, no query, no trailing slash.
@@ -457,6 +475,17 @@ type Store struct {
 
 type fileBody struct {
 	Providers []Provider `json:"providers"`
+	// Person is the tag of the person whose list the accounts follow (secrets.Owner), as the hub said it last.
+	Person string `json:"person,omitempty"`
+	// Removed are the accounts of the list that were removed, by their id there: the person's own word, kept until
+	// every machine has heard it.
+	Removed map[string]Removal `json:"removed,omitempty"`
+}
+
+// Removal is when an account was removed, and the secrets that still have to go from the safe with it.
+type Removal struct {
+	At   int64    `json:"at"`
+	Keys []string `json:"keys,omitempty"`
 }
 
 func (s *Store) path() string { return filepath.Join(s.Dir, "providers.json") }
@@ -490,6 +519,9 @@ func (s *Store) read() (fileBody, error) {
 }
 
 func (s *Store) write(body fileBody) error {
+	if body.Providers == nil {
+		body.Providers = []Provider{}
+	}
 	raw, err := json.MarshalIndent(body, "", "  ")
 	if err != nil {
 		return err

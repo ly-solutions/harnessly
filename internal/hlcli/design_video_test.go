@@ -192,6 +192,10 @@ func TestDesignVideoFrame(t *testing.T) {
 			t.Errorf("query %q lacks %q", q, want)
 		}
 	}
+	// A sheet is one picture of the whole scene, not its first frame.
+	if _, r = videoRun(t, "design", "video", "frame", "clip", "Intro", "--sheet"); !strings.HasPrefix(r.out, "sheet\t/tmp/a.jpg\n") || strings.Contains(r.out, "0s") {
+		t.Errorf("sheet: %q", r.out)
+	}
 	v, _ = videoRun(t, "design", "video", "frame", "clip", "Intro", "--strip", "0:6:1s")
 	if !strings.Contains(v.calls[0].Query, "strip=0%3A6000%3A1000") {
 		t.Errorf("strip query: %s", v.calls[0].Query)

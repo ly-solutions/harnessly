@@ -23,6 +23,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/agents"
 	"github.com/ly-solutions/harnessly/internal/agents/codex"
 	"github.com/ly-solutions/harnessly/internal/apps"
+	"github.com/ly-solutions/harnessly/internal/basepkg"
 	"github.com/ly-solutions/harnessly/internal/delegation"
 	"github.com/ly-solutions/harnessly/internal/design"
 	"github.com/ly-solutions/harnessly/internal/designrec"
@@ -127,6 +128,13 @@ func pathIs(r *http.Request, p string) bool {
 type runtimeGate struct {
 	// agentCLIs runs the background loop of the agent CLIs and the model lists (agent_clis.go).
 	agentCLIs func(ctx context.Context)
+	// accounts keeps the API accounts in step with the person's other machines (profile_providers.go); nil where the
+	// safe is not the hub's.
+	accounts func(ctx context.Context)
+	// connections and memory do the same for the connections (connections_sync.go) and the notes of the agents
+	// (memory_follow.go); nil where there is nothing to follow.
+	connections func(ctx context.Context)
+	memory      func(ctx context.Context)
 	*gate.Gate
 	terms        *terminal.Server
 	agentBrowser *agentbrowser.Manager
@@ -200,11 +208,12 @@ func build(cfg gate.Config) (*runtimeGate, error) {
 			Prefix:       env("RUNTIME_SESSION_PREFIX", "hs-"),
 			LegacyPrefix: os.Getenv("RUNTIME_LEGACY_SESSION_PREFIX"),
 		},
-		ConfigFile: tmuxConfigFile(cfg),
-		PaneBinDir: paneBinDir(home),
-		Nice:       tmux.ParseNiceness(nice, niceSet),
-		Home:       home,
-		PaneEnv:    paneEnv,
+		ConfigFile:  tmuxConfigFile(cfg),
+		PaneBinDir:  paneBinDir(home),
+		PaneBinLast: basepkg.OwnBin(cfg.DataDir),
+		Nice:        tmux.ParseNiceness(nice, niceSet),
+		Home:        home,
+		PaneEnv:     paneEnv,
 	})
 	// Without a previous runtime to write the Codex launcher, this one does, and needs a folder and a variable for it:
 	// the environment's, else the defaults, so Codex works with no configuration.
@@ -410,6 +419,14 @@ func build(cfg gate.Config) (*runtimeGate, error) {
 			}
 			return 0
 		},
+		Answered: func(provider wire.Provider, since time.Time) bool {
+			if c := ref.running(); c != nil {
+				if v := c.v2.Load(); v != nil && v.rt != nil {
+					return v.rt.Answered(provider, since)
+				}
+			}
+			return false
+		},
 		MediaChat: func(ctx context.Context, chat, upload string) (string, bool) {
 			if c := ref.running(); c != nil {
 				if v := c.v2.Load(); v != nil && v.rt != nil {
@@ -577,6 +594,7 @@ func build(cfg gate.Config) (*runtimeGate, error) {
 	f.Add(peerRoutes(d, ref.c)...)
 	f.Add(builderRoutes(d)...)
 	f.Add(memoryRoutes(d)...)
+	f.Add(personSyncRoutes(d)...)
 	f.Add(routinesRoutes(d)...)
 	f.Add(devicesRoutes(d)...)
 	f.Add(ref.c.desktopModeRoute(d))
@@ -584,6 +602,7 @@ func build(cfg gate.Config) (*runtimeGate, error) {
 	checker, checkOn := newUpdateChecker(cfg.Standalone())
 	self := newSelfUpdater(cfg.DataDir)
 	f.Add(updateRoutes(d, checker, checkOn, self)...)
+	f.Add(limitsRefreshRoute(d), codexResetsRoute(d, newResetNews()))
 	f.Add(machineCheckRoutes(d, self)...)
 	f.Add(agentCLIRoutes(d)...)
 	f.Add(connectRoutes(d, func(session string) string {
@@ -682,6 +701,12 @@ func build(cfg gate.Config) (*runtimeGate, error) {
 			return g != nil && g(ctx, project) != nil
 		}}
 	rg.agentCLIs = func(ctx context.Context) { runAgentCLIs(ctx, d) }
+	// Both wait while the safe is not the hub's: the installation may turn it on while the runtime works (hub_defaults.go).
+	rg.accounts = accountSyncFor(d).shared.Run
+	rg.connections = connectionsFor(d).Run
+	if m := memoryFor(d); m != nil {
+		rg.memory = m.run
+	}
 	if checkOn {
 		rg.update = checker
 	}
@@ -713,6 +738,7 @@ func main() {
 	if err != nil {
 		fail(err)
 	}
+	ownToolsOnPath(cfg.DataDir)
 	// The apps' permissions, off unless RUNTIME_APPS_PERMISSIONS=on (internal/apps permissions.go).
 	apps.PermissionsFromEnv()
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
@@ -772,6 +798,8 @@ func run(ctx context.Context, cfg gate.Config) error {
 	links := newHubLinks(hubLinkDirs(cfg.DataDir, os.Getenv("AGENT_HUB_OBSERVE_FILE")))
 	links.apply()
 	go links.watch(ctx, hubLinksEvery)
+	// What the installation declared for its machines (hub_defaults.go), also before the routes are built.
+	startHubDefaults(ctx, cfg.DataDir)
 	webHubOn := webFromHubOn()
 	webHubDir := useWebFromHub(cfg.DataDir) // before build: the page is set up there
 	f, err := build(cfg)
@@ -797,7 +825,12 @@ func run(ctx context.Context, cfg gate.Config) error {
 	if f.agentCLIs != nil {
 		go f.agentCLIs(ctx)
 	}
-	// A GPT switch left on brings its proxy up again.
+	for _, follow := range []func(context.Context){f.accounts, f.connections, f.memory} {
+		if follow != nil {
+			go follow(ctx)
+		}
+	}
+	// The proxy of a GPT switch left on, and of the providers whose chats still run, comes up again.
 	if a := f.core.c.agents; a != nil && a.gpt != nil {
 		a.gpt.Resume()
 		a.gpt.ResumeAccounts()

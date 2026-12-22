@@ -40,6 +40,9 @@ type Config struct {
 	ConfigFile string
 	// PaneBinDir comes first on a pane shell's PATH (wrappers such as a guarded tmux); "" adds nothing.
 	PaneBinDir string
+	// PaneBinLast comes last on it: harnessly's own copies of tools the machine may lack, so the machine's win. "" adds
+	// nothing.
+	PaneBinLast string
 	// Nice is the niceness `nice -n` gives every pane shell (and so every agent and build started in it); 0 runs the
 	// shell directly. The tmux server itself stays at the runtime's niceness: a niced server on a loaded machine answers
 	// the runtime's commands slower than their timeout, and a new conversation dies with "signal: killed". See

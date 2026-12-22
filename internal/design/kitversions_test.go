@@ -291,6 +291,63 @@ func TestProjectVersionsNameCompareAndRestore(t *testing.T) {
 	}
 }
 
+// What people wrote is not a part of a version: taking a change back keeps the comments made and resolved since, the
+// owner's record, and a comment is no step of the history.
+func TestRestoringAProjectKeepsCommentsAndTheOwner(t *testing.T) {
+	l, _ := kitLibrary(t)
+	board := filepath.Join(l.ProjectDir("admin"), "All.dc.html")
+	by := DeckPerson{Name: "Anna", Email: "anna@example.com"}
+	old, err := l.AddSiteComment("admin", by, SiteCommentSpec{Board: "All.dc.html", X: 1, Y: 1, Text: "old"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := filepath.Join(l.ArtifactDir("admin"), ".owner.json")
+	writeFile(t, owner, `{"v":2,"person":"first@example.com"}`)
+	v, err := l.SaveProjectVersion("admin", "before", "Anna")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, board, "<main>all, edited</main>")
+	writeFile(t, owner, `{"v":2,"person":"second@example.com"}`)
+	if _, err := l.SaveProjectVersion("admin", "edited", "Anna"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.AddSiteComment("admin", by, SiteCommentSpec{Board: "All.dc.html", X: 2, Y: 2, Text: "new"}); err != nil {
+		t.Fatal(err)
+	}
+	yes := true
+	if _, err := l.ChangeSiteComment("admin", old.ID, by, &yes, ""); err != nil {
+		t.Fatal(err)
+	}
+	h, err := l.ProjectHistory("admin", 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h.Unsaved || h.Points[0].Name != "edited" {
+		t.Fatalf("a comment counts as a change of the design: %+v", h)
+	}
+	diff, err := l.DiffProject("admin", v.ID)
+	if err != nil || len(diff.Boards) != 1 || diff.Other != 0 {
+		t.Fatalf("diff: %+v %v", diff, err)
+	}
+	if h, _ = l.ProjectHistory("admin", 50); h.Points[0].Name != "edited" {
+		t.Fatalf("a snapshot of comments alone is a step of the history: %+v", h.Points)
+	}
+	if _, err := l.RestoreProjectVersion("admin", v.ID, "Anna"); err != nil {
+		t.Fatal(err)
+	}
+	if got := readFileT(t, board); got != "<main>all</main>" {
+		t.Fatalf("board after restore: %q", got)
+	}
+	if got := readFileT(t, owner); !strings.Contains(got, "second@") {
+		t.Fatalf("an earlier owner is back: %s", got)
+	}
+	left := l.ReadSiteComments("admin", "", by)
+	if len(left) != 2 || !left[0].Resolved {
+		t.Fatalf("comments after the restore: %+v", left)
+	}
+}
+
 func TestAdoptingPinsACopyToTheVersionItMatchesAndKeepsTheProjectsOwnFiles(t *testing.T) {
 	l, root := kitLibrary(t)
 	newer := filepath.Join(l.KitsDir(), "acme-ds", "1.1.0")

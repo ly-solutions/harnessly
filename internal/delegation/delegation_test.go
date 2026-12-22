@@ -36,6 +36,11 @@ type fakeConvs struct {
 	projects []wire.Project
 	n        int
 	now      func() time.Time
+	// gates are the gates the chats stand on, replies the answers other chats gave; reasonTold: the agent's channel
+	// takes the reason of a refusal (gates_test.go).
+	gates      map[string]convo.GateAsk
+	replies    []convo.GateReply
+	reasonTold bool
 }
 
 func newFake(now func() time.Time) *fakeConvs {
@@ -135,6 +140,11 @@ func (f *fakeConvs) Do(_ context.Context, _ string, cmd wire.Command) wire.CmdRe
 	title := c.Title
 	if title == "" {
 		title = c.First.Text
+	}
+	if c.Model != nil && c.Profile != "" {
+		m := *c.Model
+		m.Profile = c.Profile
+		c.Model = &m
 	}
 	rec := wire.Conversation{ID: id, Cwd: c.Cwd, Provider: c.Provider, Model: c.Model, Title: title, ParentID: &parent,
 		CreatedAt: wire.Ms(f.now().UnixMilli()), State: wire.AgentState{K: wire.StateWorking}}
@@ -280,7 +290,7 @@ func TestDelegateWaitReadSendWake(t *testing.T) {
 		t.Fatalf("tools/list: %s", body)
 	}
 
-	text, isErr := r.call("tab-root", "delegate_task", map[string]any{"provider": "codex", "model": "gpt-5.5", "effort": "high",
+	text, isErr := r.call("tab-root", "delegate_task", map[string]any{"provider": "codex", "agent_model": "gpt-5.5", "effort": "high",
 		"prompt": "Find why parse_test fails", "title": "Parser tests", "notify": true})
 	if isErr {
 		t.Fatal(text)
@@ -417,10 +427,10 @@ func TestDelegationLimits(t *testing.T) {
 		t.Fatalf("third child of two allowed: %s", text)
 	}
 	r.svc.Settings = nil
-	if text, isErr := r.call("tab-root", "delegate_task", map[string]any{"provider": "codex", "model": "gpt-9", "prompt": "x"}); !isErr || !strings.Contains(text, "gpt-5.5") {
+	if text, isErr := r.call("tab-root", "delegate_task", map[string]any{"provider": "codex", "agent_model": "gpt-9", "prompt": "x"}); !isErr || !strings.Contains(text, "gpt-5.5") {
 		t.Fatalf("unknown model: %s", text)
 	}
-	if text, isErr := r.call("tab-root", "delegate_task", map[string]any{"provider": "codex", "model": "gpt-5.5", "effort": "max", "prompt": "x"}); !isErr || !strings.Contains(text, "low, high") {
+	if text, isErr := r.call("tab-root", "delegate_task", map[string]any{"provider": "codex", "agent_model": "gpt-5.5", "effort": "max", "prompt": "x"}); !isErr || !strings.Contains(text, "low, high") {
 		t.Fatalf("unknown effort: %s", text)
 	}
 	if text, isErr := r.call("", "list_children", nil); !isErr || !strings.Contains(text, "unknown-caller") {
@@ -527,7 +537,6 @@ func TestDelegateTakesTheModelFromAgentModel(t *testing.T) {
 	}{
 		{map[string]any{"agent_model": "opus"}, "opus"},
 		{map[string]any{"agent_model": "opus", "model": "sonnet"}, "opus"},
-		{map[string]any{"model": "sonnet"}, "sonnet"},
 		// The family's full id, as the picker of the lead's own model names it, is that model.
 		{map[string]any{"agent_model": "claude-sonnet-5-5"}, "sonnet"},
 	} {
@@ -542,6 +551,10 @@ func TestDelegateTakesTheModelFromAgentModel(t *testing.T) {
 		if rec, _ := r.convs.Record(idOf(t, text)); rec.Model == nil || rec.Model.ID != c.want {
 			t.Fatalf("%v: got %+v, want %s", c.args, rec.Model, c.want)
 		}
+	}
+	// What arrives as `model` from Claude Code may be its own subagent model, not what the agent wrote.
+	if text, isErr := r.call("tab-root", "delegate_task", map[string]any{"provider": "claude", "prompt": "x", "model": "sonnet"}); !isErr || !strings.Contains(text, "agent_model") {
+		t.Fatalf("a rewritten model was taken: %s", text)
 	}
 }
 
@@ -951,7 +964,7 @@ func TestConversationRef(t *testing.T) {
 }
 
 // A chat two levels down that waits for the person reaches the root as well as its parent, once: the person sits in
-// the root, and the chat in between cannot grant a permission.
+// the root, and the chat in between may be one that cannot answer.
 func TestAGrandchildWaitingForThePersonReachesTheRoot(t *testing.T) {
 	r := newTestRig(t)
 	child := r.delegated(map[string]any{"notify": true, "title": "Middle"})
@@ -971,7 +984,7 @@ func TestAGrandchildWaitingForThePersonReachesTheRoot(t *testing.T) {
 	}
 	told := r.convs.sent["tab-root"]
 	if len(told) != 1 || !strings.Contains(told[0], grandchild) || !strings.Contains(told[0], "«Middle»") ||
-		!strings.Contains(told[0], "only the person can grant") {
+		!strings.Contains(told[0], "say in your answer that this chat waits for them") || strings.Contains(told[0], "answer it with send_to_conversation") {
 		t.Fatalf("the root: %v", told)
 	}
 	// Its usage limit reaches the root once too.

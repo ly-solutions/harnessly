@@ -2,7 +2,7 @@
 // The card follows the «Модели и ключи» cards (.hx-acct) so the two pages read as one family.
 import LimitsLine from '@/next/features/limits/limits-line';
 import { profileLimitsOf, type MachineLimits } from '@/next/features/limits/model';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
   defaultPreset,
   presetName,
@@ -42,10 +42,12 @@ interface IVendorCardProps extends IPresetActions {
   open: boolean;
   /** The machine's limits; the card's head shows what is left of the vendor's first account that has any. */
   limits?: MachineLimits | null;
+  /** What the account behind the chosen preset has left, spelled out under its key. */
+  usage?: (preset: PresetId) => ReactNode;
   onToggle: (vendor: Vendor) => void;
 }
 
-const VendorCard = ({ vendor, states, open, limits, onToggle, ...actions }: IVendorCardProps) => {
+const VendorCard = ({ vendor, states, open, limits, usage, onToggle, ...actions }: IVendorCardProps) => {
   const presets = presetsOfVendor(vendor, states);
   const left = limits
     ? (presets.map((p) => profileLimitsOf(limits, p.id)).find((entry) => entry !== null) ?? null)
@@ -87,6 +89,7 @@ const VendorCard = ({ vendor, states, open, limits, onToggle, ...actions }: IVen
               </p>
             )}
             <PresetPanel key={current.id} state={current} vendor={name} {...actions} />
+            {open && (current.key.configured || current.login !== undefined) && usage?.(current.id)}
           </div>
         </div>
       </div>

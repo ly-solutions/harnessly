@@ -26,3 +26,4 @@ person's id is a 404.
 - The audio is kept 30 days (`at` older than that: the audio is emptied when the list is read), the text for good.
 - A recording is at most 8 MiB; a person keeps at most 500 takes, the oldest go first.
 - Table `voice_takes` (migration 0043), audio as base64 text so one migration serves SQLite and Postgres.
+  With `HUB_DB_BLOBS=s3` the audio is in the hub's bucket and the row names it ([db-blobs.md](db-blobs.md)).

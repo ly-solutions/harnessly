@@ -16,6 +16,7 @@ import (
 
 	"github.com/ly-solutions/harnessly/internal/design"
 	"github.com/ly-solutions/harnessly/internal/designkit"
+	"github.com/ly-solutions/harnessly/internal/locale"
 )
 
 // harnessly design kit install|list: the UI kits of the design library, kept by version in a folder of this machine
@@ -547,7 +548,7 @@ func (c *cli) kitImport(o kitOptions, pos []string) error {
 	return nil
 }
 
-// designLayouts is "design layouts [kit] [--dir DIR]": the slide layouts of the installed kits, with the
+// designLayouts is "design layouts [deck|kit] [--dir DIR]": the built-in slide layouts and those of the installed kits, with the
 // address `design page create ... --layout` takes. It reads the kits folder itself.
 func (c *cli) designLayouts(args []string) error {
 	o, pos, err := c.kitFlags(args)
@@ -561,15 +562,34 @@ func (c *cli) designLayouts(args []string) error {
 	if len(pos) == 1 {
 		kit = pos[0]
 	}
-	list := designkit.Layouts(o.dir, kit)
+	var own []design.DeckLayout
+	if kit == "" || kit == "deck" {
+		own = design.DeckLayouts()
+	}
+	list := []designkit.Layout{}
+	if kit != "deck" {
+		list = designkit.Layouts(o.dir, kit)
+	}
 	if c.json {
 		raw, _ := json.Marshal(struct {
-			Layouts []designkit.Layout `json:"layouts"`
-		}{list})
+			Deck    []design.DeckLayout `json:"deck,omitempty"`
+			Layouts []designkit.Layout  `json:"layouts"`
+		}{own, list})
 		c.out("%s\n", raw)
 		return nil
 	}
-	if len(list) == 0 {
+	if own != nil {
+		c.out("%s\n", locale.Pick("Choose by the title: what does the slide do? Then by how much you have to show.", "Выбирай по заголовку: что делает слайд? Потом по тому, сколько у тебя есть показать."))
+	}
+	says := ""
+	for _, l := range own {
+		if l.Says != says {
+			says = l.Says
+			c.out("\n%s\n", locale.Pick("The slide "+says+":", "Слайд "+says+":"))
+		}
+		c.out("%s\t%s\t%s\n", l.Address(), l.Name, l.Use)
+	}
+	if len(list) == 0 && own == nil {
 		c.out("no layouts in the kits installed in %s\n", o.dir)
 		return nil
 	}

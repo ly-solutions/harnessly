@@ -38,6 +38,10 @@ plain page that answers 200. The context path is found by cutting the link befor
 (`https://h/jira/browse/X-1` → `https://h/jira`). Anonymous requests are shared between products and capped at 12 s per
 link; addresses of cloud metadata services (169.254.0.0/16) are refused.
 
+A Linear link belongs to the connection of its own workspace (`linear.app/<workspace>/…`): workspaces repeat each
+other's keys, so another workspace's connection does not open it. The workspace comes from the account that signed in, at
+connecting and at every check.
+
 The answer names the sign-in methods in the order the page offers them (an API token with an email for Atlassian
 Cloud, a personal access token, a login and password for old Server versions, …), with the address where the token is
 created on that very instance.
@@ -46,6 +50,7 @@ created on that very instance.
 
 - `connections.json` in the runtime's data folder: product, address, version, sign-in method, the non-secret login, who
   the credentials signed in as, the state of the last check, which connection is primary. No credential.
+  A spent rate limit (GitHub also says it with a 403) is `unreachable`, never `denied`: the token is good.
 - The credentials: in [the safe](safe.md) as the secret `conn-<id>`, encrypted with the machine's key. Each read is
   recorded in the safe as a use by «connection <name>».
 - A command gets no value of them: `harnessly secret run` and `secret file` refuse the credentials of connections,
@@ -55,27 +60,57 @@ created on that very instance.
 
 ## On every machine of the person
 
-With [the hub's safe](safe.md) (`RUNTIME_SECRETS_MODE=hub`) the credentials `conn-<id>` already lie in the person's
-folder of the hub, which every machine of theirs reads. The list itself goes there too, so a machine the person enrolls
-has their connections without connecting again:
+With [the hub's safe](safe.md) (`RUNTIME_SECRETS_MODE=hub`) a connection made on one machine is on every machine of the
+person, credentials included: a machine they enroll has them without connecting again and without anybody opening its
+page. MCP servers and their sign-ins stay on their machine.
 
-- The record `sys/connections` of the person's folder holds what `connections.json` holds (no credential) and when each
-  removed connection was removed (kept 180 days). No route that takes a plain name sees it: it is not in the safe's
-  list, `harnessly secret run` cannot reveal it.
-- Each change on a machine (connect, reconnect with a new token, rename, primary, remove) goes to the record; the list
-  takes the changes of the other machines at most every 30 seconds, and a machine with no list of its own yet waits for
-  the record before it answers. Of two copies of a connection the later change wins; a removal wins over every change made
-  before it, so a connection removed on one machine leaves the others, and its credentials leave the safe at once.
-- Rotation: connecting again with the same login on any machine keeps the connection and replaces `conn-<id>`, so every
-  machine uses the new token (each one may keep the old one for up to 30 seconds in its cache). Two machines that
-  connected the same instance and login on their own keep the later one, and the other's credentials are removed.
-- The hub away: each machine keeps its own list and changes it as before; its next sync gives the record what it changed
-  meanwhile. A machine whose safe cannot read `conn-<id>` shows the connection as `denied`; connecting it again (one
-  sign-in) puts the credentials in the person's folder for every machine.
-- A machine of another person reads another folder: it never gets the record or the credentials.
-- The hub keeps the record only behind its rollout switch `connections-shared` (docs/hub/rollout-switches.md), by the
-  owner's email and the machine. Off (default) it refuses it, the machine asks again in 10 minutes and its list is its
-  own, as before. Other safe modes keep the list on the machine.
+- **The list** is the record `sys/connections` of the person's folder in the safe: what `connections.json` holds (no
+  credential) and when each removed connection was removed (kept 180 days). No route that takes a plain name sees it:
+  it is not in the safe's list, and `harnessly secret run` cannot reveal it. The credentials are the secrets `conn-<id>`
+  of the same folder.
+- **When.** At the start of the runtime (tried again until the hub answers), every five minutes, with each change on the
+  machine, and when somebody opens the list, at most every 30 seconds. After a refusal of the hub the machine asks again
+  in 10 minutes.
+- **In what order.** The machine asks the hub whose it is, reads the record, puts the credentials that are only in its
+  own file into the safe, changes its list, writes the record, and last deletes the credentials of what was removed. A
+  value the safe has is never replaced by one from a machine's file. A connection whose credentials could not be put
+  there is not in the record yet. A step that fails leaves both lists as they were. Credentials that cannot be read on
+  the machine, or that the safe does not take, hold their own connection only.
+- **Which copy wins.** Of two copies of a connection the later change; a removal wins over every change made before it.
+  Only a removal by the person makes one: a missing, empty or unreadable `connections.json`, an empty record or a
+  machine that was off for months remove nothing. A removal made while the hub was away goes to the record later, and
+  the credentials leave the safe then.
+- **Rotation.** Connecting again with the same login on any machine keeps the connection and replaces `conn-<id>`, so
+  every machine uses the new token (each one may keep the old one for up to 30 seconds in its cache).
+- **A clash.** Two connections to the same address with the same login, where nothing proves that they are one account,
+  are held apart: the one of this machine is not published, the one of the others does not come, both keep their
+  credentials, and everything else goes on. Of two in one machine's own list the earlier is published. Removing one of
+  the two ends it. Connecting such a second one is still refused at once (`shared-account-conflict`).
+- **A machine whose safe cannot read `conn-<id>`** shows the connection as `denied`; connecting it again (one sign-in)
+  puts the credentials in the person's folder for every machine.
+- **Another person** reads another folder: their machine never gets the record or the credentials. When a machine is
+  handed over, or registered anew by somebody else ([whose data is on it](hub/machine.md#whose-data-is-on-it)), the
+  connections that were on it work on there and are never published; connecting one again makes it the new owner's own.
+  What was connected after the machine became theirs is theirs, and so is one that their record names and their safe has
+  the credentials of: the machine was theirs before. A name in the record without credentials proves nothing.
+- A token that is the sign-in of a Claude subscription is never moved, and its connection stays with it.
+
+**The switch.** On from the start. Settings → Connections has it with the last sync, «Sync now» and the list of what did
+not travel with the reason; Settings → Machines shows it beside the accounts and the memory; `harnessly connections`
+prints the same after the list, and `sync.connections` is the setting:
+
+```sh
+harnessly settings get sync.connections
+harnessly settings set sync.connections off --why "This machine keeps connections of its own"
+```
+
+Off, the machine neither reads nor writes the record; removing a connection the others have removes the copy of this
+machine only, and its credentials stay in the safe. `RUNTIME_CONNECTIONS_SYNC=off` or `on` sets it for the machine and
+locks the switch. The hub keeps the record behind its rollout switch `connections-shared`
+([rollout-switches.md](hub/rollout-switches.md)), by the owner's email and the machine: on unless a row says otherwise.
+The machine's agent refuses it while its kill switch is on or its `policy.toml` refuses keys. A hub or an agent of before cannot say whose a machine is, and then nothing goes and
+nothing comes until it is updated: what a previous owner left could not be told from the person's own. Other safe modes
+keep the list on the machine.
 
 ## The primary connection
 
@@ -105,7 +140,9 @@ connections stays page-only).
 
 | Route | Answer |
 | --- | --- |
-| `GET <platform>/connections` | `{connections: Conn[], kinds: Kind[]}` |
+| `GET <platform>/connections` | `{connections: Conn[], kinds: Kind[], sync?, shared?}`: with the hub's safe, how the list follows the person (`{on, pinned, state, message, at?, here[], waiting[]}`) and the ids their other machines have too |
+| `PUT <platform>/connections/sync` `{on}`, `POST` | `{sync}`: the switch; one round now. 409 `pinned` where the environment sets it, `no-hub` without a hub's safe |
+| `GET <platform>/sync` | `{accounts?, connections?, memory?}`: the same shape for everything that follows the person (Settings → Machines) |
 | `POST <platform>/connections/detect` `{url}` | `{detection}` |
 | `POST <platform>/connections` `{detection, method, credentials, name?}` | `{connection}` after the credentials are checked |
 | `POST <platform>/connections/<id>/check` | `{connection}` with the new state |
@@ -159,7 +196,7 @@ The agent's `open` command refuses a `link` answer with the same words instead o
 ## From the person's other machines
 
 With the hub's switch `connections-local-tools` on, a machine publishes its trackers and wikis (and its own MCP servers)
-to the hub without their keys, and the agents of the person's other machines read and write them through the hub:
+to the hub without their keys (one that came from the person's list is left to the machine it was made on), and the agents of the person's other machines read and write them through the hub:
 `projects`, `search_issues`, `issue`, `create_issue`, `update_issue`, `comment_issue`, `search_pages`, `page`,
 `create_page`, `update_page`. Only the machine that keeps the keys answers; while it is off the call
 says so and waits. Details: docs/hub/sources.md «Подключения машины для других машин».

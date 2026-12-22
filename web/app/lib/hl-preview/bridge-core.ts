@@ -2543,6 +2543,8 @@ export const installDevtools = (win: any, doc: any, core: any, initial: string |
   let busy = false;
 
   const send = (events: any[], unloading: boolean) => {
+    // An app's view: its policy lets no request out, and the shim in it tells the host's page instead (bridge-shim.js).
+    if (doc.querySelector('meta[name="hl-nonce"]')) return;
     const body = stringify({ events });
     // text/plain: a beacon with any other type is refused by some engines.
     if (unloading && beacon && NativeBlob) {

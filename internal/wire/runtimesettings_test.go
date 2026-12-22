@@ -21,3 +21,18 @@ func TestNoticeSummarySettingValidatesAndSticks(t *testing.T) {
 		t.Error("Auto/Off")
 	}
 }
+
+func TestTitlesAndHintsSettingsStickAndRefuseUnknownValues(t *testing.T) {
+	set := RuntimeSettings{IdleStop: DefaultIdleStop, AutoTitles: Off, NextPrompt: NextPromptNative}
+	if err := set.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if kept := (RuntimeSettings{IdleStop: DefaultIdleStop}).over(set); kept.AutoTitles != Off || kept.NextPrompt != NextPromptNative {
+		t.Errorf("a PUT of an older page must keep them: %+v", kept)
+	}
+	for _, bad := range []RuntimeSettings{{IdleStop: DefaultIdleStop, AutoTitles: "yes"}, {IdleStop: DefaultIdleStop, NextPrompt: "always"}} {
+		if bad.Validate() == nil {
+			t.Errorf("accepted %+v", bad)
+		}
+	}
+}

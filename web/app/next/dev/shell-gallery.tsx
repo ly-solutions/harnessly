@@ -126,6 +126,7 @@ if (DOT_ROUTE) {
     activeSlots: 1,
     maxSlots: 3,
     watchItems: [],
+    watched: 3,
     messages: [
       {
         id: 'm1',
@@ -167,6 +168,24 @@ if (DOT_ROUTE) {
         actions: [
           { id: 'a4', label: 'Перезапустить', primary: true },
           { id: 'a5', label: 'Посмотреть лог' },
+        ],
+      },
+      {
+        id: 'm5',
+        userId: 'u1',
+        role: 'dot',
+        sourceKind: 'own',
+        createdAt: at - 4e5,
+        area: 'work',
+        body: 'Хостинг выставил счёт на 4 200 ₽, без оплаты сервер отключат 23 декабря.\n\nОплатить счёт хостинга до 23 декабря, чтобы сервер проекта не отключили в выходные\n\n_Откуда: Почта · 16:06_',
+        actions: [
+          {
+            id: 'next_step',
+            kind: 'next_step',
+            primary: true,
+            label: 'Оплатить счёт хостинга до 23 декабря, чтобы сервер проекта не отключили в выходные',
+            payload: 'https://pay.acme.example/1',
+          },
         ],
       },
     ],

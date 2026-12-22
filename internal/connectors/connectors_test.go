@@ -293,7 +293,7 @@ func TestInboxGetsSignalsWithoutText(t *testing.T) {
 		_, _ = w.Write([]byte(`{"new":1}`))
 	}))
 	defer srv.Close()
-	d := Inbox(func() (string, string, bool) { return srv.URL + "/api/ingest", "tok", true }, srv.Client())
+	d := Inbox(func() bool { return true }, func() (string, string, bool) { return srv.URL + "/api/ingest", "tok", true }, srv.Client())
 	env, _ := seal(testConn{}.Spec(), Instance{ID: "cx1"}, "me@example.com", Event{Type: "mail.received", ID: "m1", Title: "Hello", Thread: "t1"}, time.Now())
 	if !d.Wants(env) {
 		t.Fatal("the inbox does not want a mail connector's event")

@@ -214,4 +214,33 @@ describe('DotRail (HRN-2065)', () => {
     rerender(<DotRail {...props} />);
     expect(screen.getByText('Регулярных задач пока нет')).toBeTruthy();
   });
+
+  it('says that the day and the routines are loading or failed, never that there is nothing', () => {
+    const props = { runs: [], onOpenMessage: vi.fn(), onDismissAlert: vi.fn(), onSnoozeAlert: vi.fn() };
+    const { rerender } = render(<DotRail {...props} rail={null} routines={null} />);
+    expect(screen.getAllByText('Загрузка…')).toHaveLength(2);
+    expect(screen.queryByText('Сегодня пока свободно')).toBeNull();
+    rerender(<DotRail {...props} rail={null} railFailed routines={null} routinesFailed />);
+    expect(screen.getByText('Не удалось загрузить день')).toBeTruthy();
+    expect(screen.getByText('Не удалось загрузить регулярные задачи')).toBeTruthy();
+    rerender(<DotRail {...props} rail={{ ...baseRail, today: [] }} routines={[]} />);
+    expect(screen.getByText('Сегодня пока свободно')).toBeTruthy();
+  });
+
+  it('does not show one day under the heading of another while it loads', () => {
+    render(
+      <DotRail
+        rail={baseRail}
+        routines={[]}
+        runs={[]}
+        selectedDate="2031-01-02"
+        onOpenMessage={vi.fn()}
+        onDismissAlert={vi.fn()}
+        onSnoozeAlert={vi.fn()}
+      />,
+    );
+    expect(baseRail.today.length).toBeGreaterThan(0);
+    expect(screen.queryByText(baseRail.today[0].title)).toBeNull();
+    expect(screen.getByText('Загрузка…')).toBeTruthy();
+  });
 });

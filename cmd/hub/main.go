@@ -4,6 +4,7 @@
 //
 //	hub                run the hub
 //	hub check-config   read the configuration and print what it switches on, without starting anything
+//	hub config         check, explain or describe the installation document (docs/hub/installation.md)
 //	hub healthcheck    ask a running hub on this host whether it is up (for container health checks)
 //	hub sites          run the sites module on its own (docs/hub/sites.md)
 //	hub seed           make organizations, tenants, teams and roles from a file (docs/hub/orgs.md, «Seeding»)
@@ -70,7 +71,7 @@ func run(ctx context.Context, args []string, lookup func(string) (string, bool),
 	case "check-config":
 		cfg, err := config.Load(lookup)
 		if err != nil {
-			fmt.Fprint(stderr, diag.Describe(configProblem(err)))
+			printConfigError(stderr, err)
 			return 2
 		}
 		describe(stdout, cfg)
@@ -82,7 +83,7 @@ func run(ctx context.Context, args []string, lookup func(string) (string, bool),
 		}
 		cfg, err := config.Load(lookup)
 		if err != nil {
-			fmt.Fprint(stderr, diag.Describe(configProblem(err)))
+			printConfigError(stderr, err)
 			return 2
 		}
 		if err := serve(ctx, cfg, nil, stderr); err != nil {
@@ -90,6 +91,8 @@ func run(ctx context.Context, args []string, lookup func(string) (string, bool),
 			return exitCode(err)
 		}
 		return 0
+	case "config":
+		return runConfig(ctx, args, lookup, stdout, stderr)
 	case "schema":
 		return runSchema(ctx, args, stdout, stderr)
 	case "sites":
@@ -121,7 +124,7 @@ func run(ctx context.Context, args []string, lookup func(string) (string, bool),
 	}
 }
 
-const usage = `usage: hub [serve | check-config | healthcheck | sites | storage migrate [--dry-run] [--remove-source] | store backup|gc|migrate | seed --file seed.yaml [--dry-run] | env-seed --file env.yaml [--dry-run] | design import-gateway [--dry-run] | import-llm [--apply] --persons a@example.org | postfilter-recovery --user ID --from RFC3339 --until RFC3339 [--dry-run | --apply-run ID] | doctor | schema snapshot [--dir d] [--postgres url] | machine-code --space <slug> --owner <email> [--profile p] | version]
+const usage = `usage: hub [serve | check-config | config check|explain|schema | healthcheck | sites | storage migrate [--dry-run] [--remove-source] | store backup|gc|migrate | seed --file seed.yaml [--dry-run] | env-seed --file env.yaml [--dry-run] | design import-gateway [--dry-run] | import-llm [--apply] --persons a@example.org | postfilter-recovery --user ID --from RFC3339 --until RFC3339 [--dry-run | --apply-run ID] | doctor | schema snapshot [--dir d] [--postgres url] | machine-code --space <slug> --owner <email> [--profile p] | version]
 
 The hub is configured by HUB_* environment variables; see docs/hub/deploy.md.
 `
@@ -224,6 +227,12 @@ func serve(ctx context.Context, cfg *config.Config, ready chan<- string, logOut 
 		"edition", cfg.Edition, "database", dbKind(cfg), "mail", mailer.Mode(), "runtime", runtimeMode(cfg))
 	for _, w := range cfg.Warnings {
 		log.Error(w, notReported)
+	}
+	if doc := cfg.Installation; doc != nil {
+		log.Info("installation document", "source", doc.Source, "hash", doc.ShortHash())
+		for _, p := range append(cfg.InstallationWarnings, doc.Check(hubFacts(cfg))...) {
+			log.Warn(p.Text(), "code", p.Code, "todo", p.Hint)
+		}
 	}
 	if !cfg.SubdomainMode() {
 		log.Warn("no HUB_RUNTIME_DOMAIN: a machine's page runs on the hub's own origin, with the signed-in person's session, so connect only machines you trust as much as the hub (docs/hub/deploy.md)")
@@ -404,6 +413,8 @@ func describe(w io.Writer, cfg *config.Config) {
 	} else {
 		fmt.Fprintf(w, "runtime origin path (a machine's page runs on the hub's origin: machines are trusted as much as the hub)\n")
 	}
+	fmt.Fprintf(w, "installation   %s\n", cfg.InstallationLine())
+	printProblems(w, append(cfg.InstallationWarnings, cfg.Installation.Check(hubFacts(cfg))...))
 	for _, warning := range cfg.Warnings {
 		fmt.Fprintf(w, "WARNING        %s\n", warning)
 	}

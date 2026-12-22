@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -12,7 +13,9 @@ import (
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/agent"
+	"github.com/ly-solutions/harnessly/internal/connections"
 	"github.com/ly-solutions/harnessly/internal/gate"
+	"github.com/ly-solutions/harnessly/internal/hubproto"
 	"github.com/ly-solutions/harnessly/internal/sameorigin"
 	"github.com/ly-solutions/harnessly/internal/secrets"
 )
@@ -39,11 +42,17 @@ const (
 
 // safe is the safe of a runtime: where it keeps the values (safe_backend.go), the open asks and the short-lived files.
 type safe struct {
-	store    *secrets.Safe
-	where    safeStore
-	asks     *secrets.Asks
-	codes    *secrets.Codes
-	files    *secrets.Files
+	store *secrets.Safe
+	// place is where the store keeps the values, as at() reads it; placeMu guards it against follow.
+	placeMu sync.RWMutex
+	place   safeStore
+	// build makes the safe of a mode when no line of the machine names one; nil when a line does.
+	build func(mode string) (*secrets.Safe, safeStore)
+	asks  *secrets.Asks
+	codes *secrets.Codes
+	files *secrets.Files
+	// conns are the credentials of the connections kept here (connectionsFor); set and read under connsMu.
+	conns    *connSecrets
 	identity func(string) secrets.Use
 }
 
@@ -67,24 +76,130 @@ func storeFor(dataDir, home string) *secrets.Store {
 
 func newSafe(d deps) *safe {
 	dir := filepath.Join(d.DataDir, "secrets")
-	store, where := newSafeBackend(os.Getenv, storeFor(d.DataDir, d.Home), dir, d.DataDir)
+	local := storeFor(d.DataDir, d.Home)
+	var build func(mode string) (*secrets.Safe, safeStore)
+	mode := os.Getenv("RUNTIME_SECRETS_MODE")
+	if strings.TrimSpace(mode) == "" {
+		mode = wantedSafe()
+		build = func(mode string) (*secrets.Safe, safeStore) {
+			return newSafeBackend(func(k string) string {
+				if k == "RUNTIME_SECRETS_MODE" {
+					return mode
+				}
+				return os.Getenv(k)
+			}, local, dir, d.DataDir)
+		}
+		if mode == safeModeHub {
+			keepAppsApart(local, false)
+		}
+	}
+	first := build
+	if first == nil {
+		first = func(string) (*secrets.Safe, safeStore) { return newSafeBackend(os.Getenv, local, dir, d.DataDir) }
+	}
+	store, where := first(mode)
+	store.LocalWhenAway = build != nil && where.Mode == safeModeHub
 	if where.Error != "" {
 		agent.Log("warn", "safe: the server safe cannot be used: "+where.Error)
 	}
 	go shareAppSecrets(store.Local)
 	return &safe{
 		store: store,
-		where: where,
+		place: where,
+		build: build,
 		asks:  secrets.NewAsks(),
 		codes: secrets.NewCodes(),
 		files: secrets.NewFiles(os.Getenv("RUNTIME_SECRETS_FILES_DIR")),
 	}
 }
 
+// wantedSafe is the mode of a machine without a line of its own: the installation's, else local.
+func wantedSafe() string {
+	if machineDefaults.Load().took(hubproto.DefaultSafe) {
+		return safeModeHub
+	}
+	return safeModeLocal
+}
+
+// keepAppsApart: the hub's safe came to this machine by the installation's word, so what its apps kept here before is not
+// sent there (secrets.Store.KeepApart).
+func keepAppsApart(local *secrets.Store, now bool) {
+	if err := local.KeepApart(now); err != nil {
+		agent.Log("warn", "safe: the names of the apps' own secrets were not kept", agent.F{K: "error", V: err.Error()})
+	}
+}
+
+// at is where the safe keeps the values now.
+func (sf *safe) at() safeStore {
+	sf.placeMu.RLock()
+	defer sf.placeMu.RUnlock()
+	return sf.place
+}
+
+// follow moves the safe to where the installation wants it, when no line of the machine says where; it says whether it
+// moved. The switch itself copies nothing; the accounts and the connections that follow the person go up with their next sync. An outage of the hub is not a reason to move, only
+// another word of the installation is.
+func (sf *safe) follow(mode string) bool {
+	if sf.build == nil || sf.at().Mode == mode {
+		return false
+	}
+	local := sf.store.Local
+	if mode == safeModeHub {
+		keepAppsApart(local, true)
+	} else {
+		local.SetShared(nil)
+	}
+	next, where := sf.build(mode)
+	sf.store.Use(next.Primary, next.Refs, next.Where, mode == safeModeHub)
+	sf.placeMu.Lock()
+	sf.place = where
+	sf.placeMu.Unlock()
+	agent.Log("info", "safe: where new secrets go changed with the installation's defaults", agent.F{K: "mode", V: mode})
+	return true
+}
+
+// followSafes moves the safes of the process to the installation's mode, and the connections' shared list with them.
+func followSafes() {
+	mode := wantedSafe()
+	safesMu.Lock()
+	all := maps.Clone(safesFor)
+	safesMu.Unlock()
+	for key, sf := range all {
+		if !sf.follow(mode) {
+			continue
+		}
+		connsMu.Lock()
+		if s := connsFor[key]; s != nil {
+			shareConnections(s, sf)
+		}
+		connsMu.Unlock()
+	}
+}
+
+// shareConnections gives the list of connections to the hub's safe, or keeps it on this machine when the safe is not there.
+func shareConnections(s *connections.Service, sf *safe) {
+	if r, ok := sf.store.Server().(*secrets.Remote); ok && sf.at().Mode == safeModeHub {
+		s.SetShared(connRecord{remote: r, safe: sf.store, uses: sf.conns})
+		return
+	}
+	s.SetShared(nil)
+}
+
+// list is the names for the page and the CLI. While the hub is away a machine that keeps secrets of its own shows those,
+// and the store's error says why the rest is missing.
+func (sf *safe) list() ([]secrets.View, safeStore, error) {
+	where := sf.at()
+	views, away, err := sf.store.ListAway()
+	if away != nil {
+		where.Error = away.Error()
+	}
+	return views, where, err
+}
+
 // listAnswer is the list of the page and the CLI; a safe on a server also says where it is.
-func (sf *safe) listAnswer(out map[string]any) map[string]any {
-	if sf.where.Mode != safeModeLocal {
-		out["store"] = sf.where
+func listAnswer(where safeStore, out map[string]any) map[string]any {
+	if where.Mode != safeModeLocal {
+		out["store"] = where
 	}
 	return out
 }
@@ -254,12 +369,12 @@ func (sf *safe) routes(d deps, conv func(session string) (string, string), resol
 			notAllowed(w)
 			return
 		}
-		views, err := sf.store.List()
+		views, where, err := sf.list()
 		if err != nil {
 			secretRefusal(w, err)
 			return
 		}
-		secretJSON(w, http.StatusOK, sf.listAnswer(map[string]any{"secrets": views, "asks": sf.asks.Pending()}))
+		secretJSON(w, http.StatusOK, listAnswer(where, map[string]any{"secrets": views, "asks": sf.asks.Pending()}))
 	}
 
 	one := func(w http.ResponseWriter, r *http.Request) {
@@ -390,7 +505,7 @@ func (sf *safe) routes(d deps, conv func(session string) (string, string), resol
 		if !cliOK(w, r, http.MethodGet) {
 			return
 		}
-		views, err := sf.store.List()
+		views, where, err := sf.list()
 		if err != nil {
 			secretRefusal(w, err)
 			return
@@ -402,7 +517,7 @@ func (sf *safe) routes(d deps, conv func(session string) (string, string), resol
 			}
 			out = append(out, cliSecret{Name: v.Name, CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt, LastUsedAt: v.LastUsedAt, Where: v.Where})
 		}
-		secretJSON(w, http.StatusOK, sf.listAnswer(map[string]any{"secrets": out}))
+		secretJSON(w, http.StatusOK, listAnswer(where, map[string]any{"secrets": out}))
 	}
 
 	cliAsk := func(w http.ResponseWriter, r *http.Request) {

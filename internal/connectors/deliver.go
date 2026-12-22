@@ -76,24 +76,30 @@ func (h hubDest) Deliver(ctx context.Context, batch []Envelope) ([]string, error
 }
 
 // InboxFeed says where the person's inbox takes signals (POST {origin}/api/ingest) and with which bearer token, read
-// at the moment of delivery; ok false while no inbox is installed.
+// at the moment of delivery; ok false while no inbox can take them (events then wait for it).
 type InboxFeed func() (ingestURL, token string, ok bool)
 
 // Inbox is the destination of the person's inbox (harnessly-inbox POST /api/ingest): the envelopes of connectors
 // whose Spec names an inbox kind, as signals of the same shape its collectors send, with no excerpt.
-func Inbox(feed InboxFeed, client *http.Client) Destination {
+//
+// installed says whether there is an inbox to wait for at all. It is asked for every batch of events, so it must not
+// read a secret or go to the network.
+func Inbox(installed func() bool, feed InboxFeed, client *http.Client) Destination {
 	if client == nil {
 		client = &http.Client{Timeout: 20 * time.Second}
 	}
-	return inboxDest{feed, client}
+	return inboxDest{installed, feed, client}
 }
 
 type inboxDest struct {
-	feed   InboxFeed
-	client *http.Client
+	installed func() bool
+	feed      InboxFeed
+	client    *http.Client
 }
 
 func (inboxDest) Name() string { return "inbox" }
+
+func (d inboxDest) Absent() bool { return !d.installed() }
 
 func (inboxDest) Wants(e Envelope) bool {
 	c, ok := Lookup(e.Connector)
@@ -111,7 +117,7 @@ type ingestBody struct {
 func (d inboxDest) Deliver(ctx context.Context, batch []Envelope) ([]string, error) {
 	u, token, ok := d.feed()
 	if !ok {
-		return nil, fmt.Errorf("no inbox installed")
+		return nil, fmt.Errorf("the inbox is not ready")
 	}
 	// One request per source of the inbox: a connection's kind and account.
 	type key struct{ kind, label string }

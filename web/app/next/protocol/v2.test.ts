@@ -107,6 +107,7 @@ describe('v2 closed lists', () => {
     GoalStatus: v2.GOAL_STATUSES,
     GateCloseReason: v2.GATE_CLOSE_REASONS,
     GateRefusal: v2.GATE_REFUSALS,
+    GateDecision: v2.GATE_DECISIONS,
     BackgroundKind: v2.BACKGROUND_KINDS,
     BackgroundStatus: v2.BACKGROUND_STATUSES,
     SnapshotMode: v2.SNAPSHOT_MODES,
@@ -167,6 +168,8 @@ describe('v2 closed lists', () => {
     MessageStatusKind: v2.MESSAGE_STATUS_KINDS,
     HandedWhere: v2.HANDED_WHERES,
     PermissionMode: v2.PERMISSION_MODES,
+    NextPromptMode: v2.NEXT_PROMPT_MODES,
+    NextPromptBy: v2.NEXT_PROMPT_BYS,
     HttpKind: Object.keys(parsePage),
   };
 
@@ -580,7 +583,7 @@ describe('backend profiles', () => {
   });
   it('asks for the cap', () => {
     expect(v2.CAPS_QUERY).toBe(
-      'caps=delegation,workflows,profiles,msgstatus,links,appssync,machineinfo,antigravity,runsin,designkey,projectremoved',
+      'caps=delegation,workflows,profiles,msgstatus,links,appssync,machineinfo,antigravity,runsin,designkey,projectremoved,nextprompt,gatereasons',
     );
   });
 });

@@ -3,23 +3,31 @@
 // replaces one of the app's; one specimen is on screen at a time.
 import { useEffect, useState } from 'react';
 import { t } from '@/next/i18n';
-import LoadFailed from '@/next/ui/load-failed';
+import type { ConvId, MachineId } from '@/next/protocol/v2';
+import FileFailed from '@/next/features/pane/file-failed';
+import { askFile, fileBytes, faultOf, type TFileFault } from '@/next/features/pane/file-fault';
 
 const SIZES = [12, 16, 24, 36, 56] as const;
 const FAMILY = 'hx-specimen';
 
-const FontView = ({ href, name }: { href: string; name: string }) => {
-  const [state, setState] = useState<'loading' | 'ready' | string>('loading');
+interface IFontViewProps {
+  machine: MachineId;
+  conv: ConvId;
+  path: string;
+  href: string;
+  name: string;
+}
+
+const FontView = ({ machine, conv, path, href, name }: IFontViewProps) => {
+  const [ready, setReady] = useState(false);
+  const [failed, setFailed] = useState<TFileFault | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [sample, setSample] = useState(() => t('next.font.sample'));
   useEffect(() => {
     let alive = true;
     let face: FontFace | null = null;
-    fetch(href, { credentials: 'same-origin' })
-      .then((res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return res.arrayBuffer();
-      })
+    askFile(href)
+      .then((res) => fileBytes(res))
       .then((bytes) => {
         face = new FontFace(FAMILY, bytes);
         return face.load();
@@ -27,29 +35,33 @@ const FontView = ({ href, name }: { href: string; name: string }) => {
       .then((loaded) => {
         if (!alive) return;
         document.fonts.add(loaded);
-        setState('ready');
+        setReady(true);
       })
       .catch((failure: unknown) => {
-        if (alive) setState(failure instanceof Error ? failure.message : String(failure));
+        if (alive) setFailed(faultOf(failure));
       });
     return () => {
       alive = false;
       if (face) document.fonts.delete(face);
     };
   }, [href, attempt]);
-  if (state !== 'loading' && state !== 'ready')
+  if (failed !== null)
     return (
-      <LoadFailed
+      <FileFailed
+        machine={machine}
+        conv={conv}
+        path={path}
+        fault={failed}
         title={t('next.font.failed')}
-        reason={state}
+        saveHref={href}
         onRetry={() => {
-          setState('loading');
+          setFailed(null);
           setAttempt((n) => n + 1);
         }}
       />
     );
   return (
-    <div className="hx-font" data-ready={state === 'ready' || undefined} aria-busy={state === 'loading'}>
+    <div className="hx-font" data-ready={ready || undefined} aria-busy={!ready}>
       <input
         className="hx-font__field"
         value={sample}

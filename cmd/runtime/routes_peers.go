@@ -10,8 +10,10 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/ly-solutions/harnessly/internal/agent"
 	"github.com/ly-solutions/harnessly/internal/convo"
 	"github.com/ly-solutions/harnessly/internal/gate"
+	"github.com/ly-solutions/harnessly/internal/hubproto"
 	"github.com/ly-solutions/harnessly/internal/peers"
 	"github.com/ly-solutions/harnessly/internal/sameorigin"
 	"github.com/ly-solutions/harnessly/internal/wire"
@@ -115,8 +117,9 @@ func peerSelf(getenv func(string) string) peers.Sender {
 		Machine: id, MachineName: name}
 }
 
-// newPeers is the runtime's service; the way to the other machines is RUNTIME_PEER_RELAY_URL (the gateway's relay),
-// signed with the runtime's own secret: no secret of its own.
+// newPeers is the runtime's service; the way to the other machines is RUNTIME_PEER_RELAY_URL (the gateway's relay), or the
+// agent of this machine when the installation turned the messages on (hub_defaults.go); signed with the runtime's own
+// secret: no secret of its own.
 func newPeers(d deps, c *core) *peers.Service {
 	self := peerSelf(os.Getenv)
 	s := &peers.Service{Self: self, Local: peerLocal{c: c},
@@ -124,8 +127,39 @@ func newPeers(d deps, c *core) *peers.Service {
 		Audit:    &peers.Audit{Path: filepath.Join(d.DataDir, "v2", "peers-audit.json")}}
 	if url := strings.TrimSpace(os.Getenv("RUNTIME_PEER_RELAY_URL")); url != "" && len(d.Secret) > 0 {
 		s.Relay = &peers.HTTPRelay{URL: url, Secret: d.Secret, Self: self}
+		return s // the operator connected it: the settings start as they always did
+	}
+	s.RelayNow = func() peers.Relay {
+		if len(d.Secret) == 0 || !machineDefaults.Load().took(hubproto.DefaultMessages) {
+			return nil
+		}
+		url := agent.LocalURL(d.DataDir, "/peers")
+		if url == "" {
+			return nil
+		}
+		return &peers.HTTPRelay{URL: url, Secret: d.Secret, Self: self}
+	}
+	s.Settings.Initial = func() peers.Settings {
+		return initialPeerSettings(machineDefaults.Load().setting(hubproto.DefaultMessages))
 	}
 	return s
+}
+
+// initialPeerSettings is where the person's settings start on a machine without a relay line of its own. Connected by the
+// installation, messages of other people wait for the owner unless the document says otherwise: nobody at the machine
+// asked for them. A document that turns the messages off turns off what comes in as well.
+func initialPeerSettings(s machineSetting) peers.Settings {
+	out := peers.Defaults()
+	if !s.Applied {
+		return out
+	}
+	switch {
+	case s.Value == hubproto.ValueOn && s.Installation.Approve != hubproto.ApproveNone:
+		out.Approve = peers.ApproveOthers
+	case s.Value == hubproto.ValueOff && s.From == fromInstallation:
+		out.Accept = false
+	}
+	return out
 }
 
 // peerSettingsView is GET <platform>/peers/settings: everything the section shows.
@@ -200,7 +234,7 @@ func peerRoutes(d deps, c *core) []gate.Route {
 		peerJSON(w, http.StatusOK, svc.Post(r.Context(), from, b.To, peers.Outbound{ID: b.ID, Text: b.Text, Via: by, TTL: b.TTL}))
 	}
 	view := func() peerSettingsView {
-		return peerSettingsView{Self: svc.Self, Settings: svc.Settings.Get(), Relay: svc.Relay != nil,
+		return peerSettingsView{Self: svc.Self, Settings: svc.Settings.Get(), Relay: svc.Connected(),
 			Senders: svc.Audit.Senders(), Audit: svc.Audit.Recent(peerAuditShown), Held: svc.HeldList()}
 	}
 	return []gate.Route{

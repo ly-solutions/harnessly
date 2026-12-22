@@ -1,0 +1,12 @@
+{{- if .Values.installation }}
+# The installation document (docs/hub/installation.md): the hub reads it at start and does not start on a bad one.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "hub.fullname" . }}-installation
+  labels:
+    {{- include "hub.labels" . | nindent 4 }}
+data:
+  installation.yaml: |
+    {{- toYaml .Values.installation | nindent 4 }}
+{{- end }}

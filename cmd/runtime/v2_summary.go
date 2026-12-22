@@ -54,15 +54,7 @@ func (s *v2Summarizer) modelFor(p wire.Provider, picked string) string {
 	if p != wire.ProviderCodex {
 		return claudeCheapModel
 	}
-	if s.models == nil {
-		return ""
-	}
-	for _, m := range s.models(p) {
-		if strings.Contains(strings.ToLower(m.ID), "mini") {
-			return m.ID
-		}
-	}
-	return ""
+	return cheapModel(p, s.models)
 }
 
 func newV2Summarizer(t *v2Titler, dir string) *v2Summarizer {

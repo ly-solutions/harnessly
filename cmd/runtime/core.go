@@ -363,10 +363,13 @@ func (c *core) runLimits(ctx context.Context, m *status.Manager) {
 	// The machine's Claude sign-in: Claude Code's own folder, then the managed one its chats sign in from.
 	claudeDirs := []string{env("CLAUDE_CONFIG_DIR", filepath.Join(c.cfg.Home, ".claude")),
 		os.Getenv("CLAUDE_SECURESTORAGE_CONFIG_DIR"), preflight.AuthDirOf(os.Getenv("RUNTIME_SIDE_CHAT_CONFIG"))}
-	(&limits.Pollers{Cache: c.limits, CodexbarBin: limits.CodexbarBin(c.cfg.CodexbarBin), CodexHome: c.cfg.CodexHome,
+	pollers := &limits.Pollers{Cache: c.limits, CodexbarBin: limits.CodexbarBin(c.cfg.CodexbarBin), CodexHome: c.cfg.CodexHome,
 		ClaudeDirs:     claudeDirs,
 		AntigravityBin: limits.AntigravityBin(os.Getenv("RUNTIME_ANTIGRAVITY_BIN"), c.cfg.Home),
-		Warn:           func(msg string, err error) { agent.Log("warn", "core: "+msg, agent.F{K: "err", V: err.Error()}) }}).Run(ctx)
+		Warn:           func(msg string, err error) { agent.Log("warn", "core: "+msg, agent.F{K: "err", V: err.Error()}) }}
+	limitsAskers.own.Store(pollers)
+	defer limitsAskers.own.CompareAndSwap(pollers, nil)
+	pollers.Run(ctx)
 }
 
 // stop ends the core; its sockets close and the machine agent dials again, to the old runtime.

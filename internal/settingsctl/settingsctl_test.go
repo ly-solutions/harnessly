@@ -67,6 +67,20 @@ func TestCatalog(t *testing.T) {
 	}
 }
 
+func TestStateIsAskedOnEachRead(t *testing.T) {
+	s, _ := newService(t)
+	n := 0
+	s.Items[1].State = func() []string { n++; return []string{"line " + string(rune('0'+n))} }
+	for _, want := range []string{"line 1", "line 2"} {
+		if v, err := s.Get("continue"); err != nil || len(v.State) != 1 || v.State[0] != want {
+			t.Fatalf("%+v %v", v, err)
+		}
+	}
+	if v, _ := s.Get("idle"); v.State != nil {
+		t.Fatalf("a setting with nothing to say: %+v", v)
+	}
+}
+
 func TestShownFollowsTheRolloutLive(t *testing.T) {
 	s, values := newService(t)
 	open := false

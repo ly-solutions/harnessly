@@ -41,6 +41,10 @@ const (
 	tunnelStall = 2 * time.Second
 )
 
+// tunnelLinger is how long a tunnel its opener closed may still hand over what was queued for the local socket. A
+// variable for the tests.
+var tunnelLinger = 10 * time.Second
+
 var tunnelIDPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
 // TunnelOpen is the request to open one.
@@ -267,6 +271,10 @@ func (t *tunnels) Frame(raw []byte) {
 	var b []byte // nil: the cluster ended the connection
 	if kind == FrameData {
 		b = append([]byte(nil), payload...)
+	} else if tn.flow {
+		// Nobody grants it any more, so a reader out of credit would wait, and hold the socket, for as long as the link
+		// lives. What is queued still goes out first.
+		time.AfterFunc(tunnelLinger, tn.close)
 	}
 	select {
 	case tn.writes <- b:

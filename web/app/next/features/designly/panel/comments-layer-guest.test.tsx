@@ -37,10 +37,14 @@ const Harness = ({
   threads,
   postMessage,
   board = 'slides/01.html',
+  add = async () => null,
+  placing = false,
 }: {
   threads: IThread[];
   postMessage: ReturnType<typeof vi.fn>;
   board?: string;
+  add?: ISiteComments['add'];
+  placing?: boolean;
 }) => {
   const [open, setOpen] = useState<string | null>(null);
   const frameRef = useRef<HTMLIFrameElement | null>(null);
@@ -49,11 +53,11 @@ const Harness = ({
     boardThreads: (b) => threads.filter((th) => th.root.board === b),
     open,
     setOpen,
-    add: async () => null,
+    add,
     reply: async () => false,
     resolve: () => {},
     react: () => {},
-    placing: false,
+    placing,
     setPlacing: () => {},
     shown: true,
     setShown: () => {},
@@ -98,6 +102,51 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+});
+
+describe('a new comment in CommentsLayer', () => {
+  it('stays with the page it was started on, its words too', async () => {
+    const add = vi.fn<ISiteComments['add']>(async () => null);
+    const on = (board: string) => (
+      <Harness threads={[]} postMessage={vi.fn()} board={board} add={add} placing />
+    );
+    const { rerender } = render(on('A.dc.html'));
+    const frame = document.querySelector('iframe')!;
+    const pick = (selector: string) =>
+      act(() => {
+        window.dispatchEvent(
+          new MessageEvent('message', {
+            origin: 'https://slot.example',
+            source: frame.contentWindow,
+            data: {
+              type: 'tk:picked',
+              selector,
+              tag: 'h1',
+              text: 'Title',
+              rect: { x: 0, y: 40, width: 960, height: 20 },
+            },
+          }),
+        );
+      });
+    const field = () => document.querySelector<HTMLTextAreaElement>('.hx-cm-draft textarea');
+    pick('main > h1');
+    fireEvent.change(field()!, { target: { value: 'hello' } });
+
+    rerender(on('B.dc.html'));
+    expect(field()).toBeNull();
+    pick('main > h2');
+    expect(field()?.value).toBe('');
+
+    rerender(on('A.dc.html'));
+    expect(field()?.value).toBe('hello');
+    await act(async () => {
+      fireEvent.click(document.querySelector('.hx-cm-draft__send')!);
+    });
+    expect(add).toHaveBeenCalledTimes(1);
+    expect(add).toHaveBeenCalledWith(
+      expect.objectContaining({ board: 'A.dc.html', block: 'main > h1', text: 'hello', x: 50, y: 40 }),
+    );
+  });
 });
 
 describe('guest comments in CommentsLayer', () => {

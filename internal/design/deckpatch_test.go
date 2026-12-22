@@ -64,6 +64,27 @@ func TestDeckPatchNumbering(t *testing.T) {
 	}
 }
 
+// Only an attribute's name is renamed for the parser: words of the board and values that look like one stay, and an
+// element is still found by what a board on an engine from before says of it.
+func TestDeckEncodeLeavesTheText(t *testing.T) {
+	got := dcEncode(`<pre title="set maxWidth = 5" data-x='a>b fooBar=1' tabIndex="3">let maxWidth = 5</pre>`)
+	if want := `<pre title="set maxWidth = 5" data-x='a>b fooBar=1' sc-camel-tab-index="3">let maxWidth = 5</pre>`; got != want {
+		t.Fatalf("encoded:\n%s\nwant\n%s", got, want)
+	}
+	const board = `<x-dc><pre>let maxWidth = 5</pre></x-dc>`
+	now := mustElem(t, board, 0)
+	before := mustElem(t, `<x-dc><pre>let sc-camel-max-width = 5</pre></x-dc>`, 0)
+	for _, was := range []string{deckFingerprint(now), deckFingerprint(before)} {
+		b, _ := parseDcBoard(board)
+		if b.byFingerprint(0, was) == nil {
+			t.Errorf("the element is not found by %s", was)
+		}
+	}
+	if b, _ := parseDcBoard(board); b.byFingerprint(0, "pre:other") != nil {
+		t.Error("found by another fingerprint")
+	}
+}
+
 func TestDeckPatchOps(t *testing.T) {
 	type tc struct {
 		name string

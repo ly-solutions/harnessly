@@ -189,9 +189,10 @@ func newV2Live(d deps, c *core) *v2Live {
 	// The providers the person added by API start Claude Code chats too: their keys and secret variables come from the
 	// machine's safe, and the profiles follow the registry.
 	extSvc := extProvidersFor(d)
-	v.profiles.Safe = extSvc.Secrets.Reveal
+	v.profiles.Safe = profileSecrets(extSvc)
 	moveVendorKeys(extSvc, v.profiles)
 	syncExtProfiles(extSvc, v.profiles)
+	sweepKeyCopies(extSvc, v.profiles)
 	// The other sign-ins of the Codex CLI start Codex chats in their own homes.
 	codexLogins := &codexaccounts.Store{Dir: d.DataDir, Main: providers.CodexHome(d.Home)}
 	codexLoginStore.Store(codexLogins)
@@ -250,11 +251,16 @@ func newV2Live(d deps, c *core) *v2Live {
 	titler := newV2Titler(os.Getenv("RUNTIME_SIDE_CHAT_CONFIG"), agentEnvDir(d.DataDir))
 	summarizer := newV2Summarizer(titler, filepath.Join(d.DataDir, "v2", "turn-summaries"))
 	summarizer.models = v.machine.modelsOf
+	plan := &v2ComputerPlan{dataDir: d.DataDir, home: d.Home, runtimeFile: os.Getenv("RUNTIME_SIDE_CHAT_CONFIG"), envDir: agentEnvDir(d.DataDir)}
+	if c.agents != nil && c.agents.codexArgs.Profiles != nil {
+		plan.profiles = c.agents.codexArgs.Profiles
+	}
+	small := newV2Small(plan, v.machine.modelsOf)
 	var noticesRT atomic.Pointer[convo.Runtime]
 	notices := newChatNotices(c, &noticesRT)
 	var projects atomic.Pointer[projectsFeed]
-	v.rt = convo.New(convo.Deps{PersonOf: design.PersonIn, ProjectsChanged: func([]wire.Project) { projects.Load().changed() }, Notify: notices.notice, Moves: moveStore, Index: index, Digest: digest, ExportDir: filepath.Join(d.DataDir, "v2", "chat-exports"), AgentSession: ses.Find, SessionAccount: noteSessionAccount(d.DataDir, v.profiles), MachineID: v2Machine, Publisher: publisher, Machine: v.tm, Launcher: v.starter, Input: inputsOf(c), Handoffs: handoffs,
-		Uploads: v2Uploads{up: uploads, hub: hubUploads}, Refs: v2Refs{v}, Store: convo.NewStore(filepath.Join(d.DataDir, "v2")), Log: v2Log{}, Limits: wire.DefaultLimits, Models: v.machine.modelsOf, Background: v2Background{reader: c.bg, flows: &workflows.Reader{}}, Meta: &sessionmeta.Reader{Index: c.transcripts}, Transcripts: c.transcripts, Shots: &shots.Reader{Index: c.transcripts}, PictureRoots: []string{shots.ScratchRoot(), uploadsDir(d), uploads.Dir, imagesDir(d), mediaDir(d), codexImagesDir(d), antigravityBrainDir(d)}, Titler: titler.Title, Summarizer: turnSummarizer(d.DataDir, summarizer.Summarize), SummaryModel: func() *wire.NoticeSummaryModel { return runtimeSettings.RuntimeSettings().NoticeSummary }, Closer: v2Closer{v}, DefaultCwd: d.WorkspaceRoot, FolderGone: folderGone,
+	v.rt = convo.New(convo.Deps{PersonOf: design.PersonIn, ProjectsChanged: func(list []wire.Project) { projects.Load().changed(); memoryProjects(list) }, Notify: notices.notice, Moves: moveStore, Index: index, Digest: digest, ExportDir: filepath.Join(d.DataDir, "v2", "chat-exports"), AgentSession: ses.Find, SessionAccount: noteSessionAccount(d.DataDir, v.profiles), MachineID: v2Machine, Publisher: publisher, Machine: v.tm, Launcher: v.starter, Input: inputsOf(c), Handoffs: handoffs,
+		Uploads: v2Uploads{up: uploads, hub: hubUploads}, Refs: v2Refs{v}, Store: convo.NewStore(filepath.Join(d.DataDir, "v2")), Log: v2Log{}, Limits: wire.DefaultLimits, Models: v.machine.modelsOf, Background: v2Background{reader: c.bg, flows: &workflows.Reader{}}, Meta: &sessionmeta.Reader{Index: c.transcripts}, Transcripts: c.transcripts, Shots: &shots.Reader{Index: c.transcripts}, PictureRoots: []string{shots.ScratchRoot(), uploadsDir(d), uploads.Dir, imagesDir(d), mediaDir(d), codexImagesDir(d), antigravityBrainDir(d)}, Titler: small.Title, AutoTitles: func() bool { return runtimeSettings.RuntimeSettings().AutoTitles != wire.Off }, SessionName: codexSessionName(d.Home), Spare: planSpare(c.limits.Read, profileCacheFor(d.DataDir).Read), NextPrompt: func() wire.NextPromptMode { return runtimeSettings.RuntimeSettings().NextPrompt }, Suggester: small.Suggest, Secret: looksSecret, Summarizer: turnSummarizer(d.DataDir, summarizer.Summarize), SummaryModel: func() *wire.NoticeSummaryModel { return runtimeSettings.RuntimeSettings().NoticeSummary }, Closer: v2Closer{v}, DefaultCwd: d.WorkspaceRoot, FolderGone: folderGone,
 		Terminals: terminals, IdleStop: func() time.Duration { return runtimeSettings.RuntimeSettings().IdleStop.After() },
 		IdleFloor: idleFloor, MemoryShort: memoryShort, PressureStop: pressureFloor, LegacyLife: !sessionOwnerOn(os.Getenv),
 		TerminalOff: chatGuard.Off,
@@ -276,13 +282,14 @@ func newV2Live(d deps, c *core) *v2Live {
 			return s.LimitContinue != wire.Off, s.RestartContinue != wire.Off
 		},
 		Profiles: providers.Launcher{Store: v.profiles},
-		LimitReset: func(p wire.Provider, now time.Time) wire.Ms {
-			return wire.Ms(limits.ExhaustedReset(c.limits.Read()[string(p)], float64(now.Unix())) * 1000)
+		LimitReset: func(p wire.Provider, profile string, now time.Time) wire.Ms {
+			return wire.Ms(limits.ExhaustedReset(c.planLimits(p, profile), float64(now.Unix())) * 1000)
 		}})
 	noticesRT.Store(v.rt)
 	feed := newProjectsFeed(v.rt.ProjectList, d.DataDir, os.Getenv("RUNTIME_AGENT_TOKEN_HEADER"))
 	projects.Store(feed)
 	go feed.run()
+	memoryProjects(v.rt.ProjectList())
 	if c.agents != nil && c.agents.codexInput != nil {
 		c.agents.codexInput.rt.Store(v.rt)
 	}
@@ -312,11 +319,7 @@ func newV2Live(d deps, c *core) *v2Live {
 		sc.cwdOf = func(session string) string { return machine.SessionDir(c.cfg.Tmux, session) }
 	}
 	v.srv.SideChat = sc.Serve
-	plan := &v2ComputerPlan{record: v.rt.Record, dataDir: d.DataDir, home: d.Home, runtimeFile: os.Getenv("RUNTIME_SIDE_CHAT_CONFIG"),
-		envDir: agentEnvDir(d.DataDir)}
-	if c.agents != nil && c.agents.codexArgs.Profiles != nil {
-		plan.profiles = c.agents.codexArgs.Profiles
-	}
+	plan.record = v.rt.Record
 	v.srv.ComputerPlan = plan.Serve
 	if c.agents != nil {
 		checker := c.agents.checker
@@ -410,6 +413,7 @@ func newV2Live(d deps, c *core) *v2Live {
 		shellPath := cachedPath(c.agents.checker.ShellPath)
 		v.srv.Logins = v2Logins(d.Home, shellPath, func(provider wire.Provider) {
 			c.agents.checker.Invalidate()
+			limitsAskers.signedIn(provider)
 			if provider == wire.ProviderClaude && d.ClaudeLive != nil {
 				d.ClaudeLive.Clear()
 				safego.Go("Claude model refresh", func() { refreshClaudeModels(context.Background(), d, true) })
@@ -428,6 +432,7 @@ func newV2Live(d deps, c *core) *v2Live {
 			})
 		}
 		codexHub.changed = v.machine.republishProfiles
+		codexHub.signedIn = limitsAskers.accountSignedIn
 		codexHub.inUse = func(profile string) bool {
 			snap, err := v.rt.Conversations(context.Background())
 			// A list that could not be read does not say the sign-in is free.
@@ -1100,7 +1105,14 @@ func (l *v2Launcher) Launch(req convo.LaunchRequest) error {
 		}
 		var msg string
 		if chosen, msg = c.agents.ValidateLaunch(string(req.Provider), req.Model.ID, effort); msg != "" {
-			return errors.New(msg)
+			if !req.KeptModel {
+				return errors.New(msg)
+			}
+			if chosen = c.agents.keptLaunch(string(req.Provider), req.Model.ID, effort); chosen == nil {
+				return errors.New(msg)
+			}
+			agent.Log("info", "v2: the conversation's model or effort is not listed any more; launched on it as it is",
+				agent.F{K: "conversation", V: req.ID}, agent.F{K: "model", V: req.Model.ID}, agent.F{K: "why", V: msg})
 		}
 		if chosen != nil && req.Model.Ultracode && req.Provider == wire.ProviderClaude {
 			chosen.Ultracode = true
@@ -1163,6 +1175,21 @@ func launchEffort(profiles interface {
 	return &effort
 }
 
+// launchRefusal is why the launcher did not start an agent: its CLI is not there, or is there and signed out. An agent
+// that is switched off in the machine's settings is neither, and the page must not offer to install it.
+func launchRefusal(res launch.Result) wire.LaunchFailure {
+	if res.Status != http.StatusConflict || res.Body == nil {
+		return wire.LaunchFailedNoSession
+	}
+	switch res.Body.String("error") {
+	case "agent-login-required":
+		return wire.LaunchFailedLoginRequired
+	case "agent-setup-required":
+		return wire.LaunchFailedNoSession
+	}
+	return wire.LaunchFailedCliMissing
+}
+
 func (l *v2Launcher) start(req convo.LaunchRequest, chosen *agents.Launch, promptFiles []string) {
 	v, rt := l.v, l.v.rt
 	rt.LaunchStep(req.ID, wire.StepCli)
@@ -1173,10 +1200,7 @@ func (l *v2Launcher) start(req convo.LaunchRequest, chosen *agents.Launch, promp
 	}
 	res, err := v.c.launcher.Start(opts)
 	if err != nil || !res.OK {
-		reason := wire.LaunchFailedNoSession
-		if !res.OK && res.Status == http.StatusConflict {
-			reason = wire.LaunchFailedCliMissing
-		}
+		reason := launchRefusal(res)
 		var slow *tmux.SlowError
 		if errors.As(err, &slow) {
 			reason = wire.LaunchFailedMachineBusy

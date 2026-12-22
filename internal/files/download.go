@@ -84,7 +84,9 @@ func ServeFileDownload(w http.ResponseWriter, r *http.Request, real string) {
 	h := w.Header()
 	h.Set("Content-Type", "application/octet-stream")
 	attachment(h, BaseName(real))
-	// ServeContent answers Range and If-Range against the file's time, so a download resumes only over the same file.
+	// ServeContent answers Range and If-Range against the tag, so a download resumes only over the same file. The file's
+	// time alone goes in whole seconds: a file written again within the second was resumed with another one's tail.
+	h.Set("ETag", `"`+FileRevision(st)+`"`)
 	http.ServeContent(w, r, "", st.ModTime(), f)
 }
 

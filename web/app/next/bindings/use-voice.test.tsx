@@ -1,9 +1,13 @@
 // @vitest-environment jsdom
-// A field that goes while its recording is being recognized (another chat is opened, a note is attached).
+// A field that goes while its recording is being recognized (another chat is opened, a note is attached), and what a
+// dictation leaves alone while its words still change: the person's text, another device's, the caret.
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useVoice } from '@/next/bindings/use-voice';
 import type { IDictationEvents } from '@/next/features/composer/voice-socket';
+import { takesStore } from '@/next/features/composer/voice-takes';
+import { flush } from '@/next/core/store';
+import { t } from '@/next/i18n';
 import { connectionStore } from '@/next/stores/connection';
 import type { MachineId } from '@/next/protocol/v2';
 
@@ -17,6 +21,19 @@ vi.mock('@/next/features/composer/voice-socket', () => ({
 vi.mock('@/next/stores/machines', async (original) => ({
   ...(await original<object>()),
   hasFeature: () => true,
+}));
+
+const whole = vi.fn<(signal: AbortSignal) => Promise<{ text: string }>>();
+vi.mock('@/next/features/composer/voice-api', () => ({
+  transcribe: (_m: unknown, _b: unknown, _l: unknown, signal: AbortSignal) => whole(signal),
+}));
+const toasts: string[] = [];
+vi.mock('@/next/ui/toast', async (original) => ({
+  ...(await original<object>()),
+  toast: (text: string) => {
+    toasts.push(text);
+    return () => {};
+  },
 }));
 
 const M = 'm1' as MachineId;
@@ -40,14 +57,17 @@ beforeEach(() => {
     mediaDevices: { getUserMedia: () => Promise.resolve({ getTracks: () => [{ stop: () => {} }] }) },
   });
   connectionStore.set(M, { k: 'live' } as never);
+  toasts.length = 0;
+  whole.mockReset();
+  for (const id of [...takesStore.keys()]) takesStore.delete(id);
 });
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
 
-const field = async () => {
-  let text = '';
+const field = async (typed = '', at?: number) => {
+  let text = typed;
   const onEnd = vi.fn();
   const hook = renderHook(() =>
     useVoice(
@@ -61,8 +81,16 @@ const field = async () => {
       onEnd,
     ),
   );
-  await act(async () => hook.result.current.onMic?.());
-  return { hook, onEnd, text: () => text };
+  await act(async () => hook.result.current.onMic?.(at));
+  return {
+    hook,
+    onEnd,
+    text: () => text,
+    /** The field's text is changed by somebody else than the dictation. */
+    write: (v: string) => {
+      text = v;
+    },
+  };
 };
 
 it('runs what was asked once the words are in, after the field is gone', async () => {
@@ -86,4 +114,99 @@ it('sends nothing where nothing was recognized', async () => {
   events.onFailure({ message: 'no', unavailable: false });
   expect(sent).not.toHaveBeenCalled();
   expect(onEnd).toHaveBeenCalledWith(true);
+});
+
+it('puts provisional words at the caret, says where they are, and fixes them at the stop', async () => {
+  const { hook, text } = await field('Fix it please', 6);
+  act(() => events.onPartial('Look at. The logs.'));
+  expect(text()).toBe('Fix it Look at. The logs. please');
+  const { dictated } = hook.result.current;
+  expect(dictated && dictated.text.slice(dictated.from, dictated.to)).toBe('Look at. The logs.');
+  act(() => hook.result.current.onFinishRecording());
+  act(() => events.onFinal('look at the logs'));
+  expect(text()).toBe('Fix it look at the logs please');
+  expect(hook.result.current.dictated).toBeNull();
+});
+
+it('writes nothing over what the person typed while the words before it changed', async () => {
+  const { hook, text, write } = await field();
+  act(() => events.onPartial('Привет. Это.'));
+  write('Привет! Это — '); // edited by the person
+  act(() => events.onPartial('Привет. Это. Живая диктовка.'));
+  expect(text()).toBe('Привет! Это — Живая диктовка.');
+  const { dictated } = hook.result.current;
+  expect(dictated && dictated.text.slice(dictated.from, dictated.to)).toBe('Живая диктовка.');
+  // the whole phrase heard once more: a word more in the part that is the person's now
+  act(() => events.onFinal('Ну привет, это живая диктовка.'));
+  expect(text()).toBe('Привет! Это — живая диктовка.');
+});
+
+it('goes on after a text from another device of the person', async () => {
+  const { text, write } = await field();
+  act(() => events.onPartial('look at'));
+  write('look at (from the phone)');
+  act(() => events.onPartial('look at the logs'));
+  expect(text()).toBe('look at (from the phone) the logs');
+  write(''); // sent from the phone
+  act(() => events.onFinal('look at the logs again'));
+  expect(text()).toBe('again');
+});
+
+it('cancel gives the field back as it was', async () => {
+  const { hook, text } = await field('Fix it', 6);
+  act(() => events.onPartial('look at'));
+  act(() => hook.result.current.onCancelRecording());
+  expect(text()).toBe('Fix it');
+  act(() => events.onPartial('look at the logs')); // late
+  expect(text()).toBe('Fix it');
+});
+
+it('keeps the words of a stream that dropped and recognizes the whole recording at the stop', async () => {
+  whole.mockResolvedValue({ text: 'look at the logs' });
+  const { hook, onEnd, text } = await field();
+  act(() => events.onPartial('look at.'));
+  act(() => events.onLost());
+  expect(text()).toBe('look at.');
+  expect(toasts).toEqual([t('next.voice.wordsLater')]);
+  expect(hook.result.current.recording?.busy).toBe(false); // still recording
+  await act(async () => hook.result.current.onFinishRecording());
+  expect(text()).toBe('look at the logs');
+  expect(onEnd).toHaveBeenCalledWith(false);
+});
+
+it('does not take the words heard so far for the text when the stream drops before the final one', async () => {
+  const { hook, onEnd, text } = await field();
+  act(() => events.onPartial('look at'));
+  await act(async () => hook.result.current.onFinishRecording());
+  act(() => {
+    connectionStore.set(M, { k: 'offline' } as never);
+    flush();
+  });
+  expect(onEnd).toHaveBeenCalledWith(true);
+  expect(text()).toBe('look at');
+  // the recording waits, and knows which words of the field it stands for
+  const [take] = [...takesStore.values()];
+  expect(take).toMatchObject({ state: 'failed', heard: { shown: 'look at', taken: '' } });
+});
+
+it('recognizes the whole recording when the final text does not come in time', async () => {
+  whole.mockResolvedValue({ text: 'look at the logs' });
+  const { hook, text } = await field();
+  act(() => events.onPartial('look at'));
+  vi.useFakeTimers();
+  try {
+    act(() => hook.result.current.onFinishRecording());
+    await act(() => vi.advanceTimersByTimeAsync(70_000));
+  } finally {
+    vi.useRealTimers();
+  }
+  expect(whole).toHaveBeenCalledOnce();
+  expect(text()).toBe('look at the logs');
+});
+
+it('says why the words stopped coming while the recording goes on', async () => {
+  const { hook } = await field();
+  act(() => events.onNotice?.('limit', 'The limit is reached'));
+  expect(toasts).toEqual(['The limit is reached']);
+  expect(hook.result.current.recording?.busy).toBe(false);
 });

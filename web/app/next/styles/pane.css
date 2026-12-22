@@ -2100,11 +2100,21 @@ input.hx-tbrowser__url:focus {
     height: 40px;
   }
 }
+/* The picture comes in over its placeholder, which takes its place and gives it up without a move of the rest. */
+.hx-deliv__wait {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
 .hx-deliv__image {
+  opacity: 0;
   max-width: 100%;
   max-height: calc(100dvh - 170px);
   border-radius: var(--hx-radius-md);
   user-select: none;
+}
+.hx-deliv__image[data-ready] {
+  opacity: 1;
 }
 
 /* The tools a chat did not use, once it used others, are the same tiles with a quieter icon; the ones it used carry a

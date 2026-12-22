@@ -264,6 +264,51 @@ func (s Store) EnvPersonOffsInScope(ctx context.Context, scope string) (map[stri
 	return out, rows.Err()
 }
 
+// The hub's own items a person switched off (env_builtin_person_off) are switched off everywhere: in every space the
+// person is in, on every machine of theirs.
+
+// EnvBuiltinOffs are the hub's own items a person switched off.
+func (s Store) EnvBuiltinOffs(ctx context.Context, userID string) (map[string]bool, error) {
+	all, err := s.envBuiltinOffs(ctx, ` AND user_id = ?`, userID)
+	return all[userID], err
+}
+
+// AllEnvBuiltinOffs are the switches of everybody: user id → the hub's own items they switched off.
+func (s Store) AllEnvBuiltinOffs(ctx context.Context) (map[string]map[string]bool, error) {
+	return s.envBuiltinOffs(ctx, "")
+}
+
+func (s Store) envBuiltinOffs(ctx context.Context, where string, args ...any) (map[string]map[string]bool, error) {
+	rows, err := s.q.Query(ctx, `SELECT user_id, item_id FROM env_builtin_person_off WHERE scope = ''`+where, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]map[string]bool{}
+	for rows.Next() {
+		var u, id string
+		if err := rows.Scan(&u, &id); err != nil {
+			return nil, err
+		}
+		if out[u] == nil {
+			out[u] = map[string]bool{}
+		}
+		out[u][id] = true
+	}
+	return out, rows.Err()
+}
+
+// SetEnvBuiltinOff switches one of the hub's own items off (off) or back on for a person.
+func (s Store) SetEnvBuiltinOff(ctx context.Context, userID, itemID string, off bool, at time.Time) error {
+	if !off {
+		_, err := s.q.Exec(ctx, `DELETE FROM env_builtin_person_off WHERE user_id = ? AND scope = '' AND item_id = ?`, userID, itemID)
+		return err
+	}
+	_, err := s.q.Exec(ctx, `INSERT INTO env_builtin_person_off (user_id, scope, item_id, at) VALUES (?, '', ?, ?)
+		ON CONFLICT (user_id, scope, item_id) DO NOTHING`, userID, itemID, Ms(at))
+	return err
+}
+
 // EnvOffCountByItem counts, for every item, the people who switched it off in a tenant.
 func (s Store) EnvOffCountByItem(ctx context.Context, scope string) (map[string]int, error) {
 	rows, err := s.q.Query(ctx, `SELECT item_id, COUNT(*) FROM env_person_off WHERE scope = ? GROUP BY item_id`, scope)

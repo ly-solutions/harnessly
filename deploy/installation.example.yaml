@@ -1,0 +1,102 @@
+# The installation document: what this installation of harnessly does by default (docs/hub/installation.md).
+#
+# Keep it in git, check it with
+#
+#     hub config check --file installation.yaml
+#
+# point HUB_INSTALLATION_FILE at it and restart the hub. `hub config explain` says where each value came from.
+# Every section may be left out. No key or password belongs here: secrets are written by their name.
+schemaVersion: 1
+
+# What a machine does unless its own environment says otherwise. `auto` is on when the hub can serve it: the safe with
+# HUB_SECRETS_VAULT_ADDR and the flag secrets.vault, memory with HUB_MEMORY_SYNC=on, messages with HUB_PEERS=on.
+machines:
+  # Where a machine keeps the person's secrets: auto, hub or local. The short form of {value: auto, mode: default,
+  # applyTo: new}.
+  safe: auto
+  # The agents' memory on all of the person's machines: auto, on or off.
+  memory:
+    value: auto
+    applyTo: new        # new: machines registered from now on; all: the ones that exist already as well
+  # Messages between the agents of different machines: auto, on or off.
+  messages:
+    value: auto
+    mode: default       # locked: a machine whose own setting differs shows a failing check that names it
+    applyTo: new
+    approve: others     # others: a message of another person's agent waits for the owner; none: nothing waits
+  # The agents' settings, skills, hooks and rules on all of the person's machines: on or off. Hooks run code, so `on`
+  # cannot be locked: a person can always turn it off.
+  profile: off
+
+# Flags of the organizations. An organization that has not chosen gets these; with mode: locked it cannot choose.
+features:
+  secrets.vault: on
+  org.events: {value: on, mode: default}
+
+# Rollout switches when no row of the hub names them. A row always wins.
+switches:
+  # The connections a person made on one machine appear on their others. Needs the hub's safe.
+  connections-shared: on
+
+# Model providers every machine has, beside the accounts a person adds. They reach the machines whose policy.toml allows
+# `setup`. The key is the NAME of a secret: each person puts a secret of that name into their safe, or it is read from
+# the safe's server by a reference (vault:shared/llm/gateway#key).
+providers:
+  - id: company-gateway           # another title keeps it the same provider, another id makes it a new one
+    title: {en: Company gateway, ru: Шлюз компании}
+    description: {en: Models approved for work code, ru: "Модели, разрешённые для рабочего кода"}
+    mode: default                 # default: a person may switch it off for their machines; locked: nobody may
+    order: 10                     # a lower one comes first
+    preset: company-gateway       # the template it belongs to: one of providerPresets or a built-in one
+    api: openai                   # openai or anthropic
+    baseUrl: https://llm.example.com/v1
+    key: company-llm-key
+    defaultModel: code-large
+    models:                       # none: the machine asks the provider for its list
+      - id: code-large
+        label: Code Large
+        window: 200000
+        efforts: [low, medium, high]
+        defaultEffort: medium
+        price: {input: 2.5, output: 10}      # US dollars per million tokens
+      - code-small                # the short form of {id: code-small}
+    env: {API_TIMEOUT_MS: "600000"}
+    secretEnv: {EXTRA_TOKEN: company-extra-token}      # the name of a secret again, never its value
+
+# Templates of the «add a provider» form: the person only gives a key. With the id of a built-in template only title,
+# description, order and hidden can be written; `custom` and `local` cannot be hidden.
+providerPresets:
+  - id: regional-llm
+    title: Regional LLM           # one string stands for both languages
+    description: {en: For data that stays in the region, ru: "Для данных, которые не покидают регион"}
+    order: 5
+    api: openai
+    baseUrl: https://llm.region.example.com/v1
+    keyUrl: https://llm.region.example.com/keys
+    defaultModel: region-1
+    models: [region-1]
+  - {id: company-gateway, title: Company gateway, api: openai, baseUrl: "https://llm.example.com/v1"}
+  - {id: openrouter, hidden: true}
+
+# Checks of the machine's page. They run on the machines, as the person, and only where policy.toml allows `setup`. A
+# check only looks: exit 0 is in order, 3 is «not for this machine», anything else is not in order, and the last line it
+# printed is shown. The fix runs when the person presses its button, never by itself.
+checks:
+  - id: vpn
+    title: {en: Company VPN, ru: VPN компании}
+    description: {en: Without it the internal Git does not answer, ru: Без него не отвечает внутренний Git}
+    order: 10
+    platforms: [linux, darwin]    # the same as leaving it out
+    timeoutSeconds: 10            # 1 to 30
+    secrets: []                   # NAMES of secrets the scripts get as variables: vpn-token as VPN_TOKEN
+    check: |
+      curl -fsS --max-time 5 https://git.example.com/healthz >/dev/null || {
+        echo "git.example.com does not answer"; exit 1; }
+    fix:
+      button: {en: Connect, ru: Подключить}
+      timeoutSeconds: 120         # 1 to 600
+      script: |
+        "$HOME/bin/company-vpn" up
+  # With the id of a built-in check only title, description, button, order and hidden can be written.
+  - id: ffmpeg
+    description: {en: Install it from the company store, ru: Поставьте из каталога компании}

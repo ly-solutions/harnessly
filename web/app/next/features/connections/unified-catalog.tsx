@@ -114,7 +114,8 @@ export interface IUnifiedCatalogProps {
   initialUrl?: string;
   onOpenMcp: (id: string) => void;
   renderNativeConnect: (initialUrl?: string) => ReactNode;
-  renderConnectorCatalog: () => ReactNode;
+  /** The form of one connector, with what is connected of it. */
+  renderConnectorCatalog: (connector: string) => ReactNode;
   renderMcpCustom: () => ReactNode;
 }
 
@@ -132,7 +133,9 @@ export const UnifiedCatalog = ({
 }: IUnifiedCatalogProps) => {
   const [query, setQuery] = useState(initialUrl ?? '');
   const [category, setCategory] = useState<CatalogCategory>('all');
-  const [focused, setFocused] = useState<'link' | 'connector' | 'custom' | null>(initialUrl ? 'link' : null);
+  const [focused, setFocused] = useState<'link' | 'custom' | { connector: string } | null>(
+    initialUrl ? 'link' : null,
+  );
 
   const isRu = locale() === 'ru';
 
@@ -206,14 +209,14 @@ export const UnifiedCatalog = ({
     );
   }
 
-  if (focused === 'connector') {
+  if (focused !== null && typeof focused === 'object') {
     return (
       <div className="hx-ca-focus">
         <button type="button" className="hx-ca-back" onClick={() => setFocused(null)}>
           <Icon name="chevron-left" size="sm" />
           {label('catalog')}
         </button>
-        {renderConnectorCatalog()}
+        {renderConnectorCatalog(focused.connector)}
       </div>
     );
   }
@@ -232,7 +235,7 @@ export const UnifiedCatalog = ({
 
   const openItem = (item: CatalogItem) => {
     if (item.source === 'native') setFocused('link');
-    else if (item.source === 'connector') setFocused('connector');
+    else if (item.source === 'connector') setFocused({ connector: item.id });
     else onOpenMcp(item.id);
   };
 

@@ -15,7 +15,7 @@ import {
 } from '@/next/features/voice-quick/parts';
 import { t } from '@/next/i18n';
 import { useActiveMachine } from '@/next/stores/machines';
-import { patchSettings, useVoiceSettings, type VoiceEngineId } from '@/next/stores/me';
+import { patchSettings, useVoiceSettings, withVoiceEngine, type VoiceEngineId } from '@/next/stores/me';
 import { setVoicePrefs, useVoicePrefs, VOICE_LANGS, type TVoiceLang } from '@/next/stores/voice';
 import { toast } from '@/next/ui/toast';
 
@@ -53,7 +53,7 @@ const DictationQuick = ({ sub, setSub, onNavigate }: IBodyProps) => {
 
   // Pessimistic, as in the settings: the choice moves when the account has kept it.
   const pickEngine = (engine: string) => {
-    void patchSettings({ voice: { ...voice, engine: engine as VoiceEngineId } }).then((res) => {
+    void patchSettings({ voice: withVoiceEngine(voice, engine as VoiceEngineId) }).then((res) => {
       if (res.r !== 'accepted') toast(t('next.settings.failed'), { tone: 'error' });
     });
   };
@@ -62,7 +62,7 @@ const DictationQuick = ({ sub, setSub, onNavigate }: IBodyProps) => {
     value,
     label: t(`next.settings.voice.lang.${value}`),
   }));
-  const engines: IOption[] = engineChoices(keys).map((c) => ({
+  const engines: IOption[] = engineChoices(keys, voice).map((c) => ({
     value: String(c.value),
     label: c.label,
     sub: c.sub,

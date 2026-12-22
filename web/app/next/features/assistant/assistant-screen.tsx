@@ -8,6 +8,7 @@ import { followChat, setFocus, unfollowChat } from '@/next/features/assistant/ap
 import ChatsBar from '@/next/features/assistant/assistant-chats';
 import Feed from '@/next/features/assistant/assistant-feed';
 import {
+  loadAssistantTalk,
   loadOlderLines,
   sendAssistantText,
   setAssistantMachine,
@@ -63,7 +64,18 @@ const AssistantScreen = ({ machine, onOpenDrawer, voice: own = null }: IScreenPr
   const openChat = (conv: string) => goTo({ kind: ROUTE.chat, id: conv });
   const quiet = (p: Promise<unknown>) => p.catch(() => undefined);
 
-  const say = (words: string) => void quiet(Promise.resolve(sendAssistantText(words)));
+  const [unsent, setUnsent] = useState(false);
+  /** Words that did not go come back to the field, unless the person has already begun new ones. */
+  const say = (words: string) => {
+    setUnsent(false);
+    void Promise.resolve(sendAssistantText(words))
+      .catch(() => false)
+      .then((sent) => {
+        if (sent !== false) return;
+        setUnsent(true);
+        setText((now) => now || words);
+      });
+  };
   /** A draft put into the field is for the person to finish: the caret goes to its end. */
   const draft = (words: string) => {
     setText(words);
@@ -97,6 +109,11 @@ const AssistantScreen = ({ machine, onOpenDrawer, voice: own = null }: IScreenPr
     }
   };
 
+  const trouble = unsent
+    ? t('next.assistant.unsent')
+    : talk.failed
+      ? t(talk.loaded ? 'next.assistant.offline' : 'next.assistant.loadFailed')
+      : null;
   const empty = talk.loaded && talk.lines.length === 0 && !live;
   const hello = empty && (
     <div className="hx-hello hx-asst__hello">
@@ -179,6 +196,16 @@ const AssistantScreen = ({ machine, onOpenDrawer, voice: own = null }: IScreenPr
             onOpenChat={openChat}
             onNeedOlder={() => void quiet(loadOlderLines(machine))}
           />
+          {trouble && (
+            <p className="hx-asst__trouble" role="alert">
+              {trouble}
+              {!unsent && (
+                <button type="button" onClick={() => void quiet(loadAssistantTalk(machine))}>
+                  {t('next.assistant.retry')}
+                </button>
+              )}
+            </p>
+          )}
           <div className="hx-dock" data-screen data-kind="talk" ref={dock}>
             <Composer
               value={text}

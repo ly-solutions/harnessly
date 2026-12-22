@@ -143,6 +143,8 @@ type DelegateRequest struct {
 // DelegateResult is the nested chat that was started.
 type DelegateResult struct {
 	ChatID, ParentID, Provider, Model string
+	// Notes are what the caller should hear about the model: how a loose name was read, a limit that is used up.
+	Notes []string
 }
 
 // ErrNoParent says the command did not run in the terminal of a chat, so there is no chat to nest the new one under;

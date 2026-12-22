@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/hubproto"
@@ -517,6 +519,27 @@ func (s Store) AddAudit(ctx context.Context, e *AuditEvent) error {
 		e.ID, nullStr(e.OrgID), nullStr(e.SpaceID), nullStr(e.TeamID), nullStr(e.ActorID), e.ScopeKind, e.ScopeID, e.Action,
 		e.TargetKind, e.TargetID, nullStr(e.Before), nullStr(e.After), boolInt(e.Self), Ms(e.At))
 	return err
+}
+
+// DeleteAuditBefore removes up to limit of the journal's lines older than before, a few hundred a statement, and says
+// how many it removed.
+func (s Store) DeleteAuditBefore(ctx context.Context, before time.Time, limit int) (int, error) {
+	ids, err := s.sessionKeys(ctx, `SELECT id FROM audit_events WHERE at < ? LIMIT ?`, Ms(before), limit)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for chunk := range slices.Chunk(ids, 500) {
+		args := make([]any, len(chunk))
+		for i, id := range chunk {
+			args[i] = id
+		}
+		if _, err := s.q.Exec(ctx, `DELETE FROM audit_events WHERE id IN (`+strings.TrimSuffix(strings.Repeat("?, ", len(chunk)), ", ")+`)`, args...); err != nil {
+			return n, err
+		}
+		n += len(chunk)
+	}
+	return n, nil
 }
 
 // AuditFilter picks the journal of a scope: exactly one of OrgID, SpaceID, TeamID is set, and the scope's own events

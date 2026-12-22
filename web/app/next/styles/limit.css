@@ -65,6 +65,11 @@
   font-size: var(--hx-text-sm);
   line-height: 20px;
 }
+/* The text keeps its width in a narrow chat: the buttons go under it. */
+.hx-terminalfailure[data-acts='below'] {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
 .hx-terminalfailure__ic {
   flex: none;
   margin-top: 2px;

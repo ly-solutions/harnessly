@@ -170,11 +170,11 @@ func (r *Runtime) fork(m wire.ConversationForkCmd) wire.CmdResult {
 	}
 	keep := p.keep.ID
 	rec := wire.Conversation{ID: "tab-" + newID(), MachineID: r.d.MachineID, ProjectID: src.ProjectID, Cwd: src.Cwd,
-		Provider: src.Provider, Model: src.Model, Title: src.Title, TitleSource: wire.TitleFromFirstMessage, CreatedAt: ms(now),
+		Provider: src.Provider, Model: src.Model, Title: src.Title, TitleSource: src.TitleSource, CreatedAt: ms(now),
 		LastActivityAt: ms(now), LastPromptAt: ms(now), SeenAt: ms(now), State: wire.AgentState{K: wire.StateUnknown, Since: ms(now)},
 		Rev: 1, Origin: &wire.Origin{K: wire.OriginFork, FromID: src.ID, FromTitle: src.Title, FromProvider: src.Provider,
 			FromModel: src.Model, AtTurn: &keep, Via: wire.ViaSession, At: ms(now)}}
-	req := LaunchRequest{Cwd: src.Cwd, Provider: src.Provider, Model: src.Model}
+	req := LaunchRequest{Cwd: src.Cwd, Provider: src.Provider, Model: src.Model, KeptModel: true}
 	switch {
 	case src.Provider == wire.ProviderClaude:
 		oldID := strings.TrimSuffix(filepath.Base(src.TranscriptPath), ".jsonl")
@@ -251,7 +251,7 @@ func (r *Runtime) handoff(m wire.ConversationHandoffCmd) wire.CmdResult {
 		via = wire.ViaLink
 	}
 	rec := wire.Conversation{ID: targetID, MachineID: r.d.MachineID, ProjectID: src.ProjectID, Cwd: src.Cwd,
-		Provider: m.Provider, Model: m.Model, Title: src.Title, TitleSource: wire.TitleFromFirstMessage, CreatedAt: ms(now),
+		Provider: m.Provider, Model: m.Model, Title: src.Title, TitleSource: handedTitle(src.TitleSource), CreatedAt: ms(now),
 		LastActivityAt: ms(now), LastPromptAt: ms(now), SeenAt: ms(now), State: wire.AgentState{K: wire.StateUnknown, Since: ms(now)},
 		Rev: 1, Origin: &wire.Origin{K: wire.OriginHandoff, FromID: src.ID, FromTitle: src.Title, FromProvider: src.Provider,
 			FromModel: src.Model, Via: via, At: ms(now)}}
@@ -311,4 +311,13 @@ func newUUID() string {
 	b[6] = b[6]&0x0f | 0x40
 	b[8] = b[8]&0x3f | 0x80
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
+}
+
+// handedTitle is whose the title of a chat handed over is: the first message of the new chat is the handoff, which says
+// nothing of its subject, so the title it came with is not made anew from it.
+func handedTitle(source wire.TitleSource) wire.TitleSource {
+	if source == wire.TitleFromFirstMessage {
+		return wire.TitleFromAgent
+	}
+	return source
 }

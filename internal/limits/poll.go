@@ -2,7 +2,6 @@ package limits
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"sync"
 	"time"
@@ -25,6 +24,9 @@ type Pollers struct {
 	RunAntigravity RunCodexbar
 	// Warn gets the failures that are only worth a log line.
 	Warn func(msg string, err error)
+
+	// The pace of each provider, shared by its timer and a person's refresh (refresh.go).
+	claude, codex, antigravity lane
 }
 
 func (p *Pollers) clock() float64 {
@@ -88,76 +90,24 @@ func (p *Pollers) Run(ctx context.Context) {
 }
 
 func (p *Pollers) pollAntigravityUsage(ctx context.Context) {
-	if cached := p.Cache.Read()["antigravity"]; cached != nil && cached["source"] == SourceAntigravityUsage &&
-		p.clock()-num(cached["ts"]) < AntigravityUsageInterval.Seconds()/2 {
-		return
-	}
-	_, err := PollAntigravityUsageOnce(ctx, p.AntigravityBin, p.RunAntigravity, p.Cache, p.clock)
+	_, err := p.askAntigravity(ctx)
 	p.warn("failed to read antigravity usage", err)
 }
 
 func (p *Pollers) pollCodexUsage(ctx context.Context) {
-	login := ReadCodexLogin(p.CodexHome)
-	if login == nil {
-		return
-	}
-	// A value this endpoint gave less than half an interval ago (from another writer of the file) is fresh enough.
-	if cached := p.Cache.Read()["codex"]; cached != nil && cached["source"] == SourceCodexUsage &&
-		p.clock()-num(cached["ts"]) < CodexUsageInterval.Seconds()/2 {
-		return
-	}
-	url := p.URL
-	if url == "" {
-		url = CodexUsageURL
-	}
-	_, err := PollCodexUsageOnce(ctx, *login, p.Client, url, p.Cache, p.clock)
+	_, err := p.askCodex(ctx)
 	p.warn("failed to write codex usage", err)
 }
 
 // runClaudeUsage asks Anthropic every ClaudeUsageInterval while a Claude chat runs (one goroutine: the interval is its
-// own clock, the entry's ts moves with every statusline); a refusal leaves the account alone
-// for as long as it asks (an expired sign-in until Claude Code renews it), doubling up to an hour while it repeats.
+// own clock, the entry's ts moves with every statusline); a refusal leaves the account alone for as long as it asks
+// (an expired sign-in until Claude Code renews it), doubling up to an hour while it repeats.
 func (p *Pollers) runClaudeUsage(ctx context.Context) {
-	var wait time.Duration
-	for {
-		next := ClaudeUsageInterval
-		if d, err := p.pollClaudeUsage(ctx); err != nil {
-			var refused *errClaudeUsage
-			if errors.As(err, &refused) && refused.wait > 0 {
-				wait = min(max(refused.wait, wait*2), claudeMaxBackoff)
-				next = wait
-			}
-			p.warn("failed to read claude usage", err)
-		} else if d {
-			wait = 0
-		}
-		select {
-		case <-ctx.Done():
+	every(ctx, ClaudeUsageInterval, func() {
+		if !claudeActive(p.Cache.Read()["claude"], p.clock()) {
 			return
-		case <-time.After(next):
 		}
-	}
-}
-
-// pollClaudeUsage asks once when it is worth it; true when an answer was written.
-func (p *Pollers) pollClaudeUsage(ctx context.Context) (bool, error) {
-	now := p.clock()
-	entry := p.Cache.Read()["claude"]
-	if !claudeActive(entry, now) {
-		return false, nil
-	}
-	login := ReadClaudeLogin(p.ClaudeDirs...)
-	if login == nil || (login.ExpiresAt > 0 && login.ExpiresAt/1000 <= now) {
-		return false, nil
-	}
-	url := p.ClaudeURL
-	if url == "" {
-		url = ClaudeUsageURL
-	}
-	data, err := FetchClaudeUsage(ctx, *login, p.Client, url, now)
-	if err != nil {
-		return false, err
-	}
-	_, err = p.Cache.Write("claude", data)
-	return err == nil, err
+		_, err := p.askClaude(ctx)
+		p.warn("failed to read claude usage", err)
+	})
 }

@@ -266,7 +266,7 @@ func TestEnvKeeperKeepsTheLinks(t *testing.T) {
 	if _, err := k.Set(hubproto.EnvSet{Rev: 1, Hash: plain, Items: items, Links: links}); err == nil {
 		t.Fatal("links under the items' hash were taken")
 	}
-	with := hubproto.EnvSetHashWith(plain, "", links)
+	with := hubproto.EnvSetHashWith(plain, "", links, nil)
 	st, err := k.Set(hubproto.EnvSet{Rev: 1, Hash: with, Items: items, Links: links})
 	if err != nil || st.Hash != with {
 		t.Fatalf("set: %+v %v", st, err)
@@ -288,5 +288,72 @@ func TestEnvKeeperKeepsTheLinks(t *testing.T) {
 	raw, _ = os.ReadFile(filepath.Join(dir, "environment.json"))
 	if strings.Contains(string(raw), "links") {
 		t.Fatalf("no links are kept in the file: %s", raw)
+	}
+}
+
+func installationBlock() *hubproto.InstallationBlock {
+	return &hubproto.InstallationBlock{Source: "installation.yaml", DocumentHash: "0123456789abcdef", Defaults: map[string]hubproto.MachineDefault{
+		hubproto.DefaultMemory: {Value: hubproto.ValueOn, From: hubproto.FromInstallation, ApplyTo: hubproto.ApplyAll},
+	}, ProviderPresets: []hubproto.InstallationPreset{{ID: "openrouter", Hidden: true}}, Providers: []hubproto.InstallationProvider{
+		{ID: "company-gateway", Title: hubproto.Text{En: "Company gateway"}, State: hubproto.ProviderSent},
+	}}
+}
+
+// The installation's settings may come alone. They outlive a restart, and make neither a plugin nor an item.
+func TestEnvKeeperKeepsTheInstallation(t *testing.T) {
+	dir := t.TempDir()
+	k := newEnvKeeper(dir)
+	k.home = t.TempDir()
+	block := installationBlock()
+	none := hubproto.EnvHash(nil)
+	with := hubproto.EnvSetHashWith(none, "", nil, block)
+	st, err := k.Set(hubproto.EnvSet{Rev: 1, Hash: with, Items: []hubproto.EnvItem{}, Installation: block})
+	if err != nil || st.Hash != with || len(st.Applied) != 0 {
+		t.Fatalf("set: %+v %v", st, err)
+	}
+	if _, err := os.Stat(k.plugin); !os.IsNotExist(err) {
+		t.Error("a plugin folder without items")
+	}
+	if ents, _ := os.ReadDir(k.home); len(ents) != 0 {
+		t.Errorf("files in the person's home: %v", ents)
+	}
+	if _, hash := newEnvKeeper(dir).Held(); hash != with {
+		t.Errorf("after a restart: %q", hash)
+	}
+
+	// A bad block is refused with its list, and what was held stays.
+	for name, spoil := range map[string]func(b *hubproto.InstallationBlock){
+		"a template that is no template": func(b *hubproto.InstallationBlock) {
+			b.ProviderPresets = append(b.ProviderPresets, hubproto.InstallationPreset{ID: "../x"})
+		},
+		"an unknown state of a provider": func(b *hubproto.InstallationBlock) {
+			b.Providers = []hubproto.InstallationProvider{{ID: "company-gateway", State: "maybe"}}
+		},
+		"an unknown setting": func(b *hubproto.InstallationBlock) {
+			b.Defaults["RUNTIME_SECRETS_MODE"] = hubproto.MachineDefault{Value: "hub", From: hubproto.FromInstallation, ApplyTo: hubproto.ApplyAll}
+		},
+		"an unknown value": func(b *hubproto.InstallationBlock) {
+			b.Defaults[hubproto.DefaultMemory] = hubproto.MachineDefault{Value: "http://127.0.0.1", From: hubproto.FromInstallation, ApplyTo: hubproto.ApplyAll}
+		},
+	} {
+		bad := installationBlock()
+		spoil(bad)
+		if _, err := k.Set(hubproto.EnvSet{Rev: 2, Hash: hubproto.EnvSetHashWith(none, "", nil, bad), Installation: bad}); err == nil {
+			t.Errorf("%s was taken", name)
+		}
+	}
+	if _, err := k.Set(hubproto.EnvSet{Rev: 2, Hash: none, Installation: block}); err == nil {
+		t.Error("a block under the hash of the items was taken")
+	}
+	if rev, hash := newEnvKeeper(dir).Held(); rev != 1 || hash != with {
+		t.Errorf("held after the refusals: %d %q", rev, hash)
+	}
+
+	// The settings change beside the same items without applying them again.
+	if st, err = k.Set(hubproto.EnvSet{Rev: 3, Hash: none}); err != nil || st.Hash != none {
+		t.Fatalf("cleared: %+v %v", st, err)
+	}
+	if raw, _ := os.ReadFile(filepath.Join(dir, envFile)); strings.Contains(string(raw), "installation") {
+		t.Errorf("no settings are kept: %s", raw)
 	}
 }

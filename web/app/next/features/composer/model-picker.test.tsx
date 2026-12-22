@@ -496,6 +496,29 @@ describe('scope of the permission mode and the catalog of the models (GitHub #12
     expect(view.getByText(/Changes once the agent confirms/)).toBeTruthy();
     expect(view.getByRole('radio', { name: 'Auto' }).getAttribute('aria-checked')).toBe('true');
   });
+  it('carries the modes that wait into a further change of model or depth', () => {
+    const onChange = vi.fn();
+    const view = render(
+      <ModelPicker
+        value={choice({ permission: 'bypass' })}
+        agents={[agent]}
+        locked
+        ultracodeAsked
+        permissionAsked="plan"
+        onChange={onChange}
+      />,
+    );
+    act(() => view.container.querySelector<HTMLButtonElement>('.hx-model')?.click());
+    act(() => void fireEvent.keyDown(window, { key: 'ArrowRight' }));
+    expect(onChange).toHaveBeenLastCalledWith(
+      choice({ effort: 'high', permission: 'plan', ultracode: true }),
+    );
+    act(() => view.container.querySelector<HTMLButtonElement>('.hx-picker__center')?.click());
+    act(() => void fireEvent.click(view.getByRole('option', { name: /Sonnet 5.5/ })));
+    expect(onChange).toHaveBeenLastCalledWith(
+      choice({ model: 'sonnet', permission: 'plan', ultracode: true }),
+    );
+  });
   it('offers Antigravity bypass and main/advanced execution modes', () => {
     const agy: IPickerAgent = {
       ...agent,

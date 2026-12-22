@@ -101,6 +101,7 @@ parse_args() {
 	WAIT=60
 	IMAGE=${HARNESSLY_IMAGE:-}
 	HUB_URL=${HARNESSLY_HUB_URL:-}
+	PLATFORM_API=${HARNESSLY_PLATFORM_API:-}
 	CHECK=0
 	BROWSER=${HARNESSLY_OPEN_BROWSER:-1}
 	CA_FILE=${HARNESSLY_CA_FILE:-}
@@ -605,7 +606,10 @@ keys = true              # API keys and secrets delivered from the hub
 env = true               # environment variables delivered from the hub
 install = true           # installing Claude Code and Codex
 runtime_session = true   # the hub opening this machine's page for a person
-setup = true             # the hub's environment list setting the machine up: logins, clones, scripts
+setup = true             # the hub's environment list setting the machine up: logins, clones, scripts, machine checks
+# Messages between the agents of this machine and those of the hub's other machines: false refuses them both ways. This is
+# one of two gates, the other is the hub's (HUB_PEERS); who may write to this machine is in its settings.
+peers = true
 deny_routes = []         # route prefixes of the runtime to refuse, e.g. ["/api/terminal", "/api/fs/write"]
 EOF
 }
@@ -616,6 +620,8 @@ runtime_env() {
 	printf 'RUNTIME_GATE_UPSTREAM=\n'
 	printf 'RUNTIME_APP_BASE_PATH=%s\n' "$BASE_PATH"
 	printf 'RUNTIME_HUB_URL=%s\n' "$HUB_URL"
+	# The prefix the hub calls its machines' own routes with; the runtime answers the default one as well.
+	if [ -n "${PLATFORM_API:-}" ]; then printf 'RUNTIME_PLATFORM_API=%s\n' "$PLATFORM_API"; fi
 	printf 'RUNTIME_PREVIEW_MODE=path\n'
 	printf 'RUNTIME_WORKSPACE_DIR=%s\n' "$WORK_DIR"
 	printf 'AGENT_DATA_DIR=%s\n' "$DATA_DIR"
@@ -666,6 +672,9 @@ kept_env() {
 write_env_files() {
 	_rt_own=$(runtime_env)
 	_rt_kept=$(kept_env "$CONF_DIR/runtime.env" "$_rt_own")
+	# A new machine says that its deployment reserves no variables of its own for the providers' launches; a machine that
+	# was installed before keeps its silence, and the check of the settings page that asks about it.
+	if [ ! -f "$(rp "$CONF_DIR/runtime.env")" ]; then _rt_kept="RUNTIME_LAUNCH_ENV_RESERVED="; fi
 	_ag_own=$(agent_env)
 	_ag_kept=$(kept_env "$CONF_DIR/agent.env" "$_ag_own")
 	{

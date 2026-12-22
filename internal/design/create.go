@@ -355,6 +355,21 @@ func (l *Library) NewProjectPrompt(title, brief string) string {
 	}, "\n")
 }
 
+// NewDeckPrompt is NewProjectPrompt of a presentation: the slides are made from layouts, not from a UI kit's components.
+func (l *Library) NewDeckPrompt(title, brief string) string {
+	clean := jscompat.Trim(spaceRun.ReplaceAllString(title, " "))
+	return strings.Join([]string{
+		locale.Pick("The new presentation \""+clean+"\" was created. The person's task:", "Создана новая презентация «"+clean+"». Задача от человека:"),
+		"",
+		brief,
+		"",
+		locale.Pick("Work in the order of the presentation brief (`"+l.cfg.Texts.CLI+" design guide slides`): the titles as a story, the look, a layout for each slide, "+
+			"pictures of the thing itself, the check with a look at the sheet of all slides.",
+			"Работай в порядке памятки о презентациях (`"+l.cfg.Texts.CLI+" design guide slides`): заголовки как рассказ, облик, макет под каждый слайд, "+
+				"картинки самого предмета, проверка с просмотром листа всех слайдов."),
+	}, "\n")
+}
+
 // PagesHint tells the agent of a new project how its pages are made: the project keeps them in meta/.
 func (l *Library) PagesHint(id string) string {
 	cli := l.cfg.Texts.CLI

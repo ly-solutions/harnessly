@@ -168,9 +168,24 @@ func (s *Store) seal(conv, opID string, to Pointer) error {
 	if r.To != nil && r.OpID != opID {
 		return errSealed
 	}
+	if r.To != nil && *r.To == to {
+		// The hub asks again when the answer was lost. Nothing is written: a write that failed now would refuse a seal
+		// that stands, and the other side would delete the only chat that goes on.
+		return nil
+	}
+	was, had := r, r.OpID != ""
 	r.OpID, r.HeldAt, r.To, r.At = opID, 0, &to, s.now().UnixMilli()
 	s.st.Seals[conv] = r
-	return s.save()
+	if err := s.save(); err != nil {
+		// Refused is refused: the other side deletes its copy, so this one must take messages again.
+		if had {
+			s.st.Seals[conv] = was
+		} else {
+			delete(s.st.Seals, conv)
+		}
+		return err
+	}
+	return nil
 }
 
 // release drops a hold of the operation; a seal stays.

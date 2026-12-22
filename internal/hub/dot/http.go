@@ -123,7 +123,14 @@ func (s *Service) handleState(w http.ResponseWriter, r *http.Request, p *auth.Pr
 	if err != nil {
 		return err
 	}
+	var watched *int
+	if n, err := s.watchedSources(ctx, p.User.ID); err != nil {
+		s.d.Log.Warn("dot could not count the sources", "error", err)
+	} else {
+		watched = &n
+	}
 	httpx.WriteJSON(w, http.StatusOK, StateResponse{
+		Watched:           watched,
 		ReadThrough:       readThrough,
 		WindowStart:       windowStart,
 		UnreadAfterWindow: unreadAfterWindow,

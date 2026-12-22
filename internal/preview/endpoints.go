@@ -91,23 +91,13 @@ func (p *Proxy) answerDevtools(w http.ResponseWriter, r *http.Request, path, slo
 		answerJSON(w, 400, errorBody{"invalid report"})
 		return
 	}
-	now := store.Now().UnixMilli()
 	t := target
-	report := devtools.ParseReport(value, slot, &t, now)
+	report := devtools.ParseReport(value, slot, &t, store.Now().UnixMilli())
 	if report == nil {
 		answerJSON(w, 400, errorBody{"invalid report"})
 		return
 	}
-	granted := store.TakeQuota(slot, len(report.Network)+len(report.Console), now)
-	network := report.Network[:min(granted, len(report.Network))]
-	logged := report.Console[:min(granted-len(network), len(report.Console))]
-	for _, e := range network {
-		store.RecordRequest(slot, e)
-	}
-	for _, e := range logged {
-		store.RecordConsole(slot, e)
-	}
-	if len(network)+len(logged) < len(report.Network)+len(report.Console) {
+	if !store.Record(slot, report, false) {
 		answerJSON(w, 429, nil)
 		return
 	}

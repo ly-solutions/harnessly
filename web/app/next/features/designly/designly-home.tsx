@@ -59,6 +59,7 @@ import {
   type IVideoCreateSettings,
 } from '@/next/features/designly/video/video-create-settings';
 import ScreenField from '@/next/features/composer/one-field';
+import type { IDictated } from '@/next/features/composer/dictated-text';
 import type { IModelPickerProps } from '@/next/features/composer/model-picker';
 import type { LimitsView } from '@/next/features/limits/model';
 import { DEFAULT_LIMITS } from '@/next/stores/machines';
@@ -209,6 +210,7 @@ export interface IDesignlyVoice {
   /** How much of the field the voice has written (the composer's own props). */
   recognized?: number;
   caret?: number | null;
+  dictated?: IDictated | null;
 }
 
 const DEFAULT_MAX_TEXT = DEFAULT_LIMITS.maxText;
@@ -423,6 +425,7 @@ const Hero = ({
           onMic={voice.onMic}
           recognized={voice.recognized}
           caret={voice.caret}
+          dictated={voice.dictated}
           onCancelRecording={voice.onCancel}
           onFinishRecording={voice.onFinish}
           limits={limits}

@@ -67,7 +67,9 @@ harnessly upgrade apply --hub … --key … --extensions … --restart-cmd 'syst
    the reason.
 
 The machine's registration and the data folders are not opened by this command. `harnessly upgrade rollback` puts the
-`.prev` programs back later by hand.
+`.prev` programs back later by hand. They are always the ones the last upgrade replaced: the `.prev` of a program that
+upgrade left alone is removed, and a self-update on a machine that has `.prev` files sets aside what it replaces the
+same way.
 
 ## Rolling back the binary is not rolling back the data
 

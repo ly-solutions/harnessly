@@ -395,3 +395,52 @@ func TestRejectedExternalModelKeepsTheConfirmedSelection(t *testing.T) {
 		t.Fatalf("refusal: %+v", sw)
 	}
 }
+
+// The vendor retired the model of a stopped chat: nothing starts on it, and the model the person picks instead is the
+// one the agent comes back on.
+func TestAStoppedChatOfARetiredModelResumesOnThePickedOne(t *testing.T) {
+	r := profileRig(t, fakeProfiles{via: wire.ProviderClaude, configured: true})
+	r.open()
+	r.settle(wire.StateReady)
+	c := r.rt.actor(r.id).c
+	c.rec.Model = &wire.Model{ID: "glm-4", Profile: "glm", Permission: wire.PermissionPlan}
+	r.machine.probes["s1"] = Probe{Session: true, Shell: true, Resumable: true}
+	r.tick(time.Second)
+	r.launcher.refuseModel = "glm-4"
+	r.send("m1", "hello", wire.ModeQueue)
+	if p := r.record().Queue.Paused; p == nil || p.Reason != wire.PausedLaunchFailed {
+		t.Fatalf("paused %+v", p)
+	}
+	high := wire.EffortHigh
+	if res := r.do(wire.ModelCmd{OpID: "mo1", ID: r.id, Model: "glm-5", Effort: &high}); res.R != wire.ResultAccepted {
+		t.Fatalf("%+v", res)
+	}
+	if res := r.do(wire.QueueResumeCmd{OpID: "r1", ConversationID: r.id}); res.R != wire.ResultAccepted {
+		t.Fatalf("%+v", res)
+	}
+	rec := r.record()
+	if rec.State.K != wire.StateStarting || rec.Queue.Paused != nil {
+		t.Fatalf("not resumed: %+v %+v", rec.State, rec.Queue.Paused)
+	}
+	if m := rec.Model; m.ID != "glm-5" || m.Profile != "glm" || m.Effort == nil || *m.Effort != high || m.Permission != wire.PermissionPlan || rec.PendingModel != nil {
+		t.Fatalf("runs on %+v, waiting %+v", m, rec.PendingModel)
+	}
+	if n := len(rec.ModelLog); n != 1 || rec.ModelLog[0].To.ID != "glm-5" || rec.ModelLog[0].Refused != nil {
+		t.Fatalf("log %+v", rec.ModelLog)
+	}
+}
+
+// A model still on the list is resumed as before: the pick waits for the agent's prompt.
+func TestAStoppedChatKeepsAListedModelUntilItsPrompt(t *testing.T) {
+	r := profileRig(t, fakeProfiles{via: wire.ProviderClaude, configured: true})
+	r.open()
+	r.settle(wire.StateReady)
+	r.rt.actor(r.id).c.rec.Model = &wire.Model{ID: "glm-4.5-air", Profile: "glm"}
+	r.machine.probes["s1"] = Probe{Session: true, Shell: true, Resumable: true}
+	r.tick(time.Second)
+	r.do(wire.ModelCmd{OpID: "mo1", ID: r.id, Model: "glm-5"})
+	r.send("m1", "hello", wire.ModeQueue)
+	if rec := r.record(); rec.State.K != wire.StateStarting || rec.Model.ID != "glm-4.5-air" || rec.PendingModel == nil {
+		t.Fatalf("%+v %+v %+v", rec.State, rec.Model, rec.PendingModel)
+	}
+}

@@ -1,0 +1,12 @@
+{
+  "date": "2026-12-21",
+  "icon": "bell-ring",
+  "ru": {
+    "title": "Лимиты всех аккаунтов и сбросы Codex",
+    "text": "В настройках у каждого подключённого аккаунта видно, сколько занято в каждом окне, когда сброс и когда это прочитано, в том числе на других ваших машинах. «Обновить» спросит провайдера сразу. Рядом с лимитами Codex — объявлен ли внеочередной сброс, со ссылкой на источник; о новом придёт одно уведомление."
+  },
+  "en": {
+    "title": "The limits of every account and Codex resets",
+    "text": "In the settings every connected account shows how much of each window is used, when it resets and when that was read, on your other machines too. Refresh asks the provider at once. Beside the Codex limits you see whether an extra reset is announced, with a link to the source; a new one brings a single notice."
+  }
+}

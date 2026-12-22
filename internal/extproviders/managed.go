@@ -1,11 +1,14 @@
 package extproviders
 
 import (
+	"cmp"
 	"encoding/json"
 	"net/url"
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/ly-solutions/harnessly/internal/hubproto"
 )
 
 // A provider of the environment (docs/hub/environment.md, «Model providers»): the organization writes it once in the
@@ -25,6 +28,8 @@ const (
 	ReasonSecretUnbound = "secret-unbound"
 	// ReasonSecretInSource: a variable that is a credential by its name was given a value instead of a reference.
 	ReasonSecretInSource = "secret-in-source"
+	// ReasonBadText: a title or a description is too long or not one line.
+	ReasonBadText = "bad-text"
 )
 
 // MaxManagedModels is how many models a source may list.
@@ -44,6 +49,28 @@ type ManagedSource struct {
 	Env []string `json:"env,omitempty"`
 	// SecretEnv are the secret variables of a launch, NAME=<the secret's name or reference>.
 	SecretEnv []string `json:"secretEnv,omitempty"`
+
+	// The rest came later (hubproto.FeatureEnvProvidersV2): a machine that does not know it gets the source without it.
+
+	// ModelInfo describes models of Models: labels, windows, efforts, prices. What is said here stands over what the
+	// provider answers.
+	ModelInfo []hubproto.ModelInfo `json:"modelInfo,omitempty"`
+	// DefaultModel is the model that comes first; "" is the first of the list.
+	DefaultModel string `json:"defaultModel,omitempty"`
+	// Texts are the provider's title and description in both languages; the title stands for the item's name.
+	Texts Texts `json:"texts,omitzero"`
+	// Order is the place among the installation's providers, from 1; 0 for any other source.
+	Order int `json:"order,omitempty"`
+}
+
+// First is the source as a machine of the first version reads it: without what came later, and without a template that
+// only the installation has, which such a machine would refuse.
+func (m ManagedSource) First() ManagedSource {
+	m.ModelInfo, m.DefaultModel, m.Texts, m.Order = nil, "", Texts{}, 0
+	if !BuiltinPreset(m.Preset) {
+		m.Preset = ""
+	}
+	return m
 }
 
 var (
@@ -101,24 +128,23 @@ func (m ManagedSource) Clean() (ManagedSource, error) {
 	if err != nil {
 		return ManagedSource{}, err
 	}
-	if !validPreset(m.Preset) {
-		return ManagedSource{}, refuse(ReasonBadAPI)
+	// Whether there is such a template is the caller's to say (KnownPreset): the machine keeps an account whose template
+	// the installation took away.
+	if !wellFormedPreset(m.Preset) {
+		return ManagedSource{}, refuse(ReasonBadPreset)
 	}
-	out := ManagedSource{API: m.API, BaseURL: base, Preset: m.Preset}
-	if len(m.Models) > MaxManagedModels {
-		return ManagedSource{}, refuse(ReasonBadModel)
+	if m.Order < 0 {
+		return ManagedSource{}, refuse(ReasonFailed)
 	}
-	list := make([]Model, 0, len(m.Models))
-	for _, id := range m.Models {
-		list = append(list, Model{ID: id})
+	if !m.Texts.Title.Fits(hubproto.MaxTitle) || !m.Texts.Description.Fits(hubproto.MaxDescription) {
+		return ManagedSource{}, refuse(ReasonBadText)
 	}
-	models, err := cleanModels(list)
+	out := ManagedSource{API: m.API, BaseURL: base, Preset: m.Preset, Texts: m.Texts, Order: m.Order}
+	models, err := cleanOffer(m.Models, m.ModelInfo, m.DefaultModel)
 	if err != nil {
 		return ManagedSource{}, err
 	}
-	for _, model := range models {
-		out.Models = append(out.Models, model.ID)
-	}
+	out.Models, out.ModelInfo, out.DefaultModel = models.ids, models.info, models.first
 	if out.Key = strings.TrimSpace(m.Key); out.Key != "" && !ValidSecretRef(out.Key) {
 		return ManagedSource{}, refuse(ReasonBadSecretRef)
 	}
@@ -191,10 +217,11 @@ func managedID(origin string) string {
 // provider is the registry's record of a source.
 func (m ManagedSource) provider(origin, name string) Provider {
 	p := Provider{ID: managedID(origin), Origin: origin, Name: name, BaseURL: m.BaseURL, API: m.API, Preset: m.Preset, KeyRef: m.Key,
-		Models: []Model{}}
+		Models: []Model{}, ManagedInfo: m.ModelInfo, ManagedDefault: m.DefaultModel, Texts: m.Texts, ManagedOrder: m.Order}
 	for _, id := range m.Models {
 		p.Models = append(p.Models, Model{ID: id})
 	}
+	p.Models = p.described(p.Models)
 	for _, line := range m.Env {
 		n, v, _ := strings.Cut(line, "=")
 		p.Env = append(p.Env, EnvVar{Name: n, Value: v})
@@ -225,6 +252,64 @@ func offeredModels(ids []string, catalog []Model) []Model {
 			model = Model{ID: id}
 		}
 		out = append(out, model)
+	}
+	return out
+}
+
+// described puts what the item says of its models over a list: the labels, windows, efforts and prices, and the default
+// model first. What the item does not say stays as it is.
+func (p Provider) described(models []Model) []Model {
+	if len(p.ManagedInfo) == 0 && p.ManagedDefault == "" {
+		return models
+	}
+	out := slices.Clone(models)
+	for i := range out {
+		k := slices.IndexFunc(p.ManagedInfo, func(m hubproto.ModelInfo) bool { return m.ID == out[i].ID })
+		if k < 0 {
+			continue
+		}
+		said, m := p.ManagedInfo[k], &out[i]
+		if said.Label != "" {
+			m.Label = said.Label
+		}
+		if said.Window > 0 {
+			m.Window = said.Window
+		}
+		if said.EffortKnown {
+			m.Efforts, m.EffortKnown, m.DefaultEffort = slices.Clone(said.Efforts), true, said.DefaultEffort
+		}
+		if said.InPrice > 0 || said.OutPrice > 0 {
+			m.InPrice, m.OutPrice = said.InPrice, said.OutPrice
+		}
+	}
+	if p.ManagedDefault == "" {
+		return out
+	}
+	// The default model is offered also when the provider does not list it: the declaration's word is the last one.
+	first := Model{ID: p.ManagedDefault}
+	if i := slices.IndexFunc(out, func(m Model) bool { return m.ID == first.ID }); i >= 0 {
+		first = out[i]
+		out = slices.Delete(out, i, i+1)
+	} else if len(out) >= MaxModels {
+		out = out[:MaxModels-1]
+	}
+	return slices.Insert(out, 0, first)
+}
+
+// undescribed is what the provider itself said of the models of a record whose item says other things of them now: a
+// model the old item described is left with its id alone until the provider is asked again.
+func undescribed(have, want Provider) []Model {
+	out := slices.Clone(have.Models)
+	for i := range out {
+		said := func(p Provider) hubproto.ModelInfo {
+			if k := slices.IndexFunc(p.ManagedInfo, func(m hubproto.ModelInfo) bool { return m.ID == out[i].ID }); k >= 0 {
+				return p.ManagedInfo[k]
+			}
+			return hubproto.ModelInfo{ID: out[i].ID}
+		}
+		if !said(have).Equal(said(want)) && !said(have).Equal(hubproto.ModelInfo{ID: out[i].ID}) {
+			out[i] = Model{ID: out[i].ID}
+		}
 	}
 	return out
 }
@@ -264,6 +349,13 @@ func (s *Service) withoutWaiting(p Provider) (Provider, []string) {
 	return p, waiting
 }
 
+// Waiting are the secrets of the person's safe a source names that the person has not put there or not allowed for its
+// server yet.
+func (s *Service) Waiting(src ManagedSource) []string {
+	_, waiting := s.withoutWaiting(src.provider("", ""))
+	return waiting
+}
+
 // HasManaged says whether the registry has the provider of an environment item.
 func (s *Service) HasManaged(origin string) bool {
 	_, err := s.Store.Get(managedID(origin))
@@ -271,13 +363,16 @@ func (s *Service) HasManaged(origin string) bool {
 }
 
 // ApplyManaged puts the provider of an environment item into the registry, or brings it in line with the item. The
-// name is the item's; when a person's account is called so already, the environment's one gets the next free name.
+// name is the title the source gives it in the runtime's language, else the item's; when a person's account is called so already, the environment's one gets the next free name.
 // changed is false when the registry had it as it is. waiting are the secrets of the person's safe the source names
 // that the person has not allowed for this server (or does not have): the provider is kept without them until they do.
 func (s *Service) ApplyManaged(origin, name string, src ManagedSource) (bool, []string, error) {
 	src, err := src.Clean()
 	if err != nil {
 		return false, nil, err
+	}
+	if title := Localized(src.Texts.Title); title != "" {
+		name = title
 	}
 	name, err = cleanName(name)
 	if err != nil {
@@ -299,29 +394,39 @@ func (s *Service) ApplyManaged(origin, name string, src ManagedSource) (bool, []
 			}
 			want.CreatedAt, want.UpdatedAt = now, now
 			body.Providers = append(body.Providers, want)
-			i = len(body.Providers) - 1
 		} else {
 			have := body.Providers[i]
 			if sameManagedConnection(have, want) {
+				sameInfo := slices.EqualFunc(have.ManagedInfo, want.ManagedInfo, hubproto.ModelInfo.Equal) && have.ManagedDefault == want.ManagedDefault
 				sameList := slices.Equal(have.ManagedModels, want.ManagedModels)
+				catalog := have.Models
+				if !sameInfo {
+					catalog = undescribed(have, want)
+				}
 				switch {
 				case len(want.ManagedModels) > 0:
-					want.Models = offeredModels(want.ManagedModels, have.Models)
+					want.Models = want.described(offeredModels(want.ManagedModels, catalog))
 				case sameList:
-					want.Models = have.Models
+					want.Models = want.described(catalog)
 				}
-				if sameList {
+				if sameList && sameInfo {
 					want.ModelsAt = have.ModelsAt
-					if have.Name == want.Name && slices.EqualFunc(have.Models, want.Models, Model.Equal) {
+					if have.Name == want.Name && have.Texts == want.Texts && have.ManagedOrder == want.ManagedOrder && slices.EqualFunc(have.Models, want.Models, Model.Equal) {
 						return nil
 					}
 				}
 			}
 			before = &have
-			want.CreatedAt, want.UpdatedAt, want.Default = have.CreatedAt, now, have.Default
+			want.CreatedAt, want.UpdatedAt, want.Default = have.CreatedAt, later(now, have.UpdatedAt), have.Default
+			if hubproto.IsInstallationItem(origin) && have.Group() != want.Group() {
+				// Among the accounts of another provider it is a new one: it does not take the place of the person's.
+				want.Default = false
+			}
 			body.Providers[i] = want
 		}
+		placeManaged(body.Providers)
 		settleDefaults(body.Providers)
+		i = slices.IndexFunc(body.Providers, func(p Provider) bool { return p.ID == want.ID })
 		after, changed = body.Providers[i], true
 		return nil
 	})
@@ -334,6 +439,22 @@ func (s *Service) ApplyManaged(origin, name string, src ManagedSource) (bool, []
 	}
 	s.changed(what, before, &after)
 	return true, waiting, nil
+}
+
+// placeManaged puts the installation's providers in their order among the places they take: the person's own accounts
+// and an organization's stay where they are.
+func placeManaged(list []Provider) {
+	var places []int
+	var placed []Provider
+	for i, p := range list {
+		if p.ManagedOrder > 0 {
+			places, placed = append(places, i), append(placed, p)
+		}
+	}
+	slices.SortStableFunc(placed, func(a, b Provider) int { return cmp.Compare(a.ManagedOrder, b.ManagedOrder) })
+	for k, i := range places {
+		list[i] = placed[k]
+	}
 }
 
 // PruneManaged takes off the providers of the environment whose items are not in keep and says which went. Their

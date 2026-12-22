@@ -195,7 +195,7 @@ func TestAppsAtGoesOnlyToAPageThatReadsIt(t *testing.T) {
 	}
 	// Every older form of the page that has the caps before this one is in the hub's list.
 	last := olderCaps[len(olderCaps)-1]
-	if !last.MachineInfo || !last.Antigravity || !last.RunsIn || !last.DesignKey || last.ProjectRemoved {
+	if !last.MachineInfo || !last.Antigravity || !last.RunsIn || !last.DesignKey || !last.ProjectRemoved || !last.NextPrompt || last.GateReasons {
 		t.Fatalf("the newest older form: %+v", last)
 	}
 	b, err := Marshal(EvFrame{Ch: ChannelMachine, Seq: 1, E: old})
@@ -287,14 +287,70 @@ func TestRunsInCap(t *testing.T) {
 	}
 }
 
+// The hint of the next message and the settings that came with it reach only a page that reads them.
+func TestNextPromptCap(t *testing.T) {
+	older := AllCaps
+	older.NextPrompt = false
+	hint := &NextPrompt{Text: "run the tests", TurnID: "c:1#0", By: NextPromptByModel}
+	up := ConversationUpsertEv{Conv: Conversation{ID: "c1", Provider: ProviderClaude, NextPrompt: hint}}
+	old, changed := eventFor(up, older)
+	if got, ok := old.(ConversationUpsertEv); !changed || !ok || got.Conv.NextPrompt != nil || up.Conv.NextPrompt != hint {
+		t.Fatalf("an upsert for an older page: %+v changed=%v", old, changed)
+	}
+	if _, changed := eventFor(up, AllCaps); changed {
+		t.Fatal("a page with the cap is given the event as it is")
+	}
+	convs := &ConvsSnapshot{Conversations: []Conversation{up.Conv}}
+	if snap := snapshotFor(SnapshotFrame{Convs: convs}, older); snap.Convs.Conversations[0].NextPrompt != nil || convs.Conversations[0].NextPrompt != hint {
+		t.Fatalf("snapshot for an older page: %+v", snap.Convs.Conversations)
+	}
+	set := DefaultRuntimeSettings()
+	if got := settingsFor(set, older); got.AutoTitles != "" || got.NextPrompt != "" {
+		t.Fatalf("settings for an older page: %+v", got)
+	}
+	if got := settingsFor(set, AllCaps); got.AutoTitles != On || got.NextPrompt != NextPromptEverywhere {
+		t.Fatalf("settings nobody set: %+v", got)
+	}
+}
+
 // A page that does not read project_removed gets the removal of a conversation it does not hold, at the same seq.
 func TestAPageWithoutProjectRemovedGetsAnEventItReads(t *testing.T) {
 	ev := ProjectRemovedEv{ID: "prj-1"}
-	old, changed := eventFor(ev, olderCaps[len(olderCaps)-1])
+	older := AllCaps
+	older.ProjectRemoved = false
+	old, changed := eventFor(ev, older)
 	if gone, ok := old.(ConversationRemovedEv); !changed || !ok || gone.ID != "tab-prj-1" {
 		t.Fatalf("an older page got %+v (%v)", old, changed)
 	}
 	if _, changed := eventFor(ev, AllCaps); changed {
 		t.Fatal("a page that reads the event got another one")
+	}
+}
+
+// A page that does not read how a gate ended without it is told what it was told before: the agent went on.
+func TestGateReasonsCap(t *testing.T) {
+	older := olderCaps[len(olderCaps)-1]
+	for _, reason := range []GateCloseReason{ClosedInTerminal, ClosedExpired} {
+		ev := GateUpdatedEv{ID: "q:toolu_1", State: GateState{K: GateStateClosed, Reason: reason}}
+		old, changed := eventFor(ev, older)
+		if got := old.(GateUpdatedEv); !changed || got.State.Reason != ClosedAgentMovedOn || got.ID != ev.ID {
+			t.Fatalf("%s for an older page: %+v changed=%v", reason, old, changed)
+		}
+		if _, changed := eventFor(ev, AllCaps); changed {
+			t.Fatal("a page with the cap is given the event as it is")
+		}
+		cv := &ConvSnapshot{Questions: []Question{{ID: "q:toolu_1", State: ev.State}}, Permissions: []Permission{{ID: "p:toolu_2", State: ev.State}}}
+		snap := snapshotFor(SnapshotFrame{Conv: cv}, older)
+		if snap.Conv.Questions[0].State.Reason != ClosedAgentMovedOn || snap.Conv.Permissions[0].State.Reason != ClosedAgentMovedOn ||
+			cv.Questions[0].State.Reason != reason || cv.Permissions[0].State.Reason != reason {
+			t.Fatalf("%s in a snapshot for an older page: %+v", reason, snap.Conv)
+		}
+		if got := snapshotFor(SnapshotFrame{Conv: cv}, AllCaps); got.Conv != cv {
+			t.Fatal("a page with the cap gets the snapshot as it is")
+		}
+	}
+	turnEnded := GateUpdatedEv{ID: "q:toolu_1", State: GateState{K: GateStateClosed, Reason: ClosedTurnEnded}}
+	if _, changed := eventFor(turnEnded, older); changed {
+		t.Fatal("a reason the page reads was changed")
 	}
 }

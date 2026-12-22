@@ -28,6 +28,10 @@ type MachineFile struct {
 	Ed25519      string `json:"ed25519"`
 	X25519       string `json:"x25519"`
 	RegisteredAt string `json:"registeredAt"`
+	// HubDefaults says the machine was registered for the first time by a version that knows the installation's defaults
+	// (docs/hub/installation.md): it takes them from the start. A machine registered before has no such field, and an
+	// upgrade changes nothing about where it keeps its secrets, memory and messages.
+	HubDefaults bool `json:"hubDefaults,omitempty"`
 }
 
 // DefaultMachineFile is where machine.json lives in a data folder.

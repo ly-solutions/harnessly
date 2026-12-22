@@ -86,6 +86,8 @@
     "signup": { "enum": ["open", "invite"] },
     "adminEmails": { "type": "array", "items": { "type": "string", "pattern": "^[^@\\s,]+@[^@\\s,]+$" } },
     "orgs": { "enum": ["off", "on"] },
+    "installation": { "type": "object" },
+    "installationExistingConfigMap": { "type": "string" },
     "featuresDefault": { "type": "array", "items": { "type": "string" } },
     "machineTrust": { "type": "boolean" },
     "machineAutoTrust": { "type": "boolean" },

@@ -2,6 +2,7 @@
 // the field's text with the words just recognized fading in. The numbers of the wave are in wave.ts; here are the canvas
 // that draws them and the layer over the field that shows what was said.
 import { useEffect, useLayoutEffect, useRef, useState, type Ref } from 'react';
+import type { IDictated } from '@/next/features/composer/dictated-text';
 import { createWave, SHOWN, WAVE_MODE, type IWave, type TWaveMode } from '@/next/features/composer/wave';
 import { elapsed } from '@/next/i18n/format';
 
@@ -132,23 +133,31 @@ const TAIL_WORDS = 48;
 interface IPart {
   text: string;
   space: boolean;
+  /** Where it begins in the text. */
+  at: number;
 }
 
 const partsOf = (text: string): IPart[] =>
-  text
-    .split(/(\s+)/)
-    .filter((part) => part !== '')
-    .map((part) => ({ text: part, space: /^\s/.test(part) }));
+  [...text.matchAll(/\s+|\S+/g)].map((m) => ({ text: m[0], space: /^\s/.test(m[0]), at: m.index }));
 
 const keyOf = (index: number, part: IPart) => `${index}:${part.text}`;
 
 /**
  * The field's text drawn over the field while it listens: the same words in the same places, the ones that were not there
  * when the recording began fading in as they are recognized (a word the recognizer takes back for another fades in again).
+ * The words it may still take back are paler than the person's own until the text is final.
  * The field's own text is clear meanwhile; the person's caret, selection and keys are the field's. The composer keeps the
  * layer's scroll and width the field's.
  */
-export const DictationMirror = ({ text, ref }: { text: string; ref: Ref<HTMLDivElement> }) => {
+export const DictationMirror = ({
+  text,
+  dictated = null,
+  ref,
+}: {
+  text: string;
+  dictated?: IDictated | null;
+  ref: Ref<HTMLDivElement>;
+}) => {
   // What was in the field when it began to listen: it does not fade in.
   const [before] = useState(
     () => new Set(partsOf(text).flatMap((part, i) => (part.space ? [] : [keyOf(i, part)]))),
@@ -160,17 +169,28 @@ export const DictationMirror = ({ text, ref }: { text: string; ref: Ref<HTMLDivE
     tail -= 1;
     if (!parts[tail].space) words += 1;
   }
+  const head = text.slice(0, parts[tail]?.at);
+  // Words the person has edited since are theirs.
+  const { from, to } = dictated?.text === text ? dictated : { from: 0, to: 0 };
   return (
     <div ref={ref} className="hx-voice-mirror" aria-hidden="true">
-      {parts
-        .slice(0, tail)
-        .map((part) => part.text)
-        .join('')}
+      {head.slice(0, from)}
+      {from < to && from < head.length && (
+        <span className="hx-voice-word" data-provisional="true">
+          {head.slice(from, to)}
+        </span>
+      )}
+      {head.slice(Math.max(from, to))}
       {parts.slice(tail).map((part, i) => {
         if (part.space) return part.text;
         const key = keyOf(tail + i, part);
         return (
-          <span key={key} className="hx-voice-word" data-fresh={before.has(key) ? undefined : 'true'}>
+          <span
+            key={key}
+            className="hx-voice-word"
+            data-fresh={before.has(key) ? undefined : 'true'}
+            data-provisional={part.at >= from && part.at < to ? 'true' : undefined}
+          >
             {part.text}
           </span>
         );

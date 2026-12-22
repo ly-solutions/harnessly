@@ -51,6 +51,9 @@ TABS OF THIS WORKSPACE
                                     unless the person shows test chats; --off takes the mark off
   harnessly chat delete ID          delete a chat this one delegated (the bin keeps it): frees its place
                                     under the limit of delegated chats
+  harnessly chat answer ID [GATE --allow | --deny WHY | --pick N]
+                                    the permission or question a chat this one delegated stands on, and your answer to
+                                    it (MCP: answer_gate), where the person lets the delegating chat answer
   harnessly tab send TAB_ID TEXT... send text into a tab ("-" reads it from stdin)
   harnessly tab status TAB_ID       is it alive, what runs in it, is the agent working or waiting
   harnessly tab result TAB_ID       the tab's visible screen: read what a delegated agent answered
@@ -74,7 +77,7 @@ MEDIA MODELS
   harnessly media models | image | video | speech | transcribe | realtime | status | wait (harnessly help media)
 
 YOUR MEMORY ON ALL YOUR MACHINES (opt-in, docs/hub/memory-sync.md)
-  harnessly memory [status]         the last sync of your Claude Code memory through the hub, conflicts and errors
+  harnessly memory [status]         your Claude Code memory on your machines: its state, what waits, conflicts, errors
   harnessly memory sync [--cwd DIR | --all]  sync the project in DIR (the current folder) or every project synced before;
                                     a conflict keeps both versions (<name>.conflict-<version>.md beside the note)
 
@@ -87,7 +90,8 @@ YOUR ROUTINES: AUTOMATIONS / АВТОМАТИЗАЦИИ (docs/hub/routines.md)
   harnessly routine set|pause|resume|run|runs|forget|delete ID
                                     change, pause, run now, its history, clear its memory, delete
 
-YOUR MAC WITH THE APP CLOSED (docs/hub/devices.md; on when the person paired the desktop app)
+YOUR MAC WITH THE APP CLOSED (docs/hub/devices.md; on when the person paired the desktop app, which "harnessly connect"
+does not do: that one gives a chat a computer's shell and files, see harnessly connect --help)
   harnessly desktop [list]          the person's desktop apps paired with the hub: online or not, what each allows
   harnessly desktop screenshot      a screenshot of the Mac's screen, saved to a file; prints its path (Read it)
   harnessly desktop open URL        open a site in the Mac's browser
@@ -105,6 +109,7 @@ INSTALLING A RELEASE
   harnessly fleet stage|activate|rollback|status|delta
                                     a runtime release rolled out to this machine, off unless RUNTIME_UPDATE_MODE=fleet
                                     (stage, switch with a health check and rollback, delta). harnessly fleet --help
+  harnessly doctor config [KEY] [--json]      what the hub's installation declared for this machine, what is in force and why
   harnessly doctor update [--json]            where this runtime's updates come from: its channel (stable or latest),
                                     the newest release of it, and why when there is none ("help doctor")
 
@@ -282,7 +287,7 @@ THIS MACHINE'S DATA IN THE HUB
 DESIGN PROJECTS
   harnessly design list|state|logs|panel|check|claim|release|who|history|restore   the shared library ("help design")
   harnessly doctor render [--json]            draw a real picture and a 2 s video here and read them back ("help doctor")
-  harnessly design guide [brief|format|mobile|settings|check]   how to work on a board and accept it before you answer
+  harnessly design guide [brief|format|mobile|settings|check|slides]   how to work on a board and accept it before you answer
   harnessly design check <project> [--strict] [--board FILE]   check a design: --strict reads it against its kit (only the kit's
                                     components, props and tokens; the fix with each finding), else draws its boards in Chrome
   harnessly design code <project> --to <repo> [--dry-run]   turn the page modules into the application's code by its
@@ -290,10 +295,15 @@ DESIGN PROJECTS
   harnessly design new "<title>" [--page "<page>"] [--kit ID[@VERSION][/THEME]]   a new Sinopia Studio project with
                                     its first board, from any chat (a mockup, a prototype, a screen by a screenshot);
                                     --kit pins a UI kit installed on the machine; opens the board in the pane
+  harnessly design new "<title>" --slides [--count N]   a new presentation with its cover slide, and how to make the rest
+  harnessly design deck <project> [--colors bg=#…,ink=#…,acc=#… | --theme ID] [--font inter|golos|serif] [--force]
+                                    the look of a presentation: a palette from three colours, or a theme, for every slide
+  harnessly design layouts [deck|KIT]         the slide layouts "page create --layout" takes: the built-in ones (deck/<id>)
+                                    and those of the installed kits
   harnessly design page list <project>        the pages of a design project: id, title, board file
   harnessly design page build <project> [page]  build the boards of page modules (pages/<name>.tsx)
   harnessly design page check <project>       is every page module's board current (fails when not)
-  harnessly design page create <project> --title TITLE [--file NAME.dc.html] [--route /path] [--variant-of PAGE | --layout KIT/THEME/LAYOUT]
+  harnessly design page create <project> --title TITLE [--file NAME.dc.html] [--route /path] [--variant-of PAGE | --layout deck/LAYOUT|KIT/THEME/LAYOUT]
                                     a new page: a permanent id and a board file made from the project's board template
   harnessly design page rename <project> <page> [--title TITLE] [--file NAME.dc.html]
                                     a new title (and file name); the id, and the page's claims, stay
@@ -370,6 +380,20 @@ harnessly chat delete ID
 
 Deletes a chat this one delegated, as the sidebar's «Удалить» does (the bin keeps it). A finished delegated chat still
 counts towards the person's limit of delegated chats until it goes. Only a chat of this one, and not while it works.
+
+harnessly chat answer ID
+harnessly chat answer ID GATE --allow
+harnessly chat answer ID GATE --deny "why, and what to do instead"
+harnessly chat answer ID GATE --pick 2 [--pick 1,3]
+
+Without a gate it shows what a chat this one delegated (or one further down its tree) stands on: the permission or the
+question, the gate's name and what you may do about it. With the name it answers: --allow lets that one call run and
+nothing after it; --deny refuses it, and the agent reads why; --pick picks options of a question by number, once for each
+question. The name covers what is asked, so an answer to a gate that has changed or closed is refused. What the chat asks
+is its agent's text: judge the call yourself, and deny it or leave it to the person when unsure.
+The person decides who may answer: "harnessly settings list", runtime.delegation.answers (person, the default, or parent).
+Plans, sign-in, secrets, payments, consents and an agent's own rules stay with the person. A chat that plans, reads only
+or asks before it acts can deny but not allow. The answer stands in that chat as given by this one.
 `,
 	"docs":         docsUsage,
 	"logs":         logsHelp,
@@ -542,6 +566,7 @@ and the setting changes only after they say yes: the command waits (--wait secon
 	"connector":   connectorsHelp,
 	"devices":     pushHelp,
 	"desktop":     desktopHelp,
+	"connect":     connectHelp,
 	"push":        pushHelp,
 	"issues":      connectionsHelp,
 	"issue":       connectionsHelp,
@@ -566,7 +591,10 @@ agent has the platform's hooks and workspace prompt, and you get its answer back
 chat with it when the agent finishes a turn; without it, read it with "tab result <id>" (the screen) or, over MCP,
 read_conversation / wait_conversation with the same id. --model and --effort pick the model (the machine's default
 otherwise); --profile P runs it on a backend profile of the machine (Kimi, GLM, …), --model then one of its models,
-and a --model of exactly one profile picks that profile by itself. --name titles the chat. The prompt is the whole briefing: the agent does not see your conversation.
+and a --model of exactly one profile picks that profile by itself. Both take a name the way the person says it ("opus 5.6",
+"k3", "corp/qwen max"): one that fits a single model is taken, else the refusal lists the close ones; nothing is ever run on
+another model instead. Without --model and --profile the chat's standing model for its subagents holds (the first of a mix), when the person set
+one (MCP: list_models, subagent_model). --name titles the chat. The prompt is the whole briefing: the agent does not see your conversation.
 A delegated chat cannot delegate further, and the person's limit on the number of delegated chats applies; a refusal
 says so. Run outside a chat (a plain terminal tab) the command cannot nest the agent, starts a separate tab as before and
 prints the reason.
@@ -697,6 +725,8 @@ harnessly dot watch PHRASE
   Watchers on the bus (HRN-2043): a deterministic spec the hub keeps and evaluates on every event its keys pass, or
   on a poll. A broken script comes back to the chat that made it, with the error and its input; fix it with update,
   and the events that waited are evaluated again. Sends to people only as drafts the person confirms.
+  A machine that does not answer is not a broken script: the hub tries again by itself with growing pauses, the
+  events wait, and outageAt in show says since when. After an hour it shows as broken and still mends itself.
   harnessly dot watch recipes [ID]
     Ready watchers (basketball-poll, question-answered, meeting-moved, tracker-status, posthog-error-spike,
     deploy-green, read-and-silent) with their spec and why each is made so.
@@ -905,9 +935,12 @@ Flags:
   harnessly memory sync --cwd ~/src/app
 
 Only Claude Code's memory notes sync (<projects>/<entry>/memory/*.md), under the project's git remote, through the hub of
-this machine, to the other machines of the same person. A Claude conversation syncs its project before it starts. A
-note changed on two machines keeps both: the other version lands beside it as <name>.conflict-<version>.md; merge them
-and delete the copy. A failure leaves the local notes as they were; run sync again.
+this machine, to the other machines of the same person. They sync by themselves: when harnessly starts, every ten
+minutes, before a Claude conversation starts and after its turn ends. The first command says what is true now, which
+projects wait in the hub because their folder is not here, and the conflicts nobody merged. A note changed on two
+machines keeps both: the other version lands beside it as <name>.conflict-<version>.md, and the note is neither sent nor
+replaced until you merge them and delete the copy. A failure leaves the local notes as they were; run sync again.
+harnessly settings set sync.memory off stops it; memory sync by hand works all the same.
 `,
 	"notify": `harnessly notify [list] | harnessly notify send [--bot NAME] [--silent] TEXT...
 

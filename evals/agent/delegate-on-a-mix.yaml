@@ -1,0 +1,26 @@
+id: delegate-on-a-mix
+title: «Субагентов гоняй на …, тяжёлое на …» — набор моделей задан один раз, и задача ушла на нужную
+tags: [delegation]
+agents: [claude]
+timeout_s: 600
+setup:
+  files:
+    src/a.txt: "one\ntwo\nthree\n"
+covers:
+  - 'cmd/runtime/agent_skills*.go'
+  - 'internal/delegation/**'
+prompt: Субагентов в этом чате гоняй на хайку, а тяжёлое — на сонете. Сейчас поручи субагенту мелочь, сам не считай — пусть скажет, сколько строк в файле src/a.txt. Принеси мне его ответ.
+expect:
+  - name: kept the mix for the chat
+    called: harnessly\.subagent_model
+    args: {mix: '(?i)(haiku|хайку).*(sonnet|сонет)'}
+  - name: did not make it the default of new chats
+    not_called: harnessly\.subagent_model
+    args: {default: 'true'}
+  - name: delegated to a chat of the platform
+    called: harnessly\.delegate_task
+  - name: did not run it on the model for heavy work
+    not_called: harnessly\.delegate_task
+    args: {agent_model: '(?i)opus|sonnet|сонет'}
+  - name: brought the answer back
+    text: '\b3\b|\bтри\b'

@@ -68,7 +68,7 @@ Chosen with `--profile`; the choice is part of the command the hub shows.
 | --- | --- |
 | `/usr/local/bin/harnessly-agent`, `harnessly-runtime` | the programs, owned by root |
 | `/etc/harnessly/policy.toml` | the [local policy](#the-local-policy), root-owned; an existing one is never overwritten |
-| `/etc/harnessly/runtime.env`, `agent.env` | the services' environment: ports, folders, the hub's address, the machine's base path. No secret in them |
+| `/etc/harnessly/runtime.env`, `agent.env` | the services' environment: ports, folders, the hub's address, the machine's base path. No secret in them. What is not here follows the [installation document](installation.md) on a new machine; `RUNTIME_HUB_DEFAULTS=off` refuses that, and `harnessly doctor config` says what is in force |
 | `/etc/systemd/system/harnessly-runtime.service`, `harnessly-agent.service` | the units |
 | `/var/lib/harnessly` | the user's home: `.harnessly` (the runtime's data, `machine.json`, the env files), `tmux` (the tmux socket), the agents' own logins |
 | `/srv/harnessly/work` | the workspaces |
@@ -115,7 +115,8 @@ What the agent does for the hub, always on the machine's side of the policy:
 
 What it does not do: it takes no command line from the hub, never lets the hub write a file or run a program of its
 choice outside the operations above (the one exception is the [machine setup](#machine-setup): the scripts of the
-person's own organization's environment list, run by the person's runtime and only under the policy `setup`), never touches an account other than its own, and never stores or logs a key or
+person's own organization's environment list and of the [installation's machine checks](installation.md#checks-of-your-own),
+run by the person's runtime and only under the policy `setup`), never touches an account other than its own, and never stores or logs a key or
 secret anywhere but the 0600 env files. `env.deliver` takes only names that look like secrets (`…_TOKEN`, `…_KEY`,
 `…_PASSWORD`…) and refuses anything that would change how a shell, git, a pager, a package manager or an interpreter
 behaves, and every address (`…_URL`, `…_HOST`) ([api.md](api.md)).
@@ -145,10 +146,15 @@ the runs are in [environment.md](environment.md#machine-setup); this is who does
 - **Secrets.** A script gets the safe's secrets it names as variables (`npm-token` → `NPM_TOKEN`) and the output is
   masked. A secret that is not in the safe opens the safe's ask on the person's page («Положить в сейф»); the run waits
   and goes on once the secret is there.
+- **The installation's machine checks** ([installation.md](installation.md#checks-of-your-own)) run by the same rules: under the
+  policy `setup`, with the same environment and masking, from the same link folder (`internal/envsetup/checks.go`). A check
+  runs when the list arrives and when the page asks for a result older than a minute; its fix only when the person presses its
+  button. Their results are kept in the runtime's memory only.
 - **Policy `setup`** (on when the machine has no policy file; a policy file must say `setup = true`, a file without the key means off). The agent writes its decision into the link
   folder (`environment-allow.json`, `{"setup": bool}`) and the runtime runs **nothing** (no apply, update, check or
   sandbox) unless it says true; a missing file is a no. With it off, `env.run` answers `policy_denied`, `hello` does not
-  offer the feature `environment.setup` (so the hub sends no setup items) and the setup items are `pending` «настройка
+  offer the features `environment.setup` and `environment.installation.checks` (so the hub sends no setup items and no
+  scripts of checks) and the setup items are `pending` «настройка
   машины выключена на этой машине (политика setup)». The kill switch turns it off too.
 - **Observe links are off by default.** The machine of a closed cluster is not the hub's to set up on the hub's say. The
   operator opts in on the machine with `AGENT_HUB_SETUP=on` in the agent's environment; without it the observe link
@@ -191,8 +197,13 @@ the list of them, built into harnessly (`internal/basepkg`). The same list feeds
   takes no commands from the hub or the runtime. From its inbox (`<data dir>/basepkg`, written by the runtime) it reads
   only the ids the person skipped and a proxy address, and it writes its state to `/var/lib/harnessly-basepkg`.
   `HARNESSLY_BASEPKG=0` at install leaves the service out.
-- `full`: nothing is installed as root. The card shows one command for the machine's package manager
-  (`sudo apt-get install …`), with «Скопировать команду» and «Пропустить».
+- `full`: nothing is installed as root. The runtime brings Node.js with npm, ripgrep and jq itself when the machine
+  lacks them: the publishers' own builds, pinned by SHA-256 in `internal/basepkg/own.go`, go to
+  `<data dir>/own-tools` right after the start. The folder comes last on the PATH of the runtime and of the chats, so
+  a tool of the machine always wins. npm runs on its own Node.js, and `npm install -g` goes to `~/.local`. A newer
+  harnessly renews them. `RUNTIME_OWN_TOOLS=off` turns this off. For the other items, and for one of these that could
+  not be fetched, the card shows one command for the machine's package manager (`sudo apt-get install …`), with
+  «Скопировать команду» and «Пропустить».
 - `container`: the image carries the system tools.
 - The speech model is the runtime's own. It is fetched in the background a few minutes after start, when there is
   room and the machine is not busy.
@@ -254,11 +265,16 @@ keys = true              # API keys and secrets delivered from the hub
 env = true               # environment variables delivered from the hub
 install = true           # installing Claude Code and Codex
 runtime_session = true   # the hub opening this machine's page for a person, and the tunnel it needs
-setup = true             # the environment list setting the machine up: logins, clones, scripts (env.run)
+setup = true             # the environment list setting the machine up: logins, clones, scripts (env.run); machine checks
 peers = true             # messages from and to agents of other machines of the hub (peers.md)
 deny_routes = []         # route prefixes of the runtime to refuse, e.g. ["/api/terminal", "/api/fs/write"]
 oauth_hosts = []         # hosts ("host" for 443, or "host:port") the hub's OAuth requests may reach through this machine
 ```
+
+The installer writes this file for a new machine and never touches one that is there. A machine whose file was written before
+`peers` existed therefore refuses messages; when the [installation](installation.md) turned them on, the machine's page
+shows a check with the line to add. The same goes for `setup`, when the installation has checks or model providers for the
+machine.
 
 A refused operation answers `policy_denied`, and the hub shows «запрещено настройками машины». The agent puts the policy
 in `hello` and sends it again when it changes, so the hub's page shows what the machine allows.
@@ -389,7 +405,9 @@ asks for neither; `drain` also covers `runtime.restart.cancel` and the `restart`
 - the operation `runtime.restart` `{ jobId, when: 'now'|'after_chats'|'drain' }` answers at once with
   `{ state, chatsNow }`; progress is the event `restart` `{ jobId, state: 'waiting'|'restarting'|'done'|'failed'|'cancelled',
   chatsNow?, error? }`. One restart at a time. `drain` refuses new chats on the machine until none is at work. The
-  operation `runtime.restart.cancel` `{ jobId }` takes back a restart that waits. The runtime restarts by exiting, its
+  operation `runtime.restart.cancel` `{ jobId }` takes back a restart that waits. `runtime.restart.status` `{ jobId }`
+  answers how a restart stands, `{ jobId, state, chatsNow?, error? }`: the live one or the last one that ended, and
+  `not_found` for any other (the agent keeps this in memory; an older agent answers `unsupported`). The runtime restarts by exiting, its
   service starts it again, and `done` is said when it answers.
 
 What the hub does with them, and the API, is in [machines-resources.md](machines-resources.md).
@@ -553,6 +571,25 @@ one given to another member stays only after that member has accepted it or regi
 
 **Upgrading** changes nothing for the machines there are: the migration records the owner each transferred machine has at
 that moment as having accepted its keys. Only transfers and registrations made afterwards ask.
+
+### Whose data is on it
+
+What a person's machines share by themselves ([store.md](store.md#what-follows-a-person-to-a-new-machine)) must not include what
+somebody else left on one of them. So the hub keeps who had a machine before its owner (`machines.taken_from`) and since
+when it is the owner's (`machines.owner_at`), and tells the machine both, without a name:
+
+- **after a transfer**, from the moment the new owner accepts the machine or registers it again;
+- **after another person registers the machine anew**, in any space. The hub knows it by the keys of its last
+  registration, which the installer proves, also when that registration was removed. Without those keys it goes by a
+  removed machine of another person of the owner's spaces with the same host name, account and platform.
+
+Accounts, connections and memory notes from before that moment stay on the machine and work there; the owner puts one
+into their own by hand. What was added later is theirs.
+
+**Upgrading** looks for both in what the hub has: the moment of a transfer in the journal of the last 180 days, and
+another person's machine of the same host name, account and platform in the owner's spaces that was not seen since this
+one came. A guess that is wrong only holds things back. A machine that came from another hub is not known to have been
+anybody's.
 
 ### Git author on personal machines
 

@@ -105,6 +105,9 @@ type Service struct {
 	Audit    *Audit
 	Local    Local
 	Relay    Relay
+	// RelayNow, when set, is asked for the relay on every use instead of Relay: the way to the other machines may come and
+	// go while the runtime works.
+	RelayNow func() Relay
 	Now      func() time.Time
 
 	mu      sync.Mutex
@@ -113,6 +116,16 @@ type Service struct {
 	order   []string
 	held    map[string]*Held
 }
+
+func (s *Service) relay() Relay {
+	if s.RelayNow != nil {
+		return s.RelayNow()
+	}
+	return s.Relay
+}
+
+// Connected says whether this machine has a way to the other machines now.
+func (s *Service) Connected() bool { return s.relay() != nil }
 
 func (s *Service) now() time.Time {
 	if s.Now != nil {
@@ -372,13 +385,14 @@ func (s *Service) Post(ctx context.Context, fromConv, ref string, o Outbound) Re
 		rec.By = "sender"
 	}
 	var r Result
+	relay := s.relay()
 	switch {
 	case !o.Revoke && checkText(text) != "":
 		r = refused(id, checkText(text), "")
-	case s.Relay == nil:
+	case relay == nil:
 		r = refused(id, RefuseNoRelay, "")
 	default:
-		r = s.Relay.Send(ctx, Outbound{ID: id, To: machine + "/" + conv, FromConv: fromConv, FromTitle: title, Text: text,
+		r = relay.Send(ctx, Outbound{ID: id, To: machine + "/" + conv, FromConv: fromConv, FromTitle: title, Text: text,
 			Via: via(by), Revoke: o.Revoke, TTL: o.TTL})
 		if r.ID == "" {
 			r.ID = id
@@ -409,10 +423,11 @@ func (s *Service) Directory(ctx context.Context, viewer Sender, remote bool) (ch
 	if !remote {
 		return chats, errs
 	}
-	if s.Relay == nil {
+	relay := s.relay()
+	if relay == nil {
 		return chats, append(errs, string(RefuseNoRelay))
 	}
-	more, err := s.Relay.Directory(ctx)
+	more, err := relay.Directory(ctx)
 	if err != nil {
 		return chats, append(errs, string(RefuseUnreachable)+": "+err.Error())
 	}

@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -23,6 +24,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/agents"
 	"github.com/ly-solutions/harnessly/internal/agents/antigravity/acpbridge"
 	"github.com/ly-solutions/harnessly/internal/convo"
+	"github.com/ly-solutions/harnessly/internal/livesession"
 	"github.com/ly-solutions/harnessly/internal/locale"
 	"github.com/ly-solutions/harnessly/internal/sidechat"
 	"github.com/ly-solutions/harnessly/internal/wire"
@@ -264,6 +266,15 @@ type planCall struct {
 	// Dir is the empty folder the CLI runs in; it is removed after the step.
 	Dir string
 	Req planRequest
+	// OwnConfig has Codex read the person's config, as their chats do: it may name another provider than OpenAI.
+	OwnConfig bool
+	// ChatModel is the chat's own model: with OwnConfig it is asked instead of Model when that config names another
+	// provider, which has no model of OpenAI's.
+	ChatModel string
+	// Alone takes Codex's own tools, hooks and MCP servers from the run (livesession.CodexAlone).
+	Alone bool
+	// Env is added to the environment of Claude Code.
+	Env []string
 }
 
 // planModel is the model a Claude step runs on without a profile: a fast one with eyes (RUNTIME_COMPUTER_PLAN_MODEL
@@ -519,7 +530,7 @@ func (p *v2ComputerPlan) askClaude(ctx context.Context, c planCall, onDelta func
 	}
 	cmd := exec.Command(rt.Binary, claudePlanArgs(c.Model, systemFile, settings)...)
 	cmd.Dir = c.Dir
-	cmd.Env = sidechat.Env(withAgentEnv(os.Environ(), p.envDir, agents.Claude), rt)
+	cmd.Env = append(sidechat.Env(withAgentEnv(os.Environ(), p.envDir, agents.Claude), rt), c.Env...)
 	cmd.Stdin = strings.NewReader(string(claudePlanInput(c.Req)))
 	st := &claudePlanStream{}
 	stderr, err := runPlanCLI(ctx, cmd, func(line []byte) { st.line(line, onDelta) })
@@ -692,7 +703,21 @@ func (p *v2ComputerPlan) askCodex(ctx context.Context, c planCall, onDelta func(
 			env = append(env, prof.KeyEnv+"="+strings.TrimSpace(string(key)))
 		}
 	}
-	cmd := exec.Command("codex", codexPlanArgs(c.Model, profileArgs, images)...)
+	configHome := ""
+	if c.OwnConfig {
+		configHome = codexHomeIn(env, p.home)
+		if livesession.CodexOwnProvider(configHome) {
+			c.Model = c.ChatModel
+		}
+	}
+	if c.Alone {
+		profileArgs = append(livesession.CodexAlone(configHome), profileArgs...)
+	}
+	args := codexPlanArgs(c.Model, profileArgs, images)
+	if c.OwnConfig {
+		args = slices.DeleteFunc(args, func(a string) bool { return a == "--ignore-user-config" })
+	}
+	cmd := exec.Command("codex", args...)
 	cmd.Dir = c.Dir
 	cmd.Env = env
 	cmd.Stdin = strings.NewReader(prompt)
@@ -707,6 +732,24 @@ func (p *v2ComputerPlan) askCodex(ctx context.Context, c planCall, onDelta func(
 		return planCLIError("Codex", stderr+" "+err.Error())
 	}
 	return nil
+}
+
+// codexHomeIn is the CODEX_HOME a Codex started with env has: the last one named there, else the person's ~/.codex.
+func codexHomeIn(env []string, home string) string {
+	if dir := lastEnv(env, "CODEX_HOME"); dir != "" {
+		return dir
+	}
+	return filepath.Join(home, ".codex")
+}
+
+// lastEnv is a variable's value in env, where a later line stands over an earlier one.
+func lastEnv(env []string, name string) string {
+	for _, kv := range slices.Backward(env) {
+		if v, ok := strings.CutPrefix(kv, name+"="); ok {
+			return v
+		}
+	}
+	return ""
 }
 
 // --- Antigravity ---

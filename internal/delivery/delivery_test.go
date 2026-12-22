@@ -42,7 +42,12 @@ func TestARecordTravelsInOneLink(t *testing.T) {
 	if strings.ContainsAny(link, " ()\"'<>[]{}") {
 		t.Fatalf("the link breaks the tool result's link finder: %s", link)
 	}
-	out, ok := LinkIn([]string{"https://example.com/x", link})
+	found := LinksIn([]string{"https://example.com/x", link})
+	ok := len(found) == 1
+	var out Info
+	if ok {
+		out = found[0]
+	}
 	if !ok || out != in {
 		t.Fatalf("got %+v %v", out, ok)
 	}

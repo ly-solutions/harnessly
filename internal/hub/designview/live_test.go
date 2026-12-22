@@ -319,3 +319,25 @@ func TestLiveSlowReaderDoesNotHoldBackTheProject(t *testing.T) {
 		t.Fatal("the live folder did not catch up")
 	}
 }
+
+// A link to some pages reads the store by the same rule as from a machine: neither a hidden page's source nor the list
+// of all pages is given, live or pinned.
+func TestServeHidesTheSourcesOfHiddenPages(t *testing.T) {
+	files := deckFiles("<main class=\"board\">two</main>")
+	files["project/canvas.json"] = `{"boards":["one","two"]}`
+	files["project/pages/two.tsx"] = `export default () => null`
+	room := newMemRoom()
+	rev := room.commit(files)
+	v := liveView(t, map[string]*memRoom{"space": room}, 12)
+	for _, pinned := range []bool{false, true} {
+		for file, want := range map[string]int{"one.dc.html": 200, "two.dc.html": 404, "canvas.json": 404, "pages/two.tsx": 404} {
+			w := httptest.NewRecorder()
+			if err := v.Serve(w, httptest.NewRequest("GET", "/", nil), "space", "deck", rev, strings.Split(file, "/"), []string{"one.dc.html"}, pinned); err != nil {
+				t.Fatal(err)
+			}
+			if w.Code != want {
+				t.Errorf("%s, pinned %t: %d, want %d", file, pinned, w.Code, want)
+			}
+		}
+	}
+}

@@ -3,7 +3,7 @@
 // place. The card is the view's own («Что здесь поправить?»): the layer, under the view's section, reaches it.
 import { useEffect, useRef, useState } from 'react';
 import type { IDrawLayerApi, IDrawLayerProps } from '@/next/features/designly/draw/draw-layer';
-import DrawPalette from '@/next/features/designly/draw/palette';
+import DrawPalette, { DrawLeft } from '@/next/features/designly/draw/palette';
 import { captureDrawing } from '@/next/features/designly/draw/send';
 import { drawingBox } from '@/next/features/designly/draw/shapes';
 import { keepPickTool, readPickTool, useDrawing } from '@/next/features/designly/draw/use-drawing';
@@ -173,7 +173,8 @@ export const useDrawTool = (o: IDrawToolOptions) => {
 
   const mode = active && tool !== PICK_TOOL.block ? tool : null;
   /** The layer is there while a tool is on or something drawn or pulled stays. */
-  const layerShown = mode !== null || drawing.shapes.length > 0 || drawing.area !== null;
+  const marked = drawing.shapes.length > 0 || drawing.area !== null;
+  const layerShown = mode !== null || marked;
   const layerProps: Omit<IDrawLayerProps, 'frame' | 'origin'> = {
     drawing,
     mode,
@@ -184,7 +185,13 @@ export const useDrawTool = (o: IDrawToolOptions) => {
       void openCard('area', rect);
     },
   };
-  const palette = mode === PICK_TOOL.draw ? <DrawPalette drawing={drawing} onDone={finish} /> : null;
+  // Without the palette the marks still lie over the page: what they are and how to remove them is said there too.
+  const palette =
+    mode === PICK_TOOL.draw ? (
+      <DrawPalette drawing={drawing} onDone={finish} />
+    ) : marked ? (
+      <DrawLeft onClear={drawing.clear} />
+    ) : null;
   return {
     tool,
     on: tool === PICK_TOOL.block ? o.pickOn : active,

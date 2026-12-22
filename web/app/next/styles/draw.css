@@ -200,6 +200,14 @@
   width: 9px;
   height: 9px;
 }
+.hx-draw-pal__left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  color: var(--hx-fg-2);
+  font-size: var(--hx-text-sm);
+}
 .hx-draw-pal__done {
   margin-left: 4px;
 }

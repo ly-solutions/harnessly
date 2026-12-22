@@ -13,14 +13,14 @@ import {
   type PointerEvent,
   type ReactNode,
 } from 'react';
-import type { MachineId } from '@/next/protocol/v2';
+import type { ConvId, MachineId } from '@/next/protocol/v2';
 import { t } from '@/next/i18n';
-import Icon from '@/next/ui/icon';
 import { cellsSelection, MAX_ROWS, type IFileSelection } from '@/next/features/pane/file-selection';
 import FileHistory from '@/next/features/pane/file-history';
 import { addressOf, columnName } from '@/next/features/pane/sheet/sheet-names';
 import type { TSheetFile } from '@/next/features/pane/sheet/sheet-api';
 import { plainNumber } from '@/next/features/pane/sheet/sheet-format';
+import FileFailed from '@/next/features/pane/file-failed';
 import { useSheetFile } from '@/next/features/pane/sheet/use-sheet-file';
 import { SAVE, SaveConflict, SaveWord } from '@/next/features/pane/file-save-state';
 import {
@@ -46,6 +46,7 @@ import {
 
 export interface ISheetViewProps {
   machine: MachineId;
+  conv: ConvId;
   path: string;
   src: string;
   name: string;
@@ -73,6 +74,7 @@ const START: ISelection = { anchor: { row: 0, column: 0 }, focus: { row: 0, colu
 
 const SheetView = ({
   machine,
+  conv,
   path,
   src,
   name,
@@ -82,7 +84,7 @@ const SheetView = ({
   place,
   onPlaced,
 }: ISheetViewProps) => {
-  const file = useSheetFile({ machine, path, src, name, kind });
+  const file = useSheetFile({ machine, conv, path, src, name, kind });
   const { shape, rowOf, rowsOf, edit, version } = file;
   const scroller = useRef<HTMLDivElement | null>(null);
   const grid = useRef<HTMLDivElement | null>(null);
@@ -400,13 +402,15 @@ const SheetView = ({
 
   if (file.failed !== null)
     return (
-      <div className="hx-media__failed" role="status">
-        <Icon name="file-spreadsheet" />
-        <span className="hx-media__failed-title">{t('next.sheet.failed')}</span>
-        <a className="hx-media__failed-save" href={saveHref} download>
-          {t('next.delivered.save')}
-        </a>
-      </div>
+      <FileFailed
+        machine={machine}
+        conv={conv}
+        path={path}
+        fault={file.failed}
+        title={t('next.sheet.failed')}
+        saveHref={saveHref}
+        onRetry={file.reload}
+      />
     );
 
   /** The cell an event in the grid happened on. One listener on the grid, not one on each cell drawn. */

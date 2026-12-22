@@ -15,13 +15,14 @@ import (
 	"unicode/utf8"
 
 	"github.com/ly-solutions/harnessly/internal/hub/auth"
+	"github.com/ly-solutions/harnessly/internal/hub/dbblobs"
 	"github.com/ly-solutions/harnessly/internal/hub/httpx"
 	"github.com/ly-solutions/harnessly/internal/hub/store"
 )
 
 // The person's dictation recordings («Записи» of the composer, docs/hub/voice-takes.md): what the browser keeps
 // goes here once a take is over, so it outlives the browser and the machine. The audio is kept voiceAudioKept, the text
-// for good. The API is the cluster gateway's (src/cluster/voice-takes.ts), under the workspace's platform API, and only
+// for good; it lies in the row, or in the hub's bucket with HUB_DB_BLOBS=s3 (internal/hub/dbblobs). The API is the cluster gateway's (src/cluster/voice-takes.ts), under the workspace's platform API, and only
 // ever of the signed-in person's own takes (HUB_VOICE_TAKES; off: 404, the page reads it as «not here»):
 //
 //	GET    <platform api>/voice/takes                                       → {takes}, newest first
@@ -59,7 +60,7 @@ type voiceTake struct {
 	Audio     bool    `json:"audio"`
 }
 
-const voiceCols = `id, machine_id, at, ms, mime, state, text, audio IS NOT NULL`
+const voiceCols = `id, machine_id, at, ms, mime, state, text, (audio IS NOT NULL OR audio_blob IS NOT NULL)`
 
 func scanVoiceTake(sc interface{ Scan(...any) error }) (voiceTake, error) {
 	var t voiceTake
@@ -101,9 +102,9 @@ func (s *Service) serveVoiceTakes(w http.ResponseWriter, r *http.Request, p *aut
 		}
 		httpx.WriteJSON(w, http.StatusOK, map[string]any{"takes": takes})
 	case id != "" && audio && r.Method == http.MethodGet:
-		var enc, mime sql.NullString
-		err := s.db.QueryRow(ctx, `SELECT audio, mime FROM voice_takes WHERE user_id = ? AND id = ?`, user, id).Scan(&enc, &mime)
-		if errors.Is(err, sql.ErrNoRows) || (err == nil && !enc.Valid) {
+		var enc, blob, mime sql.NullString
+		err := s.db.QueryRow(ctx, `SELECT audio, audio_blob, mime FROM voice_takes WHERE user_id = ? AND id = ?`, user, id).Scan(&enc, &blob, &mime)
+		if errors.Is(err, sql.ErrNoRows) || (err == nil && !enc.Valid && !blob.Valid) {
 			httpx.WriteError(w, r, httpx.ErrNotFound)
 			return
 		}
@@ -111,7 +112,16 @@ func (s *Service) serveVoiceTakes(w http.ResponseWriter, r *http.Request, p *aut
 			s.fail(w, r, err)
 			return
 		}
-		raw, err := base64.StdEncoding.DecodeString(enc.String)
+		var raw []byte
+		if enc.Valid { // the row's own audio wins: a replica of an earlier release wrote it over the bucket's
+			raw, err = base64.StdEncoding.DecodeString(enc.String)
+		} else {
+			raw, err = s.blobs.Get(ctx, dbblobs.Voice, user, id, blob.String)
+		}
+		if errors.Is(err, dbblobs.ErrGone) {
+			httpx.WriteError(w, r, httpx.ErrNotFound)
+			return
+		}
 		if err != nil {
 			s.fail(w, r, err)
 			return
@@ -138,7 +148,7 @@ func (s *Service) serveVoiceTakes(w http.ResponseWriter, r *http.Request, p *aut
 
 // voiceExpire empties the audio of the person's takes past voiceAudioKept; their text stays.
 func (s *Service) voiceExpire(ctx context.Context, user string) {
-	if _, err := s.db.Exec(ctx, `UPDATE voice_takes SET audio = NULL WHERE user_id = ? AND audio IS NOT NULL AND at < ?`,
+	if _, err := s.db.Exec(ctx, `UPDATE voice_takes SET audio = NULL, audio_blob = NULL WHERE user_id = ? AND (audio IS NOT NULL OR audio_blob IS NOT NULL) AND at < ?`,
 		user, store.Ms(s.now().Add(-voiceAudioKept))); err != nil && ctx.Err() == nil {
 		s.log.Warn("voice takes: old audio not removed", "err", err)
 	}
@@ -173,16 +183,20 @@ func (s *Service) putVoiceTake(w http.ResponseWriter, r *http.Request, user, id 
 		return
 	}
 	// An empty body keeps a take that has no audio (the text alone).
-	var enc any
+	var enc, blob any
 	if len(raw) > 0 {
-		enc = base64.StdEncoding.EncodeToString(raw)
+		if ref, err := s.blobs.Put(ctx, dbblobs.Voice, user, id, raw); err == nil {
+			blob = ref
+		} else { // moving is off, or the bucket does not answer: the recording is kept all the same
+			enc = base64.StdEncoding.EncodeToString(raw)
+		}
 	}
 	now := store.Ms(s.now())
-	if _, err := s.db.Exec(ctx, `INSERT INTO voice_takes (user_id, id, machine_id, at, ms, mime, state, audio, created_at, changed_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	if _, err := s.db.Exec(ctx, `INSERT INTO voice_takes (user_id, id, machine_id, at, ms, mime, state, audio, audio_blob, created_at, changed_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (user_id, id) DO UPDATE SET machine_id = excluded.machine_id, at = excluded.at, ms = excluded.ms,
-			mime = excluded.mime, state = excluded.state, audio = excluded.audio, changed_at = excluded.changed_at`,
-		user, id, machine, at, ms, mime, state, enc, now, now); err != nil {
+			mime = excluded.mime, state = excluded.state, audio = excluded.audio, audio_blob = excluded.audio_blob, changed_at = excluded.changed_at`,
+		user, id, machine, at, ms, mime, state, enc, blob, now, now); err != nil {
 		s.fail(w, r, err)
 		return
 	}

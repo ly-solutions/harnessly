@@ -27,3 +27,12 @@ func TestDesignExportAsksForThePageAndPrintsItsFile(t *testing.T) {
 		t.Fatal("no page took")
 	}
 }
+
+func TestDesignExportSaysWhatTheFileGoesWithout(t *testing.T) {
+	var last seen
+	env := previewServer(t, `{"job":{"id":"j1","state":"done","note":"«Home» lacks: a.png"},"path":"/tmp/x/Home.html"}`, &last)
+	r := runWith(t, t.TempDir(), env, "", "design", "export", "shop", "Home", "--no-deliver")
+	if r.code != 0 || r.out != "/tmp/x/Home.html\n" || !strings.Contains(r.errs, "a.png") {
+		t.Fatalf("%+v", r)
+	}
+}

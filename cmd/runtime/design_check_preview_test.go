@@ -1,9 +1,12 @@
 package main
 
 import (
+	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +14,52 @@ import (
 	"github.com/ly-solutions/harnessly/internal/design"
 	"github.com/ly-solutions/harnessly/internal/design/ownengine"
 )
+
+// A board draws itself with the engine, which asks for React at the root of the site while the page runs.
+func TestDesignCheckServesTheEngine(t *testing.T) {
+	root := t.TempDir()
+	lib := design.New(design.Config{DataDir: t.TempDir(), LibraryDir: root, Offline: true, Texts: design.Texts{Tag: "test-design", CLI: "acme"}})
+	defer lib.StopWatching()
+	defer lib.StopServer()
+	if err := os.MkdirAll(filepath.Join(root, "demo", design.ProjectDirname), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// A slide's title is its file's name, and "7 %" is a usual title.
+	board := "From 18 % to 7 %.dc.html"
+	if err := os.WriteFile(filepath.Join(root, "demo", design.ProjectDirname, board), []byte("<!doctype html><title>x</title>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	port, err := lib.EnsureServer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	base, stop, err := designCheckPreview(port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stop()
+	for _, at := range []string{"http://127.0.0.1:" + strconv.Itoa(port), base} {
+		res, err := http.Get(at + "/a/demo/p/" + url.PathEscape(board))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = res.Body.Close()
+		if res.StatusCode != http.StatusOK {
+			t.Errorf("a board with a percent sign at %s: %d", at, res.StatusCode)
+		}
+	}
+	site, _, _ := strings.Cut(base, "/m/check/")
+	for _, at := range []string{site, base} {
+		res, err := http.Get(at + "/__vendor/react@18.3.1.js")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = res.Body.Close()
+		if res.StatusCode != http.StatusOK {
+			t.Errorf("React at %s: %d", at, res.StatusCode)
+		}
+	}
+}
 
 func TestDesignCheckPathSandbox(t *testing.T) {
 	if testing.Short() {

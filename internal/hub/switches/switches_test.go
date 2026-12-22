@@ -102,7 +102,12 @@ func TestDefaultOnUntilARowSaysOff(t *testing.T) {
 	if !g.On(ctx, "hub-design-home", "a@example.com", "m1") {
 		t.Fatal("Sinopia's home in one answer is on with no row")
 	}
-	for _, f := range []string{"hub-search", "hub-apps-catalog", "hub-notices", "hub-stats", "hub-projects", "hub-eval", "connections-shared", "client-api", "prompt-launch", "tbot-join", "preview-slot-host", "hub-board-events"} {
+	for _, f := range []string{"connections-shared", "providers-shared"} {
+		if !g.On(ctx, f, "a@example.com", "m1") {
+			t.Fatalf("%s: the person's lists follow them with no row", f)
+		}
+	}
+	for _, f := range []string{"hub-search", "hub-apps-catalog", "hub-notices", "hub-stats", "hub-projects", "hub-eval", "client-api", "prompt-launch", "tbot-join", "preview-slot-host", "hub-board-events"} {
 		if g.On(ctx, f, "a@example.com", "m1") {
 			t.Fatalf("%s is not in DefaultOn: it stays off with no row", f)
 		}
@@ -121,5 +126,40 @@ func TestDefaultOnUntilARowSaysOff(t *testing.T) {
 	}
 	if g.On(ctx, "automation-triggers", "b@example.com", "") {
 		t.Fatal("the * off row must turn the default off for everyone")
+	}
+}
+
+// The installation document answers only when no row speaks.
+func TestDefaultsOfTheInstallation(t *testing.T) {
+	ctx := context.Background()
+	db := open(t)
+	g := New(db, nil).WithDefaults(map[string]bool{"shared": true, "hub-design-home": false, "family-a": true, "family-b": false})
+	if !g.On(ctx, "shared", "a@example.com", "m1") || g.On(ctx, "hub-design-home", "a@example.com", "m1") || !g.On(ctx, "automation-triggers", "", "") || g.On(ctx, "other", "", "") {
+		t.Fatal("the document is over the built-in answer and leaves the rest alone")
+	}
+	if got := g.ByPrefix(ctx, "family-", "a@example.com", "m1"); !reflect.DeepEqual(got, []string{"a"}) {
+		t.Fatalf("by prefix: %v", got)
+	}
+	for _, w := range []struct{ person, machine string }{{"", ""}, {"a@example.com", ""}} {
+		if err := g.Set(ctx, "shared", w.person, w.machine, false, "", "test"); err != nil {
+			t.Fatal(err)
+		}
+		if g.On(ctx, "shared", "a@example.com", "m1") {
+			t.Fatalf("the row %+v must win", w)
+		}
+		if err := g.Remove(ctx, "shared", w.person, w.machine); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := g.Set(ctx, "family-a", "", "", false, "", "test"); err != nil {
+		t.Fatal(err)
+	}
+	if got := g.ByPrefix(ctx, "family-", "a@example.com", "m1"); len(got) != 0 {
+		t.Fatalf("a row turns a default off by prefix too: %v", got)
+	}
+	gone, cancel := context.WithCancel(ctx)
+	cancel()
+	if g.On(gone, "shared", "z@example.com", "m9") {
+		t.Fatal("a table that cannot be read means off, whatever the document says")
 	}
 }

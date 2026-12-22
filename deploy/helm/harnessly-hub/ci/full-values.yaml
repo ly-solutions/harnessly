@@ -22,6 +22,14 @@ oidc:
     clientId: harnessly
 secrets:
   HUB_SMTP_URL: smtp://user:password@mail.example.com:587
+installation:
+  schemaVersion: 1
+  machines:
+    messages:
+      value: "on"
+      approve: others
+  features:
+    catalog: "on"
 database:
   postgres:
     enabled: true

@@ -21,6 +21,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/ly-solutions/harnessly/internal/upgrade"
 )
 
 const (
@@ -332,6 +334,7 @@ func (u *Updater) Apply(ctx context.Context) error {
 		}
 		news = append(news, n)
 	}
+	u.keepPrevious(out)
 	names := make([]string, 0, len(out))
 	for i, s := range out {
 		if err := os.Rename(news[i], s.Path); err != nil {
@@ -347,6 +350,25 @@ func (u *Updater) Apply(ctx context.Context) error {
 		u.Applied(names)
 	}
 	return nil
+}
+
+// keepPrevious keeps what `harnessly upgrade rollback` would put back in step with this update. A machine nobody ran
+// `harnessly upgrade apply` on has no such files and gets none. Otherwise they become the programs this update
+// replaces: the ones of an earlier upgrade beside programs newer than it would be a mix that never ran together.
+func (u *Updater) keepPrevious(out []stale) {
+	had := false
+	for _, f := range u.Files {
+		if _, err := os.Lstat(f.Path + upgrade.PrevSuffix); err == nil {
+			had = true
+			_ = os.Remove(f.Path + upgrade.PrevSuffix)
+		}
+	}
+	if !had {
+		return
+	}
+	for _, s := range out {
+		_ = os.Link(s.Path, s.Path+upgrade.PrevSuffix)
+	}
 }
 
 // download writes the hub's file next to the installed one and checks it against the manifest.

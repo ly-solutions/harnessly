@@ -4,6 +4,7 @@
 import type {
   AutoContinueWhy,
   Effort,
+  GateAnswer,
   ImageGen,
   MessageRef,
   PermissionMode,
@@ -351,7 +352,15 @@ export interface OriginItem {
   to: string | null;
 }
 
-export type FeedItem = TurnItem | OutgoingItem | ModelSwitchItem | RewoundItem | OriginItem;
+/** A permission or a question of this chat answered by the chat that delegated it: who allowed what, in its place. */
+export interface GateAnswerItem {
+  kind: 'answered';
+  key: string;
+  at: Ms;
+  answer: GateAnswer;
+}
+
+export type FeedItem = TurnItem | OutgoingItem | ModelSwitchItem | GateAnswerItem | RewoundItem | OriginItem;
 
 /** A reference the agent's text mentions: a task, a merge request, a file or a link. */
 export type RefKind = 'task' | 'mr' | 'file' | 'link' | 'chat';

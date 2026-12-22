@@ -90,7 +90,7 @@ and the kill switch are in [hub/machine.md](hub/machine.md).
 | `RUNTIME_API_GUIDE_FILE` | the CLI's API guide served at `/api/cli/api-guide` (default `runtime-static/api-guide.md` beside `RUNTIME_RELEASE_FILE`; no file: the previous runtime's) |
 | `RUNTIME_REACT_SCAN_FILE` | the render inspector script a developer's page may ask for at `/api/react-scan` (unset: none) |
 | `RUNTIME_LAYOUT_KEY` | the runtime config's field holding the workspace's column widths (default `layout`) |
-| `RUNTIME_PEER_RELAY_URL` | the relay of messages to other machines' agents: on a hub's machine its agent, `http://127.0.0.1:<AGENT_PORT>/peers` ([hub/peers.md](hub/peers.md)); unset: messages stay on this machine |
+| `RUNTIME_PEER_RELAY_URL` | the relay of messages to other machines' agents: on a hub's machine its agent, `http://127.0.0.1:<AGENT_PORT>/peers` ([hub/peers.md](hub/peers.md)); unset: a new machine of a hub follows [the installation](hub/installation.md), else messages stay on this machine |
 | `RUNTIME_OWNER_EMAIL` | the owner of automations when the runtime config names none (`automationOwnerEmail`) |
 
 ### tmux, tabs and agents
@@ -126,6 +126,7 @@ and the kill switch are in [hub/machine.md](hub/machine.md).
 | `RUNTIME_TMUX_BIN` | the tmux program the runtime runs (default: the first `tmux` on an absolute `PATH` entry that is a program, not a guard script) |
 | `RUNTIME_CODEX_MEMORY` | `off`, `0` or `false` starts Codex chats without the memory feature this runtime turns on by default; a `features.memories` in the person's own `config.toml` wins |
 | `RUNTIME_CLI_AUTOUPDATE` | `off` leaves the Claude Code and Codex programs alone: the runtime then does not install new versions beside the running one |
+| `RUNTIME_AGENT_NETWORK_CHECK` | `off`, `0` or `false` keeps the machine check from looking whether the models of Claude Code and Codex answer from this machine. The look is one connection to `api.anthropic.com`, `chatgpt.com` or `api.openai.com` when the Settings page opens, with no key and nothing about the person; it is not made for an agent that goes to an address of your own or that has answered in the last 15 minutes |
 | `RUNTIME_MACHINE_NAME`, `RUNTIME_FLEET_ID` | the machine's display name for messages between machines (default the host name) and the id the fleet's gateway knows it by (default the host name made of lowercase letters, digits and dashes) |
 | `RUNTIME_EVAL_NOTICE_FIRST` | `1` answers a choice the agent asks the person with its first option; for an evaluation stand where nobody answers |
 
@@ -224,6 +225,58 @@ consumer-plan support caveat in the image section applies here too.
 | `RUNTIME_PROMPT_HANDOFF_DIR` | the folder the editor script takes its hand-off files from (default `$AGENT_DATA_DIR/prompt-handoff`) |
 | `RUNTIME_PROMPT_HANDOFF_UNKEYED_SOCKET` | the tmux server whose panes' hand-off files carry no server name (default `RUNTIME_TMUX_LEGACY_SOCKET`) |
 | `RUNTIME_PROMPT_HUMAN_EDITOR_VAR` | the variable the editor script finds the person's own editor in, set in front of every Claude launch (the earlier `RUNTIME_HUMAN_EDITOR_VAR` is still read) |
+
+### Chat titles
+
+A chat is called by its first message until its first exchange is over: the first sentence that says something, without
+the greeting, the code and the markup. Then it gets a title, once:
+
+1. the agent's own, where it makes one: Claude Code writes one into its transcript (`ai-title`), and a name given in
+   the agent itself (`/rename` in Claude Code and in Codex) is taken as the person's;
+2. else one small call on the CLI, the account and the backend profile the chat runs on (Haiku for Claude Code, a «mini»
+   model for Codex when the machine has one, Antigravity's own default): the first message and the start of the answer,
+   700 characters of each, no saved session, one call at a time on the machine. Claude Code runs it with no tools, MCP
+   servers, hooks or `CLAUDE.md`, Codex with its tools, hooks, `notify` and MCP servers off, and Antigravity's tool calls
+   are refused. A chat on another vendor's profile, or on a provider set in Codex's own `config.toml`, asks the chat's
+   own model, for there is no cheaper one it surely has;
+3. else the first message stays.
+
+A chat with a title is looked at again only after three new messages of the person's and ten minutes since the last
+look, when fewer than a third of those messages share a word with what the title stands for, never past 70% of the
+plan's window, and at most eight times in its life; the model is told to keep the title unless the subject has clearly
+changed. A title the person wrote, here or in the agent, is never replaced, and neither is the title of a chat another
+chat delegated. A chat keeps its title when it is forked, handed to another agent or moved to another machine.
+
+**Settings → Virtual machines → «Name chats automatically»** (`runtime.autoTitles`, `autoTitles` in `runtime-settings.json`; on by
+default) turns it off for the machine: chats then keep the words of their first message until somebody names them, and
+«Update title» in a chat's menu still works. Turning it on renames nothing by itself: a chat is named when its next turn
+ends.
+
+### The hint of the next message
+
+When the agent has finished and the field is empty, the page may show in it, half transparent, what the person might
+want to write next. Tab takes it into the field (a tap on a phone), typing or Esc hides it, and nothing is ever sent by
+itself. Where it comes from:
+
+1. Claude Code's own [prompt suggestion](https://code.claude.com/docs/en/interactive-mode#prompt-suggestions), read off
+   its input box. harnessly does not turn that feature on or off: `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION` and `/config`
+   stay the person's.
+2. else, twelve seconds after the page asked, one small call on the CLI, the account and the backend profile the chat
+   runs on, as for a title: the person's last message (800 characters), the end of the answer (3000) and up to three
+   earlier messages of the person's (200 each). They go to no other provider. Codex and Antigravity suggest nothing in
+   their CLIs, so their hints are always made this way.
+
+A call is made only for a page that shows the chat with an empty field, once a turn, for a turn that ended done at most
+30 minutes ago, with no question, permission, queue or background work open; at most one a minute in a chat and 30 an
+hour on the machine; never past 70% of the window of the plan or the profile's account the chat runs on, as far as it
+is known. A person who turned prompt suggestions off in Claude Code (`promptSuggestionEnabled`,
+`CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION`) gets none made for their Claude chats either. After three hints in a row that the person wrote something
+else over, only every fourth turn asks. For Claude the answer is limited to 1024 tokens, and any answer is cut off at
+400 characters. A hint that adds nothing («continue», «yes», the last message again), speaks as the agent, or holds a
+link, a destructive command or what looks like a secret is dropped. Delegated and test chats get none.
+
+**Settings → Virtual machines → «Hint of the next message»** (`runtime.nextPrompt`, `nextPrompt` in `runtime-settings.json`):
+`off`; `native`, only what the CLI itself suggests, with no call of harnessly's; `everywhere` (default).
 
 ### Folders and files
 
@@ -417,6 +470,7 @@ Run only trusted cells. The machine agent treats notebook routes as terminal acc
 | `RUNTIME_VOICE_WHISPER_BIN` | a `whisper-server` of your own for the built-in engine |
 | `RUNTIME_VOICE_THREADS` | processors the built-in engine may use (default: up to 4) |
 | `RUNTIME_VOICE_DOWNLOAD` | `off` never touches the network: only files that are already in place are used |
+| `RUNTIME_OWN_TOOLS` | `off` keeps the runtime from fetching Node.js, ripgrep and jq into its own folder on a machine without the root service of the base package ([hub/machine.md](hub/machine.md)) |
 | `RUNTIME_VOICE_PREFETCH` | `1` fetches the model when the runtime starts, not at the first dictation |
 | `RUNTIME_VOICE_CALL_URL`, `RUNTIME_VOICE_LIVE_URL` | for tests: a fake of the live voice endpoints on this machine; both must be loopback addresses, else OpenAI's own are used |
 | `RUNTIME_VOICE_EDIT_MODEL`, `RUNTIME_VOICE_EDIT_GPT` | the fast model of quick voice edits, and the ChatGPT model that plans them when the plan's lightest one is not wanted |
@@ -433,12 +487,13 @@ Run only trusted cells. The machine agent treats notebook routes as terminal acc
 | `RUNTIME_OTLP_ENDPOINT`, `RUNTIME_OTLP_LOGS_ENDPOINT`, `RUNTIME_OTLP_HEADERS`, `RUNTIME_OTLP_SERVICE_NAME`, `RUNTIME_OTLP_RESOURCE_ATTRIBUTES` | [observability](self-host/observability.md) |
 | `RUNTIME_PROFILES_FILE`, `RUNTIME_PROFILES_ADAPTER_URL`, `RUNTIME_PROFILES_ADAPTER_TOKEN_FILE`, `RUNTIME_PROFILES_SECRET_CMD` | [model profiles](model-profiles.md) |
 | `RUNTIME_CONNECTION_ADAPTERS_FILE`, `RUNTIME_DOC_ADAPTERS_FILE`, `RUNTIME_DOCUMENT_READER_PACKAGES`, `RUNTIME_MEMORY_ADAPTERS_FILE` | [connection adapters](connection-adapters.md), [document adapters](doc-adapters.md), [memory adapters](memory-adapters.md) |
-| `RUNTIME_MEMORY_LOCAL_FOLDERS`, `RUNTIME_MEMORY_SYNC_URL`, `AGENT_HUB_MEMORY` | [memory sync](hub/memory-sync.md) |
+| `RUNTIME_MEMORY_LOCAL_FOLDERS`, `RUNTIME_MEMORY_SYNC_URL`, `AGENT_HUB_MEMORY` | [memory sync](hub/memory-sync.md); the person switches it for a machine by the setting `sync.memory` |
 | `RUNTIME_DELEGATE_FULL_CONTEXT` | [orchestration](agents/orchestration.md) |
 | `RUNTIME_CONNECT_URL`, `RUNTIME_CONNECT_RELEASES`, `RUNTIME_CONNECT_DOWNLOAD` | [Harnessly Connect](connect.md): the address a computer reaches the runtime at, the GitHub repository of the app's releases (default `ly-solutions/harnessly-connect`), a folder of release files instead |
 | `RUNTIME_IMAGEGEN_BIN`, `AGENT_EVAL_TOOL_DIRS`, `AGENT_EVAL_WORKSPACE`, `AGENT_HUB_EVAL` | [agent evals](agent-evals.md), [hub evals](hub/eval.md) |
 | `RUNTIME_DATA_MOVE`, `RUNTIME_DATA_MOVE_DELAY` | [the data move to the hub](migrations/0001-data-to-hub.md) |
 | `RUNTIME_UPDATE_MODE`, `RUNTIME_UPDATE_INTERVAL`, `RUNTIME_UPDATE_MIN_GAP`, `RUNTIME_DISK_ROOTS`, `RUNTIME_ENV_SETUP`, `AGENT_CLI_LOGINS_FILE`, `AGENT_HUB_SETUP` | [the machine](hub/machine.md) |
+| `RUNTIME_HUB_DEFAULTS`, and on the hub `HUB_INSTALLATION_FILE`, `HUB_INSTALLATION` | [the installation document](hub/installation.md): what this machine takes of the hub's defaults (`off`: nothing; `-messages,-memory`: all but these) |
 | `RUNTIME_HUB_ENV_OWN` (its earlier name `RUNTIME_HUB_ENV_SWITCH` still works), `RUNTIME_HUB_ENV_UI`, `RUNTIME_LAUNCH_ENV_RESERVED` | [the hub's environment](hub/environment.md) |
 | `RUNTIME_FLEET_*`, `RUNTIME_ROLLOUT_DRIVER`, `RUNTIME_ROLLOUT_FLEET`, `RUNTIME_ROLLOUT_SSH` | [fleet rollout](hub/fleet-rollout.md) |
 | `AGENT_HUB_AUTOMATIONS`, `AGENT_HUB_DOCS`, `AGENT_HUB_JOBS`, `AGENT_JOBS_CAPS`, `AGENT_JOBS_SLOTS`, `AGENT_JOBS_TOOLS`, `AGENT_USAGE_SKILL_METRICS` | [automations](hub/automations.md), [documents](hub/docs.md), [builders](hub/builders.md), [analytics](hub/analytics.md) |
@@ -466,7 +521,9 @@ These apply when `RUNTIME_GATE_UPSTREAM` is empty and the runtime does the start
 | `RUNTIME_TELEMETRY_PROPERTIES`, `RUNTIME_TELEMETRY_ANONYMOUS_ID`, `RUNTIME_TELEMETRY_MISMATCH_EVENT` | the properties every event starts with (a JSON object), who the events are about without an owner e-mail (default `runtime`), the event's name (default `platform_status_mismatch`) |
 | `RUNTIME_JOURNAL`, `RUNTIME_JOURNAL_DAYS`, `RUNTIME_JOURNAL_EXPORT` | the machine's journal of the page, the runtime, app views and tool calls (`harnessly logs`): `off` keeps none; how many days it is kept (1–7, default 3); `telemetry` also sends its warnings and errors to the telemetry endpoint above (unset: it stays on the machine, the default). A runtime with no hub also takes the page's timings (`POST /api/v2/web-vitals`: Sinopia's home to every card drawn, LCP) as `web-vital` lines of the journal; behind a hub the hub answers the same call and counts them (docs/hub/deploy.md) |
 | `RUNTIME_PLUGIN_RELOAD_MARK` | the plugin reconciler's mark file (`{"plugins": ms, "skills": ms}`); unset: no reloads |
-| `RUNTIME_PROFILE_SYNC` | `hub`: the person's Claude profile (`~/.claude` settings, CLAUDE.md, skills, agents, commands, rules, hooks) syncs through their room in the hub's store, sealed with the room key the hub's safe keeps (`profile-room-key`), and the plugins the settings enable are installed here (`docs/hub/store.md`, «The Claude profile»); unset: design-sync's profile agents keep it |
+| `RUNTIME_PROVIDERS_SYNC` | `on` or `off`: whether this machine's API accounts follow the person's list in the hub's safe, for a machine with `RUNTIME_SECRETS_MODE=hub`; set, it locks the switch in Settings → Providers and the setting `sync.providers`. Unset: the person's own choice, on by default (`docs/hub/store.md`, «API accounts») |
+| `RUNTIME_CONNECTIONS_SYNC` | `on` or `off`: the same for the person's connections to trackers, wikis and code hosts; set, it locks the switch in Settings → Connections and the setting `sync.connections`. Unset: the person's own choice, on by default ([connections](connections.md), «On every machine of the person») |
+| `RUNTIME_PROFILE_SYNC` | `hub`: the person's Claude profile (`~/.claude` settings, CLAUDE.md, skills, agents, commands, rules, hooks) syncs through their room in the hub's store, sealed with the room key the hub's safe keeps (`profile-room-key`), and the plugins the settings enable are installed here (`docs/hub/store.md`, «The Claude profile»); unset: the person's switch, else [the installation](hub/installation.md); without either design-sync's profile agents keep it |
 | `RUNTIME_CHAT_RESUME` | `hub`: after each turn a sealed snapshot of the chat goes to the person's room in the hub's store (key `chat-resume-key` in their folder of the hub's safe), and this machine continues the person's chats of another machine that is off from theirs (`docs/hub/resume.md`); unset: nothing is sent |
 | `RUNTIME_PROFILE_WORKSPACE` | the workspace the profile's paths are written against (else `RUNTIME_WORKSPACE`) |
 | `RUNTIME_PROFILE_STATE_DIR` | the HOME-relative folder of the profile sync's staging, lost edits and lock, design-sync's identities (`agent-*/identity.age`) and the reload mark (`claude-reload.json`); default `.local/state/profile-sync` |
@@ -486,6 +543,7 @@ the previous runtime the pages are someone else's and the gate leaves those path
 | `RUNTIME_UPDATE_CHANNEL` | `stable` (the default) or `latest`: which releases the check offers; see [update channels](self-host/update-channels.md). A machine a hub carries follows its hub and has no channel |
 | `RUNTIME_UPDATE_STABLE_URL` | the address of the stable pointer (default: the project's `stable.json`); for a mirror or a test |
 | `RUNTIME_UPDATE_CHECK_URL` | the address of the latest-release check (default: the project's GitHub releases API); for a mirror or a test |
+| `RUNTIME_CODEX_RESETS_URL` | the open sources of the news of [Codex resets](hub/machines-resources.md#the-news-of-codex-resets), comma-separated in the order they are asked (default `https://codex-resets.com/api/v1/status,https://gpt-resets.com/api/v1/status`); `off` asks nobody. Asked only while a page of a person with Codex is open, once in 30 minutes for everybody; the request carries nothing about you or the machine. A page of a hub asks its hub (`HUB_CODEX_RESETS_URL`) |
 | `RUNTIME_WEB` | `on` serves the page in front of the previous runtime too, `off` never; unset: standalone only |
 | `RUNTIME_WEB_DIR` | a built page (`web/dist`) to serve instead of the one compiled in (`-tags webui`); without either there is no page; its files go out gzipped to browsers that accept it; a page that carries its contract (`web-release.json`, `tools/web-compat.mjs`) is served only when this runtime answers every call it makes, else the compiled-in page is (the log names the missing calls) |
 | `RUNTIME_WEB_FROM_HUB` | `on`: a machine with `RUNTIME_HUB_URL` takes the page its hub hands out (`/dl/web.json`, `/dl/web.tar.gz`, checked against the SHA-256 the hub names and against this runtime's routes) into `<data>/web-hub` every 5 minutes and serves it from its next start as `RUNTIME_WEB_DIR`; a new page restarts the runtime unless `RUNTIME_AUTO_UPDATE` is off. Off by default; `RUNTIME_WEB_DIR` set by hand wins |

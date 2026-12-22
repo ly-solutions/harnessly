@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -42,6 +43,9 @@ type deckJob struct {
 	path     string
 	ext      string
 	made     time.Time
+	// What the note is made of.
+	lacks []deckLacks
+	notes []string
 }
 
 type deckJobs struct {
@@ -234,6 +238,20 @@ func (l *Library) runDeckJob(j *deckJob, exp DeckExporter, turn chan struct{}) {
 					}
 				})
 			},
+			Note: func(note string) {
+				set(func() {
+					if !slices.Contains(j.notes, note) {
+						j.notes = append(j.notes, note)
+					}
+					j.Note = line(deckNote(j.lacks, j.notes))
+				})
+			},
+			Lacks: func(title, what string) {
+				set(func() {
+					j.lacks = addLack(j.lacks, title, what)
+					j.Note = line(deckNote(j.lacks, j.notes))
+				})
+			},
 		})
 	}()
 	if err == nil {
@@ -249,7 +267,7 @@ func (l *Library) runDeckJob(j *deckJob, exp DeckExporter, turn chan struct{}) {
 	if err != nil {
 		_ = os.Remove(tmp)
 		_ = os.Remove(j.path)
-		msg := line(err.Error())
+		msg := line(deckFailure(err))
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			msg = locale.Pick("The export took too long and was stopped", "Экспорт шёл слишком долго и был остановлен")
 		}
@@ -343,8 +361,12 @@ func (l *Library) SweepDeckExports(artifact string) {
 
 // deckJobValue is a job as the routes answer it.
 func deckJobValue(j DeckExportJob) *jsvalue.Object {
-	return jsvalue.NewObject("id", j.ID, "format", string(j.Format), "state", string(j.State), "progress", j.Progress,
+	o := jsvalue.NewObject("id", j.ID, "format", string(j.Format), "state", string(j.State), "progress", j.Progress,
 		"file", strOrNull(j.File), "error", strOrNull(j.Error), "at", j.At)
+	if j.Note != "" {
+		o.Set("note", j.Note)
+	}
+	return o
 }
 
 func strOrNull(s *string) any {

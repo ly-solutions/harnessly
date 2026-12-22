@@ -41,7 +41,9 @@ type restarter struct {
 
 	mu  sync.Mutex
 	job *restartJob
-	wg  sync.WaitGroup
+	// last is how the last job ended: its event may have been said while no hub listened, so the hub asks (Status).
+	last hubproto.RestartEvent
+	wg   sync.WaitGroup
 }
 
 type restartJob struct {
@@ -98,6 +100,20 @@ func (r *restarter) snapshot(j *restartJob) hubproto.RestartEvent {
 	return hubproto.RestartEvent{JobID: j.id, State: st, ChatsNow: r.chats()}
 }
 
+// Status is how a job stands: the live one, or the last one that ended.
+func (r *restarter) Status(id string) (hubproto.RestartEvent, error) {
+	r.mu.Lock()
+	j, last := r.job, r.last
+	r.mu.Unlock()
+	switch {
+	case last.JobID == id:
+		return last, nil
+	case j != nil && j.id == id:
+		return r.snapshot(j), nil
+	}
+	return hubproto.RestartEvent{}, hubproto.Errf(hubproto.CodeNotFound, "no restart %s is known", id)
+}
+
 // Cancel takes back a job that still waits.
 func (r *restarter) Cancel(id string) (hubproto.RestartEvent, error) {
 	chats := r.chats() // asked before the lock: it may take the runtime a while
@@ -115,6 +131,7 @@ func (r *restarter) Cancel(id string) (hubproto.RestartEvent, error) {
 	j.cancel() // under the lock: run checks the context under it before it starts restarting
 	r.draining.Store(false)
 	ev := hubproto.RestartEvent{JobID: id, State: hubproto.RestartCancelled, ChatsNow: chats}
+	r.last = ev
 	// Said under the lock, so that no progress of the job comes after it.
 	r.emit(ev)
 	r.mu.Unlock()
@@ -129,6 +146,9 @@ func (r *restarter) say(j *restartJob, ev hubproto.RestartEvent) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.job == j {
+		if ev.State == hubproto.RestartDone || ev.State == hubproto.RestartFailed {
+			r.last = ev
+		}
 		r.emit(ev)
 	}
 }
@@ -214,7 +234,7 @@ func diskPath(cfg Config) string {
 	return "/"
 }
 
-// opRestart serves runtime.restart and runtime.restart.cancel.
+// opRestart serves runtime.restart, runtime.restart.cancel and runtime.restart.status.
 func (h *hub) opRestart(op string, req map[string]json.RawMessage) (any, func(), error) {
 	if h.observe {
 		return nil, nil, h.allow(op, false, "restarting the runner")
@@ -225,6 +245,13 @@ func (h *hub) opRestart(op string, req map[string]json.RawMessage) (any, func(),
 	id, _ := field[string](req, "jobId")
 	if !jobIDPattern.MatchString(id) {
 		return nil, nil, invalid("jobId must be 32 lower-case hex characters")
+	}
+	if op == hubproto.OpRuntimeRestartStatus {
+		ev, err := h.restarts.Status(id)
+		if err != nil {
+			return nil, nil, err
+		}
+		return ev, nil, nil
 	}
 	if op == hubproto.OpRuntimeRestartCancel {
 		ev, err := h.restarts.Cancel(id)

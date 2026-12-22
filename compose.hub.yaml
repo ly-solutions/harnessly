@@ -118,6 +118,16 @@ services:
       # 127.0.0.1, so only the host itself can be that proxy; the machine is another address on the network.
       HUB_TRUSTED_PROXIES: ${HUB_TRUSTED_PROXIES:-${HUB_NET:-172.29.40}.1/32}
       HUB_LOG_LEVEL: ${HUB_LOG_LEVEL:-info}
+      # The installation document (docs/hub/installation.md): the flags, the switches and what new machines start with, in
+      # one file kept in git. Uncomment the mount below and set HUB_INSTALLATION_FILE=/etc/harnessly/installation.yaml.
+      # `docker compose -f compose.hub.yaml run --rm hub config check` checks it before the restart.
+      HUB_INSTALLATION_FILE: ${HUB_INSTALLATION_FILE:-}
+      # Messages between machines, and the memory of the person's agents kept by the hub (docs/hub/peers.md, memory-sync.md).
+      HUB_PEERS: ${HUB_PEERS:-}
+      HUB_MEMORY_SYNC: ${HUB_MEMORY_SYNC:-}
+      # Rollout switches and extensions of the page (docs/hub/rollout-switches.md, extensions.md).
+      HUB_SWITCHES: ${HUB_SWITCHES:-}
+      HUB_UI_EXTENSIONS: ${HUB_UI_EXTENSIONS:-}
     # Member of the machine's group, so that it may give the registration code file to that group.
     group_add:
       - "10001"
@@ -129,6 +139,7 @@ services:
     volumes:
       - hub-data:/var/lib/harnessly-hub
       - local-code:/run/harnessly
+      # - ./installation.yaml:/etc/harnessly/installation.yaml:ro
     restart: unless-stopped
 
   machine:

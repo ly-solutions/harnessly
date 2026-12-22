@@ -63,6 +63,9 @@ type Source struct {
 	RefusedHash string `json:"refusedHash,omitempty"`
 	// RefusedLine is the line of the secret in RefusedHash.
 	RefusedLine int `json:"refusedLine,omitempty"`
+	// Trashed: the document is in the catalog's trash and opens for nobody, so the file counts as not shared. Sharing it
+	// again continues the document if it was taken out since, and makes a new one if not.
+	Trashed bool `json:"trashed,omitempty"`
 }
 
 // State is what the page shows for a file.
@@ -219,7 +222,8 @@ type Request struct {
 	Conversation string
 }
 
-// Publish makes the document of a file, private. A file that is linked already answers with its document.
+// Publish makes the document of a file, private. A file that is linked already answers with its document, unless that
+// one is in the trash: then the file gets a new document.
 func (s *Service) Publish(req Request) (State, *Failure) {
 	format := FormatOf(req.Path)
 	if format == "" {
@@ -227,6 +231,15 @@ func (s *Service) Publish(req Request) (State, *Failure) {
 	}
 	s.mu.Lock()
 	s.load()
+	if cur := s.sources[req.Path]; cur != nil && cur.Linked {
+		slug := cur.Slug
+		s.mu.Unlock()
+		gone := s.inTrash(slug)
+		s.mu.Lock()
+		if cur := s.sources[req.Path]; gone && cur != nil && cur.Slug == slug {
+			s.trashed(cur)
+		}
+	}
 	if cur := s.sources[req.Path]; cur != nil && cur.Linked {
 		st := stateOf(cur, false)
 		s.mu.Unlock()
@@ -256,6 +269,9 @@ func (s *Service) Publish(req Request) (State, *Failure) {
 		slug = prev.Slug
 	}
 	version, newSlug, fail := s.send(title, format, content, slug, req.Path, req.Conversation, "")
+	if fail != nil && fail.Status == http.StatusGone && slug != "" {
+		version, newSlug, fail = s.send(title, format, content, "", req.Path, req.Conversation, "")
+	}
 	if fail != nil {
 		return State{}, fail
 	}
@@ -273,6 +289,29 @@ func (s *Service) Publish(req Request) (State, *Failure) {
 	default:
 	}
 	return st, nil
+}
+
+// inTrash asks the hub whether a document is in the trash; without a clear answer it is not. The route changes nothing:
+// a hub that has the document out of the trash answers that it knows no such setting.
+func (s *Service) inTrash(slug string) bool {
+	if s.cfg.Publisher != nil {
+		return false
+	}
+	status, raw, err := s.cfg.Call("/docs/acl", map[string]any{"slug": slug, "method": "GET", "route": "/docs/" + slug + "/acl"})
+	var answer struct {
+		Status int `json:"status"`
+	}
+	return err == nil && status == 200 && json.Unmarshal(raw, &answer) == nil && answer.Status == http.StatusGone
+}
+
+// trashed stops the saves of a file whose document is in the trash; the caller holds the lock.
+func (s *Service) trashed(src *Source) {
+	src.Linked, src.Trashed = false, true
+	src.RefusedHash, src.RefusedLine = "", 0
+	delete(s.same, src.Path)
+	delete(s.fails, src.Path)
+	delete(s.retryAt, src.Path)
+	s.save()
 }
 
 // send posts a document to the agent and returns its version and slug.
@@ -334,7 +373,7 @@ func (s *Service) send(title, format, content, slug, path, conversation, note st
 
 func statusFor(upstream int) int {
 	switch upstream {
-	case 400, 403, 404, 409, 413, 429:
+	case 400, 403, 404, 409, 410, 413, 429:
 		return upstream
 	}
 	return 502
@@ -351,6 +390,9 @@ func errorText(raw []byte, fallback string) string {
 }
 
 func stateOf(src *Source, pending bool) State {
+	if src.Trashed {
+		return State{}
+	}
 	return State{Shared: true, Slug: src.Slug, Linked: src.Linked, Version: src.Version, Pending: pending, RefusedLine: src.RefusedLine}
 }
 
@@ -482,6 +524,15 @@ func (s *Service) republish(src Source) {
 			s.same[src.Path] = at
 			s.mu.Unlock()
 		}
+		if h == src.Hash && src.RefusedHash != "" {
+			// The secret was taken out by going back to the published text.
+			s.mu.Lock()
+			if cur := s.sources[src.Path]; cur != nil && cur.RefusedHash == src.RefusedHash {
+				cur.RefusedHash, cur.RefusedLine = "", 0
+				s.save()
+			}
+			s.mu.Unlock()
+		}
 		return
 	}
 	s.mu.Lock()
@@ -505,6 +556,10 @@ func (s *Service) republish(src Source) {
 		return
 	}
 	if fail != nil {
+		if fail.Status == http.StatusGone {
+			s.trashed(cur)
+			return
+		}
 		if fail.Status == 422 {
 			cur.RefusedHash, cur.RefusedLine = h, fail.Line
 			s.save()

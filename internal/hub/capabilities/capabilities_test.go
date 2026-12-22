@@ -105,6 +105,13 @@ func TestListStates(t *testing.T) {
 	if it := by["automation-triggers"]; !it.Enabled || !it.CanToggle {
 		t.Errorf("triggers = %+v", it)
 	}
+	// A flag the installation document locks names the document.
+	c.Features.ForcedBy = map[string]string{"env": config.SetByInstallation}
+	for _, it := range List(context.Background(), c, Gates{Org: orgGate{}}, "o1", true) {
+		if it.ID == "env" && (it.CanToggle || it.SetBy != "installation document") {
+			t.Errorf("env locked by the document = %+v", it)
+		}
+	}
 	// Without the right to change, nothing is toggled.
 	for _, it := range List(context.Background(), c, Gates{}, "o1", false) {
 		if it.CanToggle {

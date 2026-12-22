@@ -259,7 +259,21 @@ func (s *Service) register(w http.ResponseWriter, r *http.Request) error {
 	}
 	// A machine that proves it holds the key of its registration in this space keeps that registration's id, name and
 	// place; only what it says of itself and its keys are new.
-	prev, again := s.heldBefore(ctx, req, code)
+	claimed, proven := s.claimed(ctx, req, code)
+	prev, again := claimed, proven && claimed.SpaceID == code.SpaceID && claimed.RevokedAt == nil && claimed.DisabledAt == nil
+	var before string // whose the machine was, when it comes as a new one
+	var since *time.Time
+	switch {
+	case again:
+	case !proven:
+		if before, err = s.db.S().RemovedBefore(ctx, m); err != nil {
+			return err
+		}
+	case claimed.CreatedBy != "" && claimed.CreatedBy != m.CreatedBy:
+		before = claimed.CreatedBy
+	default:
+		before, since = claimed.Before()
+	}
 	if again {
 		prev.Hostname, prev.OS, prev.Arch, prev.UnixUser, prev.AgentVersion = m.Hostname, m.OS, m.Arch, m.UnixUser, m.AgentVersion
 		prev.Profile, prev.Via, prev.KeyPub, prev.EncPub = m.Profile, m.Via, m.KeyPub, m.EncPub
@@ -301,6 +315,11 @@ func (s *Service) register(w http.ResponseWriter, r *http.Request) error {
 		}
 		if err := st.CreateMachine(ctx, &m); err != nil {
 			return err
+		}
+		if before != "" {
+			if err := st.SetMachineBefore(ctx, m.ID, before, since); err != nil {
+				return err
+			}
 		}
 		if autoTrust {
 			// No human approved this machine. A normal trust row keeps revocation effective.
@@ -353,17 +372,17 @@ func (s *Service) register(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// heldBefore is the machine a registration claims to be (RegisterRequest.Previous), when the claim holds: the machine
-// is in the space the code is for, is neither removed nor switched off, and the claim is signed with the key the hub
-// holds for it. Anything else, a wrong signature included, is not an error: the registration makes a new machine, as
-// it does without a claim, so knowing a machine's id never gets anybody that machine.
-func (s *Service) heldBefore(ctx context.Context, req hubproto.RegisterRequest, code store.RegCode) (store.Machine, bool) {
+// claimed is the machine a registration says it was (RegisterRequest.Previous), when the claim is signed with the key the
+// hub holds for it. It keeps its id when it is in the space the code is for and is neither removed nor switched off.
+// Anything else, a wrong signature included, is not an error: the registration makes a new machine, as it does without a
+// claim, so knowing a machine's id never gets anybody that machine.
+func (s *Service) claimed(ctx context.Context, req hubproto.RegisterRequest, code store.RegCode) (store.Machine, bool) {
 	c := req.Previous
 	if c == nil || code.Local || code.SpaceID == "" || c.MachineID == "" || len(c.MachineID) > 64 {
 		return store.Machine{}, false
 	}
 	m, err := s.db.S().MachineByID(ctx, c.MachineID)
-	if err != nil || m.SpaceID != code.SpaceID || m.RevokedAt != nil || m.DisabledAt != nil {
+	if err != nil {
 		return store.Machine{}, false
 	}
 	held, err := base64.StdEncoding.DecodeString(m.KeyPub)
@@ -398,12 +417,17 @@ func (s *Service) claimLocal(w http.ResponseWriter, r *http.Request, t *tenant.C
 		return httpx.ErrNotFound
 	}
 	m.SpaceID, m.CreatedBy = spaceID, p.User.ID
+	// The link holds the machine as nobody's: it dials again and is read with its space and owner.
+	s.reg.Reconnect(m.ID)
 	s.auth.Audit(ctx, p.User.ID, "machine_claimed", r, m.ID+" "+spaceID)
 	v, err := s.View(ctx, m)
 	if err != nil {
 		return err
 	}
 	s.Publish(ctx, m)
+	if s.onClaimed != nil {
+		s.onClaimed()
+	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"machine": v})
 	return nil
 }

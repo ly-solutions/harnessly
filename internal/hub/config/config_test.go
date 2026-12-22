@@ -941,6 +941,46 @@ func TestHistoryDeletedKeep(t *testing.T) {
 	}
 }
 
+// The journal is kept for good unless the operator says otherwise, and never by a slip for a day or two.
+func TestAuditKeep(t *testing.T) {
+	for value, want := range map[string]time.Duration{"": 0, "0": 0, "30": 30 * 24 * time.Hour, "365": 365 * 24 * time.Hour, "7": -1, "-1": -1, "year": -1} {
+		c, err := Load(env(map[string]string{"HUB_PUBLIC_URL": "https://hub.example.com", "HUB_SMTP_URL": "smtp://mail.example.com", "HUB_AUDIT_DAYS": value}))
+		if want < 0 {
+			if err == nil {
+				t.Errorf("HUB_AUDIT_DAYS=%q was taken", value)
+			}
+			continue
+		}
+		if err != nil || c.AuditKeep != want {
+			t.Errorf("HUB_AUDIT_DAYS=%q: %v %v, want %v", value, c.AuditKeep, err, want)
+		}
+	}
+}
+
+// The database's big values go to a bucket only when asked, and only when there is one.
+func TestDBBlobs(t *testing.T) {
+	bucket := func(prefix string) map[string]string {
+		return map[string]string{prefix + "ENDPOINT": "https://s3.example.com", prefix + "BUCKET": "b", prefix + "ACCESS_KEY": "a", prefix + "SECRET_KEY": "s"}
+	}
+	hubs, stores := bucket("HUB_S3_"), bucket("HUB_STORE_S3_")
+	hubs["HUB_STORAGE"] = "s3"
+	for _, c := range []struct {
+		name, value string
+		with        map[string]string
+		on, bad     bool
+	}{{"not set", "", hubs, false, false}, {"db", "db", nil, false, false}, {"the hub's bucket", "s3", hubs, true, false},
+		{"the store's bucket", "s3", stores, true, false}, {"no bucket", "s3", nil, false, true}, {"a typo", "on", hubs, false, true}} {
+		vars := map[string]string{"HUB_PUBLIC_URL": "https://hub.example.com", "HUB_SMTP_URL": "smtp://mail.example.com", "HUB_DB_BLOBS": c.value}
+		for k, v := range c.with {
+			vars[k] = v
+		}
+		got, err := Load(env(vars))
+		if (err != nil) != c.bad || (err == nil && got.DBBlobs != c.on) {
+			t.Errorf("%s: %v", c.name, err)
+		}
+	}
+}
+
 func TestLoadServicePublicURLs(t *testing.T) {
 	c, err := Load(env(map[string]string{"HUB_PUBLIC_URL": "http://h",
 		"HUB_BOARDS_URL": "http://boards:8080/", "HUB_ARTIFACTS_URL": "http://artifacts:8080",

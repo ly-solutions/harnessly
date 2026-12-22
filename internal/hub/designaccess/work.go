@@ -326,7 +326,7 @@ func (s *Service) startExport(w http.ResponseWriter, r *http.Request, q WorkQueu
 }
 
 // shotFileRe is a screenshot of a check (design.shotFileRe).
-var shotFileRe = regexp.MustCompile(`^\d{3}-(desktop|phone)\.jpg$`)
+var shotFileRe = regexp.MustCompile(`^\d{3}-(desktop|phone|slide)\.jpg$`)
 
 var deckIDRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 

@@ -457,19 +457,27 @@ func managedStdioEnv(prov *OAuthProvider, o *oauthCred) map[string]string {
 	return env
 }
 
+// signInFailed keeps why a managed sign-in did not finish. A repeat consent (more scopes) that was declined or failed
+// leaves a connection that has its credential as it was: only the answer of the sign-in says so.
+func (s *Service) signInFailed(srv Server, problem string) Server {
+	updated, err := s.update(srv.ID, func(x *Server) error {
+		if x.State == StateOK || x.State == StateUnreachable {
+			return nil
+		}
+		x.State, x.Problem, x.CheckedAt = StateSignIn, problem, s.now().UTC()
+		return nil
+	})
+	if err != nil {
+		return srv
+	}
+	return updated
+}
+
 func (s *Service) finishManagedSignIn(ctx context.Context, srv Server, fl flow, code, errParam string) (Server, error) {
 	provider := fl.managed
 	if errParam != "" {
 		problem := managedCallbackProblem(provider, errParam)
-		updated, _ := s.update(srv.ID, func(x *Server) error {
-			x.State = StateSignIn
-			x.Problem = problem
-			x.CheckedAt = s.now().UTC()
-			return nil
-		})
-		if updated.ID != "" {
-			srv = updated
-		}
+		srv = s.signInFailed(srv, problem)
 		if errParam == "access_denied" {
 			return srv, fmt.Errorf("%w: %s", ErrDenied, problem)
 		}
@@ -489,13 +497,7 @@ func (s *Service) finishManagedSignIn(ctx context.Context, srv Server, fl flow, 
 		err = fmt.Errorf("%w: the authorization code was refused", ErrOAuthFailed)
 	}
 	if err != nil {
-		_, _ = s.update(srv.ID, func(x *Server) error {
-			x.State = StateSignIn
-			x.Problem = managedProblemOf(provider, err)
-			x.CheckedAt = s.now().UTC()
-			return nil
-		})
-		return srv, err
+		return s.signInFailed(srv, managedProblemOf(provider, err)), err
 	}
 
 	// Preserve existing refresh token if provider omits it on a repeat consent.

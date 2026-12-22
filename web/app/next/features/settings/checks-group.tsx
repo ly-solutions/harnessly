@@ -1,10 +1,13 @@
 // «Проверка машины» of «General»: only what is not in order on the machine, each with what was seen, the command that
 // puts it right and a button that copies it; «Исправить» where the runtime can do it itself without root. Nothing is
-// drawn while everything is in order.
+// drawn while everything is in order, except a quiet word about an agent newer than the tested versions.
 import { Group, SetButton, Spin } from '@/next/features/settings/rows';
 import {
+  checkHint,
+  checkLabel,
+  configuredText,
   installActionOfCheck,
-  isKnownCheck,
+  isNoteCheck,
   type IMachineCheck,
 } from '@/next/features/settings/machine-checks';
 import { t } from '@/next/i18n';
@@ -19,9 +22,6 @@ export interface IChecksGroupProps {
   onInstall?: (id: string, fallbackCommand?: string) => void;
 }
 
-const label = (c: IMachineCheck) => (isKnownCheck(c.id) ? t(`next.settings.checks.${c.id}`) : c.title);
-const hint = (c: IMachineCheck) => (isKnownCheck(c.id) ? t(`next.settings.checks.${c.id}.hint`) : null);
-
 const CheckRow = ({
   check,
   fixing,
@@ -33,11 +33,12 @@ const CheckRow = ({
   const act = installActionOfCheck(check);
   const installId = act?.kind === 'install' ? act.id : null;
   const busy = fixing === check.id || Boolean(installId && installingIds?.has(installId));
-  const why = hint(check);
+  const why = checkHint(check);
+  const button = configuredText(check, 'button');
   return (
     <div className="hx-set__row hx-check" data-busy={busy || undefined} aria-busy={busy || undefined}>
       <div className="hx-set__row-text">
-        <span className="hx-set__row-label">{label(check)}</span>
+        <span className="hx-set__row-label">{checkLabel(check)}</span>
         {why && <span className="hx-set__row-hint">{why}</span>}
         {check.detail && <span className="hx-set__row-hint hx-check__seen">{check.detail}</span>}
         {check.fixCommand && <code className="hx-check__cmd">{check.fixCommand}</code>}
@@ -46,7 +47,7 @@ const CheckRow = ({
       <div className="hx-check__acts">
         {check.fixable && (
           <SetButton tone="primary" busy={busy} disabled={fixing !== null} onClick={() => onFix(check.id)}>
-            {t('next.settings.checks.fix')}
+            {button || t('next.settings.checks.fix')}
           </SetButton>
         )}
         {!check.fixable && installId && onInstall && (
@@ -57,7 +58,7 @@ const CheckRow = ({
             disabled={busy}
             onClick={() => onInstall(installId, check.fixCommand)}
           >
-            {busy ? t('next.settings.installing') : t('next.settings.install')}
+            {busy ? t('next.settings.installing') : button || t('next.settings.install')}
           </SetButton>
         )}
         {check.fixCommand && (
@@ -72,10 +73,14 @@ const CheckRow = ({
 
 const ChecksGroup = ({ checks, fixing, installingIds, onCopy, onFix, onInstall }: IChecksGroupProps) => {
   const failing = checks.filter((c) => !c.ok);
-  if (failing.length === 0) return null;
+  const notes = checks.filter(isNoteCheck);
+  if (failing.length + notes.length === 0) return null;
   return (
-    <Group title={t('next.settings.checks.title')} foot={t('next.settings.checks.foot')}>
-      {failing.map((check) => (
+    <Group
+      title={t('next.settings.checks.title')}
+      foot={t(failing.length > 0 ? 'next.settings.checks.foot' : 'next.settings.checks.footNote')}
+    >
+      {[...failing, ...notes].map((check) => (
         <CheckRow
           key={check.id}
           check={check}

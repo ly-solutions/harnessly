@@ -108,6 +108,20 @@ func TestCheckNetworkFailures(t *testing.T) {
 			t.Fatalf("DNS passed and TCP did not: %+v", h)
 		}
 	})
+	t.Run("a dead IPv6 route beside a working IPv4 one", func(t *testing.T) {
+		c := api.checker()
+		c.LookupHost = func(context.Context, string) ([]string, error) { return []string{"2001:db8::1", "192.0.2.1"}, nil }
+		c.Dial = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			if strings.HasPrefix(addr, "[") {
+				<-ctx.Done()
+				return nil, ctx.Err()
+			}
+			return (&net.Dialer{}).DialContext(ctx, network, api.addr())
+		}
+		if got := c.CheckHosts(context.Background(), "claude", nil); got.Verdict != "ok" {
+			t.Fatalf("the agent gets through and the check says %+v", got)
+		}
+	})
 	t.Run("certificate", func(t *testing.T) {
 		c := api.checker()
 		c.TLS = nil // the system's roots do not know the test server

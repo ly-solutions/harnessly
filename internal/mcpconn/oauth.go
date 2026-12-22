@@ -184,22 +184,22 @@ func (s *Service) register(ctx context.Context, d *discovery, redirectURI string
 	return c, s.writeAll(f)
 }
 
-// forgetClient drops a cached registration the authorization server no longer knows.
-func (s *Service) forgetClient(authServer, redirectURI string) {
+// forgetClient drops a cached registration the authorization server no longer knows, so the next sign-in registers anew.
+func (s *Service) forgetClient(authServer, clientID string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	f, err := s.readAll()
 	if err != nil {
 		return
 	}
-	n := len(f.Clients)
-	f.Clients = slices.DeleteFunc(f.Clients, func(x registration) bool {
-		return x.AuthServer == authServer && x.RedirectURI == redirectURI
-	})
-	if len(f.Clients) != n {
-		_ = s.writeAll(f)
-		_ = s.secrets.Remove(clientSecretName(authServer, redirectURI))
+	i := slices.IndexFunc(f.Clients, func(x registration) bool { return x.AuthServer == authServer && x.ClientID == clientID })
+	if i < 0 {
+		return
 	}
+	gone := f.Clients[i]
+	f.Clients = slices.Delete(f.Clients, i, i+1)
+	_ = s.writeAll(f)
+	_ = s.secrets.Remove(clientSecretName(gone.AuthServer, gone.RedirectURI))
 }
 
 // secretMethod is how a client with a secret authenticates: what registration said, else what the server supports
@@ -322,10 +322,10 @@ func (s *Service) token(ctx context.Context, endpoint string, c client, form url
 		return tokenAnswer{}, errInvalidGrant
 	case out.Error == "invalid_client" || (res.Status == http.StatusUnauthorized && out.Error == ""):
 		return tokenAnswer{}, errInvalidClient
+	case res.Status >= 500 || res.Status == http.StatusTooManyRequests || out.Error == "temporarily_unavailable" || out.Error == "server_error":
+		return tokenAnswer{}, fmt.Errorf("%w: token endpoint status %d %s", ErrUnreachable, res.Status, safeWord(out.Error))
 	case out.Error != "":
 		return tokenAnswer{}, fmt.Errorf("%w: token endpoint said %s", ErrOAuthFailed, safeWord(out.Error))
-	case res.Status >= 500:
-		return tokenAnswer{}, fmt.Errorf("%w: token endpoint status %d", ErrUnreachable, res.Status)
 	case res.Status < 200 || res.Status > 299:
 		return tokenAnswer{}, fmt.Errorf("%w: token endpoint status %d", ErrOAuthFailed, res.Status)
 	case out.AccessToken == "":
@@ -391,8 +391,19 @@ func (s *Service) accessToken(ctx context.Context, id string, force bool) (strin
 		form.Set("resource", o.Resource)
 	}
 	c := client{ID: o.ClientID, Secret: o.ClientSecret, Method: o.AuthMethod}
-	ans, err := s.token(ctx, o.TokenEndpoint, c, form)
-	if errors.Is(err, errInvalidGrant) || errors.Is(err, errInvalidClient) {
+	if err := ctx.Err(); err != nil {
+		return "", fmt.Errorf("%w: %v", ErrUnreachable, err)
+	}
+	// The caller may give up, the refresh must not: a service with one-time refresh tokens has spent the old one, and an
+	// answer nobody reads loses the new one. token has a timeout of its own.
+	ans, err := s.token(context.WithoutCancel(ctx), o.TokenEndpoint, c, form)
+	if errors.Is(err, errInvalidClient) {
+		s.forgetClient(o.AuthServer, o.ClientID)
+	}
+	// The service refused the token and its token endpoint the refresh, in whatever words: only a sign-in helps. An
+	// endpoint that is away (ErrUnreachable) says nothing about the sign-in.
+	refused := force && errors.Is(err, ErrOAuthFailed)
+	if refused || errors.Is(err, errInvalidGrant) || errors.Is(err, errInvalidClient) {
 		s.setState(id, StateSignIn)
 		return "", ErrSignInExpired
 	}

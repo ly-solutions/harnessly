@@ -79,4 +79,17 @@ describe('a file the player did not play', () => {
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
     expect(screen.getByRole('link', { name: 'Download' }).getAttribute('href')).toBe('/save');
   });
+
+  it('is tried again when it is written anew: a render still going had nothing to play', async () => {
+    answer(true);
+    const player = (src: string) => (
+      <MediaPlayer src={src} kind={MEDIA_KIND.video} name="a.mp4" path="/a.mp4" saveHref="/save" />
+    );
+    const { container, rerender } = render(player('/file?path=a.mp4'));
+    failWith(container, SRC_NOT_SUPPORTED);
+    expect(await screen.findByText(CANT_PLAY)).toBeTruthy();
+    rerender(player('/file?path=a.mp4&v=1'));
+    expect(screen.queryByText(CANT_PLAY)).toBeNull();
+    expect(container.querySelector('video.hx-media__video')).toBeTruthy();
+  });
 });

@@ -184,7 +184,10 @@ state again at start and every minute (`trashsync.go`) until the service confirm
 trash keeps everything until it is taken out.
 
 The agent of the owner's machine reaches the same trash through its sharing route (`POST /docs/acl` of the machine,
-`route` ending in `/trash`, body `{trashed: true|false}`): the machine's owner must own the document.
+`route` ending in `/trash`, body `{trashed: true|false}`): the machine's owner must own the document. Any other call of
+that machine for a document in the trash, a publish of a new version included, is `410 {code: "trashed"}`. A shared file
+whose document went to the trash is then no longer shared: its saves stop, and sharing it again makes a new private
+document, or goes on with the old one if it was taken out of the trash meanwhile.
 
 The documents and boards apps call the same routes on a person's behalf: `Authorization: Bearer <HUB_ARTIFACTS_ACCESS_TOKEN
 or HUB_BOARD_EVENTS_SECRET>` and `X-Harnessly-Token: <the person's platform token>` — the `harnessly-app+jwt` the hub

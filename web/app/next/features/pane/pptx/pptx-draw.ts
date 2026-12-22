@@ -93,6 +93,7 @@ const drawParagraph = (paragraph: IPptxParagraph): HTMLElement => {
     if (run.italic) look.setProperty('font-style', 'italic');
     const lines = [run.underline ? 'underline' : '', run.strike ? 'line-through' : ''].filter(Boolean);
     if (lines.length > 0) look.setProperty('text-decoration', lines.join(' '));
+    if (run.spacing) look.setProperty('letter-spacing', px(run.spacing));
     if (run.font) look.setProperty('font-family', `"${run.font}", var(--hx-slide-font)`);
     element.append(piece);
   }
@@ -164,6 +165,7 @@ const drawShape = (shape: TPptxShape, scope: IDrawScope): HTMLElement | SVGEleme
       image.style.setProperty('left', `${(-l / shownW) * 100}%`);
       image.style.setProperty('top', `${(-t / shownH) * 100}%`);
     }
+    if (shape.radius) element.style.setProperty('border-radius', px(shape.radius));
     element.append(image);
     return element;
   }

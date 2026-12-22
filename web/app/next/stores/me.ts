@@ -25,7 +25,22 @@ export const VOICE_LIMITS = { words: 200, wordLen: 64, heard: 10 } as const;
 export interface VoiceSettings {
   engine: VoiceEngineId;
   words: VoiceWord[];
+  /**
+   * The person agreed that the ChatGPT plan's model gets the recording in pieces while they speak, so the words come at
+   * once; false: they said no; absent: never asked. Without a yes it gets it whole, after the stop.
+   */
+  live?: boolean;
 }
+
+/**
+ * The settings with another model picked. The plan's line says that the recording goes to ChatGPT while the person
+ * speaks, so picking it is the yes to that; an account that had picked it before keeps what it agreed to then, and a no
+ * once given stays a no.
+ */
+export const withVoiceEngine = (voice: VoiceSettings, engine: VoiceEngineId): VoiceSettings =>
+  engine === 'chatgpt' && voice.engine !== 'chatgpt'
+    ? { ...voice, engine, live: voice.live ?? true }
+    : { ...voice, engine };
 
 export const NOTICE_COLORS = ['contrast', 'theme'] as const;
 export type TNoticeColor = (typeof NOTICE_COLORS)[number];

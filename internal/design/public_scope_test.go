@@ -183,6 +183,48 @@ func TestPublicLimitedLinkServesOnlyChosenMarkup(t *testing.T) {
 	}
 }
 
+// The sources a hidden page is built from, and the list of all pages, say what the page says: a limited link serves none.
+func TestPublicLimitedLinkHidesPageSources(t *testing.T) {
+	a, root := scopeAPI(t)
+	project := filepath.Join(root, "p1", "project")
+	writeFile(t, filepath.Join(project, "One.dc.html"), `<html><head></head><body><x-import component-from-global-scope="Frame" from="./lib/frame.jsx"></x-import><script src="pages/one.js"></script></body></html>`)
+	writeFile(t, filepath.Join(project, "canvas.json"), `{"boards":["One","Two"]}`)
+	writeFile(t, filepath.Join(project, "pages", "Two.tsx"), `export default () => <p>secret</p>`)
+	writeFile(t, filepath.Join(project, "pages", "Two.fixtures.ts"), `export const rows = ["secret"]`)
+	writeFile(t, filepath.Join(project, "pages", "two.json"), `["secret"]`)
+	writeFile(t, filepath.Join(project, "pages", "one.js"), `window.One = 1`)
+	writeFile(t, filepath.Join(project, "views", "price.tsx"), `export const Price = () => <b>secret</b>`)
+	writeFile(t, filepath.Join(project, "lib", "frame.jsx"), `window.Frame = () => <i/>`)
+	writeFile(t, filepath.Join(project, "lib", "data.json"), `{}`)
+	hidden := []string{"canvas.json", "CANVAS.JSON", "pages/Two.tsx", "pages/Two.tsx?tkc=1", "pages/Two.fixtures.ts", "pages/two.json", "views/price.tsx"}
+	token := scopeToken(t, map[string]any{"pages": []string{"One.dc.html"}})
+	for _, p := range hidden {
+		if w := publicGet(a, "GET", "p1/"+p, token); w.Code != http.StatusNotFound {
+			t.Errorf("%s: %d %s", p, w.Code, w.Body.String())
+		}
+	}
+	for _, p := range []string{"One.dc.html", "lib/frame.jsx", "pages/one.js", "lib/data.json", "assets/a.css"} {
+		if w := publicGet(a, "GET", "p1/"+p, token); w.Code != 200 {
+			t.Errorf("%s, which the chosen page loads: %d", p, w.Code)
+		}
+	}
+	if w := publicGet(a, "GET", "p1/canvas.json", scopeToken(t, nil)); w.Code != 200 {
+		t.Errorf("a link to the whole project: %d", w.Code)
+	}
+
+	_, files, err := a.L.PublishSnapshot("p1", []string{"One.dc.html"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for _, f := range files {
+		got[f.Path] = true
+	}
+	if got["canvas.json"] || got["pages/Two.tsx"] || got["pages/Two.fixtures.ts"] || got["views/price.tsx"] || !got["lib/frame.jsx"] {
+		t.Errorf("a site of one page: %v", got)
+	}
+}
+
 // A link is made only when the apps' checks of the share trigger let it: __share and __rev both ask the gate, and a
 // guest's own token reaches neither.
 func TestShareGateRefusesLinks(t *testing.T) {

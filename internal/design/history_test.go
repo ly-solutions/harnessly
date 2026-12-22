@@ -530,3 +530,23 @@ func TestHistoryRestoreAgo(t *testing.T) {
 		t.Fatalf("board after restore: %q", b)
 	}
 }
+
+// A board's name is a name, not a pattern: brackets in it do not reach another board.
+func TestRestoringABoardWithBracketsLeavesItsNamesake(t *testing.T) {
+	l, _ := kitLibrary(t)
+	bracketed, plain := filepath.Join(l.ProjectDir("admin"), "Main [1].dc.html"), filepath.Join(l.ProjectDir("admin"), "Main 1.dc.html")
+	writeFile(t, bracketed, "a1")
+	writeFile(t, plain, "b1")
+	first, err := l.snapshotNow("rt", nil, "", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, bracketed, "a2")
+	writeFile(t, plain, "b2")
+	if _, err := l.restoreBoard("admin", "Main [1].dc.html", first.sha, restoreActor{runtime: "rt", line: "Ann"}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if a, b := readFileT(t, bracketed), readFileT(t, plain); a != "a1" || b != "b2" {
+		t.Fatalf("the restored board %q, the other %q", a, b)
+	}
+}

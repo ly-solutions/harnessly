@@ -10,6 +10,8 @@ import { t } from '@/next/i18n';
 import { nativeShell } from '@/next/lib/native/native';
 import '@/next/styles/connection.css';
 
+/** Harnessly for Mac (native/cef): the app that pairs the Mac itself and lets agents use its screen, apps and files. */
+export const MAC_APP_URL = 'https://github.com/ly-solutions/harnessly/releases/tag/desktop-cef-nightly';
 /** The newest desktop app's installers (.github/workflows/native.yml keeps this release current). */
 export const SHELL_DOWNLOAD_URL = 'https://github.com/ly-solutions/harnessly/releases/tag/desktop-latest';
 const EXIT_MS = 260;

@@ -62,6 +62,10 @@ session (the cookie is `SameSite=Lax` and comes with it), and the state of a sig
 that posts `{type: "harnessly-mcp", id, ok, reason}` to `window.opener` at the origin the sign-in started from and
 closes; opened without an opener, it says how it went and links back.
 
+A repeat consent (more scopes) that was declined or failed leaves a working connection as it was: only this page says so.
+A client the authorization server no longer knows is forgotten when a refresh is refused, and the next sign-in registers a
+new one.
+
 ## For agents
 
 Every enabled server that is not waiting for a sign-in goes to each Claude Code and Codex launch (and resume) as one
@@ -90,7 +94,8 @@ next.
   and cookies never go upstream; the server's sign-in challenge never comes back.
 - Fresh credentials come from the service at every request. A 401 from the server refreshes the sign-in once and sends
   the buffered request again (bodies up to 4 MiB); a second 401 answers 409 `signin-required`, not a 401 the agent's
-  CLI would try to answer with a sign-in of its own.
+  CLI would try to answer with a sign-in of its own, and the page asks for a sign-in (`signin`) or a new token
+  (`denied`). When the refresh itself gets no answer the state stays: the sign-in may be good.
 - Event streams are copied as they come, flushed at every write.
 - The legacy SSE transport: the `endpoint` event of the stream is rewritten to `/api/cli/mcp-proxy/<id>/message?to=…`,
   and a POST there goes to the announced endpoint, only on the server's own origin.
@@ -111,7 +116,9 @@ The catalog has three kinds of entries (`internal/mcpconn/catalog*.go`, 336 in a
   (`env`); they are kept in the safe as one credential `mcp-<id>` and given to the process as environment variables,
   with nothing else of the runtime's environment. One process serves every chat of the machine: the runtime makes the
   handshake once, answers the agents' `initialize` from it, gives every request an id of its own, refuses the server's
-  requests to the client (sampling, roots) and stops a process idle for 15 minutes. `PUT <platform>/mcp/<id>/env`
+  requests to the client (sampling, roots) and stops a process idle for 15 minutes. A server that answers with an error
+  goes on serving the other chats; one that did not answer its only call starts anew. A managed sign-in's access token is
+  renewed before the process gets it. `PUT <platform>/mcp/<id>/env`
   changes the keys (an empty one keeps its value) and restarts the process. `Server.problem` says why one does not start
   (no npx, the package does not run, the keys were refused). `TestRealLocalServers` (`HARNESSLY_E2E_MCP=all|<ids>`)
   starts every one with made-up keys.
@@ -120,7 +127,8 @@ The catalog has three kinds of entries (`internal/mcpconn/catalog*.go`, 336 in a
   Mattermost, amoCRM, Bitrix24, exchanges, arXiv, OpenAlex, PubMed…). The entry has a base address (it may hold a
   `{FIELD}`: a self-hosted Mattermost, a Bitrix24 webhook), where the keys go (`apiHeaders`, `apiQuery`, `{BASIC:A:B}`
   for basic auth), a `checkPath` asked when the keys are typed, and a `guide` of the main paths for the agent. A path
-  never leaves the base; an answer never carries a key back.
+  never leaves the base; an answer never carries a key back, and neither does an error, which does not name the base: a
+  key can be in it.
 
 A local server that takes a setting as a command-line argument, not an environment variable (SQLite's file path), puts
 `{FIELD}` into its `Command`; the person's value for that field goes in its place, and an empty field drops the argument.
@@ -162,7 +170,7 @@ hundred connections do not put thousands of tool descriptions into every chat:
 | `search_tools(query)` | ranks the tools of every turned-on connection by the words of the task (Russian or English); names catalog services that are not connected but would fit |
 | `connections(query?)` | the connections in one line each; with a query, the matching ones with their tools |
 | `tool_schema(connection, tool)` | the tool's input schema, read live (kept 10 minutes) |
-| `call(connection, tool, arguments)` | calls it on the account selected by its connection ID. Setup may be retried before dispatch. If the answer is lost after dispatch, check what the call changed before trying again. An answer over 12 000 characters is saved to a file and only its start comes back with the path |
+| `call(connection, tool, arguments)` | calls it on the account selected by its connection ID. Setup may be retried before dispatch. If the answer is lost after dispatch, check what the call changed before trying again. A 401 renews an OAuth token and sends the call once more; a 403 is that tool's refusal and leaves the connection as it is. An answer over 12 000 characters is saved to a file and only its start comes back with the path |
 | `api_request(connection, method, path, query, body)` | a request to an API connection with the person's keys |
 | `manage(connection, action)` | checks a connection again (`check`) or turns it `on` or `off` |
 | `connection_add(…)` | plans a custom connection and asks the person to approve it. Available when the chat can ask for confirmation |

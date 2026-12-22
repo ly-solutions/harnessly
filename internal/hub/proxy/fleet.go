@@ -423,6 +423,10 @@ func (s *Service) fleetCall(w http.ResponseWriter, r *http.Request, u store.User
 		s.serveRollout(w, r)
 		return
 	}
+	if r.URL.Path == codexResetsPath && r.Method == http.MethodGet {
+		s.serveCodexResets(w, r)
+		return
+	}
 	if r.URL.Path == "/api/v2/web-vitals" {
 		// the page's own timings (Sinopia's home, LCP) are the hub's numbers, whatever machine the page shows.
 		webvitals.Serve(w, r, webVitalLimit, u.ID, func(v webvitals.Sample) { metrics.ObserveWebVital(v.Name, v.Seconds) })

@@ -1,5 +1,5 @@
 // Package bgmodel is the model behind the background features: the small jobs harnessly does beside a chat (the
-// summary of a notification, «what is going on now», the next-step hints, the background memory). A person picks a
+// summary of a notification, «what is going on now», the background memory). A person picks a
 // provider and a model for each (Settings → Background tasks), or leaves it «as now», where the chat's own agent
 // decides and nothing here is called.
 //

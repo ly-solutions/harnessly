@@ -568,8 +568,8 @@ func TestAStoppedTerminalClosesItsOpenQuestion(t *testing.T) {
 	}
 }
 
-// the agent exits while the runtime is down, its question open. The restart leaves the state unknown (no
-// question named in it), and the exit seen then stops the chat: the question closes too, not left on the chat for good.
+// the agent exits across a restart of the runtime, its question open. While its dialog stands the chat waits for the
+// answer again, and the exit stops the chat: the question closes too, not left on the chat for good.
 func TestAnAgentThatExitedAcrossARestartClosesItsQuestion(t *testing.T) {
 	r := newReapRig(t)
 	r.user("ask me")
@@ -586,8 +586,8 @@ func TestAnAgentThatExitedAcrossARestartClosesItsQuestion(t *testing.T) {
 	if err := r.rt.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if st := r.state(); st.QuestionID != "" {
-		t.Fatalf("the restart kept the question in the state: %+v", st)
+	if st := r.state(); st.K != wire.StateWaitingQuestion || st.QuestionID != "q:toolu_q1" {
+		t.Fatalf("the restart lost the question that stands on the screen: %+v", st)
 	}
 	r.machine.probes["s1"] = Probe{Session: true, Shell: true, Resumable: true}
 	for range 3 {

@@ -36,6 +36,9 @@ spec:
         {{- if not .Values.existingSecret }}
         checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
         {{- end }}
+        {{- if .Values.installation }}
+        checksum/installation: {{ toYaml .Values.installation | sha256sum }}
+        {{- end }}
         {{- if .Values.metrics.enabled }}
         # The convention of a Prometheus that finds pods by annotation; one that uses ServiceMonitors ignores them.
         prometheus.io/scrape: "true"
@@ -319,6 +322,10 @@ spec:
                   name: {{ include "hub.renderSecretName" . }}
                   key: token
             {{- end }}
+            {{- if include "hub.installationConfigMap" . }}
+            - name: HUB_INSTALLATION_FILE
+              value: /etc/harnessly/installation.yaml
+            {{- end }}
             {{- with .Values.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
@@ -346,6 +353,11 @@ spec:
               mountPath: /var/lib/harnessly-hub
             - name: tmp
               mountPath: /tmp
+            {{- if include "hub.installationConfigMap" . }}
+            - name: installation
+              mountPath: /etc/harnessly
+              readOnly: true
+            {{- end }}
       volumes:
         - name: data
           {{- if and .Values.persistence.enabled (not (include "hub.multi" .)) }}
@@ -357,6 +369,14 @@ spec:
         - name: tmp
           emptyDir:
             sizeLimit: 256Mi
+        {{- with (include "hub.installationConfigMap" .) }}
+        - name: installation
+          configMap:
+            name: {{ . }}
+            items:
+              - key: installation.yaml
+                path: installation.yaml
+        {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

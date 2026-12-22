@@ -1,0 +1,35 @@
+/* The deck's sheet: margins, type sizes and the three grounds of a slide, in one place for all slides.
+   Change a size here and every slide follows; a slide's own arrangement stays in its style="". Colours and the font come
+   from deck-theme.css. */
+:root{
+  --pad-x:120px; --pad-y:96px;
+  --t-display:176px; --t-huge:380px; --t-title:80px; --t-lead:52px; --t-body:40px; --t-note:32px;
+  --w-title:680;
+}
+html,body{margin:0;background:var(--deck-bg)}
+.slide{
+  --mute:var(--deck-mute); --line:var(--deck-line); --accent:var(--deck-acc-ink); --accent-big:var(--deck-acc-big); --panel:var(--deck-panel);
+  position:relative; box-sizing:border-box; width:1920px; height:1080px; overflow:hidden; padding:var(--pad-y) var(--pad-x);
+  background:var(--deck-bg); color:var(--deck-ink); font-family:var(--deck-font); font-size:var(--t-body); line-height:1.38;
+  font-variant-numeric:lining-nums; -webkit-font-smoothing:antialiased;
+}
+/* The other two grounds: they change the pace of a deck. A cover, a turn of the story, the one number, the end. */
+.slide.on-ink{--mute:var(--deck-ink-mute);--line:var(--deck-ink-line);--accent:var(--deck-ink-acc);--accent-big:var(--deck-ink-acc);--panel:var(--deck-ink-panel);background:var(--deck-ink);color:var(--deck-bg)}
+.slide.on-acc{--mute:var(--deck-on-acc);--line:var(--deck-acc-line);--accent:var(--deck-on-acc);--accent-big:var(--deck-on-acc);--panel:var(--deck-acc-line);background:var(--deck-acc);color:var(--deck-on-acc)}
+.slide *{box-sizing:border-box}
+.slide :is(h1,h2,h3,p,ul,ol,li,figure,blockquote,table){margin:0;padding:0}
+.slide :is(ul,ol){list-style:none}
+.slide :is(h1,h2){font-weight:var(--w-title);letter-spacing:-.022em;line-height:1.06;text-wrap:balance}
+.slide h1{font-size:var(--t-display);line-height:.98;letter-spacing:-.035em}
+.slide h2{font-size:var(--t-title)}
+.slide h3{font-size:var(--t-lead);font-weight:var(--w-title);line-height:1.16;letter-spacing:-.012em}
+.slide p{text-wrap:pretty}
+.slide .lead{font-size:var(--t-lead);line-height:1.28}
+.slide .note{font-size:var(--t-note);line-height:1.35;color:var(--mute)}
+.slide .mute{color:var(--mute)}
+.slide .num{font-weight:var(--w-title);letter-spacing:-.045em;line-height:.82;font-variant-numeric:lining-nums tabular-nums}
+/* a unit beside a number: smaller, and spaced as words are (the digits before it are set tight) */
+.slide .num span{font-size:.45em;letter-spacing:0;margin-left:.24em}
+.slide svg text{font-family:var(--deck-font)}
+.slide img{display:block;width:100%;height:100%;object-fit:cover}
+.slide [data-image-slot]{overflow:hidden;background:var(--panel)}

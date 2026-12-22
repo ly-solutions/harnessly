@@ -592,9 +592,14 @@ func (l *Library) readHistory(project string, file *string, limit float64) (scop
 	if n > 200 {
 		n = 200
 	}
+	// A project's points are of its design: a comment is not a step to go back to.
+	scope := []string{"--", ":(literal)" + target}
+	if file == nil {
+		scope = versionPathspec(project)
+	}
 	format := "--format=" + logRecord + "%H" + logUnit + "%ct" + logUnit + "%s" + logUnit +
 		"%(trailers:key=Editor,valueonly,separator=%x1d)" + logUnit + "%(trailers:key=Runtime,valueonly,separator=%x1d)"
-	log, err := l.git(repo, "log", "-n"+strconv.Itoa(n), format, "--", ":(literal)"+target)
+	log, err := l.git(repo, append([]string{"log", "-n" + strconv.Itoa(n), format}, scope...)...)
 	if err != nil {
 		return scopeHistory{}, err
 	}
@@ -602,7 +607,7 @@ func (l *Library) readHistory(project string, file *string, limit float64) (scop
 	if log.code == 0 {
 		entries = ParseLog(log.stdout)
 	}
-	status, err := l.gitOK(repo, "status", "--porcelain=v1", "-z", "--ignore-submodules=all", "--", ":(literal)"+target)
+	status, err := l.gitOK(repo, append([]string{"status", "--porcelain=v1", "-z", "--ignore-submodules=all"}, scope...)...)
 	if err != nil {
 		return scopeHistory{}, err
 	}
@@ -759,7 +764,7 @@ func (l *Library) restoreBoard(project, file, at string, actor restoreActor, now
 	if pre.kind == SnapshotBusy {
 		return restoreResult{}, historyErr(locale.Pick("The history is busy with another save: try again in a few seconds", "История сейчас занята другим сохранением: повторите через несколько секунд"))
 	}
-	if _, err := l.gitOK(repo, "restore", "--source="+revision, "--worktree", "--", target); err != nil {
+	if _, err := l.gitOK(repo, "restore", "--source="+revision, "--worktree", "--", ":(literal)"+target); err != nil {
 		return restoreResult{}, err
 	}
 	snap, err := l.snapshotNow(actor.runtime, editors, locale.Pick("Restored \""+board+"\" to version ", "Вернул «"+board+"» к версии ")+revision[:min(7, len(revision))], now)

@@ -1,13 +1,16 @@
 package design
 
 import (
+	"bytes"
+	"compress/zlib"
 	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"html"
+	"io"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -25,45 +28,105 @@ func init() {
 // pxToInch is the browser's CSS pixel in inches.
 const pxToInch = 1.0 / 96.0
 
-// deckPrintPage is the page that holds every slide as a frame, one print page each. The page is from the library's own
-// server, so the script can wait for the frames' fonts.
-func deckPrintPage(urls []string, slides []deckSlideSrc) string {
-	var css, body strings.Builder
-	css.WriteString("html,body{margin:0;padding:0;background:#fff}iframe{display:block;border:0;overflow:hidden;break-after:page;page-break-after:always}iframe:last-child{break-after:auto;page-break-after:auto}")
-	for i, sl := range slides {
-		fmt.Fprintf(&css, "@page s%d{size:%dpx %dpx;margin:0}.s%d{page:s%d;width:%dpx;height:%dpx}", i, sl.W, sl.H, i, i, sl.W, sl.H)
-		fmt.Fprintf(&body, `<iframe class="s%d" src="%s"></iframe>`, i, html.EscapeString(urls[i]))
+// deckFramesAtOnce is how many boards of the print page load side by side: enough to be quick, few enough that a big
+// deck does not starve its own fonts and pictures.
+const deckFramesAtOnce = 4
+
+// deckPrintPage is the page that holds every slide as an empty frame. The page is from the library's own server, so the
+// script can reach into the frames; each is given its board when its turn comes (pdfByFrames).
+func deckPrintPage(slides []deckSlideSrc) string {
+	var body strings.Builder
+	for _, sl := range slides {
+		fmt.Fprintf(&body, `<iframe style="width:%dpx;height:%dpx"></iframe>`, sl.W, sl.H)
 	}
-	return "<!doctype html><meta charset=utf-8><title>deck</title><style>" + css.String() + "</style>" + body.String()
+	return "<!doctype html><meta charset=utf-8><title>deck</title><style>html,body{margin:0;padding:0;background:#fff}" +
+		"iframe{display:block;border:0;overflow:hidden;break-after:page;page-break-after:always}iframe:last-child{break-after:auto;page-break-after:auto}" +
+		"</style>" + body.String()
 }
 
-const deckFramesReady = `(async () => {
-  const frames = [...document.querySelectorAll('iframe')];
-  await Promise.all(frames.map((f) => new Promise((ok) => {
-    const done = () => ok();
-    if (f.contentDocument && f.contentDocument.readyState === 'complete') done(); else f.addEventListener('load', done, {once: true});
-    setTimeout(done, 25000);
-  })));
-  await Promise.all(frames.map(async (f) => {
-    const d = f.contentDocument;
-    if (!d) return;
-    d.querySelectorAll('[data-tk-library-bar]').forEach((n) => n.remove());
-    if (d.fonts && d.fonts.ready) await d.fonts.ready;
-    await Promise.all([...d.querySelectorAll('video')].map((v) => new Promise((ok) => {
-      if (v.readyState >= 2) return ok();
-      v.addEventListener('loadeddata', ok, {once: true});
-      v.addEventListener('error', ok, {once: true});
-      setTimeout(ok, 2500);
-      try { v.load(); } catch (_) {}
-    })));
-  }));
-  return frames.length;
-})()`
+// deckPageSizes gives every frame a print page of its slide's size.
+func deckPageSizes(slides []deckSlideSrc) string {
+	var css strings.Builder
+	for i, sl := range slides {
+		fmt.Fprintf(&css, "@page s%d{size:%dpx %dpx;margin:0}iframe:nth-of-type(%d){page:s%d}", i, sl.W, sl.H, i+1, i)
+	}
+	return "(() => { const s = document.createElement('style'); s.textContent = " + jsString(css.String()) + "; document.head.append(s); return true; })()"
+}
 
 // deckPDFPages counts the pages of a PDF: its page objects.
 var deckPDFPage = regexp.MustCompile(`/Type\s*/Page[^s]`)
 
 func deckPDFPages(pdf []byte) int { return len(deckPDFPage.FindAll(pdf, -1)) }
+
+var (
+	pdfObject   = regexp.MustCompile(`(?:^|\n)(\d+) 0 obj`)
+	pdfContents = regexp.MustCompile(`/Contents (\d+) 0 R`)
+	pdfLength   = regexp.MustCompile(`/Length (\d+)`)
+	pdfPaint    = regexp.MustCompile(`(?m)(?:^|\s)(Do|T[jJ]|sh|[fFSsBb]\*?)\s*$`)
+)
+
+// deckPDFBlanks are the pages of a PDF (from 0) nothing is painted on but its ground.
+func deckPDFBlanks(pdf []byte) []int {
+	at := map[string]int{}
+	for _, m := range pdfObject.FindAllSubmatchIndex(pdf, -1) {
+		at[string(pdf[m[2]:m[3]])] = m[1]
+	}
+	var blanks []int
+	for i, m := range deckPDFPage.FindAllIndex(pdf, -1) {
+		page := pdf[m[0]:]
+		if end := bytes.Index(page, []byte("endobj")); end >= 0 {
+			page = page[:end]
+		}
+		c := pdfContents.FindSubmatch(page)
+		if c == nil {
+			blanks = append(blanks, i)
+			continue
+		}
+		stream := pdf[at[string(c[1])]:]
+		head, body, _ := bytes.Cut(stream, []byte("stream\n"))
+		if n := pdfLength.FindSubmatch(head); n != nil {
+			if size, _ := strconv.Atoi(string(n[1])); size < len(body) {
+				body = body[:size]
+			}
+		}
+		if bytes.Contains(head, []byte("/FlateDecode")) {
+			r, err := zlib.NewReader(bytes.NewReader(body))
+			if err != nil {
+				continue
+			}
+			body, _ = io.ReadAll(r)
+		}
+		seen, grounds := false, 0
+		for _, op := range pdfPaint.FindAllSubmatch(body, -1) {
+			if o := string(op[1]); o == "Do" || o == "Tj" || o == "TJ" || o == "sh" {
+				seen = true
+				break
+			}
+			grounds++
+		}
+		if !seen && grounds <= 2 {
+			blanks = append(blanks, i)
+		}
+	}
+	return blanks
+}
+
+// deckSaysWords tells for each frame of the print page whether its board has words to show.
+const deckSaysWords = `[...document.querySelectorAll('iframe')].map((f) => { const b = f.contentDocument && f.contentDocument.body; return !!b && b.innerText.trim() !== ''; })`
+
+// lostPages says whether a board with words came out as an empty page.
+func lostPages(tab *deckTab, pdf []byte) (bool, error) {
+	blanks := deckPDFBlanks(pdf)
+	if len(blanks) == 0 {
+		return false, nil
+	}
+	v, err := tab.eval(deckSaysWords)
+	if err != nil {
+		return false, err
+	}
+	words, _ := v.([]any)
+	return slices.ContainsFunc(blanks, func(i int) bool { return i < len(words) && words[i] == true }), nil
+}
 
 func printOptions(w, h int) map[string]any {
 	return map[string]any{
@@ -85,38 +148,116 @@ func printToPDF(tab *deckTab, w, h int) ([]byte, error) {
 	return base64.StdEncoding.DecodeString(data)
 }
 
+// frameSlides loads the boards from..to into their frames of the print page and waits until they are whole. The window
+// is as tall as the boards together, so that what shows itself when it comes into view is in view. A fluid board's
+// frame grows to what it shows.
+func frameSlides(ctx context.Context, sh *deckShooter, tab *deckTab, slides []deckSlideSrc, from, to int, run DeckExportRun) error {
+	w, h := 0, 0
+	for _, sl := range slides[from:to] {
+		w, h = max(w, sl.W), h+sl.H
+	}
+	if err := tab.view(w, min(h, deckFluidMax), 1); err != nil {
+		return err
+	}
+	var set strings.Builder
+	set.WriteString("(() => { const f = document.querySelectorAll('iframe');")
+	for i := from; i < to; i++ {
+		fmt.Fprintf(&set, "f[%d].src=%s;", i, jsString(sh.url(slides[i])))
+	}
+	fmt.Fprintf(&set, "f[%d].scrollIntoView(); return true; })()", from)
+	if _, err := tab.eval(set.String()); err != nil {
+		return err
+	}
+	windows := fmt.Sprintf("[...document.querySelectorAll('iframe')].slice(%d,%d).map((f) => f.contentWindow)", from, to)
+	lacks, err := tab.settle(ctx, windows)
+	if err != nil {
+		return fmt.Errorf("%s: %w", slideRange(slides[from:to]), err)
+	}
+	v, err := tab.eval("[...document.querySelectorAll('iframe')].slice(" + strconv.Itoa(from) + "," + strconv.Itoa(to) +
+		").map((f) => { const document = f.contentDocument; return " + deckPageHeight + "; })")
+	if err != nil {
+		return err
+	}
+	heights, _ := v.([]any)
+	grown := false
+	for i := from; i < to && i-from < len(heights); i++ {
+		if tall, _ := heights[i-from].(float64); slides[i].Fluid && int(tall) > slides[i].H {
+			slides[i].H, grown = min(int(tall), deckFluidMax), true
+			if _, err := tab.eval(fmt.Sprintf("document.querySelectorAll('iframe')[%d].style.height='%dpx';true", i, slides[i].H)); err != nil {
+				return err
+			}
+		}
+	}
+	if grown {
+		if lacks, err = tab.settle(ctx, windows); err != nil {
+			return fmt.Errorf("%s: %w", slideRange(slides[from:to]), err)
+		}
+	}
+	missing := tab.net.missing()
+	named := false
+	for _, sl := range slides[from:to] {
+		var its []deckRequest
+		for _, m := range missing {
+			if m.doc == sh.url(sl) {
+				its = append(its, m)
+			}
+		}
+		named = named || len(its) > 0
+		run.lacking(sl.Title, its, nil)
+	}
+	if !named {
+		run.lacking(slideRange(slides[from:to]), missing, lacks)
+	}
+	tab.net.reset()
+	return nil
+}
+
+// slideRange names the slides loaded together.
+func slideRange(slides []deckSlideSrc) string {
+	if len(slides) == 1 {
+		return slides[0].Title
+	}
+	return slides[0].Title + " – " + slides[len(slides)-1].Title
+}
+
 // pdfByFrames prints the boards where they stand; nil, nil when the result is not a page per slide.
 func pdfByFrames(ctx context.Context, sh *deckShooter, tab *deckTab, slides []deckSlideSrc, run DeckExportRun) ([]byte, error) {
 	if err := tab.view(slides[0].W, slides[0].H, 1); err != nil {
 		return nil, err
 	}
 	// Any page of the library's server is of its origin, which lets the script reach into the frames.
-	if err := tab.navigate(sh.url(slides[0])); err != nil {
+	if err := tab.visit(sh.url(slides[0])); err != nil {
 		return nil, err
 	}
-	urls := make([]string, len(slides))
-	for i, sl := range slides {
-		urls[i] = sh.url(sl)
-	}
-	doc := deckPrintPage(urls, slides)
-	if _, err := tab.eval("document.open();document.write(" + jsString(doc) + ");document.close();true"); err != nil {
+	// Its page must be read to the end first: a document is not written into a page whose reading was broken off.
+	if err := tab.parsed(ctx); err != nil {
 		return nil, err
 	}
-	run.Progress(0.1)
-	if _, err := tab.eval(deckFramesReady); err != nil {
+	if err := tab.watch(); err != nil {
 		return nil, err
 	}
-	if err := ctx.Err(); err != nil {
+	if _, err := tab.eval("document.open();document.write(" + jsString(deckPrintPage(slides)) + ");document.close();true"); err != nil {
 		return nil, err
 	}
-	run.Progress(0.4)
-	sleepSettle()
+	tab.net.reset()
+	for from := 0; from < len(slides); from += deckFramesAtOnce {
+		if err := frameSlides(ctx, sh, tab, slides, from, min(from+deckFramesAtOnce, len(slides)), run); err != nil {
+			return nil, err
+		}
+		run.Progress(0.8 * float64(min(from+deckFramesAtOnce, len(slides))) / float64(len(slides)))
+	}
+	if _, err := tab.eval(deckPageSizes(slides)); err != nil {
+		return nil, err
+	}
 	pdf, err := printToPDF(tab, slides[0].W, slides[0].H)
 	if err != nil {
 		return nil, err
 	}
 	if deckPDFPages(pdf) != len(slides) {
 		return nil, nil
+	}
+	if lost, err := lostPages(tab, pdf); err != nil || lost {
+		return nil, err
 	}
 	return pdf, nil
 }
@@ -129,8 +270,8 @@ func pdfByPictures(ctx context.Context, tab *deckTab, slides []deckSlideSrc, run
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		if err := tab.open(sl, deckScale(sl.W)); err != nil {
-			return nil, fmt.Errorf("%s: %w", sl.Title, err)
+		if err := run.show(ctx, tab, &sl, deckScale(sl.W)); err != nil {
+			return nil, err
 		}
 		pic, err := tab.png()
 		if err != nil {
@@ -163,25 +304,22 @@ func runDeckPDF(ctx context.Context, run DeckExportRun) error {
 	if err != nil {
 		return err
 	}
-	sh, err := run.L.newDeckShooter(run.Artifact)
+	sh, done, err := run.L.exportShooter(ctx, run.Artifact)
 	if err != nil {
 		return err
 	}
-	defer sh.close()
+	defer done()
 	tab, err := sh.tab()
 	if err != nil {
 		return err
 	}
 	defer tab.close()
 	if run.Board != "" && run.View != nil {
-		pdf, err := viewPDF(tab, slides[0], run)
+		pdf, err := viewPDF(ctx, tab, slides[0], run)
 		if err != nil {
 			return fmt.Errorf("%s: %w", slides[0].Title, err)
 		}
 		return os.WriteFile(run.Out, pdf, 0o666)
-	}
-	if err := measureFluid(ctx, tab, slides); err != nil {
-		return err
 	}
 	pdf, err := pdfByFrames(ctx, sh, tab, slides, run)
 	if err != nil {

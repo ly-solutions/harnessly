@@ -21,6 +21,8 @@ import (
 	"golang.org/x/net/publicsuffix"
 
 	"github.com/ly-solutions/harnessly/internal/apptoken"
+	"github.com/ly-solutions/harnessly/internal/hub/installation"
+	"github.com/ly-solutions/harnessly/internal/resetnews"
 	"github.com/ly-solutions/harnessly/internal/secrets/vaultkv"
 	"github.com/ly-solutions/harnessly/internal/workspaceui"
 )
@@ -134,8 +136,14 @@ type Config struct {
 	// AgentSecure is whether the agent URL is https.
 	AgentSecure bool
 
-	// Features (HUB_FEATURES_FORCE, HUB_FEATURES_DEFAULT) are the instance's say over the organizations' flags.
+	// Features (HUB_FEATURES_FORCE, HUB_FEATURES_DEFAULT, then the installation document) are the instance's say over the
+	// organizations' flags.
 	Features Features
+	// Installation (HUB_INSTALLATION, or the file HUB_INSTALLATION_FILE) is the installation document
+	// (docs/hub/installation.md); nil without one. InstallationWarnings are what its text alone gives to say.
+	Installation         *installation.Document
+	InstallationWarnings []installation.Problem
+	hubFacts             installation.Hub
 
 	DatabaseURL string
 	// DBSchema (HUB_DB_SCHEMA) is the Postgres schema for the hub's tables; empty: the connection's search_path.
@@ -364,6 +372,11 @@ type Config struct {
 	// HistoryDeletedKeep (HUB_HISTORY_DELETED_DAYS, 30 by default) is how long the hub keeps its copy of a chat after
 	// the chat was deleted on its machine; then the copy is removed with its turns. 0 keeps the copies for good.
 	HistoryDeletedKeep time.Duration
+	// DBBlobs (HUB_DB_BLOBS=s3) moves the pictures of the chats and the audio of the dictation recordings out of the
+	// database into the hub's bucket (docs/hub/db-blobs.md). Off, the default, they stay in their rows.
+	DBBlobs bool
+	// AuditKeep (HUB_AUDIT_DAYS) is how long a line of the audit journal is kept; 0, the default, keeps them for good.
+	AuditKeep time.Duration
 	// AnalyticsCache (HUB_ANALYTICS_CACHE, 20s by default; 0 turns it off) is how long an answer of a heavy analytics
 	// screen (the overview, the KPIs, the effects of changes) is served as it is; past it the old answer is served while
 	// a new one is computed (internal/hub/analytics/cache.go).
@@ -472,7 +485,11 @@ type Config struct {
 	WorkspaceExtension *workspaceui.Manifest
 	// RatesURL (HUB_RATES_URL) is where the Central Bank's daily rates are read; "" is cbr.ru, "off" never fetches (money
 	// is then shown in dollars).
-	RatesURL  string
+	RatesURL string
+	// CodexResetsURLs (HUB_CODEX_RESETS_URL) are the open sources of the news of Codex resets, in the order they are asked
+	// (internal/resetnews); none: the hub asks nobody.
+	CodexResetsURLs []string
+
 	TermsURL  string
 	WebDir    string
 	LogLevel  string
@@ -490,6 +507,8 @@ var DefaultFeatures = []string{"org.events", "machine.seats"}
 type Features struct {
 	Force   map[string]bool
 	Default map[string]bool
+	// ForcedBy says what forces each name of Force: HUB_FEATURES_FORCE or SetByInstallation.
+	ForcedBy map[string]string
 }
 
 // SitesS3 is an S3-compatible bucket for the sites' files (MinIO, Selectel). Endpoint empty: a folder.
@@ -749,6 +768,9 @@ var domainName = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,
 // copy of a deleted chat must live at least as long, so the two are changed together.
 const machineBinDays = 7
 
+// minAuditDays is the shortest term HUB_AUDIT_DAYS takes: a slip of the pen must not empty the journal.
+const minAuditDays = 30
+
 // Load reads the configuration through lookup (os.LookupEnv in the binary) and reports every problem at once.
 func Load(lookup func(string) (string, bool)) (*Config, error) {
 	var problems []string
@@ -848,16 +870,8 @@ func Load(lookup func(string) (string, bool)) (*Config, error) {
 			c.AgentURL, c.AgentHost, c.AgentSecure = raw, strings.ToLower(u.Host), u.Scheme == "https"
 		}
 	}
-	c.Features.Force = featureList(get("HUB_FEATURES_FORCE"), "HUB_FEATURES_FORCE", bad)
-	// What the instance puts on for an organization that has not chosen: the built-in list, then HUB_FEATURES_DEFAULT on
-	// top of it (`name` adds, `-name` takes one of the built-in ones away).
-	c.Features.Default = map[string]bool{}
-	for _, n := range DefaultFeatures {
-		c.Features.Default[n] = true
-	}
-	for n, on := range featureList(get("HUB_FEATURES_DEFAULT"), "HUB_FEATURES_DEFAULT", bad) {
-		c.Features.Default[n] = on
-	}
+	c.loadFeatures(get, bad)
+	documentProblems := c.loadInstallation(lookup)
 
 	if c.Edition != EditionSelfHosted && c.Edition != EditionCloud {
 		bad("HUB_EDITION must be self-hosted or cloud, got %q", c.Edition)
@@ -1143,6 +1157,21 @@ func Load(lookup func(string) (string, bool)) (*Config, error) {
 			c.HistoryDeletedKeep = time.Duration(days) * 24 * time.Hour
 		}
 	}
+	switch strings.ToLower(def("HUB_DB_BLOBS", "db")) {
+	case "db":
+	case "s3":
+		c.DBBlobs = true
+	default:
+		bad("HUB_DB_BLOBS must be db or s3")
+	}
+	if v := def("HUB_AUDIT_DAYS", ""); v != "" {
+		days, err := strconv.Atoi(v)
+		if err != nil || days < 0 || days > 36500 || (days > 0 && days < minAuditDays) {
+			bad("HUB_AUDIT_DAYS must be a whole number of days: 0 to keep the audit journal for good, or at least %d", minAuditDays)
+		} else {
+			c.AuditKeep = time.Duration(days) * 24 * time.Hour
+		}
+	}
 	switch strings.ToLower(def("HUB_VOICE_TAKES", "off")) {
 	case "on", "true", "1", "yes":
 		c.VoiceTakes = true
@@ -1335,6 +1364,11 @@ func Load(lookup func(string) (string, bool)) (*Config, error) {
 		bad("HUB_LIMITS_ENFORCE must be off, warn or stop, got %q", c.LimitsEnforce)
 	}
 	c.RatesURL = get("HUB_RATES_URL")
+	if urls, err := resetnews.ParseURLs(get("HUB_CODEX_RESETS_URL")); err != nil {
+		bad("HUB_CODEX_RESETS_URL %v", err)
+	} else {
+		c.CodexResetsURLs = urls
+	}
 	c.Machines = loadMachines(lookup, def, bad)
 	c.Extensions = loadExtensions(lookup, def, bad)
 	if ui, err := workspaceui.Parse(get("HUB_UI_EXTENSIONS")); err != nil {
@@ -1610,8 +1644,8 @@ func Load(lookup func(string) (string, bool)) (*Config, error) {
 		bad("HUB_AUTH_EMAIL=off leaves no way to sign in: set an OpenID Connect provider (HUB_OIDC_*), GitHub, Yandex or the gateway sign-in (HUB_PROXY_JWT_*)")
 	}
 
-	if len(problems) > 0 {
-		return nil, errors.New("configuration: " + strings.Join(problems, "; "))
+	if len(problems) > 0 || len(documentProblems) > 0 {
+		return nil, &LoadError{Problems: problems, Installation: documentProblems}
 	}
 	return c, nil
 }
@@ -1913,6 +1947,9 @@ func (c *Config) loadSites(get func(string) string, def func(string, string) str
 		c.SitesS3.Prefix = c.S3.Prefix + "sites/"
 	}
 	c.loadStore(get, def, bad)
+	if c.DBBlobs && !c.StorageS3() && c.Store.S3.Endpoint == "" {
+		bad("HUB_DB_BLOBS=s3 needs a bucket: HUB_STORAGE=s3 with HUB_S3_*, or HUB_STORE_S3_*")
+	}
 	c.loadDesignImport(get, bad)
 	c.loadDesignAccess(get, bad)
 	c.loadAppToken(get, def, bad)

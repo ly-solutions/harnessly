@@ -33,19 +33,19 @@ func CallLocalMax(client *http.Client, dataDir, tokenHeader, route string, body 
 	return callLocalMax(context.Background(), client, dataDir, tokenHeader, route, body, timeout, max)
 }
 
-func callLocalMax(ctx context.Context, client *http.Client, dataDir, tokenHeader, route string, body any, timeout time.Duration, max int64) (int, http.Header, []byte, error) {
+// agentAddress reads the port and the local token of the machine agent of dataDir.
+func agentAddress(dataDir string) (port, token string, err error) {
 	raw, err := os.ReadFile(filepath.Join(dataDir, "agent.json"))
 	if err != nil {
-		return 0, nil, nil, ErrNoAgent
+		return "", "", ErrNoAgent
 	}
 	var info struct {
 		Port  any    `json:"port"`
 		Token string `json:"token"`
 	}
 	if json.Unmarshal(raw, &info) != nil || info.Token == "" {
-		return 0, nil, nil, ErrNoAgent
+		return "", "", ErrNoAgent
 	}
-	port := ""
 	switch p := info.Port.(type) {
 	case float64:
 		if p != 0 {
@@ -55,7 +55,25 @@ func callLocalMax(ctx context.Context, client *http.Client, dataDir, tokenHeader
 		port = p
 	}
 	if port == "" {
-		return 0, nil, nil, ErrNoAgent
+		return "", "", ErrNoAgent
+	}
+	return port, info.Token, nil
+}
+
+// LocalURL is the address of a loopback route of the machine agent of dataDir, "" when none runs. The agent may come back
+// on another port, so it is asked for at each use.
+func LocalURL(dataDir, route string) string {
+	port, _, err := agentAddress(dataDir)
+	if err != nil {
+		return ""
+	}
+	return "http://127.0.0.1:" + port + route
+}
+
+func callLocalMax(ctx context.Context, client *http.Client, dataDir, tokenHeader, route string, body any, timeout time.Duration, max int64) (int, http.Header, []byte, error) {
+	port, token, err := agentAddress(dataDir)
+	if err != nil {
+		return 0, nil, nil, err
 	}
 	payload, err := json.Marshal(body)
 	if err != nil {
@@ -71,7 +89,7 @@ func callLocalMax(ctx context.Context, client *http.Client, dataDir, tokenHeader
 	if tokenHeader == "" {
 		tokenHeader = "x-agent-local-token"
 	}
-	req.Header.Set(tokenHeader, info.Token)
+	req.Header.Set(tokenHeader, token)
 	if client == nil {
 		client = http.DefaultClient
 	}

@@ -17,6 +17,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
+
 	"github.com/ly-solutions/harnessly/internal/hub/hubtest"
 	"github.com/ly-solutions/harnessly/internal/hub/machines"
 	"github.com/ly-solutions/harnessly/internal/hub/store"
@@ -928,6 +930,40 @@ func TestLocalMachine(t *testing.T) {
 	}
 	if f.localAvailable() {
 		t.Error("«Эта машина» is still offered after it was claimed")
+	}
+}
+
+// The link of the machine dialed while it was nobody's: once claimed, its events reach the owner and it dials again.
+func TestClaimedLocalMachineTellsItsOwnerAtOnce(t *testing.T) {
+	f, file := localSetup(t)
+	a := f.s.NewAgent(nil)
+	if r := a.Register(readCode(t, file), hubproto.ProfileContainer, hubproto.ViaLocal); r.Code != 201 {
+		t.Fatal(r)
+	}
+	a.Connect()
+	stream := f.owner.Events(f.spaceID)
+	if r := f.owner.Do("POST", "/api/spaces/"+f.spaceID+"/machines/local", map[string]any{}); r.Code != 200 {
+		t.Fatal(r)
+	}
+	if code := a.WaitClosed(); code != websocket.StatusGoingAway {
+		t.Errorf("the link closed with %d, want %d: the agent dials again", code, websocket.StatusGoingAway)
+	}
+	a.Connect()
+	a.Emit(map[string]any{"event": hubproto.EventLogin, "login": hubproto.Login{ID: strings.Repeat("a", 32), Provider: "claude", State: "waiting"}})
+	stream.Await("the login event", func(e hubtest.Event) bool { return e.Name == "login" })
+}
+
+// An event that comes with the machine as it was before the claim or a move goes to the space the machine is in now.
+func TestMachineEventsFollowTheMachinesSpace(t *testing.T) {
+	f := setup(t)
+	a := f.owner.Machine(f.spaceID, nil)
+	other, _ := f.owner.NewSpace("Другая команда")
+	stream := f.owner.Events(f.spaceID)
+	for _, was := range []string{"", other} {
+		f.s.Hub.Machines.PublishLogin(store.Machine{ID: a.MachineID, SpaceID: was}, []byte(`{"id":"was`+was+`"}`))
+		stream.Await("the login event of a stale row", func(e hubtest.Event) bool {
+			return e.Name == "login" && strings.Contains(string(e.Data), `"was`+was+`"`)
+		})
 	}
 }
 

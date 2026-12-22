@@ -100,6 +100,49 @@ func checkIn(table []Range, provider, version string) Verdict {
 	return Unchecked
 }
 
+// Side is where a version outside the table lies.
+type Side string
+
+const (
+	Older Side = "older"
+	Newer Side = "newer"
+)
+
+// Outside says on which side of a provider's checked versions a version lies, with the first and the last of them;
+// "" for one inside the table, between two rows, or that cannot be compared.
+func Outside(provider, version string) (from, to string, side Side) {
+	return outsideIn(checked, provider, version)
+}
+
+func outsideIn(table []Range, provider, version string) (from, to string, side Side) {
+	v, ok := parse(version)
+	if !ok {
+		return "", "", ""
+	}
+	var first, last [3]int
+	for _, r := range table {
+		a, okA := parse(r.From)
+		b, okB := parse(r.To)
+		if r.Provider != provider || !okA || !okB {
+			continue
+		}
+		if from == "" || less(a, first) {
+			from, first = r.From, a
+		}
+		if to == "" || less(last, b) {
+			to, last = r.To, b
+		}
+	}
+	switch {
+	case from == "":
+	case less(v, first):
+		side = Older
+	case less(last, v):
+		side = Newer
+	}
+	return from, to, side
+}
+
 // --- the version of a binary, read once per file ---
 
 type binKey struct {

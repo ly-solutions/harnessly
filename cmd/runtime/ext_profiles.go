@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -228,10 +229,62 @@ func asVendor(pr providers.Preset, v providers.Preset, catalog []extproviders.Mo
 // followExtProviders has the launch profiles follow a data folder's registry from now on: every change of it makes
 // them again and tells the pages, so an account the person just added is in the picker of the next chat at once.
 func followExtProviders(dataDir string, svc *extproviders.Service, store *providers.Store, republish func()) {
-	onExtProviderChange(dataDir, func(string, *extproviders.Provider, *extproviders.Provider) {
+	onExtProviderChange(dataDir, func(_ string, before, after *extproviders.Provider) {
 		syncExtProfiles(svc, store)
+		forgetKeyCopies(store, before, after)
 		republish()
 	})
+}
+
+// profileSecrets reads the secrets of the registry's profiles for the server a profile goes to.
+func profileSecrets(svc *extproviders.Service) func(name, base string) (string, error) {
+	return func(name, base string) (string, error) {
+		v, err := svc.Secret(name, base)
+		if extproviders.ReasonOf(err) == extproviders.ReasonSecretUnbound {
+			return "", errors.Join(providers.ErrUnbound, err)
+		}
+		return v, err
+	}
+}
+
+// sweepKeyCopies deletes the copies of keys whose account left the registry while nobody listened to it (the sync of the
+// accounts may be done before the chats are up). A registry that is not there, or cannot be read, says nothing.
+func sweepKeyCopies(svc *extproviders.Service, store *providers.Store) {
+	if _, err := os.Stat(filepath.Join(svc.Store.Dir, "providers.json")); err != nil {
+		return
+	}
+	list, err := svc.Store.List()
+	if err != nil {
+		return
+	}
+	keep := map[string]bool{}
+	for _, p := range list {
+		keep[extProfileID(p.ID)] = true
+	}
+	files, _ := filepath.Glob(filepath.Join(store.Dir, "x-*.key"))
+	for _, f := range files {
+		if id := strings.TrimSuffix(filepath.Base(f), ".key"); !keep[id] {
+			_ = store.Forget(id)
+		}
+	}
+}
+
+// forgetKeyCopies deletes this machine's copy of an account's key (<data>/providers/<profile>.key) once the account is
+// gone or its key is another one: while the safe is away the old one would go on, to a server it is not for.
+func forgetKeyCopies(store *providers.Store, before, after *extproviders.Provider) {
+	if before == nil || after != nil && after.KeyRef == before.KeyRef && extproviders.OriginOf(after.BaseURL) == extproviders.OriginOf(before.BaseURL) {
+		return
+	}
+	ids := []string{extProfileID(before.ID)}
+	if _, vendor := vendorOf(*before); vendor && before.Default {
+		// The vendor's own profile ran on it: it takes the key of the account that is the default now, or none.
+		ids = append(ids, before.Preset)
+	}
+	for _, id := range ids {
+		if err := store.Forget(id); err != nil {
+			agent.Log("warn", "providers: a copy of a removed key stayed", agent.F{K: "profile", V: id}, agent.F{K: "error", V: err.Error()})
+		}
+	}
 }
 
 // syncExtProfiles makes the launch profiles of a data folder's providers again and has the store read their keys anew.
@@ -313,7 +366,7 @@ func moveVendorKeys(svc *extproviders.Service, store *providers.Store) {
 	if err != nil {
 		return
 	}
-	templates := extproviders.Presets()
+	templates := extproviders.BuiltinPresets() // the installation may hide a vendor from the form; the key is still the vendor's
 	for _, id := range providers.AccountVendors {
 		key, err := store.Key(id)
 		if err != nil || strings.TrimSpace(key) == "" {

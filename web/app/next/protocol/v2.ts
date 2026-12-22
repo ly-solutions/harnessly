@@ -88,6 +88,12 @@ export const HANDOFF_TEXT_MAX = 90_000;
 /** A switch of the runtime's settings. */
 export const ON_OFFS = ['on', 'off'] as const;
 export type OnOff = (typeof ON_OFFS)[number];
+/** Who may write the hint of the next message: nobody, only the agent's own CLI, or a small call too. */
+export const NEXT_PROMPT_MODES = ['off', 'native', 'everywhere'] as const;
+export type NextPromptMode = (typeof NEXT_PROMPT_MODES)[number];
+/** Who wrote a hint: the agent's own CLI, or a small model harnessly asked on the chat's provider. */
+export const NEXT_PROMPT_BYS = ['harness', 'model'] as const;
+export type NextPromptBy = (typeof NEXT_PROMPT_BYS)[number];
 /** Which usage limit an agent hit: the five-hour session, the weekly one, or one it did not name. */
 export const LIMIT_WINDOWS = ['session', 'weekly', 'other'] as const;
 export type LimitWindow = (typeof LIMIT_WINDOWS)[number];
@@ -282,7 +288,14 @@ export const PERMISSION_SCOPES = ['once', 'always', 'deny', 'plan-auto', 'plan-a
 export type PermissionScope = (typeof PERMISSION_SCOPES)[number];
 export const GATE_STATE_KINDS = ['open', 'answering', 'answered', 'closed'] as const;
 export type GateStateKind = (typeof GATE_STATE_KINDS)[number];
-export const GATE_CLOSE_REASONS = ['agent-moved-on', 'chat-about', 'turn-ended', 'agent-gone'] as const;
+export const GATE_CLOSE_REASONS = [
+  'agent-moved-on',
+  'chat-about',
+  'turn-ended',
+  'agent-gone',
+  'answered-in-terminal',
+  'expired',
+] as const;
 export type GateCloseReason = (typeof GATE_CLOSE_REASONS)[number];
 /** Why a decision taken on the page did not reach the agent's menu: the person decides in the terminal. */
 export const GATE_REFUSALS = ['menu-unmatched'] as const;
@@ -317,6 +330,8 @@ export const CLIENT_CAPS = [
   'runsin',
   'designkey',
   'projectremoved',
+  'nextprompt',
+  'gatereasons',
 ] as const;
 /** CLIENT_CAPS as a query: `caps=…`. */
 export const CAPS_QUERY = `caps=${CLIENT_CAPS.join(',')}`;
@@ -395,6 +410,7 @@ export const OPS = [
   'goal',
   'conversation.retitle',
   'conversation.summarize',
+  'conversation.suggest',
   'draft.set',
   'queue.move',
   'terminal.stop',
@@ -1496,6 +1512,20 @@ export interface ModelSwitch {
   to: Model;
   refused?: RefuseCode;
 }
+/** What a chat answered a gate of a chat it delegated with: allowed the one call, refused it, picked options. */
+export const GATE_DECISIONS = ['allow', 'deny', 'pick'] as const;
+export type GateDecision = (typeof GATE_DECISIONS)[number];
+/** A gate of a delegated chat answered by a chat above it (`by`, `byTitle`), not by the person. */
+export interface GateAnswer {
+  at: Ms;
+  gateId: string;
+  by: ConvId;
+  byTitle?: string;
+  decision: GateDecision;
+  tool?: string;
+  what?: string; // the command, the path or the question
+  reason?: string; // why it refused, or what it picked
+}
 export interface Conversation {
   id: ConvId;
   machineId: MachineId;
@@ -1519,11 +1549,13 @@ export interface Conversation {
   apps?: string[]; // the installed apps turned on in this chat; absent when none is on
   view?: Record<string, unknown>; // how the person left this chat's window (stores/chat-view.ts); absent when none was kept
   recap?: Recap; // Claude's latest recap; absent when it has none
+  nextPrompt?: NextPrompt; // a hint of the next message, of the last turn only; absent when there is none
   bgAgents?: number; // background work it waits for, all kinds together (subagents, commands, monitors, a wakeup); absent when none — the chat is at work, not done
   bgWait?: BgWait; // what bgAgents is made of; absent when it waits for nothing
   pendingModel?: PendingModel; // a model change that waits for the agent; absent when none does
   runsIn?: PermissionMode; // the mode the agent was started in last: its own, else the machine's default then; absent before a start
   modelLog?: ModelSwitch[]; // the changes applied, oldest first (the last 20); absent when there were none
+  gateLog?: GateAnswer[]; // what the chats above answered in the person's place, oldest first (the last 50); absent when there was nothing
   terminalStop?: TerminalStop; // the terminal was stopped and the agent is not up again; absent otherwise
   notSavedSince?: number; // since when the runtime fails to write the chat to its disk (ms); absent while it is saved
   terminalFailure?: TerminalFailure; // the last turn cannot be retried on this target; the person chooses another
@@ -1641,6 +1673,17 @@ export interface RuntimeSettings {
   delegation?: DelegationSettings;
   /** The model that sums a finished turn up for the «готово» notice; absent: the chat's provider and its cheap model. */
   noticeSummary?: NoticeSummaryModel;
+  /** Chats are named by themselves; absent from an older runtime. */
+  autoTitles?: OnOff;
+  /** Where the hint of the next message may come from; absent from an older runtime. */
+  nextPrompt?: NextPromptMode;
+}
+/** A hint of the person's next message for the empty composer: one line. It stands only while `turnId` is the chat's
+ *  last turn, and nothing but the person sends it. */
+export interface NextPrompt {
+  text: string;
+  turnId: TurnId;
+  by: NextPromptBy;
 }
 /** `provider`: claude, codex, `off` for no summaries, or `auto` for the default; `model`: one of the provider's, absent for its cheap one. */
 export interface NoticeSummaryModel {
@@ -1653,7 +1696,11 @@ export interface DelegationSettings {
   anyChat: boolean;
   /** When an agent's message reaches a working agent: `step` (absent) inside the running turn, `turn` after it. */
   delivery?: DelegationDelivery;
+  /** Who answers the cards of a delegated chat: `person` (absent), or the chat that delegated it too. */
+  answers?: DelegationAnswers;
 }
+export const DELEGATION_ANSWERS = ['person', 'parent'] as const;
+export type DelegationAnswers = (typeof DELEGATION_ANSWERS)[number];
 /** `step`: an agent's message is read inside the running turn, at its next step; `turn`: when the turn ends. */
 export const DELEGATION_DELIVERY = ['step', 'turn'] as const;
 export type DelegationDelivery = (typeof DELEGATION_DELIVERY)[number];
@@ -1862,7 +1909,7 @@ export interface Permission {
 export type GateState =
   | { k: 'open'; refused?: GateRefusal; autoDenyAt?: Ms } // refused: the menu on the screen is not the one the card shows, decide in the terminal; autoDenyAt: Claude denies the request by itself then
   | { k: 'answering'; opId: string; wait: Wait }
-  | { k: 'answered'; at: Ms; byDevice: string } // «Вы ответили с другого устройства»
+  | { k: 'answered'; at: Ms; byDevice: string; byChat?: string } // «Вы ответили с другого устройства»; byChat: the title of the chat that delegated this one, when it answered and not a person (byDevice is its id)
   | { k: 'closed'; reason: GateCloseReason };
 
 /** What an agent whose prompt is free still waits for; the parts that are 0 are absent, they add up to bgAgents. */
@@ -2193,6 +2240,8 @@ export interface CommandBodies {
   'conversation.retitle': OpBody & { id: ConvId };
   /** A few lines on what the agent did in the last turn, from the cheap model; they come on the record as its recap. */
   'conversation.summarize': OpBody & { id: ConvId; turnId: TurnId };
+  /** A hint of the next message after the last turn; it comes on the record (`nextPrompt`), or does not. */
+  'conversation.suggest': OpBody & { id: ConvId; turnId: TurnId };
   'conversation.pin': OpBody & { id: ConvId; pinned: boolean };
   'conversation.apps': OpBody & { id: ConvId; apps: string[] };
   'conversation.test': OpBody & { id: ConvId; test: boolean };
@@ -3077,6 +3126,7 @@ const dir: Decoder<Dir> = object({ path: id, name: id, git: bool, branch: nullab
 const launch: Decoder<Launch> = object({ id, prompt: str });
 const goal: Decoder<Goal> = object({ text: str, status: oneOf(GOAL_STATUSES), since: ms });
 const recap: Decoder<Recap> = object({ text: str, at: ms });
+const nextPrompt: Decoder<NextPrompt> = object({ text: id, turnId, by: oneOf(NEXT_PROMPT_BYS) });
 const pendingModel: Decoder<PendingModel> = legacyUltracode(
   object(
     {
@@ -3091,6 +3141,10 @@ const pendingModel: Decoder<PendingModel> = legacyUltracode(
 const modelSwitch: Decoder<ModelSwitch> = object(
   { at: ms, from: nullable(model), to: model },
   { refused: oneOf(REFUSE_CODES) },
+);
+const gateAnswer: Decoder<GateAnswer> = object(
+  { at: ms, gateId: id, by: convId, decision: oneOf(GATE_DECISIONS) },
+  { byTitle: str, tool: str, what: str, reason: str },
 );
 const bgWait: Decoder<BgWait> = object(
   {},
@@ -3109,8 +3163,13 @@ const runtimeSettings: Decoder<RuntimeSettings> = object(
   {
     limitContinue: oneOf(ON_OFFS),
     restartContinue: oneOf(ON_OFFS),
-    delegation: object({ maxChildren: int, anyChat: bool }, { delivery: oneOf(['step', 'turn'] as const) }),
+    delegation: object(
+      { maxChildren: int, anyChat: bool },
+      { delivery: oneOf(['step', 'turn'] as const), answers: oneOf(DELEGATION_ANSWERS) },
+    ),
     noticeSummary: object({ provider: oneOf(['claude', 'codex', 'off', 'auto'] as const) }, { model: str }),
+    autoTitles: oneOf(ON_OFFS),
+    nextPrompt: oneOf(NEXT_PROMPT_MODES),
   },
 );
 const rewindMark: Decoder<RewindMark> = object({
@@ -3197,9 +3256,11 @@ const conversation: Decoder<Conversation> = object(
     apps: array(id),
     view: record,
     recap,
+    nextPrompt,
     pendingModel,
     runsIn: oneOf(PERMISSION_MODES),
     modelLog: array(modelSwitch),
+    gateLog: array(gateAnswer),
     bgAgents: int,
     bgWait,
     terminalStop,
@@ -3387,6 +3448,7 @@ const gateStateKinds = {
 } satisfies Record<GateStateKind, Shape>;
 const gateState: Decoder<GateState> = variants('k', gateStateKinds, undefined, {
   open: { refused: oneOf(GATE_REFUSALS), autoDenyAt: ms },
+  answered: { byChat: str },
 });
 const question: Decoder<Question> = object({
   id: questionId,
@@ -3700,6 +3762,7 @@ const commandBodies: { [K in Op]: Decoder<CommandBodies[K]> } = {
   'conversation.rename': object({ opId: id, id: convId, title: str }),
   'conversation.retitle': object({ opId: id, id: convId }),
   'conversation.summarize': object({ opId: id, id: convId, turnId }),
+  'conversation.suggest': object({ opId: id, id: convId, turnId }),
   'conversation.pin': object({ opId: id, id: convId, pinned: bool }),
   'conversation.apps': object({ opId: id, id: convId, apps: array(id) }),
   'conversation.test': object({ opId: id, id: convId, test: bool }),

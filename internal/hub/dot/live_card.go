@@ -287,7 +287,11 @@ func protectCaseActions(old Message, m *Message) bool {
 	}
 	// A delayed click must not send a different draft or execute a different payload
 	// under the same (message, button) identity.
+	// The next step only opens a link: a new one never needs a new card.
 	for _, a := range old.Actions {
+		if a.Kind == KindNextStep {
+			continue
+		}
 		for _, b := range m.Actions {
 			if a.ID == b.ID && (a.Kind != b.Kind || a.Payload != b.Payload || a.Kind == "send_tg" && !reflect.DeepEqual(old.Attachment, m.Attachment)) {
 				return true

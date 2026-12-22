@@ -53,6 +53,12 @@ func reply(status int, code, text string) Reply {
 	return Reply{Status: status, Body: map[string]any{"error": text, "code": code}}
 }
 
+// inTrash refuses an agent's call for its owner's document that is in the trash: it opens for nobody, so a version
+// published into it would be lost to view. The machine then makes a new document of the file (docshare).
+func inTrash() Reply {
+	return reply(http.StatusGone, "trashed", "Документ в корзине: верните его или опубликуйте заново")
+}
+
 // Handle answers one event of an agent; ok is false for an event that is not this package's. Without documents set up
 // the agent gets a 503 it can show, never silence.
 func (s *Service) Handle(ctx context.Context, who Who, kind string, raw json.RawMessage) (rid string, rep Reply, ok bool) {
@@ -99,6 +105,9 @@ func (s *Service) publish(ctx context.Context, who Who, e publishEvent) Reply {
 		}
 		if elsewhere || (m != nil && owner.Email != "" && !strings.EqualFold(m.OwnerEmail, owner.Email)) {
 			return reply(http.StatusForbidden, "forbidden", "Этот документ опубликовал другой человек")
+		}
+		if m != nil && m.TrashedAt != 0 {
+			return inTrash()
 		}
 	} else {
 		in.New = true
@@ -152,12 +161,16 @@ func (s *Service) acl(ctx context.Context, who Who, e aclEvent) Reply {
 		return reply(http.StatusInternalServerError, "internal", "Что-то пошло не так")
 	}
 	route := strings.TrimRight(e.Route, "/")
-	// Only the trash route sees a document in the trash: it is what takes the document out.
-	if m == nil || m.TrashedAt != 0 && !strings.HasSuffix(route, "/trash") {
-		return reply(http.StatusNotFound, "not_found", "Документ не найден")
-	}
 	owner, ok := s.user(ctx, who.OwnerID)
-	if !ok || !strings.EqualFold(owner.Email, m.OwnerEmail) {
+	owns := ok && m != nil && strings.EqualFold(owner.Email, m.OwnerEmail)
+	// Only the trash route works on a document in the trash: it is what takes the document out.
+	trashed := m != nil && m.TrashedAt != 0 && !strings.HasSuffix(route, "/trash")
+	switch {
+	case trashed && owns:
+		return inTrash()
+	case m == nil || trashed:
+		return reply(http.StatusNotFound, "not_found", "Документ не найден")
+	case !owns:
 		return reply(http.StatusForbidden, "forbidden", "Права меняет только владелец документа")
 	}
 	switch {

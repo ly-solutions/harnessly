@@ -49,15 +49,20 @@
 
   var RAW_TAGS = /(<\/?)(select|table|tbody|thead|tfoot|tr|td|th|caption)(\s|>)/gi;
   var SELF_CLOSED_IMPORT = /<(x-import|dc-import)((?:[^>"']|"[^"]*"|'[^']*')*)\/>/gi;
-  var CAMEL_ATTR = /(\s)([a-z]+[A-Z][A-Za-z0-9]*)(\s*=)/g;
+  var START_TAG = /<[a-z](?:[^>"']|"[^"]*"|'[^']*')*>/gi;
+  // A quoted value is matched whole, so that a name is only ever an attribute's.
+  var CAMEL_ATTR = /"[^"]*"|'[^']*'|(\s)([a-z]+[A-Z][A-Za-z0-9]*)(\s*=)/g;
 
   function encodeCase(s) {
     return s
       .replace(SELF_CLOSED_IMPORT, '<$1$2></$1>')
       .replace(/<helmet(\s|>)/gi, '<sc-helmet$1')
       .replace(/<\/helmet\s*>/gi, '</sc-helmet>')
-      .replace(CAMEL_ATTR, function (all, before, name, after) {
-        return before + 'sc-camel-' + name.replace(/[A-Z]/g, function (c) { return '-' + c.toLowerCase(); }) + after;
+      .replace(START_TAG, function (tag) {
+        return tag.replace(CAMEL_ATTR, function (all, before, name, after) {
+          if (!name) return all;
+          return before + 'sc-camel-' + name.replace(/[A-Z]/g, function (c) { return '-' + c.toLowerCase(); }) + after;
+        });
       })
       .replace(RAW_TAGS, function (all, bracket, name, after) {
         return bracket + 'sc-raw-' + name.toLowerCase() + after;
@@ -910,8 +915,11 @@
         this.logic[method].apply(this.logic, args || []);
       } catch (error) {
         console.error(LOG + ' ' + this.props.__name + '.' + method + '():', error);
-        this.lifecycleError = this.props.__name + '.' + method + '(): ' + (error && error.message);
-        this.redraw();
+        var problem = this.props.__name + '.' + method + '(): ' + (error && error.message);
+        // A redraw calls componentDidUpdate again: one that keeps failing is drawn once, or React gives the board up.
+        var again = method === 'componentDidUpdate' ? !!this.lifecycleError : this.lifecycleError === problem;
+        this.lifecycleError = problem;
+        if (!again) this.redraw();
       }
     };
 

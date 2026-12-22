@@ -175,7 +175,14 @@ service accounts but not personal Vault access, and for machines that should car
 The hub does not store the values itself: the hub's safe needs a Vault-compatible server (OpenBao, HashiCorp Vault) the
 hub can reach. So a machine of the compose install (`compose.hub.yaml`) keeps its safe in its own sealed file
 (`RUNTIME_SECRETS_MODE=local`, the default) until an administrator gives the hub a server (`HUB_SECRETS_VAULT_*`), turns
-on `secrets.vault` for the organisation and sets the machine to `hub`. The Safe page says which of the two it is.
+on `secrets.vault` for the organisation. A machine registered by this version then uses the hub's safe by itself; one
+registered before keeps its file until it is set to `hub` below, or the
+[installation document](hub/installation.md) says `machines.safe` with `applyTo: all`. The Safe page says which of the two it is.
+A line on the machine always decides.
+
+The document names secrets too, for its model providers and its [machine checks](hub/installation.md#checks-of-your-own): only
+by name, or as `vault:<path>#<key>`. A check's scripts get the ones it names as variables, and their values are masked in what
+is shown. A secret that is missing fails the check; the safe's request opens only when the person presses the check's button.
 
 ```sh
 # the runtime of the machine
@@ -226,8 +233,28 @@ so nothing changes for them. An organization made after that upgrade needs an en
 applies while the hub has one organization at most, and with several to the oldest only; a space outside any organization
 made later has it while the hub has one organization at most.
 
+**The person's lists.** Two records of the folder are no secrets of the person: `sys/connections` (their connections,
+[connections.md](connections.md#on-every-machine-of-the-person)) and `sys/providers` (their API accounts,
+[hub/store.md](hub/store.md#api-accounts)). They hold names and the names of keys, no value, and no list or command of the
+safe shows them. The hub gives them behind the rollout switches `connections-shared` and `providers-shared`, both on
+unless a row turns them off, and the machine's agent asks its kill switch and `policy.toml` before each read and write.
+The operation `who` tells a machine whose it is, as a tag of the owner with no name or address in it, and whether it came
+from somebody else and since when it is the owner's: nothing of a machine moves before that answer. Reads and writes that
+follow carry the tag, and the hub refuses them (409 `person_changed`) when the machine has another owner by then. A
+request for a list without the tag comes from a machine or an agent of before, which does not know what on it is a
+previous owner's: the hub gives it the lists only where a row turned `connections-shared` on.
+
+**A key and its server.** The server a key was typed or allowed for is written with the key in one write, so every machine
+of the person knows it. A key for another server is refused (`secret-unbound`) until the person allows it. A key kept
+before servers were written with keys works on the machine that has it as before, and is used for an account that comes
+from the list only once its server is allowed.
+
 **The journal.** Every read, write, removal and reference is an event of the space's audit journal (`secret.read`,
 `secret.write`, `secret.delete`, `secret.ref`): who, which machine, which name, whether it was refused. Never a value.
+A runtime reads its records again in the background every few minutes, so the reads of one secret by one machine with the
+same outcome are one line an hour; another machine, a refusal, a write, a removal and a reference are always lines of
+their own. Of the person's two lists the changes and the refusals are written down, not each read.
+`HUB_AUDIT_DAYS` ([hub/deploy.md](hub/deploy.md)) gives the journal a term; without it nothing is removed.
 
 The hub's policy on the server:
 

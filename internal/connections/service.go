@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -38,6 +39,8 @@ type Service struct {
 	http    *HTTP
 	env     []EnvConn
 	now     func() time.Time
+	// Log gets what the sync did, by ids and reasons only; nil: nobody is told.
+	Log func(level, msg string, kv ...string)
 
 	mu sync.Mutex
 
@@ -45,8 +48,10 @@ type Service struct {
 	syncMu      sync.Mutex
 	nextMu      sync.Mutex
 	shared      Shared
+	on          func() bool // the switch; nil: always
 	next        time.Time
 	deniedUntil time.Time
+	state       SyncState
 	kick        func(func())
 }
 
@@ -73,6 +78,26 @@ type stored struct {
 	// Removed is when each connection the person removed was removed, while the list is shared with their other
 	// machines (shared.go): so a machine that still has it removes it too instead of bringing it back.
 	Removed map[string]time.Time `json:"removed,omitempty"`
+
+	// What this machine knows of the person's record; none of it goes there. Person is whose machine it was at the last
+	// sync (the hub's tag), Synced says there was one, Shared are the connections the record named then.
+	Person string   `json:"person,omitempty"`
+	Synced bool     `json:"synced,omitempty"`
+	Shared []string `json:"shared,omitempty"`
+	// Private were here before the machine became this person's and are not published; Taken came from the record;
+	// Missing are the ones whose credentials are nowhere.
+	Private []string `json:"private,omitempty"`
+	Taken   []string `json:"taken,omitempty"`
+	Missing []string `json:"missing,omitempty"`
+	// Drop are the removed ones whose credentials the person's safe may still have.
+	Drop []string `json:"drop,omitempty"`
+}
+
+// forget takes a connection out of the list and of the marks about it.
+func (f *stored) forget(id string) {
+	is := func(x string) bool { return x == id }
+	f.Connections = slices.DeleteFunc(f.Connections, func(c Conn) bool { return c.ID == id })
+	f.Private, f.Taken, f.Missing = slices.DeleteFunc(f.Private, is), slices.DeleteFunc(f.Taken, is), slices.DeleteFunc(f.Missing, is)
 }
 
 func (s *Service) readAll() (stored, error) {
@@ -291,17 +316,19 @@ func (s *Service) Connect(ctx context.Context, in ConnectInput) (Conn, error) {
 			c.Name = u.Host
 		}
 	}
-	me, err := p.Open(c, cred, s.http).Me(ctx)
+	cl := p.Open(c, cred, s.http)
+	me, err := cl.Me(ctx)
 	if err != nil {
 		return Conn{}, err
 	}
+	c.Extra = withFacts(ctx, cl, c.Extra)
 	c.Me, c.State, c.CheckedAt, c.UpdatedAt = me, "ok", now, now
 	if me != nil {
 		c.AccountID = me.ID
 	}
 	raw, _ := json.Marshal(cred)
 
-	shared := s.sharedSafe() != nil
+	shared := s.Following()
 	if shared {
 		// Include the person's other machines before deciding that this account is new. If the
 		// hub is unavailable we still keep local changes; Sync guards their later publication.
@@ -321,32 +348,50 @@ func (s *Service) Connect(ctx context.Context, in ConnectInput) (Conn, error) {
 	}()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	list, err := s.read()
+	f, err := s.readAll()
 	if err != nil {
 		return Conn{}, err
 	}
+	if !f.Synced && len(f.Connections) == 0 && len(f.Removed) == 0 {
+		// Nothing was here before, so nothing here is in the record without this list's knowing.
+		f.Synced = true
+	}
 	c.UpdatedAt = s.now().UTC()
-	for i, old := range list {
+	replaced := "" // a connection from before the machine was this person's
+	for _, old := range f.Connections {
 		verifiedLegacy := legacy != nil && old.ID == legacy.ID &&
 			sameJSON(shareable([]Conn{old}), shareable([]Conn{*legacy}))
-		if sameAccount(old, c) || verifiedLegacy {
-			c.ID, c.CreatedAt, c.Primary = old.ID, old.CreatedAt, old.Primary
-			if in.Name == "" {
-				c.Name = old.Name
-			}
-			list = slices.Delete(list, i, i+1)
+		if !sameAccount(old, c) && !verifiedLegacy {
+			continue
+		}
+		if c.Primary = old.Primary; slices.Contains(f.Private, old.ID) {
+			// The person signed in themselves: the connection is theirs now, a new one, and goes where theirs go.
+			replaced = old.ID
+			f.forget(old.ID)
 			break
 		}
+		c.ID, c.CreatedAt, c.UpdatedAt = old.ID, old.CreatedAt, after(c.UpdatedAt, old.changed())
+		if in.Name == "" {
+			c.Name = old.Name
+		}
+		f.Connections = slices.DeleteFunc(f.Connections, func(x Conn) bool { return x.ID == old.ID })
+		break
 	}
-	list = append(list, c)
-	if shared && !legacyIndexCanRepresent(list) {
+	if shared && slices.ContainsFunc(f.Connections, func(x Conn) bool {
+		return legacyKey(x) == legacyKey(c) && !slices.Contains(f.Private, x.ID)
+	}) {
 		return Conn{}, ErrSharedAccountConflict
 	}
+	f.Connections = append(f.Connections, c)
+	f.Missing = slices.DeleteFunc(f.Missing, func(id string) bool { return id == c.ID })
 	if err := s.secrets.Put(secretName(c.ID), string(raw)); err != nil {
 		return Conn{}, err
 	}
-	if err := s.write(list); err != nil {
+	if err := s.writeAll(f); err != nil {
 		return Conn{}, err
+	}
+	if replaced != "" {
+		s.forgetHere(replaced)
 	}
 	changed = true
 	return c, nil
@@ -405,11 +450,12 @@ func (s *Service) update(id string, person bool, change func(*Conn) error) (Conn
 	}
 	for i := range list {
 		if list[i].ID == id {
+			was := list[i].changed()
 			if err := change(&list[i]); err != nil {
 				return Conn{}, err
 			}
 			if person {
-				list[i].UpdatedAt = s.now().UTC()
+				list[i].UpdatedAt = after(s.now().UTC(), was)
 			}
 			return list[i], s.write(list)
 		}
@@ -474,7 +520,7 @@ func (s *Service) SetPrimary(id string) (Conn, error) {
 			c.Primary = false
 		}
 		if c.Primary != was {
-			c.UpdatedAt = now
+			c.UpdatedAt = after(now, c.changed())
 		}
 	}
 	var keep []string
@@ -500,7 +546,9 @@ func (s *Service) SetPrimary(id string) (Conn, error) {
 	return out, nil
 }
 
-// Remove forgets a connection and its credentials.
+// Remove forgets a connection and its credentials. While the connections follow the person it leaves their other
+// machines too; while they do not, one that the others may have leaves this machine alone, and its credentials stay for
+// them.
 func (s *Service) Remove(id string) error {
 	defer s.push()
 	s.mu.Lock()
@@ -509,9 +557,8 @@ func (s *Service) Remove(id string) error {
 	if err != nil {
 		return err
 	}
-	list := f.Connections
-	i := slices.IndexFunc(list, func(c Conn) bool { return c.ID == id })
-	if i < 0 {
+	c, ok := byID(f.Connections, id)
+	if !ok {
 		for _, e := range s.env {
 			if e.Conn.ID == id {
 				return fmt.Errorf("%w: %s comes from the deployment", ErrReadOnly, id)
@@ -519,21 +566,38 @@ func (s *Service) Remove(id string) error {
 		}
 		return fmt.Errorf("%w: connection %s", ErrNotFound, id)
 	}
-	f.Connections = slices.Delete(list, i, i+1)
-	if s.sharedSafe() != nil {
+	_, keeps := s.sharedSafe().(Keeper)
+	private := keeps && slices.Contains(f.Private, id)
+	shared := s.sharedSafe() != nil && !private
+	following := shared && s.Following()
+	inRecord := f.inRecord(id)
+	f.forget(id)
+	if following {
 		if f.Removed == nil {
 			f.Removed = map[string]time.Time{}
 		}
-		f.Removed[id] = s.now().UTC()
+		f.Removed[id] = after(s.now().UTC(), c.changed())
+		f.Drop = append(f.Drop, id)
 	}
 	if err := s.writeAll(f); err != nil {
 		return err
 	}
-	if err := s.secrets.Remove(secretName(id)); err != nil && !errors.Is(err, ErrNotFound) {
-		// The connection is gone either way; a leftover secret is visible in the safe and can be removed there.
-		return nil
+	// The safe is the person's: what a private connection signs in with is not there. What the record may name waits
+	// for the record: the sync removes the credentials once it says the connection is gone.
+	if !private && (!shared || !inRecord || following && !f.Synced && s.refusedLately()) {
+		// Nobody else has it. The connection is gone either way; a leftover secret is visible in the safe and can be
+		// removed there, and one the sync knows of is tried again by it.
+		_ = s.secrets.Remove(secretName(id))
 	}
+	s.forgetHere(id)
 	return nil
+}
+
+// forgetHere drops this machine's own copy of a connection's credentials.
+func (s *Service) forgetHere(id string) {
+	if k, ok := s.sharedSafe().(Keeper); ok {
+		_ = k.DropFile(secretName(id))
+	}
 }
 
 // credentials of a connection.
@@ -570,6 +634,30 @@ func (s *Service) Open(c Conn) (Client, error) {
 	return p.Open(c, cred, s.http), nil
 }
 
+// factsSource is a client that learns the connection's product facts (Conn.Extra) from the signed-in account, where the
+// pasted address says nothing or something else.
+type factsSource interface {
+	Facts(ctx context.Context) (map[string]string, error)
+}
+
+// withFacts is extra with what the account says; extra itself when it says nothing.
+func withFacts(ctx context.Context, cl Client, extra map[string]string) map[string]string {
+	f, ok := cl.(factsSource)
+	if !ok {
+		return extra
+	}
+	facts, err := f.Facts(ctx)
+	if err != nil || len(facts) == 0 {
+		return extra
+	}
+	out := maps.Clone(extra)
+	if out == nil {
+		out = map[string]string{}
+	}
+	maps.Copy(out, facts)
+	return out
+}
+
 // Check signs in again and keeps the result.
 func (s *Service) Check(ctx context.Context, id string) (Conn, error) {
 	c, err := s.Get(id)
@@ -588,15 +676,19 @@ func (s *Service) Check(ctx context.Context, id string) (Conn, error) {
 			state = "unreachable"
 		}
 	}
+	extra := c.Extra
+	if state == "ok" {
+		extra = withFacts(ctx, cl, extra)
+	}
 	if c.Env {
-		c.State, c.CheckedAt = state, s.now().UTC()
+		c.Extra, c.State, c.CheckedAt = extra, state, s.now().UTC()
 		if me != nil {
 			c.Me = me
 		}
 		return c, nil
 	}
 	return s.update(id, false, func(x *Conn) error {
-		x.State, x.CheckedAt = state, s.now().UTC()
+		x.Extra, x.State, x.CheckedAt = extra, state, s.now().UTC()
 		if me != nil {
 			x.Me = me
 		}

@@ -140,6 +140,9 @@ func (r *Runtime) RetitleImported(t ImportTab) {
 			}
 			return
 		}
+		if c.titles.At != 0 {
+			return // named here since: the tab's title is older news
+		}
 		fromName := c.rec.TitleSource == wire.TitleFromUser && c.rec.Title == t.Name
 		if c.rec.Title == title || c.rec.TitleSource != wire.TitleFromAgent && !fromName {
 			return
@@ -154,7 +157,7 @@ func (r *Runtime) RetitleImported(t ImportTab) {
 		return
 	}
 	v := r.view(t.ID)
-	if v == nil || title == "" || v.rec.Title == title {
+	if v == nil || title == "" || v.rec.Title == title || v.titled {
 		return
 	}
 	if fromName := v.rec.TitleSource == wire.TitleFromUser && v.rec.Title == t.Name; v.rec.TitleSource != wire.TitleFromAgent && !fromName {

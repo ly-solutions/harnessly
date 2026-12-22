@@ -2,12 +2,16 @@ package proxy_test
 
 import (
 	"bytes"
+	"context"
+	"encoding/base64"
 	"fmt"
 	"net/http"
 	"testing"
 	"time"
 
+	"github.com/ly-solutions/harnessly/internal/hub/api"
 	"github.com/ly-solutions/harnessly/internal/hub/hubtest"
+	"github.com/ly-solutions/harnessly/internal/sites"
 )
 
 const takesBase = "/agents/api/platform/voice/takes"
@@ -109,6 +113,53 @@ func TestVoiceTakesKeptPerPerson(t *testing.T) {
 	}
 	if r := putTake(owner, "t-3", "?machine=m1&at=0&ms=1&state=done", audio); r.Code != http.StatusBadRequest {
 		t.Fatalf("bad at: %s", r)
+	}
+}
+
+// With HUB_DB_BLOBS=s3 the audio lies in the bucket and is read, replaced and removed as before; a recording whose row
+// holds its audio, written before or by a replica of an earlier release, is read all the same.
+func TestVoiceTakesInTheBucket(t *testing.T) {
+	bucket, err := sites.NewFolderBlobs(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := hubtest.New(t, withWorkspace, fleetOn, hubtest.Env("HUB_VOICE_TAKES", "on"), func(_ map[string]string, o *api.Options) { o.DBBucket = bucket })
+	owner, other := s.SignIn("owner@example.com"), s.SignIn("other@example.com")
+	q := fmt.Sprintf("?machine=m1&at=%d&ms=2500&state=done", time.Now().UnixMilli())
+	first, second := bytes.Repeat([]byte{1, 2, 3}, 100), bytes.Repeat([]byte{4, 5}, 100)
+	audio := func(p *hubtest.Person, id string) hubtest.Resp { return p.Do("GET", takesBase+"/"+id+"/audio", nil) }
+	inline := func(id string) (n int) {
+		t.Helper()
+		if err := s.DB.QueryRow(context.Background(), `SELECT COUNT(audio) FROM voice_takes WHERE id = ?`, id).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	for _, body := range [][]byte{first, second} {
+		if r := putTake(owner, "t-1", q, body); r.Code != 200 {
+			t.Fatalf("put: %s", r)
+		}
+		if r := audio(owner, "t-1"); r.Code != 200 || !bytes.Equal(r.Body, body) || inline("t-1") != 0 {
+			t.Fatalf("audio: %s, %d in the row", r, inline("t-1"))
+		}
+	}
+	if takes := listTakes(t, owner); len(takes) != 1 || !takes[0].Audio {
+		t.Fatalf("takes %+v", takes)
+	}
+	if r := audio(other, "t-1"); r.Code != 404 {
+		t.Fatalf("other audio: %s", r)
+	}
+	if _, err := s.DB.Exec(context.Background(), `UPDATE voice_takes SET audio = ? WHERE id = 't-1'`, base64.StdEncoding.EncodeToString(first)); err != nil {
+		t.Fatal(err)
+	}
+	if r := audio(owner, "t-1"); r.Code != 200 || !bytes.Equal(r.Body, first) {
+		t.Fatalf("audio in the row: %s", r)
+	}
+	if r := putTake(owner, "t-old", "?machine=m1&at=1000&ms=10&state=done", first); r.Code != 200 {
+		t.Fatalf("put old: %s", r)
+	}
+	if old := listTakes(t, owner); len(old) != 2 || old[1].Audio || audio(owner, "t-old").Code != 404 {
+		t.Fatalf("past its term: %+v", old)
 	}
 }
 

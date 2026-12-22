@@ -28,8 +28,8 @@ const SLIDE1 = `<p:sld ${NS}><p:cSld><p:spTree>
 <a:p><a:r><a:rPr><a:hlinkClick r:id="rId5"/></a:rPr><a:t>ссылка</a:t></a:r><a:endParaRPr sz="1000"/></a:p></p:txBody></p:sp>
 <p:sp><p:nvSpPr><p:cNvPr id="4" name="Box"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>
 <p:spPr><a:xfrm rot="5400000"><a:off x="952500" y="1905000"/><a:ext cx="1905000" cy="952500"/></a:xfrm><a:prstGeom prst="roundRect"/><a:solidFill><a:srgbClr val="FF8800"><a:alpha val="50000"/></a:srgbClr></a:solidFill><a:ln w="19050"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill></a:ln></p:spPr>
-<p:txBody><a:bodyPr anchor="ctr"/><a:p><a:pPr algn="ctr"/><a:r><a:rPr sz="1200"/><a:t>В фигуре</a:t></a:r></a:p></p:txBody></p:sp>
-<p:pic><p:nvPicPr><p:cNvPr id="5" name="Photo"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="rId6"/><a:srcRect l="10000" r="10000"/></p:blipFill><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="9525" cy="9525"/></a:xfrm></p:spPr></p:pic>
+<p:txBody><a:bodyPr anchor="ctr"/><a:p><a:pPr algn="ctr"/><a:r><a:rPr sz="1200" spc="150"/><a:t>В фигуре</a:t></a:r></a:p></p:txBody></p:sp>
+<p:pic><p:nvPicPr><p:cNvPr id="5" name="Photo"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="rId6"/><a:srcRect l="10000" r="10000"/></p:blipFill><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="9525" cy="9525"/></a:xfrm><a:prstGeom prst="roundRect"><a:avLst><a:gd name="adj" fmla="val 50000"/></a:avLst></a:prstGeom></p:spPr></p:pic>
 <p:grpSp><p:grpSpPr><a:xfrm><a:off x="952500" y="0"/><a:ext cx="952500" cy="952500"/><a:chOff x="0" y="0"/><a:chExt cx="1905000" cy="1905000"/></a:xfrm></p:grpSpPr>
 <p:sp><p:nvSpPr><p:cNvPr id="6" name="In group"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="952500" y="952500"/><a:ext cx="952500" cy="952500"/></a:xfrm><a:prstGeom prst="ellipse"/></p:spPr></p:sp></p:grpSp>
 <p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="7" name="Table"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="0" y="0"/><a:ext cx="952500" cy="952500"/></p:xfrm><a:graphic><a:graphicData uri="x/table"><a:tbl><a:tblGrid><a:gridCol w="952500"/></a:tblGrid><a:tr h="476250"><a:tc><a:txBody><a:bodyPr/><a:p><a:r><a:t>Ячейка</a:t></a:r></a:p></a:txBody><a:tcPr><a:solidFill><a:srgbClr val="00FF00"/></a:solidFill></a:tcPr></a:tc></a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame>
@@ -134,7 +134,13 @@ describe('reading a PowerPoint file', () => {
       line: { color: '#000000', width: 2 },
       box: { rotation: 90 },
     });
-    expect(named(shapes, 'Photo')).toMatchObject({ path: 'ppt/media/image1.png', crop: { l: 0.1, r: 0.1 } });
+    expect(named(shapes, 'Photo')).toMatchObject({
+      path: 'ppt/media/image1.png',
+      crop: { l: 0.1, r: 0.1 },
+      radius: 0.5,
+    });
+    const box = named(shapes, 'Box');
+    expect(box.kind === 'shape' && box.text?.paragraphs[0].runs[0]).toMatchObject({ spacing: 2 });
     expect(named(shapes, 'In group').box).toMatchObject({ x: 150, y: 50, w: 50, h: 50 });
     expect(named(shapes, 'Table')).toMatchObject({
       columns: [100],

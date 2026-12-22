@@ -255,15 +255,14 @@ func (f *Feed) LimitEnd(id string) (Limit, string, bool) {
 		return Limit{}, "", false
 	}
 	t := f.b.turns[i]
-	if len(t.entries) == 0 {
-		return Limit{}, "", false
-	}
-	last := t.entries[len(t.entries)-1]
-	l, ok := f.b.limits[last]
+	e, ok := f.lastSaid(t)
 	if !ok {
 		return Limit{}, "", false
 	}
-	e, _ := f.Entry(last)
+	l, ok := f.b.limits[e.ID]
+	if !ok {
+		return Limit{}, "", false
+	}
 	detail := ""
 	if e.Detail != nil {
 		detail = *e.Detail

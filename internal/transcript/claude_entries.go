@@ -195,6 +195,33 @@ func systemNotice(raw *jsvalue.Object) []any {
 	return nil
 }
 
+// ownHookRE is a command of the runtime's own hooks (internal/agents/claude/hook.go, internal/hooksetup). One that
+// fails while the runtime starts again is caught up with later, and is nothing for the person to fix.
+var ownHookRE = regexp.MustCompile(`(?:status|budget|permission)-hook\.sh|\bhook (?:status|app-context|(?:app|read|role|voice)-guard|design-\w+)\b|\bhl_in=`)
+
+// hookFailure is the line Claude Code writes for a hook of the person's that failed without stopping anything
+// («PreToolUse:Bash hook failed» in its terminal): the agent went on, and what the hook was there for did not happen.
+func hookFailure(att any, ts float64) *jsvalue.Object {
+	if !isStr(opt(att, "type"), "hook_non_blocking_error") {
+		return nil
+	}
+	command, _ := opt(att, "command").(string)
+	name, _ := opt(att, "hookName").(string)
+	if ownHookRE.MatchString(command) || name == "" {
+		return nil
+	}
+	message := ""
+	for _, key := range []string{"stderr", "stdout"} {
+		if s, ok := opt(att, key).(string); ok && message == "" {
+			message = jscompat.Trim(s)
+		}
+	}
+	if code, ok := opt(att, "exitCode").(float64); ok && message == "" {
+		message = fmt.Sprintf("exit %d", int(code))
+	}
+	return obj("id", unsetID, "type", "error-notice", "timestamp", ts, "severity", "warning", "message", message, "hook", name)
+}
+
 func apiErrorNotice(raw any, ts float64) *jsvalue.Object {
 	if get(raw, "isApiErrorMessage") != true {
 		return nil
@@ -949,6 +976,9 @@ func (p *claudeParse) user(raw any, ts float64) []*jsvalue.Object {
 		if answers != nil {
 			e.Set("answers", answers)
 		}
+		if (answers == nil || answers.Len() == 0) && claudeAskExpired(get(raw, "toolUseResult"), resultText(get(item, "content"))) {
+			e.Set("expired", true)
+		}
 		if rep, ok := imagecard.ParseReport(contentText(get(item, "content"))); ok {
 			paths := make([]any, len(rep.Paths))
 			for i, p := range rep.Paths {
@@ -965,6 +995,17 @@ func (p *claudeParse) user(raw any, ts float64) []*jsvalue.Object {
 		entries = append(entries, e)
 	}
 	return entries
+}
+
+// claudeAskExpired: the result of an AskUserQuestion says its time ran out (askUserQuestionTimeout, off unless the person
+// turned it on): "No response after 60s — the user may be away from keyboard. Proceed using your best judgment …".
+func claudeAskExpired(res any, text string) bool {
+	if r, isObj := res.(*jsvalue.Object); isObj {
+		if ms, isNum := opt(r, "afkTimeoutMs").(float64); isNum && ms > 0 {
+			return true
+		}
+	}
+	return strings.HasPrefix(text, "No response after ") && strings.Contains(text, "away from keyboard")
 }
 
 // agentResult is what an Agent call's result says about the agent: its id, where it is (async_launched, completed, …)

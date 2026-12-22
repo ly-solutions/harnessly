@@ -363,6 +363,25 @@ type APIAnswer struct {
 // apiAnswerMax caps an API's answer.
 const apiAnswerMax = 8 << 20
 
+// errOutsideBase never names the base: it may hold a key (https://api.telegram.org/bot{TOKEN}).
+var errOutsideBase = fmt.Errorf("%w: the path must stay under the connection's base address", ErrBadRequest)
+
+// keyForms is a key as it is and as a URL writes it.
+func keyForms(v string) []string { return []string{v, url.QueryEscape(v), url.PathEscape(v)} }
+
+// scrubKeys replaces the keys of env in text.
+func scrubKeys(text string, env map[string]string) string {
+	for _, v := range env {
+		if v == "" {
+			continue
+		}
+		for _, form := range keyForms(v) {
+			text = strings.ReplaceAll(text, form, "…")
+		}
+	}
+	return text
+}
+
 // apiURL is the request's address: the path must stay under the base (no other host, no climbing out of it).
 func apiURL(base, path string, query map[string]string) (*url.URL, error) {
 	b, err := url.Parse(base)
@@ -370,8 +389,13 @@ func apiURL(base, path string, query map[string]string) (*url.URL, error) {
 		return nil, fmt.Errorf("%w: bad base", ErrBadRequest)
 	}
 	path = strings.TrimSpace(path)
-	if strings.Contains(path, "://") || strings.HasPrefix(path, "//") || strings.Contains(path, "..") {
-		return nil, fmt.Errorf("%w: the path must be under %s", ErrBadRequest, base)
+	// Only the path can leave the base: an address or «..» in the query is the request's own text.
+	bare := path
+	if i := strings.IndexAny(path, "?#"); i >= 0 {
+		bare = path[:i]
+	}
+	if strings.Contains(bare, "://") || strings.HasPrefix(bare, "//") || strings.Contains(bare, "..") {
+		return nil, errOutsideBase
 	}
 	rel, err := url.Parse(strings.TrimPrefix(path, "/"))
 	if err != nil {
@@ -382,7 +406,7 @@ func apiURL(base, path string, query map[string]string) (*url.URL, error) {
 	}
 	u := b.ResolveReference(rel)
 	if u.Scheme != b.Scheme || u.User != nil || u.Host != b.Host || !strings.HasPrefix(u.Path, b.Path) || strings.Contains(u.Path, "\\") || strings.Contains("/"+u.Path+"/", "/../") {
-		return nil, fmt.Errorf("%w: the path must be under %s", ErrBadRequest, base)
+		return nil, errOutsideBase
 	}
 	q := u.Query()
 	for k, v := range query {
@@ -425,7 +449,7 @@ func (s *Service) doAPIWithBearer(ctx context.Context, srv Server, env map[strin
 	}
 	req, err := http.NewRequestWithContext(ctx, method, u.String(), body)
 	if err != nil {
-		return APIAnswer{}, fmt.Errorf("%w: %v", ErrBadRequest, err)
+		return APIAnswer{}, fmt.Errorf("%w: %s", ErrBadRequest, scrubKeys(redactErr(err).Error(), env))
 	}
 	req.Header.Set("Accept", "application/json, */*;q=0.5")
 	req.Header.Set("User-Agent", "harnessly/1")
@@ -453,7 +477,7 @@ func (s *Service) doAPIWithBearer(ctx context.Context, srv Server, env map[strin
 		if write {
 			return APIAnswer{}, ErrOutcomeUnknown
 		}
-		return APIAnswer{}, fmt.Errorf("%w: %v", ErrUnreachable, redactErr(err))
+		return APIAnswer{}, fmt.Errorf("%w: %s", ErrUnreachable, scrubKeys(redactErr(err).Error(), env))
 	}
 	defer res.Body.Close()
 	if write && res.StatusCode >= 300 && res.StatusCode < 400 {
@@ -468,12 +492,7 @@ func (s *Service) doAPIWithBearer(ctx context.Context, srv Server, env map[strin
 	}
 	answer := APIAnswer{Status: res.StatusCode, ContentType: res.Header.Get("Content-Type"), Body: raw}
 	if res.StatusCode >= 300 {
-		detail := redactHeaders(apiErrorDetail(raw), req.Header)
-		for _, value := range env {
-			if value != "" {
-				detail = strings.ReplaceAll(detail, value, "…")
-			}
-		}
+		detail := scrubKeys(redactHeaders(apiErrorDetail(raw), req.Header), env)
 		answer.safeFailure = oneLine(journal.Redact(detail))
 		answer.retryAfter = res.Header.Get("Retry-After")
 	}
@@ -585,13 +604,18 @@ func (s *Service) callAPI(ctx context.Context, id string, in APIRequest, lookup 
 		if err != nil {
 			return a, err
 		}
-		if a.Status == http.StatusUnauthorized && APIReads(srv.CatalogID, in.Method, in.Path) {
-			if tok2, rerr := s.accessToken(ctx, srv.ID, true); rerr == nil {
+		if a.Status == http.StatusUnauthorized {
+			// Refused before anything was done, a write too: with a renewed token the request goes once more.
+			tok2, rerr := s.accessToken(ctx, srv.ID, true)
+			switch {
+			case rerr == nil:
 				tok = tok2
 				a, err = s.doAPIWithBearer(ctx, srv, nil, tok, in)
 				if err != nil {
 					return a, err
 				}
+			case !errors.Is(rerr, ErrSignInRequired):
+				return APIAnswer{}, rerr // the token endpoint did not answer: the sign-in may be good
 			}
 		}
 		if a.Status == http.StatusUnauthorized && srv.State == StateOK {
@@ -632,7 +656,9 @@ func (s *Service) callAPI(ctx context.Context, id string, in APIRequest, lookup 
 	// A key never comes back in an answer, even when an API echoes the request.
 	for _, v := range env {
 		if len(v) >= 8 {
-			a.Body = bytes.ReplaceAll(a.Body, []byte(v), []byte("[key]"))
+			for _, form := range keyForms(v) {
+				a.Body = bytes.ReplaceAll(a.Body, []byte(form), []byte("[key]"))
+			}
 		}
 	}
 	return a, nil

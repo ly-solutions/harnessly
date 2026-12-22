@@ -9,6 +9,7 @@ import {
 } from '@/next/bindings/feed-items';
 import type {
   FeedItem,
+  GateAnswerItem,
   ModelSwitchItem,
   OriginItem,
   RewoundItem,
@@ -562,6 +563,22 @@ describe('applied changes of model among the turns', () => {
     const turns = [turnAt('b', 30)];
     expect(keys(withSwitches(turns, log(5), true, itemOf))).toEqual(['b']);
     expect(keys(withSwitches(turns, log(5), false, itemOf))).toEqual(['switch:5', 'b']);
+  });
+
+  it('puts the answers of another chat among the changes of model by time', () => {
+    const turns = withSwitches([turnAt('a', 10), turnAt('b', 30)], log(20, 40), false, itemOf);
+    const answers = [15, 25, 50].map((at) => ({ at }));
+    const answered = ({ at }: { at: number }) =>
+      ({ kind: 'answered', key: `answered:${at}`, at }) as GateAnswerItem;
+    expect(keys(withSwitches(turns, answers, false, answered))).toEqual([
+      'a',
+      'answered:15',
+      'switch:20',
+      'answered:25',
+      'b',
+      'switch:40',
+      'answered:50',
+    ]);
   });
 
   it('is the same list when there is nothing to add', () => {

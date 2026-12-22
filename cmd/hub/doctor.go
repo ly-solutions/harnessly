@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -52,12 +53,12 @@ func runDoctor(ctx context.Context, args []string, lookup func(string) (string, 
 	}
 	cfg, err := config.Load(lookup)
 	if err != nil {
-		fmt.Fprint(stderr, diag.Describe(configProblem(err)))
+		printConfigError(stderr, err)
 		return 2
 	}
 	fmt.Fprintln(stdout, "configuration  ok")
 
-	checks := []check{checkAddress(cfg), checkDatabase(ctx, cfg), checkS3(ctx, cfg), checkOIDC(ctx, cfg), checkProxy(cfg), checkAppServices(ctx, cfg, http.DefaultClient)}
+	checks := []check{checkInstallation(cfg), checkAddress(cfg), checkDatabase(ctx, cfg), checkS3(ctx, cfg), checkOIDC(ctx, cfg), checkProxy(cfg), checkAppServices(ctx, cfg, http.DefaultClient)}
 	if offline {
 		checks = append(checks, check{name: "public address", verdict: vSkip, detail: "--offline"}, check{name: "clock", verdict: vSkip, detail: "--offline"})
 	} else {
@@ -111,6 +112,20 @@ func configProblem(err error) *diag.Problem {
 		return &diag.Problem{Code: diag.AddressInvalid, What: msg, Fix: "set it to http(s)://host[:port][/path] as people open the hub, e.g. https://hub.example.com/harnessly"}
 	}
 	return &diag.Problem{Code: diag.ConfigInvalid, What: msg, Fix: "fix the variable the message names; `hub check-config` shows the result without starting the hub"}
+}
+
+// checkInstallation says what of the installation document and of HUB_SWITCHES will not work as written.
+func checkInstallation(cfg *config.Config) check {
+	c := check{name: "installation", verdict: vOK, detail: cfg.InstallationLine()}
+	var said []string
+	for _, p := range slices.Concat(cfg.InstallationWarnings, cfg.Installation.Check(hubFacts(cfg)), seedProblems(cfg)) {
+		said = append(said, p.Text())
+	}
+	if len(said) > 0 {
+		c.verdict = vWarn
+		c.problem = &diag.Problem{Code: diag.InstallationUnserved, What: strings.Join(said, "; "), Fix: "`hub config check` says what to do about each"}
+	}
+	return c
 }
 
 func checkAddress(cfg *config.Config) check {
