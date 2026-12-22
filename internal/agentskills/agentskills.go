@@ -47,6 +47,8 @@ type Options struct {
 	Heavy bool
 	// Boards and Artifacts say whether those servers are configured.
 	Boards, Artifacts bool
+	// Documents is how an agent publishes a document here: DocumentsHub, DocumentsCatalog, "" for a workspace without them.
+	Documents string
 	// MCPServer is the name the runtime's MCP server has for the agents (RUNTIME_MCP_SERVER); "" is harnessly. The
 	// browser-operator subagent lists the browser tools by it.
 	MCPServer string
@@ -154,7 +156,7 @@ func Provision(o Options) (Result, error) {
 			if s.name == "harnessly" && rel == "SKILL.md" {
 				const heading = "## Mockups and prototypes\n"
 				const opening = "\nOpen the target before the first edit. After the kit choice, design new opens the new project; design page create opens a new page. For an edit, claim the existing board and keep it visible. If needed, use harnessly design panel <project> show --board <file> immediately. Leave the starter or last working version intact until a complete screen is ready. Sinopia handles onboarding and loading. Preserve hand edits and check the page on desktop and phone.\n"
-				f.data = []byte(strings.Replace(string(f.data), heading, heading+opening, 1))
+				f.data = withDocuments(o.Documents, []byte(strings.Replace(string(f.data), heading, heading+opening, 1)))
 			}
 			if rel == "SKILL.md" && (s.name == "harnessly" || s.name == "metis") {
 				f.data = withWorkflowPlanning(s.name, f.data)
