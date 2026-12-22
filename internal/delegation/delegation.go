@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -105,12 +106,23 @@ type Service struct {
 	Settings func() wire.DelegationSettings
 	// Models are the models an agent CLI takes here; nil trusts any id.
 	Models func(p wire.Provider) []wire.AgentModel
-	// ProfileModels are the ids of the models of a backend profile (Kimi, GLM, Grok); nil, or none for an unknown profile,
-	// leaves a delegated chat on the CLI's own account.
-	ProfileModels func(profile string) []string
-	// Profiles are the backend profiles of an agent CLI set up on this machine (a key saved), with their models; nil
-	// knows none, and a task then names no profile (GitHub #109).
+	// Profiles are the backend profiles of an agent CLI (Kimi, GLM, a provider the person added) with their models, those
+	// that cannot be used now included (Profile.Blocked); nil knows none (GitHub #109).
 	Profiles func(p wire.Provider) []Profile
+	// Account is why a chat cannot start on the CLI's own account now (not installed, signed out), or with profile on one
+	// of its profiles, which need the CLI and not its sign-in; "" when it can, nil always can.
+	Account func(p wire.Provider, profile bool) string
+	// LimitReset is when the used-up limit of the CLI's own account resets; the zero time when it is not used up.
+	LimitReset func(p wire.Provider) time.Time
+	// Reach asks the provider behind a profile whether it takes requests, without a paid one: why not, or "". nil asks
+	// nobody.
+	Reach func(ctx context.Context, profile string) string
+	// DefaultMix is the person's standing mix for a chat at the top that has none of its own; nil for none. SetDefaultMix
+	// asks the person to make mix (nil: none) that default and answers what became of it, in words for the agent.
+	DefaultMix    func(top wire.Conversation) Mix
+	SetDefaultMix func(ctx context.Context, conv string, mix Mix) (string, error)
+	// AnsweredBy is the model a chat's agent last answered with, as its transcript names it; "" when it does not say.
+	AnsweredBy func(ctx context.Context, conv string) string
 	// Self is this machine and its owner, as the envelopes of the messages between the agents name them.
 	Self peers.Sender
 	Book *Book
@@ -141,6 +153,13 @@ type Refusal struct {
 }
 
 func (r *Refusal) Error() string { return r.Code + ": " + r.Msg }
+
+// asRefusal is err as a refusal of the service; false for any other error.
+func asRefusal(err error) (*Refusal, bool) {
+	var r *Refusal
+	ok := errors.As(err, &r)
+	return r, ok
+}
 
 func refuse(code, format string, a ...any) error {
 	return &Refusal{Code: code, Msg: fmt.Sprintf(format, a...)}
@@ -287,11 +306,17 @@ func (s *Service) children(ctx context.Context, caller string) ([]wire.Conversat
 
 // Task is a piece of work to delegate.
 type Task struct {
+	// Provider is the agent CLI; "" is the one of the model or the profile named, else of the chat's standing choice, else
+	// the caller's own.
 	Provider wire.Provider
-	// Model is a model id of the provider; "" is the machine's default. Effort is "" for the model's own.
+	// Entry picks an entry of the chat's standing mix (mix.go) by its number or its words; For is, in a task that sets one,
+	// what the person wants the model for.
+	Entry, For string
+	// Model is a model by its id or the way a person says it (models.go); "" is the chat's standing choice, else the
+	// machine's default. Effort is "" for the model's own.
 	Model string
 	// Profile is a backend profile of the provider (Kimi, GLM, …) the chat runs on, Model being one of its models (""
-	// is its first); "" is the CLI's own account, or the profile the only one of whose models Model is (GitHub #109).
+	// is its first); OwnAccount keeps to the CLI's own account; "" is wherever the model is (GitHub #109).
 	Profile string
 	Effort  wire.Effort
 	Prompt  string
@@ -310,31 +335,43 @@ type Task struct {
 
 // Delegate starts a chat with the task, under the caller.
 func (s *Service) Delegate(ctx context.Context, callerID string, t Task) (wire.Conversation, error) {
+	rec, _, err := s.DelegateNoted(ctx, callerID, t)
+	return rec, err
+}
+
+// DelegateNoted is Delegate with what the caller should hear about the model the chat got: how a loose name was read,
+// that the chat's standing choice was used, that its plan's limit is used up.
+func (s *Service) DelegateNoted(ctx context.Context, callerID string, t Task) (wire.Conversation, []string, error) {
 	caller, err := s.caller(callerID)
 	if err != nil {
-		return wire.Conversation{}, err
-	}
-	if !slices.Contains(wire.Providers, t.Provider) {
-		return wire.Conversation{}, refuse("bad-request", "provider is claude or codex")
+		return wire.Conversation{}, nil, err
 	}
 	prompt := strings.TrimSpace(t.Prompt)
 	if prompt == "" || len([]rune(prompt)) > PromptMax {
-		return wire.Conversation{}, refuse("bad-request", "prompt: 1 to %d characters", PromptMax)
+		return wire.Conversation{}, nil, refuse("bad-request", "prompt: 1 to %d characters", PromptMax)
 	}
 	if s.depth(caller)+1 > MaxDepth {
-		return wire.Conversation{}, refuse("too-deep", "this chat was itself delegated %d levels down; a delegated chat cannot delegate further", MaxDepth)
+		return wire.Conversation{}, nil, refuse("too-deep", "this chat was itself delegated %d levels down; a delegated chat cannot delegate further", MaxDepth)
 	}
 	kids, err := s.children(ctx, caller.ID)
 	if err != nil {
-		return wire.Conversation{}, refuse("unavailable", "the machine's chats did not answer: %v", err)
+		return wire.Conversation{}, nil, refuse("unavailable", "the machine's chats did not answer: %v", err)
 	}
 	if limit := s.settings().MaxChildren; len(kids) >= limit {
-		return wire.Conversation{}, refuse("too-many", "this chat already has %d delegated chats (the person's limit is %d); finish with one and delete it (harnessly chat delete ID), or ask the person", len(kids), limit)
+		return wire.Conversation{}, nil, refuse("too-many", "this chat already has %d delegated chats (the person's limit is %d); finish with one and delete it (harnessly chat delete ID), or ask the person", len(kids), limit)
 	}
-	model, profile, err := s.model(t, caller)
+	choice, note, err := s.choose(t, caller)
 	if err != nil {
-		return wire.Conversation{}, err
+		return wire.Conversation{}, nil, err
 	}
+	var notes []string
+	if note != "" {
+		notes = append(notes, note)
+	}
+	if note := s.limitNote(choice); note != "" {
+		notes = append(notes, note)
+	}
+	model := choice.wire()
 	// Delegated subchats always run autonomously (bypass/auto permission mode) so they do not stall on prompts.
 	// When model is nil, the runtime's defaultPermissionOf already yields PermissionBypass for every provider.
 	if model != nil && model.Permission == "" {
@@ -347,7 +384,7 @@ func (s *Service) Delegate(ctx context.Context, callerID string, t Task) (wire.C
 	if t.PlanFirst {
 		rules += PlanRules
 	}
-	cmd := wire.ConversationCreateCmd{OpID: "delegate-" + key, Provider: t.Provider, Model: model, Profile: profile, ParentID: caller.ID,
+	cmd := wire.ConversationCreateCmd{OpID: "delegate-" + key, Provider: choice.Provider, Model: model, Profile: choice.Profile, ParentID: caller.ID,
 		Title: strings.TrimSpace(t.Title), Test: t.Test, First: &wire.FirstMessage{ClientID: "delegate-" + key, Text: prompt + rules, AttachmentIDs: []string{}}}
 	if title := []rune(cmd.Title); len(title) > wire.RefTitleMax {
 		cmd.Title = string(title[:wire.RefTitleMax])
@@ -355,7 +392,7 @@ func (s *Service) Delegate(ctx context.Context, callerID string, t Task) (wire.C
 	cwd := strings.TrimSpace(t.Cwd)
 	if cwd != "" && cwd != caller.Cwd {
 		if cwd, err = s.folder(ctx, caller, cwd); err != nil {
-			return wire.Conversation{}, err
+			return wire.Conversation{}, nil, err
 		}
 	}
 	switch {
@@ -366,6 +403,14 @@ func (s *Service) Delegate(ctx context.Context, callerID string, t Task) (wire.C
 	default:
 		cmd.Cwd = caller.Cwd
 	}
+	if note, err = s.reach(ctx, choice); err != nil {
+		if mix, i, ok, _ := s.fromMix(t, caller); ok {
+			err = s.entryRefused(mix, i, err)
+		}
+		return wire.Conversation{}, nil, err
+	} else if note != "" {
+		notes = append(notes, note)
+	}
 	asked := s.now().UnixMilli()
 	if t.FullContext {
 		// The agent may start before the book has the chat: until then, a start under this parent is a full one.
@@ -374,7 +419,7 @@ func (s *Service) Delegate(ctx context.Context, callerID string, t Task) (wire.C
 	}
 	res := s.Convs.Do(ctx, Device, cmd)
 	if res.R != wire.ResultAccepted || res.ID == nil {
-		return wire.Conversation{}, refuse(string(res.Code), "the chat was not started")
+		return wire.Conversation{}, nil, refuse(string(res.Code), "the machine did not start a chat on %s", choice)
 	}
 	id := *res.ID
 	s.Book.Update(id, func(p *Page) {
@@ -389,9 +434,12 @@ func (s *Service) Delegate(ctx context.Context, callerID string, t Task) (wire.C
 	}
 	rec, ok := s.Convs.Record(id)
 	if !ok {
-		return wire.Conversation{}, refuse("not-found", "the chat went right after it started")
+		return wire.Conversation{}, nil, refuse("not-found", "the chat went right after it started")
 	}
-	return rec, nil
+	if rec.State.K == wire.StateLaunchFailed {
+		return wire.Conversation{}, nil, refuse("launch-failed", "chat %s was made on %s, but its agent did not start (%s). Tell the person; do not start the work on another model by yourself", id, choice, rec.State.Reason)
+	}
+	return rec, notes, nil
 }
 
 // folder is the folder a task names for its chat, as it is on disk: an absolute path to a directory inside the
@@ -434,169 +482,6 @@ func (s *Service) folder(ctx context.Context, caller wire.Conversation, cwd stri
 func inside(root, path string) bool {
 	rel, err := filepath.Rel(root, path)
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, "../")
-}
-
-// model is the task's model as the wire has it: nil for the default with the default effort. A chat that runs on a
-// backend profile delegates to the same profile when the task is for the same CLI and names no model, or one of the
-// profile's: the profile is the second result. A task that names a model of the CLI's own account gets a chat on it.
-func (s *Service) model(t Task, caller wire.Conversation) (*wire.Model, string, error) {
-	if t.Effort != "" && !slices.Contains(wire.Efforts, t.Effort) {
-		return nil, "", refuse("bad-request", "effort is one of %s", joinEfforts(wire.Efforts))
-	}
-	if t.Profile != "" {
-		return s.profileModel(t)
-	}
-	if cur := caller.Model; cur != nil && cur.Profile != "" && caller.Provider == t.Provider && s.ProfileModels != nil {
-		id := t.Model
-		if id == "" {
-			id = cur.ID
-		}
-		if slices.Contains(s.ProfileModels(cur.Profile), id) {
-			if t.Effort != "" {
-				return nil, "", refuse("bad-request", "%s takes no effort", id)
-			}
-			return &wire.Model{ID: id}, cur.Profile, nil
-		}
-	}
-	m, err := s.plainModel(t)
-	if err == nil || t.Model == "" {
-		return m, "", err
-	}
-	// Not a model of the CLI's own account: a model of exactly one of its profiles is that profile's (GitHub #109).
-	var owners []string
-	for _, p := range s.profilesOf(t.Provider) {
-		if slices.Contains(p.Models, t.Model) {
-			owners = append(owners, p.ID)
-		}
-	}
-	switch {
-	case len(owners) == 1:
-		t.Profile = owners[0]
-		return s.profileModel(t)
-	case len(owners) > 1:
-		pairs := make([]string, len(owners))
-		for i, o := range owners {
-			pairs[i] = o + "/" + t.Model
-		}
-		return nil, "", refuse("bad-request", "%q is a model of several profiles; name one with profile: %s", t.Model,
-			strings.Join(pairs, ", "))
-	}
-	if pairs := s.profilePairs(t.Provider); len(pairs) > 0 {
-		var r *Refusal
-		if errors.As(err, &r) {
-			return nil, "", refuse(r.Code, "%s; on a profile (profile/model): %s", r.Msg, strings.Join(pairs, ", "))
-		}
-	}
-	return nil, "", err
-}
-
-// Profile is a backend profile of an agent CLI and the ids of its models.
-type Profile struct {
-	ID     string
-	Models []string
-}
-
-func (s *Service) profilesOf(p wire.Provider) []Profile {
-	if s.Profiles == nil {
-		return nil
-	}
-	return s.Profiles(p)
-}
-
-// profilePairs names every model of the CLI's profiles as profile/model.
-func (s *Service) profilePairs(p wire.Provider) []string {
-	var out []string
-	for _, pr := range s.profilesOf(p) {
-		for _, m := range pr.Models {
-			out = append(out, pr.ID+"/"+m)
-		}
-	}
-	return out
-}
-
-// profileModel is the task's model on the profile it names.
-func (s *Service) profileModel(t Task) (*wire.Model, string, error) {
-	profiles := s.profilesOf(t.Provider)
-	i := slices.IndexFunc(profiles, func(p Profile) bool { return p.ID == t.Profile })
-	if i < 0 {
-		ids := make([]string, len(profiles))
-		for j, p := range profiles {
-			ids[j] = p.ID
-		}
-		have := "none"
-		if len(ids) > 0 {
-			have = strings.Join(ids, ", ")
-		}
-		return nil, "", refuse("bad-request", "%s has no profile %q set up here; it has: %s", t.Provider, t.Profile, have)
-	}
-	p := profiles[i]
-	id := t.Model
-	if id == "" && len(p.Models) > 0 {
-		id = p.Models[0]
-	}
-	if !slices.Contains(p.Models, id) {
-		return nil, "", refuse("bad-request", "profile %s has no model %q; it has: %s", p.ID, id, strings.Join(p.Models, ", "))
-	}
-	if t.Effort != "" {
-		return nil, "", refuse("bad-request", "%s takes no effort", id)
-	}
-	return &wire.Model{ID: id}, p.ID, nil
-}
-
-// plainModel is the task's model on the CLI's own account.
-func (s *Service) plainModel(t Task) (*wire.Model, error) {
-	if t.Model == "" && t.Effort == "" {
-		return nil, nil
-	}
-	var models []wire.AgentModel
-	if s.Models != nil {
-		models = s.Models(t.Provider)
-	}
-	id := t.Model
-	if id == "" {
-		if len(models) == 0 {
-			return nil, refuse("bad-request", "name a model to give an effort")
-		}
-		id = models[0].ID
-	}
-	m := &wire.Model{ID: id}
-	if t.Effort != "" {
-		e := t.Effort
-		m.Effort = &e
-	}
-	if s.Models == nil {
-		return m, nil
-	}
-	i := slices.IndexFunc(models, func(am wire.AgentModel) bool { return am.ID == id })
-	if i < 0 {
-		// A full id of the family (claude-sonnet-5-5 for sonnet) is the model the picker names: refusing it cost an
-		// agent a turn per chat.
-		i = slices.IndexFunc(models, func(am wire.AgentModel) bool {
-			return len(am.ID) >= 3 && strings.Contains(strings.ToLower(id), "-"+strings.ToLower(am.ID))
-		})
-		if i >= 0 {
-			id, m.ID = models[i].ID, models[i].ID
-		}
-	}
-	if i < 0 {
-		ids := make([]string, len(models))
-		for j, am := range models {
-			ids[j] = am.ID
-		}
-		return nil, refuse("bad-request", "%s has no model %q here; it has: %s", t.Provider, id, strings.Join(ids, ", "))
-	}
-	if t.Effort != "" && len(models[i].Efforts) > 0 && !slices.Contains(models[i].Efforts, t.Effort) {
-		return nil, refuse("bad-request", "%s takes the efforts %s", id, joinEfforts(models[i].Efforts))
-	}
-	return m, nil
-}
-
-func joinEfforts(es []wire.Effort) string {
-	out := make([]string, len(es))
-	for i, e := range es {
-		out[i] = string(e)
-	}
-	return strings.Join(out, ", ")
 }
 
 // Read is the chat's feed as text: the last limit entries, or the ones after the entry since.
@@ -746,12 +631,22 @@ const (
 	Ended Outcome = "ended"
 	// Timeout: the agent still works.
 	Timeout Outcome = "timeout"
-	// Limited: the agent stands on its plan's usage limit until it resets (only a wake-up says it).
+	// Limited: the agent stands on its plan's usage limit until it resets.
 	Limited Outcome = "limited"
+	// Failed: the last turn failed for a reason that asking again does not change (a refused key, no such model, a plan
+	// that ran out): no reminder is sent, the parent hears the reason.
+	Failed Outcome = "failed"
 )
 
 // outcome is where the chat stands for the one waiting on it: "" while it works on what it was given at asked.
 func outcome(rec wire.Conversation, asked int64) Outcome {
+	if rec.Limited != nil && rec.State.K != wire.StateWorking {
+		// Its queue is paused too, but nobody is asked anything: it goes on by itself at the reset.
+		return Limited
+	}
+	if f := rec.TerminalFailure; f != nil && f.NeedsTarget && rec.State.K != wire.StateWorking && rec.State.K != wire.StateStarting {
+		return Failed
+	}
 	switch rec.State.K {
 	case wire.StateWaitingQuestion, wire.StateWaitingPermission:
 		return NeedsPerson
@@ -783,6 +678,10 @@ type Result struct {
 	// may do about it (gateText); "" when it stands on none. Again: it was told before and nobody answered.
 	Gate  string
 	Again bool
+	// Failure is what the last turn failed with, "" when it did not fail; AnsweredBy the model the agent really answered
+	// with when it is not the one the chat was started on.
+	Failure    string
+	AnsweredBy string
 }
 
 // Wait blocks until the chat finishes what it was last given, needs the person, ends, or the timeout passes.
@@ -854,6 +753,18 @@ func (s *Service) result(ctx context.Context, rec wire.Conversation, o Outcome) 
 	if snap, err := s.Convs.Conversation(ctx, rec.ID); err == nil {
 		r.Marker, _ = markerOf(fullAnswer(snap))
 		r.Answer = lastAnswer(snap)
+		r.Failure = failureOf(snap)
+		if o == Done && lastingFailure(snap) {
+			r.Outcome, r.Marker = Failed, "" // the marker is an earlier turn's
+		}
+	}
+	if f := rec.TerminalFailure; o == Failed && r.Failure == "" && f != nil {
+		r.Failure = clip(f.Detail, 300)
+	}
+	if s.AnsweredBy != nil && rec.Model != nil && !switchedSince(rec) {
+		if by := s.AnsweredBy(ctx, rec.ID); by != "" && !sameModel(rec.Model.ID, by) {
+			r.AnsweredBy = by
+		}
 	}
 	return r
 }
@@ -906,6 +817,11 @@ func (s *Service) Observe(rec wire.Conversation) {
 	// that cannot answer.
 	if rec.Limited != nil {
 		s.tellRoot(rec, page, fmt.Sprintf("limit:%d", int64(rec.Limited.At)), Limited)
+	} else if o == Failed {
+		if s.now().UnixMilli()-rec.TerminalFailure.At < failSettle.Milliseconds() {
+			return
+		}
+		s.tellRoot(rec, page, failKey(rec), Failed)
 	} else if o == NeedsPerson {
 		s.tellRoot(rec, page, s.gateKey(rec, needKey(rec), page.RootTold), NeedsPerson)
 	}
@@ -920,7 +836,7 @@ func (s *Service) Observe(rec wire.Conversation) {
 		return
 	}
 	// A chat that took part in its team's list and finished empty-handed gets the next free task and works on.
-	if o == Done && s.assignNext(rec) {
+	if o == Done && page.Failed != "turn:"+rec.LastTurn.ID && s.assignNext(rec) {
 		return
 	}
 	if !page.Notify {
@@ -941,6 +857,8 @@ func (s *Service) Observe(rec wire.Conversation) {
 		// A question, a permission or a paused queue: the chat stands still until someone answers. Its parent may answer
 		// the gate when the person has set it so (gates.go), or tell the person.
 		key = s.gateKey(rec, needKey(rec), page.Woken)
+	case Failed:
+		key = failKey(rec)
 	case Ended:
 		// A terminal stopped on purpose (by the person, or for standing idle) is no news; an agent that died, never
 		// started or stopped on its own (its terminal fell off) is, unless its last turn was already reported.
@@ -997,6 +915,14 @@ func (s *Service) rootOf(rec wire.Conversation) (root, via wire.Conversation, ok
 	return root, via, false
 }
 
+// failSettle is how long a failure that stopped a chat is left before anybody hears it: the runtime turns one that is the
+// plan's limit into a hold until the reset within a moment, and that is another piece of news.
+const failSettle = 3 * time.Second
+
+func failKey(rec wire.Conversation) string {
+	return "fail:" + strconv.FormatInt(rec.TerminalFailure.At, 10)
+}
+
 // tellRoot tells the root chat above a chat two or more levels down that it waits for the person (a question, a
 // permission, a paused queue) or stands on its usage limit, once for key and at most MaxWakes times.
 func (s *Service) tellRoot(rec wire.Conversation, page Page, key string, o Outcome) {
@@ -1007,7 +933,7 @@ func (s *Service) tellRoot(rec wire.Conversation, page Page, key string, o Outco
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	r := Result{Conv: rec, Outcome: o}
-	if o == NeedsPerson {
+	if o == NeedsPerson || o == Failed {
 		r = s.result(ctx, rec, o)
 		r.Gate, r.Again = s.gateText(ctx, root, rec), isAgain(key)
 	}
@@ -1086,6 +1012,12 @@ func (s *Service) judge(rec wire.Conversation, page Page) (held, proceed bool) {
 	snap, err := s.Convs.Conversation(ctx, rec.ID)
 	if err != nil {
 		return false, false // the next sweep looks again
+	}
+	if lastingFailure(snap) {
+		// Another try would fail the same way: the parent hears the reason instead. An answer with a
+		// marker there may be is an earlier turn's.
+		s.Book.Update(rec.ID, func(p *Page) { p.Judged, p.Failed, p.HeldAt = key, key, 0 })
+		return false, true
 	}
 	if marker, _ := markerOf(fullAnswer(snap)); marker != "" {
 		s.Book.Update(rec.ID, func(p *Page) { p.Judged, p.HeldAt = key, 0 })

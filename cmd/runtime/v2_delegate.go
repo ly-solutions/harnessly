@@ -28,6 +28,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/hubproto"
 	"github.com/ly-solutions/harnessly/internal/imagegen"
 	"github.com/ly-solutions/harnessly/internal/jsvalue"
+	"github.com/ly-solutions/harnessly/internal/limits"
 	"github.com/ly-solutions/harnessly/internal/livesession"
 	"github.com/ly-solutions/harnessly/internal/looks"
 	"github.com/ly-solutions/harnessly/internal/mcpconn"
@@ -36,7 +37,6 @@ import (
 	"github.com/ly-solutions/harnessly/internal/paneauto"
 	"github.com/ly-solutions/harnessly/internal/panel"
 	"github.com/ly-solutions/harnessly/internal/proc"
-	"github.com/ly-solutions/harnessly/internal/providers"
 	"github.com/ly-solutions/harnessly/internal/routinetools"
 	"github.com/ly-solutions/harnessly/internal/tmux"
 	"github.com/ly-solutions/harnessly/internal/wire"
@@ -51,7 +51,8 @@ import (
 const delegationSweep = 2 * time.Second
 
 func newDelegation(v *v2Live, settings wire.RuntimeSettingsStore) *delegation.Service {
-	return &delegation.Service{
+	defaults := subagentDefaultFor(v.d.DataDir)
+	svc := &delegation.Service{
 		Convs:       v.rt,
 		CentralRead: v.centralHistoryRead,
 		Settings: func() wire.DelegationSettings {
@@ -60,25 +61,23 @@ func newDelegation(v *v2Live, settings wire.RuntimeSettingsStore) *delegation.Se
 			}
 			return settings.RuntimeSettings().DelegationOf()
 		},
-		Models: v.machine.modelsOf,
-		ProfileModels: func(profile string) []string {
-			_, _, models, _ := providers.Launcher{Store: v.profiles}.Lookup(profile)
-			return models
-		},
-		Profiles: func(p wire.Provider) []delegation.Profile {
-			var out []delegation.Profile
-			for _, pr := range providers.Presets() {
-				if pr.Via != p || v.profiles == nil || !v.profiles.Ready(pr.ID) {
-					continue
-				}
-				ids := make([]string, len(pr.Models))
-				for i, m := range pr.Models {
-					ids[i] = m.ID
-				}
-				out = append(out, delegation.Profile{ID: pr.ID, Models: ids})
+		Models:   v.machine.modelsOf,
+		Profiles: delegationProfiles(v.profiles),
+		Account:  v.machine.accountBlocked,
+		LimitReset: func(p wire.Provider) time.Time {
+			now := time.Now()
+			if at := limits.ExhaustedReset(v.c.limits.Read()[string(p)], float64(now.Unix())); at > 0 {
+				return time.Unix(int64(at), 0)
 			}
-			return out
+			return time.Time{}
 		},
+		Reach:      profileReach(extProvidersFor(v.d)),
+		AnsweredBy: v.rt.AnsweredBy,
+		DefaultMix: defaults.mixFor,
+		SetDefaultMix: proposeSubagentDefault(v.d, func(conv string) string {
+			rec, _ := v.rt.Record(conv)
+			return rec.Title
+		}),
 		Self:    peerSelf(os.Getenv),
 		Roles:   roleMarker(v),
 		MCPRead: mcpconn.ReadOnlyNamedCall,
@@ -105,6 +104,9 @@ func newDelegation(v *v2Live, settings wire.RuntimeSettingsStore) *delegation.Se
 			agent.Log("warn", msg, fs...)
 		},
 	}
+	usable := svc.Usable
+	defaults.check.Store(&usable)
+	return svc
 }
 
 // cliDelegate is `harnessly tab create -t claude-code|codex-cli --prompt …` run in the terminal of a chat: the work goes
@@ -168,7 +170,7 @@ func (c *core) cliDelegate(ctx context.Context, req layoutapi.DelegateRequest) (
 	if parent == "" {
 		return layoutapi.DelegateResult{}, &layoutapi.ErrNoParent{Reason: "this terminal is not the agent of a chat (a plain terminal tab), so there is no chat to nest the new one under"}
 	}
-	rec, err := v.delegation.Delegate(ctx, parent, delegation.Task{Provider: wire.Provider(req.Provider), Model: req.Model, Profile: req.Profile,
+	rec, notes, err := v.delegation.DelegateNoted(ctx, parent, delegation.Task{Provider: wire.Provider(req.Provider), Model: req.Model, Profile: req.Profile,
 		Effort: wire.Effort(req.Effort), Prompt: req.Prompt, Title: req.Title, Notify: req.Notify, Test: req.Test})
 	if err != nil {
 		var refusal *delegation.Refusal
@@ -177,9 +179,12 @@ func (c *core) cliDelegate(ctx context.Context, req layoutapi.DelegateRequest) (
 		}
 		return layoutapi.DelegateResult{}, err
 	}
-	res := layoutapi.DelegateResult{ChatID: rec.ID, ParentID: parent, Provider: string(rec.Provider)}
+	res := layoutapi.DelegateResult{ChatID: rec.ID, ParentID: parent, Provider: string(rec.Provider), Notes: notes}
 	if rec.Model != nil {
 		res.Model = rec.Model.ID
+		if rec.Model.Profile != "" {
+			res.Model = rec.Model.Profile + "/" + res.Model
+		}
 	}
 	return res, nil
 }

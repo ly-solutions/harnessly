@@ -25,5 +25,9 @@
   "next.settings.delegation.answers.person": "Только я",
   "next.settings.delegation.answers.parent": "И поручивший чат",
   "next.delegation.made": "Сделано: {count}",
-  "next.delegation.waitingBelow": "Ждёт ответа в «{title}»"
+  "next.delegation.waitingBelow": "Ждёт ответа в «{title}»",
+  "next.delegation.standing": "Субагенты этого чата работают на: {model}",
+  "next.delegation.standingReset": "Сбросить",
+  "next.delegation.standingDefault": "по умолчанию для новых чатов",
+  "next.delegation.standingAbove": "задано в чате выше"
 }

@@ -7,34 +7,50 @@ import (
 	"github.com/ly-solutions/harnessly/internal/wire"
 )
 
+func models(ids ...string) []wire.AgentModel {
+	out := make([]wire.AgentModel, len(ids))
+	for i, id := range ids {
+		out[i].ID = id
+	}
+	return out
+}
+
+// settled is the model and the profile a task's chat is created with.
+func settled(s *Service, t Task, caller wire.Conversation) (*wire.Model, string, error) {
+	c, _, err := s.choose(t, caller)
+	return c.wire(), c.Profile, err
+}
+
 // A delegated chat of a chat on a backend profile stays on the profile; a task for another CLI, or a model of the CLI's
 // own account, does not.
 func TestDelegatedChatInheritsTheProfile(t *testing.T) {
-	s := &Service{ProfileModels: func(p string) []string {
-		if p == "glm" {
-			return []string{"glm-5", "glm-4.5-air"}
-		}
-		return nil
-	}}
+	s := &Service{
+		Models: func(wire.Provider) []wire.AgentModel { return []wire.AgentModel{{ID: "opus"}} },
+		Profiles: func(p wire.Provider) []Profile {
+			if p != wire.ProviderClaude {
+				return nil
+			}
+			return []Profile{{ID: "glm", Models: models("glm-5", "glm-4.5-air")}}
+		}}
 	caller := wire.Conversation{Provider: wire.ProviderClaude, Model: &wire.Model{ID: "glm-5", Profile: "glm"}}
-	m, profile, err := s.model(Task{Provider: wire.ProviderClaude}, caller)
+	m, profile, err := settled(s, Task{Provider: wire.ProviderClaude}, caller)
 	if err != nil || profile != "glm" || m == nil || m.ID != "glm-5" {
 		t.Fatalf("%+v %q %v", m, profile, err)
 	}
-	if m, profile, err = s.model(Task{Provider: wire.ProviderClaude, Model: "glm-4.5-air"}, caller); err != nil || profile != "glm" || m.ID != "glm-4.5-air" {
+	if m, profile, err = settled(s, Task{Provider: wire.ProviderClaude, Model: "glm-4.5-air"}, caller); err != nil || profile != "glm" || m.ID != "glm-4.5-air" {
 		t.Fatalf("%+v %q %v", m, profile, err)
 	}
-	if m, profile, err = s.model(Task{Provider: wire.ProviderClaude, Model: "opus"}, caller); err != nil || profile != "" || m == nil || m.ID != "opus" {
+	if m, profile, err = settled(s, Task{Provider: wire.ProviderClaude, Model: "opus"}, caller); err != nil || profile != "" || m == nil || m.ID != "opus" {
 		t.Fatalf("a model of the CLI's own account: %+v %q %v", m, profile, err)
 	}
-	if _, profile, err = s.model(Task{Provider: wire.ProviderCodex}, caller); err != nil || profile != "" {
+	if _, profile, err = settled(s, Task{Provider: wire.ProviderCodex}, caller); err != nil || profile != "" {
 		t.Fatalf("another CLI: %q %v", profile, err)
 	}
-	if _, _, err = s.model(Task{Provider: wire.ProviderClaude, Effort: wire.EffortHigh}, caller); err == nil {
-		t.Fatal("a profile takes no effort")
+	if _, _, err = settled(s, Task{Provider: wire.ProviderClaude, Effort: wire.EffortHigh}, caller); err == nil {
+		t.Fatal("a model without efforts took one")
 	}
 	plain := wire.Conversation{Provider: wire.ProviderClaude, Model: &wire.Model{ID: "opus"}}
-	if _, profile, err = s.model(Task{Provider: wire.ProviderClaude}, plain); err != nil || profile != "" {
+	if _, profile, err = settled(s, Task{Provider: wire.ProviderClaude}, plain); err != nil || profile != "" {
 		t.Fatalf("%q %v", profile, err)
 	}
 }
@@ -47,8 +63,8 @@ func TestTaskNamesAProfile(t *testing.T) {
 			if p != wire.ProviderClaude {
 				return nil
 			}
-			return []Profile{{ID: "kimi-code", Models: []string{"kimi-for-coding", "shared"}},
-				{ID: "glm", Models: []string{"glm-5", "shared"}}}
+			return []Profile{{ID: "kimi-code", Models: models("kimi-for-coding", "shared")},
+				{ID: "glm", Models: models("glm-5", "shared")}}
 		},
 	}
 	plain := wire.Conversation{Provider: wire.ProviderClaude, Model: &wire.Model{ID: "opus"}}
@@ -69,7 +85,7 @@ func TestTaskNamesAProfile(t *testing.T) {
 		"profile with effort":      {task: claude(Task{Profile: "glm", Effort: wire.EffortHigh}), refusalHas: "takes no effort"},
 		"profile of another cli":   {task: Task{Provider: wire.ProviderCodex, Profile: "glm"}, refusalHas: "it has: none"},
 	} {
-		m, prof, err := s.model(c.task, plain)
+		m, prof, err := settled(s, c.task, plain)
 		if c.refusalHas != "" {
 			if err == nil || !strings.Contains(err.Error(), c.refusalHas) {
 				t.Errorf("%s: %v, want a refusal with %q", name, err, c.refusalHas)

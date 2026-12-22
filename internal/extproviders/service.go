@@ -411,6 +411,20 @@ func (s *Service) RefreshCatalogs(ctx context.Context) {
 	}
 }
 
+// Reach asks a saved provider for its list of models and keeps nothing: whether a chat on it would be answered. It never
+// sends a message, so it costs nothing; a provider that lists no models passes (Check.Reason is CheckWrongAPI then).
+func (s *Service) Reach(ctx context.Context, id string) (Check, error) {
+	p, err := s.Store.Get(id)
+	if err != nil {
+		return Check{}, err
+	}
+	key, err := s.Key(p)
+	if err != nil {
+		return Check{}, &Refusal{Reason: ReasonFailed, Err: err}
+	}
+	return s.prober().Via(p.Proxy).check(ctx, p.BaseURL, p.API, key, false), nil
+}
+
 // Check asks a saved provider for its models and, when it answers, keeps them.
 func (s *Service) Check(ctx context.Context, id string) (Check, error) {
 	return s.check(ctx, id, true)

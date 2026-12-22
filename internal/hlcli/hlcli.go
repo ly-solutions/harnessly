@@ -529,6 +529,8 @@ type tabInfo struct {
 	Model        string `json:"model"`
 	Notify       bool   `json:"notify"`
 	DelegateNote string `json:"delegateNote"`
+	// ModelNotes are what the caller should hear about the model the chat got.
+	ModelNotes []string `json:"modelNotes"`
 }
 
 func modelNote(m string) string {
@@ -823,6 +825,9 @@ func (c *cli) tabCreate(args []string) error {
 	if t.Delegated {
 		c.out("Started %s as a chat nested under yours (%s)%s: the person sees it under this chat, like a delegate_task chat.\n",
 			t.AgentProviderID, t.ParentChatID, modelNote(t.Model))
+		for _, n := range t.ModelNotes {
+			c.out("About its model: %s.\n", n)
+		}
 		if t.Notify {
 			c.out("It will wake this chat with its answer when it finishes a turn (--notify); read it then with `harnessly tab result %s`.\n", t.TabID)
 		} else {

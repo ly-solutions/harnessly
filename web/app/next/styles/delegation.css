@@ -378,3 +378,36 @@
 .hx-deleg__work-body > .hx-deleg__made {
   color: var(--hx-fg-2);
 }
+
+/* The standing model of the chat's subagents, above the message box. */
+.hx-subagent-model {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--hx-space-1) var(--hx-space-2);
+  padding: var(--hx-space-1) var(--hx-space-3);
+  font-size: var(--hx-text-xs);
+  color: var(--hx-fg-3);
+}
+.hx-subagent-model__text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.hx-subagent-model__reset {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--hx-accent);
+  cursor: pointer;
+}
+.hx-subagent-model__reset:hover {
+  text-decoration: underline;
+}
+.hx-subagent-model__reset:focus-visible {
+  outline: 2px solid var(--hx-focus);
+  outline-offset: 1px;
+}
+.hx-subagent-model__failure {
+  color: var(--hx-danger);
+}

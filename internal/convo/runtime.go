@@ -1494,6 +1494,12 @@ func (r *Runtime) Tasks(ctx context.Context, id string) ([]wire.Task, error) {
 	return live(r, ctx, id, func(c *conv, now time.Time) ([]wire.Task, error) { return c.fd.Tasks(), nil })
 }
 
+// AnsweredBy is the model the conversation's agent last answered with, as its transcript names it; "" when it does not say.
+func (r *Runtime) AnsweredBy(ctx context.Context, id string) string {
+	m, _ := live(r, ctx, id, func(c *conv, _ time.Time) (string, error) { return c.fd.Model(), nil })
+	return m
+}
+
 // Do answers a command once per opId: the same body gets the same answer for OpsKept, another body conflict. It
 // answers within the budget; a command still running then answers refused{timeout}, and its retry waits for the
 // first one's answer.

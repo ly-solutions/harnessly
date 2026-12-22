@@ -110,7 +110,7 @@ export const catalogNote = (agent: Pick<IPickerAgent, 'provider' | 'profile' | '
 export const effortLabel = (effort: Effort): string => t(`next.picker.effort.${effort}`);
 export const effortHint = (effort: Effort): string => t(`next.picker.effortHint.${effort}`);
 
-const NAMES: Record<Provider, { name: string; short: string }> = {
+export const AGENT_NAMES: Record<Provider, { name: string; short: string }> = {
   claude: { name: 'Claude Code', short: 'Claude' },
   codex: { name: 'Codex', short: 'Codex' },
   antigravity: { name: 'Antigravity', short: 'Antigravity' },
@@ -127,7 +127,7 @@ export const choiceAgentKey = (c: Pick<IModelChoice, 'provider' | 'profile'>): s
 
 const pickerAgent = (agent: MachineAgent): IPickerAgent => ({
   provider: agent.provider,
-  ...NAMES[agent.provider],
+  ...AGENT_NAMES[agent.provider],
   ...(agent.provider === 'antigravity' ? { short: `Antigravity · ${t('next.agents.experimental')}` } : {}),
   models:
     agent.provider === 'antigravity'

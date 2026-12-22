@@ -25,5 +25,9 @@
   "next.settings.delegation.answers.person": "Only me",
   "next.settings.delegation.answers.parent": "Its parent chat too",
   "next.delegation.made": "Made: {count}",
-  "next.delegation.waitingBelow": "Waits for you in «{title}»"
+  "next.delegation.waitingBelow": "Waits for you in «{title}»",
+  "next.delegation.standing": "Subagents of this chat run on: {model}",
+  "next.delegation.standingReset": "Reset",
+  "next.delegation.standingDefault": "default for new chats",
+  "next.delegation.standingAbove": "set in the chat above"
 }

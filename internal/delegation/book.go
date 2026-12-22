@@ -44,6 +44,8 @@ type Page struct {
 	Nudged string `json:"nudged,omitempty"`
 	Judged string `json:"judged,omitempty"`
 	GaveUp bool   `json:"gaveUp,omitempty"`
+	// Failed is the turn found to have failed for a lasting reason: the chat gets no further task by itself.
+	Failed string `json:"failed,omitempty"`
 	// HeldAt is when the chat's turn first ended with background work still running, Unix ms; EndedAt when it was
 	// first seen not running in the middle of a turn.
 	HeldAt  int64 `json:"heldAt,omitempty"`
@@ -54,6 +56,10 @@ type Page struct {
 	Plan string `json:"plan,omitempty"`
 	// Full: the chat starts with the person's whole context (memory, every plugin), not lean (Service.Lean).
 	Full bool `json:"full,omitempty"`
+	// Subagents is what the person set the chats this one delegates to (mix.go), nil for nothing; NoDefault that they
+	// took back their default for this chat.
+	Subagents Mix  `json:"subagents,omitempty"`
+	NoDefault bool `json:"noDefault,omitempty"`
 	// Held are broadcasts kept for the chat's next turn: it was free when they were sent (team.go).
 	Held []HeldMessage `json:"held,omitempty"`
 }
