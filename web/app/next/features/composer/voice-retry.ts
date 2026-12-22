@@ -2,11 +2,20 @@
 // by itself once the link is back), and its state for the bar over the field — busy while the machine recognizes, the
 // reason in words when it could not. A second ask while one runs joins it instead of being dropped.
 import { createKeyedStore } from '@/next/core/store';
+import { WordedError } from '@/next/core/net/worded';
+import type { VoiceReason } from '@/next/protocol/v2';
 import { dropTake, finishTake } from '@/next/features/composer/voice-takes';
 
 export const RETRY = { busy: 'busy', failed: 'failed' } as const;
 
-export type RetryState = { k: typeof RETRY.busy } | { k: typeof RETRY.failed; reason: string };
+export type RetryState =
+  | { k: typeof RETRY.busy }
+  | {
+      k: typeof RETRY.failed;
+      reason: string;
+      /** Why the ChatGPT plan did not recognize it, when that is what failed. */
+      why?: VoiceReason | null;
+    };
 
 export const OUTCOME = { said: 'said', silence: 'silence', failed: 'failed' } as const;
 
@@ -46,7 +55,11 @@ export const recognizeTake = (
       return { k: OUTCOME.said, text: said };
     } catch (failure) {
       const reason = reasonOf(failure);
-      retryStore.set(id, { k: RETRY.failed, reason });
+      retryStore.set(id, {
+        k: RETRY.failed,
+        reason,
+        why: failure instanceof WordedError ? failure.reason : null,
+      });
       return { k: OUTCOME.failed, reason };
     } finally {
       inflight.delete(id);

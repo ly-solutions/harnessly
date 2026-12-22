@@ -3,7 +3,7 @@
 import { pageClock } from '@/next/core/clock';
 import { deviceId } from '@/next/core/device';
 import { machineApi } from '@/next/core/net/machine';
-import { DEVICE_HEADER, type MachineId, type RefuseCode } from '@/next/protocol/v2';
+import { DEVICE_HEADER, type MachineId, type RefuseCode, type VoiceReason } from '@/next/protocol/v2';
 import { t } from '@/next/i18n';
 
 export class WordedError extends Error {
@@ -14,6 +14,8 @@ export class WordedError extends Error {
     readonly projectId: string | null = null,
     /** The HTTP status the refusal came with; null when nothing answered. */
     readonly status: number | null = null,
+    /** Voice: why the ChatGPT plan did not recognize. */
+    readonly reason: VoiceReason | null = null,
   ) {
     super(message);
   }
@@ -25,7 +27,12 @@ export const wordedPage = async <T>(
   m: MachineId,
   path: `/${string}`,
   read: (v: unknown) => T,
-  readRefusal: (v: unknown) => { code: RefuseCode; message: string; projectId?: string | null },
+  readRefusal: (v: unknown) => {
+    code: RefuseCode;
+    message: string;
+    projectId?: string | null;
+    reason?: VoiceReason | null;
+  },
   /** A Blob body goes as it is, with its own type; anything else as JSON. */
   init: { method?: 'GET' | 'POST' | 'PUT'; body?: unknown; signal?: AbortSignal; timeoutMs?: number } = {},
 ): Promise<T> => {
@@ -65,6 +72,7 @@ export const wordedPage = async <T>(
       refusal.code,
       refusal.projectId ?? null,
       res.status,
+      refusal.reason ?? null,
     );
   }
   try {

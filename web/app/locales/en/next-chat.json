@@ -353,6 +353,7 @@
   "next.composer.placeholderNew": "Describe a task for the agent or drop files…",
   "next.picker.notInstalled": "{agent} is not installed on this machine",
   "next.picker.loginRequired": "Sign in to {agent} on this machine: run {command} in its terminal",
+  "next.picker.signIn": "Sign in to {agent}: Settings → Agents",
   "next.picker.effort.xhigh": "Very high",
   "next.picker.effort.max": "Maximum",
   "next.picker.codexMode": "Codex mode",

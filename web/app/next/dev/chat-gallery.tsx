@@ -1731,6 +1731,23 @@ const SCENES: Record<string, { title: string; build: (now: Ms) => IScene }> = {
       paused: { reason: 'user', at: now },
     }),
   },
+  'voice-login': {
+    title: 'Диктовка ждёт входа в ChatGPT',
+    build: (now) => ({
+      items: history(now),
+      notice: {
+        kind: 'voice',
+        ms: 47_000,
+        more: 0,
+        busy: false,
+        failure: t('next.voice.why.no-login'),
+        onSignIn: () => {},
+        waiting: false,
+        onRetry: () => {},
+        onDrop: () => later(),
+      },
+    }),
+  },
   'machine-silent': {
     title: 'Машина не отвечает',
     build: (now) => ({

@@ -359,6 +359,7 @@
   "next.composer.placeholderNew": "Опишите задачу агенту или перетащите файлы…",
   "next.picker.notInstalled": "{agent} не установлен на этой машине",
   "next.picker.loginRequired": "Войдите в {agent} на этой машине: выполните {command} в её терминале",
+  "next.picker.signIn": "Войдите в {agent}: «Настройки» → «Агенты»",
   "next.picker.effort.xhigh": "Очень высокое",
   "next.picker.effort.max": "Максимум",
   "next.picker.codexMode": "Режим Codex",

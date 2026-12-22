@@ -1,6 +1,7 @@
 // A notice over the field, one line (the design's .hx-dockbar): the machine of the chat stopped answering (the turn
 // waits for it), or the subscription's limit ran out (switch the model, use an API key, or wait). On a phone it is a
-// single line and opens its details and actions on a tap.
+// single line and opens its details and actions on a tap; one that waits for a sign-in comes open, for only the person
+// can move it.
 import { useState } from 'react';
 import type { DockNotice } from '@/next/features/composer/types';
 import Icon from '@/next/ui/icon';
@@ -29,10 +30,12 @@ interface IAction {
 
 const DockBar = ({ notice }: { notice: DockNotice | null }) => {
   const { value, state } = usePresence(notice, DOCK_BAR_EXIT_MS);
-  const [open, setOpen] = useState(false);
+  /** What the person made of it; null: untouched. */
+  const [folded, setFolded] = useState<boolean | null>(null);
   const action = usePending<string>();
   if (!value) return null;
   const busy = isBusy(action.phase);
+  const open = folded === null ? value.kind === 'voice' && value.onSignIn !== null : !folded;
   let icon: 'server' | 'gauge' | 'key-round' | 'mic' = 'server';
   let title = '';
   let sub: string | null = null;
@@ -85,11 +88,21 @@ const DockBar = ({ notice }: { notice: DockNotice | null }) => {
       if (value.busy) sub = t('next.voice.recognizing');
       else if (value.failure) sub = value.failure;
       else if (value.more > 0) sub = t('next.dockBar.voiceMore', { n: value.more });
-      const onRetry = value.onRetry;
-      actions = [
-        { key: 'retry', label: t('next.dockBar.voiceRetry'), busy: value.busy, run: async () => onRetry() },
-        drop,
-      ];
+      const { onRetry, onSignIn } = value;
+      const retry: IAction = {
+        key: 'retry',
+        label: t('next.dockBar.voiceRetry'),
+        busy: value.busy,
+        run: async () => onRetry(),
+      };
+      actions =
+        onSignIn && !value.busy
+          ? [
+              { key: 'signIn', label: t('next.voice.signIn'), run: async () => onSignIn() },
+              { ...retry, variant: 'ghost' },
+              drop,
+            ]
+          : [retry, drop];
     }
   } else if (value.kind === 'key') {
     icon = 'key-round';
@@ -137,12 +150,7 @@ const DockBar = ({ notice }: { notice: DockNotice | null }) => {
       data-state={state}
       role="status"
     >
-      <button
-        type="button"
-        className="hx-dockbar__line"
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-      >
+      <button type="button" className="hx-dockbar__line" aria-expanded={open} onClick={() => setFolded(open)}>
         <Icon name={icon} size="sm" className="hx-dockbar__ic" />
         <span className="hx-dockbar__text">
           <span className="hx-dockbar__title">{title}</span>

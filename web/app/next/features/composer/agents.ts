@@ -225,10 +225,16 @@ export const LOGIN_COMMANDS = {
 export const signInNeeded = (agents: readonly IPickerAgent[]): boolean =>
   !agents.some((a) => a.available) && agents.some((a) => a.status === 'login-required');
 
+/** Where an agent is signed in: on the page, or for Antigravity, which has no sign-in here, in a terminal. */
+export const loginNote = (provider: Provider, agent: string): string =>
+  provider === 'antigravity'
+    ? t('next.picker.loginRequired', { agent, command: LOGIN_COMMANDS.antigravity })
+    : t('next.picker.signIn', { agent });
+
 /** Why an agent cannot start a chat, in its segment. */
 export const unavailableNote = (agent: IPickerAgent): string =>
   agent.status === 'login-required'
-    ? t('next.picker.loginRequired', { agent: agent.name, command: LOGIN_COMMANDS[agent.provider] })
+    ? loginNote(agent.provider, agent.name)
     : t('next.picker.notInstalled', { agent: agent.name });
 
 /** One agent of the machine, for a chat that already runs it; null when the machine does not report it. */

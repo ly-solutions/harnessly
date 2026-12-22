@@ -75,6 +75,7 @@ import NotificationCenter from '@/next/features/notifications/notification-cente
 import { readOpened, useNotificationCenter } from '@/next/bindings/notification-center';
 import { BrowserProfileAskHost } from '@/next/bindings/browser-profile-asks';
 import { BrowserLoginAskHost } from '@/next/bindings/browser-login-asks';
+import VoiceLoginHost from '@/next/bindings/voice-login-host';
 import { SecretAskHost } from '@/next/bindings/safe-asks';
 import { useNotices, useTabNoticeCount } from '@/next/bindings/notices';
 import { useDesktopShell } from '@/next/bindings/desktop-shell';
@@ -1867,6 +1868,7 @@ const Shell = ({ owner }: IShellProps) => {
         onOpen={openChat}
       />
       <SecretAskHost machine={boot.k === 'ready' ? model.active : null} />
+      <VoiceLoginHost />
       <ExportProgressView />
       <ToastHost />
       {sharedSidebar && <PeopleBlock machine={noMachines ? null : model.active} onShare={setPeopleShare} />}
