@@ -95,21 +95,10 @@ button.hx-flow__main {
 [data-status='failed'] > .hx-flow__agent-row > .hx-flow__dot {
   background: var(--hx-danger);
 }
-/* A workflow at work: its name shimmers, as a working subagent's title does; nothing else spins. */
+/* A workflow at work: its name breathes, as a working subagent's title does; nothing else spins. */
 .hx-flow[data-status='run'] .hx-flow__name {
-  background: linear-gradient(
-      90deg,
-      var(--hx-fg-2) 0%,
-      var(--hx-fg-2) 35%,
-      var(--hx-fg-1) 50%,
-      var(--hx-fg-2) 65%,
-      var(--hx-fg-2) 100%
-    )
-    0 0 / 300% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: hx-title-shimmer 2.4s linear infinite;
+  color: var(--hx-fg-1);
+  animation: hx-text-breathe 2.4s var(--hx-ease-in-out) infinite;
 }
 
 .hx-flow__body {

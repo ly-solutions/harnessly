@@ -522,19 +522,8 @@ a.hx-brand__name {
   font-weight: var(--hx-weight-medium);
 }
 [data-status='thinking'] > .hx-item__title {
-  background: linear-gradient(
-      90deg,
-      var(--hx-fg-2) 0%,
-      var(--hx-fg-2) 35%,
-      var(--hx-fg-1) 50%,
-      var(--hx-fg-2) 65%,
-      var(--hx-fg-2) 100%
-    )
-    0 0 / 300% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: hx-title-shimmer 2.4s linear infinite;
+  color: var(--hx-fg-1);
+  animation: hx-text-breathe 2.4s var(--hx-ease-in-out) infinite;
 }
 .hx-user {
   display: flex;
@@ -1495,14 +1484,6 @@ button.hx-nav__add {
   from {
     opacity: 0;
     transform: scale(0.6);
-  }
-}
-@keyframes hx-title-shimmer {
-  from {
-    background-position: 100% 0;
-  }
-  to {
-    background-position: 0 0;
   }
 }
 

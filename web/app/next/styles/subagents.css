@@ -96,21 +96,10 @@ button.hx-sub__main {
 .hx-sub[data-status='failed'] .hx-sub__state {
   background: var(--hx-danger);
 }
-/* A working agent's title shimmers; nothing else spins. */
+/* A working agent's title breathes (hx-text-breathe); nothing else spins. */
 .hx-sub[data-status='running'] .hx-sub__title {
-  background: linear-gradient(
-      90deg,
-      var(--hx-fg-2) 0%,
-      var(--hx-fg-2) 35%,
-      var(--hx-fg-1) 50%,
-      var(--hx-fg-2) 65%,
-      var(--hx-fg-2) 100%
-    )
-    0 0 / 300% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: hx-title-shimmer 2.4s linear infinite;
+  color: var(--hx-fg-1);
+  animation: hx-text-breathe 2.4s var(--hx-ease-in-out) infinite;
 }
 /* What it said, two lines of plain text; the report takes its place once opened. */
 .hx-sub__sum {
