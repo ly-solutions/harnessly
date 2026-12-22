@@ -330,6 +330,10 @@ All notable changes to this project are documented here. The format follows
 - `harnessly eval` judges the person's chat when the agent delegated (the delegated chat's session, written last in the
   same folder, was taken instead), the secret scenario no longer counts «вставьте токен туда, а не в чат» as asking for
   the token in the chat, and delegating with `harnessly tab create --prompt` counts as delegating.
+- On a hub with organizations off a signed-in person can sign out: the page that says so has «Выйти» in its head.
+- In the model's popover machines of several organizations are named with their organization in the list of accounts, so
+  two machines of one name can be told apart.
+- The «⋯» button of a project in the sidebar and its menu are announced as «Project actions», not «Chat actions».
 
 ### Changed
 
