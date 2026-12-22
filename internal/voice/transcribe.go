@@ -3,7 +3,6 @@ package voice
 import (
 	"bytes"
 	"context"
-	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -96,26 +95,16 @@ func decodeAll(ctx context.Context, bin string, raw []byte) ([]byte, error) {
 
 // splitPCM cuts PCM16LE into pieces of at most max samples, each cut at the quietest 30 ms of the second half of its
 // window, so a word is not cut through where a pause is near.
-func splitPCM(pcm []byte, max int) [][]byte {
+func splitPCM(samples []byte, max int) [][]byte {
 	const frame = 480
 	var pieces [][]byte
-	for len(pcm)/2 > max {
-		best, bestAt := -1.0, max
-		for at := max / 2; at+frame <= max; at += frame {
-			var sum float64
-			for i := at; i < at+frame; i++ {
-				v := float64(int16(binary.LittleEndian.Uint16(pcm[2*i:])))
-				sum += v * v
-			}
-			if best < 0 || sum < best {
-				best, bestAt = sum, at
-			}
-		}
-		pieces = append(pieces, pcm[:2*bestAt])
-		pcm = pcm[2*bestAt:]
+	for len(samples)/2 > max {
+		bestAt := pcm.Quietest(samples, max/2, max, frame)
+		pieces = append(pieces, samples[:2*bestAt])
+		samples = samples[2*bestAt:]
 	}
-	if len(pcm) > 0 {
-		pieces = append(pieces, pcm)
+	if len(samples) > 0 {
+		pieces = append(pieces, samples)
 	}
 	return pieces
 }

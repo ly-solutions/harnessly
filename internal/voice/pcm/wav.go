@@ -19,3 +19,25 @@ func WAV(pcm []byte, sampleRate uint32) []byte {
 	binary.LittleEndian.PutUint32(b[40:], uint32(len(pcm)))
 	return append(b, pcm...)
 }
+
+// Quietest is where in the samples (mono PCM16, little-endian; positions count samples) the quietest frame of from..to
+// begins: a cut there goes through a pause, not through a word. It is to when the range is shorter than a frame.
+func Quietest(pcm []byte, from, to, frame int) int {
+	best, at := -1.0, to
+	for i := from; i+frame <= to; i += frame {
+		if e := Energy(pcm[2*i : 2*(i+frame)]); best < 0 || e < best {
+			best, at = e, i
+		}
+	}
+	return at
+}
+
+// Energy is the sum of the squares of the samples.
+func Energy(pcm []byte) float64 {
+	var sum float64
+	for i := 0; i+1 < len(pcm); i += 2 {
+		v := float64(int16(binary.LittleEndian.Uint16(pcm[i:])))
+		sum += v * v
+	}
+	return sum
+}

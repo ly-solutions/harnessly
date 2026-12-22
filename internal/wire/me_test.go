@@ -104,12 +104,24 @@ func TestMeVoiceSettings(t *testing.T) {
 			t.Fatalf("pick %s: %d %v", engine, code, res)
 		}
 	}
+	// Words while speaking on the ChatGPT plan: only a person's own yes turns them on.
+	if _, me = meCall(t, srv, "GET", "/api/v2/me", ""); strings.Contains(fmt.Sprint(me), "live") {
+		t.Fatalf("live without a yes: %v", me)
+	}
+	live := `{"rev":6,"patch":{"voice":{"engine":"chatgpt","words":[],"live":true}}}`
+	if code, res := meCall(t, srv, "PATCH", "/api/v2/me/settings", live); code != 200 || res["r"] != "accepted" {
+		t.Fatalf("live: %d %v", code, res)
+	}
+	_, me = meCall(t, srv, "GET", "/api/v2/me", "")
+	if voice, _ = me["settings"].(map[string]any)["voice"].(map[string]any); voice["live"] != true {
+		t.Fatalf("saved live: %v", voice)
+	}
 	for _, bad := range []string{
-		`{"rev":6,"patch":{"voice":{"engine":"whisper","words":[]}}}`,
-		`{"rev":6,"patch":{"voice":{"engine":"local","words":[{"word":"","heard":[]}]}}}`,
-		`{"rev":6,"patch":{"voice":{"engine":"local","words":[{"word":"a","heard":[""]}]}}}`,
-		`{"rev":6,"patch":{"voice":{"engine":"local"}}}`,
-		`{"rev":6,"patch":{"voice":{"engine":"local","words":[],"extra":1}}}`,
+		`{"rev":7,"patch":{"voice":{"engine":"whisper","words":[]}}}`,
+		`{"rev":7,"patch":{"voice":{"engine":"local","words":[{"word":"","heard":[]}]}}}`,
+		`{"rev":7,"patch":{"voice":{"engine":"local","words":[{"word":"a","heard":[""]}]}}}`,
+		`{"rev":7,"patch":{"voice":{"engine":"local"}}}`,
+		`{"rev":7,"patch":{"voice":{"engine":"local","words":[],"extra":1}}}`,
 	} {
 		if code, res := meCall(t, srv, "PATCH", "/api/v2/me/settings", bad); code != http.StatusBadRequest || res["code"] != "bad-request" {
 			t.Fatalf("%s: %d %v", bad, code, res)
