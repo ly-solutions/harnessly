@@ -1800,7 +1800,14 @@ export const useRightPane = (
       was.conv === convId && sameWorks(was.works, next) ? was : { conv: convId, works: next },
     );
   };
-  usePaneIntents(conv?.machineId ?? null, legacy.tabId, applyIntents, listIntents, apps.list === null);
+  usePaneIntents(
+    conv?.machineId ?? null,
+    legacy.tabId,
+    applyIntents,
+    listIntents,
+    apps.list === null,
+    conv?.id ?? null,
+  );
   // What was asked for this chat while the person was in another one is placed now that they are back; a tab of
   // Legacy's pane waits for it to come.
   const applyPending = useEffectEvent(applyRequests);

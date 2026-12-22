@@ -6,7 +6,8 @@ import { platformPath } from '@/next/core/net/machine';
 import { postJson, runtimeJson } from '@/next/core/net/runtime-json';
 import { parseIntents, planIntents, SEEN_LIMIT, type IPaneIntent } from '@/next/features/pane/intents';
 import { calmPoll } from '@/next/core/net/calm-poll';
-import type { MachineId } from '@/next/protocol/v2';
+import type { ConvId, Entry, MachineId } from '@/next/protocol/v2';
+import { entryStore } from '@/next/stores/conversation';
 import { paneAutoStateSnapshot } from '@/next/stores/pane-auto';
 import { nativeShellNow } from '@/next/lib/native/native';
 import { supportsNativePane } from '@/next/features/browser/open-in-agent-browser';
@@ -16,6 +17,15 @@ import { PHONE_QUERY } from '@/next/ui/use-media';
 export const INTENTS_POLL_MS = 2000;
 /** The longest step while the intents stay the same: the conversations moving bring it back to the base. */
 export const INTENTS_QUIET_MS = 15_000;
+
+/** Asks for a look at once. */
+const ASKED = 'hx-pane-intents-asked';
+
+/** A finished step of the agent that may have asked for the pane: a command with harnessly's CLI in it, or its own tool. */
+export const mayAskPane = (entry: Entry | undefined): boolean =>
+  entry?.t === 'tool' &&
+  entry.ok !== null &&
+  /harnessly/i.test(`${entry.tool} ${entry.summary} ${entry.call?.command ?? ''}`);
 
 const seenKey = (tabId: string) => `hx:pane-intents-seen:${tabId}`;
 
@@ -53,6 +63,8 @@ export const usePaneIntents = (
   /** Every live intent of the conversation, on each look: what is told by intents already applied (whose a tab is). */
   onList?: (intents: IPaneIntent[]) => void,
   appCatalogPending = false,
+  /** The conversation whose steps tell when to look. */
+  conv: ConvId | null = null,
 ): void => {
   const last = useRef<string | null>(null);
   /** One read; true when the machine's list changed. */
@@ -93,10 +105,29 @@ export const usePaneIntents = (
       base: INTENTS_POLL_MS,
       max: INTENTS_QUIET_MS,
       look: () => look(machine, tabId, ctl.signal),
+      wakeOn: ASKED,
     });
     return () => {
       stop();
       ctl.abort();
     };
   }, [machine, tabId]);
+
+  // A file the agent opened came to the pane only with the next look: up to eight seconds of a working chat. Its step ends
+  // after the machine took the ask, so the end of the step is when to look.
+  useEffect(() => {
+    if (!machine || !tabId || !conv) return;
+    const told = new Set<string>();
+    for (const key of entryStore.keys())
+      if (key.startsWith(`${conv} `) && mayAskPane(entryStore.get(key))) told.add(key);
+    return entryStore.subscribeAll((changed) => {
+      let fresh = false;
+      for (const key of changed) {
+        if (told.has(key) || !key.startsWith(`${conv} `) || !mayAskPane(entryStore.get(key))) continue;
+        told.add(key);
+        fresh = true;
+      }
+      if (fresh) window.dispatchEvent(new Event(ASKED));
+    });
+  }, [machine, tabId, conv]);
 };

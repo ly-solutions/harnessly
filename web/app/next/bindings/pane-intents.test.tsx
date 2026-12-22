@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { usePaneIntents } from '@/next/bindings/pane-intents';
 import type { IPaneIntent } from '@/next/features/pane/intents';
 import { setPaneAuto } from '@/next/stores/pane-auto';
-import type { MachineId } from '@/next/protocol/v2';
+import type { ConvId, Entry, MachineId } from '@/next/protocol/v2';
+import { entryStore } from '@/next/stores/conversation';
 
 const M = 'm-1' as MachineId;
 
@@ -84,5 +85,26 @@ describe('usePaneIntents', () => {
     renderHook(() => usePaneIntents(M, null, vi.fn()));
     await new Promise((r) => setTimeout(r, 20));
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('looks at once when a step of the agent with harnessly in it ends, once for a step', async () => {
+    const step = (id: string, summary: string, ok: boolean | null) =>
+      entryStore.set(`c-9 ${id}`, { t: 'tool', tool: 'Bash', summary, ok } as Entry);
+    const apply = vi.fn();
+    renderHook(() => usePaneIntents(M, 'tab-9', apply, undefined, false, 'c-9' as ConvId));
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    await new Promise((r) => setTimeout(r, 20));
+    served = [intent('now')];
+    step('e1', 'harnessly open report.pdf', null);
+    step('e2', 'ls', true);
+    await new Promise((r) => setTimeout(r, 30));
+    expect(apply).not.toHaveBeenCalled();
+    step('e1', 'harnessly open report.pdf', true);
+    await waitFor(() => expect(apply).toHaveBeenCalledTimes(1), { timeout: 500 });
+    const looks = () => vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method !== 'POST').length;
+    const before = looks();
+    step('e1', 'harnessly open report.pdf', true);
+    await new Promise((r) => setTimeout(r, 30));
+    expect(looks()).toBe(before);
   });
 });
