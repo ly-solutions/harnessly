@@ -7,9 +7,6 @@ import (
 	"path"
 	"strconv"
 	"strings"
-	"unicode/utf8"
-
-	"golang.org/x/text/encoding/charmap"
 
 	"github.com/ly-solutions/harnessly/internal/locale"
 )
@@ -40,23 +37,6 @@ func SafeZipName(name string) bool {
 
 // encryptedEntry is the flag of an entry under a password: its bytes are not the file's.
 const encryptedEntry = 0x1
-
-// zipName is an entry's name as the list shows it and a request names it. An archive made by Windows writes its names in
-// the machine's old code page without saying so, and some of its tools part folders with a backslash; left as they are,
-// the first came out as marks no request could name again, and the second were taken for unsafe and left out.
-func zipName(f *zip.File) string {
-	name := f.Name
-	if !utf8.ValidString(name) {
-		page := charmap.CodePage437
-		if locale.Russian() {
-			page = charmap.CodePage866
-		}
-		if decoded, err := page.NewDecoder().String(name); err == nil {
-			name = decoded
-		}
-	}
-	return strings.ReplaceAll(name, `\`, "/")
-}
 
 func zipRefuse(w http.ResponseWriter, r *http.Request, status int, text string) {
 	WriteJSON(w, r, status, Error(text))
@@ -94,10 +74,11 @@ func ServeArchive(w http.ResponseWriter, r *http.Request, q Query, real string) 
 		serveZipEntry(w, r, zr, name)
 		return
 	}
+	page := zipPageOf(zr.File)
 	entries := make([]any, 0, min(len(zr.File), MaxZipEntries))
 	truncated := false
 	for _, f := range zr.File {
-		name := zipName(f)
+		name := page.name(f)
 		if !SafeZipName(name) {
 			continue
 		}
@@ -115,8 +96,9 @@ func serveZipEntry(w http.ResponseWriter, r *http.Request, zr *zip.ReadCloser, n
 		zipRefuse(w, r, http.StatusBadRequest, locale.Pick("A name inside the archive is required", "Нужно имя файла внутри архива"))
 		return
 	}
+	page := zipPageOf(zr.File)
 	for _, f := range zr.File {
-		if zipName(f) != name {
+		if page.name(f) != name {
 			continue
 		}
 		if strings.HasSuffix(name, "/") || f.Mode()&0o170000 == 0o120000 {
