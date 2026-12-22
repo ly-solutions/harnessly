@@ -63,8 +63,14 @@ test('the page of the day takes the start page under the field, with its own gre
     const field = page.locator('.hx-dock .hx-composer__input');
     await expect(field).toBeVisible();
     const fieldBox = await page.locator('.hx-dock').boundingBox();
-    const stageBox = await page.locator('.hx-home-stage').boundingBox();
-    expect(fieldBox && stageBox && fieldBox.y + fieldBox.height <= stageBox.y + 4).toBe(true);
+    // The view's box is the whole stage (a page of the day scrolls away under the field); the app's frame starts below
+    // the field and reaches the stage's bottom.
+    const stageBox = await page.locator('.hx-stage[data-home=stage]').boundingBox();
+    const viewBox = await page.locator('.hx-home-stage iframe').boundingBox();
+    if (!fieldBox || !stageBox || !viewBox) throw new Error('the field, the stage and the view have boxes');
+    expect(viewBox.y).toBeGreaterThanOrEqual(fieldBox.y + fieldBox.height);
+    expect(viewBox.height).toBeGreaterThan(200);
+    expect(Math.abs(viewBox.y + viewBox.height - (stageBox.y + stageBox.height))).toBeLessThanOrEqual(4);
     if (SHOTS) {
       mkdirSync(SHOTS, { recursive: true });
       for (const theme of ['light', 'dark'] as const) {
