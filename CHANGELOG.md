@@ -229,6 +229,8 @@ All notable changes to this project are documented here. The format follows
 - `harnessly docs publish` works in a chat with apps: the runtime passes the document on. Such a chat makes private
   documents only and updates only its own.
 - On a hub with organizations off a signed-in person can sign out: the page that says so has «Выйти» in its head.
+- In the model's popover machines of several organizations are named with their organization in the list of accounts, so
+  two machines of one name can be told apart.
 - Exports of a Sinopia deck keep what the slides show. A PDF of a deck of seven slides and more no longer loses pages under
   the word "done"; a PowerPoint embeds whole fonts of the slides' weights (digits, % and quotes were missing) and shows a
   slide at rest; an HTML keeps web fonts, videos, inner frames and links; an export says what the file goes without.

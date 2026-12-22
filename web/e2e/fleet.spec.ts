@@ -46,14 +46,17 @@ test('the machines of two organizations are in one runtime; a chat starts on the
   await setup.locator('button[type=submit]').click();
   await expect(page.locator('.hx-composer__input')).toBeVisible();
 
-  // Both machines are in the model's popover, each under its organization.
+  // The last row of the model's popover says which machine's account the new chat runs on and opens the list of them.
   await page.locator('.hx-composer .hx-model').first().click();
   const popover = page.locator('.hx-picker');
-  await expect(popover).toContainText('Acme');
-  await expect(popover).toContainText('Globex');
-  // The machine of the new chat is a sub-view of the popover: open it, pick the second one.
-  await popover.getByText(/^On /).first().click();
+  const accountRow = popover.locator('[data-pane="main"] .hx-picker__vm').last();
+  await accountRow.click();
+  // Both machines are there, each under its organization; pick the second one.
+  const groups = popover.locator('.hx-pk__grp');
+  await expect(groups.filter({ hasText: 'Acme' })).toHaveCount(1);
+  await expect(groups.filter({ hasText: 'Globex' })).toHaveCount(1);
   await popover.getByRole('option').filter({ hasText: 'Globex' }).click();
+  await expect(accountRow).toContainText('Globex');
   await page.keyboard.press('Escape');
 
   await page.locator('.hx-composer__input').fill('hello from the second machine');

@@ -6,6 +6,7 @@ import { clusterApi } from '@/next/core/net/machine';
 import { getPage } from '@/next/core/net/http';
 import { patchSettings, useMe } from '@/next/stores/me';
 import { useMachines } from '@/next/stores/machines';
+import { machineLabel } from '@/next/bindings/shell-model';
 import type { MachineId } from '@/next/protocol/v2';
 import type {
   IPickerAccounts,
@@ -118,21 +119,34 @@ export function useProviderAccounts(opts: {
   }, []);
 
   const allAccounts = useMemo<readonly IProviderAccount[]>(() => {
-    if (hubAccounts && hubAccounts.length > 0) return hubAccounts;
+    // Machines of several organizations are named with theirs: two of one name are told apart by nothing else.
+    const orgsSeveral = new Set((machines ?? []).map((v) => v.machine.orgName ?? '')).size > 1;
+    if (hubAccounts && hubAccounts.length > 0) {
+      if (!orgsSeveral) return hubAccounts;
+      const orgOf = new Map((machines ?? []).map((v) => [v.machine.id as string, v.machine.orgName]));
+      return hubAccounts.map((a) => {
+        const org = orgOf.get(a.machineId);
+        if (!org) return a;
+        const machineName = `${a.machineName} · ${org}`;
+        // An account the hub knows no name of is called by its machine.
+        return { ...a, machineName, name: a.name === a.machineName ? machineName : a.name };
+      });
+    }
     if (!machines || machines.length === 0) return [];
     const fallback: IProviderAccount[] = [];
     for (const view of machines) {
       const m = view.machine;
       const online = m.reach === 'online' && !view.hangs;
+      const label = machineLabel(m, orgsSeveral);
       for (const a of m.agents) {
         if (a.status !== 'ready') continue;
         fallback.push({
           id: m.id,
           provider: a.provider,
           machineId: m.id,
-          machineName: m.name,
+          machineName: label,
           online,
-          name: m.name,
+          name: label,
         });
       }
     }
