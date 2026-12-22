@@ -23,10 +23,12 @@ import (
 type Rewinder interface {
 	// Bind makes the chat's tab resume on the agent session sessionID, whose transcript is at transcript.
 	Bind(c wire.Conversation, sessionID, transcript string) error
-	// Snapshot is the newest snapshot of the chat's folder taken in [from, to]; false when there is none.
-	Snapshot(c wire.Conversation, from, to wire.Ms) (Snapshot, bool)
+	// Snapshot is the newest snapshot of the chat's folder taken in [from, to]; false when there is none. One being
+	// taken is waited for within ctx.
+	Snapshot(ctx context.Context, c wire.Conversation, from, to wire.Ms) (Snapshot, bool, error)
 	// Changes is what returning the folder to s changes: at most wire.RewindChangesMax of the files, and how many more.
-	Changes(s Snapshot) ([]wire.RewindChange, int, error)
+	// It ends with ctx. wire.ErrRewindTooManyFiles: the folder is past what a snapshot takes.
+	Changes(ctx context.Context, s Snapshot) ([]wire.RewindChange, int, error)
 	// Restore returns the folder to s, after a snapshot of it as it is (which an undo returns to).
 	Restore(s Snapshot) (before Snapshot, err error)
 }
@@ -74,43 +76,6 @@ func (c *conv) rewindable() wire.RefuseCode {
 	return ""
 }
 
-// plan is what a rewind to entryID would do. The snapshot's changes are read off the actor.
-func (c *conv) plan(entryID string, finish func(wire.RewindPlan, error)) {
-	if code := c.rewindable(); code == wire.RefuseUnsupported {
-		finish(wire.RewindPlan{}, ErrNotFound)
-		return
-	}
-	p, ok := c.fd.RewindPoint(entryID)
-	if !ok {
-		finish(wire.RewindPlan{}, ErrNotFound)
-		return
-	}
-	plan := wire.RewindPlan{EntryID: entryID, Turns: p.Turns}
-	if p.AfterEnd == nil {
-		finish(plan, nil)
-		return
-	}
-	rw, rec, from := c.d.Rewinder, c.rec, *p.AfterEnd
-	c.spawn(func() any {
-		s, ok := rw.Snapshot(rec, from, p.At)
-		if !ok {
-			return plan
-		}
-		changes, more, err := rw.Changes(s)
-		if err != nil {
-			return err
-		}
-		plan.Files = &wire.RewindFiles{At: s.At, Changes: changes, More: more}
-		return plan
-	}, func(r any) {
-		if err, failed := r.(error); failed {
-			finish(wire.RewindPlan{}, err)
-			return
-		}
-		finish(r.(wire.RewindPlan), nil)
-	})
-}
-
 type rewound struct {
 	code    wire.RefuseCode
 	stopped bool
@@ -143,7 +108,11 @@ func (c *conv) rewind(m wire.RewindCmd, finish func(wire.CmdResult), now time.Ti
 	c.spawn(func() any {
 		var snap Snapshot
 		if m.Files {
-			s, ok := rw.Snapshot(rec, *p.AfterEnd, p.At)
+			s, ok, err := rw.Snapshot(context.Background(), rec, *p.AfterEnd, p.At)
+			if err != nil {
+				c.d.Log.Warn("rewind: snapshots not read", "conv", rec.ID, "err", err)
+				return rewound{code: wire.RefuseInternal}
+			}
 			if !ok {
 				return rewound{code: wire.RefuseNotFound}
 			}
@@ -338,32 +307,50 @@ func appendNew(list []string, s string) []string {
 
 // --- the runtime's side ---
 
-// Plan is what a rewind to the person's message entryID would do (wire.RewindSource).
+// Plan is what a rewind to the person's message entryID would do (wire.RewindSource). The actor only says which turns
+// go; the folder is read here, on the request, so neither the chat nor another one waits for it, and it ends with ctx.
+// A folder that could not be read is a *wire.RewindFilesError beside the plan of the conversation alone.
 func (r *Runtime) Plan(ctx context.Context, id, entryID string) (wire.RewindPlan, error) {
-	a := r.actor(id)
-	if a == nil {
-		return wire.RewindPlan{}, ErrNotFound
-	}
-	type answer struct {
-		p   wire.RewindPlan
-		err error
-	}
-	ch := make(chan answer, 1)
-	if err := r.on(a, func(c *conv, now time.Time) {
-		if c.deletedAt != 0 {
-			ch <- answer{err: ErrNotFound}
+	var (
+		plan wire.RewindPlan
+		rw   Rewinder
+		rec  wire.Conversation
+		from *wire.Ms
+		at   wire.Ms
+		ok   bool
+	)
+	if err := r.call(ctx, id, func(c *conv, _ time.Time) {
+		if c.deletedAt != 0 || c.rewindable() == wire.RefuseUnsupported {
 			return
 		}
-		c.plan(entryID, func(p wire.RewindPlan, err error) { ch <- answer{p, err} })
+		p, found := c.fd.RewindPoint(entryID)
+		if !found {
+			return
+		}
+		plan, ok = wire.RewindPlan{EntryID: entryID, Turns: p.Turns}, true
+		rw, rec, from, at = c.d.Rewinder, c.rec, p.AfterEnd, p.At
 	}); err != nil {
 		return wire.RewindPlan{}, err
 	}
-	select {
-	case got := <-ch:
-		return got.p, got.err
-	case <-ctx.Done():
-		return wire.RewindPlan{}, ctx.Err()
+	if !ok {
+		return wire.RewindPlan{}, ErrNotFound
 	}
+	if from == nil {
+		return plan, nil
+	}
+	s, taken, err := rw.Snapshot(ctx, rec, *from, at)
+	if err != nil {
+		return plan, &wire.RewindFilesError{Err: err}
+	}
+	if !taken {
+		return plan, nil
+	}
+	changes, more, err := rw.Changes(ctx, s)
+	if err != nil {
+		return plan, &wire.RewindFilesError{Err: err}
+	}
+	plan.Files = &wire.RewindFiles{At: s.At, Changes: changes, More: more}
+	return plan, nil
 }
 
 // rewoundTurns is how many of the turns a rewind left behind its page shows, the newest of them.

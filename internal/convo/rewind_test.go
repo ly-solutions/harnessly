@@ -18,11 +18,14 @@ import (
 const rewindSession = "6f1c2a90-5b3e-4c1d-9e8f-7a6b5c4d3e2f"
 
 type fakeRewinder struct {
-	bound     []string // session ids, in order
-	snaps     []Snapshot
-	restored  []string
-	changes   []wire.RewindChange
-	failBind  bool
+	bound    []string // session ids, in order
+	snaps    []Snapshot
+	restored []string
+	changes  []wire.RewindChange
+	count    func(context.Context) ([]wire.RewindChange, int, error)
+	failBind bool
+	// restoring, when set, is called while the folder is returned.
+	restoring func()
 	snapAsked [][2]wire.Ms
 }
 
@@ -34,19 +37,27 @@ func (f *fakeRewinder) Bind(_ wire.Conversation, sessionID, transcript string) e
 	return nil
 }
 
-func (f *fakeRewinder) Snapshot(_ wire.Conversation, from, to wire.Ms) (Snapshot, bool) {
+func (f *fakeRewinder) Snapshot(_ context.Context, _ wire.Conversation, from, to wire.Ms) (Snapshot, bool, error) {
 	f.snapAsked = append(f.snapAsked, [2]wire.Ms{from, to})
 	for i := len(f.snaps) - 1; i >= 0; i-- {
 		if s := f.snaps[i]; s.At >= from && s.At <= to {
-			return s, true
+			return s, true, nil
 		}
 	}
-	return Snapshot{}, false
+	return Snapshot{}, false, nil
 }
 
-func (f *fakeRewinder) Changes(Snapshot) ([]wire.RewindChange, int, error) { return f.changes, 0, nil }
+func (f *fakeRewinder) Changes(ctx context.Context, _ Snapshot) ([]wire.RewindChange, int, error) {
+	if f.count != nil {
+		return f.count(ctx)
+	}
+	return f.changes, 0, nil
+}
 
 func (f *fakeRewinder) Restore(s Snapshot) (Snapshot, error) {
+	if f.restoring != nil {
+		f.restoring()
+	}
 	f.restored = append(f.restored, s.ID)
 	return Snapshot{Tab: s.Tab, Cwd: s.Cwd, ID: "before-" + s.ID, At: s.At + 1}, nil
 }

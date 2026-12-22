@@ -332,11 +332,18 @@ type RewindMark struct {
 // RewindsMax is how many rewinds a conversation keeps on its record.
 const RewindsMax = 10
 
+// RewindPlanMs is how long the count of a plan's files may take for a page that asked with files=wait. The page waits a
+// little longer than this, the hub longer than the page.
+const RewindPlanMs = 45_000
+
 // RewindUndoMs is how long a rewind can be undone.
 const RewindUndoMs = 15_000
 
 // RewindPlan is what a rewind to one of the person's messages would do, before the person chooses: GET
-// /api/v2/conversations/{id}/rewind?entryId=.
+// /api/v2/conversations/{id}/rewind?entryId=[&files=wait]. The conversation alone can always go back; the files are
+// counted for as long as a command may take, and Files is null when that did not work out. A page that asks with
+// files=wait has a place of its own for the count: it gets RewindPlanMs, and a refusal when there is no count (timeout,
+// unsupported: the folder holds more files than a snapshot takes, internal).
 type RewindPlan struct {
 	EntryID string `json:"entryId"`
 	// Turns is how many turns the rewind leaves behind.
