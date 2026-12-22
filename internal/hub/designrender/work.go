@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -23,6 +24,9 @@ import (
 
 // BundlePath is the worker's route for the copy of a check's or an export's project.
 const BundlePath = "/agent/render/bundle"
+
+// ProgressPath is the worker's route to say which slide an export is at; its answer says whether to go on.
+const ProgressPath = "/agent/render/progress"
 
 // KindCheck is a check of a project's boards; the job's board is "*" for all of them, or the boards asked for, one a
 // line.
@@ -73,23 +77,29 @@ type Work struct {
 	Error       string
 	Result      string // the sha of the result's blob, when done
 	Disposition string // the export's Content-Disposition, when done
+	Slide       int    // the slide a claimed export is at, from 1, of Slides; 0 when it said none
+	Slides      int
+	Canceled    bool // a person stopped it: it is failed
 	Rev         int64
 	Created     int64 // unix ms
 	Updated     int64 // unix ms
 }
 
-const workColumns = `id, kind, board, state, error, result, disposition, rev, created_ms, updated_ms`
+const workColumns = `id, kind, board, state, error, result, disposition, slide, slides, canceled, rev, created_ms, updated_ms`
 
 func scanWork(row interface{ Scan(...any) error }) (Work, error) {
 	var w Work
 	var result, disposition sql.NullString
-	err := row.Scan(&w.ID, &w.Kind, &w.Board, &w.State, &w.Error, &result, &disposition, &w.Rev, &w.Created, &w.Updated)
-	w.Result, w.Disposition = result.String, disposition.String
+	var slide, slides, canceled sql.NullInt64
+	err := row.Scan(&w.ID, &w.Kind, &w.Board, &w.State, &w.Error, &result, &disposition, &slide, &slides, &canceled, &w.Rev, &w.Created, &w.Updated)
+	w.Result, w.Disposition, w.Canceled = result.String, disposition.String, canceled.Int64 != 0
+	w.Slide, w.Slides = int(slide.Int64), int(slides.Int64)
 	return w, err
 }
 
 // Run queues a check or an export (j.Kind, its arguments in j.Board) of a project at a revision and returns its job: the
-// one already queued, running or done with the same arguments at the same revision, or a failed one queued again.
+// one already queued, running or done with the same arguments at the same revision, or a failed one queued again. One
+// that was stopped comes back under another id: its worker may not know yet, and what it still sends is of nobody.
 func (s *Service) Run(ctx context.Context, j Job) (Work, error) {
 	if !s.Works() {
 		return Work{}, ErrNoWorker
@@ -100,9 +110,10 @@ func (s *Service) Run(ctx context.Context, j Job) (Work, error) {
 	if err := s.Want(ctx, j); err != nil {
 		return Work{}, err
 	}
-	res, err := s.db.Exec(ctx, `UPDATE design_render_jobs SET state = 'queued', attempts = 0, error = '', result = NULL,
-		disposition = NULL, lease_ms = 0, updated_ms = ? WHERE space_id = ? AND project_id = ? AND board = ? AND kind = ?
-		AND rev = ? AND state = 'failed'`, s.now().UnixMilli(), j.SpaceID, j.Project, j.Board, j.Kind, j.Rev)
+	res, err := s.db.Exec(ctx, `UPDATE design_render_jobs SET id = CASE WHEN canceled = 1 THEN ? ELSE id END, state = 'queued',
+		attempts = 0, error = '', result = NULL, disposition = NULL, slide = 0, slides = 0, canceled = 0, lease_ms = 0,
+		updated_ms = ? WHERE space_id = ? AND project_id = ? AND board = ? AND kind = ?
+		AND rev = ? AND state = 'failed'`, newID(), s.now().UnixMilli(), j.SpaceID, j.Project, j.Board, j.Kind, j.Rev)
 	if err != nil {
 		return Work{}, err
 	}
@@ -141,6 +152,44 @@ func (s *Service) WorkOf(ctx context.Context, spaceID, project, kind, id string)
 		return Work{}, false, nil
 	}
 	return w, err == nil, err
+}
+
+// Cancel stops a check or an export that waits or runs and gives it as it is then: one that ended stays as it ended.
+// false when there is none. Its worker learns it at its next word about the slide it is at (ServeProgress).
+func (s *Service) Cancel(ctx context.Context, spaceID, project, kind, id string) (Work, bool, error) {
+	if s == nil || id == "" {
+		return Work{}, false, nil
+	}
+	if _, err := s.db.Exec(ctx, `UPDATE design_render_jobs SET state = 'failed', canceled = 1, error = 'canceled', lease_ms = 0,
+		updated_ms = ? WHERE id = ? AND space_id = ? AND project_id = ? AND kind = ? AND state IN ('queued', 'claimed')`,
+		s.now().UnixMilli(), id, spaceID, project, kind); err != nil {
+		return Work{}, false, err
+	}
+	return s.WorkOf(ctx, spaceID, project, kind, id)
+}
+
+// ServeProgress is POST ProgressPath?id=<job>[&slide=<n>&slides=<of>]: a claimed job is at that slide; 409 when the job
+// is no longer the worker's, which then stops it and sends nothing.
+func (s *Service) ServeProgress(w http.ResponseWriter, r *http.Request) error {
+	if !s.authorized(r) {
+		return httpx.New(http.StatusUnauthorized, "unauthorized", "Нужен токен воркера рендера")
+	}
+	q := r.URL.Query()
+	slide, _ := strconv.Atoi(q.Get("slide"))
+	slides, _ := strconv.Atoi(q.Get("slides"))
+	if slide < 1 || slides < slide || slides > 100000 {
+		slide, slides = 0, 0
+	}
+	res, err := s.db.Exec(r.Context(), `UPDATE design_render_jobs SET slide = ?, slides = ? WHERE id = ? AND state = 'claimed'`,
+		slide, slides, q.Get("id"))
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return httpx.Conflict("not_claimed", "Задача остановлена")
+	}
+	httpx.NoContent(w)
+	return nil
 }
 
 // OpenResult opens the result of a done check or export.
@@ -243,7 +292,7 @@ func (s *Service) doneWork(ctx context.Context, w http.ResponseWriter, r *http.R
 	if err := room.PutBlob(ctx, sha, f); err != nil {
 		return err
 	}
-	if _, err := s.db.Exec(ctx, `UPDATE design_render_jobs SET result = ?, disposition = ? WHERE id = ?`, sha, disposition, id); err != nil {
+	if _, err := s.db.Exec(ctx, `UPDATE design_render_jobs SET result = ?, disposition = ? WHERE id = ? AND state = 'claimed'`, sha, disposition, id); err != nil {
 		return err
 	}
 	return s.finish(ctx, w, id, "done", "")

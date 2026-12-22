@@ -32,6 +32,7 @@ All notable changes to this project are documented here. The format follows
   at once, no half file is left and the next export starts. `harnessly design export` prints the slide, stops the export
   on Ctrl-C, and `--cancel <export>` stops one started elsewhere. Every format shows the note of what its file goes
   without; a deck's PPTX, HTML and archives finished without it.
+  The same holds for an export the hub's render worker runs while the project's machine is off.
 - Presentations of Sinopia start from slide layouts chosen by what a slide says, with type sizes, real fonts and a palette
   of the story's own; `harnessly design guide slides` tells an agent how to make a deck. `harnessly design check` looks at a
   slide at its own size and names what is wrong: text over text or a line, small type, weak contrast, one frame repeated

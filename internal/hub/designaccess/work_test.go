@@ -66,6 +66,17 @@ func (q *workQueue) WorkOf(_ context.Context, _, _ string, kind, id string) (Wor
 	return Work{}, false, nil
 }
 
+func (q *workQueue) CancelWork(ctx context.Context, spaceID, project, kind, id string) (Work, bool, error) {
+	q.mu.Lock()
+	for i := range q.jobs {
+		if q.kinds[i] == kind && q.jobs[i].ID == id && (q.jobs[i].State == "queued" || q.jobs[i].State == "claimed") {
+			q.jobs[i].State, q.jobs[i].Error, q.jobs[i].Canceled = "failed", "canceled", true
+		}
+	}
+	q.mu.Unlock()
+	return q.WorkOf(ctx, spaceID, project, kind, id)
+}
+
 func (q *workQueue) OpenResult(_ context.Context, _, sha string) (io.ReadCloser, error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -211,5 +222,47 @@ func TestMachineOffChecksAndExportsOnTheWorker(t *testing.T) {
 	if w := ask(r.mateU, "GET", "library/check?artifact=plan", ""); !strings.Contains(w.Body.String(), `"failure":"Chrome упал"`) ||
 		strings.Contains(w.Body.String(), `"finishedAt":null`) {
 		t.Fatalf("failed check: %s", w.Body)
+	}
+}
+
+// An export on the worker says which slide it is at and is stopped by whoever may see the project, the machine back on
+// or not; an export of the machine is the machine's to stop.
+func TestExportOnTheWorkerIsFollowedAndStopped(t *testing.T) {
+	r, _, _ := offRig(t)
+	q := &workQueue{results: map[string][]byte{}}
+	r.svc.UseRenderQueue(q)
+	post := func(query, body string) (*httptest.ResponseRecorder, bool) {
+		req := httptest.NewRequest("POST", "/m/"+r.owner.ID+"/api/platform/design/deck/export"+query, strings.NewReader(body))
+		w := httptest.NewRecorder()
+		return w, r.svc.ServeMachine(w, req, r.strangeU, r.owner)
+	}
+	if w, ok := post("", `{"artifact":"plan","format":"pdf"}`); !ok || w.Code != http.StatusAccepted {
+		t.Fatalf("export: %d %s", w.Code, w.Body)
+	}
+	id := q.jobs[0].ID
+	q.jobs[0].State, q.jobs[0].Slide, q.jobs[0].Slides = "claimed", 4, 6
+	req := httptest.NewRequest("GET", "/m/"+r.owner.ID+"/api/platform/design/deck/export?artifact=plan&job="+id, nil)
+	w := httptest.NewRecorder()
+	if !r.svc.ServeMachine(w, req, r.strangeU, r.owner) || !strings.Contains(w.Body.String(), `"slide":4`) ||
+		!strings.Contains(w.Body.String(), `"slides":6`) || !strings.Contains(w.Body.String(), `"progress":0.5`) {
+		t.Fatalf("running: %s", w.Body)
+	}
+
+	r.svc.reg = link.NewRegistry()
+	r.svc.reg.Add(&link.Link{MachineID: r.owner.ID})
+	if r.svc.serveWork(httptest.NewRecorder(), httptest.NewRequest("POST", "/m/"+r.owner.ID+"/api/platform/design/deck/export?job=0011223344556677",
+		strings.NewReader(`{"artifact":"plan","job":"0011223344556677","cancel":true}`)), r.strangeU, r.owner) {
+		t.Fatal("the hub answered for an export of a machine that is on")
+	}
+	if w, ok := post("?job="+id, `{"artifact":"plan","format":"pdf"}`); !ok || w.Code != http.StatusBadRequest || q.jobs[0].State != "claimed" {
+		t.Fatalf("a job in the address alone: %d %s", w.Code, w.Body)
+	}
+	w, ok := post("?job="+id, `{"artifact":"plan","job":"`+id+`","cancel":true}`)
+	if !ok || w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"canceled":true`) || !strings.Contains(w.Body.String(), `"state":"failed"`) {
+		t.Fatalf("cancel: %d %s", w.Code, w.Body)
+	}
+	unknown := strings.Repeat("b", 24)
+	if w, _ := post("?job="+unknown, `{"artifact":"plan","job":"`+unknown+`","cancel":true}`); w.Code != http.StatusNotFound {
+		t.Fatalf("cancel of an unknown export: %d", w.Code)
 	}
 }

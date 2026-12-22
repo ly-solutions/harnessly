@@ -935,6 +935,7 @@ func New(o Options) (*Hub, error) {
 		mux.Handle("POST "+designrender.ClaimPath, httpx.Handler(h.Render.ServeClaim))
 		mux.Handle("POST "+designrender.DonePath, httpx.Handler(h.Render.ServeDone))
 		mux.Handle("GET "+designrender.BundlePath, httpx.Handler(h.Render.ServeBundle))
+		mux.Handle("POST "+designrender.ProgressPath, httpx.Handler(h.Render.ServeProgress))
 	}
 	// Nothing under /internal/ is for the outside: the replicas' hop has a listener of its own (Internal).
 	mux.Handle("/internal/", http.NotFoundHandler())
@@ -1675,13 +1676,18 @@ func (q renderQueue) WorkOf(ctx context.Context, spaceID, project, kind, id stri
 	return accessWork(wk), ok, err
 }
 
+func (q renderQueue) CancelWork(ctx context.Context, spaceID, project, kind, id string) (designaccess.Work, bool, error) {
+	wk, ok, err := q.s.Cancel(ctx, spaceID, project, kind, id)
+	return accessWork(wk), ok, err
+}
+
 func (q renderQueue) OpenResult(ctx context.Context, spaceID, sha string) (io.ReadCloser, error) {
 	return q.s.OpenResult(ctx, spaceID, sha)
 }
 
 func accessWork(wk designrender.Work) designaccess.Work {
 	return designaccess.Work{ID: wk.ID, Args: wk.Board, State: wk.State, Error: wk.Error, Result: wk.Result,
-		Disposition: wk.Disposition, Created: wk.Created, Updated: wk.Updated}
+		Disposition: wk.Disposition, Slide: wk.Slide, Slides: wk.Slides, Canceled: wk.Canceled, Created: wk.Created, Updated: wk.Updated}
 }
 
 func (q renderQueue) WantThumb(ctx context.Context, j designaccess.RenderJob) error {

@@ -12,6 +12,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -26,6 +27,8 @@ const (
 	kindCheck  = "check"
 	kindExport = "export"
 	bundlePath = "/agent/render/bundle"
+	// designrender.ProgressPath
+	progressPath = "/agent/render/progress"
 )
 
 // Limits of a project's copy: what one project of the store may hold, with its kit.
@@ -39,7 +42,12 @@ var (
 	checkLimit  = 18 * time.Minute
 	exportLimit = 43 * time.Minute
 	workPoll    = time.Second
+	// workTell is how often the hub hears of a running export when its slide is the same: it answers whether to go on.
+	workTell = 2 * time.Second
 )
+
+// errStopped: the job is no longer this worker's, a person stopped it. Nobody waits for an answer.
+var errStopped = errors.New("the export was stopped")
 
 func isWork(kind string) bool { return kind == kindCheck || kind == kindExport }
 
@@ -79,6 +87,10 @@ func (w *Worker) work(ctx context.Context, j job) {
 		file, err = w.check(ctx, l, j, dir)
 	} else {
 		file, disposition, err = w.export(ctx, l, j)
+	}
+	if errors.Is(err, errStopped) {
+		w.Log.Info("render-worker: an export was stopped", "project", j.Project)
+		return
 	}
 	if err != nil {
 		w.Log.Warn("render-worker: a "+j.Kind+" failed", "project", j.Project, "error", err)
@@ -128,6 +140,9 @@ func (w *Worker) export(ctx context.Context, l *design.Library, j job) (string, 
 	if err != nil {
 		return "", "", err
 	}
+	// Whoever leaves this loop early takes the export along: its browser and ffmpeg. One that ended is left as it is.
+	defer l.CancelDeckExport(j.Project, started.ID)
+	told, slide := time.Now(), 0
 	for {
 		ej, _, ok := l.DeckExportJobOf(j.Project, started.ID)
 		if !ok {
@@ -147,12 +162,37 @@ func (w *Worker) export(ctx context.Context, l *design.Library, j job) (string, 
 			}
 			return "", "", errors.New(why)
 		}
+		if ej.Slide != slide || time.Since(told) >= workTell {
+			told, slide = time.Now(), ej.Slide
+			if !w.tell(ctx, j, ej.Slide, ej.Slides) {
+				return "", "", errStopped
+			}
+		}
 		select {
 		case <-ctx.Done():
 			return "", "", errors.New("Экспорт шёл слишком долго и был остановлен")
 		case <-time.After(workPoll):
 		}
 	}
+}
+
+// tell says which slide the export is at; false when the hub answers that the job is not this worker's any more. A hub
+// that does not know the route or does not answer stops nothing.
+func (w *Worker) tell(ctx context.Context, j job, slide, slides int) bool {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	q := url.Values{"id": {j.ID}, "slide": {strconv.Itoa(slide)}, "slides": {strconv.Itoa(slides)}}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, w.Hub+progressPath+"?"+q.Encode(), nil)
+	if err != nil {
+		return true
+	}
+	req.Header.Set("Authorization", "Bearer "+w.Token)
+	resp, err := w.Client.Do(req)
+	if err != nil {
+		return true
+	}
+	_ = resp.Body.Close()
+	return resp.StatusCode != http.StatusConflict
 }
 
 // bundle takes the project's copy from the hub and lays it out under dir: library/<project>/… and kits/….

@@ -30,6 +30,9 @@ type Work struct {
 	Error       string
 	Result      string // the sha of the result, when done
 	Disposition string
+	Slide       int // the slide a running export is at, from 1, of Slides; 0 when it said none
+	Slides      int
+	Canceled    bool  // a person stopped it: it is failed
 	Created     int64 // unix ms
 	Updated     int64 // unix ms
 }
@@ -40,6 +43,7 @@ type WorkQueue interface {
 	RunWork(ctx context.Context, kind string, j RenderJob) (Work, error)
 	LastWork(ctx context.Context, spaceID, project, kind string) (Work, bool, error)
 	WorkOf(ctx context.Context, spaceID, project, kind, id string) (Work, bool, error)
+	CancelWork(ctx context.Context, spaceID, project, kind, id string) (Work, bool, error)
 	OpenResult(ctx context.Context, spaceID, sha string) (io.ReadCloser, error)
 }
 
@@ -80,8 +84,9 @@ func (s *Service) serveWork(w http.ResponseWriter, r *http.Request, u store.User
 	ctx := r.Context()
 	query := r.URL.Query()
 	job := query.Get("job")
-	// An export the hub ran is the hub's to answer, whether the machine came back meanwhile or not.
-	hubJob := !post && (route == "deck/export" || route == "deck/export/file") && hubJobRe.MatchString(job)
+	// An export the hub ran is the hub's to answer, whether the machine came back meanwhile or not. To stop one the page
+	// names it in the address too: the body of a request that may be the machine's is not read here.
+	hubJob := (route == "deck/export" || route == "deck/export/file") && hubJobRe.MatchString(job)
 	if !hubJob && (query.Get("from") != "store" && s.machineUp(m.ID) || !s.machineOff(ctx, m)) {
 		return false
 	}
@@ -92,6 +97,8 @@ func (s *Service) serveWork(w http.ResponseWriter, r *http.Request, u store.User
 		Rec      string   `json:"rec"`
 		Board    string   `json:"board"`
 		Publish  bool     `json:"publish"`
+		Job      string   `json:"job"`
+		Cancel   bool     `json:"cancel"`
 	}
 	if post {
 		raw, err := io.ReadAll(io.LimitReader(r.Body, 64<<10+1))
@@ -148,7 +155,13 @@ func (s *Service) serveWork(w http.ResponseWriter, r *http.Request, u store.User
 	case "library/shot":
 		s.checkShot(w, r, q, j, query.Get("file"))
 	case "deck/export":
-		if post {
+		if post && (body.Cancel || job != "") {
+			if !body.Cancel || job != "" && job != body.Job {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Неверный запрос"})
+				return true
+			}
+			s.cancelExport(w, r, q, j, body.Job)
+		} else if post {
 			s.startExport(w, r, q, j, body.Format, body.Rec, body.Board, body.Publish)
 		} else {
 			s.exportJob(w, r, q, j, job)
@@ -338,6 +351,9 @@ func exportValue(wk Work) map[string]any {
 	switch wk.State {
 	case "claimed":
 		v["state"] = "running"
+		if wk.Slides > 0 {
+			v["slide"], v["slides"], v["progress"] = wk.Slide, wk.Slides, float64(wk.Slide-1)/float64(wk.Slides)
+		}
 	case "done":
 		v["state"], v["progress"], v["file"] = "done", 1, wk.ID+"."+format
 	case "failed":
@@ -346,12 +362,24 @@ func exportValue(wk Work) map[string]any {
 			why = "Экспорт не удался"
 		}
 		v["state"], v["error"] = "failed", why
+		if wk.Canceled {
+			v["error"], v["canceled"] = "Экспорт остановлен", true
+		}
 	}
 	return v
 }
 
+func (s *Service) cancelExport(w http.ResponseWriter, r *http.Request, q WorkQueue, j RenderJob, id string) {
+	wk, ok, err := q.CancelWork(r.Context(), j.SpaceID, j.Project, WorkExport, id)
+	s.answerExport(w, wk, ok, err)
+}
+
 func (s *Service) exportJob(w http.ResponseWriter, r *http.Request, q WorkQueue, j RenderJob, id string) {
 	wk, ok, err := q.WorkOf(r.Context(), j.SpaceID, j.Project, WorkExport, id)
+	s.answerExport(w, wk, ok, err)
+}
+
+func (s *Service) answerExport(w http.ResponseWriter, wk Work, ok bool, err error) {
 	if err != nil {
 		s.workError(w, err)
 		return

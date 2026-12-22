@@ -23,6 +23,7 @@ func workSetup(t *testing.T) (*Service, *fakeRoom, http.Handler) {
 	mux := http.NewServeMux()
 	mux.Handle("POST "+ClaimPath, httpx.Handler(s.ServeClaim))
 	mux.Handle("POST "+DonePath, httpx.Handler(s.ServeDone))
+	mux.Handle("POST "+ProgressPath, httpx.Handler(s.ServeProgress))
 	mux.Handle("GET "+BundlePath, httpx.Handler(s.ServeBundle))
 	return s, room, mux
 }
@@ -147,5 +148,57 @@ func TestExportKeepsItsDispositionAndFailedRunsAgain(t *testing.T) {
 	}
 	if _, ok, _ := s.WorkOf(ctx, "other", "p1", KindExport, wk.ID); ok {
 		t.Fatal("another space sees the export")
+	}
+}
+
+func TestExportSaysItsSlideAndIsStopped(t *testing.T) {
+	s, _, h := workSetup(t)
+	ctx := context.Background()
+	ask := workJob(KindExport, "pdf\n\n")
+	wk, err := s.Run(ctx, ask)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := func(id string) string { return ProgressPath + "?id=" + id + "&slide=4&slides=35" }
+	if rec := call(h, at(wk.ID), nil, token); rec.Code != http.StatusConflict {
+		t.Fatalf("progress of a job nobody took: %d", rec.Code)
+	}
+	j := claimed(t, h, "")
+	if rec := call(h, at(j.ID), nil, "wrong"); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("progress without the token: %d", rec.Code)
+	}
+	if rec := call(h, at(j.ID), nil, token); rec.Code != http.StatusNoContent {
+		t.Fatalf("progress: %d %s", rec.Code, rec.Body)
+	}
+	if got, _, _ := s.WorkOf(ctx, "sp", "p1", KindExport, j.ID); got.Slide != 4 || got.Slides != 35 {
+		t.Fatalf("at: %+v", got)
+	}
+	if _, ok, _ := s.Cancel(ctx, "other", "p1", KindExport, j.ID); ok {
+		t.Fatal("another space stopped the export")
+	}
+	stopped, ok, err := s.Cancel(ctx, "sp", "p1", KindExport, j.ID)
+	if err != nil || !ok || stopped.State != "failed" || !stopped.Canceled {
+		t.Fatalf("cancel: %+v %v %v", stopped, ok, err)
+	}
+	// Asked again it is a new job: the first one's worker is told to stop, and what it still sends is refused.
+	again, err := s.Run(ctx, ask)
+	if err != nil || again.ID == wk.ID || again.State != "queued" || again.Canceled || again.Slides != 0 {
+		t.Fatalf("again: %+v %v", again, err)
+	}
+	if j := claimed(t, h, ""); j.ID != again.ID {
+		t.Fatalf("claimed %+v", j)
+	}
+	if rec := call(h, at(wk.ID), nil, token); rec.Code != http.StatusConflict {
+		t.Fatalf("progress of a stopped job: %d", rec.Code)
+	}
+	if rec := call(h, DonePath+"?id="+wk.ID, []byte("%PDF-1.7 late"), token); rec.Code != http.StatusNotFound {
+		t.Fatalf("a late result: %d", rec.Code)
+	}
+	if rec := call(h, DonePath+"?id="+again.ID, []byte("%PDF-1.7"), token); rec.Code != http.StatusNoContent {
+		t.Fatalf("done: %d %s", rec.Code, rec.Body)
+	}
+	// One that is done stays done, and is not stopped any more.
+	if done, _, _ := s.Cancel(ctx, "sp", "p1", KindExport, again.ID); done.State != "done" || done.Canceled || done.Slides != 0 {
+		t.Fatalf("cancel of a done export: %+v", done)
 	}
 }

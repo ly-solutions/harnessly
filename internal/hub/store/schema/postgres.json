@@ -3297,6 +3297,22 @@
         {
           "name": "disposition",
           "type": "text"
+        },
+        {
+          "name": "slide",
+          "type": "integer"
+        },
+        {
+          "name": "slides",
+          "type": "integer"
+        },
+        {
+          "name": "canceled",
+          "type": "integer"
+        },
+        {
+          "name": "note",
+          "type": "text"
         }
       ],
       "primaryKey": [

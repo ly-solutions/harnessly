@@ -280,6 +280,7 @@ var Routes = all(
 		"POST <designrender.ClaimPath>",
 		"POST <designrender.DonePath>",
 		"GET <designrender.BundlePath>",
+		"POST <designrender.ProgressPath>",
 	),
 	guarded("internal/hub/api", Token, "the sites gateway: the session of the site",
 		"/sites/",
