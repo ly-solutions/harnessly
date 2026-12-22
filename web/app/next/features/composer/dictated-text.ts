@@ -80,6 +80,20 @@ export interface IHeard {
   taken: string;
 }
 
+/** The last place of whole words in a text; -1 when they are not there, or only inside other words. */
+const lastPlaceOf = (text: string, words: string): number => {
+  const letter = /[\p{L}\p{N}]/u;
+  const inside = (a: string | undefined, b: string | undefined) =>
+    !!a && !!b && letter.test(a) && letter.test(b);
+  let at = text.lastIndexOf(words);
+  while (at >= 0) {
+    const end = at + words.length;
+    if (!inside(text[at - 1], words[0]) && !inside(words.at(-1), text[end])) return at;
+    at = at === 0 ? -1 : text.lastIndexOf(words, at - 1);
+  }
+  return -1;
+};
+
 /**
  * The field once the recording of a broken-off dictation is recognized after all: the whole text takes the place of the
  * words heard then; where the person changed or sent those, only what comes after them is added.
@@ -87,7 +101,7 @@ export interface IHeard {
 export const placeAgain = (field: string, said: string, heard: IHeard | undefined): string => {
   if (!heard?.shown.trim()) return join(field, said);
   const put = unheard(heard.shown, heard.taken).trim();
-  const at = put ? field.lastIndexOf(put) : -1;
+  const at = put ? lastPlaceOf(field, put) : -1;
   if (at < 0) return join(field, unheard(said, heard.shown));
   return field.slice(0, at) + (unheard(said, heard.taken).trim() || put) + field.slice(at + put.length);
 };

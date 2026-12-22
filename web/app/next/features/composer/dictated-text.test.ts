@@ -52,6 +52,12 @@ describe('a recording recognized after its dictation broke off', () => {
     expect(placeAgain('', 'Привет, это.', heard)).toBe('');
   });
 
+  it('does not take a part of another word for the words heard then', () => {
+    const one = { shown: 'он', taken: '' };
+    expect(placeAgain('звонок он балкон', 'он пришёл', one)).toBe('звонок он пришёл балкон');
+    expect(placeAgain('балкон', 'он пришёл', one)).toBe('балкон пришёл');
+  });
+
   it('goes to the end where nothing was heard', () => {
     expect(placeAgain('typed', 'said', undefined)).toBe('typed said');
     expect(placeAgain('typed', 'said', { shown: '', taken: '' })).toBe('typed said');

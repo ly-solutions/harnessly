@@ -133,6 +133,7 @@ All notable changes to this project are documented here. The format follows
   secret by one machine are one audit line an hour. New settings, both off by default: `HUB_DB_BLOBS=s3` keeps the chats'
   pictures and the voice recordings in the hub's bucket (docs/hub/db-blobs.md), `HUB_AUDIT_DAYS` gives the audit a term.
 - Dictation: a stream that breaks off before the final text no longer passes the words heard so far for the whole
+- Dictation: a stream that breaks off or falls silent before the final text no longer passes the words heard so far for the whole
   recording; the recording is recognized anew, and its text takes the place of those words instead of being added after
   them. The caret stays with your text when dictated words come before it.
 - Connecting the person's own Telegram account: a tile of the catalog opens that connector's form, the QR code shows

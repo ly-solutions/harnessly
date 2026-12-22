@@ -288,7 +288,7 @@ export const useVoice = (
   };
 
   /**
-   * The socket is no use any more (it went, or the link did) and its final text will not come: the last words may not have
+   * The socket is no use any more (it went, the link did, or it is silent) and its final text will not come: the last words may not have
    * been heard, so the whole recording is recognized, now or when the link is back. What was heard stays meanwhile.
    */
   const dropSocket = (session: ISession) => {
@@ -300,16 +300,12 @@ export const useVoice = (
   };
 
   /** The recording is complete and the socket is ready: the last chunks, then the stop, and the final is awaited. */
-  const askFinal = (m: MachineId, session: ISession) => {
+  const askFinal = (session: ISession) => {
     flush(session);
     session.dictation?.stop();
     session.finalTimer = setTimeout(
       () => {
-        if (session.closed) return;
-        session.dictation?.abort();
-        session.dictation = null;
-        if (session.spoken) commit(session, session.spoken);
-        else void recognizeWhole(m, session);
+        if (!session.closed) dropSocket(session);
       },
       voiceSettings().engine === 'chatgpt' ? FINAL_WHOLE_MS : FINAL_MS,
     );
@@ -384,7 +380,7 @@ export const useVoice = (
             if (session.closed) return;
             setRecording((now) => (now?.preparing ? { ...now, preparing: false } : now));
             flush(session);
-            if (session.recorded) askFinal(m, session);
+            if (session.recorded) askFinal(session);
           },
           onPartial: (said) => {
             if (!session.closed) show(session, said);
@@ -429,7 +425,7 @@ export const useVoice = (
       // A socket still on its way while the link is down will not come: the recording is not held for it.
       if (session.dictation && !session.dictation.ready && !isLive(m)) dropSocket(session);
       else if (!session.dictation) void recognizeWhole(m, session);
-      else if (session.dictation.ready) askFinal(m, session);
+      else if (session.dictation.ready) askFinal(session);
     };
     live.current = session;
     session.rec.start(SLICE_MS);

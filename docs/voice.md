@@ -106,15 +106,16 @@ each piece is recognized as you go on speaking. Its words are provisional and pa
 punctuation; at the stop only the last of them is left to wait for. So:
 
 - The recording goes to OpenAI **before you stop**, and in all about twice: once in pieces, once whole. _Cancel_ sends
-  nothing more but does not take back what has gone. A single short phrase goes once; silence is not sent. A recording
-  that has to be recognized anew goes again.
+  nothing more but does not take back what has gone. Silence is not sent; a single short phrase goes once if the room
+  around it is quiet. A recording that has to be recognized anew goes again.
 - Picking the model is your agreement to that, its line says so, and _Words while you speak_ under it turns it off: the
   recording then goes whole after the stop, and the text comes then. An account that had picked the plan before this
-  existed keeps the whole recording until it turns the switch on.
+  existed keeps the whole recording until it turns the switch on. Turned off, it stays off when you pick another model
+  and come back.
 - A connection that drops keeps the words you have; the audio is held and recognized when it is back. If the text of a
   whole run never comes but all its pieces did, their words are the text.
-- At the plan's limit, with a refused sign-in or a closed address the pieces stop and a notice says why while you still
-  speak. The recording goes on and is tried once more at the stop; if that fails too, what was heard stays in the field
+- At the plan's limit, with a refused sign-in or request, or a closed address, the pieces stop and a notice says why
+  while you still speak. A wait the server names is kept to until the stop. The recording goes on and is tried once more at the stop; if that fails too, what was heard stays in the field
   and the recording over it, to be recognized later or by another model. Its text then takes the place of the words heard.
 
 Why not a real stream: the open source Codex CLI
@@ -130,7 +131,7 @@ heard_ variants (replaced exactly, ignoring case); without them it is found by h
 a transliteration of a Latin one, conservatively: «синопию» becomes `Sinopia`). The replacement is made by the runtime on
 every partial and final text for any model. OpenAI also gets the words as a prompt; Yandex SpeechKit v3 takes no
 vocabulary, so for it the replacement alone works. A recording sent whole after the stop (a machine without the
-socket) is not corrected.
+socket, a dropped link) is corrected the same way.
 
 ### In the field
 
@@ -138,7 +139,8 @@ The words shown while you speak are provisional for every model: they are paler 
 text takes the place of the one before. What you type meanwhile is yours: the words heard so far become part of your
 text, later ones go after it, and your caret stays with the text you put it in. The same holds for a text that comes
 from another device of yours. If the link to the machine drops while you speak, the recording goes on in the browser and
-is recognized whole after the stop, or kept until the machine is back.
+is recognized from its beginning after the stop, or kept until the machine is back; the same happens when the final text
+does not come in time (15 seconds, 65 for the ChatGPT plan). A cloud model then gets the recording again.
 
 
 Licences: [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).

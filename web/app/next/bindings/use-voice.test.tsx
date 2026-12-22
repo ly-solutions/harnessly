@@ -189,6 +189,21 @@ it('does not take the words heard so far for the text when the stream drops befo
   expect(take).toMatchObject({ state: 'failed', heard: { shown: 'look at', taken: '' } });
 });
 
+it('recognizes the whole recording when the final text does not come in time', async () => {
+  whole.mockResolvedValue({ text: 'look at the logs' });
+  const { hook, text } = await field();
+  act(() => events.onPartial('look at'));
+  vi.useFakeTimers();
+  try {
+    act(() => hook.result.current.onFinishRecording());
+    await act(() => vi.advanceTimersByTimeAsync(70_000));
+  } finally {
+    vi.useRealTimers();
+  }
+  expect(whole).toHaveBeenCalledOnce();
+  expect(text()).toBe('look at the logs');
+});
+
 it('says why the words stopped coming while the recording goes on', async () => {
   const { hook } = await field();
   act(() => events.onNotice?.('limit', 'The limit is reached'));
