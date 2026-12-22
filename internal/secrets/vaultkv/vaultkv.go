@@ -6,7 +6,8 @@
 //
 //	GET    /v1/sys/internal/ui/mounts/<mount>        the engine's version (falls back to Config.KVVersion, then 2)
 //	GET    /v1/<mount>/<path>                        v1 read      GET  /v1/<mount>/data/<path>      v2 read
-//	PUT    /v1/<mount>/<path>                        v1 write     PUT  /v1/<mount>/data/<path>      v2 write {data}
+//	PUT    /v1/<mount>/<path>                        v1 write     PUT  /v1/<mount>/data/<path>      v2 write {data},
+//	                                                              with {options: {cas}} for a new name
 //	DELETE /v1/<mount>/<path>                        v1 delete    DELETE /v1/<mount>/metadata/<path> v2 delete
 //	GET    /v1/<mount>/<path>/?list=true             v1 list      GET  /v1/<mount>/metadata/<path>/?list=true
 //	POST   /v1/auth/<auth mount>/login               approle {role_id, secret_id}; kubernetes and jwt {role, jwt}
@@ -145,6 +146,8 @@ func refuse(reason string, format string, args ...any) error {
 type statusError struct {
 	status int
 	words  string
+	// version is the current version a KV v2 engine names for a path whose value is deleted.
+	version int
 }
 
 func (e *statusError) Error() string {
@@ -210,13 +213,18 @@ func (c *Client) do(ctx context.Context, method, path, token string, body, out a
 	if resp.StatusCode >= 300 {
 		var e struct {
 			Errors []string `json:"errors"`
+			Data   struct {
+				Metadata struct {
+					Version int `json:"version"`
+				} `json:"metadata"`
+			} `json:"data"`
 		}
 		_ = json.Unmarshal(raw, &e)
 		words := strings.Join(e.Errors, "; ")
 		if len(words) > 300 {
 			words = words[:300]
 		}
-		return &secrets.Refusal{Reason: reasonOfStatus(resp.StatusCode), Err: &statusError{status: resp.StatusCode, words: words}}
+		return &secrets.Refusal{Reason: reasonOfStatus(resp.StatusCode), Err: &statusError{status: resp.StatusCode, words: words, version: e.Data.Metadata.Version}}
 	}
 	if err := json.Unmarshal(raw, out); err != nil {
 		return refuse(secrets.ReasonFailed, "decode %s: %v", strings.SplitN(path, "/", 2)[0], err)
@@ -350,15 +358,74 @@ func (c *Client) Read(ctx context.Context, p string) (map[string]string, error) 
 	return res, nil
 }
 
-// Write replaces the key/value pairs at p.
+// Write replaces the key/value pairs at p. One marked as of a new name (secrets.WithNew) is refused with
+// secrets.ReasonExists when there is something at p; on KV v2 the server itself decides that, in the same write, so
+// several writers cannot cross. KV v1 has no such write: there the caller's own look is all there is.
 func (c *Client) Write(ctx context.Context, p string, data map[string]string) error {
 	if err := c.checkPath(p); err != nil {
 		return err
 	}
 	if c.kvVersion(ctx) == 2 {
+		if secrets.OnlyNew(ctx) {
+			return c.create(ctx, p, data)
+		}
 		return c.call(ctx, http.MethodPut, c.cfg.Mount+"/data/"+p, map[string]any{"data": data}, nil)
 	}
 	return c.call(ctx, http.MethodPut, c.cfg.Mount+"/"+p, data, nil)
+}
+
+// create writes a KV v2 path that has no value: check-and-set 0 for one that never had any. A path whose latest version is
+// deleted (Delete under a policy without metadata) goes on counting, and is written over that very version.
+func (c *Client) create(ctx context.Context, p string, data map[string]string) error {
+	put := func(version int) error {
+		return c.call(ctx, http.MethodPut, c.cfg.Mount+"/data/"+p, map[string]any{"options": map[string]int{"cas": version}, "data": data}, nil)
+	}
+	err := put(0)
+	if !casMismatch(err) {
+		return err
+	}
+	taken := refuse(secrets.ReasonExists, "the name is taken")
+	version, err := c.deletedVersion(ctx, p)
+	if err != nil {
+		return err
+	}
+	if version == 0 {
+		return taken
+	}
+	if err = put(version); casMismatch(err) {
+		return taken
+	}
+	return err
+}
+
+// casMismatch: the server refused a write because the path is not at the version the write named.
+func casMismatch(err error) bool {
+	var st *statusError
+	return errors.As(err, &st) && st.status == http.StatusBadRequest && strings.Contains(st.words, "check-and-set") &&
+		strings.Contains(st.words, "did not match")
+}
+
+// deletedVersion is the version p is at when its value is deleted, 0 when it has one.
+func (c *Client) deletedVersion(ctx context.Context, p string) (int, error) {
+	var out struct {
+		Data struct {
+			Data     map[string]any `json:"data"`
+			Metadata struct {
+				Version int `json:"version"`
+			} `json:"metadata"`
+		} `json:"data"`
+	}
+	err := c.call(ctx, http.MethodGet, c.cfg.Mount+"/data/"+p, nil, &out)
+	var st *statusError
+	switch {
+	case errors.As(err, &st) && st.status == http.StatusNotFound:
+		return st.version, nil
+	case err != nil:
+		return 0, err
+	case out.Data.Data != nil:
+		return 0, nil
+	}
+	return out.Data.Metadata.Version, nil
 }
 
 // Delete removes p: in KV v2 every version with its metadata, or, when the policy does not allow that, the latest

@@ -23,15 +23,18 @@ type fakeServer struct {
 	hideMount bool // the policy does not allow sys/internal/ui/mounts
 	namespace string
 
-	mu     sync.Mutex
-	data   map[string]map[string]any
-	tokens map[string]bool
-	logins int
-	seen   []string
+	mu   sync.Mutex
+	data map[string]map[string]any
+	// versions counts the writes of a path of v2; a value deleted without its metadata leaves its count.
+	versions map[string]int
+	keepMeta bool // the policy does not allow the removal of metadata
+	tokens   map[string]bool
+	logins   int
+	seen     []string
 }
 
 func newFake(t *testing.T, version int) (*fakeServer, *httptest.Server) {
-	f := &fakeServer{t: t, version: version, data: map[string]map[string]any{}, tokens: map[string]bool{"root-tok": true}}
+	f := &fakeServer{t: t, version: version, data: map[string]map[string]any{}, versions: map[string]int{}, tokens: map[string]bool{"root-tok": true}}
 	srv := httptest.NewServer(f)
 	t.Cleanup(srv.Close)
 	return f, srv
@@ -126,6 +129,10 @@ func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.answer(w, 200, map[string]any{"data": map[string]any{"keys": out}})
 	case r.Method == http.MethodGet:
 		d, ok := f.data[key]
+		if !ok && f.versions[key] > 0 {
+			f.answer(w, 404, map[string]any{"data": map[string]any{"data": nil, "metadata": map[string]any{"version": f.versions[key], "deletion_time": "2026-12-01T00:00:00Z"}}})
+			return
+		}
 		if !ok {
 			f.answer(w, 404, map[string]any{"errors": []string{}})
 			return
@@ -143,7 +150,12 @@ func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				f.answer(w, 405, nil)
 				return
 			}
+			if o, ok := body["options"].(map[string]any); ok && o["cas"] != float64(f.versions[key]) {
+				f.answer(w, 400, map[string]any{"errors": []string{"check-and-set parameter did not match the current version"}})
+				return
+			}
 			body, _ = body["data"].(map[string]any)
+			f.versions[key]++
 		}
 		f.data[key] = body
 		if f.version == 2 {
@@ -152,7 +164,14 @@ func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		f.answer(w, 204, nil)
 	case r.Method == http.MethodDelete:
+		if f.keepMeta && strings.HasPrefix(p, "secret/metadata/") {
+			f.answer(w, 403, map[string]any{"errors": []string{"permission denied"}})
+			return
+		}
 		delete(f.data, key)
+		if !strings.HasPrefix(p, "secret/data/") {
+			delete(f.versions, key)
+		}
 		f.answer(w, 204, nil)
 	default:
 		f.answer(w, 405, nil)
@@ -262,6 +281,37 @@ func TestTokenExpiryLogsInAgain(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(f.seen, ","), "POST auth/kubernetes/login") {
 		t.Fatalf("kubernetes mount not used: %v", f.seen)
+	}
+}
+
+// A write of a new name is the server's to refuse: whoever looked before it, one of them gets the name.
+func TestANewNameIsWrittenOnce(t *testing.T) {
+	for _, keepMeta := range []bool{false, true} {
+		f, srv := newFake(t, 2)
+		f.keepMeta = keepMeta
+		client := func() *Client {
+			c, err := New(Config{Addr: srv.URL, Auth: TokenFile{Path: writeFile(t, "tok", "root-tok")}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return c
+		}
+		a, b := client(), client()
+		ctx := secrets.WithNew(context.Background())
+		for round := range 2 { // the second one over a name that was removed
+			if err := a.Write(ctx, "u/n", map[string]string{"value": "one"}); err != nil {
+				t.Fatalf("round %d: %v", round, err)
+			}
+			if err := b.Write(ctx, "u/n", map[string]string{"value": "two"}); secrets.ReasonOf(err) != secrets.ReasonExists || err == nil {
+				t.Fatalf("round %d, the second writer: %v", round, err)
+			}
+			if got, err := a.Read(ctx, "u/n"); err != nil || got["value"] != "one" {
+				t.Fatalf("round %d: %v %v", round, got, err)
+			}
+			if err := a.Delete(ctx, "u/n"); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 }
 

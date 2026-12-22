@@ -154,3 +154,29 @@ func TestBrokerGivesANewNameOnce(t *testing.T) {
 		t.Fatalf("a server away reads as a free name: %v", err)
 	}
 }
+
+// crossKV lets another replica of the hub write the path between this one's look and its write: they share the server and
+// nothing in memory.
+type crossKV struct {
+	*secretstest.MemKV
+	other string
+}
+
+func (c *crossKV) Read(ctx context.Context, p string) (map[string]string, error) {
+	d, err := c.MemKV.Read(ctx, p)
+	if v := c.other; v != "" {
+		c.other = ""
+		_ = c.MemKV.Write(context.Background(), p, map[string]string{secrets.ValueKey: v})
+	}
+	return d, err
+}
+
+// Two replicas look at a free name at once: the server refuses the later write, and nobody's value is lost.
+func TestBrokersOfTwoReplicasGiveANewNameOnce(t *testing.T) {
+	kv := &crossKV{MemKV: secretstest.New(), other: "machine-1"}
+	_, _, err := New(kv, "harnessly", nil).Do(context.Background(), "u1", hubproto.SecretsRequest{Op: hubproto.SecretsWrite, Name: "deploy", New: true,
+		Data: map[string]string{secrets.ValueKey: "machine-2"}})
+	if err == nil || secrets.ReasonOf(err) != secrets.ReasonExists || kv.Data["harnessly/users/u1/deploy"][secrets.ValueKey] != "machine-1" {
+		t.Fatalf("%v, stored %v", err, kv.Data)
+	}
+}

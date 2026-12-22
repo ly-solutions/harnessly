@@ -35,8 +35,9 @@ func New(kv secrets.KV, prefix string, refs []string) *Broker {
 	return &Broker{KV: kv, Prefix: strings.Trim(prefix, "/"), RefPrefixes: refs}
 }
 
-// writing makes the writes of one path wait for each other, so that a write of a new name (SecretsRequest.New) and one of
-// another machine of the person do not cross. A path shares its lock with a few others.
+// writing makes the writes of one path wait for each other in this process, so that a write of a new name
+// (SecretsRequest.New) and one of another machine of the person do not cross. A path shares its lock with a few others.
+// Between the replicas of a hub (docs/hub/replicas.md) the server keeps them apart: it is told that the name is to be new.
 var writing [64]sync.Mutex
 
 func lockPath(path string) func() {
@@ -114,6 +115,7 @@ func (b *Broker) Do(ctx context.Context, ownerID string, req hubproto.SecretsReq
 				case secrets.ReasonOf(err) != secrets.ReasonNotFound:
 					return nil, nil, err
 				}
+				ctx = secrets.WithNew(ctx)
 			} else if !limited && secrets.ValidName(req.Name) {
 				// A machine of before writes the value alone: the limits others set stay.
 				old, err := b.KV.Read(ctx, path)

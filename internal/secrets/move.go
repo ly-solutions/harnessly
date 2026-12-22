@@ -83,7 +83,7 @@ func (r *Remote) store(person, name, value string, v View, fresh bool) error {
 	defer cancel()
 	ctx = withPerson(ctx, person)
 	if fresh {
-		ctx = withNew(ctx)
+		ctx = WithNew(ctx)
 	}
 	err := r.KV.Write(ctx, r.path(name), data)
 	if ReasonOf(err) == ReasonEmpty && len(data) > 1 {
@@ -110,7 +110,7 @@ func (r *Remote) store(person, name, value string, v View, fresh bool) error {
 
 // CopyApp is Copy for an app's secret, ReplaceApp is Replace for one.
 func (r *Remote) CopyApp(person, full, value string) error {
-	return r.storeApp(withNew(context.Background()), person, full, value)
+	return r.storeApp(WithNew(context.Background()), person, full, value)
 }
 
 func (r *Remote) ReplaceApp(person, full, value string) error {

@@ -34,8 +34,8 @@ func PersonOf(ctx context.Context) string {
 
 type newKey struct{}
 
-// withNew marks a write of the server as one of a new name: one that is taken is to be refused with ReasonExists.
-func withNew(ctx context.Context) context.Context { return context.WithValue(ctx, newKey{}, true) }
+// WithNew marks a write of the server as one of a new name: one that is taken is to be refused with ReasonExists.
+func WithNew(ctx context.Context) context.Context { return context.WithValue(ctx, newKey{}, true) }
 
 // OnlyNew says whether a write was marked as one of a new name.
 func OnlyNew(ctx context.Context) bool {
