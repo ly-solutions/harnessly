@@ -71,6 +71,26 @@
   min-height: 0;
 }
 
+/* What went wrong stands over the field, where the person looks. */
+.hx-asst__trouble {
+  flex: none;
+  margin: 0 auto;
+  padding: var(--hx-space-2) var(--hx-space-4);
+  color: var(--hx-fg-2);
+  font-size: var(--hx-text-sm);
+  text-align: center;
+}
+.hx-asst__trouble button {
+  margin-left: var(--hx-space-2);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--hx-fg-1);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 /* The chats under control. */
 .hx-asst-chats {
   display: flex;

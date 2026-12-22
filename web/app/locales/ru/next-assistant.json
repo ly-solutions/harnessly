@@ -26,5 +26,9 @@
   "next.assistant.suggestions": "Подсказки",
   "next.assistant.newChatDraft": "Запусти новый чат: ",
   "next.assistant.chatsEmpty": "Чатов пока нет. Попросите ассистента завести.",
-  "next.assistant.mark": "Ассистент"
+  "next.assistant.mark": "Ассистент",
+  "next.assistant.unsent": "Не удалось отправить. Текст остался в поле, попробуйте ещё раз.",
+  "next.assistant.offline": "Нет связи с машиной, показываю последнее.",
+  "next.assistant.loadFailed": "Не удалось загрузить разговор.",
+  "next.assistant.retry": "Повторить"
 }

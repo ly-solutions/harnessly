@@ -13,11 +13,13 @@ interface ITalkEntry {
   talk: IAssistantTalk;
   /** The talk has been read at least once. */
   loaded: boolean;
+  /** The last read did not come through. */
+  failed: boolean;
   /** Older lines are all read (a read with `before` brought none). */
   complete: boolean;
 }
 
-const NONE: ITalkEntry = { talk: EMPTY, loaded: false, complete: false };
+const NONE: ITalkEntry = { talk: EMPTY, loaded: false, failed: false, complete: false };
 const entries = new Map<string, ITalkEntry>();
 const listeners = new Set<() => void>();
 const emit = (): void => {
@@ -36,11 +38,14 @@ const isLocal = (l: IAssistantLine): boolean => l.id.startsWith('local:');
 
 /** Reads the talk anew (the newest lines); older lines already read stay in front of them. */
 export const loadAssistantTalk = async (m: MachineId): Promise<void> => {
-  const talk = await loadTalk(m);
+  const talk = await loadTalk(m).catch((err: unknown) => {
+    put(m, { failed: true });
+    throw err;
+  });
   const first = talk.lines[0]?.at ?? Infinity;
   const ids = new Set(talk.lines.map((l) => l.id));
   const older = entryOf(m).talk.lines.filter((l) => !isLocal(l) && !ids.has(l.id) && l.at < first);
-  put(m, { talk: { ...talk, lines: [...older, ...talk.lines] }, loaded: true });
+  put(m, { talk: { ...talk, lines: [...older, ...talk.lines] }, loaded: true, failed: false });
 };
 
 /** Reads one page of older lines (before the oldest known) and puts them in front. */
@@ -73,18 +78,18 @@ export const watchAssistantTalk = (m: MachineId): (() => void) => {
 /** The talk of a machine, kept current while the caller is mounted. */
 export const useAssistantTalk = (
   m: MachineId | null | undefined,
-): IAssistantTalk & { loaded: boolean; complete: boolean } => {
+): IAssistantTalk & { loaded: boolean; failed: boolean; complete: boolean } => {
   useEffect(() => (m ? watchAssistantTalk(m) : undefined), [m]);
   const e = useSyncExternalStore(subscribe, () => (m ? entryOf(m) : NONE));
-  return { ...e.talk, loaded: e.loaded, complete: e.complete };
+  return { ...e.talk, loaded: e.loaded, failed: e.failed, complete: e.complete };
 };
 
 let localSeq = 0;
 /**
  * Puts lines into the talk at once (the person's words, an answer) and sends them to the runtime. The runtime's lines
- * replace the local copies; a failed send takes them back out.
+ * replace the local copies; a failed send takes them back out and gives false.
  */
-export const appendToTalk = async (m: MachineId, lines: TNewAssistantLine[]): Promise<void> => {
+export const appendToTalk = async (m: MachineId, lines: TNewAssistantLine[]): Promise<boolean> => {
   const at = Date.now();
   const local: IAssistantLine[] = lines.map((l) => ({ ...l, id: `local:${++localSeq}`, at }));
   put(m, { talk: { ...entryOf(m).talk, lines: [...entryOf(m).talk.lines, ...local] } });
@@ -93,9 +98,11 @@ export const appendToTalk = async (m: MachineId, lines: TNewAssistantLine[]): Pr
     const cur = entryOf(m);
     const rest = cur.talk.lines.filter((l) => !local.includes(l) && !res.lines.some((r) => r.id === l.id));
     put(m, { talk: { ...cur.talk, rev: Math.max(cur.talk.rev, res.rev), lines: [...rest, ...res.lines] } });
+    return true;
   } catch {
     const cur = entryOf(m);
     put(m, { talk: { ...cur.talk, lines: cur.talk.lines.filter((l) => !local.includes(l)) } });
+    return false;
   }
 };
 
@@ -123,7 +130,8 @@ export const setAssistantLive = (on: boolean): void => {
 export const useAssistantLive = (): boolean => useSyncExternalStore(subscribe, () => isLive);
 
 // Typed text goes to the handler the voice registers (a call: into the talk as the person's words).
-export type TAssistantTextHandler = (text: string) => void | Promise<void>;
+// false: the words did not reach the runtime.
+export type TAssistantTextHandler = (text: string) => void | Promise<void | boolean>;
 let machineForText: MachineId | null = null;
 /** The machine the screen shows; the default handler writes there. */
 export const setAssistantMachine = (m: MachineId | null): void => {
@@ -141,7 +149,7 @@ export const setAssistantTextHandler = (fn: TAssistantTextHandler | null): (() =
     if (handler === mine) handler = defaultHandler;
   };
 };
-export const sendAssistantText = (text: string): void | Promise<void> => handler(text);
+export const sendAssistantText = (text: string): void | Promise<void | boolean> => handler(text);
 
 // The voice button the voice layer puts into the composer of the assistant's screen (the slot).
 let voiceSlot: ReactNode = null;

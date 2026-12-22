@@ -26,5 +26,9 @@
   "next.assistant.suggestions": "Suggestions",
   "next.assistant.newChatDraft": "Start a new chat: ",
   "next.assistant.chatsEmpty": "No chats yet. Ask the assistant to start one.",
-  "next.assistant.mark": "Assistant"
+  "next.assistant.mark": "Assistant",
+  "next.assistant.unsent": "Could not send. Your text is still in the field, try again.",
+  "next.assistant.offline": "No connection to the machine, showing the latest known.",
+  "next.assistant.loadFailed": "Could not load the talk.",
+  "next.assistant.retry": "Try again"
 }

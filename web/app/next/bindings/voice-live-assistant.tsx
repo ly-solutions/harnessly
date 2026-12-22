@@ -140,7 +140,8 @@ const VoiceLiveAssistant = ({ machine, ask = null }: IVoiceLiveAssistantProps) =
           call.type(text);
           return;
         }
-        await appendToTalk(machine, [{ role: 'user', text }]);
+        // The machine did not take the words: they go back to the field, and nothing is started for them.
+        if ((await appendToTalk(machine, [{ role: 'user', text }])) === false) return false;
         typed.current = { said: '' };
         const h = handsRef.current;
         // A plan the router could not make is said so; the person's words never go to an agent on their own.
