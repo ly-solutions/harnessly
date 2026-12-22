@@ -66,14 +66,23 @@ func ParseLink(link string) (Info, bool) {
 	return i, true
 }
 
-// LinkIn is the first record among links.
-func LinkIn(links []string) (Info, bool) {
+// LinksIn are the records among links, each file once, as it was handed over last: one command may hand over several.
+func LinksIn(links []string) []Info {
+	var out []Info
+	at := map[string]int{}
 	for _, l := range links {
-		if i, ok := ParseLink(l); ok {
-			return i, true
+		i, ok := ParseLink(l)
+		if !ok {
+			continue
 		}
+		if n, had := at[i.Path]; had {
+			out[n] = i
+			continue
+		}
+		at[i.Path] = len(out)
+		out = append(out, i)
 	}
-	return Info{}, false
+	return out
 }
 
 var mimes = map[string]string{
