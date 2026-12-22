@@ -1,6 +1,6 @@
 // The digest of the day read out by voice: the page's own phrases go to the voice by the machine's
 // ChatGPT subscription (voice-live/use-digest-voice.ts). «Послушать» first asks whether the voice can start; when it
-// cannot, a notice says how to turn it on and leads to Settings. The page draws the phrases and the item talked about.
+// cannot, a notice says what to do and leads there: to the sign-in of Codex, or to Settings. The page draws the phrases and the item talked about.
 import { useEffect, useRef, type ReactNode } from 'react';
 import type { IDayPhrase } from '@/next/features/day/digest-phrases';
 import { loadVoiceState } from '@/next/features/voice-live/api';
@@ -12,6 +12,7 @@ import { HEAD, type THead } from '@/next/features/voice-live/voice-head';
 import { t } from '@/next/i18n';
 import type { MachineId } from '@/next/protocol/v2';
 import { goTo, ROUTE } from '@/next/routes/routes';
+import { openVoiceLogin, VOICE_LOGIN } from '@/next/stores/voice-login';
 import { PRESENCE, usePresence } from '@/next/ui/presence';
 import { toast } from '@/next/ui/toast';
 
@@ -27,17 +28,21 @@ const HEAD_OF: Record<TDigestVoice, THead> = {
   barged: HEAD.barged,
 };
 
-/** A notice that tells how to turn the voice on leads to the accounts of Settings. */
-const toSettings = (fail: TVoiceFail) =>
-  fail === VOICE_FAIL.off || fail === VOICE_FAIL.noLogin
-    ? {
-        label: t(fail === VOICE_FAIL.noLogin ? 'next.chatgpt.voice.signIn' : 'next.chatgpt.voice.settings'),
-        onClick: () => goTo({ kind: ROUTE.settings, section: 'models' }),
-      }
-    : undefined;
+/** The way on from a refusal: the sign-in of Codex in place (the ChatGPT card of Settings signs in only the plain chat),
+ *  or the switch of the voice mode in Settings. */
+const wayOn = (fail: TVoiceFail, machine: MachineId) => {
+  if (fail === VOICE_FAIL.off)
+    return {
+      label: t('next.chatgpt.voice.settings'),
+      onClick: () => goTo({ kind: ROUTE.settings, section: 'voice' }),
+    };
+  if (fail !== VOICE_FAIL.noLogin && fail !== VOICE_FAIL.login) return undefined;
+  const why = fail === VOICE_FAIL.login ? VOICE_LOGIN.refused : VOICE_LOGIN.missing;
+  return { label: t('next.chatgpt.voice.signIn'), onClick: () => openVoiceLogin(machine, why) };
+};
 
-const tell = (fail: TVoiceFail) =>
-  toast(t(`next.chatgpt.voice.fail.${fail}`), { tone: 'warning', action: toSettings(fail) });
+const tell = (fail: TVoiceFail, machine: MachineId) =>
+  toast(t(`next.chatgpt.voice.fail.${fail}`), { tone: 'warning', action: wayOn(fail, machine) });
 
 export interface IDayVoice {
   voice: IDigestVoice;
@@ -51,16 +56,16 @@ export const useDayVoice = (phrases: readonly IDayPhrase[], machine: MachineId):
   useEffect(() => {
     if (voice.fail === told.current) return;
     told.current = voice.fail;
-    if (voice.fail !== null) tell(voice.fail);
-  }, [voice.fail]);
+    if (voice.fail !== null) tell(voice.fail, machine);
+  }, [voice.fail, machine]);
   const { play } = voice;
   const listen = () => {
     loadVoiceState(machine).then(
       (st) => {
         if (st.ready) play();
-        else tell(st.subscription ? VOICE_FAIL.noLogin : VOICE_FAIL.off);
+        else tell(st.subscription ? VOICE_FAIL.noLogin : VOICE_FAIL.off, machine);
       },
-      () => tell(VOICE_FAIL.broken),
+      () => tell(VOICE_FAIL.broken, machine),
     );
   };
   return { voice, listen };
