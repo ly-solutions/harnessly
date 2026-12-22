@@ -202,4 +202,39 @@ func TestLongPageIsWhole(t *testing.T) {
 			t.Errorf("%s is %v: the page was cut", name, im.Bounds())
 		}
 	}
+	if _, page := exported(t, l, DeckExportHTML, ""); !bytes.Contains(page, []byte(`data-long data-w="1920" data-h="2400"`)) {
+		t.Error("the page was cut in the HTML")
+	}
+}
+
+func TestHTMLKeepsWhatTheBoardShows(t *testing.T) {
+	fonts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		w.Header().Set("Content-Type", "text/css")
+		_, _ = w.Write([]byte(`.far{letter-spacing:7px}`))
+	}))
+	defer fonts.Close()
+	l := readyLibrary(t, map[string]string{"A.dc.html": `<!doctype html><html><head><link rel="stylesheet" href="` + fonts.URL + `/css2">
+<style>video{width:200px;height:100px;object-fit:cover;position:absolute;left:33px;top:44px}</style></head><body>
+<p class="far">Text</p><video poster="pic.png"></video><a href="https://example.com/out">out</a>
+<iframe srcdoc="<p>inside the frame</p><script>evil()</script>" onload="evil()"></iframe></body></html>`}, nil)
+	j, raw := exported(t, l, DeckExportHTML, "")
+	page := strings.NewReplacer("&amp;", "&", "&quot;", `"`, "&lt;", "<", "&gt;", ">").Replace(string(raw))
+	page = strings.NewReplacer("&amp;", "&", "&quot;", `"`, "&lt;", "<", "&gt;", ">").Replace(page)
+	if j.State != DeckJobDone || j.Note != "" {
+		t.Fatalf("job = %+v", j)
+	}
+	for what, want := range map[string]string{
+		"the rules of another host's stylesheet": "letter-spacing: 7px",
+		"the place of the video":                 "width:200px;height:100px",
+		"the frame inside the board":             "inside the frame",
+		"the link out":                           "https%3A%2F%2Fexample.com%2Fout",
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the file lost %s", what)
+		}
+	}
+	if strings.Contains(page, "evil()") {
+		t.Error("a script of the inner frame stayed")
+	}
 }
