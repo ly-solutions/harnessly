@@ -6,12 +6,13 @@ vi.mock('@/next/bindings/use-limits', () => ({ useAgentLimits: () => null, useMa
 vi.mock('@/next/bindings/use-context-window', () => ({ useContextWindow: () => null }));
 
 import ChatDock from '@/next/bindings/chat-dock';
-import { ASK_AFTER_MS, forgetHints, hintTurnOf } from '@/next/bindings/next-prompt';
+import { ASK_AFTER_MS, forgetHints, hintTurnOf, MUTE_MS } from '@/next/bindings/next-prompt';
 import { hub } from '@/next/core/realtime/hub';
 import type { FakeRuntime } from '@/next/core/testing/fake-runtime';
 import { bootFake, settle, useFakeTime } from '@/next/core/testing/setup';
 import { t } from '@/next/i18n';
-import type { Conversation, ConvId, MachineId, TurnId } from '@/next/protocol/v2';
+import type { CmdResult, Conversation, ConvId, MachineId, TurnId } from '@/next/protocol/v2';
+import { machinesStore } from '@/next/stores/machines';
 import { draftText, setDraftText } from '@/next/stores/drafts';
 
 const CONV = 'tab-s4Qrea' as ConvId;
@@ -86,6 +87,38 @@ describe('the hint of a chat', () => {
     expect(rt.commands.some((c) => c.op === 'send')).toBe(false);
     act(() => setDraftText(CONV, ''));
     expect(shown()).toBeNull();
+  });
+
+  it.each<[string, CmdResult, number]>([
+    ['makes no hints', { r: 'refused', code: 'unsupported' }, 1],
+    ['was at work just then', { r: 'refused', code: 'conflict' }, 2],
+  ])('is asked for after the next turn or not of a machine that %s', async (_, answer, times) => {
+    rt.handlers.set('conversation.suggest', () => answer);
+    const next = (id: string) =>
+      put(
+        chat({
+          lastTurn: { ...(chat().lastTurn as NonNullable<Conversation['lastTurn']>), id: id as TurnId },
+        }),
+      );
+    put(chat());
+    render(<ChatDock conv={CONV} machine={machine} />);
+    await pass(ASK_AFTER_MS + 100);
+    next('c:561a51c8-47ce-4ce5-9197-c79fa5b0fb82#0');
+    await pass(ASK_AFTER_MS + 100);
+    expect(asks()).toHaveLength(times);
+    await pass(MUTE_MS);
+    next('c:561a51c8-47ce-4ce5-9197-c79fa5b0fb83#0');
+    await pass(ASK_AFTER_MS + 100);
+    expect(asks()).toHaveLength(times + 1);
+  });
+
+  it('is not asked for on a machine that is not the person’s own', async () => {
+    put(chat());
+    const view = machinesStore.get(machine)!;
+    act(() => machinesStore.set(machine, { ...view, machine: { ...view.machine, mine: false } }));
+    render(<ChatDock conv={CONV} machine={machine} />);
+    await pass(ASK_AFTER_MS * 2);
+    expect(asks()).toHaveLength(0);
   });
 
   it('is not asked for over a draft, and is once the field is empty', async () => {

@@ -4,6 +4,7 @@
 // worth a call (its setting, the plan's limit, the pace) and may give none.
 import { useEffect, useMemo } from 'react';
 import { suggestPrompt } from '@/next/commands';
+import { machineNow } from '@/next/core/clock';
 import { createKeyedStore, useKey } from '@/next/core/store';
 import type { IComposerSuggestion } from '@/next/features/composer/suggestion';
 import type { Conversation } from '@/next/protocol/v2';
@@ -16,6 +17,12 @@ export const ASK_AFTER_MS = 1500;
 /** The turns this page asked about, and the ones whose hint was taken or put away: neither comes back. */
 const asked = new Set<string>();
 const doneStore = createKeyedStore<string, true>();
+
+/** A machine that makes no hints for an agent (its setting, or a runtime from before them) is not asked for this long. */
+export const MUTE_MS = 10 * 60_000;
+/** Until when, by the page's clock, a machine and an agent are left alone. */
+const muted = new Map<string, number>();
+const muteKey = (c: Pick<Conversation, 'machineId' | 'provider'>) => `${c.machineId}:${c.provider}`;
 
 const REST: ReadonlySet<string> = new Set(['idle', 'ready', 'stopped']);
 
@@ -33,12 +40,13 @@ export const hintView = (c: Conversation) => [hintTurnOf(c), c.nextPrompt];
 
 /**
  * The hint to show in the chat's field, null when there is none. `free`: the field is empty and nothing of the page's
- * own (a question, a message on its way) stands over it. `online`: the machine can be asked.
+ * own (a question, a message on its way) stands over it. `mayAsk`: the machine is there and the person's own, so a call
+ * made for them is on their plan.
  */
 export const useNextPrompt = (
   record: Conversation | undefined,
   free: boolean,
-  online: boolean,
+  mayAsk: boolean,
 ): IComposerSuggestion | null => {
   const key = hintTurnOf(record);
   const done = useKey(doneStore, key) === true;
@@ -47,9 +55,10 @@ export const useNextPrompt = (
 
   const machine = record?.machineId ?? null;
   const conv = record?.id ?? null;
+  const mute = record ? muteKey(record) : '';
   const turnId = record?.lastTurn?.id ?? null;
   const endedAt = record?.lastTurn?.endedAt ?? null;
-  const wanted = free && online && !done && text === null && key !== null;
+  const wanted = free && mayAsk && !done && text === null && key !== null;
   useEffect(() => {
     if (!wanted || key === null || !machine || !conv || !turnId || endedAt === null) return undefined;
     if (asked.has(key)) return undefined;
@@ -59,9 +68,18 @@ export const useNextPrompt = (
       clearTimeout(timer);
       if (document.visibilityState === 'hidden') return;
       timer = setTimeout(() => {
-        if (asked.has(key) || Date.now() - endedAt > FRESH_MS) return;
+        if (asked.has(key) || machineNow(machine) - endedAt > FRESH_MS) return;
+        if ((muted.get(mute) ?? 0) > Date.now()) return;
         asked.add(key);
-        suggestPrompt(machine, conv, turnId);
+        void suggestPrompt(machine, conv, turnId).done.then((end) => {
+          if (end.k !== 'failed') return;
+          const { failure } = end;
+          const never =
+            failure.r === 'refused'
+              ? failure.code === 'unsupported'
+              : failure.code === 'http' && !end.retryable;
+          if (never) muted.set(mute, Date.now() + MUTE_MS);
+        });
       }, ASK_AFTER_MS);
     };
     arm();
@@ -70,7 +88,7 @@ export const useNextPrompt = (
       clearTimeout(timer);
       document.removeEventListener('visibilitychange', arm);
     };
-  }, [wanted, key, machine, conv, turnId, endedAt]);
+  }, [wanted, key, machine, conv, turnId, endedAt, mute]);
 
   return useMemo(
     () =>
@@ -84,5 +102,6 @@ export const useNextPrompt = (
 /** For tests: this page has asked and put away nothing. */
 export const forgetHints = () => {
   asked.clear();
+  muted.clear();
   for (const key of [...doneStore.keys()]) doneStore.delete(key);
 };

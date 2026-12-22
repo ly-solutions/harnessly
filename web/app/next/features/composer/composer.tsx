@@ -821,7 +821,12 @@ const Composer = (props: IComposerProps) => {
               </button>
             </span>
           ))}
-          <div className="hx-composer__field" data-next={offered ? 'true' : undefined}>
+          {/* The hint cut short is whole in the tooltip: the row's, for a title of the field's own is read at every focus. */}
+          <div
+            className="hx-composer__field"
+            data-next={offered ? 'true' : undefined}
+            title={offered && !touch ? offered.text : undefined}
+          >
             <textarea
               ref={fieldRef}
               className="hx-composer__input"
@@ -829,7 +834,7 @@ const Composer = (props: IComposerProps) => {
               disabled={props.quiet}
               placeholder={hint.text}
               data-hint={hint.out ? 'out' : undefined}
-              title={offered ? offered.text : placeholder === fullPlaceholder ? undefined : fullPlaceholder}
+              title={offered || placeholder === fullPlaceholder ? undefined : fullPlaceholder}
               aria-label={t('next.composer.label')}
               aria-invalid={tooLong || undefined}
               onChange={(event) => {

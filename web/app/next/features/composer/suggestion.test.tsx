@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Composer, { type IComposerProps } from '@/next/features/composer/composer';
+import { saveRecent } from '@/next/features/composer/prompts';
 import { pinLocale } from '@/next/i18n';
 
 let coarse = false;
@@ -122,12 +123,15 @@ describe('the hint of the next message', () => {
     expect(shown()).toBeNull();
   });
 
-  it('gives way to the menu of commands', () => {
+  it('gives way to the list of earlier messages, whose Tab takes a row of the list', () => {
+    saveRecent(['an earlier message']);
     render(<Host />);
+    expect(shown()).not.toBeNull();
     fireEvent.keyDown(field(), { key: 'ArrowUp' });
-    if (document.querySelector('.hx-ph')) expect(shown()).toBeNull();
-    fireEvent.change(field(), { target: { value: '/' } });
+    expect(document.querySelector('.hx-ph')).not.toBeNull();
     expect(shown()).toBeNull();
+    fireEvent.keyDown(field(), { key: 'Tab' });
+    expect(field().value).toBe('an earlier message');
   });
 
   it('is taken by a tap on a touch screen', () => {
@@ -143,6 +147,8 @@ describe('the hint of the next message', () => {
     const status = () => screen.getByRole('status').textContent;
     expect(status()).toBe(`Hint for the next message: ${HINT}. Tab puts it in the field`);
     expect(shown()?.getAttribute('aria-hidden')).toBe('true');
+    // A title of the field's own would be read again at every focus.
+    expect(field().title).not.toContain(HINT);
     view.unmount();
     render(<Host />);
     expect(shown()).not.toBeNull();

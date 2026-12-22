@@ -392,7 +392,7 @@ const ChatDock = ({ conv, machine, extra = null, handoff = null }: IChatDockProp
     fieldEmpty &&
       files.length + refs.length + notes.length + pending.length + open.questions.length === 0 &&
       agentState !== 'working',
-    !machineOff && connection?.k === 'live',
+    !machineOff && connection?.k === 'live' && machineView?.machine.mine !== false,
   );
   const canMove = machineView?.features.includes('queue-move') ?? false;
 
