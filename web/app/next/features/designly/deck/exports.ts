@@ -9,7 +9,12 @@ import {
 } from '@/next/features/designly/deck/types';
 import { RuntimeError } from '@/next/core/net/runtime-json';
 import type { IPageView } from '@/next/features/designly/page-view';
-import { trackExport } from '@/next/features/designly/deck/export-progress';
+import {
+  ExportStopped,
+  exportKey,
+  trackExport,
+  type IExportTrack,
+} from '@/next/features/designly/deck/export-progress';
 import { t } from '@/next/i18n';
 import type { MachineId } from '@/next/protocol/v2';
 import { toast } from '@/next/features/designly/sdk/toast';
@@ -66,7 +71,10 @@ export const downloadDeckFile = (href: string) => {
   a.remove();
 };
 
-/** Follows a job to its end; resolves with the finished job, throws with the runtime's reason when it failed. */
+/**
+ * Follows a job to its end; resolves with the finished job, throws with the runtime's reason when it failed and
+ * ExportStopped when it was stopped.
+ */
 export const followDeckExport = async (
   m: MachineId,
   artifact: string,
@@ -80,6 +88,7 @@ export const followDeckExport = async (
     opts.onJob?.(job);
     if (opts.signal?.aborted) throw opts.signal.reason ?? new DOMException('Aborted', 'AbortError');
     if (job.state === DECK_JOB.done) return job;
+    if (job.canceled) throw new ExportStopped(job.error ?? t('next.deck.menu.exportStopped'));
     if (job.state === DECK_JOB.failed) throw new RuntimeError(job.error ?? t('next.deck.menu.failed'));
     if (Date.now() - started > DECK_EXPORT_GIVE_UP_MS) throw new RuntimeError(t('next.deck.menu.failed'));
     await wait(DECK_EXPORT_POLL_MS, opts.signal);
@@ -94,19 +103,44 @@ export const followDeckExport = async (
   }
 };
 
+/** The exports the panel shows, for the next press of the same one. */
+const running = new Map<string, Promise<IDeckExportJob>>();
+
 /**
  * Builds one export and downloads it. The panel shows it from the press to the end; a failure says why in the runtime's
- * words. Resolves with the finished job; rejects when it failed or was stopped (and has already said so).
+ * words. Resolves with the finished job; rejects when it failed or was stopped (and has already said so). Pressed again
+ * while it is on the panel, it is the same export: one file comes.
  */
-export const runDeckExport = async (
+export const runDeckExport = (
   m: MachineId,
   artifact: string,
   format: TDeckExport,
   opts: IDeckExportOptions = {},
 ): Promise<IDeckExportJob> => {
-  const track = opts.quiet ? null : trackExport(m, artifact, format, opts.board);
+  if (opts.quiet) return build(m, artifact, format, opts, null);
+  const key = exportKey(m, artifact, format, opts.board, opts.rec);
+  const track = trackExport(m, artifact, format, opts.board, opts.rec);
+  if (!track) return running.get(key) ?? Promise.reject(new ExportStopped());
+  const run = build(m, artifact, format, opts, track).finally(() => {
+    if (running.get(key) === run) running.delete(key);
+  });
+  running.set(key, run);
+  return run;
+};
+
+const build = async (
+  m: MachineId,
+  artifact: string,
+  format: TDeckExport,
+  opts: IDeckExportOptions,
+  track: IExportTrack | null,
+): Promise<IDeckExportJob> => {
   const signal = opts.signal ?? track?.signal;
   try {
+    if (track?.stopping) {
+      await track.stopping;
+      signal?.throwIfAborted();
+    }
     const first = await startDeckExport(
       m,
       artifact,
@@ -129,7 +163,9 @@ export const runDeckExport = async (
     if (done.note && !opts.quiet) toast(t('next.deck.menu.exportNote'), { description: done.note });
     return done;
   } catch (error) {
-    if (!signal?.aborted && !opts.quiet) {
+    if (error instanceof ExportStopped) {
+      if (!signal?.aborted && !opts.quiet) toast(t('next.deck.menu.exportStopped'));
+    } else if (!signal?.aborted && !opts.quiet) {
       toast(t('next.deck.menu.failed'), {
         tone: 'error',
         description: error instanceof Error ? error.message : undefined,

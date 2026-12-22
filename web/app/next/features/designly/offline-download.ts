@@ -5,6 +5,7 @@ import type { MachineId } from '@/next/protocol/v2';
 import { t } from '@/next/i18n';
 import { toast } from './sdk/toast';
 import { deckExportHref } from './deck/api';
+import { ExportStopped } from './deck/export-progress';
 import { runDeckExport } from './deck/exports';
 
 async function save(machine: MachineId, artifact: string, title: string, revision?: number) {
@@ -63,7 +64,9 @@ export function offlineDownload(machine: MachineId, artifact: string, title: str
       icon: 'download',
       label: t('next.offline.save'),
       pick: () =>
-        save(machine, artifact, title).catch((e) => toast(String(e.message ?? e), { tone: 'error' })),
+        save(machine, artifact, title).catch((e) =>
+          toast(String(e.message ?? e), e instanceof ExportStopped ? undefined : { tone: 'error' }),
+        ),
     },
   ];
 }

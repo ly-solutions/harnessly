@@ -80,4 +80,11 @@ describe('saving the generated PDF', () => {
       description: 'renderer unavailable',
     });
   });
+
+  it('says plainly that the export was stopped elsewhere', async () => {
+    start.mockResolvedValue({ id: 'one', state: 'failed', progress: 0, error: 'stopped', canceled: true });
+    await downloadPdf('m1', 'project');
+    expect(toast.mock.calls).toEqual([['next.deck.menu.exportStopped']]);
+    expect(exportProgress.get()).toEqual({});
+  });
 });

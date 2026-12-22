@@ -5,7 +5,7 @@ import { saveBlob } from '../pack-api';
 import { toast } from '../sdk/toast';
 import { deckExportHref } from './api';
 import { DECK_EXPORT_GIVE_UP_MS, runDeckExport } from './exports';
-import { trackExport } from './export-progress';
+import { ExportStopped, trackExport } from './export-progress';
 
 /** Runtime and hub both send an ASCII fallback and, for Unicode titles, a UTF-8 filename. */
 const pdfName = (disposition: string): string => {
@@ -30,7 +30,9 @@ export const downloadPdf = async (
   const track = trackExport(machine, artifact, 'pdf', board);
   if (!track) return;
   try {
+    await track.stopping;
     const now = await view?.();
+    track.signal.throwIfAborted();
     const job = await runDeckExport(machine, artifact, 'pdf', {
       board,
       ...(now ? { view: now } : {}),
@@ -65,6 +67,10 @@ export const downloadPdf = async (
     if (job.note) toast(t('next.deck.menu.exportNote'), { description: job.note });
   } catch (error) {
     if (track.signal.aborted) return;
+    if (error instanceof ExportStopped) {
+      toast(t('next.deck.menu.exportStopped'));
+      return;
+    }
     toast(t('next.deck.menu.pdfFailed'), {
       tone: 'error',
       description: error instanceof Error ? error.message : undefined,
