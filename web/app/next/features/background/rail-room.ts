@@ -71,7 +71,9 @@ export const useRailRoom = (rail: HTMLElement | null): IRailRoom => {
   const [state, setState] = useState<IRailRoom>(NO_ROOM);
 
   useEffect(() => {
-    const stage = rail?.offsetParent instanceof HTMLElement ? rail.offsetParent : null;
+    // The chat's stage by its name, not the offset parent: that is the column's own scrolling box (.hx-col), 376 px wide,
+    // where nothing ever fits beside the chat.
+    const stage = rail?.closest<HTMLElement>('.hx-stage') ?? null;
     if (!rail || !stage) return;
     const phone = window.matchMedia(PHONE_QUERY);
     const update = () => {
