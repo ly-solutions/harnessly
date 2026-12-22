@@ -171,6 +171,20 @@ secrets: {}
 #  HUB_GITHUB_CLIENT_SECRET: ""
 #  HUB_SECRET_KEY: ""   # at least 32 characters; losing it makes the stored SSH keys useless (they are made again)
 
+# -- The installation document (HUB_INSTALLATION_FILE, docs/hub/installation.md): your own defaults for the whole
+# installation. Flags of the organizations, rollout switches, and what new machines start with. The hub does not start on
+# a document it cannot use; check it first with `hub config check --file`. It names secrets and never holds one: it is
+# kept in a ConfigMap.
+installation: {}
+#  schemaVersion: 1
+#  machines:
+#    messages: { value: on, approve: others }
+#  features:
+#    secrets.vault: on
+# -- A ConfigMap of your own with the document under the key installation.yaml, instead of `installation`. The chart does
+# not see it change: restart the hub after an edit.
+installationExistingConfigMap: ""
+
 # -- More environment for the hub (any HUB_* variable, docs/hub/deploy.md).
 extraEnv: []
 #  - name: HUB_MIN_AGENT_VERSION

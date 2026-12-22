@@ -46,6 +46,11 @@ can create an account; set `open` to let anyone), and `trustedProxies` empty (se
   Without it (path mode) a machine's pages run on
   the hub's origin: only machines you trust completely belong there, and the hub opens only machines an administrator
   connected (403 `machine_untrusted` for any other).
+- **`installation`**: your own defaults for the whole installation in one document, kept with your values in git: the flags
+  of the organizations, the rollout switches, what new machines start with ([docs/hub/installation.md](../../../docs/hub/installation.md)).
+  The chart renders it to a ConfigMap, mounts it read-only and restarts the hub when it changes. The hub does not start on
+  a document it cannot use, so check it before: `hub config check --file installation.yaml`. With a ConfigMap of your own
+  (the key `installation.yaml`) set `installationExistingConfigMap` instead. The document never holds a secret.
 - **`sshAllowPrivate`**: off. The SSH way refuses private, loopback and link-local servers in every edition; turn it
   on only for a self-hosted hub whose owners may all reach the network the hub sits in.
 

@@ -50,6 +50,15 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- default (include "hub.fullname" .) .Values.existingSecret }}
 {{- end }}
 
+{{/* The ConfigMap with the installation document: the user's, the one this chart creates, or none. */}}
+{{- define "hub.installationConfigMap" -}}
+{{- if .Values.installationExistingConfigMap }}
+{{- .Values.installationExistingConfigMap }}
+{{- else if .Values.installation }}
+{{- printf "%s-installation" (include "hub.fullname" .) }}
+{{- end }}
+{{- end }}
+
 {{/* HUB_PUBLIC_URL, which the chart cannot guess. */}}
 {{- define "hub.publicUrl" -}}
 {{- required "publicUrl is required, e.g. --set publicUrl=https://hub.example.com" .Values.publicUrl | trimSuffix "/" }}
@@ -72,6 +81,9 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 
 {{/* Refuses the settings that would put an open hub on the internet. Included at the top of the Deployment. */}}
 {{- define "hub.validate" -}}
+{{- if and .Values.installation .Values.installationExistingConfigMap }}
+{{- fail "installation and installationExistingConfigMap are both set: the hub reads one document, keep one of them" }}
+{{- end }}
 {{- if and .Values.ingress.enabled (not .Values.adminEmails) }}
 {{- fail "adminEmails is empty while the ingress is on: the first account to sign in would become the administrator, and with the ingress that can be anyone. List the administrators' addresses, e.g. --set 'adminEmails[0]=you@example.com'" }}
 {{- end }}

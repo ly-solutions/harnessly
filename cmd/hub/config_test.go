@@ -149,3 +149,22 @@ func TestConfigExplain(t *testing.T) {
 		t.Errorf("schema: %d", code)
 	}
 }
+
+// compose.hub.yaml passes these on whether they are set or not: empty has to mean what unset means.
+func TestTheEmptyVariablesOfComposeAreUnset(t *testing.T) {
+	raw, err := os.ReadFile("../../compose.hub.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	vars := map[string]string{"HUB_PUBLIC_URL": "http://127.0.0.1:1"}
+	_, unset, _ := hubRun(vars, "check-config")
+	for _, name := range []string{"HUB_INSTALLATION_FILE", "HUB_PEERS", "HUB_MEMORY_SYNC", "HUB_SWITCHES", "HUB_UI_EXTENSIONS"} {
+		if !strings.Contains(string(raw), "\n      "+name+": ${"+name+":-}\n") {
+			t.Errorf("compose.hub.yaml does not pass %s", name)
+		}
+		vars[name] = ""
+	}
+	if code, empty, errOut := hubRun(vars, "check-config"); code != 0 || empty != unset {
+		t.Errorf("%d %s\n%s\n---\n%s", code, errOut, empty, unset)
+	}
+}

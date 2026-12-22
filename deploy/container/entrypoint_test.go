@@ -31,7 +31,9 @@ if [ "$1" = register ]; then
 		shift
 	done
 	mkdir -p "$AGENT_DATA_DIR"
-	printf '{\n  "machineId": "abcdefghijklmnopqrst",\n  "hubUrl": "https://hub.example.com",\n  "runtimeBasePath": "/m/abcdefghijklmnopqrst"\n}\n' > "$AGENT_DATA_DIR/machine.json"
+	[ -f "$here/register.new" ] && mark=',
+  "hubDefaults": true' || mark=
+	printf '{\n  "machineId": "abcdefghijklmnopqrst",\n  "hubUrl": "https://hub.example.com",\n  "runtimeBasePath": "/m/abcdefghijklmnopqrst"%s\n}\n' "$mark" > "$AGENT_DATA_DIR/machine.json"
 	exit 0
 fi
 echo "$$" > "$here/agent.pid"
@@ -47,6 +49,7 @@ echo "$$" > "$here/runtime.pid"
 	echo "HUB=$RUNTIME_HUB_URL"
 	echo "LISTEN=$RUNTIME_GATE_LISTEN UPSTREAM=[$RUNTIME_GATE_UPSTREAM] PREVIEW=$RUNTIME_PREVIEW_MODE"
 	echo "WORK=$RUNTIME_WORKSPACE_DIR"
+	echo "RESERVED=${RUNTIME_LAUNCH_ENV_RESERVED-unset}"
 } > "$here/runtime.env.out"
 if [ -f "$here/runtime.exit" ]; then
 	sleep 1
@@ -333,5 +336,39 @@ func TestEntrypointHandsBothToTheSupervisorWhenAsked(t *testing.T) {
 	}
 	if r.file("runtime.pid") != "" || r.file("agent.pid") != "" {
 		t.Error("the entrypoint started the programs itself")
+	}
+}
+
+// A machine registered by this version answers for its variables on every start; an older one keeps its silence, and a
+// value the deployment gives is left alone.
+func TestEntrypointDeclaresTheReservedVariablesOfNewMachines(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	r.write("register.new", "1")
+	register := []string{"AGENT_HUB_URL=https://hub.example.com", "AGENT_REGISTER_CODE=hx_1"}
+	reserved := func(r *rig, env ...string) string {
+		t.Helper()
+		r.write("runtime.exit", "0")
+		r.write("runtime.env.out", "")
+		cmd, out := r.start(env...)
+		r.wait(cmd, 20*time.Second)
+		_, v, ok := strings.Cut(r.file("runtime.env.out"), "RESERVED=")
+		if !ok {
+			t.Fatalf("the runtime did not start\n%s", out)
+		}
+		return strings.TrimSpace(v)
+	}
+	for _, when := range []string{"the first start", "the next one"} {
+		if got := reserved(r, register...); got != "" {
+			t.Errorf("%s: %q", when, got)
+		}
+	}
+	if got := reserved(r, "RUNTIME_LAUNCH_ENV_RESERVED=ACME_"); got != "ACME_" {
+		t.Errorf("the deployment's value: %q", got)
+	}
+	old := newRig(t)
+	old.registered()
+	if got := reserved(old); got != "unset" {
+		t.Errorf("an older machine: %q", got)
 	}
 }
