@@ -67,6 +67,7 @@ search and read it with `harnessly docs`. Sections are folders with a `section.j
 | Page | What it covers |
 | --- | --- |
 | [For agents](agents/README.md) ([RU](ru/agents/README.md)) | Agent orchestration, design kits, and how agents read docs |
+| [Agent CLIs](inside/harnesses.md) ([RU](ru/inside/harnesses.md)) | What Claude Code, Codex and Antigravity can do in a chat, and what is not possible and why |
 | [Architecture](architecture.md) | Runtime gate, Go core, tmux management, machine agent, repository layout |
 | [Slices](slices.md) & [Pane opening](pane-opening.md) | Route slices and how `harnessly open` drives the right pane |
 | [Agent evals](agent-evals.md) | Gating app releases and agent behaviors with automated evals |

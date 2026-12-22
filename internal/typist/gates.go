@@ -19,12 +19,22 @@ import (
 // ErrDialogStayed: the keys went in and the dialog is still on the screen.
 var ErrDialogStayed = errors.New("typist: the dialog is still on the screen")
 
-// ChatAbout closes a question dialog by its "Chat about this" row, or by Esc where it has none; false when no such
+// ChatAbout closes a question dialog without an answer, for the person to go on in their own words: by Claude's "Chat
+// about this" row, or by Esc where it has none; Codex has only its interrupt, which ends the turn. False when no such
 // dialog is there or it stayed.
-func ChatAbout(p Pane, c Clock) bool { return chatAbout(p, c) }
+func ChatAbout(p Pane, c Clock, provider wire.Provider) bool {
+	if provider == wire.ProviderCodex {
+		return leaveCodexQuestion(p, c)
+	}
+	return chatAbout(p, c)
+}
 
-// Answer types the answers of a question dialog, one group of keys per question, and waits for it to go.
-func Answer(p Pane, c Clock, shapes []screen.QuestionShape, choices []screen.QuestionChoice) error {
+// Answer types the answers of a question dialog, one group of keys per question, and waits for it to go. questions are
+// the questions' texts, for the dialogs that are read before each key.
+func Answer(p Pane, c Clock, provider wire.Provider, questions []string, shapes []screen.QuestionShape, choices []screen.QuestionChoice) error {
+	if provider == wire.ProviderCodex {
+		return answerCodex(p, c, questions, choices)
+	}
 	if err := screen.ValidateAnswerRequest(shapes, choices); err != nil {
 		return err
 	}

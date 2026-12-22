@@ -21,7 +21,7 @@ type MenuKind string
 
 const (
 	NoMenu         MenuKind = ""
-	MenuQuestion   MenuKind = "question"   // Claude's AskUserQuestion dialog
+	MenuQuestion   MenuKind = "question"   // the agent's own question dialog (Claude's AskUserQuestion, Codex's request_user_input)
 	MenuPermission MenuKind = "permission" // a tool permission prompt
 	MenuPlan       MenuKind = "plan"       // the plan approval prompt
 	MenuOther      MenuKind = "other"      // any other numbered choice block (a picker, a trust dialog)
@@ -100,6 +100,14 @@ func Read(styled string, provider wire.Provider) Screen {
 	st := screen.Read(styled)
 	s := Screen{Readable: true, Plain: st.Plain, Busy: st.Busy, Panel: st.Panel, Input: st.Input, InputLine: st.InputLine,
 		styled: styled}
+	if provider == wire.ProviderCodex {
+		if q, ok := screen.ReadCodexQuestion(st.Plain); ok {
+			// Its footer says "esc to interrupt" and its options read like a permission's: neither is so.
+			s.Busy, s.Panel, s.Input, s.InputLine = false, false, "", false
+			s.Menu, s.Options, s.Request = MenuQuestion, q.Options, q.Text
+			return s
+		}
+	}
 	s.Menu, s.Options = menuOf(st)
 	if st.InputLine && st.Menu != nil && screen.InputLineRow(styled) <= screen.MenuBottomRow(st.Plain, st.Menu) {
 		// The input line is below everything: a ❯ or › line at or above a menu's options is the prompt of an earlier

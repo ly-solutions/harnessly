@@ -462,7 +462,7 @@ func (c *conv) keys(g *gate, work func(p typist.Pane) error, ok func(now time.Ti
 				// call now, this gate is stale and the look that follows opens the screen's own; when it is the same
 				// call, the gate opens again for the page to decide anew.
 				c.read(now)
-				if e, ok := c.fd.PendingTool(); ok && wire.PermissionID(e.ToolUseID) != g.p.ID && !c.foreignGate(g) {
+				if e, ok := c.fd.PendingTool(); g.p != nil && ok && wire.PermissionID(e.ToolUseID) != g.p.ID && !c.foreignGate(g) {
 					c.closeGate(g.id(), wire.ClosedAgentMovedOn, now)
 					c.input(agentstate.Input{K: agentstate.GateResolved}, now)
 					c.observe(now)
@@ -538,9 +538,9 @@ func (c *conv) answer(device string, m wire.AnswerCmd, now time.Time) wire.CmdRe
 	}
 	if m.ChatAbout {
 		c.answering(g, m.OpID, device, now)
-		clock := c.d.Clock
+		clock, provider := c.d.Clock, c.rec.Provider
 		c.keys(g, func(p typist.Pane) error {
-			if !typist.ChatAbout(p, clock) {
+			if !typist.ChatAbout(p, clock, provider) {
 				return typist.ErrDialogStayed
 			}
 			return nil
@@ -554,8 +554,12 @@ func (c *conv) answer(device string, m wire.AnswerCmd, now time.Time) wire.CmdRe
 		return wire.Refused(code)
 	}
 	c.answering(g, m.OpID, device, now)
-	clock := c.d.Clock
-	c.keys(g, func(p typist.Pane) error { return typist.Answer(p, clock, shapes, choices) }, nil)
+	clock, provider := c.d.Clock, c.rec.Provider
+	questions := make([]string, len(g.q.Items))
+	for i, item := range g.q.Items {
+		questions[i] = item.Question
+	}
+	c.keys(g, func(p typist.Pane) error { return typist.Answer(p, clock, provider, questions, shapes, choices) }, nil)
 	return wire.Accepted(wire.ConvChannel(c.rec.ID), c.convSeq())
 }
 
@@ -594,7 +598,19 @@ func answerKeys(items []wire.QuestionItem, answers []wire.QuestionAnswer) ([]scr
 		}
 		shapes[i] = s
 	}
-	if screen.ValidateAnswerRequest(shapes, choices) != nil {
+	// A question without options takes the person's own words and nothing else: Codex and Antigravity ask such, Claude's
+	// dialog has none.
+	var optioned []screen.QuestionShape
+	var chosen []screen.QuestionChoice
+	for i, s := range shapes {
+		switch {
+		case s.OptionCount > 0:
+			optioned, chosen = append(optioned, s), append(chosen, choices[i])
+		case strings.TrimSpace(choices[i].Other) == "":
+			return nil, nil, wire.RefuseOptionUnknown
+		}
+	}
+	if len(optioned) > 0 && screen.ValidateAnswerRequest(optioned, chosen) != nil {
 		return nil, nil, wire.RefuseOptionUnknown
 	}
 	return shapes, choices, ""
