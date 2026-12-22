@@ -112,6 +112,8 @@ type machineProbe struct {
 	Answered func(cli string, since time.Time) bool
 	// Net looks whether a model's address answers through a proxy (nil for direct); nil leaves the network unchecked.
 	Net func(ctx context.Context, cli, host string, light bool, proxy *agentnet.ProxyURL) hubproto.ProviderCheck
+	// Defaults is what the machine took of the installation's settings (hub_defaults.go); nil shows nothing of them.
+	Defaults func() *defaultsState
 	// RunLogin runs a shell script in the account's login shell (used by install:* fixes).
 	RunLogin func(ctx context.Context, script string, extraEnv ...string) (preflight.LoginResult, error)
 	// EnvDir holds per-agent env files (proxy, keys) sourced before running agent installers.
@@ -407,11 +409,51 @@ func (p machineProbe) run(ctx context.Context) []machineCheck {
 	if c := p.previewCheck(ctx); c != nil {
 		add(*c)
 	}
+	if p.Defaults != nil {
+		out = append(out, defaultsChecks(p.Defaults())...)
+	}
 	if p.LaunchEnvUndeclared != nil && p.LaunchEnvUndeclared() {
 		add(machineCheck{ID: "launch_env_reserved", Title: extproviders.ReservedPrefixesEnv,
 			FixCommand: extproviders.ReservedPrefixesEnv + "=ACME_,WRAPPER_"})
 	}
 	return out
+}
+
+// defaultsChecks are where the machine differs from what the installation declared for it. Both appear only then: a machine
+// with a policy or a line of its own on purpose has nothing to put right unless the installation locks the value.
+func defaultsChecks(s *defaultsState) []machineCheck {
+	if s == nil {
+		return nil
+	}
+	var out []machineCheck
+	// `peers = false` is the operator's answer; a file that does not know the key is one written before it.
+	if s.of(hubproto.DefaultMessages).Why == whyPolicyUnset && s.PolicyFile != "" {
+		out = append(out, machineCheck{ID: "installation_peers_off", Title: filepath.Base(s.PolicyFile), Detail: s.PolicyFile,
+			FixCommand: appendLineCommand(s.PolicyFile, hubproto.PolicyKeyPeers+" = true")})
+	}
+	var differs []string
+	for _, v := range s.Settings {
+		if v.Deviation {
+			by := v.Variable
+			if v.Why == whyRefused {
+				by = hubDefaultsEnv
+			}
+			differs = append(differs, fmt.Sprintf("machines.%s: %s, %s (%s)", v.Key, v.Installation.Value, v.Value, by))
+		}
+	}
+	if len(differs) > 0 {
+		out = append(out, machineCheck{ID: "installation_deviation", Title: s.Source, Detail: strings.Join(differs, "; ")})
+	}
+	return out
+}
+
+// appendLineCommand is the shell command that adds a line to a file, as root when this account cannot write it.
+func appendLineCommand(file, line string) string {
+	quoted := "'" + strings.ReplaceAll(file, "'", `'\''`) + "'"
+	if syscall.Access(file, 2) == nil {
+		return fmt.Sprintf(`printf '\n%s\n' >> %s`, line, quoted)
+	}
+	return fmt.Sprintf(`printf '\n%s\n' | sudo tee -a %s`, line, quoted)
 }
 
 // previewCheck is the preview_dns check, nil when the slots have no public names.
@@ -877,6 +919,7 @@ func newMachineProbe(d deps, self *selfupdate.Updater) machineProbe {
 		SetGitIdentity: func(name, email string) error { return setGitIdentity(tools.ShellPath())(name, email) },
 		LookPath:       exec.LookPath, Exists: pathExists, Invalidate: tools.Invalidate, ReadFile: os.ReadFile,
 		LaunchEnvUndeclared: func() bool { return launchEnvUndeclared(os.Getenv, os.LookupEnv) },
+		Defaults:            func() *defaultsState { return defaultsNow(d.DataDir) },
 		RunLogin:            tools.RunLogin,
 		Connected:           connectedModels(d),
 		Answered:            answeredLately(d),
@@ -985,6 +1028,38 @@ func machineCheckRoutes(d deps, self *selfupdate.Updater) []gate.Route {
 					probe.RefreshMachine()
 				}
 				answer(w, r)
+			}),
+		},
+		{
+			// What the installation declared for this machine and what is in force (hub_defaults.go): no secret and no address.
+			Match: func(r *http.Request) bool { return pathIs(r, platformAPI+"/machine/config") },
+			Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodGet {
+					w.Header().Set("Allow", "GET")
+					peerJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
+					return
+				}
+				if !d.SessionOK(r) {
+					peerJSON(w, http.StatusUnauthorized, map[string]string{"error": "Unauthorized"})
+					return
+				}
+				peerJSON(w, http.StatusOK, defaultsNow(d.DataDir))
+			}),
+		},
+		{
+			// harnessly doctor config: the same for the command on this machine.
+			Match: func(r *http.Request) bool { return pathIs(r, "/api/cli/machine/config") },
+			Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if d.CLI == nil || !d.CLI.OK(r) {
+					peerJSON(w, http.StatusForbidden, map[string]string{"error": "Forbidden"})
+					return
+				}
+				if r.Method != http.MethodGet {
+					w.Header().Set("Allow", "GET")
+					peerJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
+					return
+				}
+				peerJSON(w, http.StatusOK, defaultsNow(d.DataDir))
 			}),
 		},
 		{

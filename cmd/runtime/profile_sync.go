@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/appstore"
+	"github.com/ly-solutions/harnessly/internal/hubproto"
 	"github.com/ly-solutions/harnessly/internal/locale"
 	"github.com/ly-solutions/harnessly/internal/settingsctl"
 
@@ -18,13 +19,37 @@ import (
 )
 
 // A deployment can pin the mode (including off). Otherwise each machine
-// opts in separately. The switch itself never travels in the profile.
+// opts in separately, or starts with what the installation declared (hub_defaults.go) until the person chooses.
+// The switch itself never travels in the profile.
 func profileMode(dataDir string) bool {
 	if mode, ok := os.LookupEnv("RUNTIME_PROFILE_SYNC"); ok {
 		return strings.EqualFold(strings.TrimSpace(mode), "hub")
 	}
+	def := machineDefaults.Load().setting(hubproto.DefaultProfile)
+	if profileLockedOff(def) {
+		return false
+	}
+	if v, ok := personProfile(dataDir); ok {
+		return v == settingsctl.On
+	}
+	return def.Applied && def.Value == hubproto.ValueOn
+}
+
+// personProfile is what the person chose on this machine; ok is false until they did.
+func personProfile(dataDir string) (string, bool) {
 	b, err := os.ReadFile(filepath.Join(dataDir, "v2", "profile-sync"))
-	return err == nil && string(b) == settingsctl.On
+	if err != nil {
+		return "", false
+	}
+	if string(b) == settingsctl.On {
+		return settingsctl.On, true
+	}
+	return settingsctl.Off, true
+}
+
+// profileLockedOff: the installation turned the profile off for good, so there is nothing to choose.
+func profileLockedOff(s machineSetting) bool {
+	return s.Applied && s.Installation.Locked && s.Value == hubproto.ValueOff
 }
 
 func profileItem(dir string) settingsctl.Item {
@@ -35,7 +60,7 @@ func profileItem(dir string) settingsctl.Item {
 		Shown: func() bool {
 			_, fixed := os.LookupEnv("RUNTIME_PROFILE_SYNC")
 			l := linked.Load()
-			return !fixed && l != nil && l.Kind() == storelink.KindHub
+			return !fixed && l != nil && l.Kind() == storelink.KindHub && !profileLockedOff(machineDefaults.Load().setting(hubproto.DefaultProfile))
 		},
 		Get: func() (string, error) { return boolOnOff(profileMode(dir)), nil },
 		Set: func(v string) error {

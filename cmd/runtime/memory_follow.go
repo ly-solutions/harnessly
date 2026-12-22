@@ -27,8 +27,9 @@ import (
 )
 
 // The person's Claude Code memory, the same on all of the person's machines (docs/hub/memory-sync.md). It is there when
-// RUNTIME_MEMORY_SYNC_URL names the memory relay of this machine's agent (http://127.0.0.1:<agent port>/memory) and
-// the hub keeps memory (HUB_MEMORY_SYNC=on); the person switches it by sync.memory. It syncs
+// RUNTIME_MEMORY_SYNC_URL names the memory relay of this machine's agent (http://127.0.0.1:<agent port>/memory), or the
+// installation turned it on for the machine (hub_defaults.go), and the hub keeps memory (HUB_MEMORY_SYNC=on); the person
+// switches it by sync.memory. It syncs
 //
 //	by itself        at start, every memoryEvery and when a project's folder is added: the projects of this machine
 //	                 that have notes, here or in the hub
@@ -37,6 +38,7 @@ import (
 //	by hand          harnessly memory sync, which works with the switch off too
 type memoryService struct {
 	followSwitch
+	relay               *memoryLink
 	syncer              *memsync.Syncer
 	lister              memsync.Lister
 	claudeDir, home     string
@@ -114,14 +116,15 @@ func memoryFor(d deps) *memoryService {
 }
 
 func newMemoryService(d deps) *memoryService {
-	u := strings.TrimSpace(os.Getenv("RUNTIME_MEMORY_SYNC_URL"))
-	if u == "" || len(d.Secret) == 0 {
+	line := strings.TrimSpace(os.Getenv("RUNTIME_MEMORY_SYNC_URL"))
+	if len(d.Secret) == 0 || line == "" && machineDefaults.Load() == nil {
 		return nil
 	}
-	client := &memsync.HTTPClient{URL: u, Secret: d.Secret}
+	client := &memoryLink{line: line, dataDir: d.DataDir, secret: d.Secret, now: time.Now}
 	claudeDir := env("CLAUDE_CONFIG_DIR", filepath.Join(d.Home, ".claude"))
 	m := &memoryService{
-		followSwitch: followSwitch{dataDir: d.DataDir, file: "memory-sync-switch"},
+		followSwitch: followSwitch{dataDir: d.DataDir, file: "memory-sync-switch", locked: client.locked},
+		relay:        client,
 		syncer:       &memsync.Syncer{Client: client, Refuse: refuseSignIn}, lister: client,
 		claudeDir: claudeDir, home: d.Home, projects: filepath.Join(claudeDir, "projects"),
 		report:      filepath.Join(d.DataDir, "v2", "memory-sync.json"),
@@ -132,10 +135,98 @@ func newMemoryService(d deps) *memoryService {
 		wake:         make(chan struct{}, 1), rounds: make(chan struct{}, 1), owners: make(chan struct{}, 1),
 		seen: map[string]memorySeen{}, timers: map[string]*time.Timer{},
 	}
-	if d.CLI != nil && safeFor(d).where.Mode == safeModeHub {
-		m.owner = agent.LocalSafe{DataDir: d.DataDir, TokenHeader: os.Getenv("RUNTIME_AGENT_TOKEN_HEADER")}.Who
+	if d.CLI != nil {
+		who := agent.LocalSafe{DataDir: d.DataDir, TokenHeader: os.Getenv("RUNTIME_AGENT_TOKEN_HEADER")}.Who
+		m.owner = func(ctx context.Context) (secrets.Owner, error) {
+			if safeFor(d).at().Mode != safeModeHub {
+				return secrets.Owner{}, secrets.ErrWhoUnknown
+			}
+			return who(ctx)
+		}
 	}
 	return m
+}
+
+// served says whether there is a relay to sync through here now.
+func (m *memoryService) served() bool { return m != nil && m.relay.url() != "" }
+
+// wanted says whether the memory follows the person here: there is a relay, and nobody switched it off.
+func (m *memoryService) wanted() bool { return m.served() && m.followSwitch.on() }
+
+// on says whether it syncs by itself now: a hub that turned out to keep none is left alone for a while.
+func (m *memoryService) on() bool { return m.wanted() && !m.relay.paused() }
+
+// memoryLink is the client of the memory relay. The machine's line names the address for good; the installation's default
+// means the agent of this machine, whose port may change, and a hub that turned out to keep no memory is left alone for a
+// while instead of being asked before every conversation.
+type memoryLink struct {
+	line, dataDir string
+	secret        []byte
+	now           func() time.Time
+	until         atomic.Int64 // unix ms until which the hub is taken to keep none
+}
+
+func (r *memoryLink) url() string {
+	switch {
+	case r.line != "":
+		return r.line
+	case !machineDefaults.Load().took(hubproto.DefaultMemory):
+		return ""
+	}
+	return agent.LocalURL(r.dataDir, "/memory")
+}
+
+func (r *memoryLink) paused() bool { return r.now().UnixMilli() < r.until.Load() }
+
+// locked: the installation turned memory on for everybody, so there is nothing to switch.
+func (r *memoryLink) locked() bool {
+	s := machineDefaults.Load().setting(hubproto.DefaultMemory)
+	return r.line == "" && s.Applied && s.Value == hubproto.ValueOn && s.Installation.Locked
+}
+
+func (r *memoryLink) client() (*memsync.HTTPClient, error) {
+	u := r.url()
+	switch {
+	case u == "":
+		return nil, errors.New("memory sync is off on this machine")
+	case r.paused():
+		return nil, memsync.ErrNotKept
+	}
+	return &memsync.HTTPClient{URL: u, Secret: r.secret}, nil
+}
+
+func (r *memoryLink) answered(err error) {
+	if r.line == "" && errors.Is(err, memsync.ErrNotKept) {
+		r.until.Store(r.now().Add(notServedFor).UnixMilli())
+	}
+}
+
+func (r *memoryLink) Projects(ctx context.Context, person string) ([]hubproto.MemoryProject, error) {
+	c, err := r.client()
+	if err != nil {
+		return nil, err
+	}
+	return c.Projects(ctx, person)
+}
+
+func (r *memoryLink) Pull(ctx context.Context, person string, projects []string) ([]hubproto.MemoryNote, error) {
+	c, err := r.client()
+	if err != nil {
+		return nil, err
+	}
+	notes, err := c.Pull(ctx, person, projects)
+	r.answered(err)
+	return notes, err
+}
+
+func (r *memoryLink) Put(ctx context.Context, put hubproto.MemoryPut) (hubproto.MemoryPutResult, error) {
+	c, err := r.client()
+	if err != nil {
+		return hubproto.MemoryPutResult{}, err
+	}
+	res, err := c.Put(ctx, put)
+	r.answered(err)
+	return res, err
 }
 
 // refuseSignIn keeps a note with the token of a Claude subscription on its machine.
@@ -591,7 +682,7 @@ func (m *memoryService) view() *syncView {
 	m.mu.Lock()
 	st, person := m.st, m.person
 	m.mu.Unlock()
-	out := &syncView{On: m.on(), Here: []syncLeft{}, Waiting: []syncLeft{}}
+	out := &syncView{On: m.wanted(), Here: []syncLeft{}, Waiting: []syncLeft{}}
 	if !st.at.IsZero() {
 		out.At = st.at.UnixMilli()
 	}
@@ -673,16 +764,16 @@ func memorySyncItem(d deps) settingsctl.Item {
 		Title: locale.Pick("Claude's memory on all my machines", "Память Claude на всех моих машинах"),
 		Description: locale.Pick("The notes Claude keeps for a project are the same on every machine of yours that has the project. Off, they sync only by harnessly memory sync.",
 			"Заметки, которые Claude ведёт о проекте, одинаковы на всех ваших машинах, где есть этот проект. Если выключить, их синхронизирует только harnessly memory sync."),
-		Shown: func() bool { return m != nil },
+		Shown: m.served,
 		State: func() []string {
-			if m == nil {
+			if !m.served() {
 				return nil
 			}
 			return m.view().lines()
 		},
-		Get: func() (string, error) { return boolOnOff(m != nil && m.on()), nil },
+		Get: func() (string, error) { return boolOnOff(m.wanted()), nil },
 		Set: func(v string) error {
-			if m == nil {
+			if !m.served() {
 				return &settingsctl.Said{Message: locale.Pick("Memory does not sync on this machine (RUNTIME_MEMORY_SYNC_URL is not set).", "Память на этой машине не синхронизируется (не задан RUNTIME_MEMORY_SYNC_URL).")}
 			}
 			return m.turn(strings.TrimSpace(v) == settingsctl.On)

@@ -135,7 +135,7 @@ func TestSyncProvidersSetting(t *testing.T) {
 	if fi, err := os.Stat(filepath.Join(d.DataDir, "v2", "providers-sync")); err != nil || fi.Mode().Perm() != 0o600 {
 		t.Fatalf("the choice is kept as %v %v", fi, err)
 	}
-	again := newAccountSync(d.DataDir, safeModeHub)
+	again := newAccountSync(d.DataDir, func() string { return safeModeHub })
 	if again.on() {
 		t.Fatal("off did not survive a restart")
 	}

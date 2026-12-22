@@ -31,7 +31,7 @@ func personSyncOf(d deps) personSync {
 		out.Accounts = &v
 	}
 	out.Connections = connSyncView(d, connectionsFor(d))
-	if m := memoryFor(d); m != nil {
+	if m := memoryFor(d); m.served() {
 		out.Memory = m.view()
 	}
 	return out
@@ -64,7 +64,7 @@ func personSyncRoutes(d deps) []gate.Route {
 			case r.Method != http.MethodPut && r.Method != http.MethodPost:
 				secretJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
 				return
-			case m == nil:
+			case !m.served():
 				noHubList(w)
 				return
 			case r.Method == http.MethodPost:

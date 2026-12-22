@@ -23,12 +23,17 @@ import (
 // the variable env, which has the last word, or the person, whose word lies in the file of the data folder.
 type followSwitch struct {
 	dataDir, file, env string
+	// locked says the installation keeps it on for everybody (docs/installation.md); nil never does.
+	locked func() bool
 }
 
 func (s followSwitch) path() string { return filepath.Join(s.dataDir, "v2", s.file) }
 
 // pinned is what the operator of the machine chose for it; ok is false when they left it to the person.
 func (s followSwitch) pinned() (on, ok bool) {
+	if s.locked != nil && s.locked() {
+		return true, true
+	}
 	if s.env == "" {
 		return false, false
 	}
@@ -57,6 +62,9 @@ func (s followSwitch) set(on bool) error {
 	if now, ok := s.pinned(); ok {
 		if now == on {
 			return nil
+		}
+		if s.env == "" {
+			return &settingsctl.Said{Message: locale.Pick("The installation keeps this sync on for everybody.", "Эту синхронизацию для всех включает установка, её нельзя выключить.")}
 		}
 		return &settingsctl.Said{Message: locale.Pick("This sync is set for this machine by "+s.env+".", "Эту синхронизацию на этой машине задаёт "+s.env+".")}
 	}

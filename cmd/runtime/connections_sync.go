@@ -125,7 +125,7 @@ func (c connRecord) DropFile(name string) error {
 
 // connSyncView is the sync as the page and the CLI are told it; nil on a machine whose safe is not the hub's.
 func connSyncView(d deps, cs *connections.Service) *syncView {
-	if safeFor(d).where.Mode != safeModeHub {
+	if safeFor(d).at().Mode != safeModeHub {
 		return nil
 	}
 	st, sw := cs.SyncState(), connSwitch(d)

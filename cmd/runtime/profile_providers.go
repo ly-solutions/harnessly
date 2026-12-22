@@ -22,7 +22,7 @@ const providersSyncEnv = "RUNTIME_PROVIDERS_SYNC"
 type accountSync struct {
 	followSwitch
 	shared *extproviders.Shared
-	mode   string // the safe's mode
+	mode   func() string // the safe's mode now
 }
 
 var (
@@ -30,7 +30,7 @@ var (
 	accountSyncs   = map[string]*accountSync{}
 )
 
-func newAccountSync(dataDir, mode string) *accountSync {
+func newAccountSync(dataDir string, mode func() string) *accountSync {
 	return &accountSync{followSwitch: followSwitch{dataDir: dataDir, file: "providers-sync", env: providersSyncEnv}, mode: mode}
 }
 
@@ -43,7 +43,7 @@ func accountSyncFor(d deps) *accountSync {
 		return a
 	}
 	sf := safeFor(d)
-	a := newAccountSync(d.DataDir, sf.where.Mode)
+	a := newAccountSync(d.DataDir, func() string { return sf.at().Mode })
 	a.shared = &extproviders.Shared{Svc: svc, Safe: sf.store, On: a.on,
 		Ask: func(name, site string) {
 			providerSecretAsk(sf)(name, site, locale.Pick("An API account of yours from another machine uses this key on this server.",
@@ -55,7 +55,7 @@ func accountSyncFor(d deps) *accountSync {
 }
 
 // hub: the safe of this machine is the hub's, so there is a list to follow.
-func (a *accountSync) hub() bool { return a.mode == safeModeHub }
+func (a *accountSync) hub() bool { return a.mode() == safeModeHub }
 
 // on: the accounts follow the person where there is a list to follow and nobody said otherwise.
 func (a *accountSync) on() bool { return a.hub() && a.followSwitch.on() }

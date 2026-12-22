@@ -701,12 +701,9 @@ func build(cfg gate.Config) (*runtimeGate, error) {
 			return g != nil && g(ctx, project) != nil
 		}}
 	rg.agentCLIs = func(ctx context.Context) { runAgentCLIs(ctx, d) }
-	if a := accountSyncFor(d); a.hub() {
-		rg.accounts = a.shared.Run
-	}
-	if cs := connectionsFor(d); connSyncView(d, cs) != nil {
-		rg.connections = cs.Run
-	}
+	// Both wait while the safe is not the hub's: the installation may turn it on while the runtime works (hub_defaults.go).
+	rg.accounts = accountSyncFor(d).shared.Run
+	rg.connections = connectionsFor(d).Run
 	if m := memoryFor(d); m != nil {
 		rg.memory = m.run
 	}
@@ -801,6 +798,8 @@ func run(ctx context.Context, cfg gate.Config) error {
 	links := newHubLinks(hubLinkDirs(cfg.DataDir, os.Getenv("AGENT_HUB_OBSERVE_FILE")))
 	links.apply()
 	go links.watch(ctx, hubLinksEvery)
+	// What the installation declared for its machines (hub_defaults.go), also before the routes are built.
+	startHubDefaults(ctx, cfg.DataDir)
 	webHubOn := webFromHubOn()
 	webHubDir := useWebFromHub(cfg.DataDir) // before build: the page is set up there
 	f, err := build(cfg)

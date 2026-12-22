@@ -57,7 +57,7 @@ func extProvidersFor(d deps) *extproviders.Service {
 		Secrets:  extproviders.SafeSecrets{Store: safeFor(d).store},
 		Bound:    extproviders.SafeAllows(safeFor(d).store),
 		OnChange: tellExtProviderHearers(dataDir),
-		Unique:   func() bool { return safeFor(d).store.Primary != nil },
+		Unique:   func() bool { return safeFor(d).store.Server() != nil },
 		// The person's list in the hub (profile_providers.go).
 		Following: func() bool { return accountSyncFor(d).shared.Following() },
 		Named:     func(ref string) (named, known bool) { return accountSyncFor(d).shared.Named(ref) },

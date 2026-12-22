@@ -153,7 +153,7 @@ func (s *Store) Rename(name, to string) error {
 // about the value first. The file keeps its copy: the caller drops it once nothing names it any more. person is whose
 // safe it goes into (Owner), "" when the server cannot say.
 func (s *Safe) Raise(person, name, to, origin string, refused func(value string) error) error {
-	r, ok := s.Primary.(*Remote)
+	r, ok := s.Server().(*Remote)
 	if !ok {
 		return refuse(ReasonUnavailable, errors.New("the safe keeps nothing on a server"))
 	}

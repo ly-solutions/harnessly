@@ -41,8 +41,8 @@ func memoryRoutes(d deps) []gate.Route {
 	}
 	return []gate.Route{
 		route("/api/cli/memory", func(w http.ResponseWriter, r *http.Request) {
-			st := memoryStatus{Enabled: m != nil}
-			if m != nil {
+			st := memoryStatus{Enabled: m.served()}
+			if m.served() {
 				st.Last, st.State, st.Waiting = m.last(), m.view(), m.missing()
 			}
 			peerJSON(w, http.StatusOK, st)
@@ -52,7 +52,7 @@ func memoryRoutes(d deps) []gate.Route {
 				peerJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "POST {cwd}"})
 				return
 			}
-			if m == nil {
+			if !m.served() {
 				peerJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "memory sync is off on this machine (RUNTIME_MEMORY_SYNC_URL is not set)"})
 				return
 			}

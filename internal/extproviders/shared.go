@@ -95,7 +95,7 @@ func (s *Shared) remote() *secrets.Remote {
 	if s.Safe == nil {
 		return nil
 	}
-	r, _ := s.Safe.Primary.(*secrets.Remote)
+	r, _ := s.Safe.Server().(*secrets.Remote)
 	return r
 }
 

@@ -159,11 +159,10 @@ func connectionsFor(d deps) *connections.Service {
 	sec.svc = s
 	// With the hub's safe the credentials are already in the person's folder; the list goes there too, so a new machine
 	// of the person has their connections. The hub keeps it behind its switch connections-shared.
-	if r, ok := sf.store.Primary.(*secrets.Remote); ok && sf.where.Mode == safeModeHub {
-		s.Log = syncLog
-		s.SetFollowing(connSwitch(d).on)
-		s.SetShared(connRecord{remote: r, safe: sf.store, uses: sec})
-	}
+	s.Log = syncLog
+	s.SetFollowing(connSwitch(d).on)
+	sf.conns = sec
+	shareConnections(s, sf)
 	connsFor[d.CLI] = s
 	return s
 }
