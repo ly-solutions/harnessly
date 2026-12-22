@@ -50,7 +50,7 @@ func tarName(h *tar.Header) string {
 	return strings.TrimPrefix(h.Name, "./")
 }
 
-func (a *Access) serveTar(w http.ResponseWriter, r *http.Request, q Query, real string) {
+func serveTar(w http.ResponseWriter, r *http.Request, q Query, real string) {
 	tr, done, err := openTar(real)
 	if err != nil {
 		zipRefuse(w, r, http.StatusUnsupportedMediaType, locale.Pick("This is not a tar archive", "Это не tar-архив"))

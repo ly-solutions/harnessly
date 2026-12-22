@@ -303,6 +303,8 @@ func fileContent(file string, obj files.Object) wire.FileContent {
 // paths as one zip.
 // With &show=1 the one file is shown in place instead, as the viewer's file-preview shows it (its type, a video in
 // ranges): the viewer's own route knows no chat, so a file of a chat whose folder lies outside the places opens here.
+// For the same reason &zip=list and &zip=entry&name=… look into the one archive, as the viewer's route does, and
+// &revision=1 names the file's state, by which an open file hears it changed.
 func (f *v2Files) ServeDownload(w http.ResponseWriter, r *http.Request, conv string) {
 	fail := func(status int, text string) { files.WriteJSON(w, r, status, files.Error(text)) }
 	root, err := f.root(conv)
@@ -337,6 +339,19 @@ func (f *v2Files) ServeDownload(w http.ResponseWriter, r *http.Request, conv str
 			return
 		}
 		items = append(items, it)
+	}
+	archive := q.Get("zip") == "list" || q.Get("zip") == "entry"
+	if archive || q.Get("revision") == "1" {
+		if len(items) != 1 || items[0].Dir {
+			fail(http.StatusBadRequest, locale.Pick("One file is shown at a time", "Показывается один файл"))
+			return
+		}
+		if archive {
+			files.ServeArchive(w, r, files.RequestQuery(r), items[0].Real)
+			return
+		}
+		files.ServeRevision(w, r, items[0].Real)
+		return
 	}
 	if q.Get("show") == "1" {
 		// The pane shows the file in place: one file, under the same rule as saving it.

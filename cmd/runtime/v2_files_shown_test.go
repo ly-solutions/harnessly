@@ -1,6 +1,7 @@
 package main
 
 import (
+	"archive/zip"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -94,6 +95,57 @@ func TestV2FilesShowAVideoOfTheChatFolderOutsideThePlaces(t *testing.T) {
 		w := get(c.query)
 		if w.Code != c.code {
 			t.Errorf("%s: %d, want %d (%s)", name, w.Code, c.code, strings.TrimSpace(w.Body.String()[:min(w.Body.Len(), 120)]))
+		}
+	}
+}
+
+// An archive and an office file of such a folder open too: the list, a file out of it and the file's revision are read
+// through the chat, by the rule the file itself is saved by.
+func TestV2FilesReadAnArchiveAndARevisionThroughTheChat(t *testing.T) {
+	place, _ := filepath.EvalSymlinks(t.TempDir())
+	library, _ := filepath.EvalSymlinks(t.TempDir())
+	folder := filepath.Join(library, "project")
+	if err := os.MkdirAll(folder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	pack := func(p string) {
+		f, err := os.Create(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		zw := zip.NewWriter(f)
+		w, _ := zw.Create("a.txt")
+		_, _ = w.Write([]byte("inside"))
+		_ = zw.Close()
+		_ = f.Close()
+	}
+	mine, other := filepath.Join(folder, "pack.zip"), filepath.Join(library, "other.zip")
+	pack(mine)
+	pack(other)
+	f := &v2Files{
+		record: func(id string) (wire.Conversation, bool) { return wire.Conversation{ID: id, Cwd: folder}, true },
+		access: files.NewAccess([]string{place}, nil),
+	}
+	get := func(p, more string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		f.ServeDownload(w, httptest.NewRequest(http.MethodGet, "/api/v2/conversations/c/download?path="+url.QueryEscape(p)+more, nil), "c")
+		return w
+	}
+	if w := get(mine, "&zip=list"); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"name":"a.txt","size":6`) {
+		t.Fatalf("list: %d %s", w.Code, w.Body)
+	}
+	if w := get(mine, "&zip=entry&name=a.txt"); w.Code != http.StatusOK || w.Body.String() != "inside" {
+		t.Fatalf("entry: %d %s", w.Code, w.Body)
+	}
+	if w := get(mine, "&revision=1"); w.Code != http.StatusOK || !strings.HasPrefix(w.Body.String(), `{"revision":"`) {
+		t.Fatalf("revision: %d %s", w.Code, w.Body)
+	}
+	for _, more := range []string{"&zip=list", "&zip=entry&name=a.txt", "&revision=1"} {
+		if w := get(other, more); w.Code != http.StatusForbidden {
+			t.Errorf("another project's file, %s: %d", more, w.Code)
+		}
+		if w := get(folder, more); w.Code != http.StatusBadRequest {
+			t.Errorf("a folder, %s: %d", more, w.Code)
 		}
 	}
 }

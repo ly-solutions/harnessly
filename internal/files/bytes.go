@@ -92,6 +92,18 @@ func revisionAnswer(st os.FileInfo) Object {
 	return Object{{"revision", FileRevision(st)}, {"size", st.Size()}}
 }
 
+// ServeRevision answers the revision of the file at a resolved path the caller has already allowed (a file of a chat's
+// folder).
+func ServeRevision(w http.ResponseWriter, r *http.Request, real string) {
+	w.Header().Set("Cache-Control", "no-store")
+	st, err := os.Stat(real)
+	if err != nil || !st.Mode().IsRegular() {
+		WriteJSON(w, r, http.StatusNotFound, Error(locale.Pick("File not found", "Файл не найден")))
+		return
+	}
+	WriteJSON(w, r, http.StatusOK, revisionAnswer(st))
+}
+
 func (a *Access) saveBytes(w http.ResponseWriter, r *http.Request, real string, st os.FileInfo) {
 	failed := func() {
 		WriteJSON(w, r, http.StatusInternalServerError, Error(locale.Pick("The file was not saved", "Файл не сохранился")))
