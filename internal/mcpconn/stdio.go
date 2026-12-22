@@ -47,6 +47,8 @@ type localSpec struct {
 	command    []string
 	env        map[string]string
 	dir        string
+	// keys are the values of env that must not come back in the runtime's own messages.
+	keys map[string]string
 }
 
 // key changes when anything that started the process changes: new keys restart it.
@@ -197,6 +199,7 @@ func (m rpcIn) hasID() bool { return len(m.ID) > 0 && string(m.ID) != "null" }
 // localProc is one running server.
 type localProc struct {
 	key  string
+	keys map[string]string
 	cmd  *exec.Cmd
 	in   io.WriteCloser
 	wmu  sync.Mutex
@@ -236,7 +239,7 @@ func startLocal(ctx context.Context, sp localSpec) (*localProc, error) {
 		cmd.Dir = sp.dir
 	}
 	setProcGroup(cmd)
-	p := &localProc{key: sp.key(), cmd: cmd, pending: map[int64]chan rpcIn{}, used: time.Now(), done: make(chan struct{})}
+	p := &localProc{key: sp.key(), keys: sp.keys, cmd: cmd, pending: map[int64]chan rpcIn{}, used: time.Now(), done: make(chan struct{})}
 	cmd.Stderr = &p.stderr
 	if p.in, err = cmd.StdinPipe(); err != nil {
 		return nil, err
@@ -357,9 +360,7 @@ func (p *localProc) send(ctx context.Context, method string, params json.RawMess
 		msg["params"] = params
 	}
 	if err := p.write(msg); err != nil {
-		p.mu.Lock()
-		delete(p.pending, id)
-		p.mu.Unlock()
+		p.stop() // its pipe is broken: the next request starts it anew
 		return rpcIn{}, fmt.Errorf("%w: %v", ErrUnreachable, err)
 	}
 	select {
@@ -381,7 +382,7 @@ func (p *localProc) send(ctx context.Context, method string, params json.RawMess
 	}
 }
 
-// request is send for the runtime's own calls: the result, or the server's error as ErrUnreachable.
+// request is send for the runtime's own calls: the result, or the server's error as rpcError.failure says it.
 func (p *localProc) request(ctx context.Context, method string, params any) (json.RawMessage, error) {
 	var raw json.RawMessage
 	if params != nil {
@@ -396,7 +397,9 @@ func (p *localProc) request(ctx context.Context, method string, params any) (jso
 		return nil, err
 	}
 	if len(m.Error) > 0 && string(m.Error) != "null" {
-		return nil, fmt.Errorf("%w: %s failed", ErrUnreachable, method)
+		var refused rpcError
+		_ = json.Unmarshal(m.Error, &refused)
+		return nil, refused.failure(scrubKeys(refused.Message, p.keys))
 	}
 	return m.Result, nil
 }
@@ -557,6 +560,24 @@ func (r *localRunner) drop(id string) {
 	}
 }
 
+// dropUnused stops the server of id unless another request waits for its answer: after a request that was given up, a
+// server that hangs is started anew and one that serves another chat goes on.
+func (r *localRunner) dropUnused(id string) {
+	r.mu.Lock()
+	p := r.procs[id]
+	r.mu.Unlock()
+	if p == nil {
+		return
+	}
+	p.mu.Lock()
+	unused := len(p.pending) == 0
+	p.mu.Unlock()
+	if unused {
+		p.stop()
+		r.forget(id, p)
+	}
+}
+
 // tailBuffer keeps the last few kilobytes written to it.
 type tailBuffer struct {
 	mu  sync.Mutex
@@ -579,8 +600,12 @@ func (s *Service) localSpecOf(srv Server, env map[string]string) localSpec {
 	for k, v := range srv.FixedEnv {
 		all[k] = v
 	}
+	keys := map[string]string{}
 	for k, v := range env {
 		all[k] = v
+		if !slices.ContainsFunc(srv.Env, func(f EnvField) bool { return f.Name == k && !f.Secret }) {
+			keys[k] = v
+		}
 	}
 	if !filepath.IsLocal(srv.ID) || filepath.Base(srv.ID) != srv.ID || srv.ID == "." || len(srv.Command) == 0 {
 		return localSpec{}
@@ -621,7 +646,7 @@ func (s *Service) localSpecOf(srv Server, env map[string]string) localSpec {
 	if len(expanded) == 0 || expanded[0] != srv.Command[0] {
 		return localSpec{}
 	}
-	return localSpec{executable: srv.Command[0], command: expanded[1:], env: all, dir: dir}
+	return localSpec{executable: srv.Command[0], command: expanded[1:], env: all, dir: dir, keys: keys}
 }
 
 // expandArgs puts the typed value of a field into the command line where an argument holds "{FIELD}": a server that

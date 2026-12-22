@@ -121,9 +121,10 @@ func (s *Service) withServer(ctx context.Context, id string, lookup func(string)
 			}
 			// A 401 is a refusal before anything was done: with a renewed token the operation goes once more.
 			if !retryRead && (try > 0 || srv.Auth != AuthOAuth || statusOf(err) != http.StatusUnauthorized) {
-				if srv.Transport == Stdio && errors.Is(err, ErrUnreachable) {
-					// Drop the broken process for the next independent request, not to replay this one.
-					runner.drop(srv.ID)
+				if srv.Transport == Stdio && ctx.Err() != nil {
+					// Given up: a server that hangs starts anew for the next request. One that stopped does so by itself,
+					// and one that answered with an error works.
+					runner.dropUnused(srv.ID)
 				}
 				if last = toolOutcome(err); statusOf(err) == http.StatusForbidden {
 					return nil, errToolRefused // one tool's rights say nothing about the sign-in
@@ -137,7 +138,7 @@ func (s *Service) withServer(ctx context.Context, id string, lookup func(string)
 			break
 		}
 		if srv.Transport == Stdio {
-			runner.drop(id)
+			runner.dropUnused(srv.ID)
 		}
 		select {
 		case <-ctx.Done():
