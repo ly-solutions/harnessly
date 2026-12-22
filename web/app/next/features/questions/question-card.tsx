@@ -132,7 +132,8 @@ const QuestionCard = ({
 
   // Ended somewhere else: the card leaves by itself; a quiet notice says how. The draft in the field stays.
   useEffect(() => {
-    if (end !== null && endedId !== null) toast(answeredByChat ? t('next.gate.doneByChat', { chat: answeredByChat }) : t(end));
+    if (end !== null && endedId !== null)
+      toast(answeredByChat ? t('next.gate.doneByChat', { chat: answeredByChat }) : t(end));
   }, [end, endedId, answeredByChat]);
 
   const items = shown?.items ?? [];
