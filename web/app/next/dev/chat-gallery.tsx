@@ -543,10 +543,10 @@ const history = (now: Ms): FeedItem[] => [
 /**
  * The rewind scenes. `counting`: the files are counted without end; `uncounted`: the first count does not make it, the
  * next does; `too-many`: the folder cannot be compared; `long`: the machine takes 20 s to go back; `refused`: it says no
- * after 6 s.
+ * after 6 s; `moving`: each count finds one more file.
  */
 type TRewindScene =
-  'idle' | 'busy' | 'no-snapshot' | 'counting' | 'uncounted' | 'too-many' | 'long' | 'refused';
+  'idle' | 'busy' | 'no-snapshot' | 'counting' | 'uncounted' | 'too-many' | 'long' | 'refused' | 'moving';
 const REWIND_TAKES: Partial<Record<TRewindScene, number>> = { long: 20_000, refused: 6000 };
 
 /** What came after the history in the rewind scenes: turns to go back over. */
@@ -1257,6 +1257,10 @@ const SCENES: Record<string, { title: string; build: (now: Ms) => IScene }> = {
   'rewind-refused': {
     title: 'Продолжить отсюда — машина отказала через 6 с',
     build: (now) => ({ items: [...history(now), ...laterTurns(now)], rewind: 'refused' }),
+  },
+  'rewind-moving': {
+    title: 'Продолжить отсюда — файлы меняются, пока выбирают',
+    build: (now) => ({ items: [...history(now), ...laterTurns(now)], rewind: 'moving' }),
   },
   rewound: {
     title: 'Откатено N ходов',
@@ -2140,6 +2144,12 @@ const SceneView = ({ build }: { build: (now: Ms) => IScene }) => {
                     { path: 'web/app/pay/form.ts', change: 'changed' },
                     { path: 'web/app/pay/tbank.ts', change: 'changed' },
                     { path: 'web/app/pay/log.ts', change: 'removed' },
+                    ...(rewindMode === 'moving'
+                      ? Array.from({ length: rewindCounts.current }, (_, i) => ({
+                          path: `web/app/pay/new-${i + 1}.ts`,
+                          change: 'removed' as const,
+                        }))
+                      : []),
                   ],
                   more: 0,
                 },

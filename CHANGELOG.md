@@ -180,6 +180,8 @@ All notable changes to this project are documented here. The format follows
 - An edit of an earlier message whose editor was closed says under the message that it is being sent, or why it was not.
   One that never reached the machine is not sent any more once the person has left the chat, and words written after it
   was sent are kept.
+- «Conversation and files» returns what the person was shown: a list of files that has grown old by the question or by
+  the answer is counted again, and one that has changed is shown before anything is returned.
 - Russian names in a zip made by Windows are readable whatever the language of the runtime: the old Cyrillic encoding is
   told from the Western one by the bytes of the archive's names, also when they happen to be valid UTF-8 («резюме.doc»).
   Only names too short to tell still follow `RUNTIME_LOCALE`: «да.txt» alone in an archive, or «ход.txt», whose bytes are

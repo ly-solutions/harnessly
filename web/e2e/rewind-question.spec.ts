@@ -75,3 +75,17 @@ test('an edit refused after its editor was closed says so under the message', as
   await page.getByRole('button', { name: 'Open the edit' }).click();
   await expect(ask.field).toHaveValue('Only the mapping, please');
 });
+
+test('a list of files that grew old is counted again before anything is returned', async ({ page }, info) => {
+  const ask = await open(page, 'rewind-moving');
+  await expect(page.getByText('web/app/pay/new-1.ts')).toBeVisible();
+  // The list is good for 10 s.
+  await page.waitForTimeout(11_000);
+  await ask.withFiles.click();
+  await expect(page.getByText('The files have changed while you were choosing')).toBeVisible();
+  await expect(page.getByText('web/app/pay/new-2.ts')).toBeVisible();
+  await expect(ask.field).toHaveCount(1);
+  await page.screenshot({ path: info.outputPath('moved.png') });
+  await ask.withFiles.click();
+  await expect(ask.field).toHaveCount(0);
+});

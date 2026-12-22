@@ -64,6 +64,8 @@ export const RewindActions = createContext<IRewindActions | null>(null);
 const EDITOR_EXIT_MS = 180;
 /** A rewind that takes longer than this says so, and that the editor may be closed. */
 const SENDING_SLOW_MS = 4000;
+/** A count of the files is good for this long, or for as long as it took: then what it says is checked again. */
+const COUNT_FRESH_MS = 10_000;
 /** A long press on the phone shows the action. */
 const LONG_PRESS_MS = 480;
 
@@ -74,7 +76,10 @@ const CHANGE_KEYS: Record<FileChange, string> = {
 } as const;
 
 type TPlanState =
-  { k: 'loading' } | { k: 'ready'; plan: RewindPlan } | { k: 'failed'; reason: string; final: boolean };
+  | { k: 'loading' }
+  /** `until`: when it is too old to act on; `moved`: it is not what the person agreed to a moment ago. */
+  | { k: 'ready'; plan: RewindPlan; until: number; moved: boolean }
+  | { k: 'failed'; reason: string; final: boolean };
 
 const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
@@ -86,6 +91,9 @@ const filesHint = (plan: TPlanState): string | null => {
   if (files.changes.length === 0) return t('next.rewind.filesSame');
   return plural(files.changes.length + files.more, 'next.rewind.filesWill');
 };
+
+/** What a person agrees to with the files choice. */
+const filesKey = ({ files }: RewindPlan): string => JSON.stringify(files && [files.changes, files.more]);
 
 interface IChoiceProps {
   /** How many turns go away; null when neither the feed nor the machine has said. */
@@ -100,7 +108,7 @@ interface IChoiceProps {
 const Choice = ({ turns, plan, sending, onPick, onRecount }: IChoiceProps) => {
   const stateId = useId();
   const withFiles = useRef<HTMLButtonElement>(null);
-  // The person counts again from the keyboard: the focus goes on to what the count opened.
+  // The person counts again, or the count is checked as they pick it: the focus goes on to what the count opened.
   const recounting = useRef(false);
   useEffect(() => {
     if (plan.k === 'failed') recounting.current = false;
@@ -138,7 +146,10 @@ const Choice = ({ turns, plan, sending, onPick, onRecount }: IChoiceProps) => {
         disabled={busy || files === null}
         aria-describedby={plan.k === 'ready' ? undefined : stateId}
         data-busy={(busy && sending.files) || undefined}
-        onClick={() => onPick(true)}
+        onClick={() => {
+          recounting.current = true;
+          onPick(true);
+        }}
       >
         <Icon name="history" size="sm" className="hx-rewind-choice__ic" />
         <span className="hx-rewind-choice__text">
@@ -147,7 +158,7 @@ const Choice = ({ turns, plan, sending, onPick, onRecount }: IChoiceProps) => {
         </span>
         <span className="hx-spin" aria-hidden="true" />
       </button>
-      <div className="hx-rewind-choice__count" data-k={plan.k}>
+      <div className="hx-rewind-choice__count" data-k={plan.k === 'ready' && plan.moved ? 'moved' : plan.k}>
         <span id={stateId} className="hx-rewind-choice__why" role="status">
           {plan.k === 'loading' && (
             <span className="hx-rewind-choice__counting" data-busy="true">
@@ -156,6 +167,7 @@ const Choice = ({ turns, plan, sending, onPick, onRecount }: IChoiceProps) => {
             </span>
           )}
           {plan.k === 'failed' && plan.reason}
+          {plan.k === 'ready' && plan.moved && t('next.rewind.filesMoved')}
         </span>
         {((plan.k === 'failed' && !plan.final) || (plan.k === 'loading' && recounted)) && (
           <button
@@ -250,27 +262,45 @@ const Editor = ({ turnId, text, closing, actions, onClose }: IEditorProps) => {
   const sending = actions.sending(turnId);
   const stop = usePending<'stop'>();
   const field = useRef<HTMLTextAreaElement>(null);
+  /** The files the person agreed to return, while a count checks that this is still what would change. */
+  const agreed = useRef<string | null>(null);
+
   const watch = useEffectEvent(() => actions.watch(turnId));
   useEffect(() => watch(), [turnId]);
 
   const words = draft.trim();
   const send = (files: boolean) => {
+    agreed.current = null;
     actions.rewind(turnId, words, files).then(onClose, () => undefined);
   };
 
   // The files are counted from the moment the editor opens, so the question has its answer by the time the words are
-  // ready; not while the agent works, for it would change them. What else the chat does meanwhile does not begin the
-  // count again, and an editor that closes ends it on the machine too.
+  // ready, and again when that is too old at the question or at the pick (another chat or the person's own editor
+  // writes to the folder too); not while the agent works, for it would change them. What else the chat does meanwhile
+  // does not begin the count again, and an editor that closes ends it on the machine too.
   const count = useEffectEvent((signal: AbortSignal) => actions.plan(turnId, signal));
+  const counted = useEffectEvent((p: RewindPlan, took: number) => {
+    const want = agreed.current;
+    agreed.current = null;
+    const same = want === null || want === filesKey(p);
+    setPlan({ k: 'ready', plan: p, until: Date.now() + Math.max(COUNT_FRESH_MS, took), moved: !same });
+    if (want !== null && same) send(true);
+  });
   const { busy } = actions;
   useEffect(() => {
-    if (busy) return;
+    if (busy) {
+      agreed.current = null;
+      return;
+    }
     const ctl = new AbortController();
+    const began = Date.now();
     count(ctl.signal).then(
-      (p) => !ctl.signal.aborted && setPlan({ k: 'ready', plan: p }),
-      (error: unknown) =>
-        !ctl.signal.aborted &&
-        setPlan({ k: 'failed', reason: reasonOf(error), final: error instanceof FilesNotComparable }),
+      (p) => !ctl.signal.aborted && counted(p, Date.now() - began),
+      (error: unknown) => {
+        if (ctl.signal.aborted) return;
+        agreed.current = null;
+        setPlan({ k: 'failed', reason: reasonOf(error), final: error instanceof FilesNotComparable });
+      },
     );
     return () => {
       ctl.abort();
@@ -278,6 +308,9 @@ const Editor = ({ turnId, text, closing, actions, onClose }: IEditorProps) => {
     };
   }, [turnId, busy, attempt]);
   const recount = () => setAttempt((n) => n + 1);
+  /** Whether the list on screen may have become another since: the folder is not this chat's alone. */
+  const stale = () => plan.k === 'ready' && plan.plan.files !== null && Date.now() > plan.until;
+
   useEffect(() => {
     const el = field.current;
     if (!el) return;
@@ -296,10 +329,16 @@ const Editor = ({ turnId, text, closing, actions, onClose }: IEditorProps) => {
   };
   const ask = (open: boolean) => {
     const can = open && !!words && (!busy || isSending);
+    if (can && !asking && !isSending && stale()) recount();
+    if (!can) agreed.current = null;
     setAsking(can);
   };
   const pick = (files: boolean) => {
-    if (!isSending) send(files);
+    if (isSending) return;
+    if (files && plan.k === 'ready' && stale()) {
+      agreed.current = filesKey(plan.plan);
+      recount();
+    } else send(files);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === 'Escape') {

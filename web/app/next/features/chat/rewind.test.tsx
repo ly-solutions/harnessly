@@ -254,6 +254,73 @@ describe('the conversation goes back without the count of the files', () => {
   });
 });
 
+describe('the list of files is what will change now', () => {
+  const NEWER: RewindPlan = {
+    ...PLAN,
+    files: { at: 1, changes: [...PLAN.files!.changes, { path: 'other.go', change: 'removed' }], more: 0 },
+  };
+  const later = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+  const press = async (name: string) => {
+    fireEvent.click(screen.getByText(name));
+    await act(async () => {});
+  };
+  const withFiles = () => screen.getByText('Разговор и файлы').closest('button');
+  const editing = async () => {
+    const plan = vi.fn<IRewindActions['plan']>(() => Promise.resolve(PLAN));
+    const actions = actionsOf({ plan });
+    prompt(actions);
+    await press('Изменить и продолжить отсюда');
+    return { plan, actions };
+  };
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  it('counted again at the question when the words took long, not when they did not', async () => {
+    const { plan } = await editing();
+    await later(3000);
+    await press('Отправить');
+    expect(plan).toHaveBeenCalledTimes(1);
+    await press('Отправить');
+    await later(30 * 60_000);
+    let end: (p: RewindPlan) => void = () => undefined;
+    plan.mockImplementation(() => new Promise((resolve) => (end = resolve)));
+    await press('Отправить');
+    expect(plan).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText('src/pay.ts')).toBeNull();
+    expect(withFiles()?.disabled).toBe(true);
+    await act(async () => end(NEWER));
+    expect(screen.getByText('other.go')).toBeTruthy();
+    expect(withFiles()?.disabled).toBe(false);
+  });
+
+  it('checked as it is picked: the same list goes on by itself, another one is asked about', async () => {
+    const { plan, actions } = await editing();
+    await press('Отправить');
+    await later(60_000);
+    plan.mockImplementation(() => Promise.resolve(NEWER));
+    await press('Разговор и файлы');
+    expect(actions.rewind).not.toHaveBeenCalled();
+    expect(screen.getByText('other.go')).toBeTruthy();
+    expect(screen.getByText(/файлы изменились/).closest('[role="status"]')).toBeTruthy();
+    expect(document.activeElement).toBe(withFiles());
+    await later(60_000);
+    await press('Разговор и файлы');
+    expect(actions.rewind).toHaveBeenCalledExactlyOnceWith('t2', 'Покажи адаптер', true);
+  });
+
+  it('a question closed during the check sends nothing', async () => {
+    const { plan, actions } = await editing();
+    await press('Отправить');
+    await later(60_000);
+    let end: (p: RewindPlan) => void = () => undefined;
+    plan.mockImplementation(() => new Promise((resolve) => (end = resolve)));
+    await press('Разговор и файлы');
+    await press('Отправить');
+    await act(async () => end(PLAN));
+    expect(actions.rewind).not.toHaveBeenCalled();
+  });
+});
+
 describe('an edit that takes its time', () => {
   const edit = () => fireEvent.click(screen.getByText('Изменить и продолжить отсюда'));
   const press = async (name: string) => {
