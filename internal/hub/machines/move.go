@@ -101,6 +101,8 @@ func (s *Service) move(w http.ResponseWriter, r *http.Request, p *auth.Principal
 		return err
 	}
 	if !plan.Noop {
+		// The link holds the machine of the old tenant: it dials again and is read anew.
+		s.reg.Reconnect(id)
 		s.events.PublishJSON(from.SpaceID, "machineRemoved", map[string]string{"machineId": id}, false)
 		if m, err := st.MachineByID(ctx, id); err == nil {
 			s.Publish(ctx, m)

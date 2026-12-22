@@ -510,9 +510,22 @@ func (s *Service) Publish(ctx context.Context, m store.Machine) {
 	s.events.PublishMachine(fresh.SpaceID, fresh.ID, "machine", map[string]any{"machine": v}, false)
 }
 
+// spaceNow is the space the machine is in now. An event comes with the machine as it was read when its link dialed or
+// its operation began: it may have been claimed or moved since, and the space it left must not be told. "" when the
+// machine has no space or could not be read.
+func (s *Service) spaceNow(ctx context.Context, id string) string {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	m, err := s.db.S().MachineByID(ctx, id)
+	if err != nil {
+		return ""
+	}
+	return m.SpaceID
+}
+
 // PublishJob tells the owners of the machine's space about a step of an install.
 func (s *Service) PublishJob(m store.Machine, job json.RawMessage) {
-	if m.SpaceID == "" {
+	if m.SpaceID = s.spaceNow(context.Background(), m.ID); m.SpaceID == "" {
 		return
 	}
 	s.events.PublishMachine(m.SpaceID, m.ID, "job", map[string]any{"machineId": m.ID, "job": job}, true)
@@ -520,7 +533,7 @@ func (s *Service) PublishJob(m store.Machine, job json.RawMessage) {
 
 // PublishLogin tells the owners about a change of an agent login.
 func (s *Service) PublishLogin(m store.Machine, login json.RawMessage) {
-	if m.SpaceID == "" {
+	if m.SpaceID = s.spaceNow(context.Background(), m.ID); m.SpaceID == "" {
 		return
 	}
 	s.events.PublishMachine(m.SpaceID, m.ID, "login", map[string]any{"machineId": m.ID, "login": login}, true)

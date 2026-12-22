@@ -398,6 +398,8 @@ func (s *Service) claimLocal(w http.ResponseWriter, r *http.Request, t *tenant.C
 		return httpx.ErrNotFound
 	}
 	m.SpaceID, m.CreatedBy = spaceID, p.User.ID
+	// The link holds the machine as nobody's: it dials again and is read with its space and owner.
+	s.reg.Reconnect(m.ID)
 	s.auth.Audit(ctx, p.User.ID, "machine_claimed", r, m.ID+" "+spaceID)
 	v, err := s.View(ctx, m)
 	if err != nil {

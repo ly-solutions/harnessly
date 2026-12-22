@@ -191,7 +191,7 @@ func (s *Service) publishOp(ctx context.Context, m store.Machine, op store.Machi
 
 // emit sends a live event of a machine to its organization (Deps.Publisher), or to its space's stream without one.
 func (s *Service) emit(ctx context.Context, m store.Machine, kind string, data any) {
-	if m.SpaceID == "" {
+	if m.SpaceID = s.spaceNow(ctx, m.ID); m.SpaceID == "" {
 		return
 	}
 	if s.pub != nil {

@@ -1,11 +1,15 @@
 package orgs_test
 
 import (
+	"strings"
 	"testing"
+
+	"github.com/coder/websocket"
 
 	"github.com/ly-solutions/harnessly/internal/hub/hubtest"
 	"github.com/ly-solutions/harnessly/internal/hub/machines"
 	"github.com/ly-solutions/harnessly/internal/hub/store"
+	"github.com/ly-solutions/harnessly/internal/hubproto"
 )
 
 // Moving a machine to another tenant (GitHub issue 28): rights in both tenants, the machine keeps its identity, the old
@@ -166,6 +170,25 @@ func TestMachineMoveKeepsIdentityAndRevokesAccess(t *testing.T) {
 	}
 	if r := c.vera.Do("GET", "/api/machines/"+c.machine, nil); r.Code == 200 {
 		t.Fatalf("a member of the old tenant still sees it")
+	}
+}
+
+// A machine that is online moves: its link dials again, and its events go to the new tenant, not to the old one.
+func TestMovedMachineTellsItsNewTenant(t *testing.T) {
+	a := newAcme(t)
+	m := a.anna.Machine(a.tenant, nil)
+	was, now := a.anna.Events(a.tenant), a.anna.Events(a.otherTenant)
+	if r := a.anna.Do("POST", "/api/machines/"+m.MachineID+"/move", map[string]any{"tenantId": a.otherTenant}); r.Code != 200 {
+		t.Fatalf("move: %s", r)
+	}
+	if code := m.WaitClosed(); code != websocket.StatusGoingAway {
+		t.Errorf("the link closed with %d, want %d: the agent dials again", code, websocket.StatusGoingAway)
+	}
+	m.Connect()
+	m.Emit(map[string]any{"event": hubproto.EventLogin, "login": hubproto.Login{ID: strings.Repeat("a", 32), Provider: "claude", State: "waiting"}})
+	now.Await("the login event", func(e hubtest.Event) bool { return e.Name == "login" })
+	if got := was.Named("login"); len(got) != 0 {
+		t.Errorf("the old tenant was told of a sign-in: %v", got)
 	}
 }
 
