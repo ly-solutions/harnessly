@@ -20,6 +20,10 @@ All notable changes to this project are documented here. The format follows
 - The shared `/hook` of automations and merging or closing merge requests with the hub's token are for operators:
   administrators, everybody who had a rule at the upgrade, and `HUB_AUTOMATIONS_OPERATORS`.
 
+- An API connection whose address holds its key (a Telegram bot's) no longer names it in an error: a refused
+  `api_request` path answered with the whole address, so the token reached the agent and the chat. A bot token that was
+  shown this way should be replaced.
+
 ### Added
 
 - A delegated chat that stops on a permission card or a question can be answered by the chat that delegated it
@@ -77,6 +81,14 @@ All notable changes to this project are documented here. The format follows
   options, the time limit — and no longer advises to answer with `send_to_conversation`, which only queued a message behind
   the card. An unanswered card is told once more before the agent's CLI stops waiting, when that moment is known.
 - A structured question of Codex or Antigravity carries the turn it was asked in; without one the page dropped the event.
+- Connections stop asking for a sign-in that is not needed: one tool the account may not use (403), a declined consent for
+  more scopes and a token endpoint that does not answer leave the connection as it is, and a spent GitHub rate limit is
+  not a refused token. A token the service revoked now shows on the page also when agents reach the server directly.
+- «Sign in» works again after a service forgot harnessly's OAuth client, and a refresh is not lost when its chat stops.
+- A wrong argument to a local MCP server, or one stopped call, no longer ends the calls of the other chats, and the agent
+  gets the reason. Local Yandex servers start with a renewed token.
+- Without an inbox app, events of mail, calendars and feeds no longer wait three days for it and warn of a loss.
+- A Linear link opens only on the connection of its own workspace.
 - Beside a design or an app's space the agent's `open` no longer brings the shut right pane out over the screen the
   person is on: the tab waits behind with a dot.
 - An agent asked to write to a teammate's agent looks in `harnessly peers`: the harnessly MCP server's
