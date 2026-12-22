@@ -1,6 +1,7 @@
 package main
 
 import (
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +12,37 @@ import (
 	"github.com/ly-solutions/harnessly/internal/design"
 	"github.com/ly-solutions/harnessly/internal/design/ownengine"
 )
+
+// A board draws itself with the engine, which asks for React at the root of the site while the page runs.
+func TestDesignCheckServesTheEngine(t *testing.T) {
+	root := t.TempDir()
+	lib := design.New(design.Config{DataDir: t.TempDir(), LibraryDir: root, Offline: true, Texts: design.Texts{Tag: "test-design", CLI: "acme"}})
+	defer lib.StopWatching()
+	defer lib.StopServer()
+	if err := os.MkdirAll(filepath.Join(root, "demo", design.ProjectDirname), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	port, err := lib.EnsureServer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	base, stop, err := designCheckPreview(port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stop()
+	site, _, _ := strings.Cut(base, "/m/check/")
+	for _, at := range []string{site, base} {
+		res, err := http.Get(at + "/__vendor/react@18.3.1.js")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = res.Body.Close()
+		if res.StatusCode != http.StatusOK {
+			t.Errorf("React at %s: %d", at, res.StatusCode)
+		}
+	}
+}
 
 func TestDesignCheckPathSandbox(t *testing.T) {
 	if testing.Short() {
