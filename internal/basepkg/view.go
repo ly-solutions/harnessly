@@ -53,6 +53,8 @@ type Look struct {
 	HasService bool
 	Inbox      Inbox
 	Voice      Voice
+	// Own is how the runtime's own tools stand (own.go), for the items it brings here itself; without a service only.
+	Own map[string]ItemState
 	// Snap as in Installer.
 	Snap func(string) bool
 }
@@ -90,6 +92,13 @@ func MakeView(l Look) View {
 			line.Status, line.Message, line.Host = s.Status, s.Message, s.Host
 		default:
 			line.Status = Missing
+			if s, ok := l.Own[it.ID]; ok {
+				// The runtime brings it itself: the person is asked for nothing unless that failed.
+				line.Status, line.Message, line.Host = s.Status, s.Message, s.Host
+				if s.Status != Failed && s.Status != NoAccess {
+					break
+				}
+			}
 			line.Command = Command(l.Manager, []Item{it})
 			if line.Command != "" && !it.Optional {
 				missing = append(missing, it)

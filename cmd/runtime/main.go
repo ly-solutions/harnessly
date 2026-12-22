@@ -23,6 +23,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/agents"
 	"github.com/ly-solutions/harnessly/internal/agents/codex"
 	"github.com/ly-solutions/harnessly/internal/apps"
+	"github.com/ly-solutions/harnessly/internal/basepkg"
 	"github.com/ly-solutions/harnessly/internal/delegation"
 	"github.com/ly-solutions/harnessly/internal/design"
 	"github.com/ly-solutions/harnessly/internal/designrec"
@@ -200,11 +201,12 @@ func build(cfg gate.Config) (*runtimeGate, error) {
 			Prefix:       env("RUNTIME_SESSION_PREFIX", "hs-"),
 			LegacyPrefix: os.Getenv("RUNTIME_LEGACY_SESSION_PREFIX"),
 		},
-		ConfigFile: tmuxConfigFile(cfg),
-		PaneBinDir: paneBinDir(home),
-		Nice:       tmux.ParseNiceness(nice, niceSet),
-		Home:       home,
-		PaneEnv:    paneEnv,
+		ConfigFile:  tmuxConfigFile(cfg),
+		PaneBinDir:  paneBinDir(home),
+		PaneBinLast: basepkg.OwnBin(cfg.DataDir),
+		Nice:        tmux.ParseNiceness(nice, niceSet),
+		Home:        home,
+		PaneEnv:     paneEnv,
 	})
 	// Without a previous runtime to write the Codex launcher, this one does, and needs a folder and a variable for it:
 	// the environment's, else the defaults, so Codex works with no configuration.
@@ -713,6 +715,7 @@ func main() {
 	if err != nil {
 		fail(err)
 	}
+	ownToolsOnPath(cfg.DataDir)
 	// The apps' permissions, off unless RUNTIME_APPS_PERMISSIONS=on (internal/apps permissions.go).
 	apps.PermissionsFromEnv()
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)

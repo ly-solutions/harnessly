@@ -417,6 +417,7 @@ Run only trusted cells. The machine agent treats notebook routes as terminal acc
 | `RUNTIME_VOICE_WHISPER_BIN` | a `whisper-server` of your own for the built-in engine |
 | `RUNTIME_VOICE_THREADS` | processors the built-in engine may use (default: up to 4) |
 | `RUNTIME_VOICE_DOWNLOAD` | `off` never touches the network: only files that are already in place are used |
+| `RUNTIME_OWN_TOOLS` | `off` keeps the runtime from fetching Node.js, ripgrep and jq into its own folder on a machine without the root service of the base package ([hub/machine.md](hub/machine.md)) |
 | `RUNTIME_VOICE_PREFETCH` | `1` fetches the model when the runtime starts, not at the first dictation |
 | `RUNTIME_VOICE_CALL_URL`, `RUNTIME_VOICE_LIVE_URL` | for tests: a fake of the live voice endpoints on this machine; both must be loopback addresses, else OpenAI's own are used |
 | `RUNTIME_VOICE_EDIT_MODEL`, `RUNTIME_VOICE_EDIT_GPT` | the fast model of quick voice edits, and the ChatGPT model that plans them when the plan's lightest one is not wanted |
