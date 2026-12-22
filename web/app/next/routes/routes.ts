@@ -76,6 +76,10 @@ export const resolveSettingsSection = (raw: string | null | undefined): Settings
   return SETTINGS_SECTIONS.find((id) => id === mapped) ?? null;
 };
 
+/** A part of the page «Environment» with an address of its own (`/settings/env#browser`): the page opens at it. */
+export const ENV_PART = { browser: 'browser' } as const;
+export type TEnvPart = (typeof ENV_PART)[keyof typeof ENV_PART];
+
 /** Sections that take a sub-item path (`/settings/<section>/<item>`). */
 const ITEM_SECTIONS = new Set<SettingsSection>(['connections', 'models', 'hosts']);
 
@@ -147,9 +151,15 @@ export type TRoute =
   | { kind: typeof ROUTE.dot }
   /**
    * `connect`: Connections opens with this address already found, to sign in to it (`?connect=`). `item`: the page of one
-   * service in Connections, `/settings/connections/:item` — a catalog id or the id of a server the person has.
+   * service in Connections, `/settings/connections/:item` — a catalog id or the id of a server the person has. `part`: the part of «Environment» the page opens at (`#browser`).
    */
-  | { kind: typeof ROUTE.settings; section: SettingsSection | null; connect?: string; item?: string }
+  | {
+      kind: typeof ROUTE.settings;
+      section: SettingsSection | null;
+      connect?: string;
+      item?: string;
+      part?: TEnvPart;
+    }
   /** A conversation with ChatGPT (internal/chatgpt): `/chatgpt/:id`, `?m=` the machine it is kept on. */
   | { kind: typeof ROUTE.chatgpt; id: string; machine?: string };
 
@@ -290,7 +300,14 @@ export const parseRoute = (path: string): TRoute => {
     const item = section && ITEM_SECTIONS.has(section) ? settings[2] : undefined;
     // A path below a section is home, except for Connections service, Models provider, or Hosts machine pages.
     if (!section || (settings[2] && !item)) return HOME;
-    return { kind: ROUTE.settings, section, ...(connect ? { connect } : {}), ...(item ? { item } : {}) };
+    const part = section === 'env' ? Object.values(ENV_PART).find((id) => id === hashOf(path)) : undefined;
+    return {
+      kind: ROUTE.settings,
+      section,
+      ...(connect ? { connect } : {}),
+      ...(item ? { item } : {}),
+      ...(part ? { part } : {}),
+    };
   }
   const appDoc = APP_DOC_RE.exec(pathname);
   if (appDoc?.[1]) {
@@ -423,6 +440,7 @@ export const routePath = (route: TRoute): string => {
           /%3A/gi,
           ':',
         );
+      if (route.section === 'env' && route.part) return `/settings/env#${route.part}`;
       return route.section ? `/settings/${route.section}` : '/settings';
     default:
       return '/';

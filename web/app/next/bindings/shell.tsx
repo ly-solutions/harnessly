@@ -2214,6 +2214,7 @@ const Shell = ({ owner }: IShellProps) => {
           section={route.section}
           connect={route.connect}
           item={route.item}
+          part={route.part}
           name={name ?? login}
           onLearn={() => openScreen({ kind: ROUTE.learn })}
           onLeave={phone ? () => setDrawerOpen(true) : () => navigate(lastNonSettingsRef.current)}

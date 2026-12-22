@@ -3,7 +3,7 @@ import MenuPanel, { MenuRoot, useMenuActions } from '@/next/ui/menu-panel';
 import Icon from '@/next/ui/icon';
 import { useEffect, useState } from 'react';
 import type { MachineId } from '@/next/protocol/v2';
-import { goTo, ROUTE } from '@/next/routes/routes';
+import { ENV_PART, goTo, ROUTE } from '@/next/routes/routes';
 import Modal from '@/next/features/shell/modal';
 import { bp, profileName } from './profile-fields';
 import { changeProfile, loadConversationProfiles, type IConversationProfiles } from './profiles-api';
@@ -112,7 +112,7 @@ export function ProfilePicker({
           <Menu.Separator className="hx-cmenu__sep" />
           <Menu.Item
             className="hx-cmenu__item"
-            onClick={() => goTo({ kind: ROUTE.settings, section: 'env' })}
+            onClick={() => goTo({ kind: ROUTE.settings, section: 'env', part: ENV_PART.browser })}
           >
             <Icon name="settings" size="sm" />
             {bp('settings')}
