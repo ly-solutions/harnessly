@@ -2218,9 +2218,42 @@ func (c *conv) typeJob(job *outbox.Job, pane typist.Pane, now time.Time) {
 var ErrResumeBlocked = errors.New("the tab's terminal is busy")
 
 func (c *conv) resume(now time.Time) {
-	if c.d.Launcher != nil && c.resumeRecord(c.rec, now) == nil {
-		c.resumed(now)
+	if c.d.Launcher == nil {
+		return
 	}
+	record, instead := c.rec, c.goneModelsHeir()
+	if instead != nil {
+		record.Model = instead
+	}
+	if c.resumeRecord(record, now) != nil {
+		return
+	}
+	if instead != nil {
+		c.dropPending()
+		c.applied(instead, now)
+	}
+	c.resumed(now)
+}
+
+// goneModelsHeir is the model the person picked for a chat whose own its profile no longer lists (the vendor retired
+// it): nothing starts on the old one, so the agent comes back on the new one instead of taking it at its prompt, which
+// would never be. nil when the chat's model is still there or no other that fits waits.
+func (c *conv) goneModelsHeir() *wire.Model {
+	cur, p := c.rec.Model, c.rec.PendingModel
+	if cur == nil || cur.Profile == "" || p == nil || c.d.Profiles == nil {
+		return nil
+	}
+	if _, listed := c.d.Profiles.Model(cur.Profile, cur.ID); listed {
+		return nil
+	}
+	if c.modelFits(wire.ModelCmd{Model: p.ID, Effort: p.Effort, Ultracode: &p.Ultracode, Fast: &p.Fast}) != "" {
+		return nil
+	}
+	next := wire.Model{ID: p.ID, Effort: p.Effort, Profile: cur.Profile, Ultracode: p.Ultracode, Fast: p.Fast, Permission: p.Permission}
+	if next.Permission == "" {
+		next.Permission = cur.Permission
+	}
+	return &next
 }
 
 func (c *conv) resumeRecord(record wire.Conversation, now time.Time) error {

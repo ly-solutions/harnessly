@@ -136,6 +136,8 @@ type fakeLauncher struct {
 	err      error
 	// resumeErr is what Resume answers; nil resumes.
 	resumeErr error
+	// refuseModel is a model no Resume starts on.
+	refuseModel string
 	// ended are the sessions EndSession was asked to end.
 	ended []string
 }
@@ -148,6 +150,9 @@ func (l *fakeLauncher) Launch(req LaunchRequest) error {
 }
 func (l *fakeLauncher) Resume(c wire.Conversation) error {
 	l.resumed = append(l.resumed, c.ID)
+	if l.refuseModel != "" && c.Model != nil && c.Model.ID == l.refuseModel {
+		return fmt.Errorf("not resumed: unknown model")
+	}
 	return l.resumeErr
 }
 

@@ -235,7 +235,8 @@ event (`prompt_state`, `message_upsert`); the page never decides that a message 
     in a turn, asking, not started (stopped, gone, still starting) — is never refused for it: the answer is `accepted`
     at once with the change on the record as `pendingModel {id, effort, ultracode?, since, applying}`, and the runtime applies it
     at the first moment the agent is at its prompt, before the next queued message is typed (an agent not started: right
-    after the launch a message brings about, before that message). The latest ask replaces the one waiting; asking for
+    after the launch a message brings about, before that message). A stopped chat whose own model its profile no longer
+    lists comes back on the waiting one, which moves to `model` with the resume. The latest ask replaces the one waiting; asking for
     the model the agent runs on takes it back. An applied change moves `model` and adds `{at, from, to}` to `modelLog`
     (the last 20), which the feed draws where it happened. An effort the model does not take is
     `refused{option-unknown}`, a Codex conversation `refused{unsupported}`; the record keeps the old model on any
