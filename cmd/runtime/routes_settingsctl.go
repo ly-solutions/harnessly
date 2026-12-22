@@ -151,6 +151,14 @@ func deliveryOf(d wire.DelegationSettings) wire.DelegationDelivery {
 	return wire.DelegationTurn
 }
 
+// answersOf is who answers the cards of delegated chats: the one set, else only the person.
+func answersOf(d wire.DelegationSettings) wire.DelegationAnswers {
+	if d.ParentAnswers() {
+		return wire.AnswersParent
+	}
+	return wire.AnswersPerson
+}
+
 // runtimeSettingValues are the runtime settings as the catalog's values, by key.
 func runtimeSettingValues(s wire.RuntimeSettings) map[string]string {
 	del := s.DelegationOf()
@@ -161,6 +169,7 @@ func runtimeSettingValues(s wire.RuntimeSettings) map[string]string {
 		"runtime.delegation.maxChildren": strconv.Itoa(del.MaxChildren),
 		"runtime.delegation.anyChat":     boolOnOff(del.AnyChat),
 		"runtime.delegation.delivery":    string(deliveryOf(del)),
+		"runtime.delegation.answers":     string(answersOf(del)),
 	}
 }
 
@@ -284,6 +293,24 @@ func settingsItems(d deps) []settingsctl.Item {
 			return change(func(s *wire.RuntimeSettings) {
 				del := s.DelegationOf()
 				del.Delivery = wire.DelegationDelivery(v)
+				s.Delegation = &del
+			})
+		}})
+	items = append(items, settingsctl.Item{Key: "runtime.delegation.answers", Section: delegation, Kind: settingsctl.KindEnum,
+		Title: locale.Pick("Who answers the cards of a delegated chat", "Кто отвечает на карточки порученного чата"),
+		Description: locale.Pick("A delegated chat that asks for a permission or an answer: «person» leaves the card to you; «parent» also lets the chat that delegated it allow that one call, refuse it with a reason or pick an answer. It never gives a standing permission, and a chat that must itself ask cannot allow. Plans, sign-in, secrets, payments and consents always stay with you. The chat shows who answered.",
+			"Порученный чат просит разрешение или задаёт вопрос: «person» — карточка ждёт вас; «parent» — ответить может и чат, который поручил работу: разрешить один этот вызов, отказать с причиной или выбрать ответ. Постоянных разрешений он не даёт, а чат, который сам обязан спрашивать, разрешить не может. Планы, вход, секреты, оплата и согласия всегда остаются за вами. В чате видно, кто ответил."),
+		Options: func() []settingsctl.Option {
+			return []settingsctl.Option{
+				{Value: string(wire.AnswersPerson), Label: locale.Pick("only me", "только я")},
+				{Value: string(wire.AnswersParent), Label: locale.Pick("the delegating chat too", "и поручивший чат")},
+			}
+		},
+		Get: runtimeValue("runtime.delegation.answers"),
+		Set: func(v string) error {
+			return change(func(s *wire.RuntimeSettings) {
+				del := s.DelegationOf()
+				del.Answers = wire.DelegationAnswers(v)
 				s.Delegation = &del
 			})
 		}})

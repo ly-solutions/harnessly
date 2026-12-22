@@ -30,6 +30,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/jsvalue"
 	"github.com/ly-solutions/harnessly/internal/livesession"
 	"github.com/ly-solutions/harnessly/internal/looks"
+	"github.com/ly-solutions/harnessly/internal/mcpconn"
 	"github.com/ly-solutions/harnessly/internal/mcpserver"
 	"github.com/ly-solutions/harnessly/internal/mediagen"
 	"github.com/ly-solutions/harnessly/internal/paneauto"
@@ -78,8 +79,9 @@ func newDelegation(v *v2Live, settings wire.RuntimeSettingsStore) *delegation.Se
 			}
 			return out
 		},
-		Self:  peerSelf(os.Getenv),
-		Roles: roleMarker(v),
+		Self:    peerSelf(os.Getenv),
+		Roles:   roleMarker(v),
+		MCPRead: mcpconn.ReadOnlyNamedCall,
 		Permission: func(conv string) wire.PermissionMode {
 			rec, ok := v.rt.Record(conv)
 			if !ok {

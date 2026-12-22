@@ -469,6 +469,7 @@ var toolWords = map[string]string{
 	"delegate_task":        "поручаю часть другому агенту",
 	"wait_conversation":    "жду поручение",
 	"read_conversation":    "читаю поручение",
+	"answer_gate":          "отвечаю на запрос порученного чата",
 	"chrome_navigate":      "открываю страницу в браузере",
 	"chrome_screenshot":    "смотрю на страницу",
 	"chrome_click":         "нажимаю в браузере",

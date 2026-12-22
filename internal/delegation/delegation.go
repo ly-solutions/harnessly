@@ -11,6 +11,7 @@ package delegation
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -58,6 +59,8 @@ type Conversations interface {
 	DeliverPeer(ctx context.Context, convID, clientID, text string, steer bool) wire.CmdResult
 	DeliverPeerAtOnce(ctx context.Context, convID, clientID, text string) wire.CmdResult
 	PeerOutcome(ctx context.Context, convID, clientID string, wait time.Duration) convo.PeerOutcome
+	Gate(ctx context.Context, convID, gateID string) (convo.GateAsk, bool)
+	AnswerGate(ctx context.Context, convID string, m convo.GateReply) convo.GateResult
 }
 
 // Deliver is when the sender of a message wants the other agent to have it.
@@ -123,6 +126,9 @@ type Service struct {
 	// Permission is the permission mode a chat runs in, its own or the machine's default. A task's check is a command
 	// the runtime runs, so only chats that run without asking may set or trigger one; nil takes every chat for asking.
 	Permission func(conv string) wire.PermissionMode
+	// MCPRead tells an MCP call that only reads by its name and arguments (mcpconn.ReadOnlyNamedCall): any other waits
+	// for the person when its card stands in a delegated chat (gates.go). nil knows none.
+	MCPRead func(tool string, args json.RawMessage) bool
 
 	pace   pace
 	boards boards
@@ -773,6 +779,10 @@ type Result struct {
 	// ran out; Held: background work still ran when the parent was told.
 	Marker       string
 	GaveUp, Held bool
+	// Gate is the permission or the question the chat stands on, in words for the one who is told, with what that chat
+	// may do about it (gateText); "" when it stands on none. Again: it was told before and nobody answered.
+	Gate  string
+	Again bool
 }
 
 // Wait blocks until the chat finishes what it was last given, needs the person, ends, or the timeout passes.
@@ -800,6 +810,9 @@ func (s *Service) Wait(ctx context.Context, callerID, id string, timeout time.Du
 	for {
 		if o := outcome(rec, asked); o != "" {
 			if r, ok := s.waited(ctx, rec, o); ok {
+				if o == NeedsPerson && s.descends(rec.ID, caller.ID) {
+					r.Gate = s.gateText(ctx, caller, rec)
+				}
 				return r, nil
 			}
 		}
@@ -889,12 +902,12 @@ func (s *Service) Observe(rec wire.Conversation) {
 		at := rec.Limited.At
 		s.wake(rec, page, fmt.Sprintf("limit:%d", int64(at)), Result{Conv: rec, Outcome: Limited})
 	}
-	// A chat two levels down that waits for the person reaches the root too: the person sits there, and the chat in
-	// between can neither grant a permission nor reach the person itself.
+	// A chat two levels down that waits reaches the root too: the person sits there, and the chat in between may be one
+	// that cannot answer.
 	if rec.Limited != nil {
 		s.tellRoot(rec, page, fmt.Sprintf("limit:%d", int64(rec.Limited.At)), Limited)
 	} else if o == NeedsPerson {
-		s.tellRoot(rec, page, needKey(rec), NeedsPerson)
+		s.tellRoot(rec, page, s.gateKey(rec, needKey(rec), page.RootTold), NeedsPerson)
 	}
 	var held bool
 	if o == Done && rec.LastTurn != nil {
@@ -925,9 +938,9 @@ func (s *Service) Observe(rec wire.Conversation) {
 		if rec.Limited != nil {
 			return // the queue waits for the limit's reset, which the parent was told of above
 		}
-		// A question, a permission or a paused queue: the chat stands still until someone answers, and its parent may
-		// know the answer or tell the person.
-		key = needKey(rec)
+		// A question, a permission or a paused queue: the chat stands still until someone answers. Its parent may answer
+		// the gate when the person has set it so (gates.go), or tell the person.
+		key = s.gateKey(rec, needKey(rec), page.Woken)
 	case Ended:
 		// A terminal stopped on purpose (by the person, or for standing idle) is no news; an agent that died, never
 		// started or stopped on its own (its terminal fell off) is, unless its last turn was already reported.
@@ -996,6 +1009,7 @@ func (s *Service) tellRoot(rec wire.Conversation, page Page, key string, o Outco
 	r := Result{Conv: rec, Outcome: o}
 	if o == NeedsPerson {
 		r = s.result(ctx, rec, o)
+		r.Gate, r.Again = s.gateText(ctx, root, rec), isAgain(key)
 	}
 	if _, res := s.deliver(ctx, rec, root.ID, rootText(r, via), deliverStep); res.R == wire.ResultRefused {
 		s.Book.unclaimRoot(rec.ID, key, page.RootTold)
@@ -1012,6 +1026,11 @@ func (s *Service) wake(rec wire.Conversation, page Page, key string, r Result) {
 	if !ok || !s.Book.claim(rec.ID, key, MaxWakes) {
 		return
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if r.Outcome == NeedsPerson {
+		r.Gate, r.Again = s.gateText(ctx, parent, rec), isAgain(key)
+	}
 	text := wakeText(r)
 	if p, _ := s.Book.Get(rec.ID); p.Wakes >= MaxWakes {
 		text += fmt.Sprintf("\n\nThis chat has woken you %d times, the most it may: it will not wake you again. Use wait_conversation from now on.", MaxWakes)
@@ -1023,8 +1042,6 @@ func (s *Service) wake(rec wire.Conversation, page Page, key string, r Result) {
 	if r.Marker == MarkQuestion || r.Outcome == NeedsPerson {
 		how = deliverStep
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
 	if _, res := s.deliver(ctx, rec, parent.ID, text, how); res.R == wire.ResultRefused {
 		s.Book.unclaim(rec.ID, key, page.Woken)
 		if s.Log != nil {

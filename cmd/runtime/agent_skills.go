@@ -342,6 +342,8 @@ func delegationPromptText(agentName string) string {
 		"With several delegated chats, `wait_conversation` with id `all` waits for all of them in one call; " +
 		"`broadcast_children` with `deliver: \"now\"` stops all of them at once (their running commands are interrupted). " +
 		"A delegated chat writes to you and to the chats beside it mid-turn (`send_to_conversation`, id `parent`). " +
+		"A delegated chat that stands on a permission card or a question is told to you with what it asks: where the person allows it, " +
+		"`answer_gate` answers it (one call, never for good); a message does not, it waits behind the card. " +
 		"When the person drops a link to another chat of theirs, read it with `read_conversation` (its id or the link), " +
 		"not with the browser. When the person asks this chat only to " +
 		"coordinate (or not to do the work itself), call `coordinate_mode` with `on: true`.\n\n"

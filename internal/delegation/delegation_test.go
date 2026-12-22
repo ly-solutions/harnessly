@@ -36,6 +36,11 @@ type fakeConvs struct {
 	projects []wire.Project
 	n        int
 	now      func() time.Time
+	// gates are the gates the chats stand on, replies the answers other chats gave; reasonTold: the agent's channel
+	// takes the reason of a refusal (gates_test.go).
+	gates      map[string]convo.GateAsk
+	replies    []convo.GateReply
+	reasonTold bool
 }
 
 func newFake(now func() time.Time) *fakeConvs {
@@ -951,7 +956,7 @@ func TestConversationRef(t *testing.T) {
 }
 
 // A chat two levels down that waits for the person reaches the root as well as its parent, once: the person sits in
-// the root, and the chat in between cannot grant a permission.
+// the root, and the chat in between may be one that cannot answer.
 func TestAGrandchildWaitingForThePersonReachesTheRoot(t *testing.T) {
 	r := newTestRig(t)
 	child := r.delegated(map[string]any{"notify": true, "title": "Middle"})
@@ -971,7 +976,7 @@ func TestAGrandchildWaitingForThePersonReachesTheRoot(t *testing.T) {
 	}
 	told := r.convs.sent["tab-root"]
 	if len(told) != 1 || !strings.Contains(told[0], grandchild) || !strings.Contains(told[0], "«Middle»") ||
-		!strings.Contains(told[0], "only the person can grant") {
+		!strings.Contains(told[0], "say in your answer that this chat waits for them") || strings.Contains(told[0], "answer it with send_to_conversation") {
 		t.Fatalf("the root: %v", told)
 	}
 	// Its usage limit reaches the root once too.

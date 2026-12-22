@@ -16,8 +16,11 @@ func (c *cli) chat(args []string) error {
 	if len(args) > 0 && args[0] == "delete" {
 		return c.chatDelete(args[1:])
 	}
+	if len(args) > 0 && args[0] == "answer" {
+		return c.chatAnswer(args[1:])
+	}
 	if len(args) == 0 || args[0] != "test" {
-		return usageErr("harnessly chat read ID|URL [--before TURN] [-n N] | chat test ID|current [--off] | chat delete ID")
+		return usageErr("harnessly chat read ID|URL [--before TURN] [-n N] | chat test ID|current [--off] | chat delete ID | " + chatAnswerUsage)
 	}
 	off := false
 	rest := make([]string, 0, len(args))

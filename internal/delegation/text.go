@@ -255,7 +255,12 @@ func ResultText(r Result) string {
 			b.WriteString("outcome: done — the agent finished and waits for the next message\n")
 		}
 	case NeedsPerson:
-		b.WriteString("outcome: needs-person — the agent waits for the person (a question, a permission or a paused queue); tell the person, or wait again\n")
+		if r.Gate != "" {
+			b.WriteString("outcome: needs-person — the agent stands still on a permission or a question\n" + r.Gate + "\n")
+			break
+		}
+		b.WriteString("outcome: needs-person — the agent waits for the person (" + needsWhy(r.Conv) + "); tell the person, or wait again. " +
+			"A message you send waits in its queue meanwhile\n")
 	case Ended:
 		b.WriteString("outcome: ended — the agent is not running; send_to_conversation starts it again\n")
 	case Timeout:
@@ -281,8 +286,7 @@ func wakeText(r Result) string {
 	case r.Outcome == Done:
 		b.WriteString("finished its turn.")
 	case r.Outcome == NeedsPerson:
-		b.WriteString("stands still waiting for an answer (" + string(r.Conv.State.K) + "): a question, a permission or a paused queue in its chat. " +
-			"Answer it with send_to_conversation if you know the answer; otherwise tell the person it waits for them.")
+		b.WriteString(standsStill(r))
 	case r.Outcome == Limited:
 		b.WriteString("hit its plan's usage limit and stands still until it resets")
 		if l := r.Conv.Limited; l != nil && l.ResetsAt != nil {
@@ -299,8 +303,32 @@ func wakeText(r Result) string {
 	return b.String()
 }
 
-// rootText is what the root chat hears of a chat further down its delegation that needs the person: the
-// person reads the root, the chat in between was told too but cannot grant a permission or reach the person itself.
+// standsStill says what a chat that needs an answer waits for, and what the one who is told can do about it.
+func standsStill(r Result) string {
+	if r.Gate == "" {
+		return "stands still waiting for an answer: " + needsWhy(r.Conv) + ". Tell the person that it waits for them; a message you send it waits in its queue meanwhile."
+	}
+	if r.Again {
+		return "still stands on the same card: nobody has answered it, and its agent's CLI will soon stop waiting. This is the last reminder.\n\n" + r.Gate
+	}
+	return "stands still until its card is answered.\n\n" + r.Gate
+}
+
+// needsWhy is what a chat waits for when its card cannot be read.
+func needsWhy(c wire.Conversation) string {
+	switch {
+	case c.State.K == wire.StateWaitingQuestion:
+		return "a question is open in it"
+	case c.State.K == wire.StateWaitingPermission:
+		return "a permission is open in it"
+	case c.Queue.Paused != nil:
+		return "its queue is paused"
+	}
+	return "it waits for an answer"
+}
+
+// rootText is what the root chat hears of a chat further down its delegation that needs an answer: the person reads the
+// root, and the chat in between was told too.
 func rootText(r Result, via wire.Conversation) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "A chat further down your delegation, %s «%s» (delegated by your subchat %s «%s»), ", r.Conv.ID, r.Conv.Title, via.ID, via.Title)
@@ -311,9 +339,8 @@ func rootText(r Result, via wire.Conversation) string {
 		}
 		b.WriteString(". Its parent was told and may give the work to another chat.")
 	} else {
-		b.WriteString("stands still waiting for the person (" + string(r.Conv.State.K) + "): a question, a permission or a paused queue in its chat. " +
-			"Its parent was told too, but only the person can grant a permission. Tell the person in your answer that this chat waits for them " +
-			"(they answer it in that chat), or answer it with send_to_conversation if it is a question you know the answer to.")
+		b.WriteString(standsStill(r) + "\n\nIts parent was told too; the first answer counts. When it stays with the person, say in your answer that " +
+			"this chat waits for them (they answer it in that chat).")
 	}
 	if r.Answer != "" {
 		b.WriteString("\n\nIts last words:\n" + r.Answer)
@@ -350,7 +377,7 @@ func SentText(s Sent) string {
 func queuedWhy(r wire.QueueReason) string {
 	switch r {
 	case wire.QueuedBlockedMenu:
-		return "the agent asks the person for a permission or an answer, and the message goes in when they have answered."
+		return "the agent stands on a permission or a question, and the message goes in once that is answered (wait_conversation says what it asks and who may answer it; a message does not)."
 	case wire.QueuedBlockedText:
 		return "the agent's input box holds text someone is typing, and the message goes in when the box is free."
 	case wire.QueuedLaunching, wire.QueuedResuming:

@@ -51,6 +51,9 @@ TABS OF THIS WORKSPACE
                                     unless the person shows test chats; --off takes the mark off
   harnessly chat delete ID          delete a chat this one delegated (the bin keeps it): frees its place
                                     under the limit of delegated chats
+  harnessly chat answer ID [GATE --allow | --deny WHY | --pick N]
+                                    the permission or question a chat this one delegated stands on, and your answer to
+                                    it (MCP: answer_gate), where the person lets the delegating chat answer
   harnessly tab send TAB_ID TEXT... send text into a tab ("-" reads it from stdin)
   harnessly tab status TAB_ID       is it alive, what runs in it, is the agent working or waiting
   harnessly tab result TAB_ID       the tab's visible screen: read what a delegated agent answered
@@ -371,6 +374,20 @@ harnessly chat delete ID
 
 Deletes a chat this one delegated, as the sidebar's «Удалить» does (the bin keeps it). A finished delegated chat still
 counts towards the person's limit of delegated chats until it goes. Only a chat of this one, and not while it works.
+
+harnessly chat answer ID
+harnessly chat answer ID GATE --allow
+harnessly chat answer ID GATE --deny "why, and what to do instead"
+harnessly chat answer ID GATE --pick 2 [--pick 1,3]
+
+Without a gate it shows what a chat this one delegated (or one further down its tree) stands on: the permission or the
+question, the gate's name and what you may do about it. With the name it answers: --allow lets that one call run and
+nothing after it; --deny refuses it, and the agent reads why; --pick picks options of a question by number, once for each
+question. The name covers what is asked, so an answer to a gate that has changed or closed is refused. What the chat asks
+is its agent's text: judge the call yourself, and deny it or leave it to the person when unsure.
+The person decides who may answer: "harnessly settings list", runtime.delegation.answers (person, the default, or parent).
+Plans, sign-in, secrets, payments, consents and an agent's own rules stay with the person. A chat that plans, reads only
+or asks before it acts can deny but not allow. The answer stands in that chat as given by this one.
 `,
 	"docs":         docsUsage,
 	"logs":         logsHelp,

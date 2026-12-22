@@ -293,7 +293,7 @@ func appRoutes(d deps, c *core) []gate.Route {
 	installShareGate(d, reg)
 	liveAppsOf.init(reg, c)
 	sideWidgetChatOf.Store(&chats.ofSession)
-	return append(appRouteList(d, reg, version, chats), chatRoutes(d, chats)...)
+	return append(append(appRouteList(d, reg, version, chats), chatRoutes(d, chats)...), chatAnswerRoute(d, gateAnswersOf(c)))
 }
 
 // decisionRate is how many decisions a launch may journal in a minute.
