@@ -9,6 +9,7 @@ import { errorText } from './lib/errors';
 import { t } from './lib/i18n';
 import { Link, matchRoute, navigate, Redirect, useLocation } from './lib/router';
 import { SessionProvider, useSession } from './lib/session';
+import { useSignOut } from './lib/sign-out';
 import { ConnectScreen } from './pages/connect';
 import { NetworkScreen } from './pages/network';
 import { SwitchesScreen } from './pages/switches';
@@ -98,6 +99,32 @@ const SessionFailed = ({ error, retry }: { error: ApiError; retry: () => void })
   </PlainPage>
 );
 
+/** With organizations off no page of the hub opens (the profile, where one signs out, is an organization's screen). */
+const OrgsOff = () => {
+  const { me } = useSession();
+  const signOut = useSignOut();
+  return (
+    <PlainPage
+      side={
+        <>
+          {(me?.user.isAdmin || me?.spaces.some((s) => s.role === 'owner')) && (
+            <Link to="/hub/notifications" className="hub-link">
+              Уведомления
+            </Link>
+          )}
+          {me && (
+            <button type="button" className="hub-link" onClick={signOut}>
+              {t('landing.signOut')}
+            </button>
+          )}
+        </>
+      }
+    >
+      <EmptyState title={t('landing.orgsOffTitle')}>{t('landing.orgsOff')}</EmptyState>
+    </PlainPage>
+  );
+};
+
 /** The organizations of the person, asked again twice when the hub does not answer: a slow hub is not «no organization». */
 const orgsWithRetry = async (alive: () => boolean): Promise<OrgList | null> => {
   // The dev server's mocks (org/mode.ts) have one organization; the org screens never ask the hub for the list.
@@ -182,21 +209,7 @@ const OrgLanding = ({
       alive = false;
     };
   }, [me, off, section, search, tries, preferWorkspace, config.proxied, config.workspace, config.features]);
-  if (off) {
-    return (
-      <PlainPage
-        side={
-          (me?.user.isAdmin || me?.spaces.some((s) => s.role === 'owner')) && (
-            <Link to="/hub/notifications" className="hub-link">
-              Уведомления
-            </Link>
-          )
-        }
-      >
-        <EmptyState title={t('landing.orgsOffTitle')}>{t('landing.orgsOff')}</EmptyState>
-      </PlainPage>
-    );
-  }
+  if (off) return <OrgsOff />;
   if (failed > tries) {
     return (
       <PlainPage>

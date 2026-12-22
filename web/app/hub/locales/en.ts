@@ -21,6 +21,7 @@ export const en: Record<Key, Entry> = {
   'landing.orgsFailed': 'The hub did not answer. Press Retry or reload the page in a minute.',
   'landing.orgsOffTitle': 'Organizations are off',
   'landing.orgsOff': 'Organizations are not enabled on this hub. Ask the administrator to turn them on.',
+  'landing.signOut': 'Sign out',
 
   // ---- formats
   'fmt.gb': '{n} GB',
