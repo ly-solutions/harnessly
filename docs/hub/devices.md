@@ -24,6 +24,17 @@ not shown.
 
 ## Pairing
 
+There are two desktop apps, and only they make a device; `harnessly connect` ([connect.md](../connect.md)) does not.
+
+- **Harnessly for Mac** (`native/cef`, Apple Silicon, macOS 14 or later, release `desktop-cef-nightly`) pairs the Mac by
+  itself once the person signs in to the hub in it, and gives agents the `computer_*`, `files_*` and `mac_browser_*`
+  tools ([INSTALL.md](../../native/cef/INSTALL.md)).
+- **The older desktop app** (`native/src`, release `desktop-latest`) is paired by hand, as below, and has only the tools
+  of the table «Rights».
+
+The device belongs to the account that signed in. An agent sees the devices of the account that linked its machine to
+the hub, so a Mac paired under another account is not found.
+
 1. The person opens Profile → «Устройства» inside the desktop app and presses «Подключить».
 2. `hub.device.begin` makes a new key and returns `{ name, os, arch, publicKey }`. Only macOS is supported; other
    systems get `unsupported`.
@@ -101,6 +112,7 @@ Errors the agent can get:
 | Error | Meaning |
 | --- | --- |
 | `devices_off` | The hub has no devices, or the switch is off for this person. |
+| `device_not_found` | The account has no paired Mac, or none by that name. A computer on Harnessly Connect is not one: the person signs in to this hub in Harnessly for Mac. |
 | `device_offline` | The app is not running, or the Mac is asleep. |
 | `grant_missing` | The right is not granted on the device. Tell the person what to turn on; don't look for another way in. |
 | `invalid` / `not_found` | Bad parameters, or a path outside the chosen folders. |

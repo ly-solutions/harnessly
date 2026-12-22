@@ -29,8 +29,12 @@ var desktopRequestID = regexp.MustCompile(`^[a-z2-7]{20}$`)
 
 var (
 	errDevicesOff = httpx.New(http.StatusNotFound, hubproto.DevicesOff, "Устройства выключены на хабе.")
-	errOpenMacApp = httpx.New(http.StatusNotFound, "device_not_found", "Откройте Harnessly на своём Маке.")
+	errOpenMacApp = httpx.New(http.StatusNotFound, "device_not_found", "К аккаунту не привязан ни один Мак. "+pairMacText)
 )
+
+// pairMacText is the next step when the account has no Mac: a laptop connected with `harnessly connect` was taken for one.
+const pairMacText = "Откройте на нём приложение Harnessly для Mac и войдите в этот хаб под тем же аккаунтом. " +
+	"Компьютер, подключённый через harnessly connect (Harnessly Connect), здесь не считается: он даёт чату терминал и файлы, а не экран и приложения."
 
 func desktopRequestWire(d store.DesktopRequest) hubproto.DesktopRequest {
 	return hubproto.DesktopRequest{

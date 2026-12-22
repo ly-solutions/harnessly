@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { calmPoll } from '@/next/core/net/calm-poll';
 import { t } from '@/next/i18n';
 import type { ConvId, MachineId } from '@/next/protocol/v2';
+import { MAC_APP_URL } from '@/next/features/update/shell-notice';
 import { appConfig } from '@/platform/config';
 import { DESKTOP_DEVICES_CHANGED } from './desktop-permissions';
 
@@ -59,6 +60,14 @@ function DesktopRequestCard({
       <div className="hx-gate__head">
         <strong className="hx-gate__title">{title}</strong>
       </div>
+      {!enable && (
+        <p className="hx-desktop-permission__reason">
+          {t('next.desktopRequest.openText')}{' '}
+          <a href={MAC_APP_URL} target="_blank" rel="noopener noreferrer">
+            {t('next.desktopRequest.download')}
+          </a>
+        </p>
+      )}
       {failed && <p role="alert">{t('next.desktopRequest.failed')}</p>}
       <div className="hx-gate__acts">
         <button type="button" className="hx-gate__btn" disabled={saving} onClick={() => void decide('deny')}>

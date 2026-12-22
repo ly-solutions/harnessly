@@ -12,6 +12,12 @@ Harnessly Connect  ◄── WebSocket ─────── claude (Claude Code
   CLI shim                                 hooks, MCP, memory stay on the server
 ```
 
+Connect is **not** the desktop app. It gives a chat the computer's shell and files, and its computers are kept by the
+runtime (`harnessly connect devices`). The screen, apps and browser of a Mac (`computer_*`, `files_*`, `mac_browser_*`,
+`harnessly desktop`) come from Harnessly for Mac, which is paired with the hub on its own
+([hub/devices.md](hub/devices.md#pairing)). A computer paired one way does not show up the other way: a Mac that is only
+on Connect answers `device_not_found` to those tools.
+
 ## On the laptop
 
 In harnessly run `harnessly connect code`. It prints one command per system, with a one-time code inside, good for

@@ -18,11 +18,19 @@ import (
 
 const devicesPath = "/api/cli/devices"
 
+// macAppURL is the release of the app that pairs itself and has the computer_* and files_* tools (native/cef).
+const macAppURL = "https://github.com/ly-solutions/harnessly/releases/tag/desktop-cef-nightly"
+
 const desktopHelp = `harnessly desktop list|screenshot|open|app|files|read|clipboard|call
 
 The person's Mac with the desktop app, reached through the hub with the app's window closed. The person pairs it and
-grants each right on the Mac itself (Settings → Devices): screen, browser, chosen folders, apps, clipboard; they can
-take any right away there or on the hub. Nothing here works without their right.
+grants each right on the Mac itself: screen, browser, chosen folders, apps, clipboard; they can take any right away
+there or on the hub. Nothing here works without their right.
+
+To pair: Harnessly for Mac (Apple Silicon, macOS 14 or later) pairs itself once the person signs in there to this hub
+with the account that owns this machine, and gives the computer_* and files_* tools. The older desktop app is paired
+in Profile → «Устройства» → «Подключить» inside it, and has only the commands below.
+A computer paired with "harnessly connect" is something else (a chat's shell and files): it is not listed here.
 
   harnessly desktop [list]                       id, name, online, rights, shared folders
   harnessly desktop screenshot [--out FILE]      the screen as JPEG; prints the file's path (open it with Read)
@@ -34,7 +42,8 @@ take any right away there or on the hub. Nothing here works without their right.
   harnessly desktop call TOOL [--params JSON]    any tool by name
   --device NAME|ID                               which Mac, when the person has several
 
-Errors: devices_off — devices are disabled on this hub; device_not_found — this account has no such paired Mac;
+Errors: devices_off — devices are disabled on this hub; device_not_found — this account has no such paired
+Mac (one in "harnessly connect devices" does not count);
 device_offline — the Mac sleeps or the app quit; grant_missing — the person did not allow it on the Mac: say so and do not look for another way.
 `
 
@@ -140,7 +149,10 @@ func (c *cli) deviceList() error {
 		return fail("the runtime answered something else than a device list")
 	}
 	if len(out.Devices) == 0 {
-		c.out("no desktop app paired: the person turns it on in the app's Settings → Devices\n")
+		c.out("no desktop app paired: the person installs Harnessly for Mac (%s; Apple Silicon, macOS 14 or later) and signs in there to this hub with the account that owns this machine\n", macAppURL)
+		if names := c.connectDevices(); len(names) > 0 {
+			c.out("%s: paired with Harnessly Connect (harnessly connect), which gives a chat the computer's shell and files, not its screen or apps. The desktop app is paired separately\n", strings.Join(names, ", "))
+		}
 		return nil
 	}
 	for _, d := range out.Devices {
@@ -158,6 +170,23 @@ func (c *cli) deviceList() error {
 		}
 	}
 	return nil
+}
+
+// connectDevices are the names of the computers paired with Harnessly Connect; none when the runtime does not say.
+func (c *cli) connectDevices() []string {
+	st, raw, err := c.call(http.MethodGet, "/api/cli/connect/devices", nil, nil)
+	var out struct{ Devices []struct{ ID, Name string } }
+	if err != nil || st != http.StatusOK || json.Unmarshal(raw, &out) != nil {
+		return nil
+	}
+	var names []string
+	for _, d := range out.Devices {
+		if d.Name == "" {
+			d.Name = d.ID
+		}
+		names = append(names, d.Name)
+	}
+	return names
 }
 
 func (c *cli) deviceCall(f *flags, tool string, params map[string]any) error {
