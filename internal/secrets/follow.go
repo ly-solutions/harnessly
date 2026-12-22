@@ -10,15 +10,36 @@ import (
 // machine this is, the server's names with an error when they cannot be told, a look at a secret that is no use of it,
 // and the move of one secret from the machine's file to the server.
 
-// Owner is whose machine this is, as the hub says it: a stable tag that names nobody, and whether somebody else had
-// connected the machine before it was handed over.
+// Owner is whose machine this is, as the hub says it: a stable tag that names nobody, whether somebody else had the
+// machine before, and since when it is this person's (ms, 0: not known).
 type Owner struct {
 	Person string
 	Handed bool
+	Since  int64
+}
+
+type personKey struct{}
+
+// withPerson marks a call of the server as made for a person: a machine that is another's by then is refused.
+func withPerson(ctx context.Context, person string) context.Context {
+	return context.WithValue(ctx, personKey{}, person)
+}
+
+// PersonOf is the person a call was marked with, "" for none.
+func PersonOf(ctx context.Context) string {
+	p, _ := ctx.Value(personKey{}).(string)
+	return p
 }
 
 // ErrWhoUnknown: the hub (or the machine's agent) is of before the question and cannot say whose machine this is.
 var ErrWhoUnknown = errors.New("the hub cannot say whose machine this is")
+
+// OfOne says whether an error is about the one secret that was asked for: the others are not touched by it. A server
+// that is away or refuses the machine is about them all.
+func OfOne(err error) bool {
+	r := ReasonOf(err)
+	return err != nil && r != ReasonUnavailable && r != ReasonDenied
+}
 
 // Knower is a KV that knows whose machine asks: the hub's safe.
 type Knower interface {
@@ -129,8 +150,9 @@ func (s *Store) Rename(name, to string) error {
 // Raise moves a secret of the machine's file to the server under the name to, its limits with it; with no site
 // recorded it is limited to origin (when that is a site the safe can name). Nothing is overwritten: a name the server
 // has is refused with ReasonExists, and a server that cannot list its names moves nothing. refused, when given, is asked
-// about the value first. The file keeps its copy: the caller drops it once nothing names it any more.
-func (s *Safe) Raise(name, to, origin string, refused func(value string) error) error {
+// about the value first. The file keeps its copy: the caller drops it once nothing names it any more. person is whose
+// safe it goes into (Owner), "" when the server cannot say.
+func (s *Safe) Raise(person, name, to, origin string, refused func(value string) error) error {
 	r, ok := s.Primary.(*Remote)
 	if !ok {
 		return refuse(ReasonUnavailable, errors.New("the safe keeps nothing on a server"))
@@ -157,14 +179,15 @@ func (s *Safe) Raise(name, to, origin string, refused func(value string) error) 
 	if site := Origin(origin); site != "" && len(v.Origins) == 0 {
 		v.Origins = []string{site}
 	}
-	return r.create(to, value, v)
+	return r.create(person, to, value, v)
 }
 
 // create keeps a new secret with limits from the first moment. A server of before takes the value alone, and the
 // limits stay in this machine's ledger, as they do for every secret there.
-func (r *Remote) create(name, value string, v View) error {
+func (r *Remote) create(person, name, value string, v View) error {
 	ctx, cancel := ctxCall()
 	defer cancel()
+	ctx = withPerson(ctx, person)
 	data := map[string]string{ValueKey: value}
 	var err error
 	if len(v.Projects) > 0 || len(v.Origins) > 0 {

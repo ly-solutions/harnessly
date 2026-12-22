@@ -16,9 +16,10 @@ import (
 // the list without credentials, and when each forgotten one was removed. The credentials stay where they are (conn-<id>
 // in the same safe), so a connection taken from the record works on the new machine at once.
 type Shared interface {
-	// ReadIndex is the record as it was written; "" when there is none yet.
-	ReadIndex() (string, error)
-	WriteIndex(value string) error
+	// ReadIndex is the record as it was written; "" when there is none yet. person is whose record it is to be, as Who
+	// said ("" without a Keeper): a machine that is another's by then is refused.
+	ReadIndex(person string) (string, error)
+	WriteIndex(person, value string) error
 }
 
 // Keeper is a Shared that also knows whose machine this is and moves credentials between this machine's file and the
@@ -31,28 +32,33 @@ type Keeper interface {
 	Kept() (map[string]bool, error)
 	// InFile says whether this machine's own file has a secret.
 	InFile(name string) bool
-	// Raise moves a secret of the file into the safe and never overwrites: ErrTaken when the safe has the name.
-	// ErrSignIn: the secret is a sign-in that does not leave the machine.
-	Raise(name string) error
+	// Raise moves a secret of the file into the person's safe and never overwrites: ErrTaken when the safe has the name.
+	// ErrSignIn: the secret is a sign-in that does not leave the machine. ErrHeld: this one secret cannot be moved, and
+	// the others can. Any other error is about the safe.
+	Raise(person, name string) error
 	// Forget removes a secret from the safe, DropFile from this machine's file. What is not there is no error.
 	Forget(name string) error
 	DropFile(name string) error
 }
 
-// Owner is the hub's word on whose machine this is: a tag that names nobody, and whether somebody else had connected
-// the machine before.
+// Owner is the hub's word on whose machine this is: a tag that names nobody, whether somebody else had the machine
+// before, and since when it is this person's (zero: not known).
 type Owner struct {
 	Person string
 	Handed bool
+	Since  time.Time
 }
 
 var (
-	// ErrOlderHub: the hub or the machine's agent is of before the question of whose machine this is.
+	// ErrOlderHub: the hub or the machine's agent is of before the question of whose machine this is. Nothing goes or
+	// comes then: what a previous owner left here cannot be told from the person's own.
 	ErrOlderHub = errors.New("the hub cannot say whose machine this is")
 	// ErrTaken: the safe has a secret of that name already.
 	ErrTaken = errors.New("the safe has that name already")
 	// ErrSignIn: the credentials hold a sign-in that does not leave its machine.
 	ErrSignIn = errors.New("a sign-in that stays on its machine")
+	// ErrHeld: the credentials of one connection cannot be moved (this machine's file does not open them, say).
+	ErrHeld = errors.New("these credentials cannot be moved")
 	// ErrRecord: the record in the hub is not one this version understands. It is left as it is.
 	ErrRecord = errors.New("the shared list of connections is not readable")
 	// ErrRecordNewer: a later version of harnessly wrote the record.
@@ -243,14 +249,11 @@ func (s *Service) round(sh Shared) (settled, error) {
 	var owner Owner
 	if keeper != nil {
 		var err error
-		if owner, err = keeper.Who(); errors.Is(err, ErrOlderHub) {
-			// Such a hub gives the record to the machine's owner as it always did.
-			keeper = nil
-		} else if err != nil {
+		if owner, err = keeper.Who(); err != nil {
 			return settled{}, err
 		}
 	}
-	raw, err := sh.ReadIndex()
+	raw, err := sh.ReadIndex(owner.Person)
 	if err != nil {
 		return settled{}, err
 	}
@@ -271,12 +274,12 @@ func (s *Service) round(sh Shared) (settled, error) {
 	f.Connections = slices.Clone(f.Connections)
 	var kept map[string]bool
 	if keeper != nil {
-		f.become(owner, rec)
 		if kept, err = keeper.Kept(); err != nil {
 			return settled{}, err
 		}
+		f.become(owner, rec, kept)
 	}
-	out, err := s.settleKept(keeper, f, rec, kept)
+	out, err := s.settleKept(keeper, owner.Person, f, rec, kept)
 	if err != nil {
 		return settled{}, err
 	}
@@ -318,7 +321,7 @@ func (s *Service) round(sh Shared) (settled, error) {
 		if err != nil {
 			return settled{}, err
 		}
-		if err := sh.WriteIndex(string(value)); err != nil {
+		if err := sh.WriteIndex(owner.Person, string(value)); err != nil {
 			return settled{}, err
 		}
 	}
@@ -331,19 +334,26 @@ func (s *Service) round(sh Shared) (settled, error) {
 	if k, ok := sh.(Keeper); ok {
 		forget = k.Forget
 	}
-	for _, id := range drop {
-		if err := forget(secretName(id)); err != nil && !errors.Is(err, ErrNotFound) {
-			return settled{}, err
+	var failed error
+	drop = slices.DeleteFunc(drop, func(id string) bool {
+		err := forget(secretName(id))
+		if err == nil || errors.Is(err, ErrNotFound) {
+			return false
 		}
-	}
-	return out, s.edit(func(f *stored) {
-		f.Drop = slices.DeleteFunc(f.Drop, func(id string) bool { return slices.Contains(drop, id) })
+		failed = err
+		return true
 	})
+	if err := s.edit(func(f *stored) {
+		f.Drop = slices.DeleteFunc(f.Drop, func(id string) bool { return slices.Contains(drop, id) })
+	}); err != nil {
+		return settled{}, err
+	}
+	return out, failed
 }
 
 // settleKept is settle with the credentials brought into the safe: what goes into the record goes with them. One whose
 // credentials are nowhere, or may not leave, stays here, unless the record names it already.
-func (s *Service) settleKept(keeper Keeper, f stored, rec sharedRecord, kept map[string]bool) (settled, error) {
+func (s *Service) settleKept(keeper Keeper, person string, f stored, rec sharedRecord, kept map[string]bool) (settled, error) {
 	stay := map[string]string{}
 	for _, id := range f.Private {
 		stay[id] = StayPrivate
@@ -371,9 +381,11 @@ func (s *Service) settleKept(keeper Keeper, f stored, rec sharedRecord, kept map
 				}
 				continue
 			}
-			switch err := keeper.Raise(name); {
+			switch err := keeper.Raise(person, name); {
 			case errors.Is(err, ErrSignIn):
 				stay[c.ID], again = StaySignIn, true
+			case errors.Is(err, ErrHeld):
+				stay[c.ID], again = StayHeld, true
 			case err != nil && !errors.Is(err, ErrTaken):
 				return settled{}, err
 			default:
@@ -388,17 +400,23 @@ func (s *Service) settleKept(keeper Keeper, f stored, rec sharedRecord, kept map
 
 // become makes the list that of the hub's owner of this machine. What was here before the machine was this person's is
 // not theirs to publish: it stays, on this machine alone, and so does nothing that is known of the other's record.
-// One that the person's own record names is theirs, from when the machine was theirs before: the record says what it is.
-func (f *stored) become(o Owner, rec sharedRecord) {
+// One that the person's own record names with credentials in their safe is theirs, from when the machine was theirs
+// before: the record says what it is. A name in the record alone proves nothing: a runtime of before put whatever was on
+// a handed-over machine there. What was connected since the machine is theirs is theirs too.
+func (f *stored) become(o Owner, rec sharedRecord, kept map[string]bool) {
 	if f.Person == o.Person {
 		return
 	}
 	if f.Person != "" || o.Handed {
+		others := f.Shared
 		f.Private, f.Removed, f.Drop, f.Taken, f.Missing = nil, nil, nil, nil, nil
 		for i, c := range f.Connections {
-			if r, ok := byID(rec.Connections, c.ID); ok {
+			r, named := byID(rec.Connections, c.ID)
+			switch {
+			case named && kept[secretName(c.ID)]:
 				f.Connections[i] = r
-			} else {
+			case !o.Since.IsZero() && c.CreatedAt.After(o.Since) && !slices.Contains(others, c.ID):
+			default:
 				f.Private = append(f.Private, c.ID)
 			}
 		}

@@ -31,35 +31,35 @@ func TestRaiseMovesASecretWithItsLimitsAndOverwritesNothing(t *testing.T) {
 	}
 	kv.Data["me/taken"] = map[string]string{"value": "the hub's"}
 
-	if err := s.Raise("limited", "limited", "https://b.example", nil); err != nil {
+	if err := s.Raise("", "limited", "limited", "https://b.example", nil); err != nil {
 		t.Fatal(err)
 	}
 	value, v, err := r.Peek("limited")
 	if err != nil || value != "value-a" || !slices.Equal(v.Origins, []string{"https://a.example"}) || !slices.Equal(v.Projects, []string{"p"}) {
 		t.Fatalf("the limits did not go with the value: %+v %v", v, err)
 	}
-	if err := s.Raise("plain", "plain-2", "https://b.example/v1", nil); err != nil {
+	if err := s.Raise("", "plain", "plain-2", "https://b.example/v1", nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, v, err := r.Peek("plain-2"); err != nil || len(v.Origins) != 0 {
 		t.Fatalf("an address with a path is no site: %+v %v", v, err)
 	}
-	if err := s.Raise("plain", "plain", "https://b.example", nil); err != nil {
+	if err := s.Raise("", "plain", "plain", "https://b.example", nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, v, _ := r.Peek("plain"); !slices.Equal(v.Origins, []string{"https://b.example"}) {
 		t.Fatalf("not limited to its server: %+v", v)
 	}
-	if err := s.Raise("taken", "taken", "", nil); secrets.ReasonOf(err) != secrets.ReasonExists || kv.Data["me/taken"]["value"] != "the hub's" {
+	if err := s.Raise("", "taken", "taken", "", nil); secrets.ReasonOf(err) != secrets.ReasonExists || kv.Data["me/taken"]["value"] != "the hub's" {
 		t.Fatalf("overwritten: %v %v", err, kv.Data["me/taken"])
 	}
 	no := errors.New("not this one")
-	if err := s.Raise("plain", "other", "", func(string) error { return no }); !errors.Is(err, no) || kv.Data["me/other"] != nil {
+	if err := s.Raise("", "plain", "other", "", func(string) error { return no }); !errors.Is(err, no) || kv.Data["me/other"] != nil {
 		t.Fatalf("a refused value went up: %v", err)
 	}
 	// A server that cannot list its names moves nothing, and does not read as one without the secret.
 	kv.Down = true
-	if err := s.Raise("plain", "late", "", nil); secrets.ReasonOf(err) != secrets.ReasonUnavailable {
+	if err := s.Raise("", "plain", "late", "", nil); secrets.ReasonOf(err) != secrets.ReasonUnavailable {
 		t.Fatalf("the server is away: %v", err)
 	}
 	if _, err := r.Names(); secrets.ReasonOf(err) != secrets.ReasonUnavailable {

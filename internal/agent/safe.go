@@ -25,9 +25,10 @@ const SafeRoute = "/secrets/hub"
 type SafeAnswer struct {
 	Names []string          `json:"names,omitempty"`
 	Data  map[string]string `json:"data,omitempty"`
-	// Person and Handed answer hubproto.SecretsWho: whose machine this is.
+	// Person, Handed and Since answer hubproto.SecretsWho: whose machine this is.
 	Person string `json:"person,omitempty"`
 	Handed bool   `json:"handed,omitempty"`
+	Since  int64  `json:"since,omitempty"`
 }
 
 // Why the hub's safe or this machine's agent refused, for a caller that says it in the person's language (SafeSays).
@@ -73,6 +74,8 @@ func refusalFrom(status int, raw []byte) error {
 		return &secrets.Refusal{Reason: secrets.ReasonDenied, Err: &SafeSays{e.Error, "the hub keeps the owner's secrets from this machine's keys: its owner has to accept the machine in the hub's web page or register it again with their own code (the install command with --re-register)"}}
 	case e.Error == SafeOwnerOff:
 		return &secrets.Refusal{Reason: secrets.ReasonDenied, Err: &SafeSays{e.Error, "the account of the machine's owner is switched off"}}
+	case e.Error == hubproto.CodePersonChanged:
+		return &secrets.Refusal{Reason: secrets.ReasonUnavailable, Err: &SafeSays{e.Error, "the machine has another owner by now"}}
 	case e.Error == SafeNotEnabled:
 		return &secrets.Refusal{Reason: secrets.ReasonUnavailable, Err: &SafeSays{e.Error, "the hub's safe is not switched on for this machine"}}
 	case status == http.StatusUnauthorized || status == http.StatusForbidden || status == http.StatusLocked:
@@ -139,7 +142,7 @@ func RequestSafe(ctx context.Context, m *MachineFile, client *http.Client, now t
 	if err := json.Unmarshal(raw, &ans); err != nil {
 		return unavailable(errors.New("the hub gave an answer that is not the safe's"))
 	}
-	out := SafeAnswer{Names: ans.Names, Person: ans.Person, Handed: ans.Handed}
+	out := SafeAnswer{Names: ans.Names, Person: ans.Person, Handed: ans.Handed, Since: ans.Since}
 	if len(ans.Sealed) > 0 {
 		plain, err := hubproto.OpenSecret(m.SealingKey(), m.MachineID, signed.Nonce, ans.Sealed)
 		if err != nil {
@@ -277,25 +280,25 @@ func (l LocalSafe) Who(ctx context.Context) (secrets.Owner, error) {
 		// The agent of before drops the answer it does not know.
 		return secrets.Owner{}, secrets.ErrWhoUnknown
 	}
-	return secrets.Owner{Person: ans.Person, Handed: ans.Handed}, nil
+	return secrets.Owner{Person: ans.Person, Handed: ans.Handed, Since: ans.Since}, nil
 }
 
 // Read reads a secret of the owner or a reference.
-func (l LocalSafe) Read(_ context.Context, path string) (map[string]string, error) {
+func (l LocalSafe) Read(ctx context.Context, path string) (map[string]string, error) {
 	req := hubproto.SecretsRequest{Op: hubproto.SecretsRef, Path: path}
 	if name, ok := own(path); ok {
-		req = hubproto.SecretsRequest{Op: hubproto.SecretsRead, Name: name}
+		req = hubproto.SecretsRequest{Op: hubproto.SecretsRead, Name: name, Person: secrets.PersonOf(ctx)}
 	}
 	ans, err := l.call(req)
 	return ans.Data, err
 }
 
-func (l LocalSafe) Write(_ context.Context, path string, data map[string]string) error {
+func (l LocalSafe) Write(ctx context.Context, path string, data map[string]string) error {
 	name, ok := own(path)
 	if !ok {
 		return notOwn()
 	}
-	_, err := l.call(hubproto.SecretsRequest{Op: hubproto.SecretsWrite, Name: name, Data: data})
+	_, err := l.call(hubproto.SecretsRequest{Op: hubproto.SecretsWrite, Name: name, Data: data, Person: secrets.PersonOf(ctx)})
 	return err
 }
 

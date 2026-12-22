@@ -55,7 +55,7 @@ type person struct {
 
 func newPerson() *person { return &person{secrets: map[string]string{}} }
 
-func (p *person) ReadIndex() (string, error) {
+func (p *person) ReadIndex(string) (string, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.reads++
@@ -68,7 +68,7 @@ func (p *person) ReadIndex() (string, error) {
 	return p.record, nil
 }
 
-func (p *person) WriteIndex(v string) error {
+func (p *person) WriteIndex(_, v string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.down || p.denied {

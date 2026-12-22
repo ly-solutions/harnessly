@@ -251,10 +251,12 @@ func (s *Shared) run(ctx context.Context, way direction) error {
 
 // turn is one round's view of the safe.
 type turn struct {
-	s     *Shared
-	hub   *secrets.Remote
-	names map[string]bool
-	views map[string]secrets.View
+	s   *Shared
+	hub *secrets.Remote
+	// person is whose list and safe it is, "" when the hub cannot say.
+	person string
+	names  map[string]bool
+	views  map[string]secrets.View
 	// raised are the secrets of this machine's file that the hub has now, by their names in the file.
 	raised []string
 }
@@ -289,7 +291,7 @@ func (s *Shared) attempt(ctx context.Context, way direction) (here, waiting []Le
 	case err != nil:
 		return nil, nil, err
 	}
-	raw, err := hub.ReadSys(secrets.SysProviders)
+	raw, err := hub.ReadSys(owner.Person, secrets.SysProviders)
 	if err != nil && secrets.ReasonOf(err) != secrets.ReasonNotFound {
 		return nil, nil, err
 	}
@@ -310,7 +312,7 @@ func (s *Shared) attempt(ctx context.Context, way direction) (here, waiting []Le
 	if err != nil {
 		return nil, nil, err
 	}
-	t := &turn{s: s, hub: hub, names: names, views: map[string]secrets.View{}}
+	t := &turn{s: s, hub: hub, person: owner.Person, names: names, views: map[string]secrets.View{}}
 	m := merging{list: list, wait: map[string]string{}, still: map[string]bool{}, out: map[string]Account{}, now: s.now().UnixMilli(),
 		send: auto || way == publish, take: auto || way == take}
 	if list.legacy {
@@ -382,7 +384,7 @@ func (s *Shared) attempt(ctx context.Context, way direction) (here, waiting []Le
 			if err != nil {
 				return nil, nil, err
 			}
-			if err := hub.WriteSys(secrets.SysProviders, value); err != nil {
+			if err := hub.WriteSys(owner.Person, secrets.SysProviders, value); err != nil {
 				return nil, nil, err
 			}
 			s.log("info", "accounts: the person's list written")
@@ -621,7 +623,7 @@ func (t *turn) carry(p *Provider, apart bool) (lost bool, reason string, err err
 			if apart {
 				to = fitName("provider-" + p.SharedID + "-" + stem)
 			}
-			err := t.s.Safe.Raise(ref, to, site, func(value string) error {
+			err := t.s.Safe.Raise(t.person, ref, to, site, func(value string) error {
 				if agents.ClaudeSubscriptionToken(value) {
 					return refuse(ReasonSubscriptionToken)
 				}

@@ -25,7 +25,8 @@ const CacheTTL = 5 * time.Second
 // «hub-design-home» is Sinopia's home in one answer and the library's long poll (docs/hub/rollout-switches.md): it falls
 // back to the machine, or to the page's own reads, whenever the hub has no answer.
 // «connections-shared» and «providers-shared» need the hub's safe, and are harmless without it: a machine asks for the
-// two lists only through the safe's route, which answers not_enabled before any switch is read.
+// two lists only through the safe's route, which answers not_enabled before any switch is read. For a machine too old to
+// say whose lists it wants they are off until a row turns them on (RowOn).
 var DefaultOn = map[string]bool{"automation-triggers": true, "hub-design-home": true, ConnectionsShared: true, ProvidersShared: true}
 
 // Gate answers whether a feature is on for a person on a machine.
@@ -140,6 +141,22 @@ func (s *Store) On(ctx context.Context, feature, person, machine string) bool {
 	if !ok {
 		on = DefaultOn[feature]
 	}
+	s.put(key, entry{on: on})
+	return on
+}
+
+// RowOn is On without DefaultOn: whether a row turned the feature on for the person on the machine.
+func (s *Store) RowOn(ctx context.Context, feature, person, machine string) bool {
+	person = strings.ToLower(person)
+	key := "r|" + feature + "|" + person + "|" + machine
+	if e, ok := s.get(key); ok {
+		return e.on
+	}
+	rows, err := s.db.S().SwitchesFor(ctx, feature, false, person, machine)
+	if err != nil {
+		return false
+	}
+	on, _ := decide(rows)
 	s.put(key, entry{on: on})
 	return on
 }

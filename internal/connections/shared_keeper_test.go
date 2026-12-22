@@ -16,13 +16,31 @@ type kept struct {
 	owner  *person
 	tag    string
 	handed bool
+	since  time.Time
 	older  bool
-	file   map[string]string
-	asked  int
+	// handOver happens just before the record is written.
+	handOver func()
+	file     map[string]string
+	asked    int
 }
 
-func (k *kept) ReadIndex() (string, error)   { k.asked++; return k.owner.ReadIndex() }
-func (k *kept) WriteIndex(v string) error    { k.asked++; return k.owner.WriteIndex(v) }
+func (k *kept) ReadIndex(p string) (string, error) {
+	k.asked++
+	if p != k.tag {
+		return "", errors.New("the machine is another's")
+	}
+	return k.owner.ReadIndex(p)
+}
+func (k *kept) WriteIndex(p, v string) error {
+	k.asked++
+	if k.handOver != nil {
+		k.handOver()
+	}
+	if p != k.tag {
+		return errors.New("the machine is another's")
+	}
+	return k.owner.WriteIndex(p, v)
+}
 func (k *kept) InFile(name string) bool      { _, ok := k.file[name]; return ok }
 func (k *kept) DropFile(name string) error   { delete(k.file, name); return nil }
 func (k *kept) Put(name, value string) error { return k.owner.Put(name, value) }
@@ -35,7 +53,7 @@ func (k *kept) Who() (Owner, error) {
 	case k.owner.down:
 		return Owner{}, errors.New("the hub is away")
 	}
-	return Owner{Person: k.tag, Handed: k.handed}, nil
+	return Owner{Person: k.tag, Handed: k.handed, Since: k.since}, nil
 }
 
 func (k *kept) Kept() (map[string]bool, error) {
@@ -49,12 +67,14 @@ func (k *kept) Kept() (map[string]bool, error) {
 	return out, nil
 }
 
-func (k *kept) Raise(name string) error {
+func (k *kept) Raise(_, name string) error {
 	switch _, there := k.owner.secrets[name]; {
 	case k.owner.down:
 		return errors.New("the hub is away")
 	case there:
 		return ErrTaken
+	case strings.Contains(k.file[name], "does-not-open"):
+		return ErrHeld
 	case strings.Contains(k.file[name], "sign-in-of-claude"):
 		return ErrSignIn
 	}
@@ -529,23 +549,85 @@ func TestAWorkingConnectionIsNotGivenUpForABareOne(t *testing.T) {
 	}
 }
 
-func TestAnOlderHubIsSyncedAsBefore(t *testing.T) {
+// A hub, or an agent, that cannot say whose machine this is: what is a previous owner's here cannot be told, so nothing
+// goes and nothing comes, and nothing the others may have is deleted.
+func TestNothingMovesWithAnOlderHub(t *testing.T) {
 	clk, ann := newClock(), newPerson()
 	a, ka := keptMachine(t, ann, "ann", clk)
-	b, kb := keptMachine(t, ann, "ann", clk)
-	ka.older, kb.older = true, true
+	putBefore(t, a, ka, conn("c1", "https://one.example", "ann", clk.t))
+	ka.older = true
 	c := connectSync(t, a, clk, "tok-1", "Tracker")
-	syncAll(t, b)
-	if got := ids(t, b); len(got) != 1 {
+	if err := a.Sync(); !errors.Is(err, ErrOlderHub) || ann.reads != 0 || ann.record != "" || ka.file[secretName("c1")] == "" {
+		t.Fatalf("%v, %d reads, %q", err, ann.reads, ann.record)
+	}
+	if err := a.Remove(c.ID); err != nil || ann.secrets[secretName(c.ID)] == "" {
+		t.Fatalf("%v %v", err, ann.secrets)
+	}
+	ka.older = false
+	syncAll(t, a)
+	if got := idsOf(recordOf(t, ann).Connections); !slices.Equal(got, []string{"c1"}) || ann.secrets[secretName(c.ID)] != "" {
+		t.Fatalf("%v %v", got, ann.secrets)
+	}
+}
+
+// The new owner's record names a connection of the previous one: a runtime of before put it there. It is not theirs,
+// and its credentials stay in the file of the machine.
+func TestARecordOfARuntimeOfBeforeProvesNothing(t *testing.T) {
+	clk, bob := newClock(), newPerson()
+	s, k := keptMachine(t, bob, "bob", clk)
+	k.handed = true
+	alices := conn("c1", "https://one.example", "alice", clk.t)
+	putBefore(t, s, k, alices)
+	raw, _ := json.Marshal(sharedRecord{Version: 1, Connections: []Conn{alices}})
+	bob.record = string(raw)
+	other, ko := keptMachine(t, bob, "bob", clk)
+	syncAll(t, s, other, s)
+	if len(bob.secrets) != 0 || k.file[secretName("c1")] == "" {
+		t.Fatalf("the previous owner's credentials went to the new one: %v", bob.secrets)
+	}
+	if _, private := s.Marked("c1"); !private {
+		t.Fatal("not marked as the previous owner's")
+	}
+	if _, err := ko.Reveal(secretName("c1")); err == nil {
+		t.Fatal("the other machine reads the credentials")
+	}
+}
+
+// What was connected since the machine is its owner's is theirs, and goes where theirs go; the rest stays.
+func TestConnectedSinceTheMachineIsTheirs(t *testing.T) {
+	clk, bob := newClock(), newPerson()
+	s, k := keptMachine(t, bob, "bob", clk)
+	k.handed, k.since = true, clk.t
+	putBefore(t, s, k, conn("before", "https://one.example", "alice", clk.t.Add(-time.Hour)), conn("since", "https://two.example", "bob", clk.t.Add(time.Hour)))
+	syncAll(t, s)
+	if got := idsOf(recordOf(t, bob).Connections); !slices.Equal(got, []string{"since"}) || bob.secrets[secretName("before")] != "" {
+		t.Fatalf("%v %v", got, bob.secrets)
+	}
+}
+
+// The machine becomes another's in the middle of a round: the round ends, and the new owner's record is untouched.
+func TestARoundOfThePersonBefore(t *testing.T) {
+	clk, ann, bob := newClock(), newPerson(), newPerson()
+	s, k := keptMachine(t, ann, "ann", clk)
+	putBefore(t, s, k, conn("c1", "https://one.example", "ann", clk.t))
+	k.handOver = func() { k.owner, k.tag, k.handed = bob, "bob", true }
+	if err := s.Sync(); err == nil || bob.record != "" {
+		t.Fatalf("%v %q", err, bob.record)
+	}
+}
+
+// Credentials that cannot be moved hold their own connection only.
+func TestOneUnreadableSecretHoldsItsOwnConnection(t *testing.T) {
+	clk, ann := newClock(), newPerson()
+	s, k := keptMachine(t, ann, "ann", clk)
+	putBefore(t, s, k, conn("bad", "https://one.example", "ann", clk.t), conn("good", "https://two.example", "ann", clk.t))
+	k.file[secretName("bad")] = "does-not-open"
+	syncAll(t, s)
+	if got := idsOf(recordOf(t, ann).Connections); !slices.Equal(got, []string{"good"}) || ann.secrets[secretName("good")] == "" {
 		t.Fatalf("%v", got)
 	}
-	clk.tick()
-	if err := b.Remove(c.ID); err != nil {
-		t.Fatal(err)
-	}
-	syncAll(t, a)
-	if len(ids(t, a)) != 0 || len(ann.secrets) != 0 {
-		t.Fatalf("%v %v", ids(t, a), ann.secrets)
+	if here := s.SyncState().Here; len(here) != 1 || here[0].ID != "bad" || here[0].Reason != StayHeld {
+		t.Fatalf("%+v", here)
 	}
 }
 

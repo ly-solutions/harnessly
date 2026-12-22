@@ -543,13 +543,14 @@ func (r *Remote) DeleteApp(full string) error {
 }
 
 // ReadSys reads one of harnessly's own records of the person (sys/<name>); not-found when the server keeps none.
-func (r *Remote) ReadSys(name string) (string, error) {
+// person is whose it is to be (Owner), "" when the server cannot say.
+func (r *Remote) ReadSys(person, name string) (string, error) {
 	if !ValidSysName(name) {
 		return "", refuse(ReasonBadName, nil)
 	}
 	ctx, cancel := ctxCall()
 	defer cancel()
-	data, err := r.KV.Read(ctx, r.path(name))
+	data, err := r.KV.Read(withPerson(ctx, person), r.path(name))
 	if err != nil {
 		return "", err
 	}
@@ -560,8 +561,8 @@ func (r *Remote) ReadSys(name string) (string, error) {
 	return v, nil
 }
 
-// WriteSys keeps one of harnessly's own records of the person on the server.
-func (r *Remote) WriteSys(name, value string) error {
+// WriteSys keeps one of harnessly's own records of the person on the server, person as in ReadSys.
+func (r *Remote) WriteSys(person, name, value string) error {
 	if !ValidSysName(name) {
 		return refuse(ReasonBadName, nil)
 	}
@@ -570,5 +571,5 @@ func (r *Remote) WriteSys(name, value string) error {
 	}
 	ctx, cancel := ctxCall()
 	defer cancel()
-	return r.KV.Write(ctx, r.path(name), map[string]string{ValueKey: value})
+	return r.KV.Write(withPerson(ctx, person), r.path(name), map[string]string{ValueKey: value})
 }

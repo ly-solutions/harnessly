@@ -20,6 +20,9 @@ import (
 	"github.com/ly-solutions/harnessly/internal/secrets"
 )
 
+// errPersonChanged: the machine asks for one person and is another's by now. It has to ask whose it is again.
+var errPersonChanged = httpx.New(http.StatusConflict, hubproto.CodePersonChanged, "У машины сменился владелец")
+
 var errSafeOff = httpx.New(http.StatusNotFound, "not_enabled", "Сейф хаба не включён")
 
 // safeAudit is what the journal says of a request: what was done to which secret by whose machine, never a value.
@@ -73,7 +76,10 @@ func (h *Hub) agentSecrets(w http.ResponseWriter, r *http.Request) error {
 	if req.Op == hubproto.SecretsWho {
 		return h.safeWho(w, r, m)
 	}
-	if secrets.ValidSysName(req.Name) && !h.sysRecordOn(ctx, req.Name, m.CreatedBy, m.ID) {
+	if req.Person != "" && req.Person != hubproto.PersonTag(m.CreatedBy) {
+		return errPersonChanged
+	}
+	if secrets.ValidSysName(req.Name) && !h.sysRecordOn(ctx, req.Name, m.CreatedBy, m.ID, req.Person != "") {
 		return safeError(&secrets.Refusal{Reason: secrets.ReasonDenied})
 	}
 	broker := h.Safe
@@ -124,9 +130,9 @@ func quietRead(req hubproto.SecretsRequest, err error) bool {
 	return (err == nil || secrets.ReasonOf(err) == secrets.ReasonNotFound) && req.Op == hubproto.SecretsRead && secrets.ValidSysName(req.Name)
 }
 
-// safeWho answers whose machine asks: a tag of its owner and whether somebody else had connected it. AdmitSecrets has
-// refused a revoked or disabled machine, one its owner did not accept and one whose owner is off; a machine nobody owns
-// passes there and is refused here.
+// safeWho answers whose machine asks: a tag of its owner, whether somebody else had it before, and since when it is
+// theirs. AdmitSecrets has refused a revoked or disabled machine, one its owner did not accept and one whose owner is
+// off; a machine nobody owns passes there and is refused here.
 func (h *Hub) safeWho(w http.ResponseWriter, r *http.Request, m store.Machine) error {
 	if m.CreatedBy == "" {
 		return safeError(&secrets.Refusal{Reason: secrets.ReasonDenied})
@@ -136,9 +142,13 @@ func (h *Hub) safeWho(w http.ResponseWriter, r *http.Request, m store.Machine) e
 	} else if err != nil {
 		return err
 	}
+	out := hubproto.SecretsAnswer{Person: hubproto.PersonTag(m.CreatedBy)}
+	before, since := m.Before()
+	if out.Handed = before != ""; since != nil {
+		out.Since = since.UnixMilli()
+	}
 	w.Header().Set("Cache-Control", "no-store")
-	httpx.WriteJSON(w, http.StatusOK, hubproto.SecretsAnswer{Person: hubproto.PersonTag(m.CreatedBy),
-		Handed: m.ConnectedBy != "" && m.ConnectedBy != m.CreatedBy})
+	httpx.WriteJSON(w, http.StatusOK, out)
 	return nil
 }
 
@@ -171,14 +181,19 @@ var sysSwitches = map[string][]string{
 }
 
 // sysRecordOn says whether a machine may keep harnessly's record name in its owner's folder: every switch of the
-// record is on, by the owner and the machine (docs/hub/rollout-switches.md).
-func (h *Hub) sysRecordOn(ctx context.Context, name, ownerID, machineID string) bool {
+// record is on, by the owner and the machine (docs/hub/rollout-switches.md). A machine that did not name the person it
+// reads or writes for (named: false) is of before the question and does not know what on it is a previous owner's: it
+// gets a record only where a row turned the lists on for it, as before they were on by themselves.
+func (h *Hub) sysRecordOn(ctx context.Context, name, ownerID, machineID string, named bool) bool {
 	need := sysSwitches[name]
 	if len(need) == 0 || h.Switches == nil {
 		return false
 	}
 	u, err := h.db.S().UserByID(ctx, ownerID)
 	if err != nil {
+		return false
+	}
+	if !named && !h.Switches.RowOn(ctx, switches.ConnectionsShared, u.Email, machineID) {
 		return false
 	}
 	for _, feature := range need {

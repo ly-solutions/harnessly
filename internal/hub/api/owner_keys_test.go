@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"testing"
@@ -9,6 +10,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/hub/api"
 	"github.com/ly-solutions/harnessly/internal/hub/hubtest"
 	"github.com/ly-solutions/harnessly/internal/hubproto"
+	"github.com/ly-solutions/harnessly/internal/secrets"
 	"github.com/ly-solutions/harnessly/internal/secrets/secretstest"
 )
 
@@ -323,5 +325,138 @@ func TestTenantsFromBeforeKeepTheReferenceFolders(t *testing.T) {
 	}
 	if r := safeCall(t, s, late.Machine(space, nil), hubproto.SecretsRequest{Op: hubproto.SecretsRef, Path: "shared/ci/deploy"}); r.Code != http.StatusForbidden {
 		t.Errorf("an organization made afterwards read the folder: %s", r)
+	}
+}
+
+// whoseMachine asks the hub whose machine it is.
+func whoseMachine(t *testing.T, s *hubtest.Stack, m *hubtest.Agent) (out hubproto.SecretsAnswer) {
+	t.Helper()
+	r := safeCall(t, s, m, hubproto.SecretsRequest{Op: hubproto.SecretsWho})
+	if r.Code != http.StatusOK {
+		t.Fatalf("who: %s", r)
+	}
+	r.JSON(&out)
+	return out
+}
+
+// The hub is upgraded before its machines: a runtime (or an agent) of before does not say whose lists it wants, and may
+// have a previous owner's things on it. It gets no list until a row says so, as before; one that names its owner does.
+func TestAMachineOfBeforeGetsNoListByItself(t *testing.T) {
+	kv := secretstest.New()
+	s := ownerStack(t, kv)
+	ctx := context.Background()
+	alice, bob := s.SignIn("alice@example.com"), s.SignIn("bob@example.com")
+	space, _ := alice.NewSpace("Acme")
+	alice.Join(space, bob)
+	m := alice.Machine(space, nil)
+	if r := alice.Do("POST", "/api/machines/"+m.MachineID+"/owner", map[string]string{"userId": bob.ID}); r.Code != http.StatusOK {
+		t.Fatalf("transfer: %s", r)
+	}
+	if r := bob.Do("POST", "/api/machines/"+m.MachineID+"/accept", map[string]string{}); r.Code != http.StatusOK {
+		t.Fatalf("accept: %s", r)
+	}
+	write := func(name, person string) hubtest.Resp {
+		return safeCall(t, s, m, hubproto.SecretsRequest{Op: hubproto.SecretsWrite, Name: name, Person: person, Data: map[string]string{"value": `{"version":1}`}})
+	}
+	for _, name := range []string{secrets.SysConnections, secrets.SysProviders} {
+		for _, op := range []string{hubproto.SecretsRead, hubproto.SecretsWrite} {
+			if r := safeCall(t, s, m, hubproto.SecretsRequest{Op: op, Name: name, Data: map[string]string{"value": "{}"}}); r.Code != http.StatusForbidden || r.Err() != "safe_denied" {
+				t.Errorf("%s %s with no person named: %s", op, name, r)
+			}
+		}
+		if r := write(name, hubproto.PersonTag(alice.ID)); r.Code != http.StatusConflict || r.Err() != hubproto.CodePersonChanged {
+			t.Errorf("%s for the owner before: %s", name, r)
+		}
+		if len(kv.Data) != 0 {
+			t.Fatalf("written: %v", kv.Data)
+		}
+		if r := write(name, whoseMachine(t, s, m).Person); r.Code != http.StatusOK {
+			t.Errorf("%s for its owner: %s", name, r)
+		}
+		clear(kv.Data)
+	}
+	// A secret meant for the owner before does not land in the new one's folder either.
+	if r := write("conn-c1", hubproto.PersonTag(alice.ID)); r.Err() != hubproto.CodePersonChanged || len(kv.Data) != 0 {
+		t.Errorf("a secret for the owner before: %s", r)
+	}
+	if err := s.Hub.Switches.Set(ctx, "connections-shared", "bob@example.com", "*", true, "", "test"); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{secrets.SysConnections, secrets.SysProviders} {
+		if r := write(name, ""); r.Code != http.StatusOK {
+			t.Errorf("%s where a row turned it on: %s", name, r)
+		}
+	}
+}
+
+// A machine registered anew by another person is a new machine to the hub, and what lies on it is still not theirs.
+func TestAMachineRegisteredAnewByAnotherIsHanded(t *testing.T) {
+	s := ownerStack(t, secretstest.New())
+	alice, bob := s.SignIn("alice@example.com"), s.SignIn("bob@example.com")
+	space, _ := alice.NewSpace("Acme")
+	alice.Join(space, bob)
+	bobs, _ := bob.NewSpace("Bob's")
+	// anew registers the machine again; without its old keys when they are lost.
+	anew := func(old *hubtest.Agent, by *hubtest.Person, space, host string, keys bool) *hubtest.Agent {
+		t.Helper()
+		s.Clock.Advance(30 * time.Minute) // the limit of codes and registrations
+		a := s.NewAgent(nil)
+		code := by.NewCode(space, "dir")
+		req := a.RegisterRequest(code, hubproto.ProfileDir, hubproto.ViaCommand)
+		if req.Hostname = host; keys {
+			req.Previous = hubproto.SignReregister(old.Priv, old.MachineID, code, req.PublicKey)
+		}
+		r := s.Browser().Do("POST", "/agent/register", req)
+		if r.Code != http.StatusCreated {
+			t.Fatalf("register anew: %s", r)
+		}
+		var res hubproto.RegisterResponse
+		r.JSON(&res)
+		a.MachineID = res.MachineID
+		return a
+	}
+	is := func(what string, m *hubtest.Agent, handed bool) {
+		t.Helper()
+		m0, err := s.DB.S().MachineByID(context.Background(), m.MachineID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := whoseMachine(t, s, m); got.Handed != handed || handed && got.Since != m0.CreatedAt.UnixMilli() || !handed && got.Since != 0 {
+			t.Errorf("%s: %+v, registered at %d", what, got, m0.CreatedAt.UnixMilli())
+		}
+	}
+	remove := func(m *hubtest.Agent) {
+		t.Helper()
+		if _, err := s.DB.S().RevokeMachine(context.Background(), m.MachineID, s.Clock.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first := func(host string) *hubtest.Agent { return anew(nil, alice, space, host, false) }
+
+	m := first("one")
+	is("Alice's first", m, false)
+	is("into another space", anew(m, bob, bobs, "renamed", true), true)
+	is("a machine of the same name that Alice still has", anew(nil, bob, space, "one", false), false)
+	remove(m)
+	taken := anew(m, bob, space, "renamed", true)
+	is("after Alice removed it", taken, true)
+	remove(taken)
+	own := anew(taken, alice, space, "renamed", true)
+	if got := whoseMachine(t, s, own); !got.Handed {
+		t.Errorf("back with Alice after it was Bob's: %+v", got)
+	}
+
+	m = first("two")
+	remove(m)
+	is("Alice again, after she removed it", anew(m, alice, space, "two", true), false)
+	is("without the old keys", anew(nil, bob, space, "two", false), true)
+
+	// Bob registers it once more into another space: it is still known whose it was, and since when it is his.
+	m = first("three")
+	hers := anew(m, bob, bobs, "three", true)
+	was := whoseMachine(t, s, hers)
+	remove(hers)
+	if got := whoseMachine(t, s, anew(hers, bob, space, "three", true)); !got.Handed || got.Since != was.Since {
+		t.Errorf("registered twice by Bob: %+v, before %+v", got, was)
 	}
 }

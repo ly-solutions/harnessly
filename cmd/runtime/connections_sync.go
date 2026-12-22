@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/ly-solutions/harnessly/internal/agent"
 	"github.com/ly-solutions/harnessly/internal/agents"
@@ -47,16 +48,16 @@ func connHubError(err error) error {
 	return err
 }
 
-func (c connRecord) ReadIndex() (string, error) {
-	v, err := c.remote.ReadSys(secrets.SysConnections)
+func (c connRecord) ReadIndex(person string) (string, error) {
+	v, err := c.remote.ReadSys(person, secrets.SysConnections)
 	if err != nil && secrets.ReasonOf(err) == secrets.ReasonNotFound {
 		return "", nil
 	}
 	return v, connHubError(err)
 }
 
-func (c connRecord) WriteIndex(v string) error {
-	return connHubError(c.remote.WriteSys(secrets.SysConnections, v))
+func (c connRecord) WriteIndex(person, v string) error {
+	return connHubError(c.remote.WriteSys(person, secrets.SysConnections, v))
 }
 
 func (c connRecord) Who() (connections.Owner, error) {
@@ -64,7 +65,11 @@ func (c connRecord) Who() (connections.Owner, error) {
 	if errors.Is(err, secrets.ErrWhoUnknown) {
 		return connections.Owner{}, connections.ErrOlderHub
 	}
-	return connections.Owner{Person: o.Person, Handed: o.Handed}, connHubError(err)
+	out := connections.Owner{Person: o.Person, Handed: o.Handed}
+	if o.Since > 0 {
+		out.Since = time.UnixMilli(o.Since)
+	}
+	return out, connHubError(err)
 }
 
 func (c connRecord) Kept() (map[string]bool, error) {
@@ -76,8 +81,8 @@ func (c connRecord) InFile(name string) bool { return c.safe.Local.Has(name) }
 
 // Raise moves the credentials of one connection into the hub's safe. A sign-in of a Claude subscription among them is
 // refused: it never leaves its machine.
-func (c connRecord) Raise(name string) error {
-	err := c.safe.Raise(name, name, "", func(value string) error {
+func (c connRecord) Raise(person, name string) error {
+	err := c.safe.Raise(person, name, name, "", func(value string) error {
 		var cred connections.Credentials
 		_ = json.Unmarshal([]byte(value), &cred)
 		for _, v := range cred {
@@ -96,6 +101,8 @@ func (c connRecord) Raise(name string) error {
 		return err
 	case secrets.ReasonOf(err) == secrets.ReasonExists:
 		return connections.ErrTaken
+	case secrets.OfOne(err):
+		return fmt.Errorf("%w: %w", connections.ErrHeld, err)
 	}
 	return connHubError(err)
 }
@@ -150,6 +157,9 @@ func connSyncView(d deps, cs *connections.Service) *syncView {
 
 func connSyncWords(err error) (state, message string) {
 	switch {
+	case errors.Is(err, connections.ErrOlderHub):
+		return syncOlder, locale.Pick("The hub or the machine agent is of an earlier version and cannot say whose machine this is. Until it is updated, the connections of this machine stay on it.",
+			"Хаб или агент машины старой версии и не может сказать, чья это машина. До обновления подключения этой машины остаются на ней.")
 	case errors.Is(err, connections.ErrRecordNewer):
 		return syncFailure, locale.Pick("The list in the hub was written by a later version of harnessly. Update this machine.", "Список в хабе записан более новой версией harnessly. Обновите эту машину.")
 	case errors.Is(err, connections.ErrRecord), errors.Is(err, connections.ErrSharedAccountConflict):
@@ -176,6 +186,9 @@ func connLeftMessage(reason string, here bool) string {
 			"На этой машине есть другое подключение к тому же адресу с тем же логином, и нет доказательств, что это один аккаунт. Удалите одно из двух.")
 	case connections.StayNoSecret:
 		return locale.Pick("Its credentials are not in the hub's safe. Connect it again.", "Его учётных данных нет в сейфе хаба. Подключите его заново.")
+	case connections.StayHeld:
+		return locale.Pick("Its credentials cannot be read on this machine or do not fit the hub's safe. Connect it again.",
+			"Его учётные данные не читаются на этой машине или не помещаются в сейф хаба. Подключите его заново.")
 	case connections.StaySignIn:
 		return locale.Pick("Its token is the sign-in of a Claude subscription, which never leaves its machine.", "Его токен — вход по подписке Claude, он не покидает свою машину.")
 	}

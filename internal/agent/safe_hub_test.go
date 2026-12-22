@@ -57,6 +57,12 @@ func runtimeSafeWith(t *testing.T, a *Agent) *secrets.Remote {
 	return r
 }
 
+// whose is the tag of the machine's owner, "" for a machine the hub does not answer.
+func whose(r *secrets.Remote) string {
+	o, _ := r.Who()
+	return o.Person
+}
+
 func hubWithSafe(t *testing.T, kv secrets.KV, flags string) *hubtest.Stack {
 	return hubtest.New(t, hubtest.Env("HUB_FEATURES_FORCE", flags), hubtest.WithOptions(func(o *api.Options) { o.SafeKV = kv }))
 }
@@ -256,20 +262,20 @@ func TestHubSafeKeepsThePersonsListsBehindTheirSwitches(t *testing.T) {
 
 	records := map[string]string{secrets.SysConnections: `{"version":1}`, secrets.SysProviders: `{"version":2,"accounts":[]}`}
 	for name, value := range records {
-		if err := first.WriteSys(name, value); err != nil {
+		if err := first.WriteSys(whose(first), name, value); err != nil {
 			t.Fatalf("%s with no row: %v", name, err)
 		}
-		if v, err := second.ReadSys(name); err != nil || v != value {
+		if v, err := second.ReadSys(whose(second), name); err != nil || v != value {
 			t.Fatalf("%s on the second machine of the person: %q %v", name, v, err)
 		}
-		if _, err := bobs.ReadSys(name); secrets.ReasonOf(err) != secrets.ReasonNotFound {
+		if _, err := bobs.ReadSys(whose(bobs), name); secrets.ReasonOf(err) != secrets.ReasonNotFound {
 			t.Fatalf("%s on another person's machine: %v", name, err)
 		}
 	}
 	if views, err := first.List(); err != nil || len(views) != 0 {
 		t.Fatalf("a list among the person's secrets: %+v %v", views, err)
 	}
-	if _, err := first.ReadSys("sys/other"); secrets.ReasonOf(err) != secrets.ReasonBadName {
+	if _, err := first.ReadSys(whose(first), "sys/other"); secrets.ReasonOf(err) != secrets.ReasonBadName {
 		t.Fatalf("another record: %v", err)
 	}
 
@@ -283,8 +289,8 @@ func TestHubSafeKeepsThePersonsListsBehindTheirSwitches(t *testing.T) {
 	says := func(when string, connections, providers bool) {
 		t.Helper()
 		for name, want := range map[string]bool{secrets.SysConnections: connections, secrets.SysProviders: providers} {
-			_, err := first.ReadSys(name)
-			werr := first.WriteSys(name, records[name])
+			_, err := first.ReadSys(whose(first), name)
+			werr := first.WriteSys(whose(first), name, records[name])
 			if want && (err != nil || werr != nil) {
 				t.Errorf("%s: %s: %v %v", when, name, err, werr)
 			}
@@ -335,7 +341,7 @@ func TestHubSafeKeepsThePersonsListsBehindTheirSwitches(t *testing.T) {
 	carol := off.SignIn("carol@example.com")
 	cid, _ := carol.NewSpace("Acme")
 	none := runtimeSafe(t, hubMachine(off, carol.Machine(cid, nil)))
-	if _, err := none.ReadSys(secrets.SysProviders); SafeCode(err) != SafeNotEnabled || secrets.ReasonOf(err) != secrets.ReasonUnavailable {
+	if _, err := none.ReadSys(whose(none), secrets.SysProviders); SafeCode(err) != SafeNotEnabled || secrets.ReasonOf(err) != secrets.ReasonUnavailable {
 		t.Fatalf("without the safe: %v", err)
 	}
 	if _, err := none.Who(); SafeCode(err) != SafeNotEnabled {
@@ -358,17 +364,17 @@ func TestHubSafeSaysWhoseMachineItIs(t *testing.T) {
 		if o, err := r.Who(); err == nil || o.Person != "" || secrets.ReasonOf(err) != secrets.ReasonDenied || code != "" && SafeCode(err) != code {
 			t.Errorf("%s: who: %+v %v", what, o, err)
 		}
-		if _, err := r.ReadSys(secrets.SysProviders); secrets.ReasonOf(err) != secrets.ReasonDenied {
+		if _, err := r.ReadSys(whose(r), secrets.SysProviders); secrets.ReasonOf(err) != secrets.ReasonDenied {
 			t.Errorf("%s: read: %v", what, err)
 		}
-		if err := r.WriteSys(secrets.SysProviders, "{}"); secrets.ReasonOf(err) != secrets.ReasonDenied {
+		if err := r.WriteSys(whose(r), secrets.SysProviders, "{}"); secrets.ReasonOf(err) != secrets.ReasonDenied {
 			t.Errorf("%s: write: %v", what, err)
 		}
 	}
 
 	m1, m2 := alice.Machine(space, nil), alice.Machine(space, nil)
 	one, two := runtimeSafe(t, hubMachine(s, m1)), runtimeSafe(t, hubMachine(s, m2))
-	if err := one.WriteSys(secrets.SysProviders, `{"version":2}`); err != nil {
+	if err := one.WriteSys(whose(one), secrets.SysProviders, `{"version":2}`); err != nil {
 		t.Fatal(err)
 	}
 	a, err := one.Who()
@@ -382,7 +388,7 @@ func TestHubSafeSaysWhoseMachineItIs(t *testing.T) {
 	if b, err := bobs.Who(); err != nil || b.Person == a.Person {
 		t.Fatalf("another person: %+v %v", b, err)
 	}
-	if _, err := bobs.ReadSys(secrets.SysProviders); secrets.ReasonOf(err) != secrets.ReasonNotFound {
+	if _, err := bobs.ReadSys(whose(bobs), secrets.SysProviders); secrets.ReasonOf(err) != secrets.ReasonNotFound {
 		t.Fatalf("another person's machine reads the list: %v", err)
 	}
 
@@ -437,8 +443,8 @@ func TestHubSafeAsksThePolicyBeforeAPersonsList(t *testing.T) {
 			t.Helper()
 			delete(kv.Data, "harnessly/users/"+alice.ID+"/sys/providers")
 			before := len(kv.Data)
-			for name, err := range map[string]error{"read": func() error { _, err := r.ReadSys(secrets.SysProviders); return err }(),
-				"write": r.WriteSys(secrets.SysProviders, "{}")} {
+			for name, err := range map[string]error{"read": func() error { _, err := r.ReadSys(whose(r), secrets.SysProviders); return err }(),
+				"write": r.WriteSys(whose(r), secrets.SysProviders, "{}")} {
 				if code == "" && err != nil && secrets.ReasonOf(err) != secrets.ReasonNotFound {
 					t.Errorf("observe=%v %s: %s: %v", observe, when, name, err)
 				}

@@ -25,6 +25,8 @@ const (
 	StayNoSecret = "no-secret"
 	// StaySignIn: its credentials hold a sign-in of a Claude subscription, which never leaves its machine.
 	StaySignIn = "subscription-token"
+	// StayHeld: its credentials cannot be read here or are not taken by the safe.
+	StayHeld = "held"
 )
 
 // Left is a connection that did not travel.

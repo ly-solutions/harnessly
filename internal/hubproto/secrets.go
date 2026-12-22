@@ -47,7 +47,13 @@ type SecretsRequest struct {
 	Path    string            `json:"path,omitempty"`
 	Data    map[string]string `json:"data,omitempty"`
 	Binding *SecretBinding    `json:"binding,omitempty"`
+	// Person is the tag (SecretsWho) of the person the machine asks for. When it is another's by now the hub refuses with
+	// CodePersonChanged and does nothing. Without it the hub gives none of the person's lists by itself.
+	Person string `json:"person,omitempty"`
 }
+
+// CodePersonChanged is the hub's refusal of a request for a person who is not the machine's owner any more.
+const CodePersonChanged = "person_changed"
 
 // SecretBinding pins a credential request to the holder epoch and configuration revision it will use.
 // A hub that checks both echoes Binding in the sealed response; a missing echo is not an authorization.
@@ -61,10 +67,11 @@ type SecretBinding struct {
 type SecretsAnswer struct {
 	Names  []string   `json:"names,omitempty"`
 	Sealed []Envelope `json:"sealed,omitempty"`
-	// Person is the machine's owner as a stable tag that names nobody; Handed: somebody else connected the machine and
-	// it was handed over. Both answer SecretsWho only.
+	// Person is the machine's owner as a stable tag that names nobody; Handed: somebody else had the machine before, and
+	// Since is when it became this person's (Unix milliseconds, 0: not known). They answer SecretsWho only.
 	Person string `json:"person,omitempty"`
 	Handed bool   `json:"handed,omitempty"`
+	Since  int64  `json:"since,omitempty"`
 }
 
 // PersonTag is the tag of a person's id in SecretsAnswer.Person.
