@@ -7178,6 +7178,14 @@
         {
           "name": "next_fire_at",
           "type": "bigint"
+        },
+        {
+          "name": "outage_at",
+          "type": "bigint"
+        },
+        {
+          "name": "outage_tries",
+          "type": "integer"
         }
       ],
       "primaryKey": [

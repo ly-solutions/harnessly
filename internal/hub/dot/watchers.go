@@ -49,9 +49,11 @@ type Watcher struct {
 	LastEventAt int64          `json:"lastEventAt,omitempty"`
 	BrokenAt    int64          `json:"brokenAt,omitempty"`
 	BrokenError string         `json:"brokenError,omitempty"`
-	ExpiresAt   int64          `json:"expiresAt,omitempty"`
-	CreatedAt   int64          `json:"createdAt"`
-	UpdatedAt   int64          `json:"updatedAt"`
+	// OutageAt is when its machine stopped answering: the hub tries again by itself, and the events wait.
+	OutageAt  int64 `json:"outageAt,omitempty"`
+	ExpiresAt int64 `json:"expiresAt,omitempty"`
+	CreatedAt int64 `json:"createdAt"`
+	UpdatedAt int64 `json:"updatedAt"`
 }
 
 // Firing is one evaluation of a watcher that did something: it fired, ended, expired or broke.
@@ -276,7 +278,7 @@ func (s *Service) UpdateWatcher(ctx context.Context, owner, id string, spec watc
 		q := tx.Q()
 		types, threads := listenLists(c)
 		res, err := q.Exec(ctx, `UPDATE dot_watchers SET spec = ?, state = ?, every_ms = ?, next_poll_at = ?, broken_at = 0,
-			broken_error = '', listen_types = ?, listen_threads = ?, pulse_ms = ?, throttled_until = 0, updated_at = ? WHERE item_id = ?`,
+			broken_error = '', listen_types = ?, listen_threads = ?, pulse_ms = ?, throttled_until = 0, outage_at = 0, outage_tries = 0, updated_at = ? WHERE item_id = ?`,
 			string(specJSON), string(stateJSON), every, nextPoll, types, threads, c.Pulse.Milliseconds(), now, id)
 		if err != nil {
 			return err
@@ -316,13 +318,13 @@ func (s *Service) StopWatcher(ctx context.Context, owner, id string) error {
 }
 
 const watcherCols = `i.id, i.title, i.status, i.parent_id, i.expires_at, i.created_at, i.updated_at, w.spec, w.state, w.fires,
-	w.origin_chat, w.origin_machine, w.next_poll_at, w.last_event_at, w.broken_at, w.broken_error`
+	w.origin_chat, w.origin_machine, w.next_poll_at, w.last_event_at, w.broken_at, w.broken_error, COALESCE(w.outage_at, 0)`
 
 func scanWatcher(row interface{ Scan(...any) error }) (Watcher, error) {
 	var w Watcher
 	var spec, state string
 	if err := row.Scan(&w.ID, &w.Title, &w.Status, &w.ParentID, &w.ExpiresAt, &w.CreatedAt, &w.UpdatedAt, &spec, &state,
-		&w.Fires, &w.Origin.Chat, &w.Origin.Machine, &w.NextPollAt, &w.LastEventAt, &w.BrokenAt, &w.BrokenError); err != nil {
+		&w.Fires, &w.Origin.Chat, &w.Origin.Machine, &w.NextPollAt, &w.LastEventAt, &w.BrokenAt, &w.BrokenError, &w.OutageAt); err != nil {
 		return w, err
 	}
 	_ = json.Unmarshal([]byte(spec), &w.Spec)
@@ -410,6 +412,8 @@ type watcherRow struct {
 	every                    int64
 	nextPoll, lastEvent      int64
 	brokenAt                 int64
+	outageAt                 int64
+	outageTries              int
 	handoffs                 int
 	createdAt                int64
 }
@@ -418,10 +422,11 @@ func (s *Service) loadWatcherRow(ctx context.Context, q store.Q, id string) (wat
 	var r watcherRow
 	var spec, state string
 	err := q.QueryRow(ctx, `SELECT i.id, i.user_id, i.parent_id, i.title, i.created_at, w.spec, w.state, w.fires, w.last_dedupe,
-		w.origin_chat, w.origin_machine, w.every_ms, w.next_poll_at, w.last_event_at, w.broken_at, w.handoffs
+		w.origin_chat, w.origin_machine, w.every_ms, w.next_poll_at, w.last_event_at, w.broken_at, w.handoffs,
+		COALESCE(w.outage_at, 0), COALESCE(w.outage_tries, 0)
 		FROM dot_watchers w JOIN dot_watch_items i ON i.id = w.item_id WHERE i.id = ? AND i.status = ?`, id, StatusActive).Scan(
 		&r.id, &r.owner, &r.parent, &r.title, &r.createdAt, &spec, &state, &r.fires, &r.lastDedupe, &r.origin.Chat, &r.origin.Machine,
-		&r.every, &r.nextPoll, &r.lastEvent, &r.brokenAt, &r.handoffs)
+		&r.every, &r.nextPoll, &r.lastEvent, &r.brokenAt, &r.handoffs, &r.outageAt, &r.outageTries)
 	if err != nil {
 		return r, err
 	}
@@ -454,7 +459,7 @@ func (s *Service) handleWatcherEvent(ctx context.Context, w expectation, e event
 	if err != nil {
 		return err
 	}
-	if r.brokenAt > 0 {
+	if r.brokenAt > 0 && r.outageAt == 0 {
 		return nil // its events wait for the fix
 	}
 	c, err := compileStored(r.spec, r.createdAt)
@@ -480,7 +485,13 @@ func (s *Service) handleWatcherEvent(ctx context.Context, w expectation, e event
 		return err // the event stays queued for the next hour
 	}
 	if res.Outcome == watchspec.OutcomeError {
+		if waits, err := s.waitOutage(ctx, r, res.Err, pollSlot{}); err != nil || waits {
+			return err
+		}
 		return s.breakWatcher(ctx, r, w, e.Seq, "event", eventInput(e, content), res.Err)
+	}
+	if err := s.endOutage(ctx, r); err != nil {
+		return err
 	}
 	return s.recordWatcher(ctx, r, c, res, "seq:"+strconv.FormatInt(e.Seq, 10), e.Seq, "event", &w, &e, content)
 }
@@ -571,7 +582,8 @@ func (s *Service) breakWatcher(ctx context.Context, r watcherRow, w expectation,
 	msg := scriptErr.Error()
 	detail, _ := json.Marshal(map[string]any{"error": scriptErr, "input": input})
 	key := "broken:" + strconv.FormatInt(now, 10)
-	_, err := s.d.DB.Exec(ctx, `UPDATE dot_watchers SET broken_at = ?, broken_error = ?, updated_at = ? WHERE item_id = ? AND broken_at = 0`,
+	_, err := s.d.DB.Exec(ctx, `UPDATE dot_watchers SET broken_at = ?, broken_error = ?, outage_at = 0, outage_tries = 0, updated_at = ?
+		WHERE item_id = ? AND (broken_at = 0 OR outage_at > 0)`,
 		now, clip(msg, 1000), now, r.id)
 	if err != nil {
 		return err
@@ -595,7 +607,7 @@ func (s *Service) pollWatchers(ctx context.Context) error {
 	}
 	now := store.Ms(s.d.Now())
 	rows, err := s.d.DB.Query(ctx, `SELECT w.item_id, w.next_poll_at FROM dot_watchers w JOIN dot_watch_items i ON i.id = w.item_id
-		WHERE i.status = ? AND w.every_ms > 0 AND w.next_poll_at > 0 AND w.next_poll_at <= ? AND w.broken_at = 0 AND w.throttled_until <= ?
+		WHERE i.status = ? AND w.every_ms > 0 AND w.next_poll_at > 0 AND w.next_poll_at <= ? AND (w.broken_at = 0 OR w.outage_at > 0) AND w.throttled_until <= ?
 		AND (i.expires_at = 0 OR i.expires_at > ?)
 		AND (i.parent_id='' OR NOT EXISTS (SELECT 1 FROM dot_settings d WHERE d.user_id = i.user_id AND d.paused = 1))
 		ORDER BY w.next_poll_at LIMIT ?`, StatusActive, now, now, now, watcherPollBatch)
@@ -668,7 +680,13 @@ func (s *Service) pollWatcher(ctx context.Context, id string, slot int64) error 
 		return err // this slot is skipped
 	}
 	if out.Outcome == watchspec.OutcomeError {
+		if waits, err := s.waitOutage(ctx, r, out.Err, pollSlot{at: slot, next: next}); err != nil || waits {
+			return err
+		}
 		return s.breakWatcher(ctx, r, expectation{id: id}, 0, "poll", map[string]any{"poll": true, "state": r.state}, out.Err)
+	}
+	if err := s.endOutage(ctx, r); err != nil {
+		return err
 	}
 	return s.recordWatcher(ctx, r, c, out, "poll:"+strconv.FormatInt(slot, 10), 0, "poll", nil, nil, "")
 }

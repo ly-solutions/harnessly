@@ -4,15 +4,18 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
 	"strings"
 
+	"github.com/ly-solutions/harnessly/internal/hub/httpx"
 	"github.com/ly-solutions/harnessly/internal/hub/store"
 	"github.com/ly-solutions/harnessly/internal/hubproto"
 	"github.com/ly-solutions/harnessly/internal/mcpconn"
 	"github.com/ly-solutions/harnessly/internal/scriptbox"
+	"github.com/ly-solutions/harnessly/internal/watchspec"
 )
 
 var errWatchRead = errors.New("watch filter: connection read denied")
@@ -52,6 +55,9 @@ func (s *Service) WatchBroker(owner, watchID string, allowed []string) scriptbox
 			_ = stream.Close()
 			return nil, errors.New("watch filter: connection response exceeds limit")
 		}
+		if cause := watchOutage(res, err); cause != nil {
+			return nil, fmt.Errorf("watch filter: %w", cause)
+		}
 		if err != nil || res.Outcome != hubproto.CallOK {
 			return nil, errors.New("watch filter: connection did not return a result")
 		}
@@ -63,6 +69,25 @@ func (s *Service) WatchBroker(owner, watchID string, allowed []string) scriptbox
 		}
 		return res.Result, nil
 	}
+}
+
+// watchOutage tells a holder that does not answer now from a call that failed: a read waits for the first and is tried
+// again. nil: the call was answered, or refused for what it is.
+func watchOutage(res hubproto.ConnCallResult, err error) error {
+	var he *httpx.Error
+	switch {
+	case err == nil && res.Outcome == hubproto.CallNotHolder:
+		return watchspec.ErrNoAnswer // the binding is on its way to the machine
+	case !errors.As(err, &he):
+		return nil
+	}
+	switch he.Code {
+	case hubproto.ConnOffline, hubproto.ConnMoving, hubproto.ConnNoHolder:
+		return watchspec.ErrOffline
+	case hubproto.ConnUnknown:
+		return watchspec.ErrNoAnswer
+	}
+	return nil
 }
 
 func watchTool(kind string, tools []hubproto.ConnTool, req scriptbox.FilterRequest) (string, json.RawMessage, error) {

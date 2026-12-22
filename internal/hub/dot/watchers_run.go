@@ -61,7 +61,7 @@ func (s *Service) watcherChecker(r watcherRow) watchspec.Checker {
 		}
 		machine := s.connectedMachineFor(ctx, r.owner, r.origin.Machine)
 		if machine == "" || s.d.Links == nil {
-			return 0, errors.New("no machine of the person is online to ask the model")
+			return 0, fmt.Errorf("%w: no machine of the person can ask the model", watchspec.ErrOffline)
 		}
 		req, _ := json.Marshal(dotsignal.Request{Model: model, Question: question, Context: text, Event: json.RawMessage(`{}`),
 			About: s.filterAbout(ctx, r.owner)})
@@ -70,7 +70,7 @@ func (s *Service) watcherChecker(r watcherRow) watchspec.Checker {
 		raw, err := s.d.Links.Do(cctx, machine, hubproto.OpRoutineGate, hubproto.GateCall{
 			RunID: "watch-" + r.id, Command: filterCommand, TimeoutSec: filterGateSec, State: string(req)}, filterCallMax)
 		if err != nil {
-			return 0, err
+			return 0, linkOutage(err)
 		}
 		var gate hubproto.GateAnswer
 		var ans dotsignal.Answer
@@ -353,7 +353,8 @@ func watcherFixPrompt(run WorkerRun) (string, error) {
 
 Чат, где наблюдатель создан, недоступен: почини его сам, не спрашивая человека. Когда исправленная версия прошла
 harnessly dot watch test, сохрани её через harnessly dot watch update и закончи harnessly dot report --outcome quiet.
-Если починить нельзя (или хаб/источник временно недоступен), останови его (harnessly dot watch stop ID) и закончи тихо через
+Если машина или источник временно не отвечает, ничего не меняй и не останавливай: хаб повторит сам, закончи
+harnessly dot report --outcome quiet. Если починить нельзя, останови его (harnessly dot watch stop ID) и закончи тихо через
 harnessly dot report --outcome quiet --summary "Наблюдатель остановлен" --body "<короткая причина>" — технические сбои наблюдателей не отправляются в ленту человека.`, nil
 }
 

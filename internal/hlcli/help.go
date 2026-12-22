@@ -719,6 +719,8 @@ harnessly dot watch PHRASE
   Watchers on the bus (HRN-2043): a deterministic spec the hub keeps and evaluates on every event its keys pass, or
   on a poll. A broken script comes back to the chat that made it, with the error and its input; fix it with update,
   and the events that waited are evaluated again. Sends to people only as drafts the person confirms.
+  A machine that does not answer is not a broken script: the hub tries again by itself with growing pauses, the
+  events wait, and outageAt in show says since when. After an hour it shows as broken and still mends itself.
   harnessly dot watch recipes [ID]
     Ready watchers (basketball-poll, question-answered, meeting-moved, tracker-status, posthog-error-spike,
     deploy-green, read-and-silent) with their spec and why each is made so.

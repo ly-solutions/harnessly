@@ -69,6 +69,14 @@ const (
 	OutcomeError   = "error"
 	// OutcomeMaybe: the model was not sure enough to fire and not sure it is no: recorded, the watcher waits on.
 	OutcomeMaybe = "maybe"
+	// OutcomeOutage: the machine a watcher reads through has not answered for long; it is tried again by itself.
+	OutcomeOutage = "outage"
+)
+
+// The causes of a failed call or check that are not the script's: the same script may work in a minute.
+var (
+	ErrOffline  = errors.New("the machine is offline")
+	ErrNoAnswer = errors.New("the machine did not answer")
 )
 
 // MaybeNoted is the key of a watcher's state that says its «возможно» was already noted.
@@ -80,7 +88,11 @@ type ScriptError struct {
 	StepID  string `json:"stepId,omitempty"`
 	Kind    string `json:"kind"` // call, expr, check
 	Message string `json:"message"`
+	// Cause is what the caller or the checker returned, for errors.Is.
+	Cause error `json:"-"`
 }
+
+func (e *ScriptError) Unwrap() error { return e.Cause }
 
 func (e *ScriptError) Error() string {
 	where := e.Kind
@@ -163,7 +175,7 @@ func Run(ctx context.Context, c *Compiled, in Input, d Deps) Result {
 	runs := 0
 	for i := 0; i < len(c.steps); i++ {
 		if err := ctx.Err(); err != nil {
-			return res.fail(&ScriptError{Step: i + 1, Kind: "call", Message: err.Error()})
+			return res.fail(&ScriptError{Step: i + 1, Kind: "call", Message: err.Error(), Cause: err})
 		}
 		runs++
 		if runs > maxStepRuns {
@@ -183,7 +195,7 @@ func Run(ctx context.Context, c *Compiled, in Input, d Deps) Result {
 			out, err := d.Call(ctx, call)
 			if err != nil {
 				if !st.Optional {
-					return res.fail(&ScriptError{Step: i + 1, StepID: st.ID, Kind: "call", Message: clipText(err.Error(), 500)})
+					return res.fail(&ScriptError{Step: i + 1, StepID: st.ID, Kind: "call", Message: clipText(err.Error(), 500), Cause: err})
 				}
 				out = map[string]any{"error": clipText(err.Error(), 500)}
 			}
@@ -297,7 +309,7 @@ func Run(ctx context.Context, c *Compiled, in Input, d Deps) Result {
 		text = clipText(text, 6000)
 		p, err := d.Check(ctx, CheckModels[chk.Model], question, text)
 		if err != nil {
-			return res.fail(&ScriptError{Kind: "check", Message: clipText(err.Error(), 300)})
+			return res.fail(&ScriptError{Kind: "check", Message: clipText(err.Error(), 300), Cause: err})
 		}
 		p1 := p
 		res.P, res.Model = &p1, chk.Model
@@ -306,7 +318,7 @@ func Run(ctx context.Context, c *Compiled, in Input, d Deps) Result {
 		if p >= chk.Threshold && chk.Confirm != "" {
 			p2, err := d.Check(ctx, CheckModels[chk.Confirm], question, text)
 			if err != nil {
-				return res.fail(&ScriptError{Kind: "check", Message: "confirm: " + clipText(err.Error(), 300)})
+				return res.fail(&ScriptError{Kind: "check", Message: "confirm: " + clipText(err.Error(), 300), Cause: err})
 			}
 			res.P2 = &p2
 			env["check"] = map[string]any{"p": p, "model": chk.Model, "p2": p2, "confirm": chk.Confirm}
