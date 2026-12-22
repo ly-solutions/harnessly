@@ -251,7 +251,7 @@ func (t *deckTab) settle(ctx context.Context, windows string) ([]string, error) 
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		v, err := t.eval(look)
+		v, err := t.evalPage(look)
 		if err != nil {
 			return nil, err
 		}
@@ -263,8 +263,8 @@ func (t *deckTab) settle(ctx context.Context, windows string) ([]string, error) 
 		if err := json.Unmarshal([]byte(raw), &now); err != nil {
 			return nil, err
 		}
-		if windows != "[window]" {
-			if _, err := t.eval(deckIn(deckStills, windows)); err != nil {
+		if windows != "[window]" && windows != deckPlayerWindow {
+			if _, err := t.evalPage(deckIn(deckStills, windows)); err != nil {
 				return nil, err
 			}
 		}
@@ -310,7 +310,7 @@ func (t *deckTab) settle(ctx context.Context, windows string) ([]string, error) 
 		case <-time.After(deckSettleEvery):
 		}
 	}
-	if _, err := t.eval(deckIn(deckFinish, windows)); err != nil {
+	if _, err := t.evalPage(deckIn(deckFinish, windows)); err != nil {
 		return nil, err
 	}
 	return lacks, nil

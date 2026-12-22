@@ -157,12 +157,11 @@ func TestPPTXSlideIsAtRest(t *testing.T) {
 	if strings.Contains(slide, "<a:alpha ") || !strings.Contains(slide, "<a:t>Card</a:t>") {
 		t.Error("the words are taken half faded in")
 	}
-	im, err := png.Decode(bytes.NewReader(parts["ppt/media/image1.png"]))
+	im, err := png.Decode(bytes.NewReader(parts["ppt/media/anim_1_1.png"]))
 	if err != nil {
 		t.Fatal(err)
 	}
-	k := im.Bounds().Dx() / 1920
-	if c, _ := color.RGBAModel.Convert(im.At(450*k, 450*k)).(color.RGBA); c != (color.RGBA{255, 0, 0, 255}) {
+	if c, _ := color.RGBAModel.Convert(im.At(im.Bounds().Dx()/2, im.Bounds().Dy()/2)).(color.RGBA); c != (color.RGBA{255, 0, 0, 255}) {
 		t.Errorf("the card is taken half faded in: %v", c)
 	}
 }

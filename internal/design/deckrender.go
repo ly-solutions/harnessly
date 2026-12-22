@@ -187,6 +187,8 @@ type deckTab struct {
 	session string
 	// lossless: a video's frames are PNGs (a final render), not JPEGs.
 	lossless bool
+	// framed: boards are shown in a frame, the way the deck's player shows them (deckpptx_motion.go).
+	framed bool
 	// net follows what the tab loads, once it is watched (decksettle.go).
 	net *deckNet
 }
@@ -227,6 +229,14 @@ func (t *deckTab) callLong(method string, params map[string]any) (map[string]any
 // eval runs a script of ours in the page through the browser's DevTools protocol (Runtime.evaluate, not JavaScript's
 // eval; the scripts are constants of this package or built from numbers). A promise is awaited and and gives back its value; a thrown error is an error.
 func (t *deckTab) eval(expr string) (any, error) {
+	if t.framed {
+		expr = "document.querySelector('iframe').contentWindow.eval(" + jsString(expr) + ")"
+	}
+	return t.evalPage(expr)
+}
+
+// evalPage runs a script in the tab's own page, also when a board is in a frame of it.
+func (t *deckTab) evalPage(expr string) (any, error) {
 	r, err := t.s.br.cdp.sendLong("Runtime.evaluate", map[string]any{"expression": expr, "awaitPromise": true, "returnByValue": true},
 		t.session, deckLongCall)
 	if err != nil {
@@ -291,6 +301,16 @@ func (t *deckTab) open(ctx context.Context, sl deckSlideSrc, scale float64) ([]s
 		return nil, err
 	}
 	t.net.reset()
+	if t.framed {
+		if err := t.place(t.s.url(sl)); err != nil {
+			return nil, err
+		}
+		lacks, err := t.settle(ctx, deckPlayerWindow)
+		if err != nil {
+			return nil, err
+		}
+		return lacks, t.tell("{type:'tk:deck',on:true,mode:'show'}")
+	}
 	if err := t.visit(t.s.url(sl)); err != nil {
 		return nil, err
 	}
@@ -315,7 +335,11 @@ func (r DeckExportRun) show(ctx context.Context, t *deckTab, sl *deckSlideSrc, s
 			if err := t.view(sl.W, sl.H, min(scale, max(1, float64(pageViewMaxPx)/float64(sl.H)))); err != nil {
 				return err
 			}
-			if lacks, err = t.settle(ctx, "[window]"); err != nil {
+			in := "[window]"
+			if t.framed {
+				in = deckPlayerWindow
+			}
+			if lacks, err = t.settle(ctx, in); err != nil {
 				return fmt.Errorf("%s: %w", sl.Title, err)
 			}
 		}

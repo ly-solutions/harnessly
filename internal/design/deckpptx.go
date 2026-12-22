@@ -8,7 +8,6 @@ import (
 	"io"
 	"math"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -54,17 +53,19 @@ type pptxLink struct {
 }
 
 // pptxText is a text box: its place in the board's pixels, the text's alignment ("l", "ctr", "r", "just") and line
-// height, optional reveal step/motion/delay, and the paragraph's runs. Wrap is true for a text of several lines.
+// height, how it comes and changes, and the paragraph's runs. Wrap is true for a text of several lines.
 type pptxText struct {
 	X, Y, W, H float64
 	Align      string
 	LineH      float64
 	// Indent is how much further the first line starts.
-	Indent  float64
-	Wrap    bool
+	Indent float64
+	Wrap   bool
+	// Step is the click it comes on (0: with the slide), Enter how; Recolor and Leave are clicks after that.
 	Step    int
-	Motion  string
-	DelayMs int
+	Enter   *pptxEffect
+	Recolor []pptxRecolor
+	Leave   *pptxLeave
 	Runs    []pptxRun
 }
 
@@ -97,13 +98,12 @@ type pptxImage struct {
 	X, Y, W, H float64
 	pptxCut
 	// Over: it lies over the slide's videos, not under them.
-	Over    bool
-	Ext     string // lowercase without dot: "gif", "png", "jpg"
-	Data    []byte
-	Name    string
-	Step    int
-	Motion  string
-	DelayMs int
+	Over  bool
+	Ext   string // lowercase without dot: "gif", "png", "jpg"
+	Data  []byte
+	Name  string
+	Step  int
+	Enter *pptxEffect
 }
 
 // pptxVideo is a playable media clip embedded on a slide, with a poster image as preview.
@@ -120,6 +120,7 @@ type pptxVideo struct {
 	Muted     bool
 	DelayMs   int
 	Step      int
+	Enter     *pptxEffect
 }
 
 // pptxThemeSpec defines the presentation's theme colours (6-char uppercase hex) and default typeface.
@@ -161,6 +162,9 @@ type pptxDeck struct {
 	Theme  *pptxThemeSpec
 	Fonts  []pptxEmbeddedFont
 }
+
+// pptxStepFadeMs is how long what a click brings fades in when the board does not say.
+const pptxStepFadeMs = 360
 
 const (
 	pptxWidthEMU = 12192000
@@ -397,205 +401,6 @@ type pptxVideoRelIDs struct {
 	media  string
 }
 
-type pptxAnimItem struct {
-	shapeID  int
-	step     int
-	motion   string
-	delayMs  int
-	isVideo  bool
-	autoplay bool
-	loop     bool
-	muted    bool
-}
-
-func slideTransitionXML(tr string) string {
-	switch strings.ToLower(strings.TrimSpace(tr)) {
-	case "fade":
-		return `<p:transition spd="med"><p:fade/></p:transition>`
-	case "slide":
-		return `<p:transition spd="med"><p:push dir="l"/></p:transition>`
-	case "zoom":
-		return `<p:transition spd="med"><p:zoom dir="in"/></p:transition>`
-	case "lift":
-		return `<p:transition spd="med"><p:push dir="u"/></p:transition>`
-	default:
-		return ""
-	}
-}
-
-func entranceEffectXML(nextTnID *int, spID int, motion string, nodeType string, delayMs int) string {
-	id := func() int {
-		v := *nextTnID
-		*nextTnID++
-		return v
-	}
-	if delayMs < 0 {
-		delayMs = 0
-	}
-	// Map Sinopia data-motion values to PowerPoint OOXML entrance presets.
-	presetID, subtype, dur := 10, 0, 450 // Fade
-	switch strings.ToLower(strings.TrimSpace(motion)) {
-	case "rise":
-		presetID, subtype, dur = 2, 4, 500 // Fly In from bottom
-	case "left":
-		presetID, subtype, dur = 2, 8, 480 // Fly In from left
-	case "right":
-		presetID, subtype, dur = 2, 2, 480 // Fly In from right
-	case "scale", "zoom":
-		presetID, subtype, dur = 23, 16, 480 // Zoom in
-	case "fade", "blur", "":
-		presetID, subtype, dur = 10, 0, 450 // Fade
-	}
-	p1, p2, p3, p4, p5 := id(), id(), id(), id(), id()
-	var b strings.Builder
-	fmt.Fprintf(&b, `<p:par><p:cTn id="%d" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>`, p1)
-	fmt.Fprintf(&b, `<p:par><p:cTn id="%d" presetID="%d" presetClass="entr" presetSubtype="%d" fill="hold" nodeType="%s">`, p2, presetID, subtype, nodeType)
-	fmt.Fprintf(&b, `<p:stCondLst><p:cond delay="%d"/></p:stCondLst><p:childTnLst>`, delayMs)
-	// Make shape visible at start of entrance animation.
-	fmt.Fprintf(&b, `<p:set><p:cBhvr><p:cTn id="%d" dur="1" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst></p:cTn>`+
-		`<p:tgtEl><p:spTgt spid="%d"/></p:tgtEl><p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr>`+
-		`<p:to><p:strVal val="visible"/></p:to></p:set>`, p3, spID)
-	// Visual entrance behavior.
-	switch presetID {
-	case 2: // Fly In (translate + fade)
-		fromX, fromY := "#ppt_x", "#ppt_y"
-		switch subtype {
-		case 4: // from bottom
-			fromY = "#ppt_y+0.04"
-		case 8: // from left
-			fromX = "#ppt_x-0.05"
-		case 2: // from right
-			fromX = "#ppt_x+0.05"
-		}
-		fmt.Fprintf(&b, `<p:animEffect transition="in" filter="fade"><p:cBhvr><p:cTn id="%d" dur="%d"/><p:tgtEl><p:spTgt spid="%d"/></p:tgtEl></p:cBhvr></p:animEffect>`, p4, dur, spID)
-		if fromY != "#ppt_y" {
-			fmt.Fprintf(&b, `<p:anim calcmode="lin" valueType="num"><p:cBhvr additive="base"><p:cTn id="%d" dur="%d" fill="hold"/><p:tgtEl><p:spTgt spid="%d"/></p:tgtEl>`+
-				`<p:attrNameLst><p:attrName>ppt_y</p:attrName></p:attrNameLst></p:cBhvr><p:tavLst><p:tav tm="0"><p:val><p:strVal val="%s"/></p:val></p:tav><p:tav tm="100000"><p:val><p:strVal val="#ppt_y"/></p:val></p:tav></p:tavLst></p:anim>`,
-				p5, dur, spID, fromY)
-		} else {
-			fmt.Fprintf(&b, `<p:anim calcmode="lin" valueType="num"><p:cBhvr additive="base"><p:cTn id="%d" dur="%d" fill="hold"/><p:tgtEl><p:spTgt spid="%d"/></p:tgtEl>`+
-				`<p:attrNameLst><p:attrName>ppt_x</p:attrName></p:attrNameLst></p:cBhvr><p:tavLst><p:tav tm="0"><p:val><p:strVal val="%s"/></p:val></p:tav><p:tav tm="100000"><p:val><p:strVal val="#ppt_x"/></p:val></p:tav></p:tavLst></p:anim>`,
-				p5, dur, spID, fromX)
-		}
-	case 23: // Zoom
-		fmt.Fprintf(&b, `<p:animEffect transition="in" filter="fade"><p:cBhvr><p:cTn id="%d" dur="%d"/><p:tgtEl><p:spTgt spid="%d"/></p:tgtEl></p:cBhvr></p:animEffect>`, p4, dur, spID)
-		fmt.Fprintf(&b, `<p:animScale><p:cBhvr><p:cTn id="%d" dur="%d" fill="hold"/><p:tgtEl><p:spTgt spid="%d"/></p:tgtEl></p:cBhvr><p:from x="92000" y="92000"/><p:to x="100000" y="100000"/></p:animScale>`, p5, dur, spID)
-	default: // Fade
-		_ = p5
-		fmt.Fprintf(&b, `<p:animEffect transition="in" filter="fade"><p:cBhvr><p:cTn id="%d" dur="%d"/><p:tgtEl><p:spTgt spid="%d"/></p:tgtEl></p:cBhvr></p:animEffect>`, p4, dur, spID)
-	}
-	b.WriteString(`</p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par>`)
-	return b.String()
-}
-
-func slideTimingXML(items []pptxAnimItem) string {
-	var videos []pptxAnimItem
-	var autoAnims []pptxAnimItem
-	stepGroups := map[int][]pptxAnimItem{}
-	for _, it := range items {
-		if it.isVideo {
-			videos = append(videos, it)
-			if it.autoplay && it.step == 0 {
-				autoAnims = append(autoAnims, it)
-			} else if it.step > 0 {
-				stepGroups[it.step] = append(stepGroups[it.step], it)
-			}
-			continue
-		}
-		if it.step > 0 {
-			stepGroups[it.step] = append(stepGroups[it.step], it)
-		} else if it.motion != "" || it.delayMs > 0 {
-			autoAnims = append(autoAnims, it)
-		}
-	}
-	if len(videos) == 0 && len(autoAnims) == 0 && len(stepGroups) == 0 {
-		return ""
-	}
-
-	nextID := 3 // 1=tmRoot, 2=mainSeq
-	id := func() int {
-		v := nextID
-		nextID++
-		return v
-	}
-
-	var mainSeq strings.Builder
-	// 1. Automatic on-entry animations & autoplay videos (step == 0).
-	if len(autoAnims) > 0 {
-		sort.SliceStable(autoAnims, func(i, j int) bool { return autoAnims[i].delayMs < autoAnims[j].delayMs })
-		groupID := id()
-		fmt.Fprintf(&mainSeq, `<p:par><p:cTn id="%d" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>`, groupID)
-		for _, it := range autoAnims {
-			if it.isVideo {
-				p1, p2, p3 := id(), id(), id()
-				fmt.Fprintf(&mainSeq, `<p:par><p:cTn id="%d" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>`+
-					`<p:par><p:cTn id="%d" presetID="1" presetClass="mediacall" presetSubtype="0" fill="hold" nodeType="withEffect">`+
-					`<p:stCondLst><p:cond delay="%d"/></p:stCondLst><p:childTnLst>`+
-					`<p:cmd type="call" cmd="playFrom(0.0)"><p:cBhvr><p:cTn id="%d" dur="1" fill="hold"/><p:tgtEl><p:spTgt spid="%d"/></p:tgtEl></p:cBhvr></p:cmd>`+
-					`</p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par>`, p1, p2, maxInt(it.delayMs, 0), p3, it.shapeID)
-			} else {
-				mainSeq.WriteString(entranceEffectXML(&nextID, it.shapeID, it.motion, "withEffect", it.delayMs))
-			}
-		}
-		mainSeq.WriteString(`</p:childTnLst></p:cTn></p:par>`)
-	}
-
-	// 2. Click-triggered step groups (data-step="1", "2", ...).
-	if len(stepGroups) > 0 {
-		steps := make([]int, 0, len(stepGroups))
-		for s := range stepGroups {
-			steps = append(steps, s)
-		}
-		sort.Ints(steps)
-		for _, step := range steps {
-			group := stepGroups[step]
-			groupID := id()
-			fmt.Fprintf(&mainSeq, `<p:par><p:cTn id="%d" fill="hold"><p:stCondLst><p:cond delay="indefinite"/></p:stCondLst><p:childTnLst>`, groupID)
-			for idx, it := range group {
-				nt := "withEffect"
-				if idx == 0 {
-					nt = "clickEffect"
-				}
-				if it.isVideo {
-					p1, p2, p3 := id(), id(), id()
-					fmt.Fprintf(&mainSeq, `<p:par><p:cTn id="%d" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>`+
-						`<p:par><p:cTn id="%d" presetID="1" presetClass="mediacall" presetSubtype="0" fill="hold" nodeType="%s">`+
-						`<p:stCondLst><p:cond delay="%d"/></p:stCondLst><p:childTnLst>`+
-						`<p:cmd type="call" cmd="playFrom(0.0)"><p:cBhvr><p:cTn id="%d" dur="1" fill="hold"/><p:tgtEl><p:spTgt spid="%d"/></p:tgtEl></p:cBhvr></p:cmd>`+
-						`</p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par>`, p1, p2, nt, maxInt(it.delayMs, 0), p3, it.shapeID)
-				} else {
-					mainSeq.WriteString(entranceEffectXML(&nextID, it.shapeID, it.motion, nt, it.delayMs))
-				}
-			}
-			mainSeq.WriteString(`</p:childTnLst></p:cTn></p:par>`)
-		}
-	}
-
-	var b strings.Builder
-	b.WriteString(`<p:timing><p:tnLst><p:par><p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"><p:childTnLst>`)
-	if mainSeq.Len() > 0 {
-		b.WriteString(`<p:seq concurrent="1" nextAc="seek"><p:cTn id="2" dur="indefinite" nodeType="mainSeq"><p:childTnLst>`)
-		b.WriteString(mainSeq.String())
-		b.WriteString(`</p:childTnLst></p:cTn><p:prevCondLst><p:cond evt="onPrev" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:prevCondLst>` +
-			`<p:nextCondLst><p:cond evt="onNext" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:nextCondLst></p:seq>`)
-	}
-	// Media nodes for every video on the slide (controls mute, loop, and click playback).
-	for _, v := range videos {
-		attrs := `vol="80000"`
-		if v.muted {
-			attrs += ` mute="1"`
-		}
-		repeat := ""
-		if v.loop {
-			repeat = ` repeatCount="indefinite"`
-		}
-		fmt.Fprintf(&b, `<p:video><p:cMediaNode %s><p:cTn id="%d" fill="hold"%s><p:stCondLst><p:cond delay="indefinite"/></p:stCondLst></p:cTn><p:tgtEl><p:spTgt spid="%d"/></p:tgtEl></p:cMediaNode></p:video>`,
-			attrs, id(), repeat, v.shapeID)
-	}
-	b.WriteString(`</p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>`)
-	return b.String()
-}
-
 func (d pptxDeck) slideXML(s pptxSlide, scale float64, cx, cy int, imgRels []string, vidRels []pptxVideoRelIDs, linkRIDs map[string]string) string {
 	var b strings.Builder
 	b.WriteString(pptxRoot("sld") + `><p:cSld name="` + pptxEsc(s.Title) + `">`)
@@ -615,6 +420,16 @@ func (d pptxDeck) slideXML(s pptxSlide, scale float64, cx, cy int, imgRels []str
 		pptxEsc(s.Title), at[0], at[1], at[2], at[3])
 	nextID := 3
 	var anims []pptxAnimItem
+	var media []pptxMedia
+	// comes adds how a shape comes in; one that comes on a click and says no more fades in.
+	comes := func(id, step int, e *pptxEffect, words bool) {
+		if e == nil && step > 0 {
+			e = &pptxEffect{DurMs: pptxStepFadeMs, FadeMs: pptxStepFadeMs}
+		}
+		if e != nil {
+			anims = append(anims, pptxAnimItem{shapeID: id, step: step, enter: e, words: words})
+		}
+	}
 
 	// Pictures of the slide's steps and animated images, under its videos; what covers a video, over them.
 	images := func(over bool) {
@@ -633,9 +448,7 @@ func (d pptxDeck) slideXML(s pptxSlide, scale float64, cx, cy int, imgRels []str
 				`<p:spPr><a:xfrm><a:off x="%d" y="%d"/><a:ext cx="%d" cy="%d"/></a:xfrm>%s</p:spPr></p:pic>`,
 				shapeID, pptxEsc(name), imgRels[i], img.fill(),
 				emu(img.X, scale), emu(img.Y, scale), maxInt(emu(img.W, scale), 1), maxInt(emu(img.H, scale), 1), img.geometry(img.W, img.H))
-			if img.Step > 0 || img.Motion != "" || img.DelayMs > 0 {
-				anims = append(anims, pptxAnimItem{shapeID: shapeID, step: img.Step, motion: img.Motion, delayMs: img.DelayMs})
-			}
+			comes(shapeID, img.Step, img.Enter, false)
 		}
 	}
 	images(false)
@@ -659,10 +472,11 @@ func (d pptxDeck) slideXML(s pptxSlide, scale float64, cx, cy int, imgRels []str
 			`<p:spPr><a:xfrm><a:off x="%d" y="%d"/><a:ext cx="%d" cy="%d"/></a:xfrm>%s</p:spPr></p:pic>`,
 			shapeID, pptxEsc(name), r.video, pptxNSp14, r.media, r.poster, v.fill(),
 			emu(v.X, scale), emu(v.Y, scale), maxInt(emu(v.W, scale), 1), maxInt(emu(v.H, scale), 1), v.geometry(v.W, v.H))
-		anims = append(anims, pptxAnimItem{
-			shapeID: shapeID, step: v.Step, delayMs: v.DelayMs,
-			isVideo: true, autoplay: v.Autoplay, loop: v.Loop, muted: v.Muted,
-		})
+		comes(shapeID, v.Step, v.Enter, false)
+		if v.Autoplay || v.Step > 0 {
+			anims = append(anims, pptxAnimItem{shapeID: shapeID, step: v.Step, play: true, delayMs: v.DelayMs})
+		}
+		media = append(media, pptxMedia{shapeID: shapeID, loop: v.Loop, muted: v.Muted})
 	}
 
 	images(true)
@@ -689,14 +503,18 @@ func (d pptxDeck) slideXML(s pptxSlide, scale float64, cx, cy int, imgRels []str
 		shapeID := nextID
 		nextID++
 		b.WriteString(t.xml(shapeID, scale, d.lang(), linkRIDs))
-		if t.Step > 0 || t.Motion != "" || t.DelayMs > 0 {
-			anims = append(anims, pptxAnimItem{shapeID: shapeID, step: t.Step, motion: t.Motion, delayMs: t.DelayMs})
+		comes(shapeID, t.Step, t.Enter, true)
+		for i := range t.Recolor {
+			anims = append(anims, pptxAnimItem{shapeID: shapeID, step: t.Recolor[i].Step, recolor: &t.Recolor[i], words: true})
+		}
+		if t.Leave != nil {
+			anims = append(anims, pptxAnimItem{shapeID: shapeID, step: t.Leave.Step, leave: t.Leave, words: true})
 		}
 	}
 
 	b.WriteString(`</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>`)
 	b.WriteString(slideTransitionXML(s.Transition))
-	b.WriteString(slideTimingXML(anims))
+	b.WriteString(slideTimingXML(anims, media))
 	b.WriteString(`</p:sld>`)
 	return b.String()
 }

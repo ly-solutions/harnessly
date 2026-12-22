@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -30,7 +31,7 @@ import (
 const (
 	maxPPTXVideoBytes     = 100 << 20
 	maxPPTXGifBytes       = 40 << 20
-	pptxAnimClipMaxDurMs  = 12000 // cap looping CSS clip recording at 12 s
+	pptxAnimClipMaxDurMs  = 30000 // a loop is recorded whole up to 30 s; a longer one would start over in its middle
 	pptxAnimClipFPS       = 15    // smooth & compact for PowerPoint embedding
 	pptxAnimClipMaxPerSld = 2     // at most 2 recorded CSS-animation clips per slide
 	pptxAnimClipTimeout   = 45 * time.Second
@@ -136,6 +137,8 @@ type deckVideoDOM struct {
 	Controls   bool    `json:"controls"`
 	DelayMs    int     `json:"delayMs"`
 	Step       int     `json:"step"`
+	// Actor is the thing that moves the video is in (deckMark), -1 for none.
+	Actor int `json:"actor"`
 	// VW and VH are the clip's own size; Index is its place among the page's videos.
 	VW    float64 `json:"vw"`
 	VH    float64 `json:"vh"`
@@ -155,13 +158,14 @@ func (c deckCutDOM) cut(scale float64) pptxCut {
 
 // deckAnimImageDOM is a visible <img> pointing to a .gif or .webp file.
 type deckAnimImageDOM struct {
-	X    float64 `json:"x"`
-	Y    float64 `json:"y"`
-	W    float64 `json:"w"`
-	H    float64 `json:"h"`
-	Src  string  `json:"src"`
-	Alt  string  `json:"alt"`
-	Step int     `json:"step"`
+	X     float64 `json:"x"`
+	Y     float64 `json:"y"`
+	W     float64 `json:"w"`
+	H     float64 `json:"h"`
+	Src   string  `json:"src"`
+	Alt   string  `json:"alt"`
+	Step  int     `json:"step"`
+	Actor int     `json:"actor"`
 	deckCutDOM
 }
 
@@ -242,7 +246,7 @@ func resolveDeckVideo(ctx context.Context, l *Library, artifact, boardPath strin
 	return pptxVideo{
 		X: v.X * scale, Y: v.Y * scale, W: v.W * scale, H: v.H * scale, pptxCut: v.cut(scale),
 		Ext: ext, Media: media, Poster: poster, PosterExt: posterExt,
-		Name: filepath.Base(relPath), Autoplay: autoplay, Loop: v.Loop, Muted: v.Muted, DelayMs: v.DelayMs, Step: v.Step,
+		Name: filepath.Base(relPath), Autoplay: autoplay, Loop: v.Loop, Muted: v.Muted, DelayMs: v.DelayMs,
 	}, ""
 }
 
@@ -366,7 +370,7 @@ func resolveDeckAnimImage(ctx context.Context, l *Library, artifact, boardPath s
 		}
 		return pptxImage{
 			X: img.X * scale, Y: img.Y * scale, W: img.W * scale, H: img.H * scale, pptxCut: img.cut(scale),
-			Ext: "gif", Data: raw, Name: name, Step: img.Step,
+			Ext: "gif", Data: raw, Name: name,
 		}, true
 	case "webp":
 		if !isAnimatedWebP(raw) {
@@ -378,7 +382,7 @@ func resolveDeckAnimImage(ctx context.Context, l *Library, artifact, boardPath s
 		}
 		return pptxImage{
 			X: img.X * scale, Y: img.Y * scale, W: img.W * scale, H: img.H * scale, pptxCut: img.cut(scale),
-			Ext: "gif", Data: gifBytes, Name: name, Step: img.Step,
+			Ext: "gif", Data: gifBytes, Name: name,
 		}, true
 	}
 	return pptxImage{}, false
@@ -417,12 +421,16 @@ type deckAnimRegionDOM struct {
 	H     float64 `json:"h"`
 	DurMs float64 `json:"durMs"`
 	Name  string  `json:"name"`
+	Path  []int   `json:"path"`
 }
 
 // deckFindLoopingAnims inspects Web Animations on the slide (when prefers-reduced-motion is no-preference)
 // and groups infinite CSS animations into bounded non-overlapping bounding boxes (e.g. a phone prototype).
 const deckFindLoopingAnims = `(() => {
-  const W = innerWidth, H = innerHeight;
+  const W = innerWidth, H = innerHeight, pathOf = ` + deckPathOf + `;
+  // Loops of several lengths come round together after their common multiple; past the longest clip, after the longest.
+  const gcd = (a, b) => (b ? gcd(b, a % b) : a);
+  const together = (a, b) => { const v = (a / gcd(a, b)) * b; return v <= LONGEST ? v : Math.max(a, b); };
   const anims = (document.getAnimations ? document.getAnimations() : []).filter((a) => {
     const t = a.effect && a.effect.getTiming ? a.effect.getTiming() : null;
     if (!t || t.iterations !== Infinity) return false;
@@ -456,9 +464,10 @@ const deckFindLoopingAnims = `(() => {
   for (const a of anims) {
     const el = a.effect.target;
     const box = pickContainer(el);
-    const dur = Number(a.effect.getTiming().duration) || 4000;
+    const t = a.effect.getTiming();
+    const dur = Math.round((Number(t.duration) || 4000) * (/^alternate/.test(t.direction) ? 2 : 1));
     const cur = groups.get(box);
-    if (!cur || dur > cur.dur) groups.set(box, { el: box, dur });
+    groups.set(box, { el: box, dur: cur ? together(cur.dur, dur) : dur });
   }
 
   const out = [];
@@ -473,7 +482,7 @@ const deckFindLoopingAnims = `(() => {
     if (w < 80 || h < 80 || (w > W * 0.85 && h > H * 0.85)) continue;
     // Do not capture a container that already holds a real <video>.
     if (el.querySelector('video')) continue;
-    out.push({ x, y, w, h, durMs: dur, name: el.getAttribute('data-block') || 'Animation' });
+    out.push({ x, y, w, h, durMs: dur, name: el.getAttribute('data-block') || 'Animation', path: pathOf(el) });
   }
   // Drop regions contained inside another region.
   const filtered = out.filter((a, i) => !out.some((b, j) => j !== i && b.x <= a.x && b.y <= a.y && b.x + b.w >= a.x + a.w && b.y + b.h >= a.y + a.h));
@@ -481,44 +490,41 @@ const deckFindLoopingAnims = `(() => {
   return JSON.stringify(filtered.slice(0, 2));
 })()`
 
+// deckLoopAt turns the endless animations to a moment of their turn (%.2f, ms), counted from when the last of them has
+// begun: a clip that held the waits would show them again at every turn. What moves once is at its end.
+const deckLoopAt = `((ms) => {
+  const all = document.getAnimations().filter((a) => a.effect && a.effect.getTiming().iterations === Infinity);
+  const from = Math.max(0, ...all.map((a) => a.effect.getTiming().delay));
+  all.forEach((a) => { try { a.pause(); a.currentTime = from + ms; } catch (e) {} });
+  return true;
+})(%.2f)`
+
 // pptxAnimClipMaxTime is how long the frames of one animation may take to draw.
 var pptxAnimClipMaxTime = 40 * time.Second
 
-// captureDeckAnimClips detects looping CSS-animated mockups on the slide and captures them deterministically
-// via Web Animations API time-stepping + ffmpeg into smooth, looping H.264 MP4 clips for PowerPoint. It says
+// captureDeckAnimClips records the endless animations of the board in the tab, which stands still under the player
+// (deckHold), frame by frame through their own clock, as looping MP4 clips. It says where in the page each is, and
 // whether an animation was left a picture because drawing it takes too long.
-func captureDeckAnimClips(ctx context.Context, tab *deckTab, sl deckSlideSrc, scale float64) (videos []pptxVideo, skipped bool) {
+func captureDeckAnimClips(ctx context.Context, tab *deckTab, scale float64) (videos []pptxVideo, paths [][]int, skipped bool) {
 	ff := DeckFFmpeg()
 	if ff == "" {
-		return nil, false
+		return nil, nil, false
 	}
-	// Enable full animations and notify slide scripts (tk:deck-live) so looping CSS demos run.
-	_, _ = tab.call("Emulation.setEmulatedMedia", map[string]any{"features": []map[string]any{{"name": "prefers-reduced-motion", "value": "no-preference"}}})
-	_, _ = tab.eval(`(() => {
-		window.dispatchEvent(new MessageEvent('message', { data: { type: 'tk:deck', on: true, mode: 'present' }, source: window.parent }));
-		window.dispatchEvent(new MessageEvent('message', { data: { type: 'tk:deck-live', on: true }, source: window.parent }));
-		return true;
-	})()`)
-	time.Sleep(150 * time.Millisecond)
-
-	rawVal, err := tab.eval(deckFindLoopingAnims)
+	rawVal, err := tab.eval(strings.Replace(deckFindLoopingAnims, "LONGEST", strconv.Itoa(pptxAnimClipMaxDurMs), 1))
 	if err != nil {
-		return nil, false
+		return nil, nil, false
 	}
 	rawStr, _ := rawVal.(string)
 	var regions []deckAnimRegionDOM
 	if json.Unmarshal([]byte(rawStr), &regions) != nil || len(regions) == 0 {
-		return nil, false
+		return nil, nil, false
 	}
 	if len(regions) > pptxAnimClipMaxPerSld {
 		regions = regions[:pptxAnimClipMaxPerSld]
 	}
 
-	// Pause all animations so we can scrub deterministically frame by frame.
-	_, _ = tab.eval(`(() => { (document.getAnimations ? document.getAnimations() : []).forEach((a) => a.pause()); return true; })()`)
-
 	shoot := func(reg deckAnimRegionDOM, ms float64) ([]byte, error) {
-		_, _ = tab.eval(fmt.Sprintf(`(() => { (document.getAnimations ? document.getAnimations() : []).forEach((a) => { try { a.currentTime = %.2f; } catch (_) {} }); return true; })()`, ms))
+		_, _ = tab.eval(fmt.Sprintf(deckLoopAt, ms))
 		shot, err := tab.callLong("Page.captureScreenshot", map[string]any{
 			// A frame is one of a hundred and more: a JPEG is taken several times faster than a PNG.
 			"format": "jpeg", "quality": 92,
@@ -616,10 +622,11 @@ func captureDeckAnimClips(ctx context.Context, tab *deckTab, sl deckSlideSrc, sc
 						Ext: "mp4", Media: mp4Bytes, Poster: firstFrame, PosterExt: "jpg",
 						Name: fmt.Sprintf("%s %d.mp4", reg.Name, idx+1), Autoplay: true, Loop: true, Muted: true,
 					})
+					paths = append(paths, reg.Path)
 				}
 			}
 		}
 		_ = os.RemoveAll(tmpDir)
 	}
-	return videos, skipped
+	return videos, paths, skipped
 }
