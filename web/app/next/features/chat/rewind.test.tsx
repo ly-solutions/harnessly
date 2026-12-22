@@ -121,6 +121,27 @@ describe('the turns a rewind left behind', () => {
     expect(actions.undo).toHaveBeenCalled();
   });
 
+  it('says that it did not come back, also when its time has passed meanwhile', async () => {
+    vi.useFakeTimers();
+    try {
+      const undo = () =>
+        new Promise<void>((_, reject) => setTimeout(() => reject(new Error('папка занята')), 5000));
+      render(
+        <RewindActions value={actionsOf({ undo })}>
+          <RewoundRow item={item(Date.now() + 300)} />
+        </RewindActions>,
+      );
+      fireEvent.click(screen.getByText('Вернуть'));
+      await act(() => vi.advanceTimersByTimeAsync(4000));
+      expect(screen.getByText('Вернуть').closest('button')?.disabled).toBe(true);
+      await act(() => vi.advanceTimersByTimeAsync(2000));
+      expect(screen.getByRole('alert').textContent).toBe('Не вернулось: папка занята');
+      expect(screen.queryByText('Не вернулось, ещё раз')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('has no «Вернуть» once it cannot be taken back', () => {
     render(
       <RewindActions value={actionsOf()}>

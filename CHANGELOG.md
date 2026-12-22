@@ -175,7 +175,8 @@ All notable changes to this project are documented here. The format follows
   in a folder of 100,000 took 2.5 s and take 0.3 s, 200 MB of rewritten files 27 s and 0.2 s.
 - Going back, and taking it back, may take the machine longer than a page waits for an answer: the page follows it to
   its end instead of calling it failed, a second press does not do it twice, and the edited words stay when the editor
-  closes, the page reloads or the rewind is taken back.
+  closes, the page reloads or the rewind is taken back. «Undo» that fails after its time has
+  passed says so.
 - Russian names in a zip made by Windows are readable whatever the language of the runtime: the old Cyrillic encoding is
   told from the Western one by the bytes of the archive's names, also when they happen to be valid UTF-8 («резюме.doc»).
   Only names too short to tell still follow `RUNTIME_LOCALE`: «да.txt» alone in an archive, or «ход.txt», whose bytes are

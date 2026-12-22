@@ -2795,6 +2795,9 @@ html[data-theme='dark'] .hx-ref[data-type='link'] {
 .hx-rewound__state[data-tone='fail'] {
   color: var(--hx-danger);
 }
+.hx-rewound__state[data-at='line'] {
+  justify-content: center;
+}
 
 /* «Откатено N ходов»: a quiet line where the turns were; it opens to show them as they were. */
 .hx-rewound {

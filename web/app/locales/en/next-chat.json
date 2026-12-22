@@ -621,6 +621,7 @@
   "next.rewind.branchLoading": "Loading the earlier branch",
   "next.rewind.undo": "Undo",
   "next.rewind.undoFailed": "Did not undo, try again",
+  "next.rewind.undoLate": "Did not undo: {reason}",
   "next.limit.title": "{provider} limit reached",
   "next.limit.titleWeekly": "{provider} weekly limit reached",
   "next.limit.line.auto": "{title} · will continue by itself {at} (in {left})",

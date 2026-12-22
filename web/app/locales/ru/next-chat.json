@@ -635,6 +635,7 @@
   "next.rewind.branchLoading": "Загружаем прежнюю ветку",
   "next.rewind.undo": "Вернуть",
   "next.rewind.undoFailed": "Не вернулось, ещё раз",
+  "next.rewind.undoLate": "Не вернулось: {reason}",
   "next.limit.title": "Лимит {provider} исчерпан",
   "next.limit.titleWeekly": "Недельный лимит {provider} исчерпан",
   "next.limit.line.auto": "{title} · продолжу автоматически {at} (через {left})",

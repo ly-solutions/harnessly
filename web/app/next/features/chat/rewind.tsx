@@ -532,8 +532,16 @@ export const RewoundRow = ({ item }: { item: RewoundItem }) => {
   const seen = useSeen(open);
   // The machine may take its time to bring the folder back: the action itself knows how it ended.
   const undo = usePending<'undo'>(null);
+  const [notUndone, setNotUndone] = useState('');
+  const takeBack = () =>
+    actions?.undo().catch((error: unknown) => {
+      setNotUndone(reasonOf(error));
+      throw error;
+    }) ?? Promise.resolve();
   const undoable = useBefore(item.undoUntil) && !!actions;
   const shown = usePresence(undoable || isBusy(undo.phase) ? true : null, EDITOR_EXIT_MS);
+  // Its time has passed while the machine was at it: there is nothing left to press, only to be told.
+  const late = undo.phase === PENDING.failed && !undoable;
   return (
     <div className="hx-rewound" aria-expanded={open}>
       <div className="hx-rewound__line">
@@ -550,14 +558,14 @@ export const RewoundRow = ({ item }: { item: RewoundItem }) => {
           </span>
           <Icon name="chevron-right" size="sm" className="hx-rewound__chev" />
         </button>
-        {shown.value && actions && (
+        {shown.value && actions && !late && (
           <span className="hx-rewound__undo" data-state={shown.state}>
             <button
               type="button"
               className="hx-msg-user__act"
               data-busy={isBusy(undo.phase) || undefined}
               disabled={isBusy(undo.phase)}
-              onClick={() => undo.run('undo', actions.undo)}
+              onClick={() => undo.run('undo', takeBack)}
             >
               <Icon name="undo-2" size="sm" />
               {undo.phase === PENDING.failed ? t('next.rewind.undoFailed') : t('next.rewind.undo')}
@@ -566,6 +574,12 @@ export const RewoundRow = ({ item }: { item: RewoundItem }) => {
           </span>
         )}
       </div>
+      {late && (
+        <div className="hx-rewound__state" data-tone="fail" data-at="line" role="alert">
+          <Icon name="circle-alert" size="sm" />
+          {t('next.rewind.undoLate', { reason: notUndone })}
+        </div>
+      )}
       <div className="hx-rewound__body">
         <div>{seen && <Branch n={item.n} />}</div>
       </div>
