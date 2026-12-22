@@ -28,6 +28,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Presentations of Sinopia start from slide layouts chosen by what a slide says, with type sizes, real fonts and a palette
+  of the story's own; `harnessly design guide slides` tells an agent how to make a deck. `harnessly design check` looks at a
+  slide at its own size and names what is wrong: text over text or a line, small type, weak contrast, one frame repeated
+  through the deck. It fails on serious defects.
 - A delegated chat that stops on a permission card or a question can be answered by the chat that delegated it
   (docs/agents/orchestration.md): the MCP tool `answer_gate` and `harnessly chat answer` allow that one call, refuse it
   with a reason the agent reads, or pick an answer. The person decides with `runtime.delegation.answers`: `person` (the
