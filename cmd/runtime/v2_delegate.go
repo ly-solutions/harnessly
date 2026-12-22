@@ -49,7 +49,8 @@ import (
 const delegationSweep = 2 * time.Second
 
 func newDelegation(v *v2Live, settings wire.RuntimeSettingsStore) *delegation.Service {
-	return &delegation.Service{
+	defaults := subagentDefaultFor(v.d.DataDir)
+	svc := &delegation.Service{
 		Convs:       v.rt,
 		CentralRead: v.centralHistoryRead,
 		Settings: func() wire.DelegationSettings {
@@ -70,8 +71,13 @@ func newDelegation(v *v2Live, settings wire.RuntimeSettingsStore) *delegation.Se
 		},
 		Reach:      profileReach(extProvidersFor(v.d)),
 		AnsweredBy: v.rt.AnsweredBy,
-		Self:       peerSelf(os.Getenv),
-		Roles:      roleMarker(v),
+		DefaultMix: defaults.mixFor,
+		SetDefaultMix: proposeSubagentDefault(v.d, func(conv string) string {
+			rec, _ := v.rt.Record(conv)
+			return rec.Title
+		}),
+		Self:  peerSelf(os.Getenv),
+		Roles: roleMarker(v),
 		Permission: func(conv string) wire.PermissionMode {
 			rec, ok := v.rt.Record(conv)
 			if !ok {
@@ -95,6 +101,9 @@ func newDelegation(v *v2Live, settings wire.RuntimeSettingsStore) *delegation.Se
 			agent.Log("warn", msg, fs...)
 		},
 	}
+	usable := svc.Usable
+	defaults.check.Store(&usable)
+	return svc
 }
 
 // cliDelegate is `harnessly tab create -t claude-code|codex-cli --prompt …` run in the terminal of a chat: the work goes

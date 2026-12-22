@@ -343,8 +343,11 @@ func delegationPromptText(agentName string) string {
 		"\"on Qwen\"), use `delegate_task` and not your own subagents, which cannot run on it: pass the person's words as `agent_model` " +
 		"(or `profile` for a provider); a name that fits one model is taken, else the refusal lists the close ones. `list_models` shows " +
 		"every model and provider of this machine and what cannot be used now. When they say it for the whole chat («всех субагентов " +
-		"в этом чате на X»), call `subagent_model` once, and with `reset: true` when they take it back. Never put another model or a " +
-		"paid provider in place of the one asked for: tell the person what is wrong and let them choose.\n\n" +
+		"в этом чате на X»), call `subagent_model` once, and with `reset: true` when they take it back. When they give " +
+		"several models with what each is for («субагентов на astra, тяжёлое на opus через прокси, мелочь на qwen»), pass them as its " +
+		"`mix`, their words in `for`, and pick the entry that fits each task with `mix_entry` of `delegate_task`; `default: true` only " +
+		"when they want it in every new chat. Never put a model or a paid provider the person did not name in place of the one asked " +
+		"for: tell them what is wrong and let them choose; another entry of their mix you may take, and say so.\n\n" +
 		"With several delegated chats, `wait_conversation` with id `all` waits for all of them in one call; " +
 		"`broadcast_children` with `deliver: \"now\"` stops all of them at once (their running commands are interrupted). " +
 		"A delegated chat writes to you and to the chats beside it mid-turn (`send_to_conversation`, id `parent`). " +
