@@ -421,8 +421,11 @@ anything is asked of the source. Flag off: 404 `not_enabled`.
 | `POST /api/v2/chat-move` | body `{opId, machineId, convId, targetMachineId, provider, profile?, model: {id, effort?}, withoutFiles}`; `{targetMachineId, targetName, convId}` |
 
 A refusal is `{error, code}` with the words for the person: 409 `machine_offline`, 403 `no_access`, 400 `same_machine`,
-and the runtime's own (`changed`, `commit_missing`, …). If the old machine cannot be sealed after the import, the
-import is discarded and the chat stays where it was.
+409 `move_running` for a repeat of an `opId` that still runs, and the runtime's own (`changed`, `commit_missing`, …).
+If the old machine refuses to be sealed after the import, or the import's answer is lost, the import is discarded and
+the chat stays where it was. If the old machine does not answer the seal, the hub asks it again a few times, and then
+answers 502 `seal_unknown` and keeps the import: the old machine may be sealed already, and then the new chat is the only
+one that goes on.
 
 With `chat.resume` on for both machines' organizations, a move from a machine that is off between two machines the
 person made goes on from the chat's snapshot instead of answering `machine_offline`: the hub asks only the target, the

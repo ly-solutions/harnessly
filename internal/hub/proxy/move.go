@@ -31,6 +31,8 @@ const (
 	moveStepTimeout = 130 * time.Second
 	moveProbeTime   = 15 * time.Second
 	moveMaxAnswer   = 64 << 20
+	moveSealTries   = 3
+	moveSealPause   = time.Second
 )
 
 var movePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
@@ -41,6 +43,8 @@ type moveFail struct {
 	Code   string
 	Text   string
 	Checks any
+	// refused: the runtime itself said no, so the step did not happen. Without it nobody knows whether it did.
+	refused bool
 }
 
 func (f *moveFail) Error() string { return f.Code }
@@ -58,6 +62,7 @@ var (
 	failNoSrc   = &moveFail{Status: http.StatusNotFound, Code: "not_found", Text: "Чат или машина не найдены"}
 	failBadReq  = &moveFail{Status: http.StatusBadRequest, Code: "bad_request", Text: "Неверный запрос на перенос"}
 	failSameVM  = &moveFail{Status: http.StatusBadRequest, Code: "same_machine", Text: "Чат уже на этой машине: выберите другую"}
+	failRunning = &moveFail{Status: http.StatusConflict, Code: "move_running", Text: "Этот перенос ещё идёт: подождите минуту и попробуйте ещё раз"}
 	failNoRight = &moveFail{Status: http.StatusForbidden, Code: "no_access", Text: "У вас нет доступа к выбранной машине"}
 )
 
@@ -131,7 +136,7 @@ func (s *Service) moveCall(ctx context.Context, u store.User, m store.Machine, s
 			return &moveFail{Status: http.StatusBadGateway, Code: "machine_error",
 				Text: "Машина «" + m.Name + "» не умеет переносить чаты: обновите на ней harnessly"}
 		}
-		return &moveFail{Status: res.StatusCode, Code: r.Code, Text: r.Message, Checks: r.Checks}
+		return &moveFail{Status: res.StatusCode, Code: r.Code, Text: r.Message, Checks: r.Checks, refused: true}
 	}
 	if out != nil && json.Unmarshal(body, out) != nil {
 		return s.moveDown(m, errors.New("answer is not json"))
@@ -467,6 +472,13 @@ func (s *Service) moveRunRequest(w http.ResponseWriter, r *http.Request, u store
 		writeMoveFail(w, failNoRight)
 		return
 	}
+	// One run of an operation at a time: a repeat finds the chat the first run made, whose undo would then delete it.
+	op := u.ID + " " + req.OpID
+	if _, running := s.moves.LoadOrStore(op, true); running {
+		writeMoveFail(w, failRunning)
+		return
+	}
+	defer s.moves.Delete(op)
 	ctx := r.Context()
 	if s.reg.Get(dst.m.ID) == nil {
 		writeMoveFail(w, offlineFail(dst.m))
@@ -508,22 +520,35 @@ func (s *Service) moveRunRequest(w http.ResponseWriter, r *http.Request, u store
 		writeMoveFail(w, fail)
 		return
 	}
+	discard := func() {
+		// As long as an import may take: the runtime discards only after an import of the operation that still runs.
+		bg, cancel := context.WithTimeout(context.WithoutCancel(ctx), moveStepTimeout)
+		defer cancel()
+		_ = s.moveCall(bg, u, dst.m, "discard", map[string]string{"opId": req.OpID}, nil)
+	}
 	var imp struct {
 		ConversationID string `json:"conversationId"`
+		Existing       bool   `json:"existing"`
 	}
 	if fail := s.moveCall(ctx, u, dst.m, "import", map[string]any{
 		"opId": req.OpID, "bundleEnc": exp.BundleEnc, "provider": req.Provider, "profile": req.Profile,
 		"model": map[string]string{"id": req.Model.ID, "effort": req.Model.Effort}, "withoutFiles": req.WithoutFiles, "key": key,
 	}, &imp); fail != nil {
+		if !fail.refused {
+			discard() // the chat may be there although the answer is not
+		}
 		writeMoveFail(w, fail)
 		return
 	}
-	// The last look at the source; a chat that moved on meanwhile stays where it is, and the target's copy goes.
+	// The last look at the source; a chat that moved on meanwhile stays where it is, and the target's copy goes. A copy
+	// an earlier run left there stays: the person may have written in it since.
 	undo := func() {
 		bg, cancel := context.WithTimeout(context.WithoutCancel(ctx), moveProbeTime)
 		defer cancel()
 		_ = s.moveCall(bg, u, src.m, "release", map[string]string{"opId": req.OpID, "conversationId": req.ConvID}, nil)
-		_ = s.moveCall(bg, u, dst.m, "discard", map[string]string{"opId": req.OpID}, nil)
+		if !imp.Existing {
+			discard()
+		}
 	}
 	if fail := s.moveCall(ctx, u, src.m, "hold", map[string]string{
 		"opId": req.OpID, "conversationId": req.ConvID, "fence": exp.Fence,
@@ -532,17 +557,43 @@ func (s *Service) moveRunRequest(w http.ResponseWriter, r *http.Request, u store
 		writeMoveFail(w, fail)
 		return
 	}
-	if fail := s.moveCall(ctx, u, src.m, "seal", map[string]any{
+	if fail := s.moveSeal(ctx, u, src.m, map[string]any{
 		"opId": req.OpID, "conversationId": req.ConvID,
 		"to": map[string]string{"machineId": dst.m.ID, "name": dst.m.Name, "conversationId": imp.ConversationID},
-	}, nil); fail != nil {
-		undo()
-		writeMoveFail(w, fail)
+	}); fail != nil {
+		if fail.refused {
+			undo()
+			writeMoveFail(w, fail)
+			return
+		}
+		// Nobody knows whether the source is sealed. If it is, the target's chat is the only one that goes on, so it
+		// stays; if it is not, the source's hold runs out by itself and there are two.
+		s.log.Warn("chat move: the source did not confirm the last step, the target's chat stays", "machine", src.m.ID, "code", fail.Code)
+		writeMoveFail(w, &moveFail{Status: http.StatusBadGateway, Code: "seal_unknown",
+			Text: "Чат уже есть на машине «" + dst.m.Name + "», но «" + src.m.Name + "» не подтвердила перенос. Продолжайте чат на новой машине"})
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]string{
 		"targetMachineId": dst.m.ID, "targetName": dst.m.Name, "convId": imp.ConversationID,
 	})
+}
+
+// moveSeal asks the source for the last step, whoever still waits for the move. The step is idempotent for its
+// operation, so a lost answer is asked for again: only the runtime's own refusal says the source is not sealed.
+func (s *Service) moveSeal(ctx context.Context, u store.User, src store.Machine, seal any) *moveFail {
+	bg, cancel := context.WithTimeout(context.WithoutCancel(ctx), moveStepTimeout)
+	defer cancel()
+	for try := 1; ; try++ {
+		fail := s.moveCall(bg, u, src, "seal", seal, nil)
+		if fail == nil || fail.refused || try == moveSealTries {
+			return fail
+		}
+		select {
+		case <-bg.Done():
+			return fail
+		case <-time.After(moveSealPause):
+		}
+	}
 }
 
 // resumeOn says whether a chat of a machine that is off may go on on another from its resume snapshot (flag

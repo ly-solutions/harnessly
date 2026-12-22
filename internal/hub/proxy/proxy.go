@@ -167,6 +167,8 @@ type Service struct {
 	// bell and notices: Inbox's urgent notices (inbox_notice.go).
 	bell    Bell
 	notices noticeBook
+	// moves: the chat moves that run now, by person and operation (move.go).
+	moves sync.Map
 
 	mu         sync.Mutex
 	transports map[string]*http.Transport

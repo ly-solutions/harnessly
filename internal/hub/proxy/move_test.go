@@ -20,6 +20,8 @@ type moveRuntime struct {
 	bodies  map[string]map[string]any
 	sealed  map[string]any
 	holdErr bool
+	// lost: how many times a step is carried out and its answer does not come (-1: always).
+	lost map[string]int
 }
 
 func newMoveRuntime() *moveRuntime {
@@ -50,7 +52,14 @@ func (m *moveRuntime) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if step == "seal" {
 		m.sealed = in["to"].(map[string]any)
 	}
+	lost := m.lost[step] != 0
+	if m.lost[step] > 0 {
+		m.lost[step]--
+	}
 	m.mu.Unlock()
+	if lost {
+		panic(http.ErrAbortHandler)
+	}
 	w.Header().Set("Content-Type", "application/json")
 	say := func(v any) { _ = json.NewEncoder(w).Encode(v) }
 	switch step {
@@ -262,6 +271,55 @@ func TestChatMoveThatLosesTheRaceLeavesTheChatWhereItWas(t *testing.T) {
 	}
 	if got := f.dst.steps(); got != "import,discard" {
 		t.Errorf("the target was asked %q", got)
+	}
+}
+
+func (m *moveRuntime) lose(step string, times int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.lost = map[string]int{step: times}
+}
+
+// The source sealed the chat and its answer was lost: the hub asks again, and the chat goes on on the target.
+func TestChatMoveWhoseSealAnswerIsLostIsAskedAgain(t *testing.T) {
+	f := moveSetup(t)
+	f.src.lose("seal", 1)
+	if r := f.move(f.owner, f.dstID); r.Code != 200 {
+		t.Errorf("move: %s", r)
+	}
+	if got := f.src.steps(); got != "export,hold,seal,seal" {
+		t.Errorf("the source was asked %q", got)
+	}
+	if got := f.dst.steps(); got != "import" {
+		t.Errorf("the target was asked %q", got)
+	}
+}
+
+// The source never confirms: it may be sealed, so the target's chat, maybe the only one that goes on, is not deleted.
+func TestChatMoveWithoutASealAnswerKeepsTheTargetsChat(t *testing.T) {
+	f := moveSetup(t)
+	f.src.lose("seal", -1)
+	r := f.move(f.owner, f.dstID)
+	if r.Code != http.StatusBadGateway || !strings.Contains(string(r.Body), "seal_unknown") {
+		t.Errorf("move: %s", r)
+	}
+	if got := f.dst.steps(); got != "import" {
+		t.Errorf("the target was asked %q", got)
+	}
+}
+
+// The target may have made the chat although its answer was lost: it is asked to take it back.
+func TestChatMoveWhoseImportAnswerIsLostLeavesTheTargetClean(t *testing.T) {
+	f := moveSetup(t)
+	f.dst.lose("import", 1)
+	if r := f.move(f.owner, f.dstID); r.Code == 200 {
+		t.Errorf("move: %s", r)
+	}
+	if got := f.dst.steps(); got != "import,discard" {
+		t.Errorf("the target was asked %q", got)
+	}
+	if got := f.src.steps(); got != "export" {
+		t.Errorf("the source was asked %q", got)
 	}
 }
 
