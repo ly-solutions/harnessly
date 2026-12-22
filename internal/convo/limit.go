@@ -82,7 +82,7 @@ func (c *conv) exhausted(st wire.TurnStatus, failure *wire.TurnFailure, now time
 		failure.Code != wire.TurnFailedRateLimit {
 		return feed.Limit{}, false
 	}
-	reset := c.d.LimitReset(c.rec.Provider, now)
+	reset := c.d.LimitReset(c.rec.Provider, c.profile(), now)
 	if reset <= ms(now) {
 		return feed.Limit{}, false
 	}
@@ -125,7 +125,7 @@ func (c *conv) hold(l feed.Limit, now time.Time) {
 	h := &wire.LimitHold{Provider: c.rec.Provider, Window: l.Window, At: ms(now)}
 	reset := l.ResetsAt
 	if reset <= ms(now) && c.d.LimitReset != nil && !c.onProfile() {
-		if r := c.d.LimitReset(c.rec.Provider, now); r > reset {
+		if r := c.d.LimitReset(c.rec.Provider, c.profile(), now); r > reset {
 			reset = r
 		}
 	}

@@ -676,7 +676,8 @@ event (`prompt_state`, `message_upsert`); the page never decides that a message 
     in its transcript or, the last thing above its composer, on its screen — ends `failed{rate-limit}` with `retryAt`
     the reset, and the record gets `limited: {provider, window: "session" | "weekly" | "other", at, resetsAt,
     continueAt}`. `resetsAt` is the reset the notice names, else the one of the provider's exhausted window in the
-    limits it last reported, else null. The queue is paused `limited`; its messages have no term while it is (they were
+    limits it last reported, else null. A chat on one more ChatGPT sign-in of Codex (a `cx-` profile) is held the same way,
+    by that account's own limits; one on a vendor's profile never goes on by itself. The queue is paused `limited`; its messages have no term while it is (they were
     sent for after the reset). At `continueAt` — `resetsAt` and 22–90 s of the conversation's own jitter, at least 5 min
     from the hold when `resetsAt` was already past — the hold ends and the work goes on: the head of the queue if the
     person queued something, else the runtime's own message «Продолжай с того места, где остановился» (`auto: "limit"`

@@ -418,8 +418,24 @@ func (c *conv) openFeed() {
 	}
 }
 
-// onProfile: the conversation runs on a backend profile (a vendor's API behind the agent CLI), not on the CLI's own plan.
-func (c *conv) onProfile() bool { return c.rec.Model != nil && c.rec.Model.Profile != "" }
+// onProfile: the conversation runs on a backend profile (a vendor's API behind the agent CLI), not on a plan of the
+// CLI's own. A profile that is one more sign-in of the CLI (OwnPlans) is such a plan.
+func (c *conv) onProfile() bool {
+	id := c.profile()
+	if id == "" {
+		return false
+	}
+	own, ok := c.d.Profiles.(OwnPlans)
+	return !ok || !own.OwnPlan(id)
+}
+
+// profile is the backend profile on the conversation's record, "" for none.
+func (c *conv) profile() string {
+	if c.rec.Model == nil {
+		return ""
+	}
+	return c.rec.Model.Profile
+}
 
 // --- publishing ---
 

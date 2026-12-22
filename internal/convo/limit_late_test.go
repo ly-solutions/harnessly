@@ -1,6 +1,8 @@
 package convo
 
 import (
+	"fmt"
+	"os"
 	"testing"
 	"time"
 
@@ -77,7 +79,7 @@ func TestFailureOnAnExhaustedPlanHoldsTheChat(t *testing.T) {
 	var reset time.Time
 	r := newRig(t)
 	r.deps = func(d *Deps) {
-		d.LimitReset = func(p wire.Provider, now time.Time) wire.Ms {
+		d.LimitReset = func(p wire.Provider, _ string, now time.Time) wire.Ms {
 			if p != wire.ProviderClaude {
 				return 0
 			}
@@ -100,7 +102,7 @@ func TestFailureOnAnExhaustedPlanHoldsTheChat(t *testing.T) {
 func TestFailureWithRoomLeftIsNoLimit(t *testing.T) {
 	r := newRig(t)
 	r.deps = func(d *Deps) {
-		d.LimitReset = func(wire.Provider, time.Time) wire.Ms { return 0 }
+		d.LimitReset = func(wire.Provider, string, time.Time) wire.Ms { return 0 }
 	}
 	r.rt.Stop()
 	r.rt = r.runtime()
@@ -112,5 +114,79 @@ func TestFailureWithRoomLeftIsNoLimit(t *testing.T) {
 	r.tick(time.Second)
 	if h := r.record().Limited; h != nil {
 		t.Fatalf("held: %+v", h)
+	}
+}
+
+// loginProfiles are fakeProfiles plus one more ChatGPT sign-in of Codex.
+type loginProfiles struct{ fakeProfiles }
+
+func (loginProfiles) OwnPlan(id string) bool { return id == "cx-second" }
+
+// codexOn imports a Codex chat on a profile, at work on a message.
+func codexOn(t *testing.T, profile string, reset func(profile string) wire.Ms) *rig {
+	t.Helper()
+	r := newRig(t)
+	r.deps = func(d *Deps) {
+		d.Profiles = loginProfiles{}
+		d.LimitReset = func(_ wire.Provider, profile string, _ time.Time) wire.Ms { return reset(profile) }
+	}
+	r.rt.Stop()
+	r.rt = r.runtime()
+	r.pane.screen = tui(t, "codex-idle-placeholder.ansi.txt")
+	r.rt.Import([]ImportTab{{ID: r.id, Session: "s1", Title: "x", Provider: wire.ProviderCodex, Cwd: "/w", TranscriptPath: r.path,
+		AgentSessionID: "01a1f2ed-8cc0-7802-8134-f89ad181da9f"}}, nil)
+	c := r.rt.actor(r.id).c
+	c.rec.Model = &wire.Model{ID: "gpt-6.1-sol", Profile: profile}
+	c.openFeed()
+	r.codexEvent(`{"type":"task_started","turn_id":"t1"}`)
+	r.codexEvent(`{"type":"user_message","message":"big job"}`)
+	r.tick(time.Second)
+	return r
+}
+
+func (r *rig) codexEvent(payload string) {
+	r.t.Helper()
+	f, err := os.OpenFile(r.path, os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	defer f.Close()
+	if _, err := fmt.Fprintf(f, `{"timestamp":%q,"type":"event_msg","payload":%s}`+"\n", r.clock.Now().UTC().Format(time.RFC3339Nano), payload); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+// The usage limit of a second Codex sign-in is a limit of its own plan: the chat waits for that account's reset, the
+// one its words name or the one its limits say, and goes on by itself. A vendor's profile is not held on such words.
+func TestTheLimitOfAnotherCodexSignInHoldsTheChat(t *testing.T) {
+	for _, tc := range []struct {
+		name, words string
+	}{
+		{"named", "You've hit your usage limit. Try again in 2 hours."},
+		{"by its limits", "You've hit your usage limit. Try again later."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var at time.Time
+			r := codexOn(t, "cx-second", func(profile string) wire.Ms {
+				if profile != "cx-second" {
+					return 0
+				}
+				return at.UnixMilli()
+			})
+			at = r.clock.Now().Add(2 * time.Hour)
+			r.codexEvent(`{"type":"error","message":"` + tc.words + `","codex_error_info":"usage_limit_exceeded"}`)
+			r.codexEvent(`{"type":"task_complete","turn_id":"t1"}`)
+			r.tick(time.Second)
+			r.tick(time.Second)
+			r.assertHeld(at)
+		})
+	}
+	r := codexOn(t, "xai", func(string) wire.Ms { return 0 })
+	r.codexEvent(`{"type":"error","message":"You've hit your usage limit. Try again in 2 hours.","codex_error_info":"usage_limit_exceeded"}`)
+	r.codexEvent(`{"type":"task_complete","turn_id":"t1"}`)
+	r.tick(time.Second)
+	r.tick(time.Second)
+	if h := r.record().Limited; h != nil {
+		t.Fatalf("a vendor's profile is held: %+v", h)
 	}
 }

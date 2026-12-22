@@ -89,6 +89,12 @@ type Profiles interface {
 	Window(profile, model string) int
 }
 
+// OwnPlans is what Profiles may say besides: the profile is one more sign-in of the agent CLI itself (another ChatGPT
+// account of Codex). Its chats run on a plan of the CLI, whose words name the usage limit and its reset.
+type OwnPlans interface {
+	OwnPlan(profile string) bool
+}
+
 // Input is the agents' structured channel: a message handed over it is a record with the client's id, and the agent's
 // own protocol says it has it — nothing is typed and no screen is read. Send returns nil once the agent has the
 // message. ErrInputUncertain: it may have it, and only the transcript can say. Any other error: it does not, and the
@@ -394,8 +400,9 @@ type Deps struct {
 	// the tokens it compacts at); 0 where nothing is set. nil: nothing is ever set.
 	Compact func(p wire.Provider, cwd, model string) (window, at int64)
 	// LimitReset is when the provider's usage limit resets by the limits it last reported — the window it ran out of —
-	// for a notice that names no time; 0 when they say nothing. nil: never known.
-	LimitReset func(p wire.Provider, now time.Time) wire.Ms
+	// for a notice that names no time; 0 when they say nothing. profile is the sign-in of the CLI the chat runs on
+	// (OwnPlans), "" for the main one. nil: never known.
+	LimitReset func(p wire.Provider, profile string, now time.Time) wire.Ms
 
 	// TerminalOff says that the machine's policy keeps the terminal off for the hub; nil: it is on. While it is, a
 	// message that would start Claude's bash mode ("!…") is refused{forbidden}, and one queued earlier is not typed

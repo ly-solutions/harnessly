@@ -583,6 +583,10 @@ func TestGPTAccountBridgeIsolatedFromDefault(t *testing.T) {
 	if !st.Ready(id) || !st.Ready("cx-work") {
 		t.Fatal("both CLI routes should be ready")
 	}
+	// Only the CLI on its own home speaks of its plan's limits in its own words.
+	if l := (Launcher{Store: st}); !l.OwnPlan("cx-work") || l.OwnPlan(id) || l.OwnPlan("gpt") || l.OwnPlan("xai") {
+		t.Fatal("whose plan a profile runs on")
+	}
 	proxy := st.SwitchOf(id).(*GPTProxy)
 	if proxy == g || proxy.Dir == g.Dir || proxy.Secret() == g.Secret() || proxy.Login.Path != filepath.Join(home, "auth.json") {
 		t.Fatal("shared proxy identity")
