@@ -101,9 +101,15 @@ func newSafe(d deps) *safe {
 	if first == nil {
 		first = func(string) (*secrets.Safe, safeStore) { return newSafeBackend(os.Getenv, local, dir, d.DataDir) }
 	}
+	mine, copies := placesFor(dir, local, mode)
+	// Before the hub's safe is at hand: an app may put a new value the moment it is.
+	local.Hold(mine)
 	store, where := first(mode)
+	if build != nil || where.Mode == safeModeHub {
+		local.KeepHere(func(value string) bool { return refuseSignIn(value) != nil })
+	}
 	store.LocalWhenAway = build != nil && where.Mode == safeModeHub
-	store.SetPlaces(loadSafeMove(dir).places())
+	store.SetPlaces(mine, copies)
 	if where.Error != "" {
 		agent.Log("warn", "safe: the server safe cannot be used: "+where.Error)
 	}
@@ -155,8 +161,8 @@ func (sf *safe) follow(mode string) bool {
 	} else {
 		local.SetShared(nil)
 	}
+	sf.store.SetPlaces(placesFor(sf.dir, local, mode))
 	next, where := sf.build(mode)
-	sf.store.SetPlaces(loadSafeMove(sf.dir).places())
 	sf.store.Use(next.Primary, next.Refs, next.Where, mode == safeModeHub)
 	sf.placeMu.Lock()
 	sf.place = where

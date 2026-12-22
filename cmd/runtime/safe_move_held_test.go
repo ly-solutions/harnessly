@@ -1,0 +1,379 @@
+package main
+
+import (
+	"context"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/ly-solutions/harnessly/internal/agent"
+	"github.com/ly-solutions/harnessly/internal/hubproto"
+	"github.com/ly-solutions/harnessly/internal/secrets"
+)
+
+// What stays on a machine after the move stays with every new value of it, and what the person chose can be taken back.
+
+const appToken = "app/tracker/token"
+
+func putApp(t *testing.T, d deps, value string) {
+	t.Helper()
+	if err := safeFor(d).store.Local.PutApp("tracker", "token", value); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func appUses(t *testing.T, d deps, want string) {
+	t.Helper()
+	got, err := safeFor(d).store.Local.RevealApp("tracker", []string{"token"})
+	if err != nil || got["token"] != want {
+		t.Fatalf("the app gets %q %v, want %q", got["token"], err, want)
+	}
+}
+
+func chosen(t *testing.T, d deps, name, use string) safePlaceView {
+	t.Helper()
+	code, out, v := placeCall(t, d, "POST", `{"name":"`+name+`","use":"`+use+`"}`)
+	if code != http.StatusOK {
+		t.Fatalf("%s:%s: %d %v", use, name, code, out)
+	}
+	return v
+}
+
+// subscriptionToken looks like the sign-in of a Claude subscription.
+func subscriptionToken(last string) string {
+	return "sk-ant-" + "oat01-" + strings.Repeat("Ab3_", 20) + last
+}
+
+// restarted is the machine's runtime started anew.
+func restarted(t *testing.T, d deps) deps {
+	t.Helper()
+	startedDefaults(t, d.DataDir)
+	storesMu.Lock()
+	delete(stores, d.DataDir)
+	storesMu.Unlock()
+	safesMu.Lock()
+	delete(safesFor, d.CLI)
+	safesMu.Unlock()
+	return d
+}
+
+// An app refreshes its token by itself, with no word of the person: a held one is not written over the hub's by that.
+func TestAHeldAppSecretStaysWithItsNewValue(t *testing.T) {
+	h := newMoveHub()
+	d := oldMachine(t, h)
+	putApp(t, d, "app-here")
+	h.put(appToken, "app-hub")
+	if v := moved(t, d); leftOf(v)[appToken] != "clash here,hub" {
+		t.Fatalf("left %v", leftOf(v))
+	}
+	for _, again := range []string{"app-here-2", "app-here-3"} {
+		putApp(t, d, again)
+		safeFor(d).store.Local.ShareApps()
+		if h.has(appToken) != "app-hub" {
+			t.Fatal("the hub's value was written over without the person")
+		}
+		appUses(t, d, again)
+		restarted(t, d)
+	}
+	if _, _, v := placeCall(t, d, "GET", ""); leftOf(v)[appToken] != "clash here,hub" {
+		t.Fatalf("not asked any more: %v", leftOf(v))
+	}
+	// Once the person chose, a new value goes to every machine again.
+	chosen(t, d, appToken, useHere)
+	if h.has(appToken) != "app-here-3" {
+		t.Fatal("the choice did not go to the hub")
+	}
+	putApp(t, d, "app-4")
+	if h.has(appToken) != "app-4" {
+		t.Fatal("a new value stays here after the choice")
+	}
+	if _, _, v := placeCall(t, d, "GET", ""); len(v.Left) != 0 {
+		t.Fatalf("still listed: %v", leftOf(v))
+	}
+}
+
+// The former owner's app goes on refreshing its token on the new owner's machine: none of it reaches the new owner's hub.
+func TestAFormerOwnersRefreshedTokensStay(t *testing.T) {
+	h := newMoveHub()
+	d := oldMachine(t, h)
+	putApp(t, d, "former-app")
+	putSecret(t, d, "deploy", "former-deploy")
+	time.Sleep(5 * time.Millisecond)
+	h.owner = agent.SafeAnswer{Person: "tag-ann", Handed: true, Since: time.Now().UnixMilli()}
+	if v := moved(t, d); leftOf(v)[appToken] != "private " || !strings.Contains(leftSays(v, appToken), "the app's settings") {
+		t.Fatalf("left %+v", v.Left)
+	}
+	putApp(t, d, "former-app-2")
+	restarted(t, d)
+	putApp(t, d, "former-app-3")
+	if h.has(appToken) != "" {
+		t.Fatal("the former owner's refreshed token went to the new owner's hub")
+	}
+	appUses(t, d, "former-app-3")
+	// The way out the page names: removed and put again, it is the new owner's.
+	if err := safeFor(d).store.Local.RemoveApp("tracker", "token"); err != nil {
+		t.Fatal(err)
+	}
+	putApp(t, d, "ann-app")
+	if h.has(appToken) != "ann-app" {
+		t.Fatal("the new owner's own token stays here")
+	}
+	if _, _, v := placeCall(t, d, "GET", ""); leftOf(v)[appToken] != "" {
+		t.Fatalf("still listed: %v", leftOf(v))
+	}
+}
+
+func leftSays(v safePlaceView, id string) string {
+	for _, l := range v.Left {
+		if l.ID == id {
+			return l.Message
+		}
+	}
+	return ""
+}
+
+// The sign-in of a Claude subscription is renewed under its name: the new one stays as the old one did.
+func TestARenewedSignInStaysHere(t *testing.T) {
+	h := newMoveHub()
+	d := oldMachine(t, h)
+	putSecret(t, d, "login", subscriptionToken("AA"))
+	putSecret(t, d, "asked", subscriptionToken("AA"))
+	putSecret(t, d, "copied", "v-copied")
+	putApp(t, d, subscriptionToken("AA"))
+	if v := moved(t, d); leftOf(v)["login"] != "sign-in " || leftOf(v)[appToken] != "sign-in " {
+		t.Fatalf("left %v", leftOf(v))
+	}
+	store := safeFor(d).store
+	putSecret(t, d, "login", subscriptionToken("BB"))
+	if _, _, err := store.PutAsked(secrets.Ask{Name: "asked"}, subscriptionToken("BB")); err != nil {
+		t.Fatal(err)
+	}
+	putApp(t, d, subscriptionToken("BB"))
+	// One that is new here, or whose name was removed on the hub meanwhile, does not go either.
+	putSecret(t, d, "fresh", `{"token":"`+subscriptionToken("CC")+`"}`)
+	_ = h.kv.Delete(context.Background(), moveFolder+"copied")
+	putSecret(t, d, "copied", subscriptionToken("CC"))
+	if err := store.Local.PutApp("tracker", "second", subscriptionToken("CC")); err != nil {
+		t.Fatal(err)
+	}
+	store.Local.ShareApps()
+	check := func() {
+		t.Helper()
+		for p, data := range h.kv.Data {
+			if strings.Contains(data[secrets.ValueKey], "sk-ant-"+"oat") {
+				t.Errorf("a sign-in is on the hub under %s", p)
+			}
+		}
+		for n, last := range map[string]string{"login": "BB", "asked": "BB", "fresh": `CC"}`, "copied": "CC"} {
+			if !strings.HasSuffix(usedValue(t, d, n), last) {
+				t.Errorf("%s does not have its new value here", n)
+			}
+		}
+		appUses(t, d, subscriptionToken("BB"))
+	}
+	check()
+	restarted(t, d)
+	check()
+	// Another kind of value under the name is the person's secret like any other.
+	putSecret(t, d, "login", "v-plain")
+	if h.has("login") != "v-plain" {
+		t.Error("a secret that is no sign-in stays here")
+	}
+}
+
+// Ann moved the machine and Bob has it now: her names do not stand before his, and what is left is his to decide.
+func TestAMovedMachineThatIsAnothersNow(t *testing.T) {
+	h := newMoveHub()
+	d := oldMachine(t, h)
+	putSecret(t, d, "one", "ann-one")
+	putSecret(t, d, "both", "ann-both")
+	putSecret(t, d, "only", "ann-only")
+	putApp(t, d, "ann-app")
+	h.put("one", "ann-hub-one")
+	h.put(appToken, "ann-hub-app")
+	moved(t, d)
+	time.Sleep(5 * time.Millisecond)
+	h.set(func() {
+		h.owner = agent.SafeAnswer{Person: "tag-bob", Handed: true, Since: time.Now().UnixMilli()}
+		clear(h.kv.Data)
+	})
+	h.put("one", "bob-one")
+	h.put("both", "bob-both")
+	h.put(appToken, "bob-app")
+	n := h.writes
+	// The runtime notices by itself, with nobody at the page.
+	safeMoverFor(d).lookAtOwner(t.Context())
+	for name, want := range map[string]string{"one": "bob-one", "both": "bob-both", "only": "ann-only"} {
+		if got := usedValue(t, d, name); got != want {
+			t.Errorf("%s is %s", name, got)
+		}
+	}
+	appUses(t, d, "bob-app")
+	_, _, v := placeCall(t, d, "GET", "")
+	if got := leftOf(v); len(got) != 1 || got["only"] != "private " || !v.CanReturn {
+		t.Fatalf("left %v", got)
+	}
+	if h.writes != n || h.has("only") != "" {
+		t.Fatal("something of the former owner was sent")
+	}
+	// A former owner's name removed on the hub does not come to life from the file, also after a restart.
+	_ = h.kv.Delete(context.Background(), moveFolder+"one")
+	restarted(t, d)
+	if _, err := safeFor(d).store.Reveal([]string{"one"}, secrets.Use{}); secrets.ReasonOf(err) != secrets.ReasonNotFound {
+		t.Fatalf("the former owner's value is used: %v", err)
+	}
+	// The way back gives the machine what its file had.
+	if code, out, _ := placeCall(t, d, "POST", `{"to":"local"}`); code != http.StatusOK {
+		t.Fatalf("%v", out)
+	}
+	appUses(t, d, "ann-app")
+}
+
+// A choice pressed on a page of before the handover: the former owner's value does not go to the new owner's hub, and the
+// hub's is in use by then.
+func TestAChoiceAfterTheMachineChangedHands(t *testing.T) {
+	for use, want := range map[string]int{useHere: http.StatusConflict, useHub: http.StatusOK} {
+		h := newMoveHub()
+		d := oldMachine(t, h)
+		putSecret(t, d, "one", "ann-one")
+		h.put("one", "hub-one")
+		moved(t, d)
+		h.set(func() { h.owner = agent.SafeAnswer{Person: "tag-bob", Handed: true} })
+		code, out, _ := placeCall(t, d, "POST", `{"name":"one","use":"`+use+`"}`)
+		if code != want || code == http.StatusConflict && out["error"] != "person-changed" {
+			t.Fatalf("%s: %d %v", use, code, out)
+		}
+		if h.has("one") != "hub-one" || usedValue(t, d, "one") != "hub-one" {
+			t.Fatalf("%s: the former owner's value is in use or was sent", use)
+		}
+		if _, _, v := placeCall(t, d, "GET", ""); len(v.Left) != 0 {
+			t.Fatalf("%s: left %v", use, leftOf(v))
+		}
+	}
+}
+
+// A move cut short leaves nothing that a later switch by the installation could go by: a value put meanwhile stays.
+func TestAValuePutAfterAMoveCutShortIsKept(t *testing.T) {
+	for _, restart := range []bool{false, true} {
+		h := newMoveHub()
+		d := oldMachine(t, h)
+		putApp(t, d, "v1")
+		putSecret(t, d, "a", "v1")
+		putSecret(t, d, "b", "v1")
+		if err := safeFor(d).store.Local.PutApp("tracker", "late", "late-1"); err != nil {
+			t.Fatal(err)
+		}
+		h.set(func() { h.stop = 3 })
+		if code, _, _ := placeCall(t, d, "POST", `{"to":"hub"}`); code != http.StatusConflict || h.has(appToken) != "v1" || h.has("a") != "v1" || h.has("b") != "" {
+			t.Fatalf("the cut-short move: %d", code)
+		}
+		h.set(func() { h.stop, h.away = 0, false })
+		time.Sleep(5 * time.Millisecond)
+		putApp(t, d, "v2")
+		putSecret(t, d, "a", "v2")
+		// The installation's word reaches every machine now.
+		b := hubBlock()
+		b.Defaults["safe"] = hubproto.MachineDefault{Value: "hub", From: hubproto.FromInstallation, ApplyTo: hubproto.ApplyAll}
+		(&loopbackAgent{dir: d.DataDir}).list(t, b)
+		if restart {
+			restarted(t, d)
+		} else {
+			defaultsOf(d.DataDir).apply()
+		}
+		if safeFor(d).at().Mode != safeModeHub {
+			t.Fatal("the installation's word did not reach the machine")
+		}
+		appUses(t, d, "v2")
+		if usedValue(t, d, "a") != "v2" || h.has("a") != "v1" || h.has(appToken) != "v1" {
+			t.Fatal("the stale copy on the hub is used, or was written over")
+		}
+		// What the move did not reach stays apart, as on a machine that never began one.
+		safeFor(d).store.Local.ShareApps()
+		if h.has("app/tracker/late") != "" {
+			t.Fatal("an app's secret of before went up by itself")
+		}
+		_, _, v := placeCall(t, d, "GET", "")
+		if got := leftOf(v); got["a"] != "clash here,hub" || got[appToken] != "clash here,hub" {
+			t.Fatalf("left %v", got)
+		}
+	}
+}
+
+// «Use the hub's» for an app's secret keeps this machine's value beside it, and the way back brings it into use again.
+func TestTheWayBackBringsAnAppsOwnValue(t *testing.T) {
+	h := newMoveHub()
+	d := oldMachine(t, h)
+	putApp(t, d, "app-here")
+	h.put(appToken, "app-hub")
+	moved(t, d)
+	chosen(t, d, appToken, useHub)
+	appUses(t, d, "app-hub")
+	restarted(t, d)
+	if list, err := safeFor(d).store.List(); err != nil || len(list) != 0 {
+		t.Fatalf("the value kept aside is listed: %v %v", list, err)
+	}
+	// Another press does not ask again, whatever the hub's value became.
+	h.put(appToken, "app-hub-2")
+	if v := moved(t, d); len(v.Left) != 0 {
+		t.Fatalf("asked again: %v", leftOf(v))
+	}
+	appUses(t, d, "app-hub-2")
+	back := func() safePlaceView {
+		t.Helper()
+		code, out, v := placeCall(t, d, "POST", `{"to":"local"}`)
+		if code != http.StatusOK {
+			t.Fatalf("%v", out)
+		}
+		return v
+	}
+	if v := back(); leftOf(v)[appToken] != "differs " {
+		t.Fatalf("not said that the two differ: %v", leftOf(v))
+	}
+	appUses(t, d, "app-here")
+	if h.has(appToken) != "app-hub-2" {
+		t.Fatal("the hub lost its value")
+	}
+	// A value put after the choice is the newer one: it goes to the hub and comes back.
+	moved(t, d)
+	chosen(t, d, appToken, useHub)
+	putApp(t, d, "app-new")
+	if v := back(); len(v.Left) != 0 {
+		t.Fatalf("left %v", leftOf(v))
+	}
+	appUses(t, d, "app-new")
+}
+
+// A way back that failed half way leaves the running safe as a restarted one would be: a copy it made is no secret of
+// the machine's own.
+func TestAWayBackCutShortHoldsInTheRunningSafe(t *testing.T) {
+	h := newMoveHub()
+	d := oldMachine(t, h)
+	putSecret(t, d, "z", "v-z")
+	moved(t, d)
+	h.put("b", "v-b")
+	h.set(func() { h.reading = func(name string) bool { return name != "z" } })
+	if code, _, _ := placeCall(t, d, "POST", `{"to":"local"}`); code != http.StatusConflict || !safeFor(d).store.Local.Has("b") {
+		t.Fatalf("the way back: %d", code)
+	}
+	h.set(func() { h.reading = nil })
+	_ = h.kv.Delete(context.Background(), moveFolder+"b")
+	if _, err := safeFor(d).store.Reveal([]string{"b"}, secrets.Use{}); secrets.ReasonOf(err) != secrets.ReasonNotFound {
+		t.Fatalf("a secret removed on another machine works here: %v", err)
+	}
+	if list, err := safeFor(d).store.List(); err != nil || len(list) != 1 {
+		t.Fatalf("listed %+v %v", list, err)
+	}
+}
+
+// The words beside the choice say whom each side of it reaches.
+func TestTheChoiceSaysWhomItReaches(t *testing.T) {
+	for _, reason := range []string{heldClash, heldLimits} {
+		for lang, want := range map[string]string{"en": "on all your machines", "ru": "на всех ваших машинах"} {
+			t.Setenv("RUNTIME_LOCALE", lang)
+			if got := heldMessage("deploy", heldSecret{Reason: reason, OnHub: true}); !strings.Contains(got, want) {
+				t.Errorf("%s in %s: %s", reason, lang, got)
+			}
+		}
+	}
+}

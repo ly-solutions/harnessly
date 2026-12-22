@@ -160,3 +160,56 @@ func TestACopyOfTheServersDoesNotComeToLife(t *testing.T) {
 		t.Fatalf("listed: %+v %v", list, err)
 	}
 }
+
+// An app's value put while the person's choice was carried out is not taken for the one that went.
+func TestAnAppsValueJoinsOnlyAsItWasSeen(t *testing.T) {
+	kv := secretstest.New()
+	s, _ := followSafe(t, kv)
+	const full = "app/tracker/token"
+	uses := func(want string) {
+		t.Helper()
+		if got, err := s.Local.RevealApp("tracker", []string{"token"}); err != nil || got["token"] != want {
+			t.Fatalf("the app gets %q %v, want %q", got["token"], err, want)
+		}
+	}
+	put := func(v string) {
+		t.Helper()
+		if err := s.Local.PutApp("tracker", "token", v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("v1")
+	if err := s.Local.PartApps(full); err != nil {
+		t.Fatal(err)
+	}
+	s.Local.Hold([]string{full})
+	s.Local.SetShared(secrets.NewRemote(kv, "me", t.TempDir()))
+	kv.Data["me/"+full] = map[string]string{"value": "v1"}
+	put("v2")
+	if ok, err := s.Local.JoinApp(full, "v1"); ok || err != nil {
+		t.Fatalf("joined with another value: %v %v", ok, err)
+	}
+	uses("v2")
+	if kv.Data["me/"+full]["value"] != "v1" {
+		t.Fatal("a held value went to the server")
+	}
+	kv.Data["me/"+full] = map[string]string{"value": "v2"}
+	if ok, err := s.Local.JoinApp(full, "v2"); !ok || err != nil {
+		t.Fatalf("%v %v", ok, err)
+	}
+	put("v3")
+	if kv.Data["me/"+full]["value"] != "v3" {
+		t.Fatal("a joined one does not go to the server")
+	}
+	// Removed with the value kept aside: nothing of it comes back.
+	if err := s.Local.TakeApp(full, "theirs"); err != nil {
+		t.Fatal(err)
+	}
+	uses("v3") // the server's, as for any joined one
+	if err := s.Local.RemoveApp("tracker", "token"); err != nil {
+		t.Fatal(err)
+	}
+	if back, err := s.Local.ReturnApps(); err != nil || len(back) != 0 || s.Local.HasApp("tracker", "token") {
+		t.Fatalf("a removed secret came back: %v %v", back, err)
+	}
+}

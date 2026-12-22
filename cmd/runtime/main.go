@@ -138,6 +138,8 @@ type runtimeGate struct {
 	memory      func(ctx context.Context)
 	// settings does it for the settings of harnessly itself (settings_follow.go).
 	settings func(ctx context.Context)
+	// safeOwner notices that a machine whose safe was moved is another person's now.
+	safeOwner func(ctx context.Context)
 	*gate.Gate
 	terms        *terminal.Server
 	agentBrowser *agentbrowser.Manager
@@ -709,6 +711,7 @@ func build(cfg gate.Config) (*runtimeGate, error) {
 	rg.accounts = accountSyncFor(d).shared.Run
 	rg.connections = connectionsFor(d).Run
 	rg.mcp = mcpFor(d).Run
+	rg.safeOwner = safeMoverFor(d).watchOwner
 	if m := memoryFor(d); m != nil {
 		rg.memory = m.run
 	}
@@ -831,7 +834,7 @@ func run(ctx context.Context, cfg gate.Config) error {
 	if f.agentCLIs != nil {
 		go f.agentCLIs(ctx)
 	}
-	for _, follow := range []func(context.Context){f.accounts, f.connections, f.mcp, f.memory, f.settings} {
+	for _, follow := range []func(context.Context){f.accounts, f.connections, f.mcp, f.memory, f.settings, f.safeOwner} {
 		if follow != nil {
 			go follow(ctx)
 		}

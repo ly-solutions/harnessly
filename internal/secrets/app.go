@@ -2,6 +2,7 @@ package secrets
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -105,7 +106,7 @@ func (s *Store) KeepApart(now bool) error {
 	for _, n := range names {
 		s.apart[n] = true
 	}
-	return s.writeApart()
+	return s.writeApart(s.apart)
 }
 
 // ShareAll takes KeepApart back: the machine's operator chose the shared safe for everything.
@@ -115,12 +116,11 @@ func (s *Store) ShareAll() {
 	s.mu.Unlock()
 }
 
-func (s *Store) writeApart() error {
-	names := make([]string, 0, len(s.apart))
-	for n := range s.apart {
-		names = append(names, n)
+func (s *Store) writeApart(apart map[string]bool) error {
+	names := slices.Sorted(maps.Keys(apart))
+	if names == nil {
+		names = []string{}
 	}
-	slices.Sort(names)
 	raw, err := json.Marshal(names)
 	if err != nil {
 		return err
@@ -129,6 +129,32 @@ func (s *Store) writeApart() error {
 		return err
 	}
 	return os.WriteFile(s.apartFile(), raw, 0o600)
+}
+
+// editApart adds names to the ones that stay apart, or takes one of them back, here and in the file. The file may know
+// more of them than are in force: a line of the machine shares them all (ShareAll).
+func (s *Store) editApart(add []string, drop string) error {
+	kept := map[string]bool{}
+	if raw, err := os.ReadFile(s.apartFile()); err == nil {
+		var list []string
+		_ = json.Unmarshal(raw, &list)
+		for _, n := range list {
+			kept[n] = true
+		}
+	}
+	if len(add) == 0 && !kept[drop] {
+		delete(s.apart, drop)
+		return nil
+	}
+	if s.apart == nil {
+		s.apart = map[string]bool{}
+	}
+	for _, n := range add {
+		kept[n], s.apart[n] = true, true
+	}
+	delete(kept, drop)
+	delete(s.apart, drop)
+	return s.writeApart(kept)
 }
 
 func (s *Store) keptApart(full string) bool {
@@ -142,9 +168,38 @@ func (s *Store) joined(full string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.apart[full] {
-		delete(s.apart, full)
-		_ = s.writeApart()
+		_ = s.editApart(nil, full)
 	}
+}
+
+// Hold names the app's secrets that wait for the person (docs/safe.md, the move): of those that stay apart, a new value
+// of one stays too. An app refreshes its token by itself, and that is no word of the person to write over another
+// machine's value or to send what a former owner left here.
+func (s *Store) Hold(names []string) {
+	held := map[string]bool{}
+	for _, n := range names {
+		if ValidAppName(n) {
+			held[n] = true
+		}
+	}
+	s.mu.Lock()
+	s.held = held
+	s.mu.Unlock()
+}
+
+// KeepHere gives the store the word on values that never leave the machine, whatever their name (nil: there are none).
+func (s *Store) KeepHere(stays func(value string) bool) {
+	s.mu.Lock()
+	s.staysHere = stays
+	s.mu.Unlock()
+}
+
+// Stays says whether a value never leaves the machine (KeepHere).
+func (s *Store) Stays(value string) bool {
+	s.mu.Lock()
+	stays := s.staysHere
+	s.mu.Unlock()
+	return stays != nil && stays(value)
 }
 
 func (s *Store) sharedSafe() AppShared {
@@ -172,14 +227,36 @@ func (s *Store) PutApp(app, name, value string) error {
 	}
 	s.mu.Lock()
 	delete(s.sharedMiss, full)
+	sh, held := s.shared, s.held[full] && s.apart[full]
 	s.mu.Unlock()
-	s.joined(full)
-	if sh := s.sharedSafe(); sh != nil {
-		// The file has it already; a shared safe that is down now gets it on the next reveal.
-		if sh.WriteApp(full, Clean(value)) == nil {
-			s.mark(full, true)
-		}
+	switch {
+	case sh == nil:
+		return s.putAlone(full)
+	case held:
+		return nil
+	case s.Stays(value):
+		return s.PartApps(full)
 	}
+	s.joined(full)
+	s.dropAside(full)
+	// The file has it already; a shared safe that is down now gets it on the next reveal.
+	if sh.WriteApp(full, Clean(value)) == nil {
+		s.mark(full, true)
+	}
+	return nil
+}
+
+// putAlone: a value put while the file is the machine's alone is not the one a shared safe had or was given. Without this
+// the next shared safe would write its older one over it.
+func (s *Store) putAlone(full string) error {
+	s.dropAside(full)
+	if !s.marked(full) {
+		return nil
+	}
+	if _, err := os.Stat(s.apartFile()); err == nil {
+		return s.PartApps(full)
+	}
+	s.mark(full, false) // the first KeepApart takes every name that is not marked
 	return nil
 }
 
@@ -207,6 +284,12 @@ func (s *Store) marked(full string) bool {
 }
 
 func (s *Store) mark(full string, on bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.setMark(full, on)
+}
+
+func (s *Store) setMark(full string, on bool) {
 	var names []string
 	if raw, err := os.ReadFile(s.sharedMarks()); err == nil {
 		_ = json.Unmarshal(raw, &names)
@@ -259,6 +342,7 @@ func (s *Store) RemoveApp(app, name string) error {
 	if s.keptApart(full) {
 		// The shared safe may keep one of the same name, of another machine: this removes only the one here.
 		s.joined(full)
+		s.dropAside(full)
 		return s.Remove(full)
 	}
 	if sh := s.sharedSafe(); sh != nil {
@@ -267,6 +351,7 @@ func (s *Store) RemoveApp(app, name string) error {
 		}
 	}
 	s.mark(full, false)
+	s.dropAside(full)
 	err := s.Remove(full)
 	if ReasonOf(err) == ReasonNotFound && s.sharedSafe() != nil {
 		return nil
@@ -319,6 +404,7 @@ func (s *Store) RevealApp(app string, names []string) (map[string]string, error)
 	}
 	for f, v := range shared {
 		switch {
+		case v == "" && s.Stays(got[f]):
 		case v == "" && got[f] != "":
 			// A token the file kept before it was shared goes up once.
 			if s.sharedSafe().WriteApp(f, got[f]) == nil {
@@ -365,7 +451,7 @@ func (s *Store) ShareApps() int {
 			s.mark(full, true)
 		case ReasonOf(err) == ReasonNotFound:
 			got, rerr := s.Reveal([]string{full}, Use{Title: "shared safe"})
-			if rerr == nil && sh.WriteApp(full, got[full]) == nil {
+			if rerr == nil && !s.Stays(got[full]) && sh.WriteApp(full, got[full]) == nil {
 				s.mark(full, true)
 				shared++
 			}

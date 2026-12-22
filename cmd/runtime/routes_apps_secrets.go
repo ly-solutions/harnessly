@@ -98,7 +98,12 @@ func appSecretRoutes(d deps, reg *apps.Registry, chats appChats, live appLive) [
 			if rec.ProjectID != nil {
 				ask.Project = *rec.ProjectID
 			}
-			_, created, err = sf.store.PutAsked(ask, b.Secret)
+			if sf.store.Mine(b.Name) {
+				// It waits for the person's choice, or was a former owner's (safe_move.go): an app's new value is no such choice.
+				_, created, err = sf.store.Local.PutAsked(ask, b.Secret)
+			} else {
+				_, created, err = sf.store.PutAsked(ask, b.Secret)
+			}
 			if secrets.ReasonOf(err) == secrets.ReasonNotFound {
 				journal(false)
 				refuse(&apps.BridgeError{Code: apps.CodePermissionDenied, Message: "the secret " + clipDetail(b.Name) + " is for other projects than this chat's"})

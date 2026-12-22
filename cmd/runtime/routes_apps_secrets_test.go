@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/ly-solutions/harnessly/internal/apps"
+	"github.com/ly-solutions/harnessly/internal/secrets"
+	"github.com/ly-solutions/harnessly/internal/secrets/secretstest"
 )
 
 // a view puts its own secret, one it declared, and the person's secret only by the right of that name; the
@@ -75,6 +77,18 @@ func TestAppSecretsPutRoute(t *testing.T) {
 	if code, body := put(`"name":"GITHUB_TOKEN","value":"","shared":true`); code != http.StatusBadRequest {
 		t.Fatalf("empty: %d %s", code, body)
 	}
+	// One the machine keeps for itself after the move of its safe stays with the value an app puts, though the hub has none.
+	kv := secretstest.New()
+	store.Use(secrets.NewRemote(kv, "me", t.TempDir()), nil, secrets.WhereVault, true)
+	store.SetPlaces([]string{"GITHUB_TOKEN"}, nil)
+	if code, body := put(`"name":"GITHUB_TOKEN","value":"app-value-9999","shared":true`); code != http.StatusOK || len(kv.Data) != 0 {
+		t.Fatalf("a held one: %d %s, %d on the hub", code, body, len(kv.Data))
+	}
+	if got, _, err := store.Local.Peek("GITHUB_TOKEN"); err != nil || got != "app-value-9999" {
+		t.Fatalf("the app's value is lost: %v", err)
+	}
+	store.SetPlaces(nil, nil)
+	store.Use(nil, nil, "", false)
 	list, err := apps.Open(decRigDir).ReadJournal("acme.demo", 50)
 	if err != nil {
 		t.Fatal(err)

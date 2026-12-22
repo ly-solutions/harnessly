@@ -2,6 +2,7 @@ package secrets
 
 import (
 	"errors"
+	"maps"
 	"regexp"
 	"slices"
 	"sort"
@@ -180,6 +181,19 @@ func (s *Safe) SetPlaces(mine, copies []string) {
 	s.mu.Lock()
 	s.mine, s.copies = set(mine), set(copies)
 	s.mu.Unlock()
+	if s.Local != nil {
+		s.Local.Hold(mine)
+	}
+}
+
+// ownAgain: the file got a value of its own under a name it had only a copy of.
+func (s *Safe) ownAgain(name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.copies[name] {
+		s.copies = maps.Clone(s.copies)
+		delete(s.copies, name)
+	}
 }
 
 // Mine says whether a name is used from this machine's file although the safe is on a server (SetPlaces).
@@ -194,21 +208,30 @@ func (s *Safe) inFile(name string) bool {
 
 // putsHere says whether a new value of a name goes to the file: one of the machine's own that Primary has under the same
 // name (or may have: it does not answer) is not written over there, and the credentials of an integration that stayed
-// here stay with their new value.
-func (s *Safe) putsHere(name string) bool {
-	if !s.own(name) {
+// here stay with their new value. A value that never leaves the machine (Store.KeepHere) stays under any name that is
+// not already another secret of Primary's.
+func (s *Safe) putsHere(name, value string) bool {
+	if !s.split() {
 		return false
 	}
-	if IntegrationCredential(name) || MachineBound(name) {
+	own, stays := s.own(name), s.Local.Stays(value)
+	switch {
+	case !own && !stays:
+		return false
+	case own && (stays || IntegrationCredential(name) || MachineBound(name)):
 		return true
 	}
-	if r, ok := s.Primary.(interface {
+	r, ok := s.Primary.(interface {
 		Names() (map[string]bool, error)
-	}); ok {
-		names, err := r.Names()
+	})
+	if !ok {
+		return s.Primary.Has(name) == own
+	}
+	names, err := r.Names()
+	if own {
 		return err != nil || names[name]
 	}
-	return s.Primary.Has(name)
+	return err == nil && !names[name]
 }
 
 // knower is a Primary that remembers the names it keeps, for when it does not answer.
@@ -300,6 +323,7 @@ func (s *Safe) Has(name string) bool {
 // Put keeps a value in Primary. Only plain names are put: a reference is changed where it lives. A secret of the file
 // given a new value moves to Primary: its old copy leaves the file, so no stale value stays behind it.
 func (s *Safe) Put(name, value string) (View, bool, error) {
+	live := s
 	s = s.at()
 	if !ValidName(name) {
 		if ValidRef(name) {
@@ -307,8 +331,11 @@ func (s *Safe) Put(name, value string) (View, bool, error) {
 		}
 		return View{}, false, refuse(ReasonBadName, nil)
 	}
-	if s.putsHere(name) {
+	if s.putsHere(name, value) {
 		v, created, err := s.Local.Put(name, value)
+		if err == nil {
+			live.ownAgain(name)
+		}
 		v.Where = WhereLocal
 		return v, created, err
 	}
@@ -407,12 +434,16 @@ func (s *Safe) GrantOrigin(name, project, origin string) error {
 // PutAsked keeps a value a card asked for. With a server, it goes there, as Put; a copy in the file that belongs to
 // another project is not overwritten, and the limits of one this project may use go with its value.
 func (s *Safe) PutAsked(a Ask, value string) (View, bool, error) {
+	live := s
 	s = s.at()
 	if !s.split() {
 		return s.Local.PutAsked(a, value)
 	}
-	if s.putsHere(a.Name) {
+	if s.putsHere(a.Name, value) {
 		v, created, err := s.Local.PutAsked(a, value)
+		if err == nil {
+			live.ownAgain(a.Name)
+		}
 		v.Where = WhereLocal
 		return v, created, err
 	}

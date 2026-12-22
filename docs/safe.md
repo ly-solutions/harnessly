@@ -289,29 +289,40 @@ on a card:
 ```sh
 harnessly settings get safe.place                       # where the safe is, what stayed and why
 harnessly settings set safe.place hub --why "…"         # the move; again, when it was cut short
-harnessly settings set safe.place here:NAME --why "…"   # a name with two values: this machine's goes to the hub
+harnessly settings set safe.place here:NAME --why "…"   # two values: this machine's goes to all machines
 harnessly settings set safe.place hub:NAME --why "…"    # or the hub's is used here
 harnessly settings set safe.place local --why "…"       # the way back
 ```
 
-- **It copies.** Each secret of the file goes to the person's folder on the hub under its own name, its projects and
-  sites in the same write. The file keeps its copy, which only stands by: the hub's secret is the one listed and used, and
-  one removed on the hub does not work here from the copy. A hub too old to keep limits does not get a secret that has some.
+- **It copies.** Each secret of the file goes to the person's folder on the hub under its own name, its projects and sites
+  in the same write. The file keeps its copy, which only stands by: the hub's secret is the one listed and used, and one
+  removed on the hub does not work here from the copy. A hub too old to keep limits does not get a secret that has some.
 - **Nothing is written over.** A name the hub has with another value, or for other projects or sites, stays as it is in
   both places. This machine goes on using its own value, also over a restart, and Settings → Machines lists the name with
-  both choices. A new value put here for such a name stays here too.
+  both choices. A new value put here for such a name stays here too, also one an app puts by itself when it renews its
+  token. «Put this machine's on all machines» replaces the hub's value for every machine of the person, and the replaced
+  one is kept nowhere. «Use the hub's here» changes this machine alone; its own value stays in the file, unused.
+- **Two machines at once.** The hub gives a new name to one of them, and the other sees two values. On a server with KV v2
+  this holds between the replicas of a hub too (check-and-set); KV v1 has no such write, so there it holds within one
+  process of the hub.
 - **It may stop at any step.** Until everything is copied the machine works from its file. The next press compares what is
-  there and goes on. One press works for up to 30 seconds.
-- **What stays on the machine**: a sign-in of a Claude subscription, wherever it is written; the sign-ins of connectors and
-  MCP servers; the credentials of the built-in integrations. The keys of the API accounts and the credentials of
-  [connections](connections.md#on-every-machine-of-the-person) go with their own lists, which begin to sync after the move.
-  An app's secrets go as the others do; `vault:` references are not secrets of the file and stay references.
+  there and goes on. One press works for up to 30 seconds. When the hub's safe comes to the machine by another way after a
+  move that was cut short, a value put here since is the one in use, and the name waits for the choice.
+- **What stays on the machine**: a sign-in of a Claude subscription, wherever it is written, and the next one put in its
+  place or under a new name (only a name the hub already keeps another secret under takes any value as before); the
+  sign-ins of connectors and MCP servers; the credentials of the built-in integrations. The keys of the API accounts and
+  the credentials of [connections](connections.md#on-every-machine-of-the-person) go with their own lists, which begin to
+  sync after the move. An app's secrets go as the others do; `vault:` references are not secrets of the file and stay
+  references.
 - **A machine that was somebody else's** sends only what was put after it became this person's. The rest is listed and
-  works here as before; the hub's value of the same name may be taken instead.
+  works here as before; the hub's value of the same name may be taken instead. A new value an app puts for one of them
+  stays as well: to send a secret of an app that is yours, remove it in the app's settings and put it again. A machine
+  that changes hands after the move notices it within a few minutes, or when its page is opened: the former owner's
+  choices end, the names the new owner's safe has are the hub's from then on, and the rest is held as above.
 - **The way back** brings into the file what the hub has and the file lacks, with its limits, and what changed since the
-  move; a value of the file that was never on the hub is the one in use here, and so is a copy of a secret that was removed
-  on the hub since. The hub keeps everything. While the hub
-  does not answer the way back waits; `local:anyway` goes back at once, without what only the hub has.
+  move; a value of the file that was never on the hub, or that the hub's was taken instead of, is the one in use here, and
+  so is a copy of a secret that was removed on the hub since. The hub keeps everything. While the hub does not answer the
+  way back waits; `local:anyway` goes back at once, without what only the hub has.
 
 The choice lies in `v2/safe-place` of the data folder, the names that stay and why in `secrets/hub-move.json` (names and
 times, no value). `RUNTIME_SECRETS_MODE` on the machine is over the choice, and so is a locked `machines.safe` that reaches

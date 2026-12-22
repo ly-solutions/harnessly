@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"slices"
+	"strings"
 )
 
 // What the move of a machine's file to the server and back (cmd/runtime/safe_move.go, docs/safe.md) needs of the two
@@ -155,39 +156,158 @@ func (s *Store) Restore(name, value string, v View) error {
 	return s.write(f)
 }
 
-// PartApp keeps one app's secret of the file apart from the shared safe (KeepApart), or, with apart false, says that the
-// shared safe has the same value.
-func (s *Store) PartApp(full string, apart bool) error {
+// PartApps keeps the app's secrets apart from the shared safe (KeepApart), all in one write.
+func (s *Store) PartApps(names ...string) error {
+	if len(names) == 0 {
+		return nil
+	}
 	s.mu.Lock()
-	names := map[string]bool{}
-	if raw, err := os.ReadFile(s.apartFile()); err == nil {
-		var list []string
-		_ = json.Unmarshal(raw, &list)
-		for _, n := range list {
-			names[n] = true
-		}
+	defer s.mu.Unlock()
+	if err := s.editApart(names, ""); err != nil {
+		return err
 	}
-	if apart {
-		names[full] = true
-	} else {
-		delete(names, full)
+	for _, n := range names {
+		s.setMark(n, false)
 	}
-	s.apart = names
-	err := s.writeApart()
-	s.mu.Unlock()
-	s.mark(full, !apart)
-	return err
+	return nil
 }
 
-// TakeApp puts the shared safe's value of an app's secret into the file: the person's own choice.
+// KeptApart says whether an app's secret stays out of the shared safe.
+func (s *Store) KeptApart(full string) bool { return s.keptApart(full) }
+
+// JoinApp says that the shared safe has the value the file has of an app's secret: from now on the two are one. ok is
+// false, and nothing changes, when the file has another value by then.
+func (s *Store) JoinApp(full, value string) (ok bool, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f, err := s.read()
+	if err != nil {
+		return false, err
+	}
+	e := find(f, full)
+	if e == nil {
+		return false, nil
+	}
+	if own, err := s.open(e); err != nil || own != value {
+		return false, nil
+	}
+	return true, s.join(full)
+}
+
+func (s *Store) join(full string) error {
+	if err := s.editApart(nil, full); err != nil {
+		return err
+	}
+	s.setMark(full, true)
+	return nil
+}
+
+// An app's secret has one value in the file, the one in use. When the person takes the shared safe's instead, the
+// machine's own is kept aside under a name of the integrations' folder: no list shows it, no app or integration can name
+// it (IntegrationName has no name of four parts), and the way back finds it.
+const asidePrefix = integrationPrefix + "app-aside/"
+
+func asideName(full string) string { return asidePrefix + strings.TrimPrefix(full, appPrefix) }
+
+func (s *Store) dropAside(full string) { _ = s.Remove(asideName(full)) }
+
+// reseal puts a value under a name with the dates of another entry.
+func (s *Store) reseal(f *file, name, value string, dates View) error {
+	nonce, box, err := s.seal(name, value)
+	if err != nil {
+		return err
+	}
+	e := find(f, name)
+	if e == nil {
+		e = &entry{View: View{Name: name, CreatedAt: dates.CreatedAt, UsedBy: []Use{}}}
+		f.Secrets = append(f.Secrets, e)
+	}
+	e.UpdatedAt, e.Nonce, e.Box = dates.UpdatedAt, nonce, box
+	return nil
+}
+
+// TakeApp puts the shared safe's value of an app's secret into the file: the person's own choice. The value the file had
+// is kept aside (ReturnApps).
 func (s *Store) TakeApp(full, value string) error {
+	if !ValidAppName(full) {
+		return refuse(ReasonBadName, nil)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f, err := s.read()
+	if err != nil {
+		return err
+	}
+	if e := find(f, full); e != nil {
+		if own, err := s.open(e); err == nil && own != value {
+			if err := s.reseal(f, asideName(full), own, e.View); err != nil {
+				return err
+			}
+		}
+	}
+	now := s.now()
+	if err := s.reseal(f, full, value, View{CreatedAt: now, UpdatedAt: now}); err != nil {
+		return err
+	}
+	if err := s.write(f); err != nil {
+		return err
+	}
+	return s.join(full)
+}
+
+// FollowApp brings the shared safe's value of a secret both have into the file.
+func (s *Store) FollowApp(full, value string) error {
 	if !ValidAppName(full) {
 		return refuse(ReasonBadName, nil)
 	}
 	if _, _, err := s.put(full, value, nil); err != nil {
 		return err
 	}
-	return s.PartApp(full, false)
+	s.mark(full, true)
+	return nil
+}
+
+// ReturnApps brings the values TakeApp kept aside into use again. They are the machine's own then, apart from the shared
+// safe's. The names are those whose value changed by it.
+func (s *Store) ReturnApps() ([]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f, err := s.read()
+	if err != nil {
+		return nil, err
+	}
+	var back, changed []string
+	for _, e := range slices.Clone(f.Secrets) {
+		rest, ok := strings.CutPrefix(e.Name, asidePrefix)
+		if !ok {
+			continue
+		}
+		own, err := s.open(e)
+		if err != nil {
+			continue // no use to anybody; the one in use stays
+		}
+		full := appPrefix + rest
+		if now := find(f, full); now != nil {
+			if v, err := s.open(now); err != nil || v != own {
+				changed = append(changed, full)
+			}
+		}
+		if err := s.reseal(f, full, own, e.View); err != nil {
+			return nil, err
+		}
+		f.Secrets = slices.DeleteFunc(f.Secrets, func(o *entry) bool { return o == e })
+		back = append(back, full)
+	}
+	if len(back) == 0 {
+		return nil, nil
+	}
+	if err := s.write(f); err != nil {
+		return nil, err
+	}
+	for _, full := range back {
+		s.setMark(full, false)
+	}
+	return changed, nil
 }
 
 // SharedApps are the app's secrets of the file that the shared safe has too.

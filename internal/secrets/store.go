@@ -133,6 +133,10 @@ type Store struct {
 	sharedMiss map[string]time.Time
 	// apart are the app's secrets that stay out of the shared safe (KeepApart).
 	apart map[string]bool
+	// held are the ones of them whose new values stay out of it too (Hold).
+	held map[string]bool
+	// staysHere says of a value that it never leaves the machine (KeepHere).
+	staysHere func(value string) bool
 }
 
 // Open is the safe in dir (created on the first write) with its key in keyFile.
