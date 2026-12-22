@@ -323,6 +323,11 @@ func (s *Service) SaveCatalog(ctx context.Context, plan CatalogPlan) (Server, er
 
 // catalogAdd is connection_add with catalog.
 func (h *Hub) catalogAdd(ctx context.Context, in CatalogAddInput, why string, dryRun bool) map[string]any {
+	if _, ok := catalogEntry(strings.TrimSpace(in.Catalog)); !ok {
+		if ans := h.nativeAdd(in.Catalog, in.AnotherAccount || in.AnotherAccountOf != ""); ans != nil {
+			return ans
+		}
+	}
 	plan, err := h.S.PlanCatalog(ctx, in)
 	if errors.Is(err, ErrAlreadyConnected) {
 		return textResult("Already connected: "+strings.TrimPrefix(err.Error(), ErrAlreadyConnected.Error()+": ")+". Use it (connections, call, api_request); nothing new was made. Pass another_account: true to add an additional account, or change keys in Settings → Connections.", false)

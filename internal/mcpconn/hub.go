@@ -225,7 +225,10 @@ type Hub struct {
 	// NativeReads lists only registered reads of this machine. A CLI read
 	// still uses the connector's grant, signed budget and evidence path.
 	NativeReads func() []NativeRead
-	Results     string
+	// NativeOffers lists the machine's own connectors the person can connect on the page (they are not in the catalog
+	// here), with the ones connected already; nil: none are named.
+	NativeOffers func() []NativeOffer
+	Results      string
 	// Inline is the most characters of an answer given in place (default 12000).
 	Inline int
 	// Confirm asks the person to agree on a card in the agent's chat; nil leaves connection_add out.
@@ -719,9 +722,8 @@ func (h *Hub) searchTools(query string, limit int) string {
 	if len(hits) == 0 {
 		b.WriteString("No tool of the connections matches.\n")
 	}
-	if offer := h.offer(ws); offer != "" {
-		b.WriteString(offer)
-	}
+	b.WriteString(h.offerNative(ws))
+	b.WriteString(h.offer(ws))
 	return b.String()
 }
 
@@ -923,6 +925,7 @@ func (h *Hub) find(ctx context.Context, query string) string {
 		b.WriteString(strings.Join(names, ", ") + "\n")
 	}
 	if len(words) > 0 {
+		b.WriteString(h.offerNative(words))
 		b.WriteString(h.offer(words))
 	}
 	_ = ctx

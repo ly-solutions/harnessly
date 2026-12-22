@@ -40,3 +40,17 @@ func TestConnectorReadUnknownIDListsLocalConnections(t *testing.T) {
 		}
 	}
 }
+
+func TestConnectorsListTellsConnectedFromConnectable(t *testing.T) {
+	catalog := `"catalog":[{"id":"telegram-account","title":{"en":"Telegram account"}},{"id":"rss","title":{"en":"RSS"}},
+		{"id":"mcp-recipe","title":{"en":"MCP recipe"}},
+		{"id":"webhook","title":{"en":"Webhook"},"unavailable":{"en":"This machine is not linked to a hub"}}]`
+	out, _, _ := runAnswers(t, map[string]string{"/api/cli/connectors": `{` + catalog + `,"connections":[]}`}, "connectors")
+	wantWords(t, out, "nothing is connected", "Telegram account (telegram-account)", "cannot be connected here: Webhook (webhook) — This machine is not linked")
+	if strings.Contains(out, "MCP recipe") {
+		t.Errorf("a recipe is not the person's to connect: %q", out)
+	}
+	out, _, _ = runAnswers(t, map[string]string{"/api/cli/connectors": `{` + catalog + `,"connections":[
+		{"id":"cx1","connector":"telegram-account","name":"Telegram","state":"ok","next":{"text":{"en":"Not signed in yet"}}}]}`}, "connectors")
+	wantWords(t, out, "cx1\ttelegram-account", "waits for the person: Not signed in yet", "can connect in Settings → Connections: RSS (rss)\n")
+}

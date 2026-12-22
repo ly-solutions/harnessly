@@ -351,3 +351,31 @@ func TestV14OnlySameChatReplyIDsReachTheJournal(t *testing.T) {
 	topic.SetReplyToTopID(2)
 	check(group, "3")
 }
+
+// The agents' listing says the account is not signed in, and asking does not start a sign-in.
+func TestWaitsForTheSignInWithoutStartingIt(t *testing.T) {
+	in := instance(t, map[string]string{"apiId": "1"}, map[string]string{"apiHash": hash})
+	text, waits := accountConn{}.Waits(in)
+	if !waits || !strings.Contains(text.En, "QR") {
+		t.Fatalf("a new account: %+v %v", text, waits)
+	}
+	loginsMu.Lock()
+	_, started := logins[in.ID]
+	loginsMu.Unlock()
+	if started {
+		t.Fatal("asking started a sign-in")
+	}
+	if err := os.WriteFile(sessionFile(in), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := keep(in, memo{Signed: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, waits = (accountConn{}).Waits(in); waits {
+		t.Fatal("a signed-in account waits")
+	}
+	in.Load = nil
+	if _, waits = (accountConn{}).Waits(in); waits {
+		t.Fatal("a session is there, the record is not at hand")
+	}
+}
