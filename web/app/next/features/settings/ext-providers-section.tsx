@@ -15,6 +15,7 @@ import ExtModelsEditor, {
   type IModelRow,
 } from '@/next/features/settings/ext-models-editor';
 import {
+  aboutIn,
   EXT_API,
   type IExtEnvInput,
   type IExtModel,
@@ -30,7 +31,7 @@ import ProviderCard, {
 } from '@/next/features/limits/provider-card';
 import { apiLimitsOf, type MachineLimits } from '@/next/features/limits/model';
 import { FormError, SegControl, SetButton } from '@/next/features/settings/rows';
-import { plural, t } from '@/next/i18n';
+import { locale, plural, t } from '@/next/i18n';
 import Icon from '@/next/ui/icon';
 import LoadFailed, { LOAD_FAILED_SIZE } from '@/next/ui/load-failed';
 import MenuPanel, { MenuRoot, useMenuActions } from '@/next/ui/menu-panel';
@@ -171,9 +172,17 @@ const Logo = ({ preset, name }: { preset: string; name: string }) => {
 
 /** The line under a provider to connect: what it gives. */
 const offerLine = (preset: IExtPreset, launch: boolean): string => {
+  const about = aboutIn(preset.about, locale());
+  if (about !== '') return about;
   if (preset.id === CUSTOM_PRESET) return t('next.extProviders.offer.custom');
   if (launch) return t('next.extProviders.offer.chats');
   return t('next.extProviders.offer');
+};
+
+/** A text of the installation's before a sentence of ours. */
+const asSentence = (text: string): string => {
+  if (text === '') return '';
+  return /[.!?…]$/.test(text) ? `${text} ` : `${text}. `;
 };
 
 /** The line under a provider's name: how many models it has and what it does. */
@@ -503,7 +512,10 @@ const EditForm = ({
       onKeyDown={escTo(onClose, busy !== null)}
     >
       {managed && (
-        <small className="hx-extp__hint">{t('next.extProviders.managedHint', { host: provider.host })}</small>
+        <small className="hx-extp__hint">
+          {asSentence(aboutIn(provider.about, locale()))}
+          {t('next.extProviders.managedHint', { host: provider.host })}
+        </small>
       )}
       {!managed && (
         <>

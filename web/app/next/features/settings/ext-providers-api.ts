@@ -2,7 +2,8 @@
 // changes it. A key goes one way only: out in the body of a POST or PATCH; the answers say only whether one is kept.
 import { getPage, sendBody, sendJson, sendPage } from '@/next/core/net/http';
 import { platformPath, runtimePath } from '@/next/core/net/machine';
-import { answer, bool, list, num, obj, opt, str } from '@/next/features/settings/platform-answer';
+import { answer, bool, isObj, list, num, obj, opt, str } from '@/next/features/settings/platform-answer';
+import type { TLang } from '@/next/i18n';
 import type { MachineId } from '@/next/protocol/v2';
 
 const TIMEOUT_MS = 10_000;
@@ -54,6 +55,9 @@ export interface IExtEnvInput {
   value?: string;
 }
 
+/** What the installation says of a provider, by the page's language; the runtime's own language where it is not given. */
+export type TExtAbout = Partial<Record<TLang | 'any', string>>;
+
 export interface IExtProvider {
   id: string;
   name: string;
@@ -76,6 +80,8 @@ export interface IExtProvider {
   proxy: string;
   /** It is in the person's list in the hub: its removal reaches their other machines. */
   shared?: boolean;
+  /** Only a provider of the installation has it (docs/hub/installation.md). */
+  about?: TExtAbout;
 }
 
 /** An account that does not travel, or not yet, and why in the runtime's words. Never a key: names and reasons only. */
@@ -112,6 +118,8 @@ export interface IExtPreset {
   api: TExtApi;
   /** Where the vendor gives out keys; '' when the preset names no page. */
   keyUrl: string;
+  /** Only a preset of the installation has it (docs/hub/installation.md). */
+  about?: TExtAbout;
 }
 
 /** What a check of the connection found: the models on success, else the reason in the runtime's words. */
@@ -169,6 +177,22 @@ const readEnvVar = (v: unknown): IExtEnvVar => {
   };
 };
 
+const readAbout = (o: Record<string, unknown>): { about?: TExtAbout } => {
+  const texts = isObj(o.texts) && isObj(o.texts.description) ? o.texts.description : {};
+  const about: TExtAbout = {};
+  for (const [lang, text] of [
+    ['en', opt(texts.en)],
+    ['ru', opt(texts.ru)],
+    ['any', opt(o.description)],
+  ] as const)
+    if (text !== '') about[lang] = text;
+  return Object.keys(about).length > 0 ? { about } : {};
+};
+
+/** The installation's words in the page's language; '' when it says nothing. */
+export const aboutIn = (about: TExtAbout | undefined, lang: TLang): string =>
+  about?.[lang] ?? about?.any ?? about?.en ?? about?.ru ?? '';
+
 const readProvider = (v: unknown): IExtProvider => {
   const o = obj(v, 'provider');
   return {
@@ -187,6 +211,7 @@ const readProvider = (v: unknown): IExtProvider => {
     env: o.env === undefined || o.env === null ? [] : list(o.env, 'env', readEnvVar),
     proxy: opt(o.proxy),
     ...(o.shared === true ? { shared: true } : {}),
+    ...readAbout(o),
   };
 };
 
@@ -218,6 +243,7 @@ const readPreset = (v: unknown): IExtPreset => {
     baseUrl: str(o.baseUrl, 'baseUrl'),
     api: readApi(o.api),
     keyUrl: opt(o.keyUrl),
+    ...readAbout(o),
   };
 };
 
