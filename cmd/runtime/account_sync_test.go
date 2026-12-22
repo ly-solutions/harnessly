@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -32,13 +33,16 @@ type syncHub struct {
 	// answer, when it says something, is what every call is refused with; older: the hub does not know who.
 	code, reason string
 	older        bool
+	mu           sync.Mutex
 	calls        []string
 }
 
 func (h *syncHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var req hubproto.SecretsRequest
 	_ = json.NewDecoder(r.Body).Decode(&req)
+	h.mu.Lock()
 	h.calls = append(h.calls, req.Op+" "+req.Name)
+	h.mu.Unlock()
 	refuse := func(reason, code string) {
 		secretJSON(w, http.StatusBadGateway, map[string]string{"error": "refused", "reason": reason, "code": code})
 	}
@@ -399,7 +403,8 @@ func TestSyncNeverTouchesClaudeSignIns(t *testing.T) {
 					return errors.New("not everything is told of")
 				}
 			}
-			if list, err := connectionsFor(b).List(); err != nil || len(list) != 1 {
+			// Not List: it asks the hub again in the background, and that would outlive the test.
+			if ids := connectionsFor(b).SharedIDs(); len(ids) != 1 {
 				return errors.New("the connection did not arrive")
 			}
 			if notes.note(appID, "MEMORY.md").Body != "the app" {

@@ -127,10 +127,16 @@ addEventListener("message", (e) => {
 });</script>`)
 	}))
 	defer host.Close()
+	// Not t.TempDir: what Chrome started may still write there for a moment after it was stopped.
+	profile, err := os.MkdirTemp("", "view-console")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(profile) })
 	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, chrome, "--headless=new", "--disable-gpu", "--no-sandbox", "--no-first-run",
-		"--no-default-browser-check", "--disable-extensions", "--user-data-dir="+t.TempDir(), "--remote-debugging-port=0", host.URL)
+		"--no-default-browser-check", "--disable-extensions", "--user-data-dir="+profile, "--remote-debugging-port=0", host.URL)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
