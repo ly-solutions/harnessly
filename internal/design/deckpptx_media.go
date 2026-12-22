@@ -211,7 +211,7 @@ func resolveDeckVideo(ctx context.Context, l *Library, artifact, boardPath strin
 				case "png":
 					poster, posterExt = raw, "png"
 				case "webp":
-					if img, err := webp.Decode(bytes.NewReader(raw)); err == nil {
+					if img, err := decodeWebP(raw); err == nil {
 						var pb bytes.Buffer
 						if png.Encode(&pb, img) == nil {
 							poster, posterExt = pb.Bytes(), "png"
@@ -244,6 +244,43 @@ func resolveDeckVideo(ctx context.Context, l *Library, artifact, boardPath strin
 		Ext: ext, Media: media, Poster: poster, PosterExt: posterExt,
 		Name: filepath.Base(relPath), Autoplay: autoplay, Loop: v.Loop, Muted: v.Muted, DelayMs: v.DelayMs, Step: v.Step,
 	}, ""
+}
+
+// decodeWebP is a WebP picture in its true colours. Its luma and chroma keep to the range of a television signal (16 to
+// 235), and Go's YCbCr is read as a JPEG's, over the whole range: black came out grey and white dull.
+func decodeWebP(raw []byte) (pics.Image, error) {
+	im, err := webp.Decode(bytes.NewReader(raw))
+	if err != nil {
+		return nil, err
+	}
+	var yuv *pics.YCbCr
+	var alpha *pics.NYCbCrA
+	switch v := im.(type) {
+	case *pics.YCbCr:
+		yuv = v
+	case *pics.NYCbCrA:
+		yuv, alpha = &v.YCbCr, v
+	default:
+		return im, nil
+	}
+	b := yuv.Bounds()
+	out := pics.NewNRGBA(b)
+	level := func(v float64) uint8 { return uint8(math.Round(min(255, max(0, v)))) }
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			c := yuv.COffset(x, y)
+			l, cb, cr := 1.164384*(float64(yuv.Y[yuv.YOffset(x, y)])-16), float64(yuv.Cb[c])-128, float64(yuv.Cr[c])-128
+			o := out.PixOffset(x, y)
+			out.Pix[o] = level(l + 1.596027*cr)
+			out.Pix[o+1] = level(l - 0.391762*cb - 0.812968*cr)
+			out.Pix[o+2] = level(l + 2.017232*cb)
+			out.Pix[o+3] = 255
+			if alpha != nil {
+				out.Pix[o+3] = alpha.A[alpha.AOffset(x, y)]
+			}
+		}
+	}
+	return out, nil
 }
 
 func transcodeVideoToMP4(ctx context.Context, srcPath string) ([]byte, error) {

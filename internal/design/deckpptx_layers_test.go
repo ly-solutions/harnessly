@@ -2,6 +2,7 @@ package design
 
 import (
 	"bytes"
+	"encoding/base64"
 	img "image"
 	"image/color"
 	"image/png"
@@ -196,6 +197,24 @@ func TestPPTXRecordsOnlyAnimationsWorthIt(t *testing.T) {
 	defer func() { pptxAnimClipMaxTime = prev }()
 	if n, note := clips(); n != 0 || !strings.HasSuffix(note, ": A") {
 		t.Errorf("%d clips of an animation that takes too long, note %q", n, note)
+	}
+}
+
+func TestDecodeWebPKeepsTheColours(t *testing.T) {
+	// A field of 255, 241, 78.
+	raw, err := base64.StdEncoding.DecodeString("UklGRjwAAABXRUJQVlA4IDAAAADQAQCdASoQABAAAMASJaACdLoB+AADsAD+/jh1/+5fP3L5+5fP/dRX/yU41xDp0AA=")
+	if err != nil {
+		t.Fatal(err)
+	}
+	im, err := decodeWebP(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, g, b, _ := im.At(8, 8).RGBA()
+	for i, d := range []int{int(r>>8) - 255, int(g>>8) - 241, int(b>>8) - 78} {
+		if d < -3 || d > 3 {
+			t.Errorf("channel %d is off by %d", i, d)
+		}
 	}
 }
 
