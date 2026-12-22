@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // tokenOutage makes the token endpoint answer 503 while down is set.
@@ -147,5 +148,42 @@ func TestAPIWriteRenewsARefusedToken(t *testing.T) {
 	}
 	if got, _ := s.Get(srv.ID); got.State != StateOK {
 		t.Fatalf("state after it: %s", got.State)
+	}
+}
+
+// A local server that takes the access token from its environment starts with a fresh one, by either way agents reach it.
+func TestLocalServerGetsARenewedToken(t *testing.T) {
+	fg, _, ep := newFakeGoogle(t)
+	entry := fakeLocalEntry(t)
+	entry.OAuth = &OAuthProvider{Provider: yandexProviderName, EnvAccessToken: "FAKE_KEY"}
+	withEntry(t, entry)
+	s, _ := newService(t)
+	s.SetYandexOAuth(GoogleOAuthClient{ClientID: "ya-cid", ClientSecret: "ya-csec"}, ep)
+	now := time.Now()
+	s.now = func() time.Time { return now }
+	srv, _, err := s.Add(ctx(t), AddInput{CatalogID: entry.ID, AuthMode: "oauth"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { runner.drop(srv.ID) })
+	if got, err := signInManaged(t, s, srv.ID, "local", ""); err != nil || got.State != StateOK {
+		t.Fatalf("signed in: %v %s", err, got.State)
+	}
+	calls := map[string]func() ([]byte, error){
+		"the hub": func() ([]byte, error) {
+			return s.CallTool(ctx(t), srv.ID, "echo", json.RawMessage(`{"text":"hi"}`))
+		},
+		"the proxy": func() ([]byte, error) {
+			return s.ServeLocal(ctx(t), srv.ID, []byte(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"echo","arguments":{"text":"hi"}}}`))
+		},
+	}
+	want := 0
+	for who, call := range calls {
+		now = now.Add(2 * time.Hour) // past the token's hour
+		want++
+		out, err := call()
+		if err != nil || !strings.Contains(string(out), "key=ga-refreshed-") || fg.refreshCalls != want {
+			t.Errorf("%s: %s %v, %d refreshes", who, out, err, fg.refreshCalls)
+		}
 	}
 }

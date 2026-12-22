@@ -740,6 +740,17 @@ func (s *Service) localEnvOf(srv Server) (map[string]string, error) {
 	return cr.Env, nil
 }
 
+// freshEnvOf is localEnvOf for a start: an access token the server takes from its environment is renewed first when it is
+// about to expire. A server that takes the refresh token renews by itself.
+func (s *Service) freshEnvOf(ctx context.Context, srv Server) (map[string]string, error) {
+	if prov, ok := managedProviderOf(srv); ok && srv.Auth == AuthOAuth && prov.EnvAccessToken != "" {
+		if _, err := s.accessToken(ctx, srv.ID, false); err != nil {
+			return nil, err
+		}
+	}
+	return s.localEnvOf(srv)
+}
+
 // inspectLocal starts the server with env apart from the running ones, lists its tools and stops it.
 func (s *Service) inspectLocal(ctx context.Context, srv Server, env map[string]string) ([]Tool, error) {
 	ctx, cancel := context.WithTimeout(ctx, localStart)
@@ -762,7 +773,7 @@ func (s *Service) ServeLocal(ctx context.Context, id string, body []byte) ([]byt
 	if srv.Transport != Stdio {
 		return nil, fmt.Errorf("%w: not a local server", ErrBadRequest)
 	}
-	env, err := s.localEnvOf(srv)
+	env, err := s.freshEnvOf(ctx, srv)
 	if err != nil {
 		return nil, err
 	}

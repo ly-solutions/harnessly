@@ -81,7 +81,7 @@ func (s *Service) accountMaterial(ctx context.Context, srv Server, force bool) (
 		return header, nil, err
 	}
 	if srv.Transport == API || srv.Transport == Stdio {
-		env, err := s.localEnvOf(srv)
+		env, err := s.freshEnvOf(ctx, srv)
 		return nil, env, err
 	}
 	header, err := s.authorize(ctx, srv, force)
