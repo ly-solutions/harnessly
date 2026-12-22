@@ -15,7 +15,7 @@ take it over.
 | Next task | (automatic) | a chat that finishes empty-handed gets the next free task |
 | Plan first | `plan_first` of `delegate_task`, `submit_plan`, `approve_plan` | no edits until the parent approves the plan |
 | Coordinator | `coordinate_mode` | the chat hands work out; its own edits and test runs are refused |
-| Models | `list_models`, `subagent_model` | what a chat can run on here; one model for every subagent of the chat |
+| Models | `list_models`, `subagent_model` | what a chat can run on here; one model, or a short mix, for every subagent of the chat |
 
 ## Which model a delegated chat runs on
 
@@ -30,11 +30,27 @@ needed only when neither says the CLI.
 the chats delegated from there too, and survives a restart. The person sees it above the message box and resets it there,
 or tells the agent to. A model named in one call is an exception for that call.
 
+It may be a mix of up to six models in the person's order, each with their words on what it is for: "subagents on Astra
+by the subscription, heavy work on Opus through the proxy, small things on Qwen". Every entry is settled when the mix is
+set, and a refusal names the entry. The agent picks one per task with `mix_entry` (its number, or its words); without it
+the first one is taken, and the answer says which it was. An entry that is limited or cannot be used is not replaced: the
+task is refused with the reason and the other entries, and the agent takes the next one by name and tells the person. A
+limited entry starts all the same when no other one is usable. A model's name that fits one entry of the mix is that entry.
+
+The same choice can be the default of new chats: `default: true`, only when the person asks for it. It is a setting of the
+machine (`runtime.delegation.subagents`, `harnessly settings list`), so they agree to it on a card, and it is in the journal
+of changes. A chat's own choice wins over it. Chats created before the default was first set do not follow it. A reset in a
+chat takes back its own choice first; when only the default holds there, it takes the default back for that chat alone.
+
 Nothing is replaced in silence. A CLI that is not installed or signed out, a profile without a key or switched off, and a
 provider that does not answer (a request for its list of models, no message is sent) refuse the task with the reason. A
 used-up limit of the CLI's own account does not: the chat is started, the answer says until when it may stand still, and
 moving the work is the person's decision. When the agent's transcript names another model than the chat was started on,
 `wait_conversation` and the wake-up say so.
+
+A turn that failed for a reason asking again does not change (a refused key or sign-in, no such model, a plan that ran out:
+`internal/terminalfailure`) gets no reminders to go on: the parent hears the reason at once, and such a chat is given no
+next task of the shared list. A throttle, a vendor's own error or a lost connection is reminded as before.
 
 ## A lean start
 
