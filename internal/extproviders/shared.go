@@ -666,7 +666,7 @@ func (t *turn) carry(p *Provider, apart bool) (lost bool, reason string, err err
 				return ref, false, StayProjects, nil
 			}
 			err := t.s.Safe.Raise(t.person, ref, to, site, func(value string) error {
-				if agents.ClaudeSubscriptionToken(value) {
+				if agents.ClaudeSubscriptionToken(value) || t.s.Safe.Local.Stays(value) {
 					return refuse(ReasonSubscriptionToken)
 				}
 				return nil

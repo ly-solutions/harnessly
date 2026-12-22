@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/agent"
+	"github.com/ly-solutions/harnessly/internal/extproviders"
 	"github.com/ly-solutions/harnessly/internal/hubproto"
 	"github.com/ly-solutions/harnessly/internal/secrets"
 )
@@ -375,5 +376,33 @@ func TestTheChoiceSaysWhomItReaches(t *testing.T) {
 				t.Errorf("%s in %s: %s", reason, lang, got)
 			}
 		}
+	}
+}
+
+// The accounts' own sync takes no key that has a sign-in of a Claude subscription in it, however it is wrapped.
+func TestAnAccountsKeyWithASignInStays(t *testing.T) {
+	h := newMoveHub()
+	d := oldMachine(t, h)
+	if _, err := extProvidersFor(d).Create(extproviders.Input{Name: "Main", BaseURL: "https://llm.example.com/v1", API: extproviders.APIOpenAI, Key: "acc-key"}); err != nil {
+		t.Fatal(err)
+	}
+	own, err := extProvidersFor(d).OwnKeys()
+	if err != nil || len(own) != 1 {
+		t.Fatalf("%v %v", own, err)
+	}
+	for ref := range own {
+		putSecret(t, d, ref, `{"token":"`+subscriptionToken("AA")+`"}`)
+	}
+	moved(t, d)
+	if err := accountSyncFor(d).shared.Sync(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for ref := range own {
+		if h.has(ref) != "" || !strings.Contains(usedValue(t, d, ref), subscriptionToken("AA")) {
+			t.Fatal("the sign-in went to the hub, or is lost")
+		}
+	}
+	if here := accountSyncFor(d).shared.State().Here; len(here) != 1 || here[0].Reason != extproviders.ReasonSubscriptionToken {
+		t.Fatalf("%+v", here)
 	}
 }

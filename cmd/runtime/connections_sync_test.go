@@ -200,15 +200,17 @@ func TestSyncConnectionsSetting(t *testing.T) {
 
 // A token that is really a sign-in of a Claude subscription stays where it is, and the connection with it.
 func TestAConnectionWithAClaudeSignInStays(t *testing.T) {
-	kv := secretstest.New()
-	d := syncMachine(t, &syncHub{kv: kv})
-	connBefore(t, d, "c1", "https://jira.example.com", "sk-ant-"+"oat01-"+strings.Repeat("y", 40))
-	_, out := connSyncCall(t, d, "POST", "/sync", "")
-	here, _ := out["sync"].(map[string]any)["here"].([]any)
-	if len(here) != 1 || here[0].(map[string]any)["reason"] != connections.StaySignIn || !safeFor(d).store.Local.Has("conn-c1") {
-		t.Fatalf("%v", out)
-	}
-	if raw, _ := json.Marshal(kv.Data); strings.Contains(string(raw), "sk-ant-") || strings.Contains(string(raw), "c1") {
-		t.Fatalf("the hub has %s", raw)
+	for _, before := range []string{"", "Bearer "} {
+		kv := secretstest.New()
+		d := syncMachine(t, &syncHub{kv: kv})
+		connBefore(t, d, "c1", "https://jira.example.com", before+"sk-ant-"+"oat01-"+strings.Repeat("y", 40))
+		_, out := connSyncCall(t, d, "POST", "/sync", "")
+		here, _ := out["sync"].(map[string]any)["here"].([]any)
+		if len(here) != 1 || here[0].(map[string]any)["reason"] != connections.StaySignIn || !safeFor(d).store.Local.Has("conn-c1") {
+			t.Fatalf("%v", out)
+		}
+		if raw, _ := json.Marshal(kv.Data); strings.Contains(string(raw), "sk-ant-") || strings.Contains(string(raw), "c1") {
+			t.Fatalf("the hub has %s", raw)
+		}
 	}
 }

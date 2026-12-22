@@ -181,6 +181,9 @@ func (s *Safe) Raise(person, name, to, origin string, refused func(value string)
 			return err
 		}
 	}
+	if s.Local.Stays(value) {
+		return refuse(ReasonStays, nil)
+	}
 	names, err := r.Names()
 	if err != nil {
 		return err

@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/agent"
-	"github.com/ly-solutions/harnessly/internal/agents"
 	"github.com/ly-solutions/harnessly/internal/connections"
 	"github.com/ly-solutions/harnessly/internal/locale"
 	"github.com/ly-solutions/harnessly/internal/secrets"
@@ -83,10 +82,11 @@ func (c connRecord) InFile(name string) bool { return c.safe.Local.Has(name) }
 // refused: it never leaves its machine.
 func (c connRecord) Raise(person, name string) error {
 	err := c.safe.Raise(person, name, name, "", func(value string) error {
-		var cred connections.Credentials
+		cred := connections.Credentials{}
 		_ = json.Unmarshal([]byte(value), &cred)
+		cred[""] = value
 		for _, v := range cred {
-			if agents.ClaudeSubscriptionToken(v) {
+			if refuseSignIn(v) != nil {
 				return connections.ErrSignIn
 			}
 		}

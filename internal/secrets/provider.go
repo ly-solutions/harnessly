@@ -18,6 +18,8 @@ const (
 	ReasonUnavailable = "unavailable"
 	// ReasonReadOnly: a reference is read only; it is changed where it lives.
 	ReasonReadOnly = "read-only"
+	// ReasonStays: the value never leaves the machine (Store.KeepHere).
+	ReasonStays = "stays"
 )
 
 // Where a secret lives, as View.Where says it when the safe has more than one place.
