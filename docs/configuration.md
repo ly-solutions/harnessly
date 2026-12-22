@@ -234,7 +234,10 @@ the greeting, the code and the markup. Then it gets a title, once:
    the agent itself (`/rename` in Claude Code and in Codex) is taken as the person's;
 2. else one small call on the CLI, the account and the backend profile the chat runs on (Haiku for Claude Code, a «mini»
    model for Codex when the machine has one, Antigravity's own default): the first message and the start of the answer,
-   700 characters of each, no tools, no saved session, one call at a time on the machine;
+   700 characters of each, no saved session, one call at a time on the machine. Claude Code runs it with no tools, MCP
+   servers, hooks or `CLAUDE.md`, Codex with its tools, hooks, `notify` and MCP servers off, and Antigravity's tool calls
+   are refused. A chat on another vendor's profile, or on a provider set in Codex's own `config.toml`, asks the chat's
+   own model, for there is no cheaper one it surely has;
 3. else the first message stays.
 
 A chat with a title is looked at again only after three new messages of the person's and ten minutes since the last
@@ -243,7 +246,7 @@ plan's window, and at most eight times in its life; the model is told to keep th
 changed. A title the person wrote, here or in the agent, is never replaced, and neither is the title of a chat another
 chat delegated. A chat keeps its title when it is forked, handed to another agent or moved to another machine.
 
-**Settings → Machines → «Name chats by themselves»** (`runtime.autoTitles`, `autoTitles` in `runtime-settings.json`; on by
+**Settings → Machines → «Name chats automatically»** (`runtime.autoTitles`, `autoTitles` in `runtime-settings.json`; on by
 default) turns it off for the machine: chats then keep the words of their first message until somebody names them, and
 «Update title» in a chat's menu still works. Turning it on renames nothing by itself: a chat is named when its next turn
 ends.
@@ -264,7 +267,9 @@ itself. Where it comes from:
 
 A call is made only for a page that shows the chat with an empty field, once a turn, for a turn that ended done at most
 30 minutes ago, with no question, permission, queue or background work open; at most one a minute in a chat and 30 an
-hour on the machine; never past 70% of the plan's window. After three hints in a row that the person wrote something
+hour on the machine; never past 70% of the window of the plan or the profile's account the chat runs on, as far as it
+is known. A person who turned prompt suggestions off in Claude Code (`promptSuggestionEnabled`,
+`CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION`) gets none made for their Claude chats either. After three hints in a row that the person wrote something
 else over, only every fourth turn asks. For Claude the answer is limited to 1024 tokens, and any answer is cut off at
 400 characters. A hint that adds nothing («continue», «yes», the last message again), speaks as the agent, or holds a
 link, a destructive command or what looks like a secret is dropped. Delegated and test chats get none.

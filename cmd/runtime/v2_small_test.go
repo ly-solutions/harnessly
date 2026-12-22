@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -148,7 +150,8 @@ func TestLooksSecret(t *testing.T) {
 func TestThePlanHasNoRoomNearItsLimit(t *testing.T) {
 	soon := float64(time.Now().Add(time.Hour).Unix())
 	windows := map[string]limits.Data{}
-	spare := planSpare(func() map[string]limits.Data { return windows })
+	accounts := map[string]limits.Data{}
+	spare := planSpare(func() map[string]limits.Data { return windows }, func() map[string]limits.Data { return accounts })
 	chat := wire.Conversation{Provider: wire.ProviderClaude}
 	if !spare(chat) {
 		t.Fatal("limits nobody measured stop nothing")
@@ -157,10 +160,116 @@ func TestThePlanHasNoRoomNearItsLimit(t *testing.T) {
 	if spare(chat) || !spare(wire.Conversation{Provider: wire.ProviderCodex}) {
 		t.Fatal("past the reserve of its own plan")
 	}
-	if !spare(wire.Conversation{Provider: wire.ProviderClaude, Model: &wire.Model{ID: "glm-5", Profile: "glm"}}) {
+	on := func(p wire.Provider, profile string) wire.Conversation {
+		return wire.Conversation{Provider: p, Model: &wire.Model{ID: "m", Profile: profile}}
+	}
+	if !spare(on(wire.ProviderClaude, "glm")) {
 		t.Fatal("a profile does not spend the CLI's plan")
 	}
-	if spare(wire.Conversation{Provider: wire.ProviderCodex, Limited: &wire.LimitHold{}}) {
+	accounts["glm/a"] = limits.Data{"profile": "glm", "account": "a", "ts": 1.0, "five_hour": map[string]any{"used_percentage": 75.0, "resets_at": soon}}
+	if spare(on(wire.ProviderClaude, "glm")) || !spare(on(wire.ProviderClaude, "kimi")) {
+		t.Fatal("a profile has a plan of its own")
+	}
+	windows["codex"] = limits.Data{"ts": 1.0, "seven_day": map[string]any{"used_percentage": 90.0, "resets_at": soon}}
+	if spare(on(wire.ProviderClaude, "gpt")) || !spare(on(wire.ProviderCodex, "cx-work")) {
+		t.Fatal("the gpt profile spends the Codex CLI's sign-in, another sign-in does not")
+	}
+	if spare(wire.Conversation{Provider: wire.ProviderAntigravity, Limited: &wire.LimitHold{}}) {
 		t.Fatal("a chat held on its limit")
+	}
+}
+
+// codexInPath puts a codex in PATH that writes down its arguments and does what the script's end says; the person's
+// config.toml is config.
+func codexInPath(t *testing.T, config, end string) (s *v2Small, args func() []string) {
+	t.Helper()
+	dir := t.TempDir()
+	seen := filepath.Join(dir, "args")
+	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > " + seen + "\ncat > /dev/null\n" + end + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "codex"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte(config), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("CODEX_HOME", dir)
+	s = newV2Small(&v2ComputerPlan{home: dir}, func(wire.Provider) []wire.AgentModel { return []wire.AgentModel{{ID: "gpt-5-mini"}} })
+	s.slot = make(chan struct{}, 1)
+	return s, func() []string {
+		raw, err := os.ReadFile(seen)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Split(strings.TrimSpace(string(raw)), "\n")
+	}
+}
+
+const codexSays = `echo '{"type":"item.completed","item":{"id":"1","type":"agent_message","text":"Форма оплаты"}}'`
+
+func TestACodexCallReadsThePersonsConfigAndHasNothingToActWith(t *testing.T) {
+	s, args := codexInPath(t, "notify = [\"beep\"]\n[mcp_servers.mail]\ncommand = \"mail\"\n", codexSays)
+	got, err := s.Title(convo.TitleAsk{Provider: wire.ProviderCodex, Model: &wire.Model{ID: "gpt-5"}, First: "a", Answer: "b"})
+	if err != nil || got != "Форма оплаты" {
+		t.Fatalf("%q %v", got, err)
+	}
+	for _, want := range []string{"mcp_servers.mail.enabled=false", "features.shell_tool=false", "features.hooks=false", "notify=[]", `web_search="disabled"`, "--ephemeral", "gpt-5-mini"} {
+		if !slices.Contains(args(), want) {
+			t.Errorf("no %q in %q", want, args())
+		}
+	}
+	if slices.Contains(args(), "--ignore-user-config") {
+		t.Error("the config names the provider the chat runs on")
+	}
+}
+
+func TestACodexCallOnAProviderOfThePersonsOwnAsksTheChatsModel(t *testing.T) {
+	s, args := codexInPath(t, "profile = \"work\"\n[profiles.work]\nmodel_provider = \"acme\"\n", codexSays)
+	if _, err := s.Title(convo.TitleAsk{Provider: wire.ProviderCodex, Model: &wire.Model{ID: "acme-large"}, First: "a", Answer: "b"}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(args(), "acme-large") || slices.Contains(args(), "gpt-5-mini") {
+		t.Fatalf("%q", args())
+	}
+}
+
+func TestAFailedCallTellsNothingTheCLISaid(t *testing.T) {
+	s, _ := codexInPath(t, "", "echo 'bad request: private words' >&2; exit 1")
+	_, err := s.Suggest(convo.SuggestAsk{Provider: wire.ProviderCodex, Message: "private words", Replies: []string{"x"}})
+	if err == nil || strings.Contains(err.Error(), "private") || !strings.Contains(err.Error(), planFailed) {
+		t.Fatalf("%v", err)
+	}
+}
+
+func TestWhoTurnedClaudesSuggestionsOffGetsNoneMade(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "settings.json")
+	const name = "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION"
+	for _, c := range []struct {
+		settings string
+		environ  []string
+		want     bool
+	}{
+		{`{}`, nil, false},
+		{`{"promptSuggestionEnabled":false}`, nil, true},
+		{`{"promptSuggestionEnabled":true}`, []string{name + "=false"}, true},
+		{`{"promptSuggestionEnabled":false}`, []string{name + "=true"}, false},
+		{`{"env":{"` + name + `":"0"}}`, nil, true},
+	} {
+		if err := os.WriteFile(file, []byte(c.settings), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := claudeHintsOff(c.environ, file); got != c.want {
+			t.Errorf("%s %v: %v", c.settings, c.environ, got)
+		}
+	}
+	s, calls := smallFake("Покажи тесты", nil)
+	s.noHints = func(p wire.Provider) bool { return p == wire.ProviderClaude }
+	ask := convo.SuggestAsk{Provider: wire.ProviderClaude, Message: "a", Replies: []string{"b"}}
+	if got, err := s.Suggest(ask); got != "" || err != nil || len(*calls) != 0 {
+		t.Fatalf("%q %v, %d calls", got, err, len(*calls))
+	}
+	ask.Provider = wire.ProviderCodex
+	if got, _ := s.Suggest(ask); got == "" {
+		t.Fatal("Claude's switch is Claude's")
 	}
 }

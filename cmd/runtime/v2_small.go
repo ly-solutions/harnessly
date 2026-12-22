@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/ly-solutions/harnessly/internal/agents"
 	"github.com/ly-solutions/harnessly/internal/agents/codex"
 	"github.com/ly-solutions/harnessly/internal/convo"
 	"github.com/ly-solutions/harnessly/internal/limits"
@@ -20,8 +22,9 @@ import (
 
 // A chat's title and the hint of its next message are one short answer of a model that sees a piece of the chat. The piece is private, so
 // it goes nowhere the chat does not already go: the call runs on the CLI, the account and the backend profile of the
-// chat itself (the machinery of a planning step, v2_computer_plan.go: no tools, MCP servers, hooks or saved session,
-// in an empty folder), never on a provider picked for other background work. The text is data: it stands in tags of its
+// chat itself (the machinery of a planning step, v2_computer_plan.go: no saved session, an empty folder; Claude Code and
+// Codex have no tools, MCP servers or hooks there, Antigravity has its tool calls refused), never on a provider picked
+// for other background work. The text is data: it stands in tags of its
 // own, and the rules that say so are the call's system prompt.
 
 // smallAsk is one such call.
@@ -45,13 +48,42 @@ type v2Small struct {
 	models func(p wire.Provider) []wire.AgentModel
 	// run asks a provider's CLI; a test puts its own.
 	run func(ctx context.Context, c planCall, onDelta func(string)) error
+	// noHints says whether the person turned such hints off in the chat's own CLI; nil: they did not.
+	noHints func(p wire.Provider) bool
 
 	mu    sync.Mutex
 	hints []time.Time // the calls for hints of the last hour
 }
 
 func newV2Small(plan *v2ComputerPlan, models func(p wire.Provider) []wire.AgentModel) *v2Small {
-	return &v2Small{slot: oneShotSlot, models: models, run: plan.ask}
+	return &v2Small{slot: oneShotSlot, models: models, run: plan.ask, noHints: func(p wire.Provider) bool {
+		return p == wire.ProviderClaude && claudeHintsOff(withAgentEnv(os.Environ(), plan.envDir, agents.Claude),
+			filepath.Join(env("CLAUDE_CONFIG_DIR", filepath.Join(plan.home, ".claude")), "settings.json"))
+	}}
+}
+
+// claudeHintsOff: the person turned Claude Code's prompt suggestions off, by the variable (in its settings' env or its
+// environment) or, where that says nothing, by the setting. Who wants none from Claude wants none made in its place.
+func claudeHintsOff(environ []string, settingsFile string) bool {
+	const name = "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION"
+	var set struct {
+		Env     map[string]any `json:"env"`
+		Enabled *bool          `json:"promptSuggestionEnabled"`
+	}
+	if raw, err := os.ReadFile(settingsFile); err == nil {
+		_ = json.Unmarshal(raw, &set)
+	}
+	v := lastEnv(environ, name)
+	if s, ok := set.Env[name].(string); ok {
+		v = s
+	}
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "":
+		return set.Enabled != nil && !*set.Enabled
+	case "0", "false", "no", "off":
+		return true
+	}
+	return false
 }
 
 // cheapModel is the small model a provider's own account answers with: Haiku for Claude, a «mini» model of Codex if the
@@ -76,16 +108,21 @@ func cheapModel(p wire.Provider, models func(p wire.Provider) []wire.AgentModel)
 var errSmallProfile = errors.New("the chat's profile names no model")
 
 func (s *v2Small) ask(a smallAsk) (string, error) {
-	c := planCall{Provider: a.Provider, OwnConfig: true, Env: []string{"MAX_THINKING_TOKENS=0", "CLAUDE_CODE_MAX_OUTPUT_TOKENS=" + smallOutputTokens},
+	// The person's CLAUDE.md files say how to work, not how to name a chat: they would only cost tokens here.
+	c := planCall{Provider: a.Provider, Alone: true, Env: []string{"MAX_THINKING_TOKENS=0", "CLAUDE_CODE_MAX_OUTPUT_TOKENS=" + smallOutputTokens, "CLAUDE_CODE_DISABLE_CLAUDE_MDS=1"},
 		Req: planRequest{System: a.System, Messages: []planMessage{{Role: "user", Blocks: []planBlock{{Type: "text", Text: a.Prompt}}}}}}
-	if a.Model != nil && a.Model.Profile != "" {
-		// A vendor behind the CLI: the chat's own model is the only one the profile surely has.
-		if a.Model.ID == "" {
-			return "", errSmallProfile
-		}
-		c.Profile, c.Model, c.OwnConfig = a.Model.Profile, a.Model.ID, false
-	} else {
-		c.Model = cheapModel(a.Provider, s.models)
+	if a.Model != nil {
+		c.Profile, c.ChatModel = a.Model.Profile, a.Model.ID
+	}
+	switch {
+	case c.Profile == "":
+		c.Model, c.OwnConfig = cheapModel(a.Provider, s.models), true
+	case strings.HasPrefix(c.Profile, limits.CodexLoginPrefix):
+		c.Model = cheapModel(a.Provider, s.models) // another sign-in of Codex: the same models
+	case c.ChatModel == "":
+		return "", errSmallProfile
+	default:
+		c.Model = c.ChatModel // a vendor behind the CLI: the only model the profile surely has
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), a.Timeout)
 	defer cancel()
@@ -113,9 +150,19 @@ func (s *v2Small) ask(a smallAsk) (string, error) {
 		}
 	})
 	if err != nil && !full {
-		return "", err
+		return "", smallError(err)
 	}
 	return out.String(), nil
+}
+
+// smallError is why a call failed, for the journal: the kind of the failure and nothing the CLI said, which may repeat
+// a piece of the chat or of a key.
+func smallError(err error) error {
+	var pe *planError
+	if errors.As(err, &pe) {
+		return errors.New("the agent's CLI: " + pe.code)
+	}
+	return err
 }
 
 // inTag is a text of the chat as the prompt carries it: between tags it cannot close.
@@ -179,9 +226,10 @@ const hintRules = "You guess the next message a person will send to their coding
 	"link in it. If the agent asked something only the person can decide, if the work is simply finished, or if all you " +
 	"have is «continue», «yes» or «thanks», reply " + hintNone + ". Reply with the message only."
 
-// Suggest guesses the person's next message; "" when there is nothing worth saying, or no call left this hour.
+// Suggest guesses the person's next message; "" when there is nothing worth saying, no call left this hour,
+// or the person wants no such hints.
 func (s *v2Small) Suggest(ask convo.SuggestAsk) (string, error) {
-	if !s.takeHint(time.Now()) {
+	if s.noHints != nil && s.noHints(ask.Provider) || !s.takeHint(time.Now()) {
 		return "", nil
 	}
 	var prompt strings.Builder
@@ -234,13 +282,29 @@ func codexSessionName(home string) func(c wire.Conversation) string {
 }
 
 // planSpare says whether the plan a chat runs on has room for a call nobody asked for: none past the background
-// reserve (70% of a window) or on a window that ran out. A chat on a backend profile does not spend the CLI's plan.
-func planSpare(read func() map[string]limits.Data) func(c wire.Conversation) bool {
+// reserve (70% of a window) or on a window that ran out. cli are the limits of the CLIs' own accounts, profiles the ones
+// of the backend profiles' (provider-limits.json): a chat on a profile spends that account. A profile with several
+// accounts does not say which one a chat is on, so one near its end is enough.
+func planSpare(cli, profiles func() map[string]limits.Data) func(c wire.Conversation) bool {
 	return func(c wire.Conversation) bool {
-		if c.Model != nil && c.Model.Profile != "" {
-			return c.Limited == nil
+		if c.Limited != nil {
+			return false
 		}
-		now, windows := float64(time.Now().Unix()), read()[string(c.Provider)]
-		return c.Limited == nil && !limits.BackgroundReserved(windows, now) && limits.ExhaustedReset(windows, now) == 0
+		now := float64(time.Now().Unix())
+		short := func(d limits.Data) bool {
+			return limits.BackgroundReserved(d, now) || limits.ExhaustedReset(d, now) != 0
+		}
+		if c.Model == nil || c.Model.Profile == "" {
+			return !short(cli()[string(c.Provider)])
+		}
+		if c.Model.Profile == "gpt" && short(cli()[string(wire.ProviderCodex)]) {
+			return false // Claude Code on the Codex CLI's own sign-in
+		}
+		for _, d := range profiles() {
+			if d["profile"] == c.Model.Profile && short(d) {
+				return false
+			}
+		}
+		return true
 	}
 }

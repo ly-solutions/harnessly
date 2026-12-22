@@ -257,7 +257,7 @@ func settingsItems(d deps) []settingsctl.Item {
 			Get:         runtimeValue("runtime.restartContinue"),
 			Set:         func(v string) error { return change(func(s *wire.RuntimeSettings) { s.RestartContinue = toOnOff(v) }) }},
 		{Key: "runtime.autoTitles", Section: chats, Kind: settingsctl.KindBool,
-			Title:       locale.Pick("Name chats by themselves", "Называть чаты автоматически"),
+			Title:       locale.Pick("Name chats automatically", "Называть чаты автоматически"),
 			Description: locale.Pick("After its first exchange a chat gets a short title, the agent's own where it makes one, else from a small call on the chat's own provider; a new one only when the subject clearly changes. A title you wrote is never replaced, and turning this on renames no old chat.", "После первого обмена чат получает короткое название: своё от агента, если он его даёт, иначе от небольшого запроса к провайдеру этого же чата; новое — только когда тема явно сменилась. Название, которое вы дали сами, не меняется, а старые чаты при включении не переименовываются."),
 			Get:         runtimeValue("runtime.autoTitles"),
 			Set:         func(v string) error { return change(func(s *wire.RuntimeSettings) { s.AutoTitles = toOnOff(v) }) }},
