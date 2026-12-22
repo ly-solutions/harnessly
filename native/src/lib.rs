@@ -214,7 +214,7 @@ fn shell_info(version: &str) -> serde_json::Value {
 }
 
 fn pane_browser_enabled(env: &HashMap<String, String>) -> bool {
-    env.get("HARNESSLY_DESKTOP_PANE_BROWSER").is_none_or(|v| v != "0")
+    cfg!(desktop) && env.get("HARNESSLY_DESKTOP_PANE_BROWSER").is_none_or(|v| v != "0")
 }
 
 fn create_window(app: &AppHandle, url: Option<&str>) -> tauri::Result<WebviewWindow> {
@@ -263,12 +263,16 @@ fn create_window(app: &AppHandle, url: Option<&str>) -> tauri::Result<WebviewWin
             let offset = window_state::cascade_offset(open_windows);
             builder.position(x + offset, y + offset)
         }
+        #[cfg(desktop)]
         None => builder.center(),
+        #[cfg(mobile)]
+        None => builder,
     };
     let window = builder.build()?;
     if matches!(window.theme(), Ok(Theme::Dark)) {
         let _ = window.set_background_color(Some(DARK_BACKGROUND));
     }
+    #[cfg(desktop)]
     if open_windows == 0 {
         if saved.is_maximized {
             let _ = window.maximize();
@@ -494,6 +498,7 @@ fn on_notification_click(app: &AppHandle, id: Option<i32>) {
 fn bring_forward(view: &Webview) {
     let window = view.window();
     let _ = window.show();
+    #[cfg(desktop)]
     let _ = window.unminimize();
     let _ = window.set_focus();
 }
@@ -679,6 +684,9 @@ fn set_dock_badge(app: AppHandle, webview: Webview, count: i64) {
     if !is_trusted_webview(&app, &webview) {
         return;
     }
+    #[cfg(mobile)]
+    let _ = count;
+    #[cfg(desktop)]
     let _ = webview.window().set_badge_count(if count > 0 { Some(count) } else { None });
 }
 
