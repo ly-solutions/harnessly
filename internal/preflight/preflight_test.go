@@ -250,3 +250,40 @@ func TestNoLoginShell(t *testing.T) {
 		}
 	}
 }
+
+// what the page's start data asks for waits for tmux and git alone: an agent CLI that takes seconds to answer (a cold
+// node start) must not hold the first screen after a restart.
+func TestBaseDoesNotWaitForTheAgents(t *testing.T) {
+	home, bin := t.TempDir(), t.TempDir()
+	shell := filepath.Join(t.TempDir(), "loginsh")
+	if err := os.WriteFile(shell, []byte("#!/bin/sh\nprintf '%s' \""+bin+":/usr/bin:/bin\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	asked := filepath.Join(home, "asked")
+	script(t, bin, "tmux", `echo "tmux 3.4"`)
+	script(t, bin, "git", `echo "git version 2.43.0"`)
+	for _, name := range []string{"claude", "codex"} {
+		script(t, bin, name, `touch "`+asked+`"; echo 1.0.0`)
+	}
+	c := &Checker{Home: home, Env: []string{"PATH=/nowhere", "HOME=" + home}, Shell: shell}
+	if !c.Base() {
+		t.Fatal("tmux and git are there")
+	}
+	if _, err := os.Stat(asked); err == nil {
+		t.Fatal("an agent's CLI was started for the page's start data")
+	}
+	script(t, bin, "git", `exit 1`)
+	if c.Base() {
+		t.Fatal("no git")
+	}
+	script(t, bin, "git", `echo "git version 2.43.0"`)
+	script(t, bin, "tmux", `echo "tmux 2.8"`)
+	if c.Base() {
+		t.Fatal("a tmux too old")
+	}
+	// The full answer is taken while it stands.
+	c.result, c.at = &Result{Tmux: Tmux{Tool: Tool{Installed: true}, Compatible: true}, Git: Tool{Installed: true}}, time.Now()
+	if !c.Base() {
+		t.Fatal("the cached answer")
+	}
+}

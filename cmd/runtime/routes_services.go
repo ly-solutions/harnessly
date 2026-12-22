@@ -187,10 +187,7 @@ func bootstrapFor(d deps) *services.Bootstrap {
 			return v
 		},
 		CreateFirst: d.FirstWorkspace,
-		Tools: func() bool {
-			r := tools.Runtime()
-			return r.Tmux.Installed && r.Tmux.Compatible && r.Git.Installed
-		},
+		Tools:       tools.Base,
 	}
 }
 

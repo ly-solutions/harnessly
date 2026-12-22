@@ -195,6 +195,29 @@ func (c *Checker) Runtime() Result {
 	}
 }
 
+// Base is whether tmux (a compatible one) and git are there. It takes the cached answer while that stands; without one it
+// asks for these two alone, not for the agents' CLIs: each of those is a second or two at a cold start, and the page's
+// start data, which needs only this, would hold the first screen after a restart for as long.
+func (c *Checker) Base() bool {
+	c.mu.Lock()
+	if c.result != nil && time.Since(c.at) < runtimeTTL {
+		r := *c.result
+		c.mu.Unlock()
+		return baseReady(r.Tmux, r.Git)
+	}
+	c.mu.Unlock()
+	path := c.shellPath()
+	var tmux Tmux
+	var git Tool
+	var wg sync.WaitGroup
+	wg.Go(func() { tmux = c.tmuxStatus(path) })
+	wg.Go(func() { git = c.tool(path, "git", "--version") })
+	wg.Wait()
+	return baseReady(tmux, git)
+}
+
+func baseReady(tmux Tmux, git Tool) bool { return tmux.Installed && tmux.Compatible && git.Installed }
+
 // Invalidate drops the cached answer and the Codex probe: the next Runtime checks again, even while a check runs.
 func (c *Checker) Invalidate() {
 	c.mu.Lock()
@@ -216,17 +239,18 @@ func (c *Checker) check() Result {
 	var wg sync.WaitGroup
 	var r Result
 	wg.Add(5)
-	go func() {
-		defer wg.Done()
-		t := c.tool(path, "tmux", "-V")
-		r.Tmux = Tmux{Tool: t, Compatible: tmuxCompatible(t)}
-	}()
+	go func() { defer wg.Done(); r.Tmux = c.tmuxStatus(path) }()
 	go func() { defer wg.Done(); r.Git = c.tool(path, "git", "--version") }()
 	go func() { defer wg.Done(); r.Claude = c.claudeStatus(path) }()
 	go func() { defer wg.Done(); r.Codex = c.codexStatus(path) }()
 	go func() { defer wg.Done(); r.Antigravity = c.antigravityStatus(path) }()
 	wg.Wait()
 	return r
+}
+
+func (c *Checker) tmuxStatus(path string) Tmux {
+	t := c.tool(path, "tmux", "-V")
+	return Tmux{Tool: t, Compatible: tmuxCompatible(t)}
 }
 
 func (c *Checker) getenv(name string) string {
