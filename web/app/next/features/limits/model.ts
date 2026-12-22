@@ -86,6 +86,8 @@ export interface LimitForecast {
 
 export interface LimitWindow {
   resetUnknown?: boolean;
+  /** Last read before this window began: the machine carried the old one over its reset, so the share is its guess. */
+  carried?: boolean;
   usedPct: number;
   /** Epoch seconds. */
   resetsAt: number;
@@ -211,16 +213,27 @@ const readForecast = (v: unknown): LimitForecast | null => {
   };
 };
 
+const PERIOD_SEC: Record<WindowKind, number> = {
+  five_hour: 5 * 3600,
+  seven_day: 7 * 86400,
+  month: 31 * 86400,
+};
+/** A reading and the reset it names are of clocks that differ a little. */
+const CARRIED_SLACK_SEC = 300;
+
 /** A window without a reading or a reset is not a window. */
-const readWindow = (v: unknown): LimitWindow | null => {
+const readWindow = (v: unknown, kind: WindowKind): LimitWindow | null => {
   const w = rec(v);
   if (!w) return null;
   const usedPct = finite(w.usedPct);
   const resetsAt = finite(w.resetsAt);
   if (usedPct === null || resetsAt === null) return null;
+  const readAt = finite(w.sampledAt);
+  const carried = readAt !== null && readAt < resetsAt - PERIOD_SEC[kind] - CARRIED_SLACK_SEC;
   return {
     usedPct,
     resetsAt,
+    ...(carried && w.resetUnknown !== true ? { carried } : {}),
     ...(w.resetUnknown === true ? { resetUnknown: true } : {}),
     forecast: w.resetUnknown === true ? null : readForecast(w.forecast),
   };
@@ -231,9 +244,9 @@ const readProvider = (v: unknown): ProviderLimits | null => {
   if (!p) return null;
   const updated = finite(p.updatedAt);
   return {
-    fiveHour: readWindow(p.fiveHour),
-    sevenDay: readWindow(p.sevenDay),
-    month: readWindow(p.month),
+    fiveHour: readWindow(p.fiveHour, WINDOW.fiveHour),
+    sevenDay: readWindow(p.sevenDay, WINDOW.sevenDay),
+    month: readWindow(p.month, WINDOW.month),
     balance: readBalance(p.balance),
     estimate: p.estimate === true,
     unofficial: p.unofficial === true,
@@ -251,7 +264,7 @@ const readExtra = (v: unknown): ExtraWindow[] =>
         const e = rec(item);
         const id = text(e?.id);
         const title = text(e?.title);
-        const window = readWindow(e);
+        const window = readWindow(e, e?.kind === WINDOW.fiveHour ? WINDOW.fiveHour : WINDOW.sevenDay);
         return id && title && window
           ? [{ id, title, window, ...(e?.kind === WINDOW.fiveHour ? { kind: WINDOW.fiveHour } : {}) }]
           : [];

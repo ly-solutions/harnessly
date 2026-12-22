@@ -7,7 +7,7 @@ import { API_PROFILE, limitsOfOwner, type ProviderLimits } from '@/next/features
 import { AccountUsage } from '@/next/features/settings/account-usage';
 import { Group } from '@/next/features/settings/rows';
 import { t } from '@/next/i18n';
-import type { MachineAgent, MachineId, Provider } from '@/next/protocol/v2';
+import type { MachineAgent, MachineId, ProfileVendor, Provider } from '@/next/protocol/v2';
 import { useMachines, type MachineView } from '@/next/stores/machines';
 import '@/next/styles/agent-page.css';
 
@@ -50,6 +50,8 @@ interface IFleetAccount {
 
 const CODEX_LOGIN = 'cx-';
 const API_ACCOUNT = 'x-';
+/** Vendors whose subscription or key runs in Claude Code: their cards are on its page. */
+const CLAUDE_VENDORS: readonly ProfileVendor[] = ['kimi', 'glm', 'grok'];
 
 const labelOf = (agents: readonly MachineAgent[], profile: string): string | null =>
   agents.flatMap((a) => a.profiles ?? []).find((p) => p.id === profile)?.label ?? null;
@@ -73,12 +75,12 @@ export const accountsOn = (view: MachineView, known: TKnownLimits, of: TAccounts
       ? [{ key: provider, name: '', limits: provider === 'antigravity' ? antigravityUsage(own) : own }]
       : [];
   for (const p of agent.profiles ?? []) {
-    if (!p.configured || !p.id.startsWith(CODEX_LOGIN)) continue;
-    out.push({
-      key: p.id,
-      name: p.label,
-      limits: known ? limitsOfOwner(known, { provider, profile: p.id }) : null,
-    });
+    const limits = known ? limitsOfOwner(known, { provider, profile: p.id }) : null;
+    // A vendor's profile may run on a provider by API, whose account is on that provider's page: here only one that has
+    // limits of its own.
+    const vendors = CLAUDE_VENDORS.includes(p.vendor) && !p.id.startsWith(API_ACCOUNT) && limits !== null;
+    if (p.configured && (p.id.startsWith(CODEX_LOGIN) || vendors))
+      out.push({ key: p.id, name: p.label, limits });
   }
   return out;
 };

@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AccountLimits, accountsOn, OtherMachinesLimits } from '@/next/bindings/account-limits';
-import { seedLimits } from '@/next/bindings/use-limits';
+import { refreshLimits, seedLimits, useMachineLimits } from '@/next/bindings/use-limits';
 import { readLimitsOf } from '@/next/features/limits/model';
 import type { MachineAgent } from '@/next/protocol/v2';
 import { putMachines, type FleetMachine } from '@/next/stores/machines';
@@ -105,6 +105,36 @@ it('asks for the one account on its own machine and says when it may be asked ag
   expect(asked.at(-1)?.url).toMatch(/\/machines\?machine=m2$/);
 });
 
+it('keeps the newer numbers when an earlier ask answers after them', async () => {
+  let late: (r: Response) => void = () => undefined;
+  let reads = 0;
+  const now = (usedPct: number) =>
+    Response.json({ machines: [{ id: 'm9', limits: { claude: null, codex: week(usedPct) } }] });
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((url: string) => {
+      if (String(url).includes('/limits/refresh'))
+        return Promise.resolve(Response.json({ accounts: [{ key: 'codex', state: 'read' }] }));
+      reads += 1;
+      return reads === 1
+        ? new Promise<Response>((done) => {
+            late = done;
+          })
+        : Promise.resolve(now(60));
+    }),
+  );
+  const Usage = () => <output>{useMachineLimits('m9')?.codex?.sevenDay?.usedPct}</output>;
+  const view = render(<Usage />);
+  await act(async () => void (await refreshLimits('m9', ['codex'])));
+  await waitFor(() => expect(view.container.textContent).toBe('60'));
+  await act(async () => {
+    late(now(10));
+    await new Promise((done) => setTimeout(done, 60));
+  });
+  expect(reads).toBe(2);
+  expect(view.container.textContent).toBe('60');
+});
+
 it('takes a provider by API by its preset and names Antigravity’s second pool', () => {
   const view = {
     machine: machine('m2', 'studio', { agents: [agent('antigravity')] }),
@@ -125,4 +155,17 @@ it('takes a provider by API by its preset and names Antigravity’s second pool'
     'Claude and GPT',
   );
   expect(accountsOn(view, known, { provider: 'codex' })).toEqual([]);
+  // A subscription that runs in Claude Code goes with Claude's accounts; one that is a provider by API does not.
+  const offer = (id: string, vendor: string) => ({ id, label: id, vendor, configured: true, models: [] });
+  const claude = {
+    machine: machine('m2', 'studio', {
+      agents: [
+        agent('claude', { profiles: [offer('xai', 'grok'), offer('glm', 'glm'), offer('gpt', 'gpt')] }),
+      ],
+    }),
+  } as unknown as Parameters<typeof accountsOn>[0];
+  const grok = readLimitsOf({
+    profiles: { xai: { profile: 'xai', ...week(3) }, 'api:glm/one': { profile: 'api:glm', account: 'one' } },
+  });
+  expect(accountsOn(claude, grok, { provider: 'claude' }).map((a) => a.key)).toEqual(['claude', 'xai']);
 });

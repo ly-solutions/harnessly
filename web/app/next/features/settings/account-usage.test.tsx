@@ -52,6 +52,42 @@ it('tells the reset as a span and a moment, the windows of a model, and a window
   expect(rows[3]).toMatch(/^Model-S · .*50% left/);
 });
 
+it('tells the balance of an account without windows and whose count the figures are', () => {
+  const limits = readLimitsOf({
+    profiles: {
+      'api:deepseek/a': {
+        profile: 'api:deepseek',
+        account: 'a',
+        updatedAt: now,
+        estimate: true,
+        balance: { amount: 3, currency: 'USD' },
+      },
+    },
+  })!.profiles['api:deepseek/a'];
+  const text = render(<AccountUsage limits={limits} />).container.textContent;
+  expect(text).toContain('$3.00 on the account');
+  expect(text).toContain('estimate');
+  expect(text).not.toContain('Not known');
+});
+
+it('does not tell the machine’s guess of a window that was read before it began', () => {
+  // The machine carries an old reading over its reset: nothing used, and a reset five hours on.
+  const row = (sampledAt: number) =>
+    render(
+      <AccountUsage
+        limits={
+          readLimitsOf({
+            codex: { fiveHour: { usedPct: 0, resetsAt: soon, sampledAt }, updatedAt: sampledAt },
+          })!.codex
+        }
+      />,
+    ).container.querySelector('.hx-usage__window')?.textContent;
+  expect(row(now - 86_400)).toContain('Reset passed');
+  expect(row(now - 86_400)).not.toContain('100%');
+  cleanup();
+  expect(row(now - 60)).toContain('100% left');
+});
+
 it('asks again on a press and says why nothing new came', () => {
   const onRefresh = vi.fn();
   const said = (state: IAsked['state'], nextAt: number | null = null): IAsked => ({
@@ -75,5 +111,8 @@ it('asks again on a press and says why nothing new came', () => {
   view.rerender(draw('failed'));
   expect(view.getByRole('status').textContent).toContain('older version');
   view.rerender(draw(said('read', Date.now() + 60_000)));
-  expect(view.queryByRole('status')).toBeNull();
+  expect(view.getByRole('status').textContent).toBe('Updated');
+  // The region stays while it has nothing to say, so a screen reader hears what comes into it.
+  view.rerender(draw(null, true));
+  expect(view.getByRole('status').textContent).toBe('');
 });

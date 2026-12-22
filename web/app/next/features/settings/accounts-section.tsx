@@ -302,7 +302,6 @@ const AutoCard = ({ vendors }: { vendors: Extract<VendorCards, { k: 'ready' }> }
   );
 };
 
-/** The vendors whose models run in Claude Code in chats of their own (Kimi, GLM, Grok), on the Claude Code page. */
 interface IVendorKeysProps {
   vendors: VendorCards;
   limits?: MachineLimits | null;
@@ -310,6 +309,7 @@ interface IVendorKeysProps {
   usage?: (preset: PresetId) => ReactNode;
 }
 
+/** The vendors whose models run in Claude Code in chats of their own (Kimi, GLM, Grok), on the Claude Code page. */
 export const VendorKeys = ({ vendors, limits, usage }: IVendorKeysProps) => {
   const [open, setOpen] = useState<string | null>(null);
   return (

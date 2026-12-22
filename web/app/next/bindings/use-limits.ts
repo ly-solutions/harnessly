@@ -29,11 +29,23 @@ interface IEntry {
 
 const entries = createKeyedStore<MachineId, IEntry>();
 
+/** The asks in the order they were made, and the last one whose answer was taken: an earlier ask that comes back later
+ *  (the minute's, overtaken by a press) must not put the old numbers back. */
+let turns = 0;
+const taken = new Map<MachineId, number>();
+
 const ask = async (machine: MachineId): Promise<void> => {
+  const turn = ++turns;
+  const take = (next: (prev: IEntry | undefined) => IEntry) => {
+    if ((taken.get(machine) ?? 0) > turn) return;
+    taken.set(machine, turn);
+    entries.patch(machine, next);
+  };
   try {
-    entries.set(machine, { limits: await loadMachineLimits(machine), failed: false });
+    const limits = await loadMachineLimits(machine);
+    take(() => ({ limits, failed: false }));
   } catch {
-    entries.patch(machine, (prev) => ({ limits: prev?.limits ?? null, failed: true }));
+    take((prev) => ({ limits: prev?.limits ?? null, failed: true }));
   }
 };
 
@@ -127,17 +139,20 @@ export const useLimitsRefresh = (machine: MachineId, account: string) => {
     busy: false,
     said: null,
   });
+  const mine = box.of === of;
+  const busy = mine && box.busy;
   const onRefresh = useCallback(() => {
-    const put = (busy: boolean, said: IAsked | 'failed' | null) => setBox({ of, busy, said });
-    put(true, null);
+    if (busy) return;
+    setBox({ of, busy: true, said: null });
+    // The answer of an account the person has left says nothing of the one on the page now.
+    const put = (said: IAsked | 'failed') =>
+      setBox((now) => (now.of === of ? { of, busy: false, said } : now));
     void refreshLimits(machine, [account]).then(
-      (all) => put(false, all.find((a) => a.key === account) ?? 'failed'),
-      () => put(false, 'failed'),
+      (all) => put(all.find((a) => a.key === account) ?? 'failed'),
+      () => put('failed'),
     );
-  }, [machine, account, of]);
-  return box.of === of
-    ? { busy: box.busy, said: box.said, onRefresh }
-    : { busy: false, said: null, onRefresh };
+  }, [machine, account, of, busy]);
+  return { busy, said: mine ? box.said : null, onRefresh };
 };
 
 /** Null while the first answer has not come: the chip is not drawn before it knows what to say. */

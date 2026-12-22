@@ -7,6 +7,7 @@ import {
   ASKED,
   leftOf,
   levelOf,
+  money,
   span,
   stamp,
   windowName,
@@ -56,21 +57,26 @@ const rowsOf = (limits: ProviderLimits | null, pool?: string): IRow[] => [
   })),
 ];
 
+/** Its reset has passed since it was read: what was used then says nothing of now. */
+const isOver = (window: LimitWindow, now: number): boolean =>
+  !window.resetUnknown && (window.carried === true || window.resetsAt * 1000 <= now);
+
 const resetText = (window: LimitWindow, now: number): string => {
   if (window.resetUnknown) return t('next.limits.resetUnknown');
-  if (window.resetsAt * 1000 <= now) return t('next.limits.resetDue');
+  if (isOver(window, now)) return t('next.limits.resetDue');
   return t('next.limits.resets', {
     span: span(window.resetsAt - now / 1000),
     at: stamp(window.resetsAt * 1000),
   });
 };
 
-/** Why a press brought nothing new; null when it did, or when the error under the windows says it. */
+/** What became of a press; null before one and while it is under way. */
 const saidText = (said: IUsageRefresh['said'], now: number): string | null => {
   if (said === null) return null;
   if (said === 'failed') return t('next.limits.ask.failed');
   if (said.state === ASKED.expired) return t('next.limits.ask.expired');
   if (said.state === ASKED.none) return t('next.limits.ask.none');
+  if (said.state === ASKED.read) return t('next.limits.ask.read');
   if (said.nextAt === null || said.nextAt <= now) {
     return said.state === ASKED.failed ? t('next.limits.ask.noAnswer') : null;
   }
@@ -83,14 +89,18 @@ export const AccountUsage = ({ limits, pool, loading = false, refresh, children 
   const now = useNow();
   const rows = rowsOf(limits, pool);
   const said = refresh ? saidText(refresh.said, now) : null;
-  const known = rows.length > 0 || (limits?.balance ?? null) !== null;
+  const balance = limits?.balance ?? null;
+  const known = rows.length > 0 || balance !== null;
+  const basis = [
+    limits?.estimate ? t('next.limits.estimate') : null,
+    limits?.unofficial ? t('next.limits.unofficial') : null,
+  ].filter(Boolean);
   return (
     <div className="hx-usage">
       {limits?.plan && <strong>{limits.plan}</strong>}
       {rows.map(({ key, name, window }) => {
         const left = leftOf(window);
-        // Its reset has passed: what was used then says nothing of now.
-        const over = !window.resetUnknown && window.resetsAt * 1000 <= now;
+        const over = isOver(window, now);
         return (
           <div key={key} className="hx-usage__window" data-level={over ? undefined : levelOf(left)}>
             <span>
@@ -100,6 +110,12 @@ export const AccountUsage = ({ limits, pool, loading = false, refresh, children 
           </div>
         );
       })}
+      {balance && (
+        <div className="hx-usage__window">
+          <span>{t('next.limits.balanceItem', { sum: money(balance) })}</span>
+        </div>
+      )}
+      {known && basis.length > 0 && <span>{basis.join(' · ')}</span>}
       {!known && !loading && <span>{t('next.limits.unknown')}</span>}
       {limits?.updatedAt && (
         <span>
@@ -108,7 +124,7 @@ export const AccountUsage = ({ limits, pool, loading = false, refresh, children 
           })}
         </span>
       )}
-      {limits?.error && <span role="status">{limits.error}</span>}
+      {limits?.error && <span>{limits.error}</span>}
       {(refresh || children) && (
         <div className="hx-usage__actions">
           {refresh && (
@@ -119,7 +135,12 @@ export const AccountUsage = ({ limits, pool, loading = false, refresh, children 
           {children}
         </div>
       )}
-      {said && <span role="status">{said}</span>}
+      {/* Always there: a screen reader tells a change of a region it already knows. */}
+      {refresh && (
+        <span className="hx-usage__said" role="status">
+          {said}
+        </span>
+      )}
     </div>
   );
 };
