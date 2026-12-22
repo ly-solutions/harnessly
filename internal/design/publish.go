@@ -90,7 +90,7 @@ func (l *Library) PublishSnapshot(project string, pages []string) (title string,
 		if d.IsDir() || !d.Type().IsRegular() || ContentType(extname(rel)) == "" {
 			return nil
 		}
-		if scope.hides(art.Boards, rel) || (scope.limited && isMarkup(rel) && !chosen[path.Clean(rel)]) {
+		if scope.hides(art.Boards, rel) || (scope.limited && isMarkup(rel) && !chosen[path.Clean(rel)]) || l.hidesSource(scope, project, art.Boards, rel) {
 			return nil
 		}
 		var data []byte

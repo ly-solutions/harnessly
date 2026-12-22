@@ -104,7 +104,8 @@ of others' projects from the machines.
 ## Guest links
 
 A link is `https://<HUB_DESIGN_SHARE_URL host>/s/<token>`. It shows the whole project or chosen pages (matched by page
-path) read-only. With a library in the store the access dialog of any machine of the space lists, changes and revokes
+path) read-only. A link to chosen pages also refuses what tells of the others: `canvas.json`, the page sources under
+`pages/`, and a `.ts`, `.tsx` or `.jsx` file no chosen page names. With a library in the store the access dialog of any machine of the space lists, changes and revokes
 the project's links, whichever machine's page made them. Revoking a link makes it answer `410` at once; restarting the hub or the machine changes nothing.
 
 The share host is a separate origin so a guest page never runs next to the hub's session. On it the hub serves only
