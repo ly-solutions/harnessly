@@ -561,6 +561,25 @@ one given to another member stays only after that member has accepted it or regi
 **Upgrading** changes nothing for the machines there are: the migration records the owner each transferred machine has at
 that moment as having accepted its keys. Only transfers and registrations made afterwards ask.
 
+### Whose data is on it
+
+What a person's machines share by themselves ([store.md](store.md#what-follows-a-person-to-a-new-machine)) must not include what
+somebody else left on one of them. So the hub keeps who had a machine before its owner (`machines.taken_from`) and since
+when it is the owner's (`machines.owner_at`), and tells the machine both, without a name:
+
+- **after a transfer**, from the moment the new owner accepts the machine or registers it again;
+- **after another person registers the machine anew**, in any space. The hub knows it by the keys of its last
+  registration, which the installer proves, also when that registration was removed. Without those keys it goes by a
+  removed machine of another person of the owner's spaces with the same host name, account and platform.
+
+Accounts, connections and memory notes from before that moment stay on the machine and work there; the owner puts one
+into their own by hand. What was added later is theirs.
+
+**Upgrading** looks for both in what the hub has: the moment of a transfer in the journal of the last 180 days, and
+another person's machine of the same host name, account and platform in the owner's spaces that was not seen since this
+one came. A guess that is wrong only holds things back. A machine that came from another hub is not known to have been
+anybody's.
+
 ### Git author on personal machines
 
 When setup is allowed, a compatible agent receives the machine owner's Git author on its authenticated Hub link. The Hub uses the account display name and its primary email only when a sign-in provider has verified that address for this owner alone. On transfer the link reconnects and receives the new owner's defaults. If the Hub cannot verify the current owner, the agent clears the previous defaults. Turning setup off also clears them. An observe link follows the local setup opt-in.

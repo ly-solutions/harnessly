@@ -32,12 +32,15 @@ itself; `harnessly memory sync` still does.
   path>`: machines that keep the folder at the same path share it (a path with a space in it does not sync).
 - **Owner.** A note belongs to the person who owns the machine that sends it (the machine's `created_by`), and only
   while that person still has a role in the machine's space. The request is signed with the machine's key under its own
-  domain (`harnessly-agent-memory-v1`) and names no person; a field that tries to is ignored. Two people with machines
+  domain (`harnessly-agent-memory-v1`) and cannot choose a person: it may say whose memory it means (`for`, the tag of
+  the safe's `who`), and the hub answers 409 `person_changed` when the machine is somebody else's by now. Two people with machines
   in the same space have separate memories. A revoked machine, a disabled one, or one whose person left the space gets
   403. Its former owner's memory is out of its reach.
 - **A machine that changed hands.** Where the hub has a [safe](store.md), the runtime also asks it whose the machine is
   and remembers the answer. When the owner changes, the notes that are on the machine are the previous owner's: they are
-  neither sent nor changed until the new owner runs `harnessly memory sync` in the project's folder. A hub without a safe,
+  neither sent nor changed until the new owner runs `harnessly memory sync` in the project's folder. Two kinds of folders
+  need no such word: one synced before the machine kept whose notes it has, when the new owner's memory in the hub has
+  those notes, and one of a machine that came back to its first owner, when nobody changed it meanwhile. A hub without a safe,
   or an older one, cannot say it, and then the notes of a handed-over machine go into the new owner's memory at the first
   sync, as before: clear them, or switch the sync off, before you hand such a machine over.
 - **Sign-ins.** A note with the token of a Claude subscription in it is not sent; the report says so.

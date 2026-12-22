@@ -74,7 +74,8 @@ page. MCP servers and their sign-ins stay on their machine.
 - **In what order.** The machine asks the hub whose it is, reads the record, puts the credentials that are only in its
   own file into the safe, changes its list, writes the record, and last deletes the credentials of what was removed. A
   value the safe has is never replaced by one from a machine's file. A connection whose credentials could not be put
-  there is not in the record yet. A step that fails leaves both lists as they were.
+  there is not in the record yet. A step that fails leaves both lists as they were. Credentials that cannot be read on
+  the machine, or that the safe does not take, hold their own connection only.
 - **Which copy wins.** Of two copies of a connection the later change; a removal wins over every change made before it.
   Only a removal by the person makes one: a missing, empty or unreadable `connections.json`, an empty record or a
   machine that was off for months remove nothing. A removal made while the hub was away goes to the record later, and
@@ -88,8 +89,10 @@ page. MCP servers and their sign-ins stay on their machine.
 - **A machine whose safe cannot read `conn-<id>`** shows the connection as `denied`; connecting it again (one sign-in)
   puts the credentials in the person's folder for every machine.
 - **Another person** reads another folder: their machine never gets the record or the credentials. When a machine is
-  handed over, the connections that were on it work on there and are never published; connecting one again makes it the
-  new owner's own.
+  handed over, or registered anew by somebody else ([whose data is on it](hub/machine.md#whose-data-is-on-it)), the
+  connections that were on it work on there and are never published; connecting one again makes it the new owner's own.
+  What was connected after the machine became theirs is theirs, and so is one that their record names and their safe has
+  the credentials of: the machine was theirs before. A name in the record without credentials proves nothing.
 - A token that is the sign-in of a Claude subscription is never moved, and its connection stays with it.
 
 **The switch.** On from the start. Settings → Connections has it with the last sync, «Sync now» and the list of what did
@@ -105,8 +108,8 @@ Off, the machine neither reads nor writes the record; removing a connection the 
 machine only, and its credentials stay in the safe. `RUNTIME_CONNECTIONS_SYNC=off` or `on` sets it for the machine and
 locks the switch. The hub keeps the record behind its rollout switch `connections-shared`
 ([rollout-switches.md](hub/rollout-switches.md)), by the owner's email and the machine: on unless a row says otherwise.
-The machine's agent refuses it while its kill switch is on or its `policy.toml` refuses keys. A hub of before cannot
-say whose a machine is: the list syncs with it as it did, without the mark of a handed-over machine. Other safe modes
+The machine's agent refuses it while its kill switch is on or its `policy.toml` refuses keys. A hub or an agent of before cannot say whose a machine is, and then nothing goes and
+nothing comes until it is updated: what a previous owner left could not be told from the person's own. Other safe modes
 keep the list on the machine.
 
 ## The primary connection

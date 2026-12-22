@@ -232,7 +232,10 @@ made later has it while the hub has one organization at most.
 safe shows them. The hub gives them behind the rollout switches `connections-shared` and `providers-shared`, both on
 unless a row turns them off, and the machine's agent asks its kill switch and `policy.toml` before each read and write.
 The operation `who` tells a machine whose it is, as a tag of the owner with no name or address in it, and whether it came
-from somebody else: nothing of a machine moves before that answer.
+from somebody else and since when it is the owner's: nothing of a machine moves before that answer. Reads and writes that
+follow carry the tag, and the hub refuses them (409 `person_changed`) when the machine has another owner by then. A
+request for a list without the tag comes from a machine or an agent of before, which does not know what on it is a
+previous owner's: the hub gives it the lists only where a row turned `connections-shared` on.
 
 **A key and its server.** The server a key was typed or allowed for is written with the key in one write, so every machine
 of the person knows it. A key for another server is refused (`secret-unbound`) until the person allows it. A key kept

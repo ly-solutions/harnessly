@@ -377,7 +377,11 @@ that machines added on their own for the same server with different keys both st
 - a launch variable that sends the requests elsewhere, may hold a secret in the open or names a file of the machine;
 - a secret given as a `vault:` reference, or one that is only in this machine's file;
 - a key that is the sign-in of a Claude subscription;
-- accounts that were on the machine before it became this person's. `publish` puts them into the list.
+- an account with a secret that cannot be read on this machine or that the safe does not take, and one whose key is
+  limited to some projects: it waits with its reason, and the others go on;
+- accounts that were on the machine before it became this person's ([whose data is on it](machine.md#whose-data-is-on-it)).
+  `publish` puts them into the list. On a machine that comes back to its first owner their accounts are the ones of the
+  list again, as the list has them.
 
 Accounts of the team's [environment](environment.md) are not part of the list, and Claude sign-ins, CLI login files,
 browser cookies and private keys are never read for it.
@@ -398,7 +402,9 @@ harnessly settings set sync.providers import --why "Take the accounts of the lis
 ```
 
 Off, the machine neither sends nor takes: removing an account that is in the list removes the copy of this machine
-only, and its key stays in the safe. The choice is kept over a restart. `RUNTIME_PROVIDERS_SYNC=off` or `on` in the
+only, and its key stays in the safe. So does the key of an account the machine cannot say is in no list (it never read
+it, or the hub refuses it). A key typed meanwhile gets a name of its own, and the others go on with theirs until the
+switch is on again. The choice is kept over a restart. `RUNTIME_PROVIDERS_SYNC=off` or `on` in the
 runtime's environment sets it for the machine and locks the switch. The hub refuses the record where its rollout
 switch `providers-shared` is off ([rollout-switches.md](rollout-switches.md)), and the machine's agent refuses it while
 its kill switch is on or its `policy.toml` refuses keys.
