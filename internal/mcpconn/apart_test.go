@@ -172,6 +172,41 @@ func TestApartWithTheListSwitchedOff(t *testing.T) {
 	}
 }
 
+// With the list not followed a key given here is this machine's, at the address it has: the others keep theirs, and the
+// person chooses between the two.
+func TestApartAKeyGivenWithTheListSwitchedOff(t *testing.T) {
+	_, a, b, x := keyPair(t)
+	on := false
+	a.svc.SetFollowing(func() bool { return on })
+	b.moves(x, "other")
+	b.sync()
+	if _, err := a.svc.Authorize(ctx(t), x.ID); !errors.Is(err, ErrSignInRequired) || state(t, a, x.ID) != StateSignIn {
+		t.Fatalf("the page does not ask for a key: %v", err)
+	}
+	if _, err := a.svc.SetHeader(ctx(t), x.ID, "Authorization", "typed"); err != nil {
+		t.Fatal(err)
+	}
+	a.signs(x.ID, "typed")
+	for range 2 {
+		b.sync()
+	}
+	b.signs(x.ID, "other")
+	if two := a.svc.Twos("ann"); len(two) != 1 || !two[0].Here {
+		t.Fatalf("the choice: %+v", two)
+	}
+	on = true
+	a.sync()
+	a.signs(x.ID, "typed")
+	b.signs(x.ID, "other")
+	if err := a.svc.Choose(x.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	a.signs(x.ID, "other")
+	if a.address(x.ID) != movedURL {
+		t.Fatalf("the address is %s", a.address(x.ID))
+	}
+}
+
 // A service removed on a machine that went back is removed there: the others keep it, with the renewal only that machine
 // had.
 func TestApartRemovalKeepsTheOthersSignIn(t *testing.T) {

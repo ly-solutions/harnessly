@@ -284,7 +284,8 @@ func (s *Service) freshCred(k Keeper, id string) (cred, error) {
 }
 
 // writeCred keeps credentials the person gave. Those of a server their other machines have too take the place of
-// whatever a renewal is bringing; those of a server that stays on this machine stay in its file.
+// whatever a renewal is bringing; those of a server that stays on this machine, and all while the list does not follow
+// the person, stay in its file.
 func (s *Service) writeCred(id string, c cred) error {
 	srv, missing := s.GetExact(id)
 	if missing == nil {
@@ -303,7 +304,7 @@ func (s *Service) writeCred(id string, c cred) error {
 			}
 		}
 		switch {
-		case m.shared && (m.private || s.isLeased()):
+		case m.shared && (m.private || !s.Following()):
 			return s.putApart(k, id, c)
 		case c.claude() && !s.isLeased():
 			// The file alone, and not in the shadow of what the safe had for the server.
@@ -333,8 +334,8 @@ func (s *Service) writeCred(id string, c cred) error {
 // server they have too, at an address of this machine, with a file of it or with a sign-in of Claude.
 func (s *Service) mayShare(srv Server, c cred) error {
 	k := s.keeper()
-	if k == nil || s.isLeased() {
-		return nil
+	if k == nil || !s.Following() {
+		return nil // it stays on this machine
 	}
 	if m := s.marksOf(srv.ID); !m.shared || m.private {
 		return nil
@@ -370,7 +371,7 @@ func (s *Service) editCred(id string, change func(cred) cred) (changed bool, err
 	lock.Lock()
 	defer lock.Unlock()
 	k, m := s.keeper(), s.marksOf(id)
-	if k == nil || !m.shared || m.private || s.isLeased() {
+	if k == nil || !m.shared || m.private || !s.Following() {
 		was, err := s.readCred(id)
 		if errors.Is(err, errSafeAway) {
 			return false, err

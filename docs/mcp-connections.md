@@ -134,7 +134,7 @@ What happens when something fails:
 - **The machine dies between the service's answer and its own write.** The new token is lost. A service with one-time
   tokens then refuses the old one, and the person signs in once more, on any machine, for all of them.
 
-A new sign-in on any machine replaces the credential for all. Other machines may use the previous access token for up to
+A new sign-in on any machine that follows the list replaces the credential for all. Other machines may use the previous access token for up to
 30 seconds, as they do after the rotation of any secret.
 
 **An older hub or machine agent** cannot give leases (`who` does not answer `leases`). Then nothing of this goes or comes:
@@ -156,7 +156,8 @@ they run where they were made. The copy of a service that a machine published fo
 **The switch.** On from the start. Settings → Machines has it in the group of what follows the person, with the last sync,
 «Sync now» and what did not travel; `sync.mcp` is the setting and `RUNTIME_MCP_SYNC=on|off` sets it for the machine and
 locks it. Off, the machine neither reads nor writes the record, and a removal is of its own copy only; the sign-ins it
-already shares are still renewed by lease, and a changed address is this machine's alone. The hub keeps the record behind the rollout switch `mcp-shared`
+already shares are still renewed by lease, and a key, a sign-in or an address given on it is this machine's alone
+(«Two sign-ins for one service»). The hub keeps the record behind the rollout switch `mcp-shared`
 ([rollout-switches.md](hub/rollout-switches.md)), on unless a row says otherwise. `GET <platform>/sync` has the state as
 `mcp`; `PUT <platform>/sync/mcp {on}` switches it and `POST` makes a round now.
 
