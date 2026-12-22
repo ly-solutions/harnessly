@@ -206,6 +206,9 @@ func build(cfg gate.Config) (*runtimeGate, error) {
 		if reader := os.Getenv(docsreader.EnvReader); reader != "" {
 			env = append(env, docsreader.EnvReader+"="+reader)
 		}
+		if linked := os.Getenv(docsreader.EnvLinked); linked != "" {
+			env = append(env, docsreader.EnvLinked+"="+linked)
+		}
 		if integ.Enabled() {
 			env = append(env, integ.AgentEnv(conversation)...)
 		}
@@ -600,6 +603,7 @@ func build(cfg gate.Config) (*runtimeGate, error) {
 	f.Add(integrationRoutes(d, integ)...)
 	f.Add(docsRoutes(d, integ)...)
 	f.Add(docShareRoutes(d, ref.c)...)
+	f.Add(docsPublishRoutes(d, func(session string) string { id, _ := convOf(ref.c, session); return id })...)
 	f.Add(githubRoutes(d, githubFromEnv())...)
 	f.Add(peerRoutes(d, ref.c)...)
 	f.Add(builderRoutes(d)...)

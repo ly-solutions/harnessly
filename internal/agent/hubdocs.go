@@ -20,8 +20,11 @@ func (h *hub) docsServed() bool {
 	if h.policy.Disabled() {
 		return false
 	}
-	return !h.observe || os.Getenv(docsOptIn) == "on"
+	return linkKeepsDocs(h.observe)
 }
+
+// linkKeepsDocs is docsServed without the kill switch: what the kind of the link says.
+func linkKeepsDocs(observe bool) bool { return !observe || os.Getenv(docsOptIn) == "on" }
 
 // hubKeepsDocs says the documents of this machine go to the hub rather than to the cluster.
 func (a *Agent) hubKeepsDocs() bool { return a.hub != nil && a.hub.docsServed() }

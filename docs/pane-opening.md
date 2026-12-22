@@ -25,7 +25,7 @@ it. An address the agent writes in its answer is a chip in the text, not an open
 | The agent's `open <tab> <target>` / `open show` | `internal/coreapi/layoutapi` `cliPanel`, applied by `web/app/next/bindings/right-pane.tsx` | On a chat's page: its tab in front, the pane comes out (not on a phone) |
 | The same beside a design or an app's space, the pane shut | `requestsOf` in `web/app/next/features/pane/intents.ts` | Its tab behind with a dot; the pane stays shut |
 | The same `open` again within 10 minutes | `paneauto.Repeated` | Nothing; the agent is told it was already opened. A quiet tab of a design or a document is no such `open`: the first `open` of it brings that tab forward |
-| The agent's `open` of a word that is no address | `internal/hlcli` `openByName` | The file of that path, or the document published from this machine under that slug; anything else is refused at once, and no tab is kept |
+| The agent's `open` of a word that is no address | `internal/coreapi/layoutapi` `cliPanel` (`name`) | The file of that path, or the document published from this machine under that slug; anything else is refused at once, and no tab is kept. The runtime looks, not the command, which may see other files (the apps' wall, another host) |
 | A design file the agent writes | `internal/paneauto` `Detect` (auto) | Its tab behind with a dot; the pane does not come out |
 | A document or board the agent publishes (`harnessly docs publish`, `artifact publish`, `board create`) | `internal/paneauto` `Detect` (auto) | Its tab behind with a dot; the pane does not come out |
 | The same document published again | `internal/paneauto` (auto, reload) | The tab that shows it reloads; nothing opens |
@@ -48,8 +48,8 @@ and, under it, the design it draws, documents and boards, the agent's browser, f
 
 A text for the person belongs in a document, which has an address, comments and a place in «Документы»; a .md opened by
 its path is seen on this machine only. When the agent opens a .md or .html by its path alone, the file opens as asked, and
-the answer has one more line for the agent: how to publish it (`cmd/runtime/doc_hint.go`). The line is given only when the
-hub keeps documents, and only for a file outside a repository, or one git does not track that is no README, changelog or
+the answer has one more line for the agent: how to publish it (`cmd/runtime/doc_hint.go`). The line is given only where a
+document can be published through the hub, and only for a file outside a repository, or one git does not track that is no README, changelog or
 instruction and not in the project's `docs/` or build folders. `harnessly open files <path>` names the file itself and
 gets no line. Nothing is published by itself.
 

@@ -200,9 +200,9 @@ func TestTheHubsWordOnDocumentsIsKept(t *testing.T) {
 func TestPublishedDocumentsAreNoted(t *testing.T) {
 	a := &Agent{cfg: Config{DataDir: t.TempDir()}}
 	at := time.UnixMilli(1000)
-	a.notePublished("План", DocResult{Status: 200, Body: json.RawMessage(`{"slug":"plan-x1","version":1,"url":"https://hub.example.com/agents/docs/plan-x1"}`)}, at)
-	a.notePublished("План 2", DocResult{Status: 200, Body: json.RawMessage(`{"slug":"plan-x1","version":2,"url":"https://hub.example.com/agents/docs/plan-x1"}`)}, at)
-	a.notePublished("Нет", DocResult{Status: 503, Body: json.RawMessage(`{"slug":"refused"}`)}, at)
+	a.notePublished("План", "", DocResult{Status: 200, Body: json.RawMessage(`{"slug":"plan-x1","version":1,"url":"https://hub.example.com/agents/docs/plan-x1"}`)}, at)
+	a.notePublished("План 2", "", DocResult{Status: 200, Body: json.RawMessage(`{"slug":"plan-x1","version":2,"url":"https://hub.example.com/agents/docs/plan-x1"}`)}, at)
+	a.notePublished("Нет", "", DocResult{Status: 503, Body: json.RawMessage(`{"slug":"refused"}`)}, at)
 	d, ok := Published(a.cfg.DataDir, "plan-x1")
 	if !ok || d.Title != "План 2" || d.URL != "https://hub.example.com/agents/docs/plan-x1" || len(readPublished(a.cfg.DataDir)) != 1 {
 		t.Fatalf("%+v %v", d, ok)
@@ -213,9 +213,57 @@ func TestPublishedDocumentsAreNoted(t *testing.T) {
 		}
 	}
 	for i := range publishedMax + 5 {
-		a.notePublished("x", DocResult{Status: 200, Body: json.RawMessage(fmt.Sprintf(`{"slug":"d-%d"}`, i))}, at)
+		a.notePublished("x", "", DocResult{Status: 200, Body: json.RawMessage(fmt.Sprintf(`{"slug":"d-%d"}`, i))}, at)
 	}
 	if n := len(readPublished(a.cfg.DataDir)); n != publishedMax {
 		t.Errorf("%d kept", n)
+	}
+}
+
+// The link's state says whether its hub keeps the documents: an observing hub does only when the operator opted in.
+func TestTheLinkSaysWhereDocumentsAre(t *testing.T) {
+	t.Setenv(docsOptIn, "")
+	for _, c := range []struct {
+		observe bool
+		optIn   string
+		want    bool
+	}{{false, "", true}, {true, "", false}, {true, "on", true}} {
+		t.Setenv(docsOptIn, c.optIn)
+		h := newHub(&Agent{cfg: Config{}}, &MachineFile{HubURL: "https://hub.example.com"}, t.TempDir(), c.observe)
+		if h.state.Docs != c.want {
+			t.Errorf("%+v: %v", c, h.state.Docs)
+		}
+	}
+	data := t.TempDir()
+	dirs := []string{data, filepath.Join(data, "hub")}
+	check := func(what, address string, linked bool) {
+		t.Helper()
+		if got, l := DocsHub(dirs); got != address || l != linked {
+			t.Errorf("%s: %q %v", what, got, l)
+		}
+	}
+	write := func(dir string, s LinkState) {
+		t.Helper()
+		if err := WriteLinkState(LinkStatePath(dir), s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check("no link", "", false)
+	write(dirs[1], LinkState{HubURL: "https://watch.example.com"})
+	check("an observer", "", true)
+	write(dirs[1], LinkState{HubURL: "https://watch.example.com", Docs: true})
+	check("an observer that keeps them", "https://watch.example.com", true)
+	write(dirs[0], LinkState{HubURL: "https://hub.example.com"})
+	check("the machine's own hub, by an older agent", "https://hub.example.com", true)
+}
+
+// The tab a document was first published from stays with it: a later version from elsewhere does not take it over.
+func TestPublishedKeepsItsFirstTab(t *testing.T) {
+	a := &Agent{cfg: Config{DataDir: t.TempDir()}}
+	for _, session := range []string{"", "hs-1", "hs-2", ""} {
+		a.notePublished("План", session, DocResult{Status: 200, Body: json.RawMessage(`{"slug":"plan-x1"}`)}, time.UnixMilli(1))
+	}
+	if d, _ := Published(a.cfg.DataDir, "plan-x1"); d.Session != "hs-1" {
+		t.Errorf("%+v", d)
 	}
 }

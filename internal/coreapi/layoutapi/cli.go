@@ -3,6 +3,7 @@ package layoutapi
 import (
 	"context"
 	"errors"
+	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -580,6 +581,20 @@ func tooOften() string {
 	return locale.Pick("Too often: at most 12 pane commands per minute", "Слишком часто: не больше 12 команд панели в минуту")
 }
 
+// fileThere: a path that cannot be looked at (no rights) counts as there; the pane says what is wrong with it.
+func fileThere(path string) bool {
+	_, err := os.Stat(path)
+	return !errors.Is(err, os.ErrNotExist)
+}
+
+func noSuchFile(path, name string) string {
+	if name == "" {
+		return locale.Pick("there is no file "+path, "нет файла "+path)
+	}
+	return locale.Pick("there is no file "+path+", and no document \""+name+"\" was published from this machine. A document opens by the address `harnessly docs publish` printed",
+		"нет файла "+path+", и документ «"+name+"» с этой машины не публиковали. Документ открывается по адресу, который напечатал `harnessly docs publish`")
+}
+
 // POST /api/cli/panel: the agent's command to the right pane of its own tab (the tab owning its tmux session).
 func (a *api) cliPanel(c *call) {
 	var command panel.Command
@@ -587,8 +602,38 @@ func (a *api) cliPanel(c *call) {
 		v, _ := c.field("command")
 		targets := a.d.Targets
 		targets.NativeBrowser = true
+		// name is the word the agent opened, when it is no address: a file, or the slug of a document published from this
+		// machine. What is neither is refused, or the pane would keep a tab of a file that is not there and the agent would
+		// believe it was shown. The file is looked for here, where it is opened from: the command may run behind the apps'
+		// wall or on another host, and see other files. mustExist asks the same of a file named as one (open files PATH).
+		name, _ := c.str("name")
+		mustExist, _ := c.field("mustExist")
+		published := func() any {
+			if name == "" || a.d.PublishedDoc == nil {
+				return nil
+			}
+			if address := a.d.PublishedDoc(name); address != "" {
+				return jsvalue.NewObject("kind", "open", "tab", "artifacts", "target", address)
+			}
+			return nil
+		}
+		if o, ok := v.(*jsvalue.Object); ok && o.String("kind") == "open" && o.String("tab") == "artifacts" {
+			if doc := published(); doc != nil {
+				v = doc
+			}
+		}
 		var refusal string
-		if command, refusal = targets.Parse(v); refusal != "" {
+		if command, refusal = targets.Parse(v); refusal == "" && command.Kind == "open" && command.Tab == "files" && command.Target != "" &&
+			(name != "" || mustExist == true) && !fileThere(command.Target) {
+			missing := command.Target
+			if doc := published(); doc != nil {
+				command, refusal = targets.Parse(doc)
+			} else {
+				c.fail(404, noSuchFile(missing, name))
+				return false
+			}
+		}
+		if refusal != "" {
 			c.fail(400, refusal)
 			return false
 		}

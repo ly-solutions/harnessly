@@ -13,8 +13,10 @@ import (
 // ("doc.publish") and its access is changed ("doc.acl") by an event with a request id, and the cluster answers with the
 // op "doc.result" {requestId, status, body}. Loopback routes, same token as the doc threads:
 //
-//	POST /docs/publish {title, format: "md"|"html", content, slug?, visibility?, note?, source?{path, cwd, conversation}}
+//	POST /docs/publish {title, format: "md"|"html", content, slug?, visibility?, note?, source?{path, cwd, conversation}, session?}
 //	POST /docs/acl     {slug, method, route, body?}
+//
+// session is the tab it is published from, kept on this machine only (published.go).
 //
 // Both answer {status, body}: the cluster's status and body as they were. The agent itself answers 503 with no link,
 // 422 for a document that holds a secret (the first line is named) and 504 when the cluster does not answer.
@@ -149,6 +151,7 @@ func (a *Agent) docRelayRoute(w http.ResponseWriter, r *http.Request) {
 	}
 	ev := evDocPublish{Event: "doc.publish", RequestID: id, Title: *title, Format: format, Content: content, Slug: str(obj, "slug", 128), Visibility: visibility, Note: str(obj, "note", 200), Source: obj["source"]}
 	res := a.askDocs(id, ev, docRelayTO)
-	a.notePublished(*title, res, time.Now())
+	session, _ := field[string](obj, "session")
+	a.notePublished(*title, session, res, time.Now())
 	reply(w, 200, res)
 }

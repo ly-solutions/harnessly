@@ -21,7 +21,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ly-solutions/harnessly/internal/agent"
 	"github.com/ly-solutions/harnessly/internal/appmcp"
 	"github.com/ly-solutions/harnessly/internal/heavy"
 	"github.com/ly-solutions/harnessly/internal/panel"
@@ -1010,16 +1009,6 @@ func (c *cli) resolveOpen(args []string) (tab, target string, err error) {
 			if tab == "files" || tab == "changes" || tab == "terminal" || (tab == "design" && looksLikePath(target)) {
 				target = c.absPath(target)
 			}
-			if tab == "files" {
-				if _, serr := os.Stat(target); errors.Is(serr, os.ErrNotExist) {
-					return "", "", fail("there is no file %s", target)
-				}
-			}
-			if tab == "artifacts" {
-				if address, ok := c.publishedAddress(target); ok {
-					target = address
-				}
-			}
 		}
 		return tab, target, nil
 	}
@@ -1052,32 +1041,7 @@ func (c *cli) resolveOpen(args []string) (tab, target string, err error) {
 		}
 		return "browser", t, nil
 	}
-	return c.openByName(t)
-}
-
-// openByName is a word that is no address: a file, or the slug of a document published from this machine. Anything else is
-// refused here, or the pane would keep a tab of a file that is not there and the agent would believe it was shown.
-func (c *cli) openByName(name string) (tab, target string, err error) {
-	path := c.absPath(name)
-	if _, serr := os.Stat(path); !errors.Is(serr, os.ErrNotExist) {
-		return "files", path, nil
-	}
-	if address, ok := c.publishedAddress(name); ok {
-		return "artifacts", address, nil
-	}
-	return "", "", fail("there is no file %s, and no document %q was published from this machine. A document opens by the address `harnessly docs publish` printed", path, name)
-}
-
-// publishedAddress is the address of a document published from this machine, by its slug.
-func (c *cli) publishedAddress(slug string) (string, bool) {
-	d, ok := agent.Published(c.dataDir(), slug)
-	if !ok {
-		return "", false
-	}
-	if d.URL == "" {
-		d.URL = c.slugAddress(slug)
-	}
-	return d.URL, d.URL != ""
+	return "files", c.absPath(t), nil
 }
 
 // looksLikePath: a design named by its folder or a file in it, not by its id or title.
@@ -1155,10 +1119,16 @@ func (c *cli) open(args []string) error {
 		return errNoPane
 	}
 	body := map[string]any{"session": session, "command": cmd}
-	// A file named by its path alone may be a report the agent only wrote down: the answer then says how it is published.
-	// `open files PATH` names the file itself, and gets no such word.
-	if tab == "files" && len(args) == 1 {
-		body["hint"] = true
+	// The runtime opens the file and keeps the list of published documents, so it says whether the word is one of them: this
+	// command may run behind the apps' wall, where neither is seen. A file named by its path alone may be a report the agent
+	// only wrote down: the answer then says how it is published. `open files PATH` names the file itself, and gets no such word.
+	switch {
+	case tab == "files" && len(args) == 1:
+		body["name"], body["hint"] = args[0], true
+	case tab == "files" && target != "":
+		body["mustExist"] = true
+	case tab == "artifacts" && len(args) == 2:
+		body["name"] = args[1]
 	}
 	raw, err := c.request("POST", "/api/cli/panel", nil, body)
 	if err != nil {

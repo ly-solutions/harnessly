@@ -215,40 +215,27 @@ func TestOpenSendsTheDetectedTabFromTheOwnSession(t *testing.T) {
 	}
 }
 
-// A word that is no address is a file, or a document published from this machine; what is neither is refused, not kept as
-// a tab of a file that is not there.
-func TestOpenOfAWord(t *testing.T) {
+// Whether a word is a file or a published document is the runtime's to say: the command may see other files than the
+// runtime that opens them (the apps' wall, another host), so it refuses nothing by itself.
+func TestOpenLeavesAWordToTheRuntime(t *testing.T) {
 	f := newFake(t)
-	home := t.TempDir()
-	env := map[string]string{"HARNESSLY_URL": f.srv.URL, "HARNESSLY_CLI_TOKEN": f.token}
-	data := filepath.Join(home, ".harnessly")
-	if err := os.MkdirAll(data, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	write := func(name, text string) {
-		if err := os.WriteFile(filepath.Join(data, name), []byte(text), 0o600); err != nil {
-			t.Fatal(err)
+	for _, c := range []struct {
+		args            []string
+		tab, target     string
+		name, mustExist any
+	}{
+		{[]string{"plan-x1"}, "files", "/home/a/work/plan-x1", "plan-x1", nil},
+		{[]string{"/data/media/j1/video.mp4"}, "files", "/data/media/j1/video.mp4", "/data/media/j1/video.mp4", nil},
+		{[]string{"files", "notes/none.md"}, "files", "/home/a/work/notes/none.md", nil, true},
+		{[]string{"artifacts", "plan-x1"}, "artifacts", "plan-x1", "plan-x1", nil},
+		{[]string{"4400"}, "browser", "4400", nil, nil},
+	} {
+		r := f.run(t, "hs-me", append([]string{"open"}, c.args...)...)
+		body := f.last().Body
+		cmd, _ := body["command"].(map[string]any)
+		if r.code != 0 || cmd["tab"] != c.tab || cmd["target"] != c.target || body["name"] != c.name || body["mustExist"] != c.mustExist {
+			t.Errorf("%v: %d %s sent %v", c.args, r.code, r.errs, body)
 		}
-	}
-	write("published-docs.json", `[{"slug":"plan-x1","url":"https://hub.example.com/agents/docs/plan-x1","at":1},{"slug":"old-x2","at":1}]`)
-	write("agent-link.json", `{"hubUrl":"https://hub.example.com"}`)
-	for _, args := range [][]string{{"plan-x1"}, {"artifacts", "plan-x1"}, {"old-x2"}} {
-		slug := args[len(args)-1]
-		r := runWith(t, home, env, "hs-me", append([]string{"open"}, args...)...)
-		cmd, _ := f.last().Body["command"].(map[string]any)
-		if r.code != 0 || cmd["tab"] != "artifacts" || cmd["target"] != "https://hub.example.com/agents/docs/"+slug {
-			t.Errorf("%v: %d %s sent %v", args, r.code, r.errs, cmd)
-		}
-	}
-	calls := len(f.calls)
-	for _, args := range [][]string{{"no-such-doc"}, {"notes/none.md"}, {"files", "notes/none.md"}} {
-		r := runWith(t, home, env, "hs-me", append([]string{"open"}, args...)...)
-		if r.code == 0 || !strings.Contains(r.errs, "there is no file /home/a/work/") {
-			t.Errorf("%v: %d %q", args, r.code, r.errs)
-		}
-	}
-	if len(f.calls) != calls {
-		t.Errorf("a target that is nothing reached the runtime: %+v", f.last())
 	}
 }
 

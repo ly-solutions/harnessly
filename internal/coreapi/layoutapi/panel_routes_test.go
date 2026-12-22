@@ -335,3 +335,44 @@ func TestCLIPanelDocHint(t *testing.T) {
 		})
 	}
 }
+
+// A word that is no address is a file, or a document published from this machine; what is neither is refused, not kept as
+// a tab of a file that is not there. A command that does not say it is a word is taken as before.
+func TestCLIPanelOpensAWord(t *testing.T) {
+	r := panelRig(t)
+	r.deps.Targets.ArtifactsHost = "docs.example.com"
+	r.deps.PublishedDoc = func(slug string) string {
+		if slug == "plan-x1" {
+			return "https://docs.example.com/a/plan-x1"
+		}
+		return ""
+	}
+	dir := t.TempDir()
+	there := filepath.Join(dir, "video.mp4")
+	if err := os.WriteFile(there, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		body   string
+		status int
+		want   string
+	}{
+		"a file":              {`"name":"video.mp4","command":{"kind":"open","tab":"files","target":"` + there + `"}`, 200, there},
+		"a slug":              {`"name":"plan-x1","command":{"kind":"open","tab":"files","target":"` + dir + `/plan-x1"}`, 200, "docs/plan-x1"},
+		"a slug by its tab":   {`"name":"plan-x1","command":{"kind":"open","tab":"artifacts","target":"plan-x1"}`, 200, "docs/plan-x1"},
+		"nothing":             {`"name":"none.md","command":{"kind":"open","tab":"files","target":"` + dir + `/none.md"}`, 404, dir + "/none.md"},
+		"no file":             {`"mustExist":true,"command":{"kind":"open","tab":"files","target":"` + dir + `/plan-x1"}`, 404, dir + "/plan-x1"},
+		"an older command":    {`"command":{"kind":"open","tab":"files","target":"` + dir + `/old.md"}`, 200, dir + "/old.md"},
+		"an unpublished slug": {`"name":"other","command":{"kind":"open","tab":"artifacts","target":"other"}`, 400, "open artifacts"},
+		"the tab alone":       {`"mustExist":true,"command":{"kind":"open","tab":"files"}`, 200, ""},
+	} {
+		before := len(r.deps.Intents.List("tab-1"))
+		a := r.ask(`{"session":"` + agentSession + `",` + c.body + `}`)
+		if a.status != c.status || !strings.Contains(a.body, c.want) {
+			t.Errorf("%s: %d %s", name, a.status, a.body)
+		}
+		if kept := len(r.deps.Intents.List("tab-1")) - before; kept != 0 && c.status != 200 {
+			t.Errorf("%s: a refused target is kept as a tab", name)
+		}
+	}
+}

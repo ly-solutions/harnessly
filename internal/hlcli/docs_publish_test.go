@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -26,7 +27,7 @@ func publishCLI(t *testing.T, handler http.HandlerFunc) (*cli, *bytes.Buffer, st
 		}
 	}
 	var out bytes.Buffer
-	c := &cli{env: Env{Getenv: func(k string) string { return env[k] }, Home: dir, Cwd: dir, Stdout: &out, Stderr: &out}}
+	c := &cli{env: Env{Getenv: func(k string) string { return env[k] }, Home: dir, Cwd: dir, Session: func() string { return "hs-me" }, Stdout: &out, Stderr: &out}}
 	return c, &out, dir
 }
 
@@ -43,7 +44,7 @@ func TestDocsPublishGoesThroughAgent(t *testing.T) {
 	if err := c.run([]string{"docs", "publish", "plan.md"}); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if got["title"] != "Release plan" || got["format"] != "md" || got["visibility"] != "private" {
+	if got["title"] != "Release plan" || got["format"] != "md" || got["visibility"] != "private" || got["session"] != "hs-me" {
 		t.Fatalf("body: %v", got)
 	}
 	if !strings.Contains(out.String(), "https://docs.example.test/a/plan-k3x9\n") || !strings.Contains(out.String(), "published plan-k3x9") {
@@ -83,26 +84,12 @@ func TestDocsPublishWithoutHubSaysSo(t *testing.T) {
 	}
 }
 
-func TestDocsPublishAddressFromTheDocsHost(t *testing.T) {
-	for _, tc := range []struct{ artifacts, host, want string }{
-		{"https://docs.example.test/", "", "https://docs.example.test"},
-		{"", "a.example.test", "https://a.example.test"},
-		{"", "", ""},
-		{"", "a.example.test/x", ""},
-	} {
-		env := map[string]string{"ARTIFACTS_URL": tc.artifacts, "RUNTIME_DOCS_HOST": tc.host}
-		c := &cli{env: Env{Getenv: func(k string) string { return env[k] }}}
-		if got := c.docsBase(); got != tc.want {
-			t.Errorf("%+v: %q", tc, got)
-		}
-	}
-}
-
 // With no documents host on the machine the address is the hub's own answer; an older hub gives none, and then it is the
 // reader on the address this machine reaches its hub at. The one who reads --json gets it too.
 func TestDocsPublishAlwaysHasTheHubsAddress(t *testing.T) {
 	const address = "https://hub.example.com/agents/docs/plan-k3x9"
 	for name, tc := range map[string]struct{ answer, link, artifacts, reader, want string }{
+		"a hub that only observes":  {"", "hub/agent-link.json observer", "", "", ""},
 		"the hub's word":            {`"url":"` + address + `",`, "", "", "", address},
 		"over the machine's host":   {`"url":"` + address + `",`, "", "https://docs.example.test", "", address},
 		"an older hub":              {"", "agent-link.json", "", "", address},
@@ -120,7 +107,9 @@ func TestDocsPublishAlwaysHasTheHubsAddress(t *testing.T) {
 			_ = os.WriteFile(filepath.Join(dir, "plan.md"), []byte("# Plan\n"), 0o600)
 			if tc.link != "" {
 				_ = os.MkdirAll(filepath.Join(dir, "hub"), 0o700)
-				_ = os.WriteFile(filepath.Join(dir, tc.link), []byte(`{"hubUrl":"https://hub.example.com/"}`), 0o600)
+				file, observer := strings.CutSuffix(tc.link, " observer")
+				state := `{"hubUrl":"https://hub.example.com/","docs":` + strconv.FormatBool(!observer) + `}`
+				_ = os.WriteFile(filepath.Join(dir, file), []byte(state), 0o600)
 			}
 			if err := c.run([]string{"docs", "publish", "plan.md"}); err != nil {
 				t.Fatal(err)
@@ -191,5 +180,48 @@ func TestDotDocumentIsPrivate(t *testing.T) {
 	}
 	if _, problems := readDotDocument(map[string]string{"doc-title": "x", "doc-md": "a"}, "dr_replay_1"); len(problems) == 0 {
 		t.Error("a replay published a document")
+	}
+}
+
+// Behind the apps' wall, or on another host, there is no agent.json: the runtime passes the document on, and the command
+// tells the runtime's own reason when it does not.
+func TestDocsPublishThroughTheRuntime(t *testing.T) {
+	const address = "https://hub.example.com/agents/docs/plan-k3x9"
+	for name, tc := range map[string]struct {
+		status       int
+		answer       string
+		want, refuse string
+	}{
+		"published":   {200, `{"status":200,"body":{"slug":"plan-k3x9","version":1,"created":true,"url":"` + address + `"}}`, address, ""},
+		"no hub":      {503, `{"error":"There is no hub on this machine","code":"no-hub"}`, "", "there is no hub on this machine"},
+		"not private": {403, `{"error":"publishes private documents only","code":"private-only"}`, "", "publishes private documents only"},
+		"a secret":    {422, `{"error":"secret","kind":"token","line":3}`, "", "holds a secret (token) on line 3"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var got map[string]any
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/api/cli/docs/publish" || r.Header.Get("x-cli-token") != "tok" {
+					t.Errorf("%s %s", r.Method, r.URL.Path)
+				}
+				_ = json.NewDecoder(r.Body).Decode(&got)
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(tc.answer))
+			}))
+			defer srv.Close()
+			c, out, dir := publishCLI(t, nil)
+			env := map[string]string{"HARNESSLY_DATA_DIR": dir, "HARNESSLY_URL": srv.URL, "HARNESSLY_CLI_TOKEN": "tok"}
+			c.env.Getenv = func(k string) string { return env[k] }
+			_ = os.WriteFile(filepath.Join(dir, "plan.md"), []byte("# Plan\n"), 0o600)
+			err := c.run([]string{"docs", "publish", "plan.md"})
+			if got["title"] != "Plan" || got["content"] != "# Plan\n" || got["session"] != "hs-me" {
+				t.Errorf("sent %v", got)
+			}
+			if tc.want != "" && (err != nil || !strings.HasPrefix(out.String(), tc.want+"\n")) {
+				t.Errorf("%v %q", err, out)
+			}
+			if tc.want == "" && (err == nil || !strings.Contains(err.Error(), tc.refuse)) {
+				t.Errorf("%v", err)
+			}
+		})
 	}
 }

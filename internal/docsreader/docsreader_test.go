@@ -59,11 +59,34 @@ func TestFromEnv(t *testing.T) {
 		"a hub that says":     {map[string]string{"RUNTIME_HUB_URL": "https://dial.example.com", EnvReader: "https://hub.example.com/agents/docs/"}, "https://hub.example.com/agents/docs/x", true},
 		"an older hub":        {map[string]string{"RUNTIME_HUB_URL": "https://hub.example.com"}, "https://hub.example.com/agents/docs/x", false},
 		"a hub without them":  {map[string]string{"RUNTIME_HUB_URL": "https://hub.example.com", EnvReader: None}, "", false},
+		"only a link":         {map[string]string{EnvLinked: "https://hub.example.com"}, "https://hub.example.com/agents/docs/x", false},
+		"only an observer":    {map[string]string{EnvLinked: Elsewhere}, "", false},
 		"a broken word of it": {map[string]string{"RUNTIME_HUB_URL": "https://hub.example.com", EnvReader: "nonsense"}, "", false},
 	} {
 		r := FromEnv(func(k string) string { return c.env[k] })
 		if r.URL("x") != c.url || r.Told() != c.told {
 			t.Errorf("%s: %q told %v", name, r.URL("x"), r.Told())
+		}
+	}
+}
+
+func TestSlugAddress(t *testing.T) {
+	const hub, reader = "https://hub.example.com", "https://hub.example.com/agents/docs/"
+	for name, c := range map[string]struct {
+		env  map[string]string
+		want string
+	}{
+		"nothing":                 {nil, ""},
+		"the hub's word":          {map[string]string{EnvReader: reader, "ARTIFACTS_URL": "https://docs.example.com"}, reader + "x-1"},
+		"the service":             {map[string]string{EnvLinked: hub, "ARTIFACTS_URL": "https://docs.example.com/"}, "https://docs.example.com/a/x-1"},
+		"the service, as the env": {map[string]string{EnvLinked: hub, "RUNTIME_ARTIFACTS_URL": "https://docs.example.com"}, "https://docs.example.com/a/x-1"},
+		"its host":                {map[string]string{"RUNTIME_DOCS_HOST": "docs.example.com"}, "https://docs.example.com/a/x-1"},
+		"no host at all":          {map[string]string{"RUNTIME_DOCS_HOST": "docs.example.com/x"}, ""},
+		"an older hub":            {map[string]string{EnvLinked: hub}, reader + "x-1"},
+		"an observer":             {map[string]string{EnvLinked: Elsewhere}, ""},
+	} {
+		if got := SlugAddress(func(k string) string { return c.env[k] }, "x-1"); got != c.want {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
 		}
 	}
 }

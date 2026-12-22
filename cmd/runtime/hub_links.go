@@ -34,7 +34,7 @@ const hubLinksEvery = 5 * time.Second
 // linkEnvNames are the variables the organization's links stand for.
 var linkEnvNames = []string{"RUNTIME_STAND_DOMAIN", "RUNTIME_LINK_TRACKER_URL", "RUNTIME_TRACKER_ISSUE_URL",
 	"RUNTIME_LINK_GITLAB_HOSTS", "RUNTIME_ARTIFACTS_URL", "RUNTIME_BOARDS_URL", "RUNTIME_DOCS_HOST",
-	docsreader.EnvReader, docsreader.EnvOldHosts}
+	docsreader.EnvReader, docsreader.EnvOldHosts, docsreader.EnvLinked}
 
 // orgMark is the organization's logo (LinkSettings.MarkURL), nil for none: the page shows it in place of the machine's own
 // mark (appMark). Not in the environment like the links: every process the runtime starts would carry the picture.
@@ -49,6 +49,8 @@ func appMark() string {
 }
 
 type hubLinks struct {
+	// dirs are the links' folders, the data folder first (hubLinkDirs).
+	dirs  []string
 	files []string
 	// docs are the agent's files of what the hub said of its documents (hubproto.HubDocsFile).
 	docs []string
@@ -63,7 +65,7 @@ type hubLinks struct {
 }
 
 func newHubLinks(linkDirs []string) *hubLinks {
-	h := &hubLinks{own: map[string]string{}, set: map[string]bool{}}
+	h := &hubLinks{dirs: linkDirs, own: map[string]string{}, set: map[string]bool{}}
 	for _, d := range linkDirs {
 		h.files = append(h.files, filepath.Join(d, "environment.json"))
 		h.docs = append(h.docs, filepath.Join(d, hubproto.HubDocsFile))
@@ -209,6 +211,11 @@ func (h *hubLinks) apply() bool {
 	}
 	want := h.linkEnv(links)
 	docsEnv(want, h.readDocs())
+	if address, linked := agent.DocsHub(h.dirs); address != "" {
+		want[docsreader.EnvLinked] = address
+	} else if linked {
+		want[docsreader.EnvLinked] = docsreader.Elsewhere
+	}
 	raw, _ := json.Marshal(want)
 	if string(raw) == h.last {
 		return false

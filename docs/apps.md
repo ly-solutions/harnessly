@@ -828,7 +828,8 @@ The wall also takes from the agent what would let it pass for the person, or hav
 - **The runtime's API.** A launch's token is refused on every route except a named list (`confineAgentToken` in
   `cmd/runtime/apps_agent.go`): what the agent's CLI, hooks and MCP servers call. A terminal, a new tab or agent, input into a
   pane, a peer's mailbox, the browser tab and the delegation tools run outside the wall, so they answer `403
-  agent_outside_the_wall`, and a route added later is shut until it is named.
+  agent_outside_the_wall`, and a route added later is shut until it is named. `harnessly docs publish` goes through such a
+  route, as private documents of this chat only ([Documents and boards](hub/docs.md#the-address-of-a-document)).
 - **The data folder.** Inside it is a tmpfs with only what a launch reads (`internal/apps/seal.go`): the session key and
   password (`config.json`), the safe, the machine's token, the runtime's state and the scripts other chats and the tmux
   server run do not exist there. The folder is a mount point, so it cannot be renamed; the runtime resolves a link on the way to

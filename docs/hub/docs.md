@@ -59,11 +59,20 @@ their own:
   documents follow it.
 
 An older hub says neither. The machine then takes the documents host it was given (`RUNTIME_DOCS_HOST`,
-`ARTIFACTS_URL`), else the same path on its hub's address; `RUNTIME_HUB_DOCS_URL` sets it by hand.
+`ARTIFACTS_URL`), else the same path on the address of the hub that keeps its documents: its own hub, or an observing one
+with `AGENT_HUB_DOCS=on` (the agent says which in `agent-link.json`, `docs`). A hub that only observes the machine is never
+named: the documents are not there. `RUNTIME_HUB_DOCS_URL` sets it by hand. The command and the runtime read one rule, so
+`harnessly open` takes what `docs publish` printed.
 
 Every agent is told one rule wherever documents can be published: a report, a plan or an analysis for the person is
 published and shown by its address, and a .md is only the source. Where the hub keeps none, nothing tells an agent to
-publish.
+publish. A hub that did not say is not one without documents: the rule stands there, and the command says how it is. On a
+machine that publishes straight to the documents service (`artifacts publish`) the rule says that everyone who signs in to
+the catalog can read a document, and tells the agent to ask before publishing something sensitive.
+
+A chat with apps publishes too, though its [wall](../apps.md) hides the machine agent's token: the command then asks the
+runtime (`POST /api/cli/docs/publish`), which passes the document on. The agent of such a chat makes private documents only
+and writes new versions only of the documents of its own chat; the person opens the access in «Документы».
 
 ### Rights for the documents service
 

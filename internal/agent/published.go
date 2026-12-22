@@ -23,6 +23,9 @@ type PublishedDoc struct {
 	URL   string `json:"url,omitempty"`
 	Title string `json:"title,omitempty"`
 	At    int64  `json:"at"`
+	// Session is the tmux session of the tab it was first published from, "" when nobody said: a chat behind the apps'
+	// wall may update only its own documents (cmd/runtime/routes_docs_publish.go).
+	Session string `json:"session,omitempty"`
 }
 
 // Published is the document of this slug published from the machine whose data folder this is.
@@ -51,7 +54,7 @@ func readPublished(dataDir string) []PublishedDoc {
 var publishedMu sync.Mutex
 
 // notePublished keeps a publish the hub took.
-func (a *Agent) notePublished(title string, res DocResult, now time.Time) {
+func (a *Agent) notePublished(title, session string, res DocResult, now time.Time) {
 	if res.Status != 200 && res.Status != 201 {
 		return
 	}
@@ -59,13 +62,15 @@ func (a *Agent) notePublished(title string, res DocResult, now time.Time) {
 	if json.Unmarshal(res.Body, &d) != nil || d.Slug == "" {
 		return
 	}
-	d.Title, d.At = title, now.UnixMilli()
+	d.Title, d.At, d.Session = title, now.UnixMilli(), session
 	publishedMu.Lock()
 	defer publishedMu.Unlock()
 	list := []PublishedDoc{}
 	for _, had := range readPublished(a.cfg.DataDir) {
 		if had.Slug != d.Slug {
 			list = append(list, had)
+		} else if had.Session != "" {
+			d.Session = had.Session
 		}
 	}
 	list = append(list, d)

@@ -159,7 +159,7 @@ func newHub(a *Agent, m *MachineFile, dir string, observe bool) *hub {
 		checks:        map[string]hubproto.ProviderCheck{},
 		policyChanged: make(chan struct{}, 1),
 		relink:        make(chan struct{}, 1),
-		state:         LinkState{PID: os.Getpid(), MachineID: m.MachineID, HubURL: m.HubURL, Version: cfg.Version},
+		state:         LinkState{PID: os.Getpid(), MachineID: m.MachineID, HubURL: m.HubURL, Version: cfg.Version, Docs: linkKeepsDocs(observe)},
 	}
 	h.environment.hasSecret = h.hasSecret
 	h.environment.setupAllowed = h.setupAllowed

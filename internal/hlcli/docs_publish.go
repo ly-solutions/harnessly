@@ -25,7 +25,7 @@ func (c *cli) docsElsewhere() string {
 	if strings.TrimSpace(c.env.Getenv("ARTIFACTS_URL")) == "" {
 		return "Keep the file and give its text in the answer: there is no address to share"
 	}
-	return "Fallback (the document will not be listed there): artifacts publish --file FILE --title \"…\""
+	return "Fallback (the document will not be listed there, and everyone who can sign in to the catalog can read it): artifacts publish --file FILE --title \"…\""
 }
 
 func (c *cli) docsPublish(a docsArgs) error {
@@ -61,7 +61,7 @@ func (c *cli) docsPublish(a docsArgs) error {
 	}
 	body := map[string]any{
 		"title": title, "format": format, "content": content, "visibility": vis,
-		"source": map[string]string{"path": file, "cwd": filepath.Dir(file)},
+		"source": map[string]string{"path": file, "cwd": filepath.Dir(file)}, "session": c.session(),
 	}
 	if a.slug != "" {
 		body["slug"] = a.slug
@@ -99,7 +99,7 @@ func (c *cli) docsPublish(a docsArgs) error {
 
 // docAddress is where a published document is read, as the pane and the chat's card know it. The hub's own word comes
 // first; an older hub says none, and then it is the documents host this machine was given, or the reader on the address
-// the machine reaches its hub at. "" when the machine knows neither.
+// of the hub that keeps its documents. "" when the machine knows neither.
 func (c *cli) docAddress(d sentDoc) string {
 	if d.URL != "" {
 		return d.URL
@@ -108,21 +108,13 @@ func (c *cli) docAddress(d sentDoc) string {
 }
 
 func (c *cli) slugAddress(slug string) string {
-	if r := docsreader.FromEnv(c.env.Getenv); r.Told() {
-		return r.URL(slug)
+	if at := docsreader.SlugAddress(c.env.Getenv, slug); at != "" || c.env.Getenv(docsreader.EnvReader) != "" {
+		return at
 	}
-	if base := c.docsBase(); base != "" {
-		return base + "/a/" + slug
-	}
-	// An observe link keeps its state in a folder of its own (cmd/runtime/hub_links.go).
-	for _, dir := range []string{c.dataDir(), filepath.Join(c.dataDir(), "hub")} {
-		if s, err := agent.ReadLinkState(agent.LinkStatePath(dir)); err == nil {
-			if at := docsreader.Of(docsreader.Address(s.HubURL)).URL(slug); at != "" {
-				return at
-			}
-		}
-	}
-	return ""
+	// A tab older than its hub link, or a terminal of the person's: the runtime reads the same files (cmd/runtime/hub_links.go).
+	// A hub that only observes the machine is not named: it never got the document.
+	hub, _ := agent.DocsHub([]string{c.dataDir(), filepath.Join(c.dataDir(), "hub")})
+	return docsreader.Of(docsreader.Address(hub)).URL(slug)
 }
 
 // withURL puts the address into the hub's record when the hub, an older one, did not.
@@ -152,7 +144,14 @@ type sentDoc struct {
 func (c *cli) sendDoc(body map[string]any) (out sentDoc, raw json.RawMessage, err error) {
 	status, resp, err := agent.CallLocal(c.env.Client, c.dataDir(), c.env.Getenv("RUNTIME_AGENT_TOKEN_HEADER"), "/docs/publish", body, 70*time.Second)
 	if errors.Is(err, agent.ErrNoAgent) {
-		return out, nil, fail("there is no hub on this machine, so the document cannot go into the Documents app. %s", c.docsElsewhere())
+		// No agent.json here: behind the apps' wall, or on another host, it is out of sight. The runtime knows.
+		status, resp, err = c.call(http.MethodPost, "/api/cli/docs/publish", nil, body)
+		if err != nil {
+			return out, nil, fail("the document cannot go into the Documents app: there is no hub agent in %s, and the runtime did not take it: %v. %s", c.dataDir(), err, c.docsElsewhere())
+		}
+		if errCode(resp) == "no-hub" {
+			return out, nil, fail("there is no hub on this machine, so the document cannot go into the Documents app. %s", c.docsElsewhere())
+		}
 	}
 	if err != nil {
 		return out, nil, fail("the document did not go to the hub: %v", err)
@@ -191,6 +190,14 @@ func (c *cli) sendDoc(body map[string]any) (out sentDoc, raw json.RawMessage, er
 	return out, ans.Body, nil
 }
 
+func errCode(raw []byte) string {
+	var e struct {
+		Code string `json:"code"`
+	}
+	_ = json.Unmarshal(raw, &e)
+	return e.Code
+}
+
 func errText(raw []byte) string {
 	var e struct {
 		Error string `json:"error"`
@@ -200,18 +207,4 @@ func errText(raw []byte) string {
 		return strings.TrimSpace(string(raw))
 	}
 	return e.Error
-}
-
-// docsBase is where the documents are read: the artifacts service the agent was given (ARTIFACTS_URL), else the
-// documents host the runtime names (RUNTIME_DOCS_HOST, passed to every pane). "" for none: no address is printed and the
-// chat has no card for the document.
-func (c *cli) docsBase() string {
-	if base := strings.TrimRight(strings.TrimSpace(c.env.Getenv("ARTIFACTS_URL")), "/"); base != "" {
-		return base
-	}
-	host := strings.TrimSpace(c.env.Getenv("RUNTIME_DOCS_HOST"))
-	if host == "" || strings.ContainsAny(host, "/ ") {
-		return ""
-	}
-	return "https://" + host
 }

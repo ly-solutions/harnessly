@@ -20,6 +20,13 @@ const (
 	EnvReader = "RUNTIME_HUB_DOCS_URL"
 	// EnvOldHosts are the hosts of the documents' old address, /a/<slug>, comma separated.
 	EnvOldHosts = "RUNTIME_HUB_DOCS_OLD_HOSTS"
+	// EnvLinked is the address of the hub this machine's agent is linked to, when that hub keeps the machine's documents and
+	// says nothing of them itself, or Elsewhere when the machine is linked and its documents are not that hub's. The runtime
+	// sets it from the agent's files (cmd/runtime/hub_links.go) and passes it to every pane, so that `harnessly docs publish`
+	// and the pane name one address.
+	EnvLinked = "RUNTIME_HUB_DOCS_LINK"
+	// Elsewhere is EnvLinked of a hub that only observes the machine.
+	Elsewhere = "elsewhere"
 	// None is EnvReader of a hub that keeps no documents.
 	None = "none"
 
@@ -74,12 +81,42 @@ func FromEnv(getenv func(string) string) Reader {
 	case None:
 		return Reader{}
 	case "":
-		return Of(Address(getenv(envHub)))
+		hub := getenv(envHub)
+		if strings.TrimSpace(hub) == "" {
+			hub = getenv(EnvLinked)
+		}
+		return Of(Address(hub))
 	default:
 		r := Of(told, strings.Split(getenv(EnvOldHosts), ",")...)
 		r.told = r.Set()
 		return r
 	}
+}
+
+// Base is the documents service this machine was given, whose documents are at <base>/a/<slug>: its address, else its
+// host; "" for none.
+func Base(getenv func(string) string) string {
+	for _, name := range []string{"ARTIFACTS_URL", "RUNTIME_ARTIFACTS_URL"} {
+		if base := strings.TrimRight(strings.TrimSpace(getenv(name)), "/"); base != "" {
+			return base
+		}
+	}
+	host := strings.TrimSpace(getenv("RUNTIME_DOCS_HOST"))
+	if host == "" || strings.ContainsAny(host, "/ ") {
+		return ""
+	}
+	return "https://" + host
+}
+
+// SlugAddress is where a document published from this machine is read when the hub did not answer with the address: by the
+// hub's word on its reader, else on the machine's documents service, else on the hub's own address. "" when nothing says.
+// The command that prints it and the runtime that opens it both read it here.
+func SlugAddress(getenv func(string) string, slug string) string {
+	r := FromEnv(getenv)
+	if base := Base(getenv); base != "" && !r.Told() {
+		return base + "/a/" + url.PathEscape(slug)
+	}
+	return r.URL(slug)
 }
 
 // Set says whether there is a reader at all.

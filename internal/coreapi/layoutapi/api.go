@@ -189,6 +189,8 @@ type Deps struct {
 	// DocHint is the word the agent gets with a file it opened that reads like a document for the person ("" for none);
 	// nil: no file has one.
 	DocHint func(path string) string
+	// PublishedDoc is the address of a document published from this machine by its slug, "" for none; nil: none has one.
+	PublishedDoc func(slug string) string
 	// Deliver reads a file the agent hands over (the rules of the files the pane opens); nil: the machine delivers nothing.
 	Deliver func(path, title string) (delivery.Info, *delivery.Refusal)
 	// Session: the request carries a page session; CLIToken: it carries the runtime's cli-token (the first token

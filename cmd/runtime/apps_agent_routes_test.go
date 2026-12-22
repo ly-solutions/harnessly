@@ -27,6 +27,7 @@ func TestAgentTokenIsConfinedToItsList(t *testing.T) {
 		{"POST", "/api/cli/preview/mcp", true},
 		{"POST", "/api/cli/asks", true},
 		{"POST", "/api/cli/deliver", true},
+		{"POST", "/api/cli/docs/publish", true},
 		{"GET", "/api/cli/apps", true},
 		{"POST", "/api/cli/secrets/use", true},
 		{"GET", "/api/cli/tabs", true},
