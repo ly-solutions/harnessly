@@ -55,6 +55,12 @@ func TestWebPageStandalone(t *testing.T) {
 	if w := serveWeb(c, "GET", "/", nil); w.Code != http.StatusFound || w.Header().Get("Location") != "/agents/" {
 		t.Fatalf("/: %d %q", w.Code, w.Header().Get("Location"))
 	}
+	// What the address asks for (a language, a gallery) is not lost on the way.
+	for _, from := range []string{"/?lang=en&x=1", "/agents?lang=en&x=1"} {
+		if w := serveWeb(c, "GET", from, nil); w.Header().Get("Location") != "/agents/?lang=en&x=1" {
+			t.Fatalf("GET %s: to %q", from, w.Header().Get("Location"))
+		}
+	}
 	if w := serveWeb(c, "GET", "/agents", nil); w.Code != http.StatusFound {
 		t.Fatalf("/agents: %d", w.Code)
 	}

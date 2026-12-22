@@ -152,7 +152,11 @@ func (c *webConfig) matches(r *http.Request) bool {
 func (c *webConfig) handler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if c.base != "" && (r.URL.Path == "/" || r.URL.Path == c.base) {
-			http.Redirect(w, r, c.base+"/", http.StatusFound)
+			target := c.base + "/"
+			if r.URL.RawQuery != "" {
+				target += "?" + r.URL.RawQuery
+			}
+			http.Redirect(w, r, target, http.StatusFound)
 			return
 		}
 		name := strings.TrimPrefix(path.Clean(strings.TrimPrefix(r.URL.Path, c.base)), "/")
