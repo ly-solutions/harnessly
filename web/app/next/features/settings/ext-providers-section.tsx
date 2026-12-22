@@ -6,6 +6,7 @@
 // what the machine answered; nothing moves before it does.
 import { Menu } from '@base-ui/react/menu';
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
+import ExtSyncLine from '@/next/features/settings/ext-providers-sync';
 import EnvEditor, { envDirty, inputsOf, rowsOf, type IEnvRow } from '@/next/features/settings/ext-env-editor';
 import ExtModelsEditor, {
   modelRowsOf,
@@ -19,6 +20,7 @@ import {
   type IExtModel,
   type IExtPreset,
   type IExtProvider,
+  type IExtSync,
   type TExtApi,
 } from '@/next/features/settings/ext-providers-api';
 import { spendKey, type AccountSpendMap } from '@/next/features/limits/card-model';
@@ -120,6 +122,8 @@ export type TExtProvidersState =
       accounts: boolean;
       /** The machine starts Claude Code chats on an Anthropic-compatible provider. */
       launch: boolean;
+      /** The sync of the accounts over the person's machines; absent where there is none. */
+      sync?: IExtSync;
     };
 
 interface IExtProvidersSectionProps {
@@ -144,6 +148,9 @@ interface IExtProvidersSectionProps {
   onCheck: (id: string) => Promise<{ ok: boolean; text: string }>;
   /** Asks the provider for its models again. */
   onRefresh: (id: string) => TDone;
+  /** Turns the sync of the accounts on or off, and makes one round now. */
+  onSync?: (on: boolean) => TDone;
+  onSyncNow?: () => TDone;
 }
 
 const apiChoices = () => [
@@ -562,6 +569,11 @@ const EditForm = ({
           {t(several ? 'next.extProviders.removeUsedSeveral' : 'next.extProviders.removeUsed', { used })}
         </small>
       )}
+      {sure && provider.shared && (
+        <small className="hx-extp__hint" data-warn>
+          {t('next.extProviders.removeEverywhere')}
+        </small>
+      )}
       {error && <FormError>{error}</FormError>}
       {checked && (
         <p className="hx-extp__checked" data-ok={checked.ok} role="status">
@@ -700,6 +712,8 @@ interface IConnectedCardProps extends Pick<
   open: TOpen | null;
   fresh: boolean;
   several: boolean;
+  /** The sync is on and this account does not take part in it. */
+  stays: boolean;
   used: string;
   sub: string;
   launch: boolean;
@@ -714,6 +728,7 @@ const ConnectedCard = ({
   open,
   fresh,
   several,
+  stays,
   used,
   sub,
   launch,
@@ -748,6 +763,7 @@ const ConnectedCard = ({
           {several && provider.isDefault && (
             <span className="hx-extp__tag">{t('next.extProviders.default')}</span>
           )}
+          {stays && <span className="hx-extp__tag">{t('next.extProviders.sync.stays')}</span>}
         </>
       }
       sub={sub}
@@ -858,6 +874,8 @@ const ExtProvidersSection = ({
   onDefault,
   onCheck,
   onRefresh,
+  onSync,
+  onSyncNow,
 }: IExtProvidersSectionProps) => {
   const [open, setOpen] = useState<TOpen | null>(() =>
     focusPreset ? { k: 'add', preset: focusPreset } : null,
@@ -918,6 +936,7 @@ const ExtProvidersSection = ({
       </div>
     );
 
+  const sync = state.sync;
   const accountsOf = (group: string) => providers.filter((p) => p.group === group).length;
   const severalOf = (provider: IExtProvider) => state.accounts && accountsOf(provider.group) > 1;
   const usedBy = (provider: IExtProvider) => (usage?.[provider.id] ?? []).join(', ').toLocaleLowerCase();
@@ -944,6 +963,9 @@ const ExtProvidersSection = ({
   return (
     <div className="hx-set__group">
       {!focusId && <div className="hx-set__group-title">{t('next.extProviders.title')}</div>}
+      {sync && !focusId && !focusPreset && onSync && onSyncNow && (
+        <ExtSyncLine sync={sync} onSync={onSync} onSyncNow={onSyncNow} />
+      )}
       <div className="hx-extp__list">
         {providers.map((provider) => (
           <ConnectedCard
@@ -952,6 +974,7 @@ const ExtProvidersSection = ({
             open={open !== null && open.k !== 'add' && open.id === provider.id ? open : null}
             fresh={provider.id === fresh}
             several={severalOf(provider)}
+            stays={!provider.managed && sync?.on === true && sync.here.some((l) => l.id === provider.id)}
             used={usedBy(provider)}
             sub={
               provider.hasKey
@@ -1105,7 +1128,7 @@ const ExtProvidersSection = ({
           <Icon name="chevron-down" size="sm" />
         </button>
       )}
-      <div className="hx-set__foot">{t('next.extProviders.foot')}</div>
+      <div className="hx-set__foot">{t(sync ? 'next.extProviders.foot.hub' : 'next.extProviders.foot')}</div>
     </div>
   );
 };

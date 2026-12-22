@@ -74,6 +74,34 @@ export interface IExtProvider {
   env: readonly IExtEnvVar[];
   /** The account's own HTTP proxy ('' for the machine's), its password hidden. */
   proxy: string;
+  /** It is in the person's list in the hub: its removal reaches their other machines. */
+  shared?: boolean;
+}
+
+/** An account that does not travel, or not yet, and why in the runtime's words. Never a key: names and reasons only. */
+export interface IExtSyncLeft {
+  id: string;
+  name: string;
+  reason: string;
+  message: string;
+}
+
+/** The sync of the accounts over the person's machines (cmd/runtime accountSyncView). */
+export interface IExtSync {
+  on: boolean;
+  /** The machine's environment set it: the switch is only shown. */
+  pinned: boolean;
+  /** off, starting, ok, older-hub, refused, away or failed; the page only styles by it and shows the message. */
+  state: string;
+  message: string;
+  /** When the machine was in step last (ms); 0: never. */
+  at: number;
+  /** When this answer was read, by the device's clock. */
+  readAt: number;
+  /** Accounts that stay on this machine. */
+  here: readonly IExtSyncLeft[];
+  /** Accounts of the list this machine has not taken yet. */
+  waiting: readonly IExtSyncLeft[];
 }
 
 export interface IExtPreset {
@@ -100,6 +128,8 @@ export interface IExtRegistry {
   accounts: boolean;
   /** The runtime starts Claude Code chats on an Anthropic-compatible provider, with the variables typed for it. */
   launch: boolean;
+  /** Absent from an older runtime and on a machine whose safe is its own. */
+  sync?: IExtSync;
 }
 
 const readApi = (v: unknown): TExtApi => {
@@ -155,6 +185,27 @@ const readProvider = (v: unknown): IExtProvider => {
     // An older runtime keeps no variables and sends none.
     env: o.env === undefined || o.env === null ? [] : list(o.env, 'env', readEnvVar),
     proxy: opt(o.proxy),
+    ...(o.shared === true ? { shared: true } : {}),
+  };
+};
+
+const readLeft = (v: unknown): IExtSyncLeft => {
+  const o = obj(v, 'left');
+  const id = opt(o.id);
+  return { id, name: opt(o.name) || id, reason: opt(o.reason), message: opt(o.message) };
+};
+
+const readSync = (v: unknown): IExtSync => {
+  const o = obj(v, 'sync');
+  return {
+    on: bool(o.on, 'sync.on'),
+    pinned: o.pinned === true,
+    state: opt(o.state),
+    message: opt(o.message),
+    at: typeof o.at === 'number' ? o.at : 0,
+    readAt: Date.now(),
+    here: Array.isArray(o.here) ? list(o.here, 'sync.here', readLeft) : [],
+    waiting: Array.isArray(o.waiting) ? list(o.waiting, 'sync.waiting', readLeft) : [],
   };
 };
 
@@ -187,9 +238,22 @@ export const readExtRegistry = answer((o): IExtRegistry => ({
   presets: list(o.presets, 'presets', readPreset),
   accounts: o.accounts === true,
   launch: o.launch === true,
+  ...(o.sync === undefined || o.sync === null ? {} : { sync: readSync(o.sync) }),
 }));
 
 export const loadExtProviders = (machine: MachineId) => getPage(url(machine), readExtRegistry, TIMEOUT_MS);
+
+const readSynced = answer((o) => readSync(o.sync));
+/** A round asks the hub and writes the keys one by one. */
+const SYNC_TIMEOUT_MS = 60_000;
+
+/** The accounts of this machine follow the person's list, or not. */
+export const turnExtSync = (machine: MachineId, on: boolean) =>
+  sendBody('PUT', url(machine, '/sync'), { on }, readSynced, SYNC_TIMEOUT_MS);
+
+/** One round now; the answer says how it went. */
+export const syncExtProviders = (machine: MachineId) =>
+  sendPage('POST', url(machine, '/sync'), readSynced, SYNC_TIMEOUT_MS);
 
 export interface IExtDraft {
   name: string;

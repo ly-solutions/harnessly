@@ -15,9 +15,12 @@ import {
   patchExtProvider,
   refreshExtModels,
   removeExtProvider,
+  syncExtProviders,
+  turnExtSync,
   type IExtModel,
   type IExtPreset,
   type IExtProvider,
+  type IExtSync,
   type ILocalServer,
 } from '@/next/features/settings/ext-providers-api';
 import ExtProvidersSection, {
@@ -41,7 +44,13 @@ type TLoad =
       presets: readonly IExtPreset[];
       accounts: boolean;
       launch: boolean;
+      sync?: IExtSync;
     };
+
+/** What the machine's own round of the sync changes shows a moment later: the list is read again after this long, */
+const SYNC_REREAD_MS = 4_000;
+/** and no more often than this many times for one change. */
+const SYNC_REREADS = 5;
 
 const usageOfSmart = (smart: ISmartView | null): Readonly<Record<string, readonly string[]>> | null => {
   if (!smart) return null;
@@ -179,6 +188,20 @@ export const ExtProvidersPage = ({
       ? box.load
       : (bundledLoad ?? (box.machine === machine ? box.load : { k: 'loading' }));
 
+  // The machine syncs shortly after a change, and once when it starts: the page looks again for how that went.
+  const syncing = load.k === 'ready' && load.sync?.on === true;
+  const starting = syncing && load.sync?.state === 'starting';
+  useEffect(() => {
+    if (!syncing || (edits === 0 && !starting)) return undefined;
+    let left = starting ? SYNC_REREADS : 1;
+    const timer = window.setInterval(() => {
+      setAttempt((n) => n + 1);
+      left -= 1;
+      if (left <= 0) window.clearInterval(timer);
+    }, SYNC_REREAD_MS);
+    return () => window.clearInterval(timer);
+  }, [syncing, starting, edits]);
+
   /** Changes the list as the machine answered. */
   const change = useCallback(
     (next: (providers: readonly IExtProvider[]) => readonly IExtProvider[]) => {
@@ -196,6 +219,7 @@ export const ExtProvidersPage = ({
           presets: base.presets,
           accounts: base.accounts,
           launch: base.launch,
+          ...(base.sync ? { sync: base.sync } : {}),
         });
         return { machine, load: { ...base, providers } };
       });
@@ -251,6 +275,20 @@ export const ExtProvidersPage = ({
 
   /** The list as the machine has it now: a default that moved changes more accounts than the one that was touched. */
   const reread = () => setAttempt((n) => n + 1);
+  /** Shows the sync as the machine answered, then reads the list: a round may have changed it. */
+  const tookSync = (res: Awaited<ReturnType<typeof syncExtProviders>>): string | null => {
+    const refused = refusalOf(res);
+    if (refused !== null || !('ok' in res) || isRefused(res.value))
+      return refused ?? t('next.settings.failed');
+    const sync = res.value;
+    setBox((now) =>
+      now.machine === machine && now.load.k === 'ready' ? { machine, load: { ...now.load, sync } } : now,
+    );
+    reread();
+    return null;
+  };
+  const onSync = async (on: boolean) => tookSync(await turnExtSync(machine, on));
+  const onSyncNow = async () => tookSync(await syncExtProviders(machine));
   const onRemove = async (id: string): Promise<string | null> => {
     const refused = refusalOf(await removeExtProvider(machine, id));
     if (refused !== null) return refused;
@@ -325,6 +363,8 @@ export const ExtProvidersPage = ({
           onDefault={onDefault}
           onCheck={onCheck}
           onRefresh={onRefresh}
+          onSync={onSync}
+          onSyncNow={onSyncNow}
         />
       )}
       {load.k === 'ready' && !focusId && (!focusPreset || focusPreset === LOCAL_PRESET) && (
