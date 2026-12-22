@@ -11,6 +11,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -148,6 +149,9 @@ var slideRules = map[string]slideRule{
 	"nested-cards": {SlideWarning, "%[1]v boxes inside boxes: take the inner ones off, part the content with space or a rule", "плашек внутри плашек: %[1]v. Убери внутренние, разделяй пространством или линейкой"},
 }
 
+// smallTextError is the size, on a slide 1920 px wide, under which small type fails the check.
+const smallTextError = 20
+
 // number is a reading for a sentence: whole when it is whole.
 func number(f float64) string {
 	if f == math.Trunc(f) {
@@ -163,7 +167,11 @@ func wordSlideFindings(raw []rawFinding) []SlideFinding {
 		if !ok {
 			continue
 		}
-		out = append(out, SlideFinding{Rule: f.Rule, Level: r.level, Block: f.Block, Text: f.Text, Message: sayReading(locale.Pick(r.en, r.ru), f.N, f.Limit)})
+		level := r.level
+		if f.Rule == "small-text" && f.N >= smallTextError {
+			level = SlideWarning // a little under the size is a remark, not a refusal
+		}
+		out = append(out, SlideFinding{Rule: f.Rule, Level: level, Block: f.Block, Text: f.Text, Message: sayReading(locale.Pick(r.en, r.ru), f.N, f.Limit)})
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Level == SlideError && out[j].Level != SlideError })
 	return out
@@ -316,8 +324,9 @@ func hasSlideError(list []SlideFinding) bool {
 	return false
 }
 
-// SlideErrors counts the findings of a report that fail the check.
-func (r AgentReport) SlideErrors() int {
+// SlideErrors counts the findings of a report that fail the check. With boards named (by file or title) only theirs
+// count: an edit of one slide does not answer for the rest of an old deck.
+func (r AgentReport) SlideErrors(boards ...string) int {
 	n := 0
 	count := func(list []SlideFinding) {
 		for _, f := range list {
@@ -326,9 +335,13 @@ func (r AgentReport) SlideErrors() int {
 			}
 		}
 	}
-	count(r.Deck)
+	if len(boards) == 0 {
+		count(r.Deck)
+	}
 	for _, b := range r.Boards {
-		count(b.Findings)
+		if len(boards) == 0 || slices.Contains(boards, b.Path) || slices.Contains(boards, b.Title) {
+			count(b.Findings)
+		}
 	}
 	return n
 }

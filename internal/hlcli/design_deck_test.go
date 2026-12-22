@@ -72,6 +72,13 @@ func TestDesignCheckFailsWhileASlideHasAnError(t *testing.T) {
 	if r.code != 1 || !strings.Contains(r.errs, "1 error") || !strings.Contains(r.out, "small-text") {
 		t.Fatalf("an error passes: %d %s %s", r.code, r.out, r.errs)
 	}
+	// Another slide was edited: this one's error is not that edit's.
+	if r := runWith(t, t.TempDir(), env, "", "design", "check", "pitch", "--board", "Two.dc.html"); r.code != 0 {
+		t.Fatalf("an edit answers for the whole deck: %d %s", r.code, r.errs)
+	}
+	if r := runWith(t, t.TempDir(), env, "", "design", "check", "pitch", "--board", "One.dc.html"); r.code != 1 {
+		t.Fatalf("the edited slide's own error passes: %d %s", r.code, r.errs)
+	}
 	level = "warning"
 	if r := runWith(t, t.TempDir(), env, "", "design", "check", "pitch"); r.code != 0 {
 		t.Fatalf("a warning fails the check: %d %s", r.code, r.errs)

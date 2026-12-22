@@ -999,7 +999,7 @@ func (c *cli) designCheck(args []string) error {
 	}
 	var rep design.AgentReport
 	if json.Unmarshal(raw, &rep) == nil {
-		if n := rep.SlideErrors(); n > 0 {
+		if n := rep.SlideErrors(boards...); n > 0 {
 			return fmt.Errorf("the slides have %d error(s): fix the entries of findings and deck with level error, and check again", n)
 		}
 	}

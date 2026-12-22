@@ -62,4 +62,7 @@ func TestEveryRuleHasWords(t *testing.T) {
 	if out := wordSlideFindings([]rawFinding{{Rule: "edge"}, {Rule: "nope"}, {Rule: "emoji", Text: "x"}}); len(out) != 2 || out[0].Rule != "emoji" {
 		t.Errorf("errors first, unknown rules dropped: %+v", out)
 	}
+	if out := wordSlideFindings([]rawFinding{{Rule: "small-text", N: 15.7, Limit: 24}, {Rule: "small-text", N: 23.4, Limit: 24}}); out[0].Level != SlideError || out[1].Level != SlideWarning {
+		t.Errorf("type a little under the size fails the check: %+v", out)
+	}
 }
