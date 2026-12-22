@@ -97,7 +97,7 @@ test('2. an organization and its tenant', async () => {
   await owner.locator('input.hx-set__input').first().fill('Example Org');
   await owner.locator('input.hx-set__input').nth(1).fill('Main');
   await shot(owner, 'org-new');
-  await owner.getByRole('button', { name: 'Создать организацию' }).click();
+  await owner.getByRole('button', { name: 'Создать пространство' }).click();
   await owner.waitForURL(/\/o\//, { timeout: 20_000 });
   const [orgSlug, firstScope] = owner.url().split('/o/')[1].split(/[/?#]/);
   slug = orgSlug;
@@ -134,7 +134,7 @@ test('4. the second person accepts: by the provider where there is one, else by 
   await shot(guest, 'invite');
   await guest.getByRole('link', { name: /Войти и присоединиться/ }).click();
   if (stack.cell.oidc) {
-    await guest.getByRole('button', { name: /Через Example SSO/ }).click();
+    await guest.getByRole('button', { name: /Войти через Example SSO/ }).click();
     await guest.waitForURL((u) => /invite/.test(u.pathname) || !/\/signin/.test(u.pathname), {
       timeout: 20_000,
     });
@@ -192,10 +192,14 @@ test('6. its page opens (a machine may have to be trusted first)', async () => {
   }
   await owner.goto(machinesUrl());
   await owner.getByText('journey-box').first().click();
-  const trust = owner.getByRole('button', { name: 'Доверять машине' });
+  const tabs = owner.getByRole('navigation', { name: 'Разделы машины' });
+  await tabs.waitFor();
+  const trust = owner.getByRole('button', { name: 'Подтвердить узел' });
   if (await trust.isVisible().catch(() => false)) {
     await shot(owner, 'machine-waits-for-trust');
     await trust.click();
+    // The first press only says what trusting means; the second one does it.
+    await owner.getByRole('button', { name: 'Доверять машине' }).click();
   }
   // Trusting makes the agent call the hub again; the page opened in that moment says "the machine is off".
   await expect
@@ -206,16 +210,12 @@ test('6. its page opens (a machine may have to be trusted first)', async () => {
       { timeout: 60_000 },
     )
     .toBe('online');
-  const open = owner
-    .getByRole('button', { name: /^Открыть/ })
-    .or(owner.getByRole('link', { name: /^Открыть/ }));
-  await expect(open.first()).toBeVisible();
+  await tabs.getByRole('button', { name: 'Управление' }).click();
   const popup = owner
     .context()
     .waitForEvent('page', { timeout: 8_000 })
     .catch(() => null);
-  // The button sits in the row under the detail layer on a short viewport, so it is clicked as the page does, not by pointer.
-  await open.first().dispatchEvent('click');
+  await owner.getByRole('button', { name: 'Открыть машину' }).click();
   const page = (await popup) ?? owner;
   await page.waitForLoadState('domcontentloaded');
   const want = stack.cell.runtimeDomain ? `${machineId}.${stack.cell.runtimeDomain}` : `/m/${machineId}/`;
@@ -245,9 +245,13 @@ test('7. a first chat with the stand-in agent', async () => {
 });
 
 test('8. sign out and sign in again', async () => {
-  // With organizations the sign-out button is in the shell; without them it is on the settings page.
+  // With organizations «Выйти» is in the person's menu at the foot of the shell; without them it is in the head of the
+  // only page there is.
   await owner.goto(orgsOn ? machinesUrl() : `${stack.hub}/settings`);
-  await owner.getByRole('button', { name: 'Выйти' }).click();
+  if (orgsOn) {
+    await owner.locator('.hx-user__open').click();
+    await owner.getByRole('menuitem', { name: 'Выйти' }).click();
+  } else await owner.getByRole('button', { name: 'Выйти' }).click();
   await owner.waitForURL(/\/signin/, { timeout: 20_000 });
   await shot(owner, 'signed-out');
   await signInByCode(owner, 'owner@example.com');
@@ -260,7 +264,7 @@ test('9. a second organization and a switch between them', async () => {
   await owner.locator('.hxa__card').waitFor();
   await owner.locator('input.hx-set__input').first().fill('Second Org');
   await owner.locator('input.hx-set__input').nth(1).fill('Side');
-  await owner.getByRole('button', { name: 'Создать организацию' }).click();
+  await owner.getByRole('button', { name: 'Создать пространство' }).click();
   await owner.waitForURL((u) => /\/o\//.test(u.pathname) && !u.pathname.includes(`/o/${slug}`), {
     timeout: 20_000,
   });
