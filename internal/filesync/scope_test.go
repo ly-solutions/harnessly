@@ -4,10 +4,13 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/ly-solutions/harnessly/internal/filestore"
@@ -243,5 +246,45 @@ func TestSharedFolderHoldsWhatAnyOfItsPeopleSees(t *testing.T) {
 		if got := read(t, strangerRoot, p); got != "<missing>" {
 			t.Fatalf("%s reached a machine without a role: %q", p, got)
 		}
+	}
+}
+
+// A download that fails while the room is read again after a change of roles is tried again, not passed over for good.
+func TestScopeReadAgainRetriesWhatFailed(t *testing.T) {
+	r := newScopeRig(t)
+	dir := t.TempDir()
+	owner, ownerRoot := r.machine(dir, tokenOwner, "vm-owner")
+	r.set("vm-owner", "secret", "edit")
+	r.set("vm-mate", "secret", "none")
+	write(t, ownerRoot, "secret/project/Main.dc.html", "v1")
+	syncNow(t, owner)
+
+	// The mate's way to the store fails for contents while down is set.
+	var down atomic.Bool
+	base, err := url.Parse(r.url)
+	must(t, err)
+	proxy := httputil.NewSingleHostReverseProxy(base)
+	h := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if down.Load() && strings.Contains(req.URL.Path, "/blobs/") {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		proxy.ServeHTTP(w, req)
+	}))
+	t.Cleanup(h.Close)
+	r.url = h.URL
+	mate, mateRoot := r.machine(dir, tokenMate, "vm-mate")
+	syncNow(t, mate)
+
+	down.Store(true)
+	r.set("vm-mate", "secret", "view")
+	syncNow(t, mate)
+	if got := read(t, mateRoot, "secret/project/Main.dc.html"); got != "<missing>" {
+		t.Fatalf("the contents were to fail: %q", got)
+	}
+	down.Store(false)
+	must(t, mate.RetryQuarantine(context.Background()))
+	if got := read(t, mateRoot, "secret/project/Main.dc.html"); got != "v1" {
+		t.Fatalf("the file never came: %q", got)
 	}
 }

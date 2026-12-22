@@ -613,3 +613,33 @@ func TestKeptNameFailsOnAnUnreadableFolder(t *testing.T) {
 		t.Fatal("claimKeptName hangs")
 	}
 }
+
+// A local copy over the limit is set aside like one without rights: what comes after it arrives, and it is not lost.
+func TestLocalFileOverTheLimitDoesNotStopTheQueue(t *testing.T) {
+	r := newRig(t)
+	write(t, r.ra, "admin/film/clip.bin", "v1")
+	must(t, r.a.SyncOnce(ctx))
+	must(t, r.b.SyncOnce(ctx))
+	clip := filepath.Join(r.rb, "admin/film/clip.bin")
+	must(t, os.Truncate(clip, filestore.MaxFileSize+1))
+
+	write(t, r.ra, "admin/film/clip.bin", "v2 from a")
+	must(t, r.a.SyncOnce(ctx))
+	write(t, r.ra, "admin/other/b.dc.html", "also from a")
+	must(t, r.a.SyncOnce(ctx))
+	must(t, r.b.SyncOnce(ctx))
+	if got := read(t, r.rb, "admin/other/b.dc.html"); got != "also from a" {
+		t.Fatalf("the rest of the queue did not arrive: %q", got)
+	}
+	if fi, err := os.Stat(clip); err != nil || fi.Size() != filestore.MaxFileSize+1 {
+		t.Fatalf("the big local file was touched: %v %v", fi, err)
+	}
+	if q, _ := r.b.Quarantined(); len(q) != 1 || q[0].Path != "admin/film/clip.bin" {
+		t.Fatalf("quarantine = %+v", q)
+	}
+	must(t, os.Remove(clip))
+	must(t, r.b.RetryQuarantine(ctx))
+	if got := read(t, r.rb, "admin/film/clip.bin"); got != "v2 from a" {
+		t.Fatalf("after the big file went away: %q", got)
+	}
+}

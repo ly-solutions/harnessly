@@ -841,9 +841,9 @@ func (a *Agent) place(rel string, r io.Reader, exec bool) error {
 func (a *Agent) Apply(ctx context.Context, e filestore.Entry) error {
 	a.mu.Lock()
 	err := a.applyRemote(ctx, e)
-	if err != nil && errors.Is(err, fs.ErrPermission) {
-		// A file without rights must not stop the whole queue: set it aside, say so, go on.
-		a.log.Warn("quarantined: no rights on the local file", "path", e.Path, "rev", e.Rev, "err", err)
+	if errors.Is(err, fs.ErrPermission) || errors.Is(err, errTooBig) {
+		// A local file without rights, or grown over the limit, must not stop the whole queue: set it aside, say so, go on.
+		a.log.Warn("quarantined: the local file cannot be read or replaced", "path", e.Path, "rev", e.Rev, "err", err)
 		if qerr := a.state.quarantine(e.Path, e.Rev, err.Error(), a.now()); qerr != nil {
 			err = qerr
 		} else {
@@ -863,11 +863,11 @@ func (a *Agent) Apply(ctx context.Context, e filestore.Entry) error {
 	return err
 }
 
-// Quarantined lists the files set aside because the agent had no rights on them.
+// Quarantined lists the files set aside because the agent could not apply their revision.
 func (a *Agent) Quarantined() ([]Quarantined, error) { return a.state.quarantined() }
 
-// RetryQuarantine tries the files in quarantine again once their rights may be back: it reads the hub's history from
-// the oldest revision set aside and applies the latest one of each such file. A file still without rights stays.
+// RetryQuarantine tries the files in quarantine again, once what stopped them may be over: it reads the hub's history
+// from the oldest revision set aside and applies the latest one of each such file. A file that still fails stays.
 func (a *Agent) RetryQuarantine(ctx context.Context) error {
 	q, err := a.state.quarantined()
 	if err != nil || len(q) == 0 {
@@ -895,6 +895,7 @@ func (a *Agent) RetryQuarantine(ctx context.Context) error {
 		}
 		since = ch.Rev
 	}
+	var failed error
 	for _, f := range q {
 		e, ok := latest[f.Path]
 		if !ok {
@@ -903,10 +904,11 @@ func (a *Agent) RetryQuarantine(ctx context.Context) error {
 			continue
 		}
 		if err := a.Apply(ctx, e); err != nil {
-			return err
+			// The others get their turn; this one stays for the next.
+			failed = errors.Join(failed, fmt.Errorf("%s: %w", f.Path, err))
 		}
 	}
-	return nil
+	return failed
 }
 
 // applyRemote takes another machine's revision. A local edit that has not reached the hub yet is not overwritten:
@@ -1087,13 +1089,20 @@ func (a *Agent) rescope(ctx context.Context, was, now string) error {
 		if since == 0 {
 			a.learnSends(ch)
 		}
-		_ = a.applyAll(ctx, ch.Entries, func(e filestore.Entry, err error) error {
+		if err := a.applyAll(ctx, ch.Entries, func(e filestore.Entry, err error) error {
 			seen[e.Path] = true
-			if err != nil {
-				a.log.Warn("apply", "path", e.Path, "rev", e.Rev, "err", err)
+			if err == nil {
+				return nil
 			}
-			return nil
-		})
+			a.log.Warn("apply", "path", e.Path, "rev", e.Rev, "err", err)
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			// The cursor goes past this entry, so nothing would bring it again: the quarantine is tried on every rescan.
+			return a.state.quarantine(e.Path, e.Rev, err.Error(), a.now())
+		}); err != nil {
+			return err // the scope is not saved: the next pull reads the room again
+		}
 		if !ch.More || ch.Rev <= since {
 			since = ch.Rev
 			break
