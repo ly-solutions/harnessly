@@ -44,6 +44,7 @@
   "next.sidebar.layout.foldersHint": "Чаты по папкам проектов и по дням",
   "next.sidebar.layout.inboxHint": "Один список, сверху — что ждёт вас",
   "next.sidebar.projectEmpty": "Пока пусто",
+  "next.sidebar.projectActions": "Действия с проектом",
   "next.sidebar.renameProject": "Переименовать проект…",
   "next.sidebar.renameProjectTitle": "Переименовать проект",
   "next.sidebar.renameProjectTaken": "Проект с таким названием уже существует",

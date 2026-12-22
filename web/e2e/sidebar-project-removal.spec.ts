@@ -85,7 +85,7 @@ test('a stale project explains why it cannot take a chat and can be removed from
     await page.keyboard.press('Escape');
 
     await project.hover();
-    await project.getByRole('button', { name: 'Chat actions' }).click();
+    await project.getByRole('button', { name: 'Project actions' }).click();
     await page.getByRole('menuitem', { name: 'Delete project…' }).click();
     await expect(page.getByText(/Working folders and repositories will not be deleted/)).toBeVisible();
     await page.getByRole('menuitem', { name: 'Delete project', exact: true }).click();

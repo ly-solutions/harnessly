@@ -44,6 +44,7 @@
   "next.sidebar.layout.foldersHint": "Chats in project folders and by day",
   "next.sidebar.layout.inboxHint": "What needs you on top, across projects",
   "next.sidebar.projectEmpty": "Nothing here yet",
+  "next.sidebar.projectActions": "Project actions",
   "next.sidebar.renameProject": "Rename project…",
   "next.sidebar.renameProjectTitle": "Rename project",
   "next.sidebar.renameProjectTaken": "A project with this name already exists",

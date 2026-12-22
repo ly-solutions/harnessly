@@ -11,7 +11,7 @@ test('project Access lists available secrets and opens their Safe access editor'
   const project = await safeProject(page, name);
   state.secret.projects = [project];
   const row = page.locator('.hx-sidebar [data-drop="project"]').filter({ hasText: name });
-  await row.getByRole('button', { name: 'Chat actions', exact: true }).click();
+  await row.getByRole('button', { name: 'Project actions', exact: true }).click();
   await page.getByRole('menuitem', { name: `Settings of “${name}”`, exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Project settings', exact: true });
   const access = dialog.getByRole('region', { name: 'Access', exact: true });
