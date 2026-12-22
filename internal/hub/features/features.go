@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/hub/config"
+	"github.com/ly-solutions/harnessly/internal/hub/features/names"
 	"github.com/ly-solutions/harnessly/internal/hub/store"
 )
 
@@ -54,8 +55,9 @@ const (
 	HooksNoSpool = "hooks.nospool"
 )
 
-// Known are the flag names in the order they are shown.
-var Known = []string{UIHX, Env, Catalog, MachineResources, OrgEvents, UIHXLive, RuntimeFleet, SecretsVault, Efficiency, ChatResume, MachineSeats, EnvPacks, EnvOwn, HooksNoSpool}
+// Known are the flag names in the order they are shown (names.Features: the hub's configuration checks a flag by the
+// same list).
+var Known = names.Features
 
 // IsKnown says that name is a flag of the hub.
 func IsKnown(name string) bool { return slices.Contains(Known, name) }

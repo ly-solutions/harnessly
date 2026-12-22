@@ -21,6 +21,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/agents"
 	"github.com/ly-solutions/harnessly/internal/agents/claude"
 	"github.com/ly-solutions/harnessly/internal/hub/ext"
+	"github.com/ly-solutions/harnessly/internal/keyshape"
 	"github.com/ly-solutions/harnessly/internal/pricing"
 	"github.com/ly-solutions/harnessly/internal/wire"
 )
@@ -90,9 +91,7 @@ var (
 	custom      []Preset
 
 	keyRefShape = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9._/-]{0,63}$`)
-	// A name that looks like a vendor's key is refused: the reference is meant to be a name.
-	keyLooking = regexp.MustCompile(`^(sk-|xai-|AIza|ghp_|glpat-)|^[A-Za-z0-9]{32,}$`)
-	envShape   = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,63}$`)
+	envShape    = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,63}$`)
 )
 
 // all is the built-in presets followed by the ones the profiles file added; a file profile replaces a built-in one of the
@@ -334,7 +333,7 @@ func (fp FileProfile) preset() (Preset, []priceRow, error) {
 		return Preset{}, nil, errors.New("base_url: https (http only for localhost)")
 	}
 	p.BaseURL, p.Host = fp.BaseURL, u.Host
-	if fp.KeyRef != "" && (!keyRefShape.MatchString(fp.KeyRef) || keyLooking.MatchString(fp.KeyRef)) {
+	if fp.KeyRef != "" && (!keyRefShape.MatchString(fp.KeyRef) || keyshape.Looks(fp.KeyRef)) {
 		return Preset{}, nil, errors.New("key_ref: the name of a secret of the safe, not a key")
 	}
 	for k := range fp.Env {
