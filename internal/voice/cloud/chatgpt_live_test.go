@@ -418,6 +418,51 @@ func TestLiveRetryAfter(t *testing.T) {
 	}
 }
 
+// A long wait the server names is kept to, also when it is longer than the pieces' own longest one.
+func TestLiveLongRetryAfter(t *testing.T) {
+	plan := &fakePlan{answer: func(_ int, _ string, w http.ResponseWriter, _ *http.Request) bool {
+		w.Header().Set("Retry-After", "3600")
+		w.WriteHeader(http.StatusTooManyRequests)
+		return true
+	}}
+	pace := testPace
+	pace.limit, pace.limitMax = time.Millisecond, time.Millisecond
+	r := startLive(t, plan, Options{}, pace)
+	r.feed(say(1))
+	r.until("the notice", func() bool { r.mu.Lock(); defer r.mu.Unlock(); return len(r.notices) == 1 })
+	r.feed(say(2))
+	time.Sleep(50 * time.Millisecond)
+	if got := plan.requests(); len(got) != 1 {
+		t.Fatalf("asked before the time the server named: %q", got)
+	}
+	r.stop()
+	if r.final != nil || len(plan.requests()) != 2 {
+		t.Fatalf("final %v, requests %q", r.final, plan.requests())
+	}
+}
+
+// A request the server refuses as such is not sent again and again, and is not called a lost connection.
+func TestLiveRefusedRequest(t *testing.T) {
+	for _, status := range []int{http.StatusFound, http.StatusBadRequest, http.StatusRequestEntityTooLarge} {
+		plan := &fakePlan{answer: func(_ int, _ string, w http.ResponseWriter, _ *http.Request) bool {
+			w.WriteHeader(status)
+			return true
+		}}
+		r := startLive(t, plan, Options{}, testPace)
+		r.feed(say(1))
+		r.until("the notice", func() bool { r.mu.Lock(); defer r.mu.Unlock(); return len(r.notices) == 1 })
+		r.feed(say(2))
+		time.Sleep(50 * time.Millisecond)
+		if got := plan.requests(); len(got) != 1 || r.notices[0] != NoticeClosed {
+			t.Fatalf("%d: requests %q, notices %q", status, got, r.notices)
+		}
+		r.stop()
+		if r.final != nil || !strings.Contains(r.failure, strconv.Itoa(status)) || len(plan.requests()) != 2 {
+			t.Fatalf("%d: final %v, failure %q, requests %q", status, r.final, r.failure, plan.requests())
+		}
+	}
+}
+
 // A sign-in the Codex CLI renewed meanwhile is read again; one that is refused for good is told of, without the token.
 func TestLiveSignIn(t *testing.T) {
 	refuse := func(token string) func(int, string, http.ResponseWriter, *http.Request) bool {

@@ -144,7 +144,7 @@ func (d *device) until(typ, text string) map[string]string {
 
 const liveStart = `{"type":"start","lang":"ru","engine":"chatgpt","live":true}`
 
-func planVoice(t *testing.T, endpoint string) (*httptest.Server, *strings.Builder) {
+func planVoice(t *testing.T, endpoint string) (*httptest.Server, func() string) {
 	t.Helper()
 	// The page of these tests sends the samples themselves, so the decoder has nothing to do.
 	decoder := filepath.Join(t.TempDir(), "decoder")
@@ -167,7 +167,7 @@ func planVoice(t *testing.T, endpoint string) (*httptest.Server, *strings.Builde
 		}},
 	}))
 	t.Cleanup(srv.Close)
-	return srv, log
+	return srv, func() string { mu.Lock(); defer mu.Unlock(); return log.String() }
 }
 
 // Two devices dictate on one plan at once: each gets its own words while it speaks, and one that goes away in the middle
@@ -202,8 +202,8 @@ func TestChatGPTTwoDevices(t *testing.T) {
 			t.Fatalf("one recording has the words of both: %q", text)
 		}
 	}
-	if strings.Contains(log.String(), "plan-token") || strings.Contains(log.String(), "w1 w2") {
-		t.Fatalf("the log has the token or the words:\n%s", log)
+	if text := log(); strings.Contains(text, "plan-token") || strings.Contains(text, "w1 w2") {
+		t.Fatalf("the log has the token or the words:\n%s", text)
 	}
 }
 

@@ -62,7 +62,7 @@ const (
 type livePace struct {
 	pieceWait, wholeWait time.Duration // for an answer
 	retry, retryMax      time.Duration // after a lost connection, doubled with every failure
-	limit, limitMax      time.Duration // after a reached limit, when the server names no time
+	limit, limitMax      time.Duration // after a reached limit, when the server names no time; limit also tops retries it answers
 	limitBrief           time.Duration // a wait the server asked for that is no longer than this is not told
 	// patience is how long after the stop the text is waited for; the page gives up at 65 s.
 	patience time.Duration
@@ -85,8 +85,8 @@ var liveNotices = map[string]locale.Text{
 		"ChatGPT не принял вход Codex: войдите заново командой codex login. Запись идёт и сохранится."),
 	NoticeClosed: locale.T("ChatGPT refuses to recognize: this unofficial way may be closed. The recording goes on and will be kept; pick another model in Voice input.",
 		"ChatGPT отказывает в распознавании: возможно, этот неофициальный способ закрыт. Запись идёт и сохранится; выберите другую модель в «Голосовом вводе»."),
-	NoticeLost: locale.T("The connection to ChatGPT was lost. The recording goes on; the words come when it is back.",
-		"Связь с ChatGPT прервалась. Запись идёт, слова появятся, когда она вернётся."),
+	NoticeLost: locale.T("ChatGPT does not answer. The recording goes on; the words come when it is back.",
+		"ChatGPT не отвечает. Запись идёт, слова появятся, когда связь вернётся."),
 }
 
 type pieceState int
@@ -456,7 +456,12 @@ func (l *liveDictation) failed(a liveAnswer, ln *lane) {
 	now := time.Now()
 	switch f.code {
 	case NoticeLost:
-		ln.next = now.Add(min(l.pace.retry<<min(ln.fails, 10), l.pace.retryMax))
+		// A server that takes the audio and fails is asked ever more rarely; a dead connection costs nothing to try.
+		top := l.pace.retryMax
+		if f.answered {
+			top = max(top, l.pace.limit)
+		}
+		ln.next = now.Add(min(l.pace.retry<<min(ln.fails, 10), top))
 		ln.fails++
 		// One request that did not come through is made up for by the next; the person is told of an outage.
 		if ln.fails > 1 {
@@ -468,11 +473,10 @@ func (l *liveDictation) failed(a liveAnswer, ln *lane) {
 		}
 		return
 	case NoticeLimit:
-		wait := f.after
+		wait := f.after // the server's own time is kept to, however long
 		if wait == 0 {
-			wait = l.pace.limit << min(l.limits, 10)
+			wait = min(l.pace.limit<<min(l.limits, 10), l.pace.limitMax)
 		}
-		wait = min(wait, l.pace.limitMax)
 		l.limits++
 		l.pieces.next, l.wholes.next = now.Add(wait), now.Add(wait)
 		// Asked to wait a moment, it waits a moment; that is no limit to tell about, unless it comes again.

@@ -34,6 +34,8 @@ const (
 	chatGPTHoldMax = 30 * 60 * chatGPTRate * 2
 	// chatGPTWait is how long the answer to a whole recording may take.
 	chatGPTWait = 60 * time.Second
+	// maxRetryAfter bounds the seconds a Retry-After is believed for: longer than any dictation.
+	maxRetryAfter = 24 * 60 * 60
 )
 
 // What a refusal says to the person. The answer's body is not repeated: nothing of it is needed.
@@ -63,6 +65,8 @@ type planFailure struct {
 	message string
 	// after is how long the server asked to wait (Retry-After); 0: it did not say.
 	after time.Duration
+	// answered: the server got the audio and failed, so asking again costs the same upload.
+	answered bool
 }
 
 // ChatGPT recognizes on the ChatGPT plan with the Codex CLI's sign-in (opts.Key is its token, opts.Folder its account).
@@ -187,9 +191,14 @@ func chatGPTRefusal(resp *http.Response) *planFailure {
 		return &planFailure{code: NoticeClosed, message: fmt.Sprintf(msgPlanClosed.String(), status)}
 	case http.StatusTooManyRequests:
 		after, _ := strconv.Atoi(resp.Header.Get("Retry-After"))
-		return &planFailure{code: NoticeLimit, message: msgPlanLimit.String(), after: time.Duration(max(after, 0)) * time.Second}
+		return &planFailure{code: NoticeLimit, message: msgPlanLimit.String(), after: time.Duration(min(max(after, 0), maxRetryAfter)) * time.Second}
 	}
-	return &planFailure{code: NoticeLost, message: fmt.Sprintf(msgPlanStatus.String(), status)}
+	failure := &planFailure{code: NoticeLost, message: fmt.Sprintf(msgPlanStatus.String(), status), answered: true}
+	// A redirect or another refusal of the request is no outage: the same request would only be refused again.
+	if status < 500 && status != http.StatusRequestTimeout && status != http.StatusTooEarly {
+		failure.code = NoticeClosed
+	}
+	return failure
 }
 
 // ChatGPTTranscribe is the same recognition for a caller that already holds the whole recording (the attachments of
