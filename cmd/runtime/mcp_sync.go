@@ -204,6 +204,10 @@ func mcpSyncView(d deps, ms *mcpconn.Service) *syncView {
 		out.State, out.Message = syncOff, locale.Pick("Off: the MCP services of this machine and of your others change apart.", "Выключена: MCP-сервисы этой машины и остальных меняются отдельно.")
 	case st.Err != nil:
 		out.State, out.Message = mcpSyncWords(st.Err)
+		if out.State == syncOlder && len(ms.SharedIDs()) > 0 {
+			out.Message += " " + locale.Pick("Sign-ins that several of your machines already share are not renewed meanwhile: each stops when its present token runs out and goes on after the update. Signing in anew helps only for the life of one token.",
+				"Входы, общие для нескольких ваших машин, до этого не продлеваются: каждый перестанет работать, когда истечёт его текущий токен, и заработает после обновления. Новый вход помогает только на срок одного токена.")
+		}
 	case st.At.IsZero():
 		out.State, out.Message = syncStarting, locale.Pick("The first sync is on its way.", "Идёт первая синхронизация.")
 	default:

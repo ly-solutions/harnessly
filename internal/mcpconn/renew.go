@@ -40,6 +40,13 @@ var ErrLeaseLost = errors.New("the lease of the sign-in is another machine's")
 // errRenewing: the token ran out and the machine that is renewing it has not finished.
 var errRenewing = fmt.Errorf("%w: another machine is renewing this sign-in", ErrUnreachable)
 
+// problemPaused is what the page says of a service whose sign-in waits for a newer hub (errPaused).
+const problemPaused = "the hub or the machine agent is of an earlier version and does not renew shared sign-ins"
+
+// errPaused: the sign-in is on several machines, and the hub or the agent went back to a version without leases. Nobody
+// may renew it then, so it stops with its present token and goes on after the update.
+var errPaused = fmt.Errorf("%w: the hub or the machine agent is of an earlier version, and a sign-in that several machines share is not renewed until it is updated", ErrUnreachable)
+
 // renewed is a renewal the safe may not have yet. It lies in this machine's own file until it does.
 type renewed struct {
 	Person string `json:"person"`
@@ -101,6 +108,29 @@ func (s *Service) forgetSignIn(id string) {
 	delete(s.mem.given, id)
 	delete(s.mem.abandoned, id)
 	delete(s.mem.clients, id)
+}
+
+// forgetSeen drops what this machine remembers of the credentials for when the safe is away: they were another person's.
+func (s *Service) forgetSeen() {
+	s.memMu.Lock()
+	defer s.memMu.Unlock()
+	clean := newSignIns()
+	clean.held = s.mem.held
+	s.mem = clean
+}
+
+// dropOthersHeld drops the renewals that wait for the safe of somebody else than person: the machine is not theirs any
+// more, and the new owner may neither use them nor keep them.
+func (s *Service) dropOthersHeld(person string) {
+	list, err := s.List()
+	if err != nil {
+		return
+	}
+	for _, x := range list {
+		if h := s.heldOf(x.ID); h != nil && h.Person != person {
+			s.unhold(x.ID)
+		}
+	}
 }
 
 func (s *Service) heldOf(id string) *renewed {
@@ -181,11 +211,12 @@ func parseCred(raw string) (cred, error) {
 // readCred reads a server's credentials; none kept is ErrSignInRequired, a safe that does not answer ErrUnreachable
 // when this machine has not seen them since it started.
 func (s *Service) readCred(id string) (cred, error) {
-	if h := s.heldOf(id); h != nil {
-		return h.Cred, nil
-	}
 	if k := s.keeper(); k != nil {
-		if m := s.marksOf(id); m.private {
+		m := s.marksOf(id)
+		if h := s.heldOf(id); h != nil && h.Person == m.person && !m.private {
+			return h.Cred, nil
+		}
+		if m.private {
 			raw, err := k.ReadFile(secretName(id))
 			if err != nil {
 				return cred{}, fmt.Errorf("%w: no credential", ErrSignInRequired)
@@ -236,9 +267,12 @@ func (s *Service) writeCred(id string, c cred) error {
 	name := secretName(id)
 	if k := s.keeper(); k != nil {
 		m := s.marksOf(id)
+		if srv, err := s.GetExact(id); err == nil {
+			if err := s.mayShare(srv, c); err != nil {
+				return err
+			}
+		}
 		switch {
-		case c.claude() && m.shared:
-			return fmt.Errorf("%w: a sign-in of Claude stays on its machine, and this service is on all of yours", ErrBadRequest)
 		case c.claude():
 			// The file alone, and not in the shadow of what the safe had for the server.
 			if err := k.Forget(name); err != nil {
@@ -248,7 +282,7 @@ func (s *Service) writeCred(id string, c cred) error {
 		case m.private:
 			err = k.PutFile(name, string(raw))
 		case m.shared:
-			err = s.replaceShared(k, m.person, id, string(raw))
+			err = s.replaceShared(k, m.person, id, true, func() (string, error) { return string(raw), nil })
 		default:
 			err = s.secrets.Put(name, string(raw))
 		}
@@ -261,6 +295,100 @@ func (s *Service) writeCred(id string, c cred) error {
 	s.forgetSignIn(id)
 	s.remember(id, string(raw))
 	return nil
+}
+
+// mayShare refuses what would send a value of this machine to the person's others over the one that works there: a
+// server they have too, at an address of this machine, with a file of it or with a sign-in of Claude.
+func (s *Service) mayShare(srv Server, c cred) error {
+	if s.keeper() == nil {
+		return nil
+	}
+	if m := s.marksOf(srv.ID); !m.shared || m.private {
+		return nil
+	}
+	what := ""
+	switch boundHere(srv, c) {
+	case "":
+		return nil
+	case StayClaude:
+		what = "a sign-in of Claude stays on its machine"
+	case StayFile:
+		what = "a setting names a file of this machine"
+	case StayProgram:
+		what = "it is a program of this machine"
+	default:
+		what = "the address works only on this machine"
+	}
+	return fmt.Errorf("%w: %s, and this service is on all of the person's machines: connect it here as a separate service", ErrStaysHere, what)
+}
+
+// editCred changes a server's credentials as change says, from what they are at this moment and not from what the
+// caller read before: another machine may have renewed the sign-in since. A change that makes no difference writes
+// nothing, and one that leaves nothing removes them. It says whether they changed.
+func (s *Service) editCred(id string, change func(cred) cred) (changed bool, err error) {
+	lock := s.refreshLock(id)
+	lock.Lock()
+	defer lock.Unlock()
+	k, m := s.keeper(), s.marksOf(id)
+	if k == nil || !m.shared || m.private {
+		was, err := s.readCred(id)
+		if errors.Is(err, errSafeAway) {
+			return false, err
+		}
+		next := change(was)
+		switch {
+		case sameJSON(was, next):
+			return false, nil
+		case !sameJSON(next, cred{}):
+			return true, s.writeCred(id, next)
+		case k != nil && m.private:
+			err = k.DropFile(secretName(id))
+		default:
+			err = s.removeSecret(id)
+		}
+		if err == nil {
+			s.forgetSignIn(id)
+		}
+		return true, err
+	}
+
+	if err := s.settleHeld(k, m.person, id); err != nil && s.heldOf(id) != nil {
+		return false, s.unleased(k, err)
+	}
+	look := func() (was, next cred, err error) {
+		if was, err = s.freshCred(k, id); err != nil && !errors.Is(err, ErrSignInRequired) {
+			return was, next, err
+		}
+		return was, change(was), nil
+	}
+	was, next, err := look()
+	if err != nil || sameJSON(was, next) {
+		return false, err
+	}
+	// A sign-in that stays may be on its way to a new token: that machine ends first. One that goes gives way.
+	stays := was.OAuth != nil && next.OAuth != nil && was.OAuth.RefreshToken == next.OAuth.RefreshToken
+	written := ""
+	err = s.replaceShared(k, m.person, id, !stays, func() (string, error) {
+		was, next, err := look()
+		if err != nil || sameJSON(was, next) {
+			return "", err
+		}
+		changed = true
+		if sameJSON(next, cred{}) {
+			return "", k.Forget(secretName(id))
+		}
+		raw, err := json.Marshal(next)
+		written = string(raw)
+		return written, err
+	})
+	if err != nil {
+		return false, err
+	}
+	s.forgetSignIn(id)
+	if written != "" {
+		s.remember(id, written)
+	}
+	return changed, nil
 }
 
 // writeBack keeps a renewed sign-in of a server that is on this machine alone, where the sign-in was: a renewal moves
@@ -279,14 +407,15 @@ func (s *Service) writeBack(id string, c cred) error {
 	if err := s.secrets.Put(name, string(raw)); err != nil {
 		return err
 	}
+	s.unhold(id)
 	s.remember(id, string(raw))
 	return nil
 }
 
-// take asks for the lease by force until no write stands in the way.
-func (s *Service) take(k Keeper, person, id, holder string) error {
+// take asks for the lease until it is given: by force only a write stands in the way, else another machine's lease does.
+func (s *Service) take(k Keeper, person, id, holder string, force bool) error {
 	for try := 0; ; try++ {
-		state, err := k.Lease(person, secretName(id), holder, true)
+		state, err := k.Lease(person, secretName(id), holder, force)
 		switch {
 		case err != nil:
 			return err
@@ -301,21 +430,42 @@ func (s *Service) take(k Keeper, person, id, holder string) error {
 	}
 }
 
-// replaceShared puts the person's new credentials of a shared server into the safe, over a renewal that is under way.
-func (s *Service) replaceShared(k Keeper, person, id, raw string) error {
-	holder := randomString(16)
-	err := s.take(k, person, id, holder)
-	if err == nil {
-		err = k.Swap(person, secretName(id), holder, raw)
-	}
-	if err == nil || errors.Is(err, ErrUnreachable) {
+// unleased is why the lease was not given: another machine has it, the hub is away, or it is of before the leases.
+func (s *Service) unleased(k Keeper, err error) error {
+	if errors.Is(err, ErrUnreachable) {
 		return err
 	}
 	if _, werr := k.Who(); errors.Is(werr, ErrOlderHub) {
-		// The hub went back to a version without leases. Nobody renews there, so nothing is overwritten.
-		return s.secrets.Put(secretName(id), raw)
+		return fmt.Errorf("%w: %w", errPaused, err)
 	}
 	return safeAway(err)
+}
+
+// replaceShared puts what the person gave for a shared server into the safe under its lease; with force over a renewal
+// that is under way. value is asked once the lease is there; "" writes nothing.
+func (s *Service) replaceShared(k Keeper, person, id string, force bool, value func() (string, error)) error {
+	name, holder := secretName(id), randomString(16)
+	err := s.take(k, person, id, holder, force)
+	if err == nil {
+		raw, verr := value()
+		if verr != nil || raw == "" {
+			_ = k.Release(person, name, holder)
+			return verr
+		}
+		err = k.Swap(person, name, holder, raw)
+	}
+	if err == nil {
+		return nil
+	}
+	if err = s.unleased(k, err); !errors.Is(err, errPaused) {
+		return err
+	}
+	// The hub went back to a version without leases. Nobody renews there, so nothing is overwritten.
+	raw, verr := value()
+	if verr != nil || raw == "" {
+		return verr
+	}
+	return s.secrets.Put(name, raw)
 }
 
 // settleHeld writes a renewal of before into the safe, unless the safe has something newer. The refresh token the safe
@@ -344,7 +494,7 @@ func (s *Service) settleHeld(k Keeper, person, id string) error {
 		return err
 	}
 	holder := randomString(16)
-	if err := s.take(k, person, id, holder); err != nil {
+	if err := s.take(k, person, id, holder, true); err != nil {
 		return err
 	}
 	if ok, err := done(); ok || err != nil {
@@ -410,10 +560,7 @@ func (s *Service) sharedToken(ctx context.Context, k Keeper, person, id string, 
 	}
 	if unsettled != nil && s.heldOf(id) != nil {
 		// This machine has the newest token and the safe has a spent one: it goes there before anything else.
-		if !errors.Is(unsettled, ErrUnreachable) {
-			unsettled = safeAway(unsettled)
-		}
-		return or(unsettled)
+		return or(s.unleased(k, unsettled))
 	}
 	look := func() (bool, error) { // the credential of the safe into cr; true when there is nothing to renew
 		now, err := s.freshCred(k, id)
@@ -445,7 +592,7 @@ func (s *Service) sharedToken(ctx context.Context, k Keeper, person, id string, 
 	for try := 0; ; try++ {
 		state, err := k.Lease(person, name, holder, byForce)
 		if err != nil {
-			return or(safeAway(err))
+			return or(s.unleased(k, err))
 		}
 		if state != hubproto.LeaseAbandoned {
 			s.memMu.Lock()

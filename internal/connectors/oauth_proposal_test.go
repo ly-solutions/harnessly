@@ -22,11 +22,11 @@ func TestProposeOAuthCompleteAndDecline(t *testing.T) {
 	if p.Action != "oauth" || p.OAuth == nil || p.OAuth.CatalogID != "google-calendar" {
 		t.Fatalf("unexpected proposal: %+v", p)
 	}
-	if err := s.SetProposalOAuthServer(p.ID, "srv-1"); err != nil {
+	if err := s.SetProposalOAuthServer(p.ID, "srv-1", true); err != nil {
 		t.Fatalf("SetProposalOAuthServer: %v", err)
 	}
 	got, ok := s.GetProposal(p.ID)
-	if !ok || got.OAuth == nil || got.OAuth.ServerID != "srv-1" {
+	if !ok || got.OAuth == nil || got.OAuth.ServerID != "srv-1" || !got.OAuth.Made {
 		t.Fatalf("GetProposal: ok=%v p=%+v", ok, got)
 	}
 

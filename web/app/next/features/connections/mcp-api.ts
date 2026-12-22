@@ -29,6 +29,7 @@ export const MCP_REASONS = [
   'bad-request',
   'signin-required',
   'oauth-failed',
+  'stays-here',
 ] as const;
 
 export const MCP_AUTH = { oauth: 'oauth', header: 'header', env: 'env', none: 'none' } as const;

@@ -354,6 +354,7 @@ func (s *Service) round(k Keeper) (mergedLists, error) {
 	if err != nil {
 		return mergedLists{}, err
 	}
+	s.dropOthersHeld(owner.Person)
 	raw, err := k.ReadIndex(owner.Person)
 	if err != nil {
 		return mergedLists{}, err
@@ -400,10 +401,16 @@ func (s *Service) round(k Keeper) (mergedLists, error) {
 	f.Private, f.Taken = f.only(f.Private), f.only(slices.Concat(f.Taken, out.taken))
 	for i := range f.Servers {
 		x := &f.Servers[i]
-		if !slices.Contains(f.Shared, x.ID) || slices.Contains(f.Private, x.ID) {
+		name := secretName(x.ID)
+		if slices.Contains(f.Private, x.ID) {
+			if x.Auth != AuthNone && (x.State == StateOK || x.State == StateUnreachable) && !k.InFile(name) {
+				x.State = StateSignIn // its sign-in was in the safe of the previous owner
+			}
 			continue
 		}
-		name := secretName(x.ID)
+		if !slices.Contains(f.Shared, x.ID) {
+			continue
+		}
 		if x.Auth != AuthNone && !kept[name] && !k.InFile(name) {
 			if x.State == StateOK || x.State == StateUnreachable {
 				x.State = StateSignIn
@@ -420,6 +427,9 @@ func (s *Service) round(k Keeper) (mergedLists, error) {
 		if err := s.swap(file, f); err != nil {
 			return mergedLists{}, err
 		}
+	}
+	if was.Person != f.Person && (was.Person != "" || owner.Handed) {
+		s.forgetSeen()
 	}
 	for _, id := range out.left {
 		_ = k.DropFile(secretName(id))

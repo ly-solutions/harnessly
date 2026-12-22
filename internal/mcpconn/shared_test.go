@@ -36,6 +36,8 @@ type world struct {
 	// onToken runs before the service answers a renewal, answered after it.
 	onToken, answered func()
 	tokenDown         bool
+	// probed runs once, when somebody asks an MCP server how it signs in.
+	probed func()
 }
 
 func newWorld(t *testing.T) *world {
@@ -63,6 +65,22 @@ func (w *world) counts() (spends int, revoked bool) {
 }
 
 func (w *world) serve(rw http.ResponseWriter, r *http.Request) {
+	if about := map[string]map[string]any{
+		"/.well-known/oauth-protected-resource/mcp": {"resource": "https://" + r.URL.Host + "/mcp", "authorization_servers": []string{"https://as.example.com"}},
+		"/.well-known/oauth-authorization-server": {"issuer": "https://as.example.com", "authorization_endpoint": "https://as.example.com/authorize",
+			"token_endpoint": "https://as.example.com/token", "registration_endpoint": "https://as.example.com/register", "code_challenge_methods_supported": []string{"S256"}},
+	}[r.URL.Path]; about != nil && (r.URL.Host == "as.example.com") == (about["issuer"] != nil) {
+		w.mu.Lock()
+		hook := w.probed
+		w.probed = nil
+		w.mu.Unlock()
+		if hook != nil {
+			hook()
+		}
+		rw.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(rw).Encode(about)
+		return
+	}
 	if r.URL.Host != "as.example.com" {
 		(&fakeMCP{t: w.t, allow: func(r *http.Request) bool {
 			w.mu.Lock()
@@ -116,6 +134,8 @@ type machine struct {
 	away  bool
 	// noHold: the disk refuses the note of a renewal.
 	noHold bool
+	// cached is what Reveal answers of a secret instead of the hub: the runtime keeps one for half a minute.
+	cached map[string]string
 	// swap runs instead of the write under a lease, when it is set.
 	swap func(do func() error) error
 	svc  *Service
@@ -187,6 +207,9 @@ func (m *machine) Put(name, value string) error {
 }
 
 func (m *machine) Reveal(name string) (string, error) {
+	if v, ok := m.cached[name]; ok {
+		return v, nil
+	}
 	v, err := m.hubRead(name)
 	if errors.Is(err, ErrNotFound) {
 		return m.ReadFile(name)
@@ -248,8 +271,16 @@ func (m *machine) Forget(name string) error {
 	return m.w.hub.Delete(context.Background(), m.path(name))
 }
 
+// leases refuses as a hub of before them does.
+func (m *machine) leases() error {
+	if m.older {
+		return &secrets.Refusal{Reason: secrets.ReasonFailed, Err: errors.New("unknown operation")}
+	}
+	return m.reach()
+}
+
 func (m *machine) Lease(person, name, holder string, force bool) (string, error) {
-	if err := m.reach(); err != nil {
+	if err := m.leases(); err != nil {
 		return "", err
 	}
 	return m.w.hub.Lease(context.Background(), m.path(name), holder, force)
@@ -257,7 +288,7 @@ func (m *machine) Lease(person, name, holder string, force bool) (string, error)
 
 func (m *machine) Swap(person, name, holder, value string) error {
 	do := func() error {
-		if err := m.reach(); err != nil {
+		if err := m.leases(); err != nil {
 			return err
 		}
 		err := m.w.hub.Swap(context.Background(), m.path(name), holder, map[string]string{"value": value})
@@ -273,7 +304,7 @@ func (m *machine) Swap(person, name, holder, value string) error {
 }
 
 func (m *machine) Release(person, name, holder string) error {
-	if err := m.reach(); err != nil {
+	if err := m.leases(); err != nil {
 		return err
 	}
 	return m.w.hub.Release(context.Background(), m.path(name), holder)

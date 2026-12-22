@@ -727,6 +727,9 @@ func (s *Service) inspect(ctx context.Context, srv Server, header http.Header) (
 // applyCheck writes the outcome of inspect into srv.
 func (s *Service) applyCheck(srv *Server, tools []Tool, err error) {
 	srv.CheckedAt = s.now().UTC()
+	if srv.Problem == problemPaused {
+		srv.Problem = ""
+	}
 	switch {
 	case err == nil:
 		srv.State, srv.Problem = StateOK, ""
@@ -739,6 +742,9 @@ func (s *Service) applyCheck(srv *Server, tools []Tool, err error) {
 		srv.State = StateDenied
 	default:
 		srv.State = StateUnreachable
+		if errors.Is(err, errPaused) {
+			srv.Problem = problemPaused
+		}
 	}
 }
 

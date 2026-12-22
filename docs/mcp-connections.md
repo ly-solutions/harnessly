@@ -36,9 +36,12 @@ With [the hub's safe](safe.md) (`RUNTIME_SECRETS_MODE=hub`) a service connected 
 person with its sign-in: catalog services, OAuth sign-ins (mail, calendars), typed keys, the person's own APIs and MCP
 servers. The code is `internal/mcpconn/shared.go`, `sharedplan.go` and `renew.go`, and `cmd/runtime/mcp_sync.go`.
 
-- **The list** is the record `sys/mcp` of the person's folder in the safe: what `mcp-connections.json` holds, no
-  credential, when each removed service was removed (kept 180 days), and the names of what stays on a machine with the
-  reason. The credentials are the secrets `mcp-<id>` of the same folder. A service keeps its id everywhere.
+- **The list** is the record `sys/mcp` of the person's folder in the safe: names, addresses and settings of the services
+  as `mcp-connections.json` holds them (without states, which each machine finds out for itself), when each removed
+  service was removed (kept 180 days), and the names of what stays on a machine with the reason. The credentials are the
+  secrets `mcp-<id>` of the same folder, not in the record. An address is kept as it was typed, though: a key that is
+  part of it (`…/mcp?key=…`) is in the record, as it is in `mcp-connections.json`. Give a key as a header where the
+  service takes one. A service keeps its id everywhere.
 - **When.** At the start of the runtime (tried again until the hub answers), every five minutes, two seconds after a
   change, and when somebody opens the list, at most every 30 seconds. After a refusal of the hub, again in 10 minutes.
 - **Which copy wins.** The later change; a removal wins over every change made before it. Only a removal by the person
@@ -46,7 +49,11 @@ servers. The code is `internal/mcpconn/shared.go`, `sharedplan.go` and `renew.go
   service that two machines connected each on its own, before they shared anything, is held apart: both keep theirs and
   say so until the person removes one. A connection made as a separate account is never such a clash.
 - **Removing** a service removes it, and its credentials, for every machine. A sign-in that failed on one machine does not
-  sign the others out: the state of a sign-in is each machine's own.
+  sign the others out: the state of a sign-in is each machine's own. Declining an agent's sign-in card in a chat takes
+  back only a connection that this card made and nobody has signed in to.
+- **Editing** a service of one's own writes its credentials only when the edit gives new ones, and over what the safe has
+  at that moment: a new name or description leaves the sign-in alone, also while another machine renews it. A new address
+  does not get the sign-in of the old one: sign in again, on any machine.
 
 ### What stays on its machine
 
@@ -55,9 +62,13 @@ servers. The code is `internal/mcpconn/shared.go`, `sharedplan.go` and `renew.go
 | a program of the person's own, and a catalog program that signs in with nothing | it works with this machine |
 | a server at a loopback address (`localhost`, `127.0.0.1`), or with a file of the machine in its settings | the address and the file mean something else elsewhere |
 | servers of an agent's own config | they are the agent's; connected in Settings → Connections they travel |
-| anything that signs in with a Claude account | Claude sign-ins never leave their machine |
+| anything that signs in with a Claude account, or has such a token in its address or settings | Claude sign-ins never leave their machine |
 | a service nobody is signed in to | there is nothing to share yet |
-| what was there before the machine became this person's | it may be the previous owner's; connecting it again makes it the new owner's |
+| what was there before the machine became this person's | it may be the previous owner's; connecting it again makes it the new owner's. A renewed sign-in that had not reached the previous owner's safe is dropped |
+
+A service that is on several machines already is not changed into one of these: an address of this machine, a file of it or
+a Claude sign-in given for it is refused (`stays-here`), nothing is written, and the others go on with what they have.
+Connect it here a second time, as a separate service or another account; that one stays.
 
 A catalog service that runs as a local package (`npx`, `uvx`) does travel. Where the program is missing, the machine says
 which one. The other machines show, by name and with the reason, what a machine keeps to itself.
@@ -90,9 +101,16 @@ A new sign-in on any machine replaces the credential for all. Other machines may
 30 seconds, as they do after the rotation of any secret.
 
 **An older hub or machine agent** cannot give leases (`who` does not answer `leases`). Then nothing of this goes or comes:
-each machine keeps its services and renews its own sign-ins, and Settings says so. A machine whose runtime is older than
-this does not see the record. Do not go back to such a version on a machine that already shares: it would renew the shared
-sign-ins without a lease.
+each machine keeps its services and renews the sign-ins that it alone has, and Settings says so. A machine whose runtime is
+older than this does not see the record. Do not go back to such a runtime on a machine that already shares: it would renew
+the shared sign-ins without a lease.
+
+**A hub or an agent that goes back** to such a version after sign-ins were shared pauses them: nobody renews a shared
+sign-in without a lease, so each stops when its access token runs out, often within an hour. With an older hub that is on
+every machine; with one older agent on its machine only, which still takes what the others renew. The service then says
+that the hub or the agent is of an earlier version, and Settings → Machines says it too. Nothing is lost and nobody is asked to sign in:
+after the update the sign-ins go on. Signing in anew meanwhile helps for the life of one access token. Keys and services
+without a sign-in are not touched.
 
 **Triggers and watchers** that name a connection keep working, since its id does not change. They are not copied by this:
 they run where they were made. The copy of a service that a machine published for the person's other machines
@@ -121,8 +139,9 @@ The page's routes need the page session and the same origin (`sameorigin`), like
 | `PATCH <platform>/mcp/<id> {name?, enabled?}` | `{server}` |
 | `DELETE <platform>/mcp/<id>` | 204 |
 
-Errors are `{error: reason}`: `bad-request` 400, `not-found` 404, `signin-required` 409, `denied` and `oauth-failed`
-424, `unreachable` 502. None is a 401 or 403, which the page reads as its own session.
+Errors are `{error: reason}`: `bad-request` 400, `not-found` 404, `signin-required` 409, `stays-here` 409 (what was given
+works only on this machine or may not leave it, and the service is on the person's others too), `denied` and
+`oauth-failed` 424, `unreachable` 502. None is a 401 or 403, which the page reads as its own session.
 
 ### The sign-in's way back
 

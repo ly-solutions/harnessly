@@ -50,6 +50,8 @@ func problemOf(err error) string {
 	switch {
 	case err == nil:
 		return ""
+	case errors.Is(err, errPaused):
+		return problemPaused
 	case errors.Is(err, ErrNoRuntime):
 		return strings.TrimPrefix(err.Error(), ErrNoRuntime.Error()+": ") + " is not installed on this machine"
 	case errors.Is(err, ErrSignInExpired):
@@ -209,6 +211,9 @@ func (s *Service) setEnv(ctx context.Context, id string, in, safeRefs map[string
 	}
 	env, err := envOf(srv.Env, merged)
 	if err != nil {
+		return Server{}, err
+	}
+	if err := s.mayShare(srv, cred{Env: env}); err != nil {
 		return Server{}, err
 	}
 	var tools []Tool

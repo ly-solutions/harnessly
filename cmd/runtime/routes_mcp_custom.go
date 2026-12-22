@@ -9,6 +9,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -70,12 +71,7 @@ func proposeConfirmerWithCleanup(svc *connectors.Service, ms *mcpconn.Service, b
 				var onDecline func(connectors.Proposal)
 				if ms != nil {
 					onDecline = func(declined connectors.Proposal) {
-						if declined.OAuth == nil || declined.OAuth.ServerID == "" {
-							return
-						}
-						if srv, err := ms.GetExact(declined.OAuth.ServerID); err == nil && srv.State == mcpconn.StateSignIn {
-							_ = ms.Remove(srv.ID)
-						}
+						dropDeclined(ms, declined.OAuth)
 					}
 				}
 				p = svc.ProposeOAuth(req.Name, connectors.T(req.Title, req.TitleRu), pairs, req.Why, by, oa, onDecline)
@@ -91,6 +87,17 @@ func proposeConfirmerWithCleanup(svc *connectors.Service, ms *mcpconn.Service, b
 			return mcpconn.ConfirmAnswer{}, err
 		}
 		return mcpconn.ConfirmAnswer{ID: p.ID, State: p.State, Result: p.Result}, nil
+	}
+}
+
+// dropDeclined removes the server that the sign-in of a declined card made and nobody has signed in to. A service that
+// was there before stays, whatever its state here: a removal would take it from all the person's machines.
+func dropDeclined(ms *mcpconn.Service, p *connectors.OAuthProposal) {
+	if p == nil || p.ServerID == "" || !p.Made {
+		return
+	}
+	if srv, err := ms.GetExact(p.ServerID); err == nil && srv.State == mcpconn.StateSignIn && srv.AuthRevision == 0 {
+		_ = ms.Remove(srv.ID)
 	}
 }
 
@@ -185,14 +192,17 @@ func mcpProposalSignInRoute(
 		if in.AnotherAccountOf != "" {
 			in.CatalogID = ""
 		}
-		var err error
-		srv, _, err = ms.Add(ctx, in)
+		before, err := ms.List()
+		if err == nil {
+			srv, _, err = ms.Add(ctx, in)
+		}
 		if err != nil {
 			agent.Log("info", "mcp: proposal add refused", agent.F{K: "proposal", V: id}, agent.F{K: "reason", V: mcpconn.Reason(err)})
 			mcpRefusal(w, err, nil)
 			return
 		}
-		_ = cx.SetProposalOAuthServer(id, srv.ID)
+		made := !slices.ContainsFunc(before, func(x mcpconn.Server) bool { return x.ID == srv.ID })
+		_ = cx.SetProposalOAuthServer(id, srv.ID, made)
 	}
 	redirect := origin + browserAPIPrefix(r) + platformAPI + "/mcp/callback"
 	authURL, err := ms.StartSignInWithOptions(ctx, srv.ID, redirect, mcpconn.SignInOptions{

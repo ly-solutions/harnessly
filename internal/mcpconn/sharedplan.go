@@ -155,6 +155,12 @@ func (srv Server) settledHere() (Server, string) {
 	return srv, ""
 }
 
+// holdsClaude says whether a sign-in of Claude is part of what the record says of a server: an address may carry one.
+func holdsClaude(srv Server) bool {
+	raw, err := json.Marshal(portable(srv))
+	return err != nil || agents.HoldsClaudeSubscriptionToken(string(raw))
+}
+
 // stays is why a server of this machine is not for the person's others, as far as the server itself tells it.
 func stays(srv Server) string {
 	_, known := catalogEntry(srv.CatalogID)
@@ -165,7 +171,7 @@ func stays(srv Server) string {
 		return StayProgram
 	case srv.Transport != Stdio && here(srv.URL):
 		return StayAddress
-	case srv.Auth == AuthOAuth && claudeHost(srv.URL):
+	case srv.Auth == AuthOAuth && claudeHost(srv.URL), holdsClaude(srv):
 		return StayClaude
 	case srv.State == StateSignIn:
 		return StaySignIn
@@ -178,19 +184,6 @@ func credStays(srv Server, c cred) string {
 	if c.claude() {
 		return StayClaude
 	}
-	switch srv.Auth {
-	case AuthOAuth:
-		if c.OAuth == nil || c.OAuth.AccessToken == "" {
-			return StaySignIn
-		}
-		if claudeHost(c.OAuth.TokenEndpoint) {
-			return StayClaude
-		}
-	case AuthHeader:
-		if c.Header == "" {
-			return StaySignIn
-		}
-	}
 	for _, v := range c.Env {
 		if here(v) {
 			return StayAddress
@@ -198,6 +191,29 @@ func credStays(srv Server, c cred) string {
 		if srv.Transport == Stdio && (strings.HasPrefix(v, "~/") || strings.HasPrefix(v, "/") || strings.HasPrefix(v, "file:")) {
 			return StayFile
 		}
+	}
+	switch srv.Auth {
+	case AuthOAuth:
+		if c.OAuth == nil || c.OAuth.AccessToken == "" {
+			return StaySignIn
+		}
+	case AuthHeader:
+		if c.Header == "" {
+			return StaySignIn
+		}
+	}
+	return ""
+}
+
+// boundHere is why a server with these credentials cannot be on several machines whatever its state is; "" when it can.
+func boundHere(srv Server, c cred) string {
+	why := stays(srv)
+	if why == "" || why == StaySignIn {
+		why = credStays(srv, c)
+	}
+	switch why {
+	case StayClaude, StayAddress, StayFile, StayProgram:
+		return why
 	}
 	return ""
 }
@@ -227,16 +243,19 @@ func claudeHost(raw string) bool {
 	})
 }
 
-// claude says whether a sign-in of a Claude subscription is among the credentials.
+// claude says whether a sign-in of a Claude subscription is among the credentials, by itself or as a part of a value.
 func (c cred) claude() bool {
-	values := slices.Collect(maps.Values(c.Env))
-	for _, f := range strings.Fields(c.Header) {
-		values = append(values, f)
-	}
+	values := append(slices.Collect(maps.Values(c.Env)), c.Header)
+	values = append(values, strings.Fields(c.Header)...)
 	if c.OAuth != nil {
+		if claudeHost(c.OAuth.TokenEndpoint) {
+			return true
+		}
 		values = append(values, c.OAuth.AccessToken, c.OAuth.RefreshToken)
 	}
-	return slices.ContainsFunc(values, agents.ClaudeSubscriptionToken)
+	return slices.ContainsFunc(values, func(v string) bool {
+		return agents.ClaudeSubscriptionToken(v) || agents.HoldsClaudeSubscriptionToken(v)
+	})
 }
 
 // rivals says whether two servers are one service that two machines connected on their own. Which of them the person

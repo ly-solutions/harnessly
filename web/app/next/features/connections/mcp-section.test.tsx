@@ -10,7 +10,13 @@ import {
   readMcpProbe,
   readMcpServer,
 } from '@/next/features/connections/mcp-api';
-import { catalogGroups, headerValue, openCatalog } from '@/next/features/connections/mcp-model';
+import {
+  catalogGroups,
+  headerValue,
+  mcpProblemText,
+  mcpReasonText,
+  openCatalog,
+} from '@/next/features/connections/mcp-model';
 import McpSection, { type IMcpSectionProps } from '@/next/features/connections/mcp-section';
 import { canFromTools, findService, linksOf, stepsOf } from '@/next/features/connections/service-model';
 import { pinLocale } from '@/next/i18n';
@@ -244,6 +250,14 @@ describe('the MCP readers', () => {
       'github',
     ]);
     expect(catalogGroups(catalog, (entry) => entry, 'nothing-like-it')).toEqual([]);
+  });
+});
+
+describe('what a service on several machines says', () => {
+  it('has words for a value of this machine and for a sign-in that waits for a newer hub', () => {
+    expect(mcpReasonText('stays-here')).toContain('separate service');
+    const code = 'the hub or the machine agent is of an earlier version and does not renew shared sign-ins';
+    expect(mcpProblemText(code)).toContain('goes on by itself');
   });
 });
 

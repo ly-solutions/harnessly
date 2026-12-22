@@ -106,7 +106,7 @@ func mcpStatus(reason string) int {
 		return http.StatusNotFound
 	case "bad-request":
 		return http.StatusBadRequest
-	case "signin-required", "account-required":
+	case "signin-required", "account-required", mcpconn.ReasonStaysHere:
 		return http.StatusConflict
 	}
 	return http.StatusBadGateway

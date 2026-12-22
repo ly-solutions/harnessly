@@ -236,8 +236,9 @@ made later has it while the hub has one organization at most.
 **The person's lists.** Three records of the folder are no secrets of the person: `sys/connections` (their connections,
 [connections.md](connections.md#on-every-machine-of-the-person)), `sys/providers` (their API accounts,
 [hub/store.md](hub/store.md#api-accounts)) and `sys/mcp` (their MCP services,
-[mcp-connections.md](mcp-connections.md#on-every-machine-of-the-person)). They hold names and the names of keys, no value, and no list or command of the
-safe shows them. The hub gives them behind the rollout switches `connections-shared`, `providers-shared` and
+[mcp-connections.md](mcp-connections.md#on-every-machine-of-the-person)). They hold names, addresses and
+the names of keys, no value of a key (one that is written into an address is part of that address), and no list or
+command of the safe shows them. The hub gives them behind the rollout switches `connections-shared`, `providers-shared` and
 `mcp-shared` (which needs `connections-shared` too), all on unless a row turns them off, and the machine's agent asks its kill switch and `policy.toml` before each read and write.
 The operation `who` tells a machine whose it is, as a tag of the owner with no name or address in it, and whether it came
 from somebody else and since when it is the owner's: nothing of a machine moves before that answer. Reads and writes that
