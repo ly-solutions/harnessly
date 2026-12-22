@@ -16,6 +16,28 @@ type Marks = Record<string, number>;
 
 let rt: Runtime;
 let page: Page;
+/** The chat the widgets stand beside. */
+let chat = '';
+/** The widgets a test made: they go with it, so the next one starts with an empty column. */
+let made: string[] = [];
+
+/** The CLI of the test's own runtime: nothing of the machine the test runs on (its HARNESSLY_* point at its runtime). */
+const widget = (...args: string[]) =>
+  execFileSync(join(rt.home, 'bin', 'harnessly'), ['widget', ...args], {
+    env: {
+      ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('HARNESSLY_'))),
+      HOME: rt.home,
+      HARNESSLY_DATA_DIR: join(rt.home, '.harnessly'),
+      AGENT_DATA_DIR: join(rt.home, '.harnessly'),
+      PATH: `${join(rt.home, 'bin')}:${process.env.PATH}`,
+    },
+    stdio: 'pipe',
+  });
+
+const create = (name: string, title: string, html: string) => {
+  widget('create', name, '--title', title, '--scope', 'global', '--html', html);
+  made.push(name);
+};
 
 test.beforeAll(async ({ browser }) => {
   rt = await startRuntime();
@@ -44,7 +66,20 @@ test.beforeAll(async ({ browser }) => {
   await setup.locator('input[name=password]').fill('correct horse');
   await setup.locator('input[name=confirm]').fill('correct horse');
   await setup.locator('button[type=submit]').click();
-  await expect(page.locator('.hx-composer__input')).toBeVisible();
+  const input = page.locator('.hx-composer__input');
+  await expect(input).toBeVisible();
+  // Every test needs a chat; a failed one leaves the next with a runtime of its own (a new worker).
+  await input.fill('hello');
+  await input.press('Enter');
+  await expect(page.locator('.hx-feed').getByText('Fake agent reply: hello')).toBeVisible({
+    timeout: 60_000,
+  });
+  chat = page.url();
+});
+
+test.afterEach(() => {
+  for (const name of made) widget('remove', '--side', name);
+  made = [];
 });
 
 test.afterAll(async () => {
@@ -56,39 +91,7 @@ const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.len
 
 test('the right column shows its widgets at once from what the browser kept', async () => {
   test.setTimeout(300_000);
-  const input = page.locator('.hx-composer__input');
-  await input.fill('hello');
-  await input.press('Enter');
-  await expect(page.locator('.hx-feed').getByText('Fake agent reply: hello')).toBeVisible({
-    timeout: 60_000,
-  });
-  const chat = page.url();
-
-  // The CLI of the test's own runtime: nothing of the machine the test runs on (its HARNESSLY_* point at its runtime).
-  const env: NodeJS.ProcessEnv = {
-    ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('HARNESSLY_'))),
-    HOME: rt.home,
-    HARNESSLY_DATA_DIR: join(rt.home, '.harnessly'),
-    AGENT_DATA_DIR: join(rt.home, '.harnessly'),
-    PATH: `${join(rt.home, 'bin')}:${process.env.PATH}`,
-  };
-  for (let i = 1; i <= N; i++) {
-    execFileSync(
-      join(rt.home, 'bin', 'harnessly'),
-      [
-        'widget',
-        'create',
-        `w${i}`,
-        '--title',
-        `Widget ${i}`,
-        '--scope',
-        'global',
-        '--html',
-        `<p>Widget ${i}: ${'x'.repeat(200)}</p>`,
-      ],
-      { env, stdio: 'pipe' },
-    );
-  }
+  for (let i = 1; i <= N; i++) create(`w${i}`, `Widget ${i}`, `<p>Widget ${i}: ${'x'.repeat(200)}</p>`);
 
   const open = async (): Promise<Marks> => {
     await page.goto('about:blank');
@@ -100,7 +103,7 @@ test('the right column shows its widgets at once from what the browser kept', as
         { timeout: 60_000 },
       );
     } catch {
-      await page.screenshot({ path: '/tmp/claude-996/widgets-open-fail.png' });
+      await page.screenshot({ path: test.info().outputPath('widgets-open-fail.png') });
       const state = await page.evaluate(() => ({
         cards: document.querySelectorAll('.hx-wg').length,
         wrap: !!document.querySelector('.hx-wgs-wrap'),
@@ -138,27 +141,9 @@ test('the right column shows its widgets at once from what the browser kept', as
 });
 
 test('an update of a widget changes it where it stands: the same frame, no new one', async () => {
-  const hl = join(rt.home, 'bin', 'harnessly');
-  const env: NodeJS.ProcessEnv = {
-    ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('HARNESSLY_'))),
-    HOME: rt.home,
-    HARNESSLY_DATA_DIR: join(rt.home, '.harnessly'),
-    AGENT_DATA_DIR: join(rt.home, '.harnessly'),
-  };
-  const run = (...args: string[]) => execFileSync(hl, args, { env, stdio: 'pipe' });
-  run(
-    'widget',
-    'create',
-    'live',
-    '--title',
-    'Live',
-    '--scope',
-    'global',
-    '--html',
-    '<p id="n">progress 10%</p>',
-  );
+  create('live', 'Live', '<p id="n">progress 10%</p>');
   await page.goto('about:blank');
-  await page.goto(page.url().includes('/c/') ? page.url() : `${rt.url}/`);
+  await page.goto(chat);
   const frame = page.frameLocator('.hx-wg:has-text("Live") iframe.hx-appview');
   await expect(frame.getByText('progress 10%')).toBeVisible({ timeout: 30_000 });
   await page.evaluate(() => {
@@ -168,7 +153,7 @@ test('an update of a widget changes it where it stands: the same frame, no new o
     (el as unknown as { __kept: number }).__kept = 1;
   });
   for (const pct of [40, 70, 100]) {
-    run('widget', 'update', 'live', '--html', `<p id="n">progress ${pct}%</p>`);
+    widget('update', 'live', '--html', `<p id="n">progress ${pct}%</p>`);
     await expect(frame.getByText(`progress ${pct}%`)).toBeVisible({ timeout: 15_000 });
   }
   const kept = await page.evaluate(() => {
@@ -197,30 +182,10 @@ test('eight widgets at once: every card shows its content, no update-depth error
     if (m.type() === 'error') errors.push(m.text());
   });
   tall.on('pageerror', (e) => errors.push(e.message));
-  const env: NodeJS.ProcessEnv = {
-    ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('HARNESSLY_'))),
-    HOME: rt.home,
-    HARNESSLY_DATA_DIR: join(rt.home, '.harnessly'),
-    AGENT_DATA_DIR: join(rt.home, '.harnessly'),
-  };
-  for (let i = 1; i <= 8; i++) {
-    execFileSync(
-      join(rt.home, 'bin', 'harnessly'),
-      [
-        'widget',
-        'create',
-        `eight${i}`,
-        '--title',
-        `Eight ${i}`,
-        '--scope',
-        'global',
-        '--html',
-        `<p>card ${i} is up</p>`,
-      ],
-      { env, stdio: 'pipe' },
-    );
-  }
-  await tall.reload();
+  // The names of the first test again: the person's stack holds twelve (MAX_WIDGETS) and keeps a place for a removed one.
+  for (let i = 1; i <= 8; i++) create(`w${i}`, `Eight ${i}`, `<p>card ${i} is up</p>`);
+  await tall.goto('about:blank');
+  await tall.goto(chat);
   for (let i = 1; i <= 8; i++) {
     await expect(
       tall.frameLocator(`.hx-wg:has-text("Eight ${i}") iframe.hx-appview`).getByText(`card ${i} is up`),
