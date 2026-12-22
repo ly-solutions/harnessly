@@ -2,6 +2,9 @@ package api_test
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/ly-solutions/harnessly/internal/hub/api"
@@ -62,4 +65,34 @@ func TestInstallationAutoIsWhatTheHubServes(t *testing.T) {
 			}
 		}
 	}
+}
+
+// The machine next to the hub links before anybody owns it. It is told the installation's values as soon as it is taken
+// into a space, not with the next round of the pusher.
+func TestTheHubsOwnMachineIsToldWhenItIsClaimed(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "code")
+	s := hubtest.New(t, hubtest.Env("HUB_LOCAL_CODE_FILE", file), hubtest.Env("HUB_PEERS", "on"))
+	anna := s.SignIn("anna@example.com")
+	space, _ := anna.NewSpace("Дом")
+	if err := s.Hub.Machines.EnsureLocalCode(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := strings.TrimSpace(string(raw))
+	a := s.NewAgent(nil)
+	a.Hello.Features = append(append([]string{}, a.Hello.Features...), hubproto.FeatureEnvironment, hubproto.FeatureEnvInstallation)
+	a.Handle(hubproto.OpEnvSet, func(c hubtest.Call) (any, error) {
+		return hubproto.EnvState{Rev: 1, Hash: c.Str("hash"), Applied: []hubproto.EnvApplied{}}, nil
+	})
+	if r := a.Register(code, hubproto.ProfileContainer, hubproto.ViaLocal); r.Code != 201 {
+		t.Fatalf("register: %s", r)
+	}
+	a.Connect()
+	if r := anna.Do("POST", "/api/spaces/"+space+"/machines/local", map[string]any{}); r.Code != 200 {
+		t.Fatal(r)
+	}
+	s.Eventually("env.set", func() bool { return len(a.Calls(hubproto.OpEnvSet)) > 0 })
 }
