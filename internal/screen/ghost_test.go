@@ -11,6 +11,16 @@ func box(body string) string {
 	return "● Done.\n\n\x1b[38;5;244m──────────\n\x1b[39m❯ " + body + "\n\x1b[38;5;244m──────────\n\x1b[39m  ? for shortcuts\n"
 }
 
+// The end of a real screen of Claude Code 2.1 with a suggestion, its words replaced.
+func TestReadGhostOfARealScreen(t *testing.T) {
+	real := "\x1b[38;5;248m✻ Sautéed for 1h 11m 43s · done 11:29 PM\x1b[39m\n\n\x1b[38;5;244m────────────────\n" +
+		"\x1b[39m❯\u00a0\x1b[2mсобери report.pptx файлом\x1b[0m\n\x1b[38;5;244m────────────────\n" +
+		"\x1b[39m  \x1b[38;5;211m⏵⏵ bypass permissions on \x1b[38;5;248m(shift+tab to cycle) · install gh for PR status\x1b[39m\n"
+	if got := ReadGhost(real); got != "собери report.pptx файлом" {
+		t.Errorf("%q", got)
+	}
+}
+
 func TestReadGhost(t *testing.T) {
 	for name, c := range map[string]struct{ in, want string }{
 		"dim":                      {box("\x1b[2mrun the tests\x1b[22m"), "run the tests"},
