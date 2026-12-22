@@ -34,7 +34,7 @@ func (h *Hub) agentSettings(w http.ResponseWriter, r *http.Request) error {
 	if ok, _ := h.limiter.Allow("settings:"+m.ID, settingsPerMinute, time.Minute); !ok {
 		return httpx.New(http.StatusTooManyRequests, "rate_limited", "Слишком много запросов")
 	}
-	noOwner := httpx.New(http.StatusForbidden, "settings_no_owner", "У машины нет владельца, чьи настройки можно синхронизировать")
+	noOwner := httpx.New(http.StatusForbidden, hubproto.CodeSettingsNoOwner, "У машины нет владельца, чьи настройки можно синхронизировать")
 	if m.CreatedBy == "" || m.SpaceID == "" {
 		return noOwner
 	}

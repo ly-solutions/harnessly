@@ -39,6 +39,7 @@ func TestSettingsThroughTheAgent(t *testing.T) {
 	space, _ := ann.NewSpace("Acme")
 	dir := t.TempDir()
 	policy := newTrustedStore(filepath.Join(dir, "policy.toml"), dir)
+	ann.Join(space, bob)
 	through := func(m *MachineFile, observe bool) LocalSettings {
 		return localSettings(t, &Agent{cfg: Config{Machine: m}, hub: &hub{policy: policy, observe: observe, machine: m}})
 	}
@@ -59,6 +60,14 @@ func TestSettingsThroughTheAgent(t *testing.T) {
 	}
 	if _, err := one.Sync(ctx, hubproto.SettingsSync{Person: hubproto.PersonTag(bob.ID), Set: set}); SafeCode(err) != hubproto.CodePersonChanged {
 		t.Errorf("for another person: %v", err)
+	}
+
+	left := hubMachine(s, bob.Machine(space, nil))
+	if err := s.DB.S().RemoveMember(ctx, space, bob.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := through(left, false).Sync(ctx, hubproto.SettingsSync{}); SafeCode(err) != hubproto.CodeSettingsNoOwner {
+		t.Errorf("the owner left the space: %v", err)
 	}
 
 	watched := through(two, true)

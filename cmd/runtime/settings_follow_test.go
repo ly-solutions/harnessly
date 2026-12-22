@@ -299,6 +299,86 @@ func TestABackgroundModelOfAnAccountThatIsNotHere(t *testing.T) {
 	}
 }
 
+// An account removed on this machine: its task goes over to the default account of the same provider here, and the choice
+// stays what it was for the machines that still have the account.
+func TestAnAccountRemovedHereChangesNoOtherMachine(t *testing.T) {
+	h, who := &personsSettings{}, followOwner
+	d, svc, f := followMachine(t, h, &who)
+	account := func(name string) string {
+		a, err := extProvidersFor(d).Create(extproviders.Input{Name: name, BaseURL: "https://api.example.org/v1", API: extproviders.APIOpenAI, Models: []extproviders.Model{{ID: "quick"}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a.ID
+	}
+	home, work := account("Home"), account("Work")
+	const key = backgroundPrefix + bgmodel.FeatureSearchAnswer
+	if code, out := followCall(t, d, "background", "PUT", "/background-tasks/"+bgmodel.FeatureSearchAnswer, `{"provider":"`+work+`","model":"quick"}`); code != 200 {
+		t.Fatalf("%d %v", code, out)
+	}
+	followRound(t, f)
+	if h.value(key) != work+"/quick" {
+		t.Fatalf("chosen: %v", h.kept)
+	}
+	if err := extProvidersFor(d).Remove(work); err != nil {
+		t.Fatal(err)
+	}
+	followRound(t, f)
+	followRound(t, f)
+	if h.value(key) != work+"/quick" {
+		t.Errorf("the other machines were moved to %q", h.value(key))
+	}
+	got, err := svc.Get(key)
+	if err != nil || got.Value != home+"/quick" || got.Where.From != settingsync.FromLacks || !slices.Contains(got.Where.Can, settingsync.PutEverywhere) {
+		t.Errorf("%+v %+v %v", got, got.Where, err)
+	}
+}
+
+// The agent of the Settings window's chat may have been asked by a guest: what it changes stays on this machine until
+// the owner's next choice.
+func TestTheSettingsChatChangesThisMachineOnly(t *testing.T) {
+	was := productConsent
+	defer func() { productConsent = was }()
+	h, who := &personsSettings{}, "guest@example.org"
+	d, svc, f := followMachine(t, h, &who)
+	productConsent = &telemetry.Consent{Path: filepath.Join(d.DataDir, "telemetry.json"), Getenv: func(string) string { return "" }}
+	h.put("telemetry", "off")
+	followRound(t, f)
+	if code, out := followCall(t, d, "", "PUT", "/settings-agent", `{"conv":"tab-guest"}`); code != 200 {
+		t.Fatalf("%d %v", code, out)
+	}
+	for key, value := range map[string]string{"telemetry": "on", "runtime.idleStop": "6h", "runtime.delegation.anyChat": "on"} {
+		if out, err := svc.Propose(key, value, "asked", settingsctl.Actor{Conv: "tab-guest"}); err != nil || out.State != settingsctl.StateApplied {
+			t.Fatalf("%s: %+v %v", key, out, err)
+		}
+	}
+	followRound(t, f)
+	if len(h.kept) != 1 || h.value("telemetry") != "off" {
+		t.Errorf("all the owner's machines were changed: %v", h.kept)
+	}
+	if got, _ := svc.Get("telemetry"); got.Value != "on" || got.Where.From != settingsync.FromWord || !slices.Equal(got.Where.Can, []string{settingsync.PutEverywhere, settingsync.PutBack}) {
+		t.Errorf("%+v %+v", got, got.Where)
+	}
+	if v := f.view(); len(v.Here) != 3 {
+		t.Errorf("what is only here: %+v", v.Here)
+	}
+	h.put("telemetry", "off")
+	h.put("runtime.delegation.anyChat", "off")
+	followRound(t, f)
+	if productConsent.Allowed() || runtimeSettingsFor(d.DataDir).RuntimeSettings().DelegationOf().AnyChat {
+		t.Error("the owner's next choice did not reach this machine")
+	}
+	// A page that names nobody does not switch the reports on again on every machine.
+	who = ""
+	if code, out := followCall(t, d, "", "PUT", "/settings-catalog/telemetry", `{"value":"on"}`); code != 200 {
+		t.Fatalf("%d %v", code, out)
+	}
+	followRound(t, f)
+	if got, _ := svc.Get("telemetry"); h.value("telemetry") != "off" || got.Where.From != settingsync.FromWord {
+		t.Errorf("%q everywhere, here %+v", h.value("telemetry"), got.Where)
+	}
+}
+
 func TestTheSettingsSwitchAndThePin(t *testing.T) {
 	was := productConsent
 	defer func() { productConsent = was }()
@@ -339,14 +419,19 @@ func TestWhyTheSettingsDoNotTravel(t *testing.T) {
 	h, who := &personsSettings{}, followOwner
 	d, svc, f := followMachine(t, h, &who)
 	for code, state := range map[string]string{agent.SettingsOlder: syncOlder, agent.SettingsObserve: syncRefusal, agent.SafeKillSwitch: syncRefusal,
-		agent.SafeRelink: syncRefusal, agent.SettingsAway: syncAway, "": syncFailure} {
+		agent.SafeRelink: syncRefusal, hubproto.CodeSettingsNoOwner: syncRefusal, agent.SettingsAway: syncAway, "": syncFailure} {
 		h.err = &agent.SafeSays{Code: code, Text: "no"}
 		if err := f.sync.Round(context.Background()); err == nil {
 			t.Fatal("no failure")
 		}
 		if v := f.view(); v == nil || v.State != state || v.Message == "" {
 			t.Errorf("%q: %+v", code, v)
+		} else if state == syncRefusal && strings.Contains(v.Message, "tried again") {
+			t.Errorf("%q promises that trying again helps: %s", code, v.Message)
 		}
+	}
+	if settingsRest(&agent.SafeSays{Code: hubproto.CodeSettingsNoOwner}) < 5*time.Minute {
+		t.Error("a machine without an owner asks as often as one the hub may answer at any moment")
 	}
 	h.err = &agent.SafeSays{Code: agent.SettingsNoHub, Text: "no"}
 	_ = f.sync.Round(context.Background())

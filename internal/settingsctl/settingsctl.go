@@ -93,7 +93,7 @@ type Where struct {
 type Follow struct {
 	// Default is the value when nobody chose one.
 	Default string
-	// Widens says that a value lets agents do more, or asks the person less, than the default does.
+	// Widens says that a value goes to the other machines by the owner's own word only (settingsync.Item).
 	Widens func(value string) bool
 	// Pinned says, in words, what of this machine has the last word over the person's choice; "" is nothing.
 	Pinned func() string

@@ -83,7 +83,8 @@ func bgRunnerFor(d deps) *bgmodel.Runner {
 	// A removed account leaves no feature pointing at it: what ran on it goes on with the default account of the same
 	// provider when that one has the model, and back to «as now» otherwise.
 	onExtProviderChange(d.DataDir, func(what string, before, _ *extproviders.Provider) {
-		// A model chosen on another machine may have waited for this account.
+		// A model chosen on another machine may have waited for this account; one that went over to another account here is
+		// this machine's replacement, not a choice.
 		follow := settingsFollowOf(d.DataDir)
 		if what != "removed" || before == nil {
 			follow.moved()

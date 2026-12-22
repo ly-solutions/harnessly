@@ -4,8 +4,9 @@
 //
 //   - each setting goes by itself, and of two changes of one the later wins; a setting nobody ever chose is not sent, so
 //     it never replaces a choice;
-//   - a value stays on this machine alone when the person says so, when somebody else changed it here, and when it was
-//     chosen before the settings followed anybody and lets agents do more than they may by default;
+//   - a value stays on this machine alone when the person says so; until their next choice, when it did not come as their
+//     own word (somebody else or an agent changed it here, or it lets agents do more and nobody is known to have said it),
+//     and when it was here before the settings followed anybody and lets agents do more than they may by default;
 //   - a value this machine cannot take (its provider is not here) leaves the default in force here and the choice whole
 //     for the other machines, and is tried again;
 //   - a machine that got another owner drops what the owner before chose and takes nothing of it along.
@@ -43,7 +44,8 @@ type Item struct {
 	Take func(value string) error
 	// Fits says, in words for the person, why this machine cannot take a value; nil, it can. ErrNotYet: ask again later.
 	Fits func(value string) error
-	// Widens says that a value lets agents do more, or asks the person less, than the default does.
+	// Widens says that a value lets agents do more, asks the person less or tells others more than the person may want: it
+	// goes to the other machines by the owner's own word only.
 	Widens func(value string) bool
 	// Pinned says, in words, what of this machine has the last word over the person's choice; "" is nothing.
 	Pinned func() string
@@ -74,8 +76,12 @@ type Link interface {
 const (
 	// stayOnly: the person said so.
 	stayOnly = "only"
-	// stayOther: somebody else than the machine's owner chose it here.
+	// stayOther: somebody else than the machine's owner chose it here. A choice of the owner that this machine has not
+	// heard of yet replaces it.
 	stayOther = "other"
+	// stayWord: it was changed here without the owner's own word for all their machines (Changed). It is replaced as
+	// stayOther is, so tightening elsewhere reaches this machine too.
+	stayWord = "word"
 	// stayHeld: it was there before the settings followed the person, and is not sent without their word. A choice the
 	// person makes on any machine replaces it.
 	stayHeld = "held"
@@ -90,9 +96,19 @@ type entry struct {
 	Pending bool   `json:"pending,omitempty"`
 	By      string `json:"by,omitempty"`
 	Stay    string `json:"stay,omitempty"`
-	// Lacks is why the choice is not in force here.
-	Lacks string `json:"lacks,omitempty"`
+	// Other is the account that put the value in force here when it is not the owner's as this machine knows the owner, and
+	// OtherAt when: should the machine turn out to be theirs, the value is their choice.
+	Other   string `json:"other,omitempty"`
+	OtherAt int64  `json:"otherAt,omitempty"`
+	// Lacks is why the choice is not in force here, and Instead what this machine went over to by itself in place of it.
+	Lacks   string `json:"lacks,omitempty"`
+	Instead string `json:"instead,omitempty"`
 }
+
+// passing says that the value stays here only until the owner's next choice.
+func (e *entry) passing() bool { return e.Stay == stayOther || e.Stay == stayWord }
+
+func (e *entry) stay(why string) { e.Stay, e.Other, e.OtherAt = why, "", 0 }
 
 type state struct {
 	// Person and Account are the tags of the machine's owner as the hub last named them; "" before the first answer.
@@ -219,8 +235,14 @@ type Who struct {
 	// Account is the tag (hubproto.AccountTag) of the address the page session is signed in with; "" is not known, which
 	// is the machine's own page.
 	Account string
-	// AtOnce: an agent made it without a yes of the person to this very change.
+	// AtOnce: an agent made it without a yes of the person to this very change. Whoever may write in its chat may have
+	// asked for it.
 	AtOnce bool
+}
+
+// foreign says that a change came from the page of somebody else than the machine's owner; the caller holds mu.
+func (s *Sync) foreign(by Who) bool {
+	return by.Account != "" && s.st.Account != "" && by.Account != s.st.Account
 }
 
 // Follows says whether a setting is one of those that follow the person.
@@ -241,14 +263,19 @@ func (s *Sync) Changed(key string, by Who) {
 	e, v := s.entry(key), s.value(it)
 	delete(s.fresh, key)
 	switch {
-	case e.Stay == stayOnly || it.pinned() != "":
+	case it.pinned() != "":
 		// What a pin makes of the setting is the machine's value, not a choice of the person.
-	case by.Account != "" && s.st.Account != "" && by.Account != s.st.Account:
-		e.Stay = stayOther
-	case it.widens(v) && (by.AtOnce || by.Account == "" || !s.cfg.On()):
-		// An agent does not loosen all the machines by a word of its own, nor does a page that names nobody, and a
-		// machine that is out of the sync does not do it the day it comes back. The person can still say it (Put).
-		e.Stay = stayOnly
+	case s.foreign(by):
+		if e.Stay != stayOnly {
+			e.Stay = stayOther
+		}
+		e.Other, e.OtherAt = by.Account, s.cfg.Now().UnixMilli()
+	case e.Stay == stayOnly:
+		e.stay(stayOnly)
+	case by.AtOnce, it.widens(v) && (by.Account == "" || !s.cfg.On()):
+		// An agent does not speak for all the machines, a page that names nobody does not loosen them, and a machine that
+		// is out of the sync does not do it the day it comes back. The person can still say it (Put).
+		e.stay(stayWord)
 	default:
 		s.choose(e, v, by.Account)
 	}
@@ -285,7 +312,7 @@ func (s *Sync) Put(key, where string, by Who) error {
 	}
 	var told []applied
 	s.mu.Lock()
-	if where == PutEverywhere && (by.AtOnce || by.Account != "" && s.st.Account != "" && by.Account != s.st.Account) {
+	if where == PutEverywhere && (by.AtOnce || s.foreign(by)) {
 		s.mu.Unlock()
 		return ErrNotOwner
 	}
@@ -297,15 +324,23 @@ func (s *Sync) Put(key, where string, by Who) error {
 	delete(s.fresh, key)
 	switch where {
 	case PutHere:
+		if s.foreign(by) || by.AtOnce {
+			// Only the owner takes a setting of their machine out of what they choose elsewhere.
+			if e.Stay == "" || e.Stay == stayHeld {
+				e.stay(stayOther)
+			}
+			break
+		}
 		if e.Pending {
 			// Not sent, so it was never anybody's but this machine's: the hub's choice, if any, is read again.
 			*e = entry{}
 		}
-		e.Stay, e.Lacks = stayOnly, ""
+		e.stay(stayOnly)
+		e.Lacks, e.Instead = "", ""
 	case PutEverywhere:
 		s.choose(e, s.value(it), by.Account)
 	case PutBack:
-		if e.Stay = ""; e.At > 0 {
+		if e.stay(""); e.At > 0 {
 			told = s.apply(it, e, told)
 		} else if s.value(it) != it.Default {
 			e.Stay = stayHeld
@@ -329,8 +364,8 @@ func (s *Sync) Moved(keys ...string) {
 	s.Soon()
 }
 
-// takeMoved makes a value that was moved the person's choice; the caller holds mu. A value that merely fell back to the
-// default is no choice: what was chosen stays for the machines that have it.
+// takeMoved notes what this machine went over to by itself when what a choice names went away here; the caller holds mu.
+// It is no choice of the person: theirs stays for the machines that can take it, and comes back here once this one can.
 func (s *Sync) takeMoved() {
 	s.movedMu.Lock()
 	keys := s.moved
@@ -338,14 +373,23 @@ func (s *Sync) takeMoved() {
 	s.movedMu.Unlock()
 	for key := range keys {
 		it, ok := s.items[key]
-		seen, known := s.st.Seen[key]
-		if !ok || !known || s.fresh[key] {
+		e := s.st.Entries[key]
+		if !ok || e == nil || e.At == 0 || e.Stay != "" {
 			continue
 		}
-		e, v := s.entry(key), s.value(it)
-		if v != seen && v != it.Default && e.Stay == "" && e.Lacks == "" {
-			s.choose(e, v, "")
+		v := s.value(it)
+		if v == e.Value {
+			continue
 		}
+		if e.Instead = v; v == it.Default {
+			e.Instead = ""
+		}
+		if err := it.fits(e.Value); err != nil && !errors.Is(err, ErrNotYet) {
+			e.Lacks = err.Error()
+		}
+	}
+	if len(keys) > 0 {
+		s.save()
 	}
 }
 
@@ -359,7 +403,8 @@ func (s *Sync) tell(list []applied) {
 	}
 }
 
-// apply puts the person's choice in force here, or the default where this machine cannot take it; the caller holds mu.
+// apply puts the person's choice in force here, or the default where this machine cannot take it and has not gone over to
+// something else by itself; the caller holds mu.
 func (s *Sync) apply(it Item, e *entry, told []applied) []applied {
 	if it.pinned() != "" {
 		return told
@@ -367,7 +412,7 @@ func (s *Sync) apply(it Item, e *entry, told []applied) []applied {
 	now := s.value(it)
 	if now == e.Value {
 		// In force already: what runs on it says itself when it stops working, and it is not taken away behind its back.
-		e.Lacks = ""
+		e.Lacks, e.Instead = "", ""
 		return told
 	}
 	err := it.fits(e.Value)
@@ -375,7 +420,7 @@ func (s *Sync) apply(it Item, e *entry, told []applied) []applied {
 	case errors.Is(err, ErrNotYet):
 		return told
 	case err != nil:
-		if e.Lacks = err.Error(); now != it.Default {
+		if e.Lacks = err.Error(); now != it.Default && now != e.Instead {
 			if err := it.Take(it.Default); err != nil {
 				s.cfg.Log("settings: the default was not put back", "setting", it.Key, "error", err.Error())
 			}
@@ -390,7 +435,7 @@ func (s *Sync) apply(it Item, e *entry, told []applied) []applied {
 		s.cfg.Log("settings: a choice of another machine was not taken", "setting", it.Key, "error", err.Error())
 		return told
 	}
-	e.Lacks = ""
+	e.Lacks, e.Instead = "", ""
 	return append(told, applied{it.Key, now, e.Value, e.Machine})
 }
 
@@ -486,7 +531,9 @@ func (s *Sync) adopt(in hubproto.SettingsSync, kept hubproto.SettingsKept) (told
 		}
 	}
 	first := s.st.Person == ""
-	if !first && s.st.Person != kept.Person {
+	// The person's tag is the hub's own: on another hub, or on one that was made anew, the same address is the same person,
+	// and what this machine knows of their choices goes to that hub below.
+	if !first && s.st.Person != kept.Person && (kept.Account != s.st.Account || kept.Account == hubproto.AccountTag("")) {
 		s.handOver(kept, chosen)
 	}
 	s.st.Person, s.st.Account = kept.Person, kept.Account
@@ -496,7 +543,7 @@ func (s *Sync) adopt(in hubproto.SettingsSync, kept hubproto.SettingsKept) (told
 			switch it, ok := s.items[key]; {
 			case !ok || !e.Pending:
 			case e.By != "" && e.By != kept.Account:
-				*e = entry{Stay: stayOther}
+				*e = entry{Stay: stayOther, Other: e.By, OtherAt: e.At}
 			case kept.Handed && e.By == "" && e.At < kept.Since:
 				*e = entry{}
 				s.fresh[it.Key] = true
@@ -515,10 +562,15 @@ func (s *Sync) adopt(in hubproto.SettingsSync, kept hubproto.SettingsKept) (told
 	for key, e := range s.st.Entries {
 		v, has := chosen[key]
 		switch at, was := sent[key]; {
-		case has && (!e.Pending || was && at == e.At || v.At >= e.At):
+		case has && (v.At >= e.At || e.Pending && was && at == e.At):
+			if e.passing() && (v.At > e.At || v.Value != e.Value) {
+				// A choice of the owner this machine had not heard of, not the hub's word on the one it knew.
+				e.stay("")
+			}
 			e.Value, e.At, e.Machine, e.Pending, e.By = v.Value, v.At, v.Machine, false, ""
-		case !has && !e.Pending && e.At > 0:
-			// The hub lost it (it came back from an earlier copy): this machine still knows the choice.
+		case e.At > 0:
+			// The hub has an earlier choice or none (it came back from an earlier copy, or it is another hub): this machine
+			// still knows the later one.
 			e.Pending = true
 		}
 	}
@@ -529,7 +581,7 @@ func (s *Sync) adopt(in hubproto.SettingsSync, kept hubproto.SettingsKept) (told
 			e = s.entry(key)
 			e.Value, e.At, e.Machine = v.Value, v.At, v.Machine
 		}
-		if e == nil || e.At == 0 || e.Pending || e.Stay == stayOnly || e.Stay == stayOther {
+		if e == nil || e.At == 0 || e.Pending || e.Stay == stayOnly || e.passing() {
 			continue
 		}
 		e.Stay = ""
@@ -541,15 +593,17 @@ func (s *Sync) adopt(in hubproto.SettingsSync, kept hubproto.SettingsKept) (told
 // settle decides what a value is that was in force here before this package kept it; the caller holds mu.
 func (s *Sync) settle(it Item, kept hubproto.SettingsKept, first bool) {
 	e, v := s.entry(it.Key), s.value(it)
-	if e.Stay == stayOnly || e.Stay == stayOther || it.pinned() != "" {
+	if e.Stay == stayOnly || e.passing() || it.pinned() != "" {
+		// Whose the value was is not known of the one that is here now.
+		e.Other, e.OtherAt = "", 0
 		return
 	}
 	var at int64
 	if s.cfg.ChosenAt != nil {
 		at = s.cfg.ChosenAt(it.Key)
 	}
-	// Nobody chose the default, unless the journal says when somebody did.
-	if v == it.Default && at <= e.At {
+	// Nobody chose the default, unless the journal says when somebody did; one that needs the owner's word is not sent.
+	if v == it.Default && (at <= e.At || it.widens(v)) {
 		return
 	}
 	if first && kept.Handed && at < kept.Since {
@@ -572,24 +626,27 @@ func (s *Sync) settle(it Item, kept hubproto.SettingsKept, first bool) {
 	}
 }
 
-// handOver clears what the owner before chose; the caller holds mu. What a page session of the new owner changed here
-// is theirs and stays.
+// handOver clears what the owner before chose, before the new owner's choices are taken; the caller holds mu. What a page
+// session of the new owner changed here, before this machine knew it is theirs, is their choice.
 func (s *Sync) handOver(kept hubproto.SettingsKept, chosen map[string]hubproto.SettingValue) {
 	s.cfg.Log("settings: the machine is another person's; the settings of the one before are dropped")
 	entries := map[string]*entry{}
 	for key, it := range s.items {
-		if e := s.st.Entries[key]; e != nil && e.Pending && e.By != "" && e.By == kept.Account {
-			entries[key] = e
+		v := s.value(it)
+		if e := s.st.Entries[key]; e != nil && e.Other != "" && e.Other == kept.Account && !s.fresh[key] && it.pinned() == "" {
+			if it.widens(v) && (kept.Since == 0 || e.OtherAt < kept.Since) {
+				// Said for this machine as its guest: no word for all of theirs.
+				entries[key] = &entry{Stay: stayHeld}
+			} else {
+				entries[key] = &entry{Value: v, At: e.OtherAt, Pending: true, By: e.Other}
+			}
 			continue
 		}
-		if _, has := chosen[key]; has && it.pinned() == "" {
-			// The new owner's own choice is put in force below; a default in between would be seen by nobody. It is
-			// still written when that choice does not fit here.
-			if it.fits(chosen[key].Value) == nil {
-				continue
-			}
+		if theirs, has := chosen[key]; has && it.pinned() == "" && it.fits(theirs.Value) == nil {
+			// The new owner's own choice is put in force next; a default in between would be seen by nobody.
+			continue
 		}
-		if s.value(it) != it.Default {
+		if v != it.Default {
 			if err := it.Take(it.Default); err != nil {
 				s.cfg.Log("settings: the default was not put back", "setting", key, "error", err.Error())
 			}
@@ -696,7 +753,11 @@ const (
 	FromOther = "guest"
 	// FromHeld: it was chosen here before the settings followed the person.
 	FromHeld = "before"
-	// FromLacks: the default, for this machine cannot take the person's choice.
+	// FromWord: it was changed here without the owner's own word for all their machines, so it stays here until their next
+	// choice.
+	FromWord = "word"
+	// FromLacks: the default, or what the machine went over to by itself (Place.Instead), for it cannot take the person's
+	// choice.
 	FromLacks = "lacks"
 	// FromPinned: this machine's environment, or the installation, has the last word.
 	FromPinned = "pinned"
@@ -709,9 +770,11 @@ type Place struct {
 	Why string
 	// Chosen says that there is a choice for all machines: Value, made on Machine at At; Waits, the hub has not heard of it.
 	Chosen, Waits bool
-	Value         string
-	Machine       string
-	At            int64
+	// Instead: this machine went over to something else than the default by itself (FromLacks).
+	Instead bool
+	Value   string
+	Machine string
+	At      int64
 }
 
 // Place says where the value of a setting comes from; ok is false for one that does not follow the person.
@@ -737,10 +800,12 @@ func (s *Sync) Place(key string) (p Place, ok bool) {
 		p.From = FromHere
 	case e.Stay == stayOther:
 		p.From = FromOther
+	case e.Stay == stayWord:
+		p.From = FromWord
 	case e.Stay == stayHeld:
 		p.From = FromHeld
 	case e.Lacks != "":
-		p.From, p.Why = FromLacks, e.Lacks
+		p.From, p.Why, p.Instead = FromLacks, e.Lacks, e.Instead != ""
 	case e.At > 0:
 		p.From = FromAll
 	case v == it.Default:

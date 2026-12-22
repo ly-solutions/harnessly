@@ -54,7 +54,8 @@ func followOf(key string, d deps) *settingsctl.Follow {
 			return s.refused(v)
 		}}
 	case "telemetry":
-		return &settingsctl.Follow{Default: settingsctl.On,
+		// Switched off, the reports are not switched on again on every machine without the owner's own word.
+		return &settingsctl.Follow{Default: settingsctl.On, Widens: loose(settingsctl.On),
 			Fits: func(string) error {
 				if productConsent == nil {
 					return settingsync.ErrNotYet
@@ -216,21 +217,27 @@ func newSettingsFollow(d deps, ctl *settingsctl.Service, link settingsync.Link) 
 		},
 		Refuse: refuseSignIn,
 		Log:    func(msg string, kv ...string) { syncLog("warn", msg, kv...) },
-		Rest: func(err error) time.Duration {
-			switch agent.SafeCode(err) {
-			case agent.SettingsOlder:
-				return 30 * time.Minute
-			case agent.SettingsNoHub, agent.SettingsObserve, agent.SafeKillSwitch, agent.SafeRelink, agent.SafeOwnerOff:
-				return time.Minute
-			}
-			return 0
-		}})
+		Rest:   settingsRest})
 	ctl.Changed = func(key string, by settingsctl.Actor, via string) {
 		f.sync.Changed(key, settingsync.Who{Account: by.Account, AtOnce: via == settingsctl.ViaSettingsChat})
 	}
 	ctl.WhereOf = f.where
 	ctl.Everywhere = func(key string) bool { return f.travels() && f.sync.Everywhere(key) }
 	return f
+}
+
+// settingsRest is how long to wait after a failure that another try does not help; 0 is as after any other.
+func settingsRest(err error) time.Duration {
+	switch agent.SafeCode(err) {
+	case agent.SettingsOlder:
+		return 30 * time.Minute
+	case hubproto.CodeSettingsNoOwner:
+		// It takes somebody who gives the machine an owner.
+		return 10 * time.Minute
+	case agent.SettingsNoHub, agent.SettingsObserve, agent.SafeKillSwitch, agent.SafeRelink, agent.SafeOwnerOff:
+		return time.Minute
+	}
+	return 0
 }
 
 func settingsSwitch(dataDir string) followSwitch {
@@ -380,8 +387,14 @@ func (f *settingsFollow) where(key string) *settingsctl.Where {
 	case settingsync.FromLacks:
 		out.Text = locale.Pick("The default: your choice does not work here, "+p.Why+".", "По умолчанию: ваш выбор здесь не работает, "+p.Why+".") + others
 		out.Can = []string{settingsync.PutHere}
+		if p.Instead {
+			out.Text = locale.Pick("This machine's replacement: your choice does not work here, "+p.Why+".", "Замена на этой машине: ваш выбор здесь не работает, "+p.Why+".") + others
+			out.Can = []string{settingsync.PutHere, settingsync.PutEverywhere}
+		}
 	case settingsync.FromOther:
 		out.Text = locale.Pick("Only this machine: somebody else than its owner set it here.", "Только эта машина: здесь это задал не её владелец.") + others
+	case settingsync.FromWord:
+		out.Text = locale.Pick("Only this machine: such a change goes to the others only by your own word.", "Только эта машина: на другие такая правка уходит только по вашему слову.") + others
 	case settingsync.FromHeld:
 		out.Text = locale.Pick("Only this machine: it was set here before your settings went with you.", "Только эта машина: задано здесь до того, как настройки стали ходить за вами.") + others
 		out.Can = []string{settingsync.PutEverywhere}
@@ -444,7 +457,7 @@ func (f *settingsFollow) view() *syncView {
 		switch where.From {
 		case settingsync.FromLacks:
 			out.Waiting = append(out.Waiting, left)
-		case settingsync.FromHere, settingsync.FromOther, settingsync.FromHeld, settingsync.FromPinned:
+		case settingsync.FromHere, settingsync.FromOther, settingsync.FromWord, settingsync.FromHeld, settingsync.FromPinned:
 			out.Here = append(out.Here, left)
 		}
 	}
@@ -471,6 +484,9 @@ func settingsSyncWords(err error) (state, message string) {
 			"Агент машины здесь выключен (аварийный выключатель), поэтому ваши настройки не читаются и не пишутся.")
 	case agent.SafeRelink, agent.SafeOwnerOff:
 		return hubSyncWords(err, "")
+	case hubproto.CodeSettingsNoOwner:
+		return syncRefusal, locale.Pick("In the hub this machine has no owner whose settings it could take: it has none, or they left its space. The settings here stay as they are until it has one.",
+			"В хабе у этой машины нет владельца, чьи настройки она могла бы взять: его нет или он вышел из её пространства. Пока он не появится, настройки здесь остаются как есть.")
 	case agent.SettingsAway:
 		return syncAway, locale.Pick("The hub does not answer. The sync goes on by itself once it does.", "Хаб не отвечает. Синхронизация продолжится сама, когда он ответит.")
 	}

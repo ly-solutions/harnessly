@@ -65,7 +65,10 @@ All notable changes to this project are documented here. The format follows
   machine lacks leaves the default there and the choice whole. The hub keeps them without a safe. Settings and
   `harnessly settings list|get` say for which machines a value holds, and a setting may stay on one machine. Values that let
   agents do more (`runtime.delegation.anyChat`, `runtime.delegation.answers=parent`) go to the other machines only by the
-  owner's own word; a machine that changed hands takes nothing along. The setting `sync.settings` and
+  owner's own word, and so does switching the anonymous reports on again. A value that a guest or an agent changed stays on
+  that machine until the owner's next choice, so tightening reaches every machine. A model that went over to another
+  account where its own was removed is that machine's replacement alone. A machine that changed hands takes nothing along;
+  one that goes to another hub under the same address keeps its settings. The setting `sync.settings` and
   `RUNTIME_SETTINGS_SYNC` switch it, `AGENT_HUB_SETTINGS=on` lets a machine of a closed cluster take part.
 - `POST /agent/memory/projects`: the projects a machine's person has notes of, with their count and last change.
 - The hub's rollout switch `providers-shared`, and with it `connections-shared`, is on when no row speaks. A row with

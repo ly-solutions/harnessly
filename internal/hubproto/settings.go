@@ -22,6 +22,8 @@ const (
 	MaxSettings     = 300
 	MaxSettingValue = 16 << 10
 	MaxSettingsBody = 1 << 20
+	// CodeSettingsNoOwner is the hub's refusal of a machine that has no owner, or whose owner left its space.
+	CodeSettingsNoOwner = "settings_no_owner"
 )
 
 // SettingValue is a setting by its key in the machine's catalog, its value, and when the person set it (Unix ms). At 1 is

@@ -23,7 +23,7 @@ const SettingsRoute = "/settings/hub"
 const settingsTimeout = 20 * time.Second
 
 // Why settings do not go to the hub or come from it, besides the hub's own codes (SafeRelink, SafeOwnerOff,
-// hubproto.CodePersonChanged) and this machine's (SafeKillSwitch).
+// hubproto.CodePersonChanged, hubproto.CodeSettingsNoOwner) and this machine's (SafeKillSwitch).
 const (
 	// SettingsNoHub: the machine is in no hub, or has no agent.
 	SettingsNoHub = "no_hub"
