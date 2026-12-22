@@ -640,7 +640,7 @@ Protocol 2 error strings start with a code and a colon. Codes and the hub's HTTP
 
 | `op` | Params | `result` |
 | --- | --- | --- |
-| `hello` | | `Hello` |
+| `hello` | `{ docs?: { reader: string, oldHosts?: string[] } }` — the hub's documents: where they are read (`https://<hub>/agents/docs/`, `""` for a hub that keeps none) and the hosts of their old address; absent from an older hub | `Hello` |
 | `link.subscribe` | `{ events: string[] }` | `{}` — this link gets only these events from now on; a link that never sent it gets all (v1 behaviour). The hub sends `["job","login","agents","preflight","policy"]` |
 | `preflight.run` | | `PreflightReport` (≤ 20 s) |
 | `agents.status` | `{ providers?: Provider[] }` | `{ agents: AgentStatus[] }` (claude and codex, probed in parallel, ≤ 25 s each; the hub waits 35 s) |

@@ -31,7 +31,9 @@ harnessly --help                     # everything, with examples
 ## Rules of the house
 
 1. **Show, do not describe.** A document you published, a board you drew, a dev server you started: open it in the
-   pane (`harnessly open`) or name its address in the answer, which opens it once.
+   pane (`harnessly open`) and name its address in the answer. Where the hub keeps documents, a report, a plan or an
+   analysis for the person is one: `harnessly docs publish report.md --title "…"`, then `harnessly open` the address it
+   prints. The .md is only the source; repository files, drafts and what the person wants kept local stay files.
 2. **Deliver only what was asked for.** `harnessly deliver` is for a file the person wants to receive, not for every
    file you touched.
 3. **Secrets go through the safe.** Never ask for a token in the chat, never print one, never write one into a file.

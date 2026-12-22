@@ -357,6 +357,7 @@ Run only trusted cells. The machine agent treats notebook routes as terminal acc
 | Variable | Meaning |
 | --- | --- |
 | `RUNTIME_STAND_DOMAIN`, `RUNTIME_DOCS_HOST`, `RUNTIME_PLATFORM_HOST`, `RUNTIME_DOCS_READER_PATH` | what an agent may open in its right pane: feature stands, published documents and boards, the platform's reader ; a turn's cards for the stands and published pages it made are told by the same hosts |
+| `RUNTIME_HUB_DOCS_URL`, `RUNTIME_HUB_DOCS_OLD_HOSTS` | where the hub's documents are read, before the slug (`https://hub.example.com/agents/docs/`; `none`: the hub keeps none), and the hosts whose `/a/<slug>` is one of them, comma-separated. The hub names both to the machine by itself ([Documents and boards](hub/docs.md#the-address-of-a-document)) and its word wins; set the first by hand only for a hub too old to say it, and the agents are then told to publish documents through it |
 | `RUNTIME_BOARDS_CLI` | the boards CLI an agent reads a board with (`<cli> read <link>`), named on a board a message points at (unset: only the link) |
 | `RUNTIME_GITLAB_HOSTS`, `RUNTIME_TASK_KEY_RE`, `RUNTIME_TASK_EXAMPLES` | GitLab servers (comma-separated) and the tracker's task keys a pane tab may show; a `!12` in a chat opens a merge request only of these servers, which are asked with the tokens below whether it exists |
 | `RUNTIME_GITLAB_API_ORIGIN` | for tests: the origin the GitLab API is read from instead of `https://<host>` |

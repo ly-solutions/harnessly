@@ -46,6 +46,25 @@ The public addresses go to the machines with the environment's apps, as `${insta
 itself keeps calling `HUB_BOARDS_URL` / `HUB_ARTIFACTS_URL`, which may be an address inside the cluster. An installation
 without an address has no such app; with one, every organization has the app with no setting up.
 
+### The address of a document
+
+A document is read at `<HUB_PUBLIC_URL>/agents/docs/<slug>`. The machines learn it from the hub and need no variable of
+their own:
+
+- the answer to a publish has it as `url`; `harnessly docs publish` prints it first, and `--json` has it too;
+- the hub says it with every `hello` of a machine's link ([api](api.md#operations-hub--agent)): `docs.reader` is the
+  address before the slug, empty while the hub keeps no documents, and `docs.oldHosts` are the hosts whose `/a/<slug>` is
+  the same document (`HUB_DOCS_LEGACY_HOSTS` and `HUB_ARTIFACTS_PUBLIC_URL`). The agent keeps it in `hub-docs.json` of its
+  data folder, and the runtime takes it within seconds: the pane, the cards of a turn and what the agents are told of
+  documents follow it.
+
+An older hub says neither. The machine then takes the documents host it was given (`RUNTIME_DOCS_HOST`,
+`ARTIFACTS_URL`), else the same path on its hub's address; `RUNTIME_HUB_DOCS_URL` sets it by hand.
+
+Every agent is told one rule wherever documents can be published: a report, a plan or an analysis for the person is
+published and shown by its address, and a .md is only the source. Where the hub keeps none, nothing tells an agent to
+publish.
+
 ### Rights for the documents service
 
 The documents service knows the person from the platform's token (`sub`), and the hub keeps who has access. The

@@ -24,9 +24,10 @@ it. An address the agent writes in its answer is a chip in the text, not an open
 |---|---|---|
 | The agent's `open <tab> <target>` / `open show` | `internal/coreapi/layoutapi` `cliPanel`, applied by `web/app/next/bindings/right-pane.tsx` | On a chat's page: its tab in front, the pane comes out (not on a phone) |
 | The same beside a design or an app's space, the pane shut | `requestsOf` in `web/app/next/features/pane/intents.ts` | Its tab behind with a dot; the pane stays shut |
-| The same `open` again within 10 minutes | `paneauto.Repeated` | Nothing; the agent is told it was already opened |
+| The same `open` again within 10 minutes | `paneauto.Repeated` | Nothing; the agent is told it was already opened. A quiet tab of a design or a document is no such `open`: the first `open` of it brings that tab forward |
+| The agent's `open` of a word that is no address | `internal/hlcli` `openByName` | The file of that path, or the document published from this machine under that slug; anything else is refused at once, and no tab is kept |
 | A design file the agent writes | `internal/paneauto` `Detect` (auto) | Its tab behind with a dot; the pane does not come out |
-| A document or board the agent publishes (`artifact publish`, `board create`) | `internal/paneauto` `Detect` (auto) | Its tab behind with a dot; the pane does not come out |
+| A document or board the agent publishes (`harnessly docs publish`, `artifact publish`, `board create`) | `internal/paneauto` `Detect` (auto) | Its tab behind with a dot; the pane does not come out |
 | The same document published again | `internal/paneauto` (auto, reload) | The tab that shows it reloads; nothing opens |
 | The agent's browser tool (`chrome_*`) | `internal/paneauto` `Detect` (auto) | Nothing by default; with «Браузер агента» on, the agent's browser tab behind with a dot |
 | The agent's `open` of a stand or a dev server (the `browser` tab) | `planIntents` in `web/app/next/features/pane/intents.ts` | Nothing by default: its card in the chat opens it on a click; with «Браузер агента» on, as any `open` |
@@ -43,6 +44,15 @@ The person can turn off even the quiet tabs, or some kinds of them: Settings →
 and, under it, the design it draws, documents and boards, the agent's browser, files it hands over (one synced key,
 `hl:pane-auto-open`: `0` off, absent the defaults (all on but the agent's browser), a JSON record of the kinds otherwise).
 
+## A report left in a file
+
+A text for the person belongs in a document, which has an address, comments and a place in «Документы»; a .md opened by
+its path is seen on this machine only. When the agent opens a .md or .html by its path alone, the file opens as asked, and
+the answer has one more line for the agent: how to publish it (`cmd/runtime/doc_hint.go`). The line is given only when the
+hub keeps documents, and only for a file outside a repository, or one git does not track that is no README, changelog or
+instruction and not in the project's `docs/` or build folders. `harnessly open files <path>` names the file itself and
+gets no line. Nothing is published by itself.
+
 ## Kinds of addresses
 
 One set of rules (`internal/panel` `Targets.Classify`) tells every address, for the agent's `open`, for the chips the
@@ -51,12 +61,15 @@ person clicks and for the runtime's own opening. The chat's cards for documents 
 
 | Kind | Exact pattern | Opens in |
 |---|---|---|
-| Document | `https://<docs host>/a/<slug>` or `https://<platform host><reader path><slug>` (`/agents/docs/<slug>`) | the documents tab |
+| Document | `https://<hub>/agents/docs/<slug>` of the machine's own hub, `https://<docs host>/a/<slug>` or `https://<platform host><reader path><slug>` (`/agents/docs/<slug>`) | the documents tab |
 | Board | `https://<boards host>/b/<slug>` (`?k=<key>` keeps the board's own frame) | the documents tab |
 | Stand | `https://<one label><stand domain>/…` (`stand-1.preview.example.org`), no port; `ai-…` and `auth` are not stands | the browser |
 | Dev server | `http(s)://localhost:<port>`, `127.0.0.1`, `0.0.0.0`, `[::1]`, a bare port | the browser |
 | Merge request, commit | `https://<GitLab host>/<project>/-/merge_requests/<n>`, `/-/commit/<sha>`; GitHub pull requests, commits and issues | the GitLab tab |
 | Task | a tracker key (`PROJ-12`) or `https://<tracker host>/issue/<key>` | the task tab |
+
+The hub names its reader to the machine by itself ([Documents and boards](hub/docs.md#the-address-of-a-document)), so a
+document opens with no address of a documents service set on the machine. No other host's `/agents/docs/…` is a document.
 
 In the web pane a document and a board have one place: the tab of the «Документы» app
 (`harnessly.docs`) and of the «Доски» app (`harnessly.boards`), one tab per app, which comes forward with the object

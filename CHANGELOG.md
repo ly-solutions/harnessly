@@ -184,6 +184,14 @@ All notable changes to this project are documented here. The format follows
   an export of the machine does.
 - A PDF of a deck whose boards do not print as they show is made of pictures; the export says so now: the text of the
   slides cannot be selected or searched in it.
+- What an agent writes for a person becomes a document of «Документы», not a .md on one machine. A machine of a hub
+  needs no variable of its own for it: the hub says where its documents are read, `harnessly docs publish` always prints a
+  working address (`--json`: `url`), the chat makes its card and the pane opens the document itself. Every agent (Claude
+  Code, Codex, Antigravity) gets one rule on documents wherever the hub keeps them, and none where it does not.
+- `harnessly open` takes the hub's address of a document, its old `/a/` address and the slug of a document published from
+  the machine. A target that is neither an address, a file nor a document is refused in plain words instead of kept as a
+  tab, and no refusal names an empty host. `open` of a document just published brings its quiet tab forward. For a report
+  opened as a local file the agent is told in a line how to publish it; nothing is published by itself.
 - Exports of a Sinopia deck keep what the slides show. A PDF of a deck of seven slides and more no longer loses pages under
   the word "done"; a PowerPoint embeds whole fonts of the slides' weights (digits, % and quotes were missing) and shows a
   slide at rest; an HTML keeps web fonts, videos, inner frames and links; an export says what the file goes without.

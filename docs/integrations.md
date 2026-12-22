@@ -107,7 +107,9 @@ into the runtime, so an offline install has them. `skills/sync.sh` updates the c
 ```
 
 Every agent also gets a short workspace prompt (Claude as a system-prompt file, Codex as developer instructions): where
-it is, the `harnessly` command, and the `artifacts` and `boards` commands when those services are set. A deployment can
+it is, the `harnessly` command, how a document for the person is published (through the hub, or with `artifacts` on a
+machine without one; nothing where no documents are kept), and the `artifacts` and `boards` commands when those services
+are set. A deployment can
 replace it with its own `RUNTIME_WORKSPACE_PROMPTS_FILE`.
 
 Two things about Codex in a container:
@@ -141,8 +143,9 @@ harnessly tab list|create|send|status|result|close
 ```
 
 `open` works with the page closed: the request waits with the conversation. Documents and boards open when their address
-is on the servers you configured (`RUNTIME_ARTIFACTS_URL`, `RUNTIME_BOARDS_URL`), a dev server by its port; an address
-the pane may not open is refused with the reason. `--json` prints the runtime's answer, `-w` picks the workspace.
+is the machine's own hub or a server you configured (`RUNTIME_ARTIFACTS_URL`, `RUNTIME_BOARDS_URL`), a document
+published from this machine by its slug too, a dev server by its port. What the pane may not open, and a file that is not
+there, is refused with the reason. `--json` prints the runtime's answer, `-w` picks the workspace.
 
 ## In the page
 
