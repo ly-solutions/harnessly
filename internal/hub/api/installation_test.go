@@ -94,6 +94,9 @@ func TestTheHubsOwnMachineIsToldWhenItIsClaimed(t *testing.T) {
 	if r := anna.Do("POST", "/api/spaces/"+space+"/machines/local", map[string]any{}); r.Code != 200 {
 		t.Fatal(r)
 	}
+	// The claim ends the link that was nobody's; the agent dials again, as the machine of its owner.
+	a.WaitClosed()
+	a.Connect()
 	s.Eventually("env.set", func() bool { return len(a.Calls(hubproto.OpEnvSet)) > 0 })
 }
 
