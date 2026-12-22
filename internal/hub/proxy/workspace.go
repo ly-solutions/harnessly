@@ -430,6 +430,14 @@ func (s *Service) workspaceSettings(r *http.Request, u store.User) (map[string]a
 	delete(cfg, "basePath")
 	delete(cfg, "platformApi")
 	cfg["hubUrl"] = s.cfg.PublicURL
+	// The hub answers this page's documents itself (serveDocs), so where they are read is the hub's word, whatever the home
+	// machine knows of it: without it a link to a document was a plain site.
+	s.mu.Lock()
+	reader := s.docsReader
+	s.mu.Unlock()
+	if reader != "" {
+		cfg["readerUrl"] = reader + "{slug}"
+	}
 	// Only the hub can supply workspace UI or enable access requests. Never
 	// inherit either value from the machine that happened to answer first.
 	delete(cfg, "workspaceExtension")

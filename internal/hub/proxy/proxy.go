@@ -166,6 +166,7 @@ type Service struct {
 	// docs answers the workspace's documents under docsPrefix (UseDocs); nil: the machines answer.
 	docs       http.Handler
 	docsPrefix string
+	docsReader string
 	// voiceTakes: HUB_VOICE_TAKES.
 	voiceTakes bool
 	blobs      *dbblobs.Blobs

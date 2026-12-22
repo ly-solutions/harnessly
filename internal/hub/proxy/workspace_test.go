@@ -345,6 +345,24 @@ func TestWorkspaceDocumentsAreAnsweredByTheHub(t *testing.T) {
 	}
 }
 
+// The page tells the hub's documents by the hub's own reader, whatever its home machine says of one.
+func TestWorkspacePageNamesTheHubsReader(t *testing.T) {
+	for name, c := range map[string]struct {
+		opts []hubtest.Option
+		has  bool
+	}{
+		"documents": {[]hubtest.Option{fleetOn, hubtest.Env("HUB_DOCS", "on"), hubtest.Env("HUB_ARTIFACTS_URL", "https://docs.example.net"), hubtest.Env("HUB_ARTIFACTS_TOKEN", "a-token-of-the-test")}, true},
+		"none":      {[]hubtest.Option{fleetOn}, false},
+	} {
+		w := setupWorkspace(t, c.opts...)
+		r := w.owner.Do("GET", "/agents/", nil, navigate...)
+		want := `&#34;readerUrl&#34;:&#34;` + w.s.URL + `/agents/docs/{slug}&#34;`
+		if r.Code != 200 || strings.Contains(string(r.Body), want) != c.has {
+			t.Errorf("%s: the page's readerUrl: %s", name, r)
+		}
+	}
+}
+
 func TestWorkspaceDocumentsStayWithTheMachineWhenTheHubKeepsNone(t *testing.T) {
 	w := setupWorkspace(t, fleetOn)
 	if r := w.owner.Do("GET", "/agents/api/platform/docs/_status", nil); r.Code != 200 || !strings.HasPrefix(string(r.Body), w.homeName+" ") {

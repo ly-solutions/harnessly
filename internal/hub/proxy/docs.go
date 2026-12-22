@@ -17,10 +17,11 @@ import (
 var docsPath = regexp.MustCompile(`^/api/[A-Za-z0-9_-]+(/docs(?:/.*)?)$`)
 
 // UseDocs turns the hub's documents on for the workspace: h answers them under prefix (the documents' own platform
-// API prefix). nil leaves /docs to the machines, as before.
-func (s *Service) UseDocs(h http.Handler, prefix string) {
+// API prefix). nil leaves /docs to the machines, as before. reader is where a document is read, before its slug ("" while
+// the hub keeps none): the page tells the hub's documents by it.
+func (s *Service) UseDocs(h http.Handler, prefix, reader string) {
 	s.mu.Lock()
-	s.docs, s.docsPrefix = h, prefix
+	s.docs, s.docsPrefix, s.docsReader = h, prefix, reader
 	s.mu.Unlock()
 }
 

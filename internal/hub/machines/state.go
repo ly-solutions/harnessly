@@ -101,6 +101,15 @@ func oneOf(v string, allowed ...string) bool {
 	return false
 }
 
+// helloAsk is what a machine is told of the hub before it answers: the settings do not change while the hub runs, so once
+// per link is enough.
+func (s *Service) helloAsk() hubproto.HelloAsk {
+	if s.hubDocs == nil {
+		return hubproto.HelloAsk{}
+	}
+	return hubproto.HelloAsk{Docs: s.hubDocs()}
+}
+
 // connected is the routine of a fresh link (docs/hub/architecture.md, "Registration and Ed25519", step 5): hello, then
 // the events the hub wants, then the first look at the machine.
 func (s *Service) connected(l *link.Link, m store.Machine) {
@@ -110,7 +119,7 @@ func (s *Service) connected(l *link.Link, m store.Machine) {
 
 	var hello hubproto.Hello
 	hctx, hcancel := context.WithTimeout(ctx, helloTimeout)
-	err := l.CallInto(hctx, hubproto.OpHello, nil, &hello)
+	err := l.CallInto(hctx, hubproto.OpHello, s.helloAsk(), &hello)
 	hcancel()
 	if err != nil {
 		s.log.Warn("agent did not say hello, dropping the link", "machine", m.ID, "error", err)

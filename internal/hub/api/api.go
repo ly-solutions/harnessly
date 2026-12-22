@@ -636,7 +636,7 @@ func New(o Options) (*Hub, error) {
 		FleetFeatures: h.Features, EnvFeatures: envFeatures,
 		Config: cfg, DB: db, Auth: h.Auth, Spaces: h.Spaces, Reg: h.Registry, Tickets: h.Tickets, Limiter: o.Limiter, Log: log, Now: o.Now,
 		OnRevoked: func(machineID string) { px.Forget(machineID) }, OnClaimed: func() { h.EnvPush.Kick() }, Usage: usageSink, Budget: budgetSink, Env: envSink,
-		Provider: prov, Features: machineFeatures, Publisher: o.Publisher, Design: h.Design, Projects: &projreg.Service{DB: db, Log: log, Now: o.Now}, NoticeSlot: hubNoticeSlot{h}, Docs: h.Docs, Proposals: h.Env, TbotJoin: h.TbotJoin, APNs: apnsSink, Automations: hubAutomationsSink{h},
+		Provider: prov, Features: machineFeatures, Publisher: o.Publisher, Design: h.Design, Projects: &projreg.Service{DB: db, Log: log, Now: o.Now}, NoticeSlot: hubNoticeSlot{h}, Docs: h.Docs, HubDocs: h.Docs.Told, Proposals: h.Env, TbotJoin: h.TbotJoin, APNs: apnsSink, Automations: hubAutomationsSink{h},
 		History: historySink, Sources: sourcesSink, Switches: h.Switches, Notice: noticeOf(o.Mailer),
 	})
 	if cfg.Builders {
@@ -687,7 +687,7 @@ func New(o Options) (*Hub, error) {
 		}
 	})
 	// The workspace's documents are the hub's own: no machine has to be up to open one.
-	px.UseDocs(h.Docs.Handler(), h.Docs.Prefix())
+	px.UseDocs(h.Docs.Handler(), h.Docs.Prefix(), h.Docs.ReaderAddress())
 	// Inbox's urgent items ring the person's bell (behind hub-notices, as every hub news).
 	px.UseBell(func(ctx context.Context, userID, email, key, title, text, link string) bool {
 		return h.Notices.RingAs(ctx, userID, email, "bell", key, title, text, link)

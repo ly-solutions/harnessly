@@ -61,3 +61,22 @@ type DocReply struct {
 	Body     string `json:"body"`
 	Resolve  bool   `json:"resolve"`
 }
+
+// HelloAsk is what the hub says of itself when it asks a machine for its `hello`. An older agent reads none of it, an
+// older hub sends nothing: a field that is absent is not known.
+type HelloAsk struct {
+	Docs *HubDocs `json:"docs,omitempty"`
+}
+
+// HubDocs are the hub's documents as a machine is told of them.
+type HubDocs struct {
+	// Reader is the address a document's slug is put after to read it (https://hub.example.com/agents/docs/); "" for a hub
+	// that keeps no documents.
+	Reader string `json:"reader"`
+	// OldHosts are the hosts of the documents' older address, https://<host>/a/<slug>.
+	OldHosts []string `json:"oldHosts,omitempty"`
+}
+
+// HubDocsFile is where, in the folder of a hub link, the agent keeps HubDocs for the runtime; absent while the hub did
+// not say.
+const HubDocsFile = "hub-docs.json"
