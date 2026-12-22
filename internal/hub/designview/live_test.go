@@ -324,8 +324,8 @@ func TestLiveSlowReaderDoesNotHoldBackTheProject(t *testing.T) {
 // of all pages is given, live or pinned.
 func TestServeHidesTheSourcesOfHiddenPages(t *testing.T) {
 	files := deckFiles("<main class=\"board\">two</main>")
-	files["deck/project/canvas.json"] = `{"boards":["one","two"]}`
-	files["deck/project/pages/two.tsx"] = `export default () => null`
+	files["project/canvas.json"] = `{"boards":["one","two"]}`
+	files["project/pages/two.tsx"] = `export default () => null`
 	room := newMemRoom()
 	rev := room.commit(files)
 	v := liveView(t, map[string]*memRoom{"space": room}, 12)
