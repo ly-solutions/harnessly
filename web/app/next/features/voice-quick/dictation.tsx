@@ -62,7 +62,7 @@ const DictationQuick = ({ sub, setSub, onNavigate }: IBodyProps) => {
     value,
     label: t(`next.settings.voice.lang.${value}`),
   }));
-  const engines: IOption[] = engineChoices(keys).map((c) => ({
+  const engines: IOption[] = engineChoices(keys, voice).map((c) => ({
     value: String(c.value),
     label: c.label,
     sub: c.sub,

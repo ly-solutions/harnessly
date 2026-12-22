@@ -564,6 +564,7 @@
   "next.settings.voice.recognizer.local.sub": "Запись остаётся у вас",
   "next.settings.voice.recognizer.chatgpt": "Подписка ChatGPT (неофициально)",
   "next.settings.voice.recognizer.chatgpt.sub": "Слова появляются на паузах: запись уходит в OpenAI, пока вы говорите, и, похоже, хранится там 30 дней. Способ не документирован и может перестать работать",
+  "next.settings.voice.recognizer.chatgpt.subWhole": "Текст появится после остановки. OpenAI, похоже, хранит запись 30 дней. Способ не документирован и может перестать работать",
   "next.settings.voice.recognizer.chatgpt.noLogin": "Нужен вход в Codex по подписке: codex login",
   "next.settings.voice.recognizer.openai": "OpenAI gpt-4o-transcribe",
   "next.settings.voice.recognizer.openai.sub": "Облако OpenAI, принимает ваши слова как подсказку",

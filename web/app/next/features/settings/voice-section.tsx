@@ -218,9 +218,9 @@ const VoiceSection = ({
       <Group title={t('next.settings.voice.recognizer')} foot={t('next.settings.voice.recognizer.foot')}>
         <MenuRow
           label={t('next.settings.voice.recognizer.label')}
-          hint={t('next.settings.voice.recognizer.hint')}
+          hint={voice.engine === 'chatgpt' && !voice.live ? null : t('next.settings.voice.recognizer.hint')}
           value={voice.engine}
-          choices={engineChoices(speechKeys)}
+          choices={engineChoices(speechKeys, voice)}
           busy={voiceBusy}
           onPick={(value) => onVoiceEngine(value as VoiceEngineId)}
         />

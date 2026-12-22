@@ -28,6 +28,9 @@ describe('picking the ChatGPT plan', () => {
     expect(withVoiceEngine({ engine: 'local', words: [] }, 'chatgpt').live).toBe(true);
     expect(withVoiceEngine({ engine: 'chatgpt', words: [] }, 'chatgpt').live).toBeUndefined();
     expect(withVoiceEngine({ engine: 'chatgpt', words: [], live: false }, 'chatgpt').live).toBe(false);
+    // a no is kept while another model is picked
+    const no = withVoiceEngine({ engine: 'chatgpt', words: [], live: false }, 'local');
+    expect(withVoiceEngine(no, 'chatgpt').live).toBe(false);
     expect(withVoiceEngine({ engine: 'chatgpt', words: [] }, 'local')).toEqual({
       engine: 'local',
       words: [],
