@@ -89,6 +89,8 @@ func TestProfileReachAsksForTheModelsOnly(t *testing.T) {
 		switch {
 		case strings.HasPrefix(r.URL.Path, "/locked"):
 			w.WriteHeader(http.StatusUnauthorized)
+		case strings.HasPrefix(r.URL.Path, "/scoped"):
+			w.WriteHeader(http.StatusForbidden)
 		case strings.HasPrefix(r.URL.Path, "/nolist"):
 			http.NotFound(w, r)
 		default:
@@ -103,7 +105,7 @@ func TestProfileReachAsksForTheModelsOnly(t *testing.T) {
 	reach := profileReach(svc)
 	for _, c := range []struct{ name, url, want string }{
 		{"Good", srv.URL + "/v1", ""}, {"Locked", srv.URL + "/locked", "refuses its key"},
-		{"Nolist", srv.URL + "/nolist", ""}, {"Gone", gone + "/v1", "does not answer"},
+		{"Scoped", srv.URL + "/scoped", ""}, {"Nolist", srv.URL + "/nolist", ""}, {"Gone", gone + "/v1", "does not answer"},
 	} {
 		v, err := svc.Create(extproviders.Input{Name: c.name, BaseURL: c.url, API: extproviders.APIOpenAI, Models: []extproviders.Model{{ID: "m", Manual: true}}})
 		if err != nil {
@@ -113,6 +115,15 @@ func TestProfileReachAsksForTheModelsOnly(t *testing.T) {
 		if c.want == "" && got != "" || !strings.Contains(got, c.want) {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
+	}
+	// A provider whose key is a variable of its launch would be asked without it: it is not asked.
+	own := extproviders.Provider{API: extproviders.APIAnthropic, Env: []extproviders.EnvVar{{Name: "GATEWAY_TOKEN", Secret: true, Ref: "gateway"}}}
+	if !routedByEnv(own) {
+		t.Error("a provider with its own credential is asked")
+	}
+	own.Env = []extproviders.EnvVar{{Name: "ANTHROPIC_MODEL", Value: "m"}}
+	if routedByEnv(own) {
+		t.Error("a pinned model changes nothing about the way to the provider")
 	}
 	if got := reach(context.Background(), "kimi-code"); got != "" {
 		t.Errorf("a vendor's own profile was asked: %q", got)

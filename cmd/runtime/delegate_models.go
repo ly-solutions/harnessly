@@ -3,7 +3,7 @@ package main
 import (
 	"context"
 	"net/http"
-	"strings"
+	"slices"
 
 	"github.com/ly-solutions/harnessly/internal/delegation"
 	"github.com/ly-solutions/harnessly/internal/extproviders"
@@ -84,8 +84,9 @@ func (m *liveMachine) accountBlocked(p wire.Provider, profile bool) string {
 }
 
 // profileReach asks the provider the person added whether it answers, by its list of models: free, and nothing is kept.
-// A vendor's own profile and a sign-in are not asked. An address the person overrode in the launch variables is theirs
-// to know.
+// A vendor's own profile and a sign-in are not asked, nor a provider whose address or credential is in its launch
+// variables: the check would ask another address, or without the key. A 403 is no verdict, a key may be good for messages
+// and not for the list.
 func profileReach(svc *extproviders.Service) func(context.Context, string) string {
 	return func(ctx context.Context, profile string) string {
 		list, err := svc.Store.List()
@@ -96,10 +97,8 @@ func profileReach(svc *extproviders.Service) func(context.Context, string) strin
 			if extProfileID(p.ID) != profile && localCodexProfileID(p.ID) != profile {
 				continue
 			}
-			for _, v := range p.Env {
-				if strings.HasPrefix(v.Name, "ANTHROPIC_") {
-					return ""
-				}
+			if routedByEnv(p) {
+				return ""
 			}
 			c, err := svc.Reach(ctx, p.ID)
 			if err != nil || c.OK {
@@ -109,7 +108,9 @@ func profileReach(svc *extproviders.Service) func(context.Context, string) strin
 			case extproviders.CheckUnreachable:
 				return p.Host() + " does not answer"
 			case extproviders.CheckUnauthorized:
-				return p.Host() + " refuses its key"
+				if c.Status == http.StatusUnauthorized {
+					return p.Host() + " refuses its key"
+				}
 			case extproviders.CheckRejected:
 				return p.Host() + " answers with an error"
 			}
@@ -117,6 +118,14 @@ func profileReach(svc *extproviders.Service) func(context.Context, string) strin
 		}
 		return ""
 	}
+}
+
+// routedByEnv says whether a chat on the provider reaches it by its launch variables and not by the saved address and
+// key. One that goes through the runtime's proxy does not take such variables.
+func routedByEnv(p extproviders.Provider) bool {
+	return !p.Proxied() && slices.ContainsFunc(p.Env, func(v extproviders.EnvVar) bool {
+		return v.Secret || slices.Contains([]string{"ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_CUSTOM_HEADERS"}, v.Name)
+	})
 }
 
 // subagentModelRoutes is the standing model of a chat's subagents for the person's page: GET shows it, DELETE resets it.
