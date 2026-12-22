@@ -250,6 +250,55 @@ describe('Settings → Connections', () => {
       expect(write).not.toHaveBeenCalled();
   });
 
+  it('goes from the catalog tile to the form of that connector, and shows its QR code there', async () => {
+    const account = readSpec({
+      id: 'telegram-account',
+      kind: 'chat',
+      title: { en: 'Telegram account' },
+      signIn: { en: 'Two steps: the keys, then the QR code' },
+      fields: [{ id: 'apiId', type: 'number', label: { en: 'api_id' } }],
+    });
+    const mail = readSpec({ id: 'imap', kind: 'mail', title: { en: 'Mail (IMAP)' } });
+    stub.loadConnectors.mockResolvedValue(
+      ready({
+        catalog: [mail, account],
+        connections: [bot],
+        ruled: [],
+        hubAvailable: false,
+        hubConfigured: false,
+        hubWaiting: [],
+      }),
+    );
+    const image = 'data:image/png;base64,iVBORw0KGgo=';
+    stub.connectConnector.mockResolvedValue(
+      ready({
+        ...bot,
+        id: 'cx1',
+        connector: 'telegram-account',
+        name: 'Telegram',
+        account: 'Telegram',
+        hub: null,
+        next: { text: 'Scan the code in Telegram', url: '', image },
+      }),
+    );
+    const { container } = render(<ConnectionsPage machine="m" />);
+    await waitFor(() => expect(accountRows('Jira Work')).toHaveLength(2));
+    fireEvent.click(screen.getByRole('button', { name: 'Catalog' }));
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search services or paste a link…' }), {
+      target: { value: 'telegram' },
+    });
+    fireEvent.click(accountRows('Telegram account')[0]!);
+    // The chosen form is open at once, without the other connectors and other connections.
+    expect(screen.getByText('Two steps: the keys, then the QR code')).toBeTruthy();
+    expect(screen.queryByText('Mail (IMAP)')).toBeNull();
+    expect(container.querySelectorAll('.hx-cx-card')).toHaveLength(1);
+    expect(container.querySelector('.hx-cx-row__acts')).toBeNull();
+    fireEvent.change(screen.getByLabelText('api_id'), { target: { value: '1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+    expect(await screen.findByText('Scan the code in Telegram')).toBeTruthy();
+    expect(container.querySelector('img.hx-cx-row__qr')?.getAttribute('src')).toBe(image);
+  });
+
   it('lists CLI tools with their scopes and sign-in controls in the unified view', async () => {
     stub.loadCliConnections.mockResolvedValueOnce(
       ready([

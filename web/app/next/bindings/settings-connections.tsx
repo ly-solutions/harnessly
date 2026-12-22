@@ -382,11 +382,12 @@ const useConnectorSettings = (machine: MachineId) => {
     [state],
   );
 
-  const render = (mode?: 'catalog' | 'account' | 'waiting', accountId?: string) =>
+  const render = (mode?: 'catalog' | 'account' | 'waiting', accountId?: string, only?: string) =>
     state.k === 'absent' ? null : (
       <>
         <ConnectorsSection
           mode={mode}
+          only={only}
           accountId={accountId}
           ruled={state.k === 'ready' ? state.list.ruled : undefined}
           hubConfigured={state.k === 'ready' && state.list.hubConfigured}
@@ -636,7 +637,7 @@ const ConnectionsSettings = ({
               initialUrl={start}
               onOpenMcp={(id) => goTo({ kind: ROUTE.settings, section: 'connections', item: id })}
               renderNativeConnect={(url) => native(false, undefined, url)}
-              renderConnectorCatalog={() => connectors.render('catalog')}
+              renderConnectorCatalog={(id) => connectors.render('catalog', undefined, id)}
               renderMcpCustom={() => mcp.render(true)}
             />
           )

@@ -74,6 +74,10 @@ export interface IConnectorSpec {
   kind: TConnectorKind;
   title: string;
   summary: string;
+  /** How the sign-in goes when the form alone is not enough (keys first, then a QR code); '' when it is. */
+  signIn: string;
+  /** Why this machine cannot connect it, and who can change that; '' when it can. */
+  unavailable: string;
   fields: readonly IConnectorField[];
   /** Declared operations, not proof that this account is allowed to perform them. */
   tools?: readonly string[];
@@ -280,6 +284,8 @@ export const readSpec = (v: unknown): IConnectorSpec => {
     kind: kindOf(o.kind),
     title: word(o.title, 'spec.title'),
     summary: word(o.summary, 'spec.summary'),
+    signIn: word(o.signIn, 'spec.signIn'),
+    unavailable: word(o.unavailable, 'spec.unavailable'),
     fields: list(o.fields, 'spec.fields', readField),
     tools: list(o.tools, 'spec.tools', (v) => str(obj(v, 'tool').name, 'tool.name')),
     actions: list(o.actions, 'spec.actions', (v) => {
