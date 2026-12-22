@@ -24,7 +24,6 @@ import (
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/connections"
-	"github.com/ly-solutions/harnessly/internal/secrets"
 )
 
 // Secrets is where credentials are kept: the safe, by name (the shape of connections.Secrets).
@@ -65,6 +64,7 @@ type Service struct {
 	wake        chan struct{}
 	nextMu      sync.Mutex // guards what follows
 	shared      Keeper
+	leased      bool // shared is only for the credentials that are in it already (SetLeased)
 	on          func() bool
 	state       SyncState
 	next        time.Time
@@ -114,11 +114,13 @@ type stored struct {
 	// The marks of the sync (shared.go). Person is whose list this is, Machine a random name of this machine in the
 	// record. Shared are the servers the record names, Taken came from it, Private were here before the machine was this
 	// person's. Removed is when the person removed a shared one; Drop are those whose credentials are still to go.
-	Person  string               `json:"person,omitempty"`
-	Machine string               `json:"machine,omitempty"`
-	Shared  []string             `json:"shared,omitempty"`
-	Taken   []string             `json:"taken,omitempty"`
-	Private []string             `json:"private,omitempty"`
+	Person  string   `json:"person,omitempty"`
+	Machine string   `json:"machine,omitempty"`
+	Shared  []string `json:"shared,omitempty"`
+	Taken   []string `json:"taken,omitempty"`
+	Private []string `json:"private,omitempty"`
+	// Own are the servers of the record this machine has other credentials or another address for, and why (apart.go).
+	Own     map[string]string    `json:"own,omitempty"`
 	Removed map[string]time.Time `json:"removed,omitempty"`
 	Drop    []string             `json:"drop,omitempty"`
 }
@@ -727,7 +729,7 @@ func (s *Service) inspect(ctx context.Context, srv Server, header http.Header) (
 // applyCheck writes the outcome of inspect into srv.
 func (s *Service) applyCheck(srv *Server, tools []Tool, err error) {
 	srv.CheckedAt = s.now().UTC()
-	if srv.Problem == problemPaused {
+	if srv.Problem == problemPaused || srv.Problem == problemTwo {
 		srv.Problem = ""
 	}
 	switch {
@@ -744,6 +746,9 @@ func (s *Service) applyCheck(srv *Server, tools []Tool, err error) {
 		srv.State = StateUnreachable
 		if errors.Is(err, errPaused) {
 			srv.Problem = problemPaused
+		}
+		if errors.Is(err, errTwo) {
+			srv.Problem = problemTwo
 		}
 	}
 }
@@ -792,11 +797,9 @@ func (s *Service) authorize(ctx context.Context, srv Server, force bool) (http.H
 			return nil, err
 		}
 		headerVal := cr.Header
-		if cr.HeaderSafe != "" && !secrets.IntegrationCredential(cr.HeaderSafe) {
-			if raw, rerr := s.secrets.Reveal(cr.HeaderSafe); rerr == nil && strings.TrimSpace(raw) != "" {
-				if _, formatted, herr := headerOf(srv.HeaderName, raw); herr == nil {
-					headerVal = formatted
-				}
+		if raw, ok := s.valueOf(srv.ID, cr.HeaderSafe); ok {
+			if _, formatted, herr := headerOf(srv.HeaderName, raw); herr == nil {
+				headerVal = formatted
 			}
 		}
 		if headerVal == "" || srv.HeaderName == "" {
@@ -861,6 +864,13 @@ func (s *Service) Remove(id string) error {
 	case k != nil && m.shared:
 		// The file's change below marks the removal; the sync takes the credentials out of the safe.
 		old, _ = parseCred(s.lastSeen(id))
+		if m.private {
+			err = k.DropFile(secretName(id))
+		}
+		if !s.Following() && s.heldOf(id) != nil {
+			// Only this machine forgets the service: the renewal the others wait for still goes to them (Tend).
+			_ = s.settleHeld(k, m.person, id)
+		}
 	case k != nil && m.private:
 		old, _ = s.readCred(id)
 		err = k.DropFile(secretName(id))
@@ -869,7 +879,11 @@ func (s *Service) Remove(id string) error {
 		err = s.removeSecret(id)
 	}
 	if err == nil {
-		s.forgetSignIn(id)
+		if m.shared && !s.Following() {
+			s.forgetMemory(id)
+		} else {
+			s.forgetSignIn(id)
+		}
 	}
 	lock.Unlock()
 	if err != nil {
@@ -896,6 +910,7 @@ func (s *Service) Remove(id string) error {
 		}
 	}
 	f.Servers = slices.DeleteFunc(f.Servers, func(x Server) bool { return x.ID == id })
+	f.Own = withOwn(f.Own, id, "")
 	return s.writeAll(f)
 }
 

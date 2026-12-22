@@ -350,8 +350,9 @@ func TestMCPLeftWords(t *testing.T) {
 		t.Setenv("RUNTIME_LOCALE", lang)
 		seen := map[string]bool{mcpLeftWhy(mcpconn.Left{}, true): true}
 		for _, r := range []string{mcpconn.StayPrivate, mcpconn.StayAgent, mcpconn.StayProgram, mcpconn.StayAddress, mcpconn.StayFile, mcpconn.StayClaude,
-			mcpconn.StaySignIn, mcpconn.StayClash, mcpconn.StayHeld, mcpconn.StayNoSecret, mcpconn.StayNoProgram, mcpconn.StayNewer} {
-			w := mcpLeftMessage(mcpconn.Left{Reason: r, Program: "npx"}, false)
+			mcpconn.StaySignIn, mcpconn.StayClash, mcpconn.StayHeld, mcpconn.StayNoSecret, mcpconn.StayNoProgram, mcpconn.StayNewer,
+			mcpconn.StayTwo, mcpconn.StayNamed} {
+			w := mcpLeftMessage(mcpconn.Left{Reason: r, Program: "npx", Secret: "deploy"}, false)
 			if seen[w] {
 				t.Errorf("%s: %s has no words", lang, r)
 			}

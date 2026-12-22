@@ -29,13 +29,15 @@ import (
 
 // moveHub is a machine's agent before the real broker of the hub's safe, over a fake server.
 type moveHub struct {
-	mu     sync.Mutex
-	kv     *secretstest.MemKV
-	owner  agent.SafeAnswer
-	older  bool   // a hub of before: no who, no New, no limits
-	away   bool   // no answer
-	code   string // what every read is refused with
-	writes int    // of a new or changed secret, harnessly's own records aside
+	mu    sync.Mutex
+	kv    *secretstest.MemKV
+	owner agent.SafeAnswer
+	older bool // a hub of before: no who, no New, no limits
+	// noLeases: the hub is of before the leases of the sign-ins.
+	noLeases bool
+	away     bool   // no answer
+	code     string // what every read is refused with
+	writes   int    // of a new or changed secret, harnessly's own records aside
 	// stop, when not zero, is the write from which on the hub is away.
 	stop int
 	// before runs before each write, outside the lock.
@@ -62,6 +64,7 @@ func (h *moveHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	away, older, owner, code, before := h.away, h.older, h.owner, h.code, h.before
+	owner.Leases = !h.noLeases
 	if req.Op == hubproto.SecretsRead && h.reading != nil && !h.reading(req.Name) {
 		away = true
 	}
@@ -85,6 +88,27 @@ func (h *moveHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if before != nil && req.Op == hubproto.SecretsWrite {
 		before(req.Name)
+	}
+	if req.Op == hubproto.SecretsLease || req.Op == hubproto.SecretsSwap || req.Op == hubproto.SecretsRelease {
+		var ans agent.SafeAnswer
+		var err error
+		switch path := moveFolder + req.Name; {
+		case !owner.Leases || req.Person == "" || !secrets.ValidName(req.Name):
+			refuse(secrets.ReasonFailed, "")
+			return
+		case req.Op == hubproto.SecretsLease:
+			ans.Lease, err = h.kv.Lease(r.Context(), path, req.Holder, req.Force)
+		case req.Op == hubproto.SecretsSwap:
+			err = h.kv.Swap(r.Context(), path, req.Holder, req.Data)
+		default:
+			err = h.kv.Release(r.Context(), path, req.Holder)
+		}
+		if err != nil {
+			refuse(secrets.ReasonOf(err), "")
+			return
+		}
+		secretJSON(w, http.StatusOK, ans)
+		return
 	}
 	names, data, err := hubsafe.New(h.kv, "h", nil).Do(r.Context(), "ann", req)
 	if err != nil {
@@ -520,7 +544,7 @@ func TestWhatIsNotAPersonsSecretIsTreatedByItsKind(t *testing.T) {
 	if got := strings.Join(onHub, " "); got != "app/tracker/other app/tracker/token mcp-agent-tracker-key plain" {
 		t.Fatalf("on the hub: %s", got)
 	}
-	if got := leftOf(v); fmt.Sprint(got) != fmt.Sprint(map[string]string{"login": "sign-in ", "app/tracker/other": "clash here,hub"}) || v.Stays != 3 {
+	if got := leftOf(v); fmt.Sprint(got) != fmt.Sprint(map[string]string{"login": "sign-in ", "app/tracker/other": "clash here,hub"}) || v.Stays != 2 { // the connector's and the agent's server's: an MCP service has its own list
 		t.Fatalf("left %v, stays %d", got, v.Stays)
 	}
 	if h.has("app/tracker/other") != "app-hub" || h.has("mcp-agent-tracker-key") != "other-agent-key" || usedValue(t, d, "mcp-agent-tracker-key") != "agent-key" {

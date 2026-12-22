@@ -57,6 +57,12 @@ func restarted(t *testing.T, d deps) deps {
 	safesMu.Lock()
 	delete(safesFor, d.CLI)
 	safesMu.Unlock()
+	connsMu.Lock()
+	delete(connsFor, d.CLI)
+	connsMu.Unlock()
+	mcpsMu.Lock()
+	delete(mcpsFor, d.CLI)
+	mcpsMu.Unlock()
 	return d
 }
 

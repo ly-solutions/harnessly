@@ -86,7 +86,7 @@ func (w *world) serve(rw http.ResponseWriter, r *http.Request) {
 			w.mu.Lock()
 			defer w.mu.Unlock()
 			a := r.Header.Get("Authorization")
-			return a == "Bearer "+w.access && !w.revoked || a == "Bearer typed"
+			return a == "Bearer "+w.access && !w.revoked || a == "Bearer typed" || a == "Bearer other"
 		}}).ServeHTTP(rw, r)
 		return
 	}
@@ -128,6 +128,10 @@ type machine struct {
 	handed bool
 	since  time.Time
 	older  bool
+	// left: the machine is in no hub any more.
+	left bool
+	// local: the safe of the machine is its own file.
+	local bool
 
 	mu    sync.Mutex
 	files map[string]string
@@ -160,7 +164,11 @@ func (m *machine) restart() {
 		return res, nil
 	})}
 	s.MachineName = func() string { return "box-" + filepath.Base(m.dir) }
-	s.SetShared(m)
+	if m.local {
+		s.SetLeased(m)
+	} else {
+		s.SetShared(m)
+	}
 	m.svc = s
 }
 
@@ -182,6 +190,9 @@ func (m *machine) reach() error {
 func (m *machine) path(name string) string { return m.person + "/" + name }
 
 func (m *machine) hubRead(name string) (string, error) {
+	if m.left {
+		return "", ErrLeft
+	}
 	if err := m.reach(); err != nil {
 		return "", err
 	}
@@ -200,6 +211,9 @@ func (m *machine) hubWrite(name, value string) error {
 }
 
 func (m *machine) Put(name, value string) error {
+	if m.local {
+		return m.PutFile(name, value)
+	}
 	if err := m.hubWrite(name, value); err != nil {
 		return err
 	}
@@ -207,6 +221,9 @@ func (m *machine) Put(name, value string) error {
 }
 
 func (m *machine) Reveal(name string) (string, error) {
+	if m.local {
+		return m.ReadFile(name)
+	}
 	if v, ok := m.cached[name]; ok {
 		return v, nil
 	}
@@ -225,6 +242,9 @@ func (m *machine) Remove(name string) error {
 }
 
 func (m *machine) Who() (Owner, error) {
+	if m.left {
+		return Owner{}, ErrLeft
+	}
 	if m.older {
 		return Owner{}, ErrOlderHub
 	}
@@ -255,6 +275,19 @@ func (m *machine) Kept() (map[string]bool, error) {
 	return out, err
 }
 func (m *machine) Fresh(name string) (string, error) { return m.hubRead(name) }
+
+func (m *machine) Read(name string) (string, error) {
+	if v, ok := m.cached[name]; ok {
+		return v, nil
+	}
+	return m.hubRead(name)
+}
+
+// Common: a name that is in the machine's file as well is its own.
+func (m *machine) Common(name string) bool {
+	_, err := m.hubRead(name)
+	return err == nil && !m.InFile(name)
+}
 
 func (m *machine) Raise(person, name string) error {
 	v, err := m.ReadFile(name)

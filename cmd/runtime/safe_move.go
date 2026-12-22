@@ -18,6 +18,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/gate"
 	"github.com/ly-solutions/harnessly/internal/hubproto"
 	"github.com/ly-solutions/harnessly/internal/locale"
+	"github.com/ly-solutions/harnessly/internal/mcpconn"
 	"github.com/ly-solutions/harnessly/internal/sameorigin"
 	"github.com/ly-solutions/harnessly/internal/secrets"
 	"github.com/ly-solutions/harnessly/internal/settingsctl"
@@ -34,9 +35,10 @@ import (
 //
 // The move copies: a secret of the file goes to the hub under its own name, with its limits in the same write. A name the
 // hub has with another value (or other limits) is written over in neither place; this machine goes on using its own until
-// the person chooses. What does not go: the credentials of connectors and MCP servers, sign-ins of a Claude subscription,
-// everything that was here before the machine became this person's. The keys of the API accounts and the credentials of the
-// connections go with their own lists (extproviders.Shared, connections.Service), which know which of them may.
+// the person chooses. What does not go: the sign-ins of connectors, those of a Claude subscription, everything that was
+// here before the machine became this person's. The keys of the API accounts and the credentials of the connections and of
+// the MCP services go with their own lists (extproviders.Shared, connections.Service, mcpconn.Service), which know which of
+// them may. An MCP service with two values is one of the names that wait for the choice; its list holds it (mcpconn.Two).
 //
 // The order makes any step a safe one to stop at: the copies, the names that stay (hub-move.json), the person's choice,
 // the switch. Until the switch the machine works from its file, and a second press finds the copies equal and goes on.
@@ -65,7 +67,8 @@ const (
 	heldLimits   = "limits"     // the same value for other projects or sites
 	heldPrivate  = "private"    // here before the machine became this person's
 	heldSignIn   = "sign-in"    // a sign-in of a Claude subscription
-	heldMachine  = "machine"    // of a connector or an MCP server of this machine
+	heldMachine  = "machine"    // of a connector, or of an MCP service, whose own list says what goes and what stays
+	heldInHub    = "in-hub"     // after the way back: a sign-in of an MCP service that goes on being used from the hub
 	heldAccount  = "account"    // an API account's own key; the accounts' sync gives it a name of its own
 	heldUnread   = "unreadable" // the file does not open it
 	heldNoLimits = "no-limits"  // the hub would drop its limits
@@ -177,9 +180,14 @@ func putTimes(local *secrets.Store) map[string]int64 {
 func (m *safeMove) renewed(local *secrets.Store) {
 	put := putTimes(local)
 	for name, at := range maps.Clone(m.Same) {
-		if put[name] > at {
-			m.hold(name, heldClash, true)
+		if put[name] <= at {
+			continue
 		}
+		if _, service := secrets.MCPCredential(name); service {
+			m.hold(name, heldMachine, true) // its list compares the two (mcpconn)
+			continue
+		}
+		m.hold(name, heldClash, true)
 	}
 }
 
@@ -213,6 +221,10 @@ func (m *safeMove) stays(local *secrets.Store, name string, onHub bool) (was, ch
 	case held && (h.Reason == heldMachine || h.Reason == heldAccount || h.Reason == heldPrivate && secrets.IsAppName(name)):
 		return false, false // these stay with every new value already
 	case refuseSignIn(value) != nil:
+		if _, service := secrets.MCPCredential(name); service {
+			m.hold(name, heldMachine, onHub) // the list of the services says why it stays
+			return false, true
+		}
 		if held && h.Reason == heldSignIn && h.OnHub == onHub {
 			return false, false
 		}
@@ -361,14 +373,15 @@ type safePlaceView struct {
 	// Handed: the machine was somebody else's before.
 	Handed bool       `json:"handed,omitempty"`
 	Left   []safeLeft `json:"left"`
-	// Stays is how many credentials of connectors and MCP servers stay on the machine.
+	// Stays is how many credentials stay on the machine by their kind: the sign-ins of connectors and the keys of the
+	// servers in the agents' own settings. The MCP services say themselves which of them stay (mcpSyncView).
 	Stays int `json:"stays,omitempty"`
 }
 
 func (v safePlaceView) lines() []string {
 	out := []string{v.Message}
 	if v.Stays > 0 {
-		out = append(out, locale.Pick("Sign-ins of connectors and MCP servers stay on this machine.", "Входы коннекторов и MCP-серверов остаются на этой машине."))
+		out = append(out, locale.Pick("Sign-ins of connectors and keys of the agents' own servers stay on this machine.", "Входы коннекторов и ключи серверов из настроек агентов остаются на этой машине."))
 	}
 	for _, l := range v.Left {
 		line := locale.Pick("Stays here: ", "Остаётся здесь: ") + l.Name + ". " + l.Message
@@ -402,8 +415,8 @@ func (m *safeMover) place() (v safePlaceView, ok bool) {
 		v.State, v.Message = safeByLine, lineWords
 	case mode == safeModeHub:
 		v.State = safeOnHub
-		v.Message = locale.Pick("The safe of this machine is the hub's: your keys, API accounts and connections are the same on all your machines.",
-			"Сейф этой машины — сейф хаба: ключи, API-аккаунты и подключения одинаковы на всех ваших машинах.")
+		v.Message = locale.Pick("The safe of this machine is the hub's: your keys, API accounts, connections and MCP services are the same on all your machines.",
+			"Сейф этой машины — сейф хаба: ключи, API-аккаунты, подключения и MCP-сервисы одинаковы на всех ваших машинах.")
 		v.CanReturn = !(s.Applied && s.Installation.Locked)
 	case !served && s.Installation != nil && s.Installation.From == hubproto.FromInstallation && s.Installation.Value == safeModeLocal:
 		v.State, v.Message = safeNone, locale.Pick("The installation keeps the safe of this machine in its own file.", "Установка оставляет сейф этой машины в её файле.")
@@ -419,8 +432,8 @@ func (m *safeMover) place() (v safePlaceView, ok bool) {
 			"Этой машиной управляет её кластер. Её администратор разрешает сейф хаба строкой "+s.NeedsLine+"=on.")
 	default:
 		v.State, v.CanMove = safeOffer, true
-		v.Message = locale.Pick("The safe of this machine is its own file: the keys, API accounts and connections you add here do not reach your other machines, and theirs do not come here.",
-			"Сейф этой машины — её собственный файл: ключи, API-аккаунты и подключения, добавленные здесь, не попадают на другие ваши машины, а их — сюда.")
+		v.Message = locale.Pick("The safe of this machine is its own file: the keys, API accounts, connections and MCP services you add here do not reach your other machines, and theirs do not come here.",
+			"Сейф этой машины — её собственный файл: ключи, API-аккаунты, подключения и MCP-сервисы, добавленные здесь, не попадают на другие ваши машины, а их — сюда.")
 	}
 	return v, true
 }
@@ -470,7 +483,9 @@ func (m *safeMover) known() *safePlaceView {
 			continue // removed and put again: it is the same everywhere now
 		}
 		if h.Reason == heldMachine {
-			v.Stays++
+			if _, service := secrets.MCPCredential(name); !service && !strings.HasPrefix(name, "mcp-client-") {
+				v.Stays++
+			}
 			continue
 		}
 		v.Left = append(v.Left, safeLeft{ID: name, Name: heldTitle(name, titles), Reason: h.Reason, Message: heldMessage(name, h), Choices: h.choices()})
@@ -478,6 +493,7 @@ func (m *safeMover) known() *safePlaceView {
 			v.Left[len(v.Left)-1].Choices = []string{}
 		}
 	}
+	v.Left = append(v.Left, servicesLeft(mcpFor(m.d), j.Person, v.Place == safeModeHub)...)
 	if v.State != safeOffer {
 		return &v
 	}
@@ -487,6 +503,40 @@ func (m *safeMover) known() *safePlaceView {
 			"Прошлый перенос не закончился: здесь ничего не изменилось, следующее нажатие продолжит с того же места.")
 	}
 	return &v
+}
+
+// servicesLeft are the MCP services with another sign-in or address here than on the person's other machines, and, on a
+// machine that went back to its file, those whose sign-in stays in the hub's safe.
+func servicesLeft(ms *mcpconn.Service, person string, onHub bool) []safeLeft {
+	var out []safeLeft
+	for _, t := range ms.Twos(person) {
+		l := safeLeft{ID: "mcp-" + t.ID, Name: t.Name, Reason: heldClash, Choices: []string{useHub}}
+		if t.Here {
+			l.Choices = []string{useHere, useHub}
+		}
+		wait := ""
+		if t.Found {
+			wait = locale.Pick(" Until then its sign-in is not renewed here: the other one may have followed it. If it did, only the other one works: take that one when in doubt.", " До этого вход здесь не продлевается: другой мог быть получен уже после него. Тогда работает только тот, другой: если сомневаетесь, выберите его.")
+		}
+		switch {
+		case onHub:
+			l.Message = locale.Pick("Your other machines have another sign-in or address for this service. Neither is changed: each goes on with its own until you choose. This machine's would replace theirs on all your machines; theirs would be used here, and this machine's own would be removed.",
+				"На других ваших машинах у этого сервиса другой вход или адрес. Ни один не изменён: пока вы не выберете, каждая пользуется своим. Вход этой машины заменит их на всех ваших машинах; их вход заменит здешний, а здешний удалится.") + wait
+		default:
+			l.Reason, l.Choices = heldDiffers, []string{}
+			l.Message = locale.Pick("This machine uses its own sign-in and address for this service; your other machines have another one.", "У этого сервиса здесь свой вход и адрес; на других ваших машинах другой.")
+			if t.Found {
+				l.Message += locale.Pick(" It is not renewed here, since the other one may have followed it: sign in to the service again.", " Здесь он не продлевается: другой мог быть получен уже после него. Войдите в сервис заново.")
+			}
+		}
+		out = append(out, l)
+	}
+	for _, x := range ms.InSafe() {
+		out = append(out, safeLeft{ID: "mcp-" + x.ID, Name: x.Name, Reason: heldInHub, Choices: []string{},
+			Message: locale.Pick("Its sign-in stays in the hub's safe and is used and renewed from there: a copy renewed apart would sign out your other machines. While the hub does not answer, the service may stop working until it does. To use the service without the hub, sign in to it again on this machine.",
+				"Вход в него остаётся в сейфе хаба, используется и продлевается оттуда: копия, продлённая отдельно, прервала бы вход на других ваших машинах. Пока хаб не отвечает, сервис может не работать. Чтобы пользоваться им без хаба, войдите в него заново на этой машине.")})
+	}
+	return out
 }
 
 func heldTitle(name string, connections map[string]string) string {
@@ -586,6 +636,8 @@ type passing struct {
 	// end of the look (settle): one that was cut short leaves no word on the apps' secrets behind.
 	join map[string]string
 	part []string
+	// two are the MCP services the hub has other credentials of.
+	two []string
 }
 
 // ours says whether a secret was put since the machine is this person's.
@@ -628,8 +680,34 @@ func (p *passing) same(name string) {
 	p.j.Same[name] = time.Now().UnixMilli()
 }
 
+// service looks at the credentials of an MCP service: they go with the list of the services, so here they are only
+// compared with what the hub has under the name already.
+func (p *passing) service(name, id string) error {
+	value, v, err := p.local.Peek(name)
+	if err != nil && secrets.ReasonOf(err) == secrets.ReasonNotFound {
+		return nil
+	}
+	p.j.hold(name, heldMachine, p.names[name])
+	if err != nil || !p.names[name] || !p.ours(v) {
+		return nil
+	}
+	switch theirs, _, err := p.hub.Peek(name); {
+	case err != nil && !secrets.OfOne(err):
+		return err
+	case err != nil:
+	case theirs == value:
+		p.same(name)
+	default:
+		p.two = append(p.two, id)
+	}
+	return nil
+}
+
 func (p *passing) plain(v secrets.View) error {
 	name := v.Name
+	if id, ok := secrets.MCPCredential(name); ok {
+		return p.service(name, id)
+	}
 	value, v, err := p.local.Peek(name)
 	switch secrets.ReasonOf(err) {
 	case secrets.ReasonNotFound:
@@ -646,11 +724,11 @@ func (p *passing) plain(v secrets.View) error {
 	}
 	if !p.names[name] {
 		switch {
-		case !p.ours(v):
-			p.j.hold(name, heldPrivate, false)
-			return nil
 		case secrets.MachineBound(name):
 			p.j.hold(name, heldMachine, false)
+			return nil
+		case !p.ours(v):
+			p.j.hold(name, heldPrivate, false)
 			return nil
 		case refuseSignIn(value) != nil:
 			p.j.hold(name, heldSignIn, false)
@@ -688,10 +766,10 @@ func (p *passing) plain(v secrets.View) error {
 		return nil
 	case p.j.Taken[name] != 0 && p.j.Taken[name] >= v.UpdatedAt:
 		return nil
-	case !p.ours(v):
-		p.j.hold(name, heldPrivate, true)
 	case secrets.MachineBound(name):
 		p.j.hold(name, heldMachine, true)
+	case !p.ours(v):
+		p.j.hold(name, heldPrivate, true)
 	case refuseSignIn(value) != nil:
 		p.j.hold(name, heldSignIn, true)
 	case p.account[name]:
@@ -831,6 +909,7 @@ func (m *safeMover) toHub() error {
 	began := time.Now()
 	p := &passing{j: j, local: sf.store.Local, hub: hub, owner: owner, handed: j.Handed, account: account, onHub: onHub, until: began.Add(safeMoveBudget),
 		join: map[string]string{}}
+	ms := mcpFor(m.d)
 	seen := map[string]int64{}
 	pass := func() error {
 		names, err := hub.Names()
@@ -859,6 +938,13 @@ func (m *safeMover) toHub() error {
 		if err == nil || p.onHub {
 			err = errors.Join(err, p.settle())
 		}
+		if err == nil {
+			err = ms.Differ(p.two)
+			p.two = nil
+		}
+		if p.onHub {
+			err = errors.Join(err, joinServices(ms, j, sf.store.Local))
+		}
 		return errors.Join(err, j.save(sf.dir))
 	}
 	if err := pass(); err != nil {
@@ -875,6 +961,9 @@ func (m *safeMover) toHub() error {
 		}
 		j.renewed(sf.store.Local)
 		p.onHub = true
+		if err := joinServices(ms, j, sf.store.Local); err != nil {
+			agent.Log("warn", "safe: the MCP services were not all joined with the hub's", agent.F{K: "error", V: err.Error()})
+		}
 	}
 	j.Step = stepMoved
 	// What was put into the file between the look at it and the switch.
@@ -883,6 +972,24 @@ func (m *safeMover) toHub() error {
 	}
 	agent.Log("info", "safe: moved to the hub", agent.F{K: "same", V: len(j.Same)}, agent.F{K: "held", V: len(j.Held)})
 	return m.settle(sf, j)
+}
+
+// joinServices makes the MCP services whose credentials the hub has the same of one with the hub's: the file's copy goes,
+// or a later renewal would leave a spent one behind.
+func joinServices(ms *mcpconn.Service, j *safeMove, local *secrets.Store) error {
+	var ids []string
+	for name := range j.Same {
+		if id, ok := secrets.MCPCredential(name); ok {
+			ids = append(ids, id)
+		}
+	}
+	err := ms.Joined(j.Person, ids)
+	for _, id := range ids {
+		if name := "mcp-" + id; !local.Has(name) {
+			delete(j.Same, name)
+		}
+	}
+	return err
 }
 
 // choose keeps the person's word on the place and puts it in force.
@@ -907,7 +1014,8 @@ func (m *safeMover) choose(sf *safe, place string) error {
 
 // toLocal is the way back: what this machine uses from the hub and its file lacks comes into the file, and the file is
 // the safe again. The hub keeps everything. anyway goes back although the hub does not answer: what only it has stays
-// there, out of this machine's reach.
+// there, out of this machine's reach. The sign-ins of the MCP services the person's other machines have too are not
+// copied: a refresh token that is good once would be spent twice (mcpconn.SetLeased).
 func (m *safeMover) toLocal(anyway bool) error {
 	end, err := m.begin()
 	if err != nil {
@@ -924,8 +1032,18 @@ func (m *safeMover) toLocal(anyway bool) error {
 	sf := safeFor(m.d)
 	hub := m.remote(sf)
 	j := loadSafeMove(sf.dir)
+	ms := mcpFor(m.d)
+	defer ms.Still()() // no service becomes a shared one meanwhile
+	mine := map[string]bool{}
 	conns, err := connectionsFor(m.d).Names()
-	if err != nil && !anyway {
+	for id := range conns {
+		mine["conn-"+id] = true
+	}
+	alone, merr := ms.Alone()
+	for _, id := range alone {
+		mine["mcp-"+id] = true
+	}
+	if err = errors.Join(err, merr); err != nil && !anyway {
 		return moveWords(err)
 	}
 	if owner, err := hub.Who(); err == nil && owner.Person != j.Person {
@@ -948,7 +1066,7 @@ func (m *safeMover) toLocal(anyway bool) error {
 		logUnsaved(m.settle(sf, j))
 		return moveWords(err)
 	}
-	if err := pullSafe(sf, hub, j, conns, differ, 0, until); err != nil && !anyway {
+	if err := pullSafe(sf, hub, j, mine, differ, 0, until); err != nil && !anyway {
 		return stay(err)
 	}
 	if err := m.choose(sf, safeModeLocal); err != nil {
@@ -961,7 +1079,7 @@ func (m *safeMover) toLocal(anyway bool) error {
 	}
 	// What was put on the hub between the look at it and the switch.
 	if !anyway {
-		if err := pullSafe(sf, hub, j, conns, differ, began, until); err != nil {
+		if err := pullSafe(sf, hub, j, mine, differ, began, until); err != nil {
 			agent.Log("warn", "safe: the last look after the way back failed", agent.F{K: "error", V: err.Error()})
 		}
 	}
@@ -972,21 +1090,32 @@ func (m *safeMover) toLocal(anyway bool) error {
 	j.Step, j.Same, j.Taken = stepReturned, map[string]int64{}, map[string]int64{}
 	sf.store.SetPlaces(nil, nil)
 	agent.Log("info", "safe: back in this machine's file", agent.F{K: "differ", V: len(j.Held)})
-	return errors.Join(rerr, sf.store.Local.Alone(), j.save(sf.dir))
+	err = errors.Join(rerr, sf.store.Local.Alone(), j.save(sf.dir))
+	// Which names of the file are not the hub's is written down by now: the services ask for it.
+	if terr := ms.TendStill(); terr != nil {
+		agent.Log("warn", "safe: the keys of the MCP services come later", agent.F{K: "error", V: terr.Error()})
+	}
+	return err
 }
 
 // pullSafe brings from the hub what the file lacks, and says in differ which names the file has another value of, one that
 // was never on the hub. since, when not zero, looks only at names this machine put there after it and at names the file
-// does not have.
-func pullSafe(sf *safe, hub *secrets.Remote, j *safeMove, conns map[string]string, differ map[string]bool, since int64, until time.Time) error {
+// does not have. mine are the credentials of this machine's own connections and MCP services.
+func pullSafe(sf *safe, hub *secrets.Remote, j *safeMove, mine map[string]bool, differ map[string]bool, since int64, until time.Time) error {
 	names, err := hub.Names()
 	if err != nil {
 		return err
 	}
 	local := sf.store.Local
 	for _, name := range slices.Sorted(maps.Keys(names)) {
-		if _, held := j.Held[name]; (held || differ[name]) && local.Has(name) {
+		if h, held := j.Held[name]; (held || differ[name]) && local.Has(name) {
+			if h.Reason == heldClash || h.Reason == heldPrivate {
+				differ[name] = true // nobody chose: it goes on being another one than the hub's
+			}
 			continue
+		}
+		if _, service := secrets.MCPCredential(name); service && !mine[name] {
+			continue // shared with the person's other machines, or of no service of this one
 		}
 		if time.Now().After(until) {
 			return errSafeBudget
@@ -999,17 +1128,16 @@ func pullSafe(sf *safe, hub *secrets.Remote, j *safeMove, conns map[string]strin
 			return err
 		}
 		// The credentials of an integration of another machine are no use here.
-		if _, listed := conns[strings.TrimPrefix(name, "conn-")]; (secrets.IntegrationCredential(name) || secrets.MachineBound(name)) &&
-			!listed && v.UpdatedAt == 0 && v.LastUsedAt == 0 {
+		if (secrets.IntegrationCredential(name) || secrets.MachineBound(name)) && !mine[name] && v.UpdatedAt == 0 && v.LastUsedAt == 0 {
 			continue
 		}
-		mine, mv, err := local.Peek(name)
+		own, mv, err := local.Peek(name)
 		switch {
 		case err != nil && secrets.ReasonOf(err) != secrets.ReasonNotFound && secrets.ReasonOf(err) != secrets.ReasonKeyLost:
 			return err
 		case err == nil && since > 0 && v.UpdatedAt < since:
 			continue
-		case err == nil && mine == value:
+		case err == nil && own == value:
 			if !secrets.SameLimits(mv, v) {
 				// The limits in force go on being the ones in force.
 				if _, err := local.Metadata(name, v.Origins, v.Projects); err != nil {
@@ -1055,8 +1183,7 @@ func (m *safeMover) decide(name, use string) error {
 	defer end()
 	sf := safeFor(m.d)
 	j := loadSafeMove(sf.dir)
-	h, ok := j.Held[name]
-	if !ok || !slices.Contains(h.choices(), use) || sf.at().Mode != safeModeHub {
+	if !slices.Contains(m.choices(j, name), use) || sf.at().Mode != safeModeHub {
 		return stopMove("not-held", locale.Pick("There is nothing to choose for this name any more.", "Для этого имени выбирать уже нечего."))
 	}
 	hub := m.remote(sf)
@@ -1072,10 +1199,21 @@ func (m *safeMover) decide(name, use string) error {
 		if use == useHub && j.Taken[name] != 0 {
 			return nil // the new owner's is in use by the handover itself
 		}
-		if !first || !slices.Contains(j.Held[name].choices(), use) {
+		if !first || !slices.Contains(m.choices(j, name), use) {
 			return stopMove("person-changed", locale.Pick("The machine has another owner by now, so this was not done. Open the page again: it lists what stays.",
 				"У машины уже другой владелец, поэтому ничего не сделано. Откройте страницу заново: на ней видно, что остаётся."))
 		}
+	}
+	if id, service := secrets.MCPCredential(name); service {
+		if err := mcpFor(m.d).Choose(id, use == useHere); err != nil {
+			return chooseWords(err)
+		}
+		delete(j.Held, name)
+		if err := m.settle(sf, j); err != nil {
+			return moveWords(err)
+		}
+		agent.Log("info", "safe: the person chose one of two values", agent.F{K: "name", V: name}, agent.F{K: "use", V: use})
+		return nil
 	}
 	if use == useHere {
 		err = m.decideHere(sf, hub, owner, name)
@@ -1097,6 +1235,41 @@ func (m *safeMover) decide(name, use string) error {
 	sf.forget(name)
 	agent.Log("info", "safe: the person chose one of two values", agent.F{K: "name", V: name}, agent.F{K: "use", V: use})
 	return nil
+}
+
+// choices are the sides the person may take for a name: one of the file's, or an MCP service's credentials.
+func (m *safeMover) choices(j *safeMove, name string) []string {
+	if _, service := secrets.MCPCredential(name); !service {
+		return j.Held[name].choices()
+	}
+	for _, l := range servicesLeft(mcpFor(m.d), j.Person, true) {
+		if l.ID == name && l.Reason == heldClash {
+			return l.Choices
+		}
+	}
+	return nil
+}
+
+// chooseWords is why the choice between two values of an MCP service was not done.
+func chooseWords(err error) error {
+	switch {
+	case errors.Is(err, mcpconn.ErrNoChoice):
+		return stopMove("not-held", locale.Pick("There is nothing to choose for this name any more.", "Для этого имени выбирать уже нечего."))
+	case errors.Is(err, mcpconn.ErrNotFound):
+		return stopMove("not-held", locale.Pick("Your other machines have no such service any more, so this machine goes on using its own.", "На других ваших машинах этого сервиса уже нет, поэтому машина пользуется своим."))
+	case errors.Is(err, mcpconn.ErrStaysHere):
+		return stopMove("refused", locale.Pick("What this machine has for the service works only here, or names a secret of the safe that is another one on your other machines. Choose for that secret first.",
+			"То, что эта машина хранит для сервиса, работает только здесь или ссылается на секрет сейфа, который на других ваших машинах другой. Сначала выберите значение этого секрета."))
+	case errors.Is(err, mcpconn.ErrHeld):
+		return stopMove("refused", locale.Pick("This version of harnessly cannot use what your other machines have for the service. Update this machine.", "Эта версия harnessly не может использовать то, что есть для сервиса на других ваших машинах. Обновите эту машину."))
+	case errors.Is(err, mcpconn.ErrOlderHub):
+		_, words := mcpSyncWords(err)
+		return stopMove("older-hub", words)
+	case errors.Is(err, mcpconn.ErrRecord), errors.Is(err, mcpconn.ErrRecordNewer), errors.Is(err, mcpconn.ErrRecordFull), errors.Is(err, mcpconn.ErrUnreadable):
+		_, words := mcpSyncWords(err)
+		return stopMove("failed", words)
+	}
+	return moveWords(err)
 }
 
 func (m *safeMover) decideHere(sf *safe, hub *secrets.Remote, owner secrets.Owner, name string) error {
@@ -1316,8 +1489,8 @@ func safePlaceItem(d deps) settingsctl.Item {
 	}
 	return settingsctl.Item{Key: "safe.place", Section: locale.Pick("Machines", "Машины"), Kind: settingsctl.KindEnum,
 		Title: locale.Pick("Where this machine keeps its safe", "Где эта машина хранит сейф"),
-		Description: locale.Pick("With the hub's safe your keys, API accounts and connections are the same on all your machines. hub copies the keys of this machine to your folder on the hub: a name that is there with another value is changed in neither place and waits for your choice (here:NAME puts this machine's value on the hub, hub:NAME takes the hub's), the file stays. local goes back to the file and loses nothing; local:anyway does it while the hub does not answer, without what only the hub has.",
-			"С сейфом хаба ваши ключи, API-аккаунты и подключения одинаковы на всех ваших машинах. hub копирует ключи этой машины в вашу папку в хабе: имя, под которым там другое значение, не меняется нигде и ждёт вашего выбора (here:ИМЯ кладёт в хаб значение этой машины, hub:ИМЯ берёт значение хаба), файл остаётся. local возвращает к файлу и ничего не теряет; local:anyway делает это, когда хаб не отвечает, без того, что есть только в хабе."),
+		Description: locale.Pick("With the hub's safe your keys, API accounts, connections and MCP services are the same on all your machines; the sign-ins of connectors and of Claude stay here. hub copies the keys of this machine to your folder on the hub: a name that is there with another value is changed in neither place and waits for your choice (here:NAME puts this machine's value on the hub, hub:NAME takes the hub's), the file stays. local goes back to the file and loses nothing, and a sign-in of an MCP service that your machines share goes on being used from the hub; local:anyway does it while the hub does not answer, without what only the hub has.",
+			"С сейфом хаба ваши ключи, API-аккаунты, подключения и MCP-сервисы одинаковы на всех ваших машинах; входы коннекторов и Claude остаются здесь. hub копирует ключи этой машины в вашу папку в хабе: имя, под которым там другое значение, не меняется нигде и ждёт вашего выбора (here:ИМЯ кладёт в хаб значение этой машины, hub:ИМЯ берёт значение хаба), файл остаётся. local возвращает к файлу и ничего не теряет, а общий для ваших машин вход в MCP-сервис и дальше используется из хаба; local:anyway делает это, когда хаб не отвечает, без того, что есть только в хабе."),
 		Shown: func() bool { _, ok := m.place(); return ok },
 		Options: func() []settingsctl.Option {
 			return []settingsctl.Option{{Value: safeModeHub, Label: hubWords}, {Value: safeModeLocal, Label: localWords}}
@@ -1327,7 +1500,7 @@ func safePlaceItem(d deps) settingsctl.Item {
 				return true
 			}
 			name, use, ok := one(v)
-			return ok && slices.Contains(loadSafeMove(safeFor(d).dir).Held[name].choices(), use)
+			return ok && slices.Contains(m.choices(loadSafeMove(safeFor(d).dir), name), use)
 		},
 		Label: func(v string) string {
 			switch v {

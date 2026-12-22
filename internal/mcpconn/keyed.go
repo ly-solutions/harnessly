@@ -52,6 +52,8 @@ func problemOf(err error) string {
 		return ""
 	case errors.Is(err, errPaused):
 		return problemPaused
+	case errors.Is(err, errTwo):
+		return problemTwo
 	case errors.Is(err, ErrNoRuntime):
 		return strings.TrimPrefix(err.Error(), ErrNoRuntime.Error()+": ") + " is not installed on this machine"
 	case errors.Is(err, ErrSignInExpired):

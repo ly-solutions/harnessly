@@ -671,7 +671,7 @@ func (s *Service) SaveCustom(ctx context.Context, in CustomInput, typed map[stri
 				c = cred{}
 			}
 			if value != "" {
-				c.Header, c.HeaderSafe = value, safe
+				c.Header, c.HeaderSafe, c.For = value, safe, srv.URL
 			}
 			return c
 		}
@@ -704,7 +704,13 @@ func (s *Service) SaveCustom(ctx context.Context, in CustomInput, typed map[stri
 		if !slices.ContainsFunc(srv.Env, func(f EnvField) bool { return !f.Optional }) {
 			srv.Auth = AuthNone
 		}
-		change = func(c cred) cred { return c.withEnv(in.Keys, vals, typed) }
+		change = func(c cred) cred {
+			c = c.withEnv(in.Keys, vals, typed)
+			if len(vals) > 0 || c.For != "" {
+				c.For = srv.URL
+			}
+			return c
+		}
 		c = change(prev)
 		env := c.Env
 		if err := s.mayShare(srv, c); err != nil {
@@ -741,8 +747,17 @@ func (s *Service) SaveCustom(ctx context.Context, in CustomInput, typed map[stri
 			srv.Problem = problemOf(cerr)
 		}
 	}
+	parted := false
+	if old := plan.Existing; old != nil && old.URL != srv.URL {
+		var changed bool
+		if parted, changed, err = s.partMoved(srv.ID, change); err != nil {
+			return Server{}, nil, err
+		} else if changed {
+			srv.AuthRevision++
+		}
+	}
 	// Tokens of the previous address go even when nothing takes their place: the new one must not get them.
-	if len(vals) > 0 || moved || !sameJSON(c, cred{}) && !sameJSON(c, prev) {
+	if !parted && (len(vals) > 0 || moved || !sameJSON(c, cred{}) && !sameJSON(c, prev)) {
 		changed, err := s.editCred(srv.ID, change)
 		if err != nil {
 			return Server{}, nil, err

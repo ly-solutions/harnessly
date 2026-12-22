@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -33,6 +34,9 @@ const (
 
 // cred is what the safe keeps under mcp-<id>.
 type cred struct {
+	// For is the address the credentials were given for, of a service of the person's own ("": not known). They are never
+	// sent to another one (Service.fits).
+	For    string `json:"for,omitempty"`
 	Header string `json:"header,omitempty"`
 	// HeaderSafe optionally names a user safe secret (shared across multiple MCP connections) whose latest value
 	// authorizes Header at call time; Header stays as fallback.
@@ -361,10 +365,17 @@ func (s *Service) accessToken(ctx context.Context, id string, force bool) (strin
 	lock := s.refreshLock(id)
 	lock.Lock()
 	defer lock.Unlock()
-	if k := s.keeper(); k != nil {
-		if m := s.marksOf(id); m.shared && !m.private {
-			return s.sharedToken(ctx, k, m.person, id, force)
+	k, m := s.keeper(), s.marksOf(id)
+	if k != nil && m.shared && !m.private && s.heldOf(id) != nil && s.isLeased() {
+		if _, err := s.freshCred(k, id); errors.Is(err, ErrLeft) {
+			if err := s.adopt(k, id); err != nil {
+				return "", err
+			}
+			m = s.marksOf(id)
 		}
+	}
+	if k != nil && m.shared && !m.private {
+		return s.sharedToken(ctx, k, m.person, id, force)
 	}
 
 	cr, err := s.readCred(id)
@@ -387,6 +398,9 @@ func (s *Service) accessToken(ctx context.Context, id string, force bool) (strin
 		}
 		s.setState(id, StateSignIn)
 		return "", ErrSignInExpired
+	}
+	if k != nil && m.own == ownFound {
+		return "", errTwo
 	}
 	if err := ctx.Err(); err != nil {
 		return "", fmt.Errorf("%w: %v", ErrUnreachable, err)

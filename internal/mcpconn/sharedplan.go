@@ -36,6 +36,11 @@ const (
 	StayClash = "clash"
 	// StayHeld: its credentials cannot be read here or are not taken by the safe.
 	StayHeld = "held"
+	// StayTwo: this machine has other credentials or another address for it than the person's others, and they have not
+	// chosen yet (apart.go).
+	StayTwo = "two-values"
+	// StayNamed: a key of it is a secret of the safe that is another one on the person's other machines (Left.Secret).
+	StayNamed = "named-secret"
 	// StayNoSecret: the record names it, and its credentials are not in the safe.
 	StayNoSecret = "no-secret"
 	// StayNoProgram: it came, and the program it needs is not on this machine.
@@ -52,7 +57,9 @@ type Left struct {
 	// Machine is the name of the person's other machine it stays on; "" when it is about this one.
 	Machine string `json:"machine,omitempty"`
 	// Program is the command that is missing (StayNoProgram).
-	Program   string `json:"program,omitempty"`
+	Program string `json:"program,omitempty"`
+	// Secret is the name of the secret that is not the same everywhere (StayNamed).
+	Secret    string `json:"secret,omitempty"`
 	CatalogID string `json:"catalogId,omitempty"`
 }
 
@@ -352,7 +359,7 @@ func mergeShared(mine []Server, mineRemoved map[string]time.Time, stay map[strin
 
 	for _, x := range mine {
 		why := cmp.Or(stay[x.ID], held[x.ID])
-		if gone(x) && why != StayPrivate {
+		if gone(x) && why != StayPrivate && why != StayTwo {
 			out.left = append(out.left, x.ID)
 			continue
 		}

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -36,6 +37,30 @@ type mcpRecord struct {
 	remote *secrets.Remote
 	safe   *secrets.Safe
 	uses   *connSecrets
+	// hub reads the shared credentials from the hub's safe alone, whatever this machine's file has.
+	hub *connSecrets
+	// back is set on a machine whose own safe is not the hub's any more: the data folder, where the names of the file
+	// that are not the hub's are written down and where one sees whether the machine is in a hub at all.
+	back string
+}
+
+// left says that this machine went back to its own safe and is in no hub any more. A link's file that is there and cannot
+// be read is no word of that: a renewal kept for the others would stay here on it.
+func (m mcpRecord) left() bool {
+	if m.back == "" || defaultsNow(m.back).Linked {
+		return false
+	}
+	for _, file := range machineFiles(m.back) {
+		if _, err := os.Stat(file); !errors.Is(err, os.ErrNotExist) {
+			return false
+		}
+	}
+	return true
+}
+
+func (m mcpRecord) forget(name string) {
+	m.uses.forget(name)
+	m.hub.forget(name)
 }
 
 var _ mcpconn.Keeper = mcpRecord{}
@@ -52,6 +77,9 @@ func mcpHubError(err error) error {
 }
 
 func (m mcpRecord) Who() (mcpconn.Owner, error) {
+	if m.left() {
+		return mcpconn.Owner{}, mcpconn.ErrLeft
+	}
 	o, err := m.remote.Who()
 	if errors.Is(err, secrets.ErrWhoUnknown) || err == nil && !o.Leases {
 		return mcpconn.Owner{}, mcpconn.ErrOlderHub
@@ -83,8 +111,37 @@ func (m mcpRecord) Kept() (map[string]bool, error) {
 	return names, mcpHubError(err)
 }
 
+func (m mcpRecord) Read(name string) (string, error) {
+	if m.left() {
+		return "", mcpconn.ErrLeft
+	}
+	v, err := m.hub.Reveal(name)
+	if err != nil && secrets.ReasonOf(err) == secrets.ReasonNotFound {
+		return "", mcpconn.ErrNotFound
+	}
+	return v, mcpHubError(err)
+}
+
+// Common: a machine with the hub's safe uses the hub's secret of the name; one that went back has a copy of it in its
+// file, unless the file's is written down as another one.
+func (m mcpRecord) Common(name string) bool {
+	switch ref, ok := secrets.ParseRef(name); {
+	case !ok || ref.Kind == secrets.WhereLocal:
+		return false
+	case ref.Kind == secrets.WhereVault:
+		return true
+	case m.back != "":
+		_, differs := loadSafeMove(filepath.Join(m.back, "secrets")).Held[name]
+		return m.safe.Local.Has(name) && !differs
+	}
+	return !m.safe.Mine(name) && m.remote.Has(name)
+}
+
 func (m mcpRecord) Fresh(name string) (string, error) {
-	m.uses.forget(name)
+	if m.left() {
+		return "", mcpconn.ErrLeft
+	}
+	m.forget(name)
 	v, _, err := m.remote.Peek(name)
 	if err != nil && secrets.ReasonOf(err) == secrets.ReasonNotFound {
 		return "", mcpconn.ErrNotFound
@@ -95,7 +152,7 @@ func (m mcpRecord) Fresh(name string) (string, error) {
 // Raise moves the credentials of one server into the hub's safe. The service has looked at them before: a sign-in of
 // Claude never comes this far.
 func (m mcpRecord) Raise(person, name string) error {
-	m.uses.forget(name)
+	m.forget(name)
 	switch err := m.safe.Raise(person, name, name, "", nil); {
 	case err == nil:
 		// The safe has it: the file's copy would only stand in its shadow.
@@ -118,7 +175,7 @@ func missingIsDone(err error) error {
 }
 
 func (m mcpRecord) Forget(name string) error {
-	m.uses.forget(name)
+	m.forget(name)
 	return mcpHubError(missingIsDone(m.remote.Remove(name)))
 }
 
@@ -128,9 +185,9 @@ func (m mcpRecord) Lease(person, name, holder string, force bool) (string, error
 }
 
 func (m mcpRecord) Swap(person, name, holder, value string) error {
-	m.uses.forget(name)
+	m.forget(name)
 	err := m.remote.Swap(person, name, holder, value)
-	m.uses.forget(name) // a reader may have kept the old one meanwhile
+	m.forget(name) // a reader may have kept the old one meanwhile
 	return mcpHubError(err)
 }
 
@@ -146,13 +203,13 @@ func (m mcpRecord) ReadFile(name string) (string, error) {
 }
 
 func (m mcpRecord) PutFile(name, value string) error {
-	m.uses.forget(name)
+	m.forget(name)
 	_, _, err := m.safe.Local.Put(name, value)
 	return err
 }
 
 func (m mcpRecord) DropFile(name string) error {
-	m.uses.forget(name)
+	m.forget(name)
 	return missingIsDone(m.safe.Local.Remove(name))
 }
 
@@ -171,13 +228,27 @@ func (m mcpRecord) Unhold(id string) error {
 	return missingIsDone(m.safe.Local.RemoveIntegration(mcpRenewed, id))
 }
 
-// shareMCP gives the list of MCP services to the hub's safe, or keeps it on this machine when the safe is not there.
+// shareMCP gives the list of MCP services to the hub's safe, or keeps it on this machine when the safe is not there. The
+// sign-ins that are in the hub's safe already stay there also then: the person's other machines renew them, and two that
+// renew one apart lose it.
 func shareMCP(s *mcpconn.Service, sf *safe, uses *connSecrets) {
-	if r, ok := sf.store.Server().(*secrets.Remote); ok && sf.at().Mode == safeModeHub {
-		s.SetShared(mcpRecord{remote: r, safe: sf.store, uses: uses})
+	r, ok := sf.store.Server().(*secrets.Remote)
+	inHub := ok && sf.at().Mode == safeModeHub
+	if !inHub && !s.HasShared() {
+		s.SetShared(nil)
 		return
 	}
-	s.SetShared(nil)
+	k := mcpRecord{remote: r, safe: sf.store, uses: uses}
+	if !inHub {
+		k.back = filepath.Dir(sf.dir)
+		k.remote = hubRemote(os.Getenv, sf.dir, k.back)
+	}
+	k.hub = &connSecrets{store: k.remote, titleOf: uses.titleOf}
+	if inHub {
+		s.SetShared(k)
+	} else {
+		s.SetLeased(k)
+	}
 }
 
 // mcpSyncView is the sync as the page and the CLI are told it; nil on a machine whose safe is not the hub's.
@@ -268,6 +339,12 @@ func mcpLeftWhy(l mcpconn.Left, here bool) string {
 			return locale.Pick("Your other machines have a connection of their own to the same service. Remove one of the two.", "На других машинах есть своё подключение к этому же сервису. Удалите одно из двух.")
 		}
 		return locale.Pick("This machine has a connection of its own to the same service. Remove one of the two.", "На этой машине есть своё подключение к этому же сервису. Удалите одно из двух.")
+	case mcpconn.StayTwo:
+		return locale.Pick("Its sign-in or address here is another one than on your other machines. Each goes on with its own until you choose in Settings → Machines, «Safe of this machine».",
+			"Вход в него или его адрес здесь не такие, как на других ваших машинах. Каждая пользуется своим, пока вы не выберете в разделе «Настройки → Машины», «Сейф этой машины».")
+	case mcpconn.StayNamed:
+		return locale.Pick("Its key is the secret "+l.Secret+" of the safe, and your other machines have another secret under this name, or none. Choose between the two in Settings → Machines, or put the secret again, and the service goes to them.",
+			"Его ключ — секрет "+l.Secret+" из сейфа, а на других ваших машинах под этим именем другой секрет или его нет. Выберите одно из двух значений в разделе «Настройки → Машины» или положите секрет заново, и сервис появится на них.")
 	case mcpconn.StayHeld:
 		return locale.Pick("Its credentials cannot be read or do not fit the hub's safe. Connect it again.", "Его учётные данные не читаются или не помещаются в сейф хаба. Подключите его заново.")
 	case mcpconn.StayNoSecret:

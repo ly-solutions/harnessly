@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -31,6 +32,12 @@ type Keeper interface {
 	// Raise moves a secret of the file into the safe and never overwrites: ErrTaken when the safe has the name. ErrHeld:
 	// this one cannot be moved, and the others can. Any other error is about the safe.
 	Raise(person, name string) error
+	// Read is Fresh for every request of a service: it may answer what it read a moment ago. ErrLeft from either: this
+	// machine is in no hub any more.
+	Read(name string) (string, error)
+	// Common says whether a secret of the person's own is one and the same on all their machines, as far as this one
+	// knows: the safe has it and this machine uses that one.
+	Common(name string) bool
 	// Forget removes a secret from the safe; what is not there is no error.
 	Forget(name string) error
 
@@ -113,10 +120,13 @@ type SyncState struct {
 type marks struct {
 	person                 string
 	shared, taken, private bool
+	// own is why the credentials in the file are this machine's although the server is shared; private is true then.
+	own string
 }
 
 func (f stored) marks(id string) marks {
-	return marks{person: f.Person, shared: slices.Contains(f.Shared, id), taken: slices.Contains(f.Taken, id), private: slices.Contains(f.Private, id)}
+	return marks{person: f.Person, shared: slices.Contains(f.Shared, id), taken: slices.Contains(f.Taken, id),
+		private: slices.Contains(f.Private, id) || f.Own[id] != "", own: f.Own[id]}
 }
 
 func (s *Service) marksOf(id string) marks {
@@ -139,7 +149,7 @@ func (s *Service) Marked(id string) (taken, private bool) {
 // SetShared keeps the person's services in k as well; nil keeps the list on this machine alone.
 func (s *Service) SetShared(k Keeper) {
 	s.nextMu.Lock()
-	s.shared = k
+	s.shared, s.leased = k, false
 	s.nextMu.Unlock()
 	s.Soon()
 }
@@ -161,9 +171,9 @@ func (s *Service) keeper() Keeper {
 // Following says whether the services follow the person now.
 func (s *Service) Following() bool {
 	s.nextMu.Lock()
-	k, on := s.shared, s.on
+	k, on, leased := s.shared, s.on, s.leased
 	s.nextMu.Unlock()
-	return k != nil && (on == nil || on())
+	return k != nil && !leased && (on == nil || on())
 }
 
 // SyncState is what the last round came to.
@@ -224,6 +234,7 @@ func (s *Service) Run(ctx context.Context) {
 	timer := time.NewTimer(0)
 	defer timer.Stop()
 	retry := syncRetry
+	var tend time.Time
 	for {
 		select {
 		case <-ctx.Done():
@@ -235,6 +246,12 @@ func (s *Service) Run(ctx context.Context) {
 		case <-timer.C:
 		}
 		if !s.Following() {
+			if time.Now().After(tend) {
+				tend = time.Now().Add(lookEvery)
+				if s.Tend() == nil {
+					tend = time.Now().Add(SyncEvery)
+				}
+			}
 			timer.Reset(syncRetry)
 			continue
 		}
@@ -368,7 +385,7 @@ func (s *Service) round(k Keeper) (mergedLists, error) {
 		return mergedLists{}, errors.Join(ErrUnreadable, err)
 	}
 	was := f
-	f.Servers = slices.Clone(f.Servers)
+	f.Servers, f.Own = slices.Clone(f.Servers), maps.Clone(f.Own)
 	kept, err := k.Kept()
 	if err != nil {
 		return mergedLists{}, err
@@ -378,7 +395,7 @@ func (s *Service) round(k Keeper) (mergedLists, error) {
 		f.Machine = randomString(9)
 	}
 	now := s.now().UTC()
-	out, err := s.raise(k, f, rec, kept, now)
+	out, copies, err := s.raise(k, &f, rec, kept, now)
 	if err != nil {
 		return out, err
 	}
@@ -399,6 +416,11 @@ func (s *Service) round(k Keeper) (mergedLists, error) {
 	fresh := slices.DeleteFunc(slices.Clone(out.made), func(id string) bool { return slices.Contains(f.Shared, id) })
 	f.Servers, f.Removed, f.Drop, f.Shared = out.list, out.removed, drop, serverIDs(out.record)
 	f.Private, f.Taken = f.only(f.Private), f.only(slices.Concat(f.Taken, out.taken))
+	for id := range f.Own {
+		if _, ok := serverByID(f.Servers, id); !ok || slices.Contains(f.Private, id) {
+			f.Own = withOwn(f.Own, id, "")
+		}
+	}
 	for i := range f.Servers {
 		x := &f.Servers[i]
 		name := secretName(x.ID)
@@ -408,7 +430,7 @@ func (s *Service) round(k Keeper) (mergedLists, error) {
 			}
 			continue
 		}
-		if !slices.Contains(f.Shared, x.ID) {
+		if !slices.Contains(f.Shared, x.ID) || f.Own[x.ID] != "" {
 			continue
 		}
 		if x.Auth != AuthNone && !kept[name] && !k.InFile(name) {
@@ -430,6 +452,11 @@ func (s *Service) round(k Keeper) (mergedLists, error) {
 	}
 	if was.Person != f.Person && (was.Person != "" || owner.Handed) {
 		s.forgetSeen()
+	}
+	for _, id := range copies {
+		if err := s.dropCopy(k, id); err != nil {
+			return out, err
+		}
 	}
 	for _, id := range out.left {
 		_ = k.DropFile(secretName(id))
@@ -506,8 +533,10 @@ func (s *Service) round(k Keeper) (mergedLists, error) {
 
 // raise merges the lists with the credentials brought into the safe: what goes into the record goes with them. A server
 // whose credentials may not leave, or are nowhere, stays here.
-func (s *Service) raise(k Keeper, f stored, rec sharedRecord, kept map[string]bool, now time.Time) (mergedLists, error) {
-	stay := map[string]string{}
+// Those it has other credentials for than the safe wait for the person's choice; copies are the servers whose credentials
+// in the file are what the safe has.
+func (s *Service) raise(k Keeper, f *stored, rec sharedRecord, kept map[string]bool, now time.Time) (_ mergedLists, copies []string, _ error) {
+	stay, named := map[string]string{}, map[string]string{}
 	for _, x := range f.Servers {
 		why := stays(x)
 		if _, known := serverByID(rec.Servers, x.ID); known && why == StaySignIn {
@@ -515,6 +544,12 @@ func (s *Service) raise(k Keeper, f stored, rec sharedRecord, kept map[string]bo
 		}
 		if slices.Contains(f.Private, x.ID) {
 			why = StayPrivate
+		} else if two, drop, err := s.twoValues(k, f, x, rec, kept); err != nil {
+			return mergedLists{}, nil, err
+		} else if two {
+			why = StayTwo
+		} else if drop {
+			copies = append(copies, x.ID)
 		}
 		if why != "" {
 			stay[x.ID] = why
@@ -531,24 +566,31 @@ func (s *Service) raise(k Keeper, f stored, rec sharedRecord, kept map[string]bo
 			if !going || stay[x.ID] != "" || ready[x.ID] || !made && (kept[name] || !k.InFile(name)) {
 				continue
 			}
-			why, err := s.raiseOne(k, f.Person, x, kept)
+			why, secret, err := s.raiseOne(k, f.Person, x, kept)
 			if err != nil {
-				return mergedLists{}, err
+				return mergedLists{}, nil, err
 			}
+			named[x.ID] = secret
 			ready[x.ID] = true
 			if why != "" {
 				stay[x.ID], again = why, true
+				if _, known := serverByID(rec.Servers, x.ID); known && k.InFile(name) {
+					f.Own = withOwn(f.Own, x.ID, ownApart) // the record names it, and what it signs in with is only here
+				}
 			}
 		}
 		if !again {
-			return out, nil
+			for i := range out.here {
+				out.here[i].Secret = named[out.here[i].ID]
+			}
+			return out, copies, nil
 		}
 	}
 }
 
 // raiseOne looks at the credentials of a server that is to go into the record, and moves them into the safe when they
-// are in this machine's file; the reason when they do not go.
-func (s *Service) raiseOne(k Keeper, person string, x Server, kept map[string]bool) (why string, err error) {
+// are in this machine's file; the reason when they do not go, with the secret they name when it is that.
+func (s *Service) raiseOne(k Keeper, person string, x Server, kept map[string]bool) (why, named string, err error) {
 	// A renewal may be writing them just now.
 	lock := s.refreshLock(x.ID)
 	lock.Lock()
@@ -559,46 +601,51 @@ func (s *Service) raiseOne(k Keeper, person string, x Server, kept map[string]bo
 	switch {
 	case kept[name]:
 		if raw, err = k.Fresh(name); errors.Is(err, ErrNotFound) {
-			return StaySignIn, nil
+			return StaySignIn, "", nil
 		} else if err != nil {
-			return "", err
+			return "", "", err
 		}
 	case inFile:
 		if raw, err = k.ReadFile(name); err != nil {
-			return StayHeld, nil
+			return StayHeld, "", nil
 		}
 	case x.Auth == AuthNone:
-		return "", nil
+		return "", "", nil
 	default:
-		return StaySignIn, nil
+		return StaySignIn, "", nil
 	}
 	c, err := parseCred(raw)
 	if err != nil {
-		return StayHeld, nil
+		return StayHeld, "", nil
 	}
 	if why := credStays(x, c); why != "" {
 		if why == StayClaude && kept[name] {
 			// A version of before put it there.
 			if err := k.PutFile(name, raw); err != nil {
-				return "", err
+				return "", "", err
 			}
 			if err := k.Forget(name); err != nil {
-				return "", err
+				return "", "", err
 			}
 		}
-		return why, nil
+		return why, "", nil
+	}
+	if n, err := uncommon(k, c); err != nil {
+		return "", "", err
+	} else if n != "" {
+		return StayNamed, n, nil // the others would send another secret of that name to the service
 	}
 	if kept[name] {
-		return "", nil
+		return "", "", nil
 	}
 	switch err := k.Raise(person, name); {
 	case errors.Is(err, ErrHeld):
-		return StayHeld, nil
+		return StayHeld, "", nil
 	case err != nil && !errors.Is(err, ErrTaken):
-		return "", err
+		return "", "", err
 	}
 	kept[name] = true
-	return "", nil
+	return "", "", nil
 }
 
 // become makes the list that of the hub's owner of this machine. What was here before the machine was this person's is
@@ -611,7 +658,7 @@ func (f *stored) become(o Owner, rec sharedRecord, kept map[string]bool) {
 	}
 	if f.Person != "" || o.Handed {
 		others := f.Shared
-		f.Private, f.Removed, f.Drop, f.Taken, f.Shared, f.Machine = nil, nil, nil, nil, nil, ""
+		f.Private, f.Removed, f.Drop, f.Taken, f.Shared, f.Machine, f.Own = nil, nil, nil, nil, nil, "", nil
 		for _, x := range f.Servers {
 			_, named := serverByID(rec.Servers, x.ID)
 			switch {

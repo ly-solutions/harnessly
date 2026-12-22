@@ -102,6 +102,11 @@ func (s *Service) lastSeen(id string) string {
 // forgetSignIn drops everything this machine remembers of a server's credentials.
 func (s *Service) forgetSignIn(id string) {
 	s.unhold(id)
+	s.forgetMemory(id)
+}
+
+// forgetMemory is forgetSignIn without the renewal the person's safe still waits for.
+func (s *Service) forgetMemory(id string) {
 	s.memMu.Lock()
 	defer s.memMu.Unlock()
 	delete(s.mem.last, id)
@@ -224,17 +229,36 @@ func (s *Service) readCred(id string) (cred, error) {
 			return parseCred(raw)
 		}
 	}
-	raw, err := s.secrets.Reveal(secretName(id))
-	if hubAway(err) {
-		if last := s.lastSeen(id); last != "" && secrets.ReasonOf(err) == secrets.ReasonUnavailable {
+	// What the person's machines share is read where they share it: the file may have a copy of before, or be the safe
+	// of a machine that went back to it.
+	read, shared := s.secrets.Reveal, false
+	if k := s.keeper(); k != nil && s.marksOf(id).shared {
+		read, shared = k.Read, true
+	}
+	raw, err := read(secretName(id))
+	left := errors.Is(err, ErrLeft)
+	if left || hubAway(err) {
+		if last := s.lastSeen(id); last != "" && (left || secrets.ReasonOf(err) == secrets.ReasonUnavailable) {
 			return parseCred(last)
 		}
-		return cred{}, safeAway(err)
 	}
-	if err != nil {
+	switch {
+	case left:
+		if srv, err := s.GetExact(id); err == nil && srv.State != StateSignIn {
+			s.setState(id, StateSignIn)
+		}
+		return cred{}, fmt.Errorf("%w: %w", ErrSignInRequired, err)
+	case hubAway(err):
+		return cred{}, safeAway(err)
+	case err != nil:
 		return cred{}, fmt.Errorf("%w: no credential", ErrSignInRequired)
 	}
 	c, err := parseCred(raw)
+	if err == nil && shared {
+		if err := s.fits(id, c); err != nil {
+			return cred{}, err
+		}
+	}
 	if err == nil {
 		s.remember(id, raw)
 	}
@@ -247,6 +271,8 @@ func (s *Service) freshCred(k Keeper, id string) (cred, error) {
 	switch {
 	case errors.Is(err, ErrNotFound):
 		return cred{}, fmt.Errorf("%w: no credential", ErrSignInRequired)
+	case errors.Is(err, ErrLeft):
+		return cred{}, fmt.Errorf("%w: %w", ErrSignInRequired, err)
 	case err != nil:
 		return cred{}, safeAway(err)
 	}
@@ -260,6 +286,10 @@ func (s *Service) freshCred(k Keeper, id string) (cred, error) {
 // writeCred keeps credentials the person gave. Those of a server their other machines have too take the place of
 // whatever a renewal is bringing; those of a server that stays on this machine stay in its file.
 func (s *Service) writeCred(id string, c cred) error {
+	srv, missing := s.GetExact(id)
+	if missing == nil {
+		c = c.boundTo(srv)
+	}
 	raw, err := json.Marshal(c)
 	if err != nil {
 		return err
@@ -267,13 +297,15 @@ func (s *Service) writeCred(id string, c cred) error {
 	name := secretName(id)
 	if k := s.keeper(); k != nil {
 		m := s.marksOf(id)
-		if srv, err := s.GetExact(id); err == nil {
+		if missing == nil {
 			if err := s.mayShare(srv, c); err != nil {
 				return err
 			}
 		}
 		switch {
-		case c.claude():
+		case m.shared && (m.private || s.isLeased()):
+			return s.putApart(k, id, c)
+		case c.claude() && !s.isLeased():
 			// The file alone, and not in the shadow of what the safe had for the server.
 			if err := k.Forget(name); err != nil {
 				return err
@@ -300,7 +332,8 @@ func (s *Service) writeCred(id string, c cred) error {
 // mayShare refuses what would send a value of this machine to the person's others over the one that works there: a
 // server they have too, at an address of this machine, with a file of it or with a sign-in of Claude.
 func (s *Service) mayShare(srv Server, c cred) error {
-	if s.keeper() == nil {
+	k := s.keeper()
+	if k == nil || s.isLeased() {
 		return nil
 	}
 	if m := s.marksOf(srv.ID); !m.shared || m.private {
@@ -309,7 +342,14 @@ func (s *Service) mayShare(srv Server, c cred) error {
 	what := ""
 	switch boundHere(srv, c) {
 	case "":
-		return nil
+		name, err := uncommon(k, c)
+		if err != nil {
+			return safeAway(err)
+		}
+		if name == "" {
+			return nil
+		}
+		what = "the secret " + name + " is another one on the person's other machines, or none"
 	case StayClaude:
 		what = "a sign-in of Claude stays on its machine"
 	case StayFile:
@@ -330,7 +370,7 @@ func (s *Service) editCred(id string, change func(cred) cred) (changed bool, err
 	lock.Lock()
 	defer lock.Unlock()
 	k, m := s.keeper(), s.marksOf(id)
-	if k == nil || !m.shared || m.private {
+	if k == nil || !m.shared || m.private || s.isLeased() {
 		was, err := s.readCred(id)
 		if errors.Is(err, errSafeAway) {
 			return false, err
@@ -341,6 +381,8 @@ func (s *Service) editCred(id string, change func(cred) cred) (changed bool, err
 			return false, nil
 		case !sameJSON(next, cred{}):
 			return true, s.writeCred(id, next)
+		case k != nil && m.shared:
+			return true, s.putApart(k, id, next)
 		case k != nil && m.private:
 			err = k.DropFile(secretName(id))
 		default:
@@ -399,9 +441,14 @@ func (s *Service) writeBack(id string, c cred) error {
 		return err
 	}
 	name := secretName(id)
-	if k := s.keeper(); k != nil && k.InFile(name) {
-		if _, err := k.Fresh(name); err != nil {
+	if k := s.keeper(); k != nil {
+		if s.marksOf(id).private {
 			return k.PutFile(name, string(raw))
+		}
+		if k.InFile(name) {
+			if _, err := k.Fresh(name); err != nil {
+				return k.PutFile(name, string(raw))
+			}
 		}
 	}
 	if err := s.secrets.Put(name, string(raw)); err != nil {
@@ -481,7 +528,7 @@ func (s *Service) settleHeld(k Keeper, person, id string) error {
 	}
 	done := func() (bool, error) {
 		now, err := s.freshCred(k, id)
-		if errors.Is(err, ErrUnreachable) {
+		if errors.Is(err, ErrUnreachable) || errors.Is(err, ErrLeft) {
 			return false, err
 		}
 		if err != nil || h.overtaken(now) {
@@ -564,6 +611,9 @@ func (s *Service) sharedToken(ctx context.Context, k Keeper, person, id string, 
 	}
 	look := func() (bool, error) { // the credential of the safe into cr; true when there is nothing to renew
 		now, err := s.freshCred(k, id)
+		if err == nil {
+			err = s.fits(id, now)
+		}
 		if err != nil {
 			return false, err
 		}
