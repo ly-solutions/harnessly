@@ -259,6 +259,29 @@ func TestApartAServiceTheOthersRemoved(t *testing.T) {
 	b.signs(x.ID, "other")
 }
 
+// Nothing was changed on the machine that went back, so what the others removed meanwhile is removed there too, and
+// nobody is asked about two values that are not there.
+func TestApartACopyOfARemovedServiceGoes(t *testing.T) {
+	w, a, b, x := keyPair(t)
+	a.goesBack()
+	if !a.InFile(secretName(x.ID)) {
+		t.Fatal("the key was not copied")
+	}
+	w.pass(time.Minute)
+	if err := b.svc.Remove(x.ID); err != nil {
+		t.Fatal(err)
+	}
+	b.sync()
+	a.joins()
+	if list, _ := a.svc.List(); len(list) != 0 || len(a.svc.Twos("ann")) != 0 || a.InFile(secretName(x.ID)) {
+		t.Fatalf("it stays: %+v, asked about %+v", list, a.svc.Twos("ann"))
+	}
+	b.sync()
+	if len(b.record().Servers) != 0 {
+		t.Fatal("it came back to the others")
+	}
+}
+
 // A choice the hub cannot take changes nothing.
 func TestApartAChoiceThatFails(t *testing.T) {
 	_, a, b, x := keyPair(t)

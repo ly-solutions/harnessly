@@ -266,6 +266,9 @@ func (s *Service) twoValues(k Keeper, f *stored, x Server, rec sharedRecord, kep
 		return false, false, nil
 	case !none && !known && own == "":
 		return false, false, nil
+	case own == ownCopy && none && removed:
+		f.Own = withOwn(f.Own, x.ID, "") // nothing was changed here: the removal holds as for any machine of the person
+		return false, false, nil
 	case none && !removed && (!known || x.Custom == nil || x.URL == r.URL):
 		f.Own = withOwn(f.Own, x.ID, "") // the others have none: it goes to them like any new one
 		return false, false, nil
