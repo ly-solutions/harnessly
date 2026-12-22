@@ -2531,6 +2531,13 @@ html[data-theme='dark'] .hx-ref[data-type='link'] {
 .hx-modelswitch__ic {
   flex: none;
 }
+/* What another chat allowed or refused: its command and reason stay on the feed's width. */
+.hx-gateanswer__what {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 /* A change the agent did not take: said in its place, the mark in the warning colour. */
 .hx-modelswitch[data-refused='true'] {
   color: var(--hx-fg-2);

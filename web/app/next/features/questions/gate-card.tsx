@@ -91,6 +91,14 @@ const Done = ({ permission, device, decided }: Omit<IGateCardProps, 'onDecide' |
     );
   }
   if (state.k !== 'answered') return null;
+  if (state.byChat) {
+    return (
+      <div className="hx-gate__done">
+        <Icon name="workflow" size="sm" />
+        <span>{t('next.gate.doneByChat', { chat: state.byChat })}</span>
+      </div>
+    );
+  }
   const elsewhere = state.byDevice !== device;
   if (decided && !elsewhere) {
     const view = DONE_VIEW[decided];

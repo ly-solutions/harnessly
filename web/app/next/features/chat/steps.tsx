@@ -44,7 +44,7 @@ import { cutBySize } from '@/next/i18n/format';
 const TOOL_KINDS = [
   // Delegating a chat and following it up (the runtime's MCP tools): before «read», which would take read_conversation.
   {
-    re: /^(delegate_task|read_conversation|send_to_conversation|wait_conversation|list_children)$/,
+    re: /^(delegate_task|read_conversation|send_to_conversation|wait_conversation|list_children|answer_gate)$/,
     icon: 'workflow',
     key: 'next.tool.delegated',
   },

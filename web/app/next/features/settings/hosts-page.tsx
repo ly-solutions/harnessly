@@ -13,6 +13,7 @@ import type { IMachineRow } from '@/next/features/settings/machines';
 import { Group, SegRow, SetButton, SwitchRow } from '@/next/features/settings/rows';
 import { plural, t } from '@/next/i18n';
 import {
+  DELEGATION_ANSWERS,
   DELEGATION_DELIVERY,
   DELEGATION_MAX_CHILDREN,
   IDLE_STOPS,
@@ -288,6 +289,18 @@ export const HostsListPage = ({
             busy={busy.has('delegation')}
             mark={markOf(marks, 'runtime.delegation.delivery')}
             onPick={(delivery) => onDelegation({ ...delegation, delivery })}
+          />
+          <SegRow
+            label={t('next.settings.delegation.answers')}
+            hint={t('next.settings.delegation.answersHint')}
+            value={delegation.answers ?? 'person'}
+            choices={DELEGATION_ANSWERS.map((value) => ({
+              value,
+              label: t(`next.settings.delegation.answers.${value}`),
+            }))}
+            busy={busy.has('delegation')}
+            mark={markOf(marks, 'runtime.delegation.answers')}
+            onPick={(answers) => onDelegation({ ...delegation, answers })}
           />
         </Group>
       )}

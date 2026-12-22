@@ -93,14 +93,19 @@ const QuestionCard = ({
   const autoNext = useRef<ReturnType<typeof setTimeout> | null>(null);
   const answeredAt = question?.state.k === 'answered' ? question.state.at : null;
   const answeredBy = question?.state.k === 'answered' ? question.state.byDevice : null;
+  const answeredByChat = question?.state.k === 'answered' ? question.state.byChat : undefined;
 
   useEffect(() => () => clearTimeout(autoNext.current ?? undefined), []);
 
   // Answered somewhere else: the card leaves by itself; a quiet notice says where. The draft in the field stays.
   useEffect(() => {
     if (answeredAt === null || answeredBy === null || answeredBy === device) return;
-    toast(t('next.ask.answeredElsewhere', { device: answeredBy }));
-  }, [answeredAt, answeredBy, device]);
+    toast(
+      answeredByChat
+        ? t('next.gate.doneByChat', { chat: answeredByChat })
+        : t('next.ask.answeredElsewhere', { device: answeredBy }),
+    );
+  }, [answeredAt, answeredBy, answeredByChat, device]);
 
   const items = shown?.items ?? [];
   const current = items[ask.step];

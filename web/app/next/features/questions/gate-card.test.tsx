@@ -53,6 +53,18 @@ describe('GateCard', () => {
     expect(screen.queryByText('No')).toBeNull();
   });
 
+  it('says which chat answered, not a device', () => {
+    render(
+      <GateCard
+        permission={permission({ k: 'answered', at: 1, byDevice: 'tab-lead', byChat: 'Release' })}
+        device="d1"
+        decided={null}
+        onDecide={() => Promise.resolve()}
+      />,
+    );
+    expect(document.querySelector('.hx-gate__done')?.textContent).toBe('Answered by the chat “Release”');
+  });
+
   it('draws a shell command with one prompt, not two', () => {
     const shell: Permission = { ...permission({ k: 'open' }), tool: 'Bash', command: '$ rm -f food/*' };
     render(<GateCard permission={shell} device="d1" decided={null} onDecide={() => Promise.resolve()} />);

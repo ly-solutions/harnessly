@@ -9,7 +9,7 @@ export type GateRefusal = 'menu-unmatched';
 export type GateState =
   | { k: 'open'; refused?: GateRefusal; autoDenyAt?: Ms }
   | { k: 'answering'; opId: string }
-  | { k: 'answered'; at: Ms; byDevice: string }
+  | { k: 'answered'; at: Ms; byDevice: string; byChat?: string }
   | { k: 'closed'; reason: GateCloseReason };
 
 export interface QuestionItem {

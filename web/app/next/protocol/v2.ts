@@ -1496,6 +1496,20 @@ export interface ModelSwitch {
   to: Model;
   refused?: RefuseCode;
 }
+/** What a chat answered a gate of a chat it delegated with: allowed the one call, refused it, picked options. */
+export const GATE_DECISIONS = ['allow', 'deny', 'pick'] as const;
+export type GateDecision = (typeof GATE_DECISIONS)[number];
+/** A gate of a delegated chat answered by a chat above it (`by`, `byTitle`), not by the person. */
+export interface GateAnswer {
+  at: Ms;
+  gateId: string;
+  by: ConvId;
+  byTitle?: string;
+  decision: GateDecision;
+  tool?: string;
+  what?: string; // the command, the path or the question
+  reason?: string; // why it refused, or what it picked
+}
 export interface Conversation {
   id: ConvId;
   machineId: MachineId;
@@ -1524,6 +1538,7 @@ export interface Conversation {
   pendingModel?: PendingModel; // a model change that waits for the agent; absent when none does
   runsIn?: PermissionMode; // the mode the agent was started in last: its own, else the machine's default then; absent before a start
   modelLog?: ModelSwitch[]; // the changes applied, oldest first (the last 20); absent when there were none
+  gateLog?: GateAnswer[]; // what the chats above answered in the person's place, oldest first (the last 50); absent when there was nothing
   terminalStop?: TerminalStop; // the terminal was stopped and the agent is not up again; absent otherwise
   notSavedSince?: number; // since when the runtime fails to write the chat to its disk (ms); absent while it is saved
   terminalFailure?: TerminalFailure; // the last turn cannot be retried on this target; the person chooses another
@@ -1653,7 +1668,11 @@ export interface DelegationSettings {
   anyChat: boolean;
   /** When an agent's message reaches a working agent: `step` (absent) inside the running turn, `turn` after it. */
   delivery?: DelegationDelivery;
+  /** Who answers the cards of a delegated chat: `person` (absent), or the chat that delegated it too. */
+  answers?: DelegationAnswers;
 }
+export const DELEGATION_ANSWERS = ['person', 'parent'] as const;
+export type DelegationAnswers = (typeof DELEGATION_ANSWERS)[number];
 /** `step`: an agent's message is read inside the running turn, at its next step; `turn`: when the turn ends. */
 export const DELEGATION_DELIVERY = ['step', 'turn'] as const;
 export type DelegationDelivery = (typeof DELEGATION_DELIVERY)[number];
@@ -1862,7 +1881,7 @@ export interface Permission {
 export type GateState =
   | { k: 'open'; refused?: GateRefusal; autoDenyAt?: Ms } // refused: the menu on the screen is not the one the card shows, decide in the terminal; autoDenyAt: Claude denies the request by itself then
   | { k: 'answering'; opId: string; wait: Wait }
-  | { k: 'answered'; at: Ms; byDevice: string } // «Вы ответили с другого устройства»
+  | { k: 'answered'; at: Ms; byDevice: string; byChat?: string } // «Вы ответили с другого устройства»; byChat: the title of the chat that delegated this one, when it answered and not a person (byDevice is its id)
   | { k: 'closed'; reason: GateCloseReason };
 
 /** What an agent whose prompt is free still waits for; the parts that are 0 are absent, they add up to bgAgents. */
@@ -3092,6 +3111,10 @@ const modelSwitch: Decoder<ModelSwitch> = object(
   { at: ms, from: nullable(model), to: model },
   { refused: oneOf(REFUSE_CODES) },
 );
+const gateAnswer: Decoder<GateAnswer> = object(
+  { at: ms, gateId: id, by: convId, decision: oneOf(GATE_DECISIONS) },
+  { byTitle: str, tool: str, what: str, reason: str },
+);
 const bgWait: Decoder<BgWait> = object(
   {},
   { agents: int, teammates: int, commands: int, monitors: int, workflows: int, command: str, wakeupAt: ms },
@@ -3109,7 +3132,10 @@ const runtimeSettings: Decoder<RuntimeSettings> = object(
   {
     limitContinue: oneOf(ON_OFFS),
     restartContinue: oneOf(ON_OFFS),
-    delegation: object({ maxChildren: int, anyChat: bool }, { delivery: oneOf(['step', 'turn'] as const) }),
+    delegation: object(
+      { maxChildren: int, anyChat: bool },
+      { delivery: oneOf(['step', 'turn'] as const), answers: oneOf(DELEGATION_ANSWERS) },
+    ),
     noticeSummary: object({ provider: oneOf(['claude', 'codex', 'off', 'auto'] as const) }, { model: str }),
   },
 );
@@ -3200,6 +3226,7 @@ const conversation: Decoder<Conversation> = object(
     pendingModel,
     runsIn: oneOf(PERMISSION_MODES),
     modelLog: array(modelSwitch),
+    gateLog: array(gateAnswer),
     bgAgents: int,
     bgWait,
     terminalStop,
@@ -3387,6 +3414,7 @@ const gateStateKinds = {
 } satisfies Record<GateStateKind, Shape>;
 const gateState: Decoder<GateState> = variants('k', gateStateKinds, undefined, {
   open: { refused: oneOf(GATE_REFUSALS), autoDenyAt: ms },
+  answered: { byChat: str },
 });
 const question: Decoder<Question> = object({
   id: questionId,
