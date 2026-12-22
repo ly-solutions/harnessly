@@ -7,6 +7,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/ly-solutions/harnessly/internal/attach"
 	"github.com/ly-solutions/harnessly/internal/wire"
 )
 
@@ -23,20 +24,25 @@ const (
 	hintMissesMost  = 2
 	// LookHint is how often the box is looked at meanwhile.
 	LookHint = 2 * time.Second
-	// hintFresh: no hint is made for a turn that ended longer ago; its subject has left the person's head, and the
-	// provider's cache.
-	hintFresh = 30 * time.Minute
+	// hintFresh: no hint is made for a turn that ended longer ago. A day: a person comes back to the answer after a
+	// notification, a meeting or a night, and an ask costs the same then (it is a small one of its own, not of the
+	// chat's cache). The page keeps the same (web/app/next/bindings/next-prompt.ts, FRESH_MS).
+	hintFresh = 24 * time.Hour
 	// hintGap is the least time between two asks of the model in a chat.
 	hintGap = time.Minute
 	// After hintUnusedMost made hints in a row that the person wrote something else over, only every hintSkips+1st
 	// turn asks for one.
 	hintUnusedMost = 3
 	hintSkips      = 3
+	// hintAsksMost is how many times the model is asked between two messages of the person: background work that ends
+	// piece by piece opens a turn each time, with nobody writing.
+	hintAsksMost = 3
 	// hintEarlier is how many of the person's messages before the turn's own the model is shown.
 	hintEarlier = 3
 )
 
-// SuggestAsk is what a hint is made of: the last turn, and what the person asked before it.
+// SuggestAsk is what a hint is made of: the person's last words, the agent's last answer to them, and what the person
+// asked before.
 type SuggestAsk struct {
 	Provider wire.Provider
 	Model    *wire.Model
@@ -50,7 +56,9 @@ type hintMemo struct {
 	asked   string    // the turn a hint was asked for last
 	until   time.Time // the CLI's own is waited for until then; zero when it is not
 	misses  int       // the turns in a row the CLI had none for
+	missed  string    // the last of them
 	madeAt  time.Time // the last ask of the model
+	asks    int       // the asks of the model since the person wrote last
 	text    string    // the made hint the person has not answered yet
 	unused  int       // the made hints in a row they did not take
 	skipped int
@@ -102,7 +110,8 @@ func (c *conv) suggest(turnID string, now time.Time) wire.CmdResult {
 }
 
 // hintStands says whether a hint made for a turn fits the chat as it is: the turn is the last one and done, the person
-// wrote nothing after it, and nothing is at work, asks or waits.
+// wrote nothing after it, and the agent is at rest: it does not work, ask or hold a queue. Background work that still
+// runs is no hindrance: the agent has answered and the person may write.
 func (c *conv) hintStands(turnID string) bool {
 	t := c.rec.LastTurn
 	if c.deletedAt != 0 || t == nil || t.ID != turnID || t.Status != wire.TurnDone || t.EndedAt == nil || c.lastWroteAt > *t.EndedAt {
@@ -113,7 +122,7 @@ func (c *conv) hintStands(turnID string) bool {
 	default:
 		return false
 	}
-	return c.rec.Gate == nil && c.rec.Queue.Count == 0 && c.rec.BgAgents == 0 && c.rec.Limited == nil && c.rec.TerminalFailure == nil
+	return c.rec.Gate == nil && c.rec.Queue.Count == 0 && c.rec.Limited == nil && c.rec.TerminalFailure == nil
 }
 
 // hintWorth: somebody writes in this chat. A delegated one hears from its parent, a test one from nobody.
@@ -127,7 +136,10 @@ func (c *conv) watchHint(now time.Time) {
 	}
 	c.hint.until = time.Time{}
 	if c.rec.NextPrompt == nil && c.hintStands(c.hint.asked) {
-		c.hint.misses++
+		if c.hint.missed != c.hint.asked {
+			c.hint.misses++
+			c.hint.missed = c.hint.asked
+		}
 		c.makeHint(now)
 	}
 }
@@ -161,8 +173,14 @@ func (c *conv) ghostOnScreen(text string, now time.Time) {
 
 // makeHint asks the model, if the setting, the plan and the pace let it.
 func (c *conv) makeHint(now time.Time) {
-	if c.d.Suggester == nil || c.hintMode() != wire.NextPromptEverywhere || !c.hintStands(c.hint.asked) ||
-		!c.hint.madeAt.IsZero() && now.Sub(c.hint.madeAt) < hintGap || c.d.Spare != nil && !c.d.Spare(c.rec) {
+	if c.d.Suggester == nil || c.hintMode() != wire.NextPromptEverywhere || !c.hintStands(c.hint.asked) || c.hint.asks >= hintAsksMost {
+		return
+	}
+	if next := c.hint.madeAt.Add(hintGap); !c.hint.madeAt.IsZero() && now.Before(next) {
+		c.hint.until = next // a turn that background work opened comes right after the last ask: it waits for its minute
+		return
+	}
+	if c.d.Spare != nil && !c.d.Spare(c.rec) {
 		return
 	}
 	if c.hint.unused >= hintUnusedMost && c.hint.skipped < hintSkips {
@@ -170,13 +188,14 @@ func (c *conv) makeHint(now time.Time) {
 		return
 	}
 	turnID := c.hint.asked
-	message, replies := c.turnTexts(turnID)
+	message, replies, at := c.hintTexts(turnID)
 	if message == "" || len(replies) == 0 {
 		return
 	}
-	earlier, _ := c.personWords(c.rec.LastTurn.StartedAt - 1)
+	earlier, _ := c.personWords(at - 1)
 	ask := SuggestAsk{Provider: c.rec.Provider, Model: c.rec.Model, Message: message, Replies: replies, Earlier: lastOf(earlier, hintEarlier)}
 	c.hint.madeAt, c.hint.skipped = now, 0
+	c.hint.asks++
 	suggester := c.d.Suggester
 	c.spawn(func() any {
 		text, err := suggester(ask)
@@ -196,9 +215,38 @@ func (c *conv) makeHint(now time.Time) {
 	})
 }
 
+// hintTexts are the person's last words, when they came, and the agent's last answer to them. They are the turn's own;
+// a turn that the end of a background task or another agent's message opened has none of the person's, so there they
+// are the last ones before it, and an answer it lacks is the one of the turn before.
+func (c *conv) hintTexts(turnID string) (message string, replies []string, at wire.Ms) {
+	if message, replies = c.turnTexts(turnID); message != "" {
+		return message, replies, c.rec.LastTurn.StartedAt
+	}
+	_, entries, _ := c.fd.Snapshot(1 << 20)
+	answered := ""
+	for _, e := range entries {
+		switch e.T {
+		case wire.EntryUser:
+			if text := strings.TrimSpace(attach.Strip(e.Text)); text != "" {
+				message, replies, at, answered = text, nil, e.At, ""
+			}
+		case wire.EntrySay:
+			md := strings.TrimSpace(e.MD)
+			if md == "" || e.TurnID == nil {
+				continue
+			}
+			if *e.TurnID != answered {
+				replies, answered = nil, *e.TurnID
+			}
+			replies = append(replies, md)
+		}
+	}
+	return message, replies, at
+}
+
 // setHint puts a hint on the record if it says something.
 func (c *conv) setHint(turnID, text string, by wire.NextPromptBy, now time.Time) {
-	message, _ := c.turnTexts(turnID)
+	message, _, _ := c.hintTexts(turnID)
 	text = usefulHint(text, message, by)
 	if text == "" || c.d.Secret != nil && c.d.Secret(text) {
 		return
@@ -213,6 +261,7 @@ func (c *conv) setHint(turnID, text string, by wire.NextPromptBy, now time.Time)
 
 // hintAnswered counts whether the person took the hint they had: a message that begins with it did, edited or not.
 func (c *conv) hintAnswered(message string) {
+	c.hint.asks = 0
 	if c.hint.text == "" {
 		return
 	}

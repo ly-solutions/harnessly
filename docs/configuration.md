@@ -255,8 +255,11 @@ ends.
 ### The hint of the next message
 
 When the agent has finished and the field is empty, the page may show in it, half transparent, what the person might
-want to write next. Tab takes it into the field (a tap on a phone), typing or Esc hides it, and nothing is ever sent by
-itself. Where it comes from:
+want to write next, with a small mark of the key that takes it. A space typed into the empty field takes it, on a
+phone's screen keyboard as on any other; so does Tab, and on a touch screen a tap on the hint. Typing anything else or
+Esc hides it, and nothing is ever sent by itself. A pasted or dictated text is only that text, whatever it begins with.
+It does not show over a draft, an attachment, a dictation or the live voice, while the agent works or asks, and while
+the chat has a queue or waits for a usage limit. Where it comes from:
 
 1. Claude Code's own [prompt suggestion](https://code.claude.com/docs/en/interactive-mode#prompt-suggestions), read off
    its input box. harnessly does not turn that feature on or off: `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION` and `/config`
@@ -264,14 +267,16 @@ itself. Where it comes from:
 2. else, twelve seconds after the page asked, one small call on the CLI, the account and the backend profile the chat
    runs on, as for a title: the person's last message (800 characters), the end of the answer (3000) and up to three
    earlier messages of the person's (200 each). They go to no other provider. Codex and Antigravity suggest nothing in
-   their CLIs, so their hints are always made this way.
+   their CLIs, so their hints are always made this way. After a turn that the end of a background task opened, the
+   message is still the person's last one, and the answer the agent's last.
 
 A call is made only for a page that shows the chat with an empty field, once a turn, for a turn that ended done at most
-30 minutes ago, with no question, permission, queue or background work open; at most one a minute in a chat and 30 an
-hour on the machine; never past 70% of the window of the plan or the profile's account the chat runs on, as far as it
-is known. A person who turned prompt suggestions off in Claude Code (`promptSuggestionEnabled`,
-`CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION`) gets none made for their Claude chats either. After three hints in a row that the person wrote something
-else over, only every fourth turn asks. For Claude the answer is limited to 1024 tokens, and any answer is cut off at
+24 hours ago, with no question, permission or queue open. Subagents, workflows and commands that go on in the background
+do not hold it back: the agent has answered and the person may write. At most one call a minute in a chat, three between
+two messages of the person and 30 an hour on the machine; never past 70% of the window of the plan or the profile's
+account the chat runs on, as far as it is known. A person who turned prompt suggestions off in Claude Code
+(`promptSuggestionEnabled`, `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION`) gets none made for their Claude chats either. After
+three hints in a row that the person wrote something else over, only every fourth turn asks. For Claude the answer is limited to 1024 tokens, and any answer is cut off at
 400 characters. A hint that adds nothing («continue», «yes», the last message again), speaks as the agent, or holds a
 link, a destructive command or what looks like a secret is dropped. Delegated and test chats get none.
 

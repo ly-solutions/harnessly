@@ -2,6 +2,7 @@ package convo
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -167,6 +168,103 @@ func TestAnAnswerThatComesAfterThePersonWroteIsNoHint(t *testing.T) {
 	h.waited()
 	if p := h.record().NextPrompt; len(h.asks) != 1 || p != nil {
 		t.Fatalf("%d asks, %+v", len(h.asks), p)
+	}
+}
+
+// taskEnds plays a background task's end that wakes the agent between turns, and what the agent says to it.
+func (h *hintRig) taskEnds(id, answer string) {
+	h.t.Helper()
+	h.tick(time.Second)
+	h.line(`"type":"user","message":{"role":"user","content":%q}`,
+		"<task-notification><task-id>"+id+"</task-id><status>completed</status><summary>Done</summary></task-notification>")
+	h.tick(time.Second)
+	if answer != "" {
+		h.say(answer)
+	}
+	h.turnEnd()
+	h.tick(time.Second)
+}
+
+func TestAHintComesWhileBackgroundWorkGoesOn(t *testing.T) {
+	h := newHintRig(t)
+	bg := &fakeBackground{}
+	h.withBackground(bg)
+	h.open()
+	at := h.clock.Now().UnixMilli()
+	bg.set(shell("b1", "npm run dev", at), shell("b2", "npm test", at))
+	h.tick(LookResting)
+	h.tick(LookResting)
+	if n := h.record().BgAgents; n != 2 {
+		t.Fatalf("%d background tasks", n)
+	}
+	if res := h.suggest(); res.R != wire.ResultAccepted {
+		t.Fatalf("%+v", res)
+	}
+	h.waited()
+	if p := h.record().NextPrompt; len(h.asks) != 1 || p == nil || p.Text != h.answer {
+		t.Fatalf("%d asks, %+v", len(h.asks), p)
+	}
+	if h.record().BgAgents != 2 {
+		t.Fatal("the background work ended")
+	}
+}
+
+func TestATurnABackgroundTaskOpenedIsHintedByThePersonsLastWords(t *testing.T) {
+	h := newHintRig(t)
+	h.turn("Добавь возвраты", "Возвраты готовы, проверки идут в фоне")
+	person := h.record().LastTurn.ID
+	h.taskEnds("b1", "Проверки прошли, кроме одной")
+	if h.record().LastTurn.ID == person {
+		t.Fatal("the task's end opened no turn")
+	}
+	h.suggest()
+	h.waited()
+	if len(h.asks) != 1 || h.asks[0].Message != "Добавь возвраты" || !slices.Equal(h.asks[0].Replies, []string{"Проверки прошли, кроме одной"}) ||
+		!slices.Equal(h.asks[0].Earlier, []string{"Сделай форму оплаты"}) {
+		t.Fatalf("%+v", h.asks)
+	}
+	if p := h.record().NextPrompt; p == nil || p.TurnID != h.record().LastTurn.ID {
+		t.Fatalf("%+v", p)
+	}
+	// The next one says nothing, and ends within the minute after the ask: the answer is the one before, a minute later.
+	h.taskEnds("b2", "")
+	h.suggest()
+	h.waited()
+	if len(h.asks) != 1 {
+		t.Fatalf("asked %d times within a minute", len(h.asks))
+	}
+	for range 30 {
+		h.tick(LookHint)
+	}
+	if len(h.asks) != 2 || h.asks[1].Message != "Добавь возвраты" || !slices.Equal(h.asks[1].Replies, []string{"Проверки прошли, кроме одной"}) {
+		t.Fatalf("%+v", h.asks)
+	}
+	// Tasks that go on ending with nobody writing do not go on asking.
+	for range 4 {
+		h.taskEnds("b3", "Ещё одна прошла")
+		h.tick(hintGap)
+		h.suggest()
+		h.waited()
+	}
+	if len(h.asks) != hintAsksMost {
+		t.Fatalf("asked %d times", len(h.asks))
+	}
+	h.turn("Почини её", "Починил")
+	h.tick(hintGap)
+	h.suggest()
+	h.waited()
+	if len(h.asks) != hintAsksMost+1 {
+		t.Fatalf("asked %d times once the person wrote", len(h.asks))
+	}
+}
+
+func TestAPersonWhoComesBackInTheMorningHasAHint(t *testing.T) {
+	h := newHintRig(t)
+	h.tick(11 * time.Hour)
+	h.suggest()
+	h.waited()
+	if p := h.record().NextPrompt; p == nil || p.Text != h.answer {
+		t.Fatalf("%+v", p)
 	}
 }
 
