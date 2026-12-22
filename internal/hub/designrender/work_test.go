@@ -3,10 +3,12 @@ package designrender
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -137,13 +139,15 @@ func TestExportKeepsItsDispositionAndFailedRunsAgain(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, DonePath+"?id="+j.ID, bytes.NewReader([]byte("%PDF-1.7 …")))
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("X-Render-Disposition", `attachment; filename="deck.pdf"`)
+	req.Header.Set("X-Render-Note", base64.StdEncoding.EncodeToString([]byte("«Цены» без шрифта\n\x00Inter")))
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("done: %d %s", rec.Code, rec.Body)
 	}
 	done, ok, _ := s.WorkOf(ctx, "sp", "p1", KindExport, wk.ID)
-	if !ok || done.State != "done" || done.Disposition != `attachment; filename="deck.pdf"` || done.Board != "pdf\n\n" {
+	if !ok || done.State != "done" || done.Disposition != `attachment; filename="deck.pdf"` || done.Board != "pdf\n\n" ||
+		done.Note != "«Цены» без шрифта Inter" {
 		t.Fatalf("done: %+v", done)
 	}
 	if _, ok, _ := s.WorkOf(ctx, "other", "p1", KindExport, wk.ID); ok {
@@ -200,5 +204,21 @@ func TestExportSaysItsSlideAndIsStopped(t *testing.T) {
 	// One that is done stays done, and is not stopped any more.
 	if done, _, _ := s.Cancel(ctx, "sp", "p1", KindExport, again.ID); done.State != "done" || done.Canceled || done.Slides != 0 {
 		t.Fatalf("cancel of a done export: %+v", done)
+	}
+}
+
+func TestNoteOfAnExportIsPlainText(t *testing.T) {
+	b64 := func(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
+	for in, want := range map[string]string{
+		"":                             "",
+		"not base64!":                  "",
+		b64("«Цены» без шрифта"):       "«Цены» без шрифта",
+		b64("a\x00b\r\nc"):             "a b c",
+		b64("ok\xff"):                  "ok",
+		b64(strings.Repeat("я", 2000)): strings.Repeat("я", 1000),
+	} {
+		if got := noteOf(in); got != want {
+			t.Errorf("noteOf(%q) = %q, want %q", in, got, want)
+		}
 	}
 }

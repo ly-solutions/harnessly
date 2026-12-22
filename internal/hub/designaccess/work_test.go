@@ -261,6 +261,13 @@ func TestExportOnTheWorkerIsFollowedAndStopped(t *testing.T) {
 	if !ok || w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"canceled":true`) || !strings.Contains(w.Body.String(), `"state":"failed"`) {
 		t.Fatalf("cancel: %d %s", w.Code, w.Body)
 	}
+	// What the finished file goes without is told as the machine tells it.
+	q.jobs[0].State, q.jobs[0].Canceled, q.jobs[0].Note = "done", false, "«Цены» без шрифта"
+	w = httptest.NewRecorder()
+	req = httptest.NewRequest("GET", "/m/"+r.owner.ID+"/api/platform/design/deck/export?artifact=plan&job="+id, nil)
+	if !r.svc.ServeMachine(w, req, r.strangeU, r.owner) || !strings.Contains(w.Body.String(), `"note":"«Цены» без шрифта"`) {
+		t.Fatalf("note: %s", w.Body)
+	}
 	unknown := strings.Repeat("b", 24)
 	if w, _ := post("?job="+unknown, `{"artifact":"plan","job":"`+unknown+`","cancel":true}`); w.Code != http.StatusNotFound {
 		t.Fatalf("cancel of an unknown export: %d", w.Code)

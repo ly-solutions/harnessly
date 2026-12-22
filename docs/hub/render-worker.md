@@ -67,8 +67,9 @@ worker too. The hub (`designaccess.serveWork`) answers the machine's own routes 
   `<format>\n<rec>\n<board>`), pinned to the store's head revision. A check leases for 20 minutes, an export for 45.
 - The worker takes the project's copy from `GET /agent/render/bundle?id=<job>` (its token; a gzipped tar of
   `library/<project>/…` and `kits/…`), runs the machine's own check or export in a passive library of its own, and
-  posts the check's folder (gzipped tar) or the export's file to the done path, with `X-Render-Disposition`.
-  The hub keeps the result as a blob and the job's `disposition`.
+  posts the check's folder (gzipped tar) or the export's file to the done path, with `X-Render-Disposition`
+  and `X-Render-Note` (base64: what the file goes without, as the machine words it; the page shows it).
+  The hub keeps the result as a blob, and the job's `disposition` and `note`.
 - A work job that errors is failed at once; asking again requeues the same job.
 - While an export runs the worker says the slide it is at to `POST /agent/render/progress?id=<job>&slide=<n>&slides=<of>`,
   at each slide and every 2 seconds; the page shows it. «Cancel» of the page (`deck/export` with `{job, cancel: true}`,

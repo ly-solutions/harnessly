@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"compress/gzip"
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -68,7 +69,7 @@ func (w *Worker) work(ctx context.Context, j job) {
 	defer os.RemoveAll(dir)
 	if err := w.bundle(ctx, j, dir); err != nil {
 		w.Log.Warn("render-worker: the project's copy was not taken", "project", j.Project, "error", err)
-		w.finishWork(ctx, j, nil, "", "Копия проекта не получена: "+err.Error())
+		w.finishWork(ctx, j, nil, "", "", "Копия проекта не получена: "+err.Error())
 		return
 	}
 	kits := filepath.Join(dir, "kits")
@@ -82,11 +83,11 @@ func (w *Worker) work(ctx context.Context, j job) {
 		l.StopModes()
 		l.StopServer()
 	}()
-	var file, disposition string
+	var file, disposition, note string
 	if j.Kind == kindCheck {
 		file, err = w.check(ctx, l, j, dir)
 	} else {
-		file, disposition, err = w.export(ctx, l, j)
+		file, disposition, note, err = w.export(ctx, l, j)
 	}
 	if errors.Is(err, errStopped) {
 		w.Log.Info("render-worker: an export was stopped", "project", j.Project)
@@ -94,16 +95,16 @@ func (w *Worker) work(ctx context.Context, j job) {
 	}
 	if err != nil {
 		w.Log.Warn("render-worker: a "+j.Kind+" failed", "project", j.Project, "error", err)
-		w.finishWork(ctx, j, nil, "", err.Error())
+		w.finishWork(ctx, j, nil, "", "", err.Error())
 		return
 	}
 	f, err := os.Open(file)
 	if err != nil {
-		w.finishWork(ctx, j, nil, "", err.Error())
+		w.finishWork(ctx, j, nil, "", "", err.Error())
 		return
 	}
 	defer f.Close()
-	w.finishWork(ctx, j, f, disposition, "")
+	w.finishWork(ctx, j, f, disposition, note, "")
 	w.Log.Info("render-worker: ran a "+j.Kind, "project", j.Project, "rev", j.Rev, "ms", time.Since(started).Milliseconds())
 }
 
@@ -130,15 +131,15 @@ func (w *Worker) check(ctx context.Context, l *design.Library, j job, dir string
 	return out, packDir(l.CheckDir(j.Project), out)
 }
 
-// export runs the export and gives its file with the download's Content-Disposition.
-func (w *Worker) export(ctx context.Context, l *design.Library, j job) (string, string, error) {
+// export runs the export and gives its file with the download's Content-Disposition and the note of what it goes without.
+func (w *Worker) export(ctx context.Context, l *design.Library, j job) (file, disposition, note string, err error) {
 	parts := strings.SplitN(j.Board, "\n", 3)
 	if len(parts) != 3 {
-		return "", "", errors.New("Неверная задача экспорта")
+		return "", "", "", errors.New("Неверная задача экспорта")
 	}
 	started, err := l.StartBoardExport(j.Project, design.DeckExportFormat(parts[0]), parts[1], parts[2], false)
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	// Whoever leaves this loop early takes the export along: its browser and ffmpeg. One that ended is left as it is.
 	defer l.CancelDeckExport(j.Project, started.ID)
@@ -146,31 +147,31 @@ func (w *Worker) export(ctx context.Context, l *design.Library, j job) (string, 
 	for {
 		ej, _, ok := l.DeckExportJobOf(j.Project, started.ID)
 		if !ok {
-			return "", "", errors.New("Экспорт пропал")
+			return "", "", "", errors.New("Экспорт пропал")
 		}
 		switch ej.State {
 		case design.DeckJobDone:
 			d, ok := l.DeckExportDownload(j.Project, started.ID)
 			if !ok {
-				return "", "", errors.New("Файла экспорта нет")
+				return "", "", "", errors.New("Файла экспорта нет")
 			}
-			return d.Path, d.Disposition, nil
+			return d.Path, d.Disposition, ej.Note, nil
 		case design.DeckJobFailed:
 			why := "Экспорт не удался"
 			if ej.Error != nil {
 				why = *ej.Error
 			}
-			return "", "", errors.New(why)
+			return "", "", "", errors.New(why)
 		}
 		if ej.Slide != slide || time.Since(told) >= workTell {
 			told, slide = time.Now(), ej.Slide
 			if !w.tell(ctx, j, ej.Slide, ej.Slides) {
-				return "", "", errStopped
+				return "", "", "", errStopped
 			}
 		}
 		select {
 		case <-ctx.Done():
-			return "", "", errors.New("Экспорт шёл слишком долго и был остановлен")
+			return "", "", "", errors.New("Экспорт шёл слишком долго и был остановлен")
 		case <-time.After(workPoll):
 		}
 	}
@@ -316,8 +317,8 @@ func addFile(tw *tar.Writer, file, name string) error {
 	return err
 }
 
-// finishWork sends the result of a check or an export (a file), or why there is none.
-func (w *Worker) finishWork(ctx context.Context, j job, body *os.File, disposition, why string) {
+// finishWork sends the result of a check or an export (a file; note says what it goes without), or why there is none.
+func (w *Worker) finishWork(ctx context.Context, j job, body *os.File, disposition, note, why string) {
 	q := url.Values{"id": {j.ID}}
 	if why != "" {
 		q.Set("error", line(why))
@@ -339,6 +340,10 @@ func (w *Worker) finishWork(ctx context.Context, j job, body *os.File, dispositi
 		if disposition != "" {
 			req.Header.Set("X-Render-Disposition", disposition)
 		}
+		if note != "" {
+			// Slides have names of any alphabet, a header has only ASCII.
+			req.Header.Set("X-Render-Note", base64.StdEncoding.EncodeToString([]byte(cut(note, maxNote))))
+		}
 	}
 	resp, err := w.long().Do(req)
 	if err != nil {
@@ -358,11 +363,18 @@ func (w *Worker) long() *http.Client {
 	return &c
 }
 
+// maxNote caps an export's note, in characters: what the page shows of it.
+const maxNote = 1000
+
 // line is the first line of a message, at most 400 characters (what the page shows).
 func line(s string) string {
 	s, _, _ = strings.Cut(strings.TrimSpace(s), "\n")
-	if r := []rune(s); len(r) > 400 {
-		s = string(r[:400])
+	return cut(s, 400)
+}
+
+func cut(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		s = string(r[:n])
 	}
 	return s
 }

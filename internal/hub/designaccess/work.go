@@ -30,7 +30,8 @@ type Work struct {
 	Error       string
 	Result      string // the sha of the result, when done
 	Disposition string
-	Slide       int // the slide a running export is at, from 1, of Slides; 0 when it said none
+	Note        string // what the export's file goes without, when done
+	Slide       int    // the slide a running export is at, from 1, of Slides; 0 when it said none
 	Slides      int
 	Canceled    bool  // a person stopped it: it is failed
 	Created     int64 // unix ms
@@ -356,6 +357,9 @@ func exportValue(wk Work) map[string]any {
 		}
 	case "done":
 		v["state"], v["progress"], v["file"] = "done", 1, wk.ID+"."+format
+		if wk.Note != "" {
+			v["note"] = wk.Note
+		}
 	case "failed":
 		why := wk.Error
 		if why == "" {

@@ -1687,7 +1687,7 @@ func (q renderQueue) OpenResult(ctx context.Context, spaceID, sha string) (io.Re
 
 func accessWork(wk designrender.Work) designaccess.Work {
 	return designaccess.Work{ID: wk.ID, Args: wk.Board, State: wk.State, Error: wk.Error, Result: wk.Result,
-		Disposition: wk.Disposition, Slide: wk.Slide, Slides: wk.Slides, Canceled: wk.Canceled, Created: wk.Created, Updated: wk.Updated}
+		Disposition: wk.Disposition, Note: wk.Note, Slide: wk.Slide, Slides: wk.Slides, Canceled: wk.Canceled, Created: wk.Created, Updated: wk.Updated}
 }
 
 func (q renderQueue) WantThumb(ctx context.Context, j designaccess.RenderJob) error {

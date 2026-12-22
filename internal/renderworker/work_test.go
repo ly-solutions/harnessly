@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"encoding/base64"
 	"errors"
 	"io"
 	"log/slog"
@@ -12,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -142,6 +144,7 @@ func TestWorkerStopsAnExportThePersonStopped(t *testing.T) {
 // A hub older than the worker has no route for the slide: the export runs as before.
 func TestWorkerExportsForAnOlderHub(t *testing.T) {
 	design.RegisterDeckExporter("test-short", design.DeckExporter{Ext: "bin", Run: func(_ context.Context, run design.DeckExportRun) error {
+		run.Note("слайды вошли картинками")
 		run.At(1, 2)
 		time.Sleep(100 * time.Millisecond)
 		run.At(2, 2)
@@ -153,6 +156,10 @@ func TestWorkerExportsForAnOlderHub(t *testing.T) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if len(h.progress) != 2 || len(h.done) != 1 || h.done[0].URL.Query().Has("error") {
-		t.Errorf("progress %q, answers %v", h.progress, h.done)
+		t.Fatalf("progress %q, answers %v", h.progress, h.done)
+	}
+	// What the file goes without goes along.
+	if note, err := base64.StdEncoding.DecodeString(h.done[0].Header.Get("X-Render-Note")); err != nil || !strings.Contains(string(note), "слайды вошли картинками") {
+		t.Errorf("note %q: %v", note, err)
 	}
 }

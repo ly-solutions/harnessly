@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"io"
@@ -13,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/ly-solutions/harnessly/internal/hub/httpx"
 )
@@ -77,6 +79,7 @@ type Work struct {
 	Error       string
 	Result      string // the sha of the result's blob, when done
 	Disposition string // the export's Content-Disposition, when done
+	Note        string // what the export's file goes without, worded for the person, when done
 	Slide       int    // the slide a claimed export is at, from 1, of Slides; 0 when it said none
 	Slides      int
 	Canceled    bool // a person stopped it: it is failed
@@ -85,14 +88,14 @@ type Work struct {
 	Updated     int64 // unix ms
 }
 
-const workColumns = `id, kind, board, state, error, result, disposition, slide, slides, canceled, rev, created_ms, updated_ms`
+const workColumns = `id, kind, board, state, error, result, disposition, note, slide, slides, canceled, rev, created_ms, updated_ms`
 
 func scanWork(row interface{ Scan(...any) error }) (Work, error) {
 	var w Work
-	var result, disposition sql.NullString
+	var result, disposition, note sql.NullString
 	var slide, slides, canceled sql.NullInt64
-	err := row.Scan(&w.ID, &w.Kind, &w.Board, &w.State, &w.Error, &result, &disposition, &slide, &slides, &canceled, &w.Rev, &w.Created, &w.Updated)
-	w.Result, w.Disposition, w.Canceled = result.String, disposition.String, canceled.Int64 != 0
+	err := row.Scan(&w.ID, &w.Kind, &w.Board, &w.State, &w.Error, &result, &disposition, &note, &slide, &slides, &canceled, &w.Rev, &w.Created, &w.Updated)
+	w.Result, w.Disposition, w.Note, w.Canceled = result.String, disposition.String, note.String, canceled.Int64 != 0
 	w.Slide, w.Slides = int(slide.Int64), int(slides.Int64)
 	return w, err
 }
@@ -111,7 +114,7 @@ func (s *Service) Run(ctx context.Context, j Job) (Work, error) {
 		return Work{}, err
 	}
 	res, err := s.db.Exec(ctx, `UPDATE design_render_jobs SET id = CASE WHEN canceled = 1 THEN ? ELSE id END, state = 'queued',
-		attempts = 0, error = '', result = NULL, disposition = NULL, slide = 0, slides = 0, canceled = 0, lease_ms = 0,
+		attempts = 0, error = '', result = NULL, disposition = NULL, note = NULL, slide = 0, slides = 0, canceled = 0, lease_ms = 0,
 		updated_ms = ? WHERE space_id = ? AND project_id = ? AND board = ? AND kind = ?
 		AND rev = ? AND state = 'failed'`, newID(), s.now().UnixMilli(), j.SpaceID, j.Project, j.Board, j.Kind, j.Rev)
 	if err != nil {
@@ -251,7 +254,8 @@ func (c *countingWriter) Write(p []byte) (int, error) {
 }
 
 // doneWork takes the result of a check (the check's folder, a gzipped tar) or of an export (its file, with the
-// download's Content-Disposition in X-Render-Disposition).
+// download's Content-Disposition in X-Render-Disposition and the note of what the file goes without, in base64, in
+// X-Render-Note).
 func (s *Service) doneWork(ctx context.Context, w http.ResponseWriter, r *http.Request, id string, j Job) error {
 	f, err := os.CreateTemp("", "render-result-*")
 	if err != nil {
@@ -274,8 +278,9 @@ func (s *Service) doneWork(ctx context.Context, w http.ResponseWriter, r *http.R
 	if _, err := io.ReadFull(f, head[:]); j.Kind == KindCheck && (err != nil || !bytes.Equal(head[:], []byte{0x1f, 0x8b})) {
 		return httpx.Invalid("body", "Нужен архив проверки (gzip)")
 	}
-	disposition := ""
+	disposition, note := "", ""
 	if j.Kind == KindExport {
+		note = noteOf(r.Header.Get("X-Render-Note"))
 		disposition = r.Header.Get("X-Render-Disposition")
 		if !strings.HasPrefix(disposition, "attachment") || len(disposition) > 1024 || strings.ContainsAny(disposition, "\r\n") {
 			disposition = "attachment"
@@ -292,8 +297,18 @@ func (s *Service) doneWork(ctx context.Context, w http.ResponseWriter, r *http.R
 	if err := room.PutBlob(ctx, sha, f); err != nil {
 		return err
 	}
-	if _, err := s.db.Exec(ctx, `UPDATE design_render_jobs SET result = ?, disposition = ? WHERE id = ? AND state = 'claimed'`, sha, disposition, id); err != nil {
+	if _, err := s.db.Exec(ctx, `UPDATE design_render_jobs SET result = ?, disposition = ?, note = ? WHERE id = ? AND state = 'claimed'`, sha, disposition, note, id); err != nil {
 		return err
 	}
 	return s.finish(ctx, w, id, "done", "")
+}
+
+// noteOf reads an export's note as the worker sends it: one line of text, at most a thousand characters.
+func noteOf(header string) string {
+	raw, err := base64.StdEncoding.DecodeString(header)
+	if err != nil {
+		return ""
+	}
+	note := []rune(strings.Join(strings.FieldsFunc(strings.ToValidUTF8(string(raw), ""), unicode.IsControl), " "))
+	return string(note[:min(len(note), 1000)])
 }
