@@ -184,22 +184,22 @@ func (s *Service) register(ctx context.Context, d *discovery, redirectURI string
 	return c, s.writeAll(f)
 }
 
-// forgetClient drops a cached registration the authorization server no longer knows.
-func (s *Service) forgetClient(authServer, redirectURI string) {
+// forgetClient drops a cached registration the authorization server no longer knows, so the next sign-in registers anew.
+func (s *Service) forgetClient(authServer, clientID string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	f, err := s.readAll()
 	if err != nil {
 		return
 	}
-	n := len(f.Clients)
-	f.Clients = slices.DeleteFunc(f.Clients, func(x registration) bool {
-		return x.AuthServer == authServer && x.RedirectURI == redirectURI
-	})
-	if len(f.Clients) != n {
-		_ = s.writeAll(f)
-		_ = s.secrets.Remove(clientSecretName(authServer, redirectURI))
+	i := slices.IndexFunc(f.Clients, func(x registration) bool { return x.AuthServer == authServer && x.ClientID == clientID })
+	if i < 0 {
+		return
 	}
+	gone := f.Clients[i]
+	f.Clients = slices.Delete(f.Clients, i, i+1)
+	_ = s.writeAll(f)
+	_ = s.secrets.Remove(clientSecretName(gone.AuthServer, gone.RedirectURI))
 }
 
 // secretMethod is how a client with a secret authenticates: what registration said, else what the server supports
@@ -391,7 +391,15 @@ func (s *Service) accessToken(ctx context.Context, id string, force bool) (strin
 		form.Set("resource", o.Resource)
 	}
 	c := client{ID: o.ClientID, Secret: o.ClientSecret, Method: o.AuthMethod}
-	ans, err := s.token(ctx, o.TokenEndpoint, c, form)
+	if err := ctx.Err(); err != nil {
+		return "", fmt.Errorf("%w: %v", ErrUnreachable, err)
+	}
+	// The caller may give up, the refresh must not: a service with one-time refresh tokens has spent the old one, and an
+	// answer nobody reads loses the new one. token has a timeout of its own.
+	ans, err := s.token(context.WithoutCancel(ctx), o.TokenEndpoint, c, form)
+	if errors.Is(err, errInvalidClient) {
+		s.forgetClient(o.AuthServer, o.ClientID)
+	}
 	if errors.Is(err, errInvalidGrant) || errors.Is(err, errInvalidClient) {
 		s.setState(id, StateSignIn)
 		return "", ErrSignInExpired

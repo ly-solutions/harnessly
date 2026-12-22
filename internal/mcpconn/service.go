@@ -543,7 +543,7 @@ func (s *Service) FinishSignIn(ctx context.Context, state, code, errParam string
 	}
 	ans, err := s.token(ctx, fl.d.Token, fl.client, form)
 	if errors.Is(err, errInvalidClient) {
-		s.forgetClient(fl.d.AuthServer, fl.redirectURI)
+		s.forgetClient(fl.d.AuthServer, fl.client.ID)
 	}
 	if errors.Is(err, errInvalidGrant) {
 		err = fmt.Errorf("%w: the code was refused", ErrOAuthFailed)
@@ -772,10 +772,15 @@ func (s *Service) Remove(id string) error {
 	}
 	lock := s.refreshLock(id)
 	lock.Lock()
+	old, _ := s.readCred(id)
 	err := s.secrets.Remove(secretName(id))
 	lock.Unlock()
 	if err != nil && !errors.Is(err, connections.ErrNotFound) && !errors.Is(err, ErrNotFound) {
 		return err
+	}
+	if old.OAuth != nil {
+		// Connected again, it registers anew: a client the service forgot is not kept for good.
+		s.forgetClient(old.OAuth.AuthServer, old.OAuth.ClientID)
 	}
 	s.dropFlows(id)
 	runner.drop(id)
