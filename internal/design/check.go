@@ -57,6 +57,9 @@ type CheckBoard struct {
 	Path   string      `json:"path"`
 	Status string      `json:"status"`
 	Shots  []CheckShot `json:"shots"`
+	// Findings and Facts are a deck slide's (decklint.go); absent on any other board.
+	Findings []SlideFinding `json:"findings,omitempty"`
+	Facts    *slideFacts    `json:"facts,omitempty"`
 }
 
 // CheckReport is a design's check, filling while it runs.
@@ -69,6 +72,9 @@ type CheckReport struct {
 	Boards     []CheckBoard `json:"boards"`
 	Cover      *string      `json:"cover"`
 	Failure    *string      `json:"failure"`
+	// Deck is what is wrong with a deck's slides taken together, Sheet the picture of them all.
+	Deck  []SlideFinding `json:"deck,omitempty"`
+	Sheet *string        `json:"sheet,omitempty"`
 }
 
 func (r *CheckReport) copy() *CheckReport {
@@ -716,6 +722,7 @@ func (l *Library) runCheck(report *CheckReport, all []Board, targets []checkTarg
 		return
 	}
 	results := append([]*CheckBoard{}, kept...)
+	slides := l.IsSlides(report.Artifact)
 	var next int
 	var nextMu sync.Mutex
 	var firstErr error
@@ -745,9 +752,17 @@ func (l *Library) runCheck(report *CheckReport, all []Board, targets []checkTarg
 			}
 			tg := targets[index]
 			var shots []CheckShot
-			for _, v := range checkViews {
+			var reading *slideReading
+			if slides {
+				// A slide is read as it ends up, not halfway through its entrance.
+				_, _ = b.cdp.send("Emulation.setEmulatedMedia", map[string]any{"features": []map[string]any{{"name": "prefers-reduced-motion", "value": "reduce"}}}, session)
+			}
+			for _, v := range l.checkViewsOf(report.Artifact, tg.board) {
 				name := shotName(tg.at, v.ID)
-				shot := shoot(b.cdp, session, base+BoardHref(report.Artifact, tg.board.Path), shotView{v.Width, v.Height, v.Mobile}, filepath.Join(dir, name), true)
+				shot := shoot(b.cdp, session, base+BoardHref(report.Artifact, tg.board.Path), shotView{v.Width, v.Height, v.Mobile}, filepath.Join(dir, name), !slides)
+				if slides && shot.Saved && shot.Status != statusBlank {
+					reading = readSlide(b.cdp, session)
+				}
 				var ss *string
 				if shot.Saved {
 					ss = strp(name)
@@ -761,8 +776,16 @@ func (l *Library) runCheck(report *CheckReport, all []Board, targets []checkTarg
 			for i, sh := range shots {
 				statuses[i] = sh.Status
 			}
+			done := &CheckBoard{Title: tg.board.Title, Path: tg.board.Path, Shots: shots}
+			if reading != nil {
+				done.Findings, done.Facts = wordSlideFindings(reading.Findings), &reading.Facts
+				if hasSlideError(done.Findings) {
+					statuses = append(statuses, statusWarning)
+				}
+			}
+			done.Status = worstStatus(statuses)
 			s.mu.Lock()
-			results[tg.at] = &CheckBoard{Title: tg.board.Title, Path: tg.board.Path, Status: worstStatus(statuses), Shots: shots}
+			results[tg.at] = done
 			// The report keeps the boards' own order while the tabs finish them out of order.
 			report.Boards = report.Boards[:0:0]
 			for _, r := range results {
@@ -800,7 +823,35 @@ func (l *Library) runCheck(report *CheckReport, all []Board, targets []checkTarg
 		fatal(firstErr)
 	}
 	b.close()
+	if slides {
+		l.checkDeckWhole(report, dir, results)
+	}
 	finish()
+}
+
+// checkDeckWhole compares the slides checked now and before, and draws the sheet of them all.
+func (l *Library) checkDeckWhole(report *CheckReport, dir string, results []*CheckBoard) {
+	var facts []factSlide
+	var files []string
+	for _, r := range results {
+		if r == nil {
+			continue
+		}
+		if r.Facts != nil {
+			facts = append(facts, factSlide{r.Title, *r.Facts})
+		}
+		if len(r.Shots) > 0 && r.Shots[0].Screenshot != nil {
+			files = append(files, *r.Shots[0].Screenshot)
+		}
+	}
+	found, sheet := deckFindings(facts), writeDeckSheet(dir, files)
+	s := l.checks()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	report.Deck = found
+	if sheet {
+		report.Sheet = strp(sheetName)
+	}
 }
 
 // parseReport reads a saved report leniently into its shape.
@@ -907,7 +958,11 @@ func (l *Library) StartCheck(ref string, only []string) *CheckReport {
 			break
 		}
 	}
-	report := &CheckReport{Artifact: ref, StartedAt: nowMs(), Total: len(targets) * len(checkViews), Boards: []CheckBoard{}}
+	total := 0
+	for _, t := range targets {
+		total += len(l.checkViewsOf(ref, t.board))
+	}
+	report := &CheckReport{Artifact: ref, StartedAt: nowMs(), Total: total, Boards: []CheckBoard{}}
 	for _, k := range kept {
 		if k != nil {
 			report.Boards = append(report.Boards, *k)
@@ -929,7 +984,7 @@ func (l *Library) StartCheck(ref string, only []string) *CheckReport {
 	return snap
 }
 
-var shotFileRe = regexp.MustCompile(`^\d{3}-(desktop|phone)\.jpg$`)
+var shotFileRe = regexp.MustCompile(`^\d{3}-(desktop|phone|slide)\.jpg$`)
 
 // checkShotPath is a check's screenshot file, confined to the design's check folder; "" when the names are not one.
 func (l *Library) checkShotPath(ref, file string) string {
@@ -1000,6 +1055,8 @@ type AgentBoard struct {
 	Path   string      `json:"path"`
 	Status string      `json:"status"`
 	Shots  []AgentShot `json:"shots"`
+	// Findings are the defects of a deck's slide.
+	Findings []SlideFinding `json:"findings,omitempty"`
 }
 
 // AgentReport is what /api/cli/design answers about a check.
@@ -1010,17 +1067,23 @@ type AgentReport struct {
 	Boards   []AgentBoard `json:"boards"`
 	// Sources are the findings about pages written as modules (pages/<name>.tsx): a board that is not current.
 	Sources []PageSourceProblem `json:"sources"`
+	// Deck is what is wrong with a deck's slides taken together, Sheet the picture of all of them.
+	Deck  []SlideFinding `json:"deck,omitempty"`
+	Sheet *string        `json:"sheet,omitempty"`
 }
 
 // ForAgent is a report as an agent reads it: every board and view with its status, problems and screenshot file.
 func (l *Library) ForAgent(r *CheckReport) AgentReport {
 	dir := l.CheckDir(r.Artifact)
-	out := AgentReport{Artifact: r.Artifact, Finished: r.FinishedAt != nil, Failure: r.Failure, Boards: []AgentBoard{}, Sources: []PageSourceProblem{}}
+	out := AgentReport{Artifact: r.Artifact, Finished: r.FinishedAt != nil, Failure: r.Failure, Boards: []AgentBoard{}, Sources: []PageSourceProblem{}, Deck: r.Deck}
+	if r.Sheet != nil {
+		out.Sheet = strp(filepath.Join(dir, *r.Sheet))
+	}
 	if p := l.PageSourceProblems(r.Artifact); p != nil {
 		out.Sources = p
 	}
 	for _, b := range r.Boards {
-		ab := AgentBoard{Title: b.Title, Path: b.Path, Status: b.Status, Shots: []AgentShot{}}
+		ab := AgentBoard{Title: b.Title, Path: b.Path, Status: b.Status, Shots: []AgentShot{}, Findings: b.Findings}
 		for _, sh := range b.Shots {
 			if sh.Screenshot != nil {
 				sh.Screenshot = strp(filepath.Join(dir, *sh.Screenshot))
