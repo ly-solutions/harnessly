@@ -9,6 +9,7 @@ import { HostDetailPage, HostsListPage } from '@/next/features/settings/hosts-pa
 import MorePage from '@/next/features/settings/more-page';
 import VoiceLiveSettings from '@/next/features/voice-live/settings';
 import PersonSync from '@/next/bindings/settings-person-sync';
+import SafePlace from '@/next/bindings/settings-safe-place';
 import { PeersPage } from '@/next/bindings/settings-peers';
 import { DesignPage } from '@/next/bindings/settings-design';
 import { useMachineChecks } from '@/next/bindings/use-machine-checks';
@@ -638,6 +639,8 @@ export const HostsSettingsPage = ({
 }) => {
   const me = useMe();
   const machines = useMachines();
+  // What follows the person depends on where the safe is: it is read again after a move.
+  const [safeMoves, setSafeMoves] = useState(0);
   const runtime = useRuntimeSettings(machine, changes.stampOf('runtime.'));
   const { run, pending: waiting } = pending;
   const failure = t('next.settings.failed');
@@ -682,7 +685,9 @@ export const HostsSettingsPage = ({
           <ThisComputerCard
             machines={(rows ?? []).filter((row) => row.online).map((row) => ({ id: row.id, name: row.name }))}
           />
+          <SafePlace machine={machine} onMoved={() => setSafeMoves((n) => n + 1)} />
           <PersonSync
+            key={safeMoves}
             machine={machine}
             name={machines?.find((m) => m.machine.id === machine)?.machine.name ?? ''}
           />
