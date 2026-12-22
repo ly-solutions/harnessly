@@ -190,10 +190,13 @@ func (l *Library) KitBrief(project string) string {
 		where = pin.ID + " (draft)"
 	}
 	if l.IsSlides(project) && !l.kitHasSlides(pin.ID) {
-		return locale.Pick("The project's UI kit "+where+" has no slide layouts, so it does not draw the slides: take its colours for `"+cli+" design deck "+project+" --colors …`, "+
-			"and its components only where a slide shows the product's own screen (that block carries data-mock).",
-			"В UI-ките проекта "+where+" нет макетов слайдов, поэтому слайды рисует не он: возьми его цвета для `"+cli+" design deck "+project+" --colors …`, "+
-				"а компоненты — только там, где слайд показывает экран продукта (на этом блоке data-mock).")
+		files := filepath.Join(l.KitsDir(), pin.ID, pin.Version)
+		return locale.Pick("The project's UI kit "+where+" has no slide layouts, so it does not draw the slides, but the deck is its brand's: take the colours from its tokens for "+
+			"`"+cli+" design deck "+project+" --colors …`, its font (one that is not Inter, Golos or serif: copy the files into project/fonts and set --deck-font in deck-base.css), "+
+			"and its logo as it is, on the first and the last slide. The kit is in "+files+". Its components stand only where a slide shows the product's own screen (that block carries data-mock).",
+			"В UI-ките проекта "+where+" нет макетов слайдов, поэтому слайды рисует не он, но презентация — его бренда: возьми цвета из его токенов для "+
+				"`"+cli+" design deck "+project+" --colors …`, его шрифт (если это не Inter, Golos и не serif: скопируй файлы в project/fonts и задай --deck-font в deck-base.css) "+
+				"и его логотип как есть, на первый и последний слайд. Кит лежит в "+files+". Его компоненты — только там, где слайд показывает экран продукта (на этом блоке data-mock).")
 	}
 	mount := l.pinMount(pin)
 	ns, root := "", ""

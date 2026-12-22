@@ -284,8 +284,12 @@ func createTask(lib *design.Library, id, title, brief string, c wire.DesignlyCre
 	if systemLine != "" {
 		task += "\n" + systemLine
 		if c.Kind == wire.DesignSlides {
-			task += " " + locale.Pick("Use it for the slides: take its colours, type and components, and carry them into the --deck-* variables of the deck's theme (`"+lib.Config().Texts.CLI+" design deck "+id+" --colors …`).",
-				"Используй её для слайдов: бери её цвета, шрифты и компоненты и перенеси их в переменные --deck-* темы презентации (`"+lib.Config().Texts.CLI+" design deck "+id+" --colors …`).")
+			task += " " + locale.Pick("The deck is its brand's: take its colours for `"+lib.Config().Texts.CLI+" design deck "+id+" --colors …`, its font (one that is not Inter, Golos or serif: copy the files "+
+				"into project/fonts and set --deck-font in deck-base.css), its logo as it is on the first and the last slide, and its own slide layouts when it has them. "+
+				"Components of an app stand only where a slide shows the product's screen (that block carries data-mock).",
+				"Презентация — этого бренда: возьми цвета для `"+lib.Config().Texts.CLI+" design deck "+id+" --colors …`, шрифт (если это не Inter, Golos и не serif: скопируй файлы "+
+					"в project/fonts и задай --deck-font в deck-base.css), логотип как есть на первый и последний слайд, а если есть макеты слайдов, то и их. "+
+					"Компоненты приложения — только там, где слайд показывает экран продукта (на этом блоке data-mock).")
 		}
 	}
 	return task
@@ -417,8 +421,8 @@ func (d *v2Designly) systemLine(sys, person string) (string, bool) {
 			return locale.Pick("Build it on the design system \""+s.info.Label+"\": its folder is "+s.dir+"; read its README first.",
 				"Строй на дизайн-системе «"+s.info.Label+"»: её папка "+s.dir+", сначала прочитай её README."), true
 		case strings.HasPrefix(s.info.ID, "kit:"):
-			return locale.Pick("Build it on the UI kit \""+s.info.Label+"\" installed on this machine ("+s.info.Desc+").",
-				"Строй на UI-ките «"+s.info.Label+"», он установлен на машине ("+s.info.Desc+")."), true
+			return locale.Pick("Build it on the UI kit \""+s.info.Label+"\" installed on this machine ("+s.info.Desc+"): its files are in "+s.kit+", read its README first.",
+				"Строй на UI-ките «"+s.info.Label+"», он установлен на машине ("+s.info.Desc+"): его файлы в "+s.kit+", сначала прочитай README."), true
 		}
 		return locale.Pick("Build it on the design system of the project \""+s.info.Label+"\" of the library.",
 			"Строй на дизайн-системе проекта «"+s.info.Label+"» из библиотеки."), true
@@ -681,7 +685,9 @@ func (d *v2Designly) backfill(ctx context.Context) {
 // designSystem is a design system of the machine and where its files are.
 type designSystem struct {
 	info wire.DesignSystemInfo
-	dir  string
+	// kit is the folder of an installed kit's newest version.
+	kit string
+	dir string
 }
 
 var uuidSuffix = regexp.MustCompile(`-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
@@ -775,7 +781,7 @@ func (d *v2Designly) systems(person string) []designSystem {
 		if len(k.Versions) == 0 {
 			continue
 		}
-		add(designSystem{info: wire.DesignSystemInfo{ID: "kit:" + k.ID, Label: k.ID, Desc: locale.Pick("UI kit, version ", "UI-кит, версия ") + k.Versions[0].Version}})
+		add(designSystem{info: wire.DesignSystemInfo{ID: "kit:" + k.ID, Label: k.ID, Desc: locale.Pick("UI kit, version ", "UI-кит, версия ") + k.Versions[0].Version}, kit: filepath.Join(lib.KitsDir(), k.ID, k.Versions[0].Version)})
 	}
 	return out
 }

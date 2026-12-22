@@ -96,7 +96,7 @@ func TestTheCreatePromptOfADeckCarriesTheSettingsAndTheRules(t *testing.T) {
 	// A length and a count nobody asked for are left to the agent, with no number of words to hit.
 	c.Deck.Script, c.Deck.Minutes = true, 0
 	task = createTask(lib, "pitch", "Pitch", "About acme", c, "Build it on the kit.")
-	for _, want := range []string{"choose both yourself", "as long as each slide needs", "acme design notes set pitch", "carry them into the --deck-* variables"} {
+	for _, want := range []string{"choose both yourself", "as long as each slide needs", "acme design notes set pitch", "its logo as it is on the first and the last slide"} {
 		if !strings.Contains(task, want) {
 			t.Errorf("an open deck lacks %q:\n%s", want, task)
 		}
