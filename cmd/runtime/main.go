@@ -131,6 +131,10 @@ type runtimeGate struct {
 	// accounts keeps the API accounts in step with the person's other machines (profile_providers.go); nil where the
 	// safe is not the hub's.
 	accounts func(ctx context.Context)
+	// connections and memory do the same for the connections (connections_sync.go) and the notes of the agents
+	// (routes_memory.go); nil where there is nothing to follow.
+	connections func(ctx context.Context)
+	memory      func(ctx context.Context)
 	*gate.Gate
 	terms        *terminal.Server
 	agentBrowser *agentbrowser.Manager
@@ -690,6 +694,9 @@ func build(cfg gate.Config) (*runtimeGate, error) {
 	if a := accountSyncFor(d); a.hub() {
 		rg.accounts = a.shared.Run
 	}
+	if cs := connectionsFor(d); connSyncView(d, cs) != nil {
+		rg.connections = cs.Run
+	}
 	if checkOn {
 		rg.update = checker
 	}
@@ -806,8 +813,10 @@ func run(ctx context.Context, cfg gate.Config) error {
 	if f.agentCLIs != nil {
 		go f.agentCLIs(ctx)
 	}
-	if f.accounts != nil {
-		go f.accounts(ctx)
+	for _, follow := range []func(context.Context){f.accounts, f.connections, f.memory} {
+		if follow != nil {
+			go follow(ctx)
+		}
 	}
 	// The proxy of a GPT switch left on, and of the providers whose chats still run, comes up again.
 	if a := f.core.c.agents; a != nil && a.gpt != nil {

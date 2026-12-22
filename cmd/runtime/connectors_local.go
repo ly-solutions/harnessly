@@ -133,7 +133,9 @@ func (h hubLink) PublishLocal(ctx context.Context, p hubproto.PublishLocal) (str
 }
 
 // localPublishable is what this machine offers the person's other machines: its own MCP servers (not an app's
-// sign-in) and its trackers and wikis (not the deployment's), by kind and id.
+// sign-in) and its trackers and wikis (not the deployment's), by kind and id. A connection that came from the person's
+// record is on those machines too, or is offered by the one it was made on; one that was here before the machine was
+// this person's is not theirs to offer.
 func localPublishable(d deps) map[[2]string]string {
 	out := map[[2]string]string{}
 	if list, err := mcpFor(d).List(); err == nil {
@@ -145,6 +147,9 @@ func localPublishable(d deps) map[[2]string]string {
 	}
 	if list, err := connectionsFor(d).List(); err == nil {
 		for _, c := range list {
+			if taken, private := connectionsFor(d).Marked(c.ID); taken || private {
+				continue
+			}
 			if !c.Env && (c.Has(connections.Issues) || c.Has(connections.Pages)) {
 				out[[2]string{hubproto.LocalConn, c.ID}] = c.Name
 			}

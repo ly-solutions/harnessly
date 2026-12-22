@@ -16,14 +16,13 @@ import (
 	"github.com/ly-solutions/harnessly/internal/gate"
 	"github.com/ly-solutions/harnessly/internal/locale"
 	"github.com/ly-solutions/harnessly/internal/sameorigin"
-	"github.com/ly-solutions/harnessly/internal/settingsctl"
 )
 
 // The external providers of the Settings screen (internal/extproviders). All of it is the person's page: a page
 // session, same origin. No answer holds a key.
 //
 //	GET    <platform>/ext-providers                {providers: [View], presets: [Preset], accounts: true, launch: true,
-//	                                               sync?: accountSyncView} (sync: only where the safe is the hub's)
+//	                                               sync?: syncView} (sync: only where the safe is the hub's)
 //	PUT    <platform>/ext-providers/sync           {on} -> {sync} (the accounts follow the person, or not)
 //	POST   <platform>/ext-providers/sync           {sync} (one round now)
 //	POST   <platform>/ext-providers                {name, baseUrl, api, preset?, key?, models?} -> 201 {provider: View}
@@ -229,7 +228,7 @@ func extProviderRoutes(d deps) []gate.Route {
 		case len(parts) == 1 && parts[0] == "sync" && (r.Method == http.MethodPut || r.Method == http.MethodPost):
 			a := accountSyncFor(d)
 			if !a.hub() {
-				secretJSON(w, http.StatusConflict, map[string]string{"error": "no-hub", "message": locale.Pick("This machine keeps its secrets itself: there is no list of yours in a hub.", "Эта машина хранит секреты сама: вашего списка в хабе нет.")})
+				noHubList(w)
 				return
 			}
 			if r.Method == http.MethodPost {
@@ -240,26 +239,15 @@ func extProviderRoutes(d deps) []gate.Route {
 				secretJSON(w, http.StatusOK, map[string]any{"sync": a.view()})
 				return
 			}
-			var in struct {
-				On *bool `json:"on"`
-			}
-			if !read(w, r, &in) {
+			on, ok := readSwitch(w, r)
+			if !ok {
 				return
 			}
-			if in.On == nil {
-				secretJSON(w, http.StatusBadRequest, map[string]string{"error": "bad-request", "message": extProviderMessage("")})
+			if err := a.turn(r.Context(), on); err != nil {
+				refusePinned(w, err)
 				return
 			}
-			if err := a.turn(r.Context(), *in.On); err != nil {
-				message := extProviderMessage("")
-				var said *settingsctl.Said
-				if errors.As(err, &said) {
-					message = said.Message
-				}
-				secretJSON(w, http.StatusConflict, map[string]string{"error": "pinned", "message": message})
-				return
-			}
-			agent.Log("info", "ext-providers: the sync was switched", agent.F{K: "on", V: *in.On})
+			agent.Log("info", "ext-providers: the sync was switched", agent.F{K: "on", V: on})
 			secretJSON(w, http.StatusOK, map[string]any{"sync": a.view()})
 		case len(parts) == 1 && parts[0] == "local" && r.Method == http.MethodGet:
 			got, err := svc.Discover(r.Context(), r.URL.Query().Get("address"))
