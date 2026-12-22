@@ -1583,6 +1583,9 @@ func (s *Service) HandleReport(ctx context.Context, rep WorkerReport) (result *M
 			rep.Quiet = true
 		}
 		s.closeWatchRequest(ctx, run, rep.Error != "")
+		if run.TriggerKind == TriggerUserReply {
+			return nil, s.tellReplyFailed(ctx, run, rep.Error)
+		}
 		// Only the incoming delta owns the investigation. A separate echo
 		// of the owner's reply has already updated memory above.
 		if activeQuiet && !chat.Mine && rep.Error == "" && rep.Quiet {
