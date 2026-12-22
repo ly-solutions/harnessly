@@ -72,7 +72,11 @@ for (const device of [
       await seed(page, rt);
 
       if (device.name === 'desktop') {
-        await page.locator('nav.hx-nav--assistant').getByText('Assistant', { exact: true }).click();
+        // The row of the left menu opens the talk from another screen.
+        const menu = page.getByRole('navigation', { name: 'Actions' });
+        await menu.getByRole('button', { name: 'New chat', exact: true }).click();
+        await expect(page).not.toHaveURL(/\/assistant\/?$/);
+        await menu.getByRole('button', { name: 'Assistant', exact: true }).click();
         await expect(page).toHaveURL(/\/assistant\/?$/);
       } else {
         await page.goto(new URL('assistant', page.url()).href);
