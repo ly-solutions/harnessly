@@ -14,6 +14,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -37,7 +39,8 @@ import (
 // reading files or running a given command to the light one within one task; when the step's classifier does not
 // answer, the step stays where the turn is. A target that answers 429, 5xx or refuses the key before a byte was streamed
 // is put aside for a while and the next one of the tier takes the request, so a used-up weekly quota of one
-// subscription moves the work to the other. Every decision is a line of Dir/decisions.jsonl.
+// subscription moves the work to the other. When every subscription rests, the one that comes back first is asked
+// anyway: its own answer says more than the router can. Every decision is a line of Dir/decisions.jsonl.
 type Router struct {
 	Dir string
 	// OnFile keeps the switch across restarts: it exists while the switch is on.
@@ -118,9 +121,18 @@ const (
 // How long a target is put aside after an answer of each kind, when the answer does not say itself (Retry-After).
 const (
 	downQuota = 15 * time.Minute
-	downError = time.Minute
-	downAuth  = 10 * time.Minute
+	// downThrottle is for a 429 that names a passing throttle (throttleRE), not a used-up quota.
+	downThrottle = 20 * time.Second
+	downError    = time.Minute
+	downAuth     = 10 * time.Minute
 )
+
+// throttleRE is a vendor's 429 that passes in seconds: GLM's 1302 (too many requests at once), 1303 (too often) and
+// 1305 (overloaded), Kimi's rate_limit_reached_error and engine_overloaded_error. Any other 429 is taken for the quota.
+var throttleRE = regexp.MustCompile(`"code"\s*:\s*"?130[235]\b|\b(?:rate_limit_reached|engine_overloaded)_error\b`)
+
+// routerErrorPeek is how much of a 429's body is read for its kind.
+const routerErrorPeek = 64 << 10
 
 var _ Switch = (*Router)(nil)
 
@@ -300,8 +312,11 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	tier, reason, newTurn, sticky, step := r.decide(req.Context(), conv, model, msgs, counting)
 	cands := r.candidates(tier, sticky)
 	if len(cands) == 0 {
-		r.record(decision{Conv: conv, NewTurn: newTurn, Step: step, Tier: tier, Reason: reason, Status: 0, Error: "no target with a key is up"})
-		relayError(w, http.StatusServiceUnavailable, "no subscription of the auto profile is available now (no key, or every one is resting after its limit)")
+		cands = r.soonest(tier)
+	}
+	if len(cands) == 0 {
+		r.record(decision{Conv: conv, NewTurn: newTurn, Step: step, Tier: tier, Reason: reason, Status: 0, Error: "no target with a key"})
+		relayError(w, http.StatusServiceUnavailable, "no subscription of the auto profile has a key")
 		return
 	}
 	headers := http.Header{}
@@ -326,7 +341,7 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			if req.Context().Err() != nil {
 				return
 			}
-			r.putAside(t.Profile, 0, nil)
+			r.putAside(t.Profile, 0, nil, false)
 			if last {
 				relayError(w, http.StatusBadGateway, "the vendor did not answer")
 				return
@@ -335,15 +350,17 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		}
 		d.Status = res.StatusCode
 		d.Ms = r.clock().Sub(started).Milliseconds()
-		if retryable(res.StatusCode) && !last {
-			r.putAside(t.Profile, res.StatusCode, res.Header)
-			_ = res.Body.Close()
-			d.Error = "set aside"
-			r.record(d)
-			continue
-		}
 		if retryable(res.StatusCode) {
-			r.putAside(t.Profile, res.StatusCode, res.Header)
+			// The limit of count_tokens is its own: it says nothing of the turns.
+			if !counting || res.StatusCode != http.StatusTooManyRequests {
+				r.putAside(t.Profile, res.StatusCode, res.Header, throttled(res))
+			}
+			if !last {
+				_ = res.Body.Close()
+				d.Error = "set aside"
+				r.record(d)
+				continue
+			}
 		}
 		r.record(d)
 		if !counting && res.StatusCode < 300 {
@@ -359,6 +376,19 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 func retryable(status int) bool {
 	return status == http.StatusTooManyRequests || status == http.StatusUnauthorized || status == http.StatusForbidden ||
 		status == http.StatusPaymentRequired || status >= 500
+}
+
+// throttled: the answer is a 429 of a throttle that passes in seconds. The body can still be read after it.
+func throttled(res *http.Response) bool {
+	if res.StatusCode != http.StatusTooManyRequests {
+		return false
+	}
+	head, _ := io.ReadAll(io.LimitReader(res.Body, routerErrorPeek))
+	res.Body = struct {
+		io.Reader
+		io.Closer
+	}{io.MultiReader(bytes.NewReader(head), res.Body), res.Body}
+	return throttleRE.Match(head)
 }
 
 // decide is the tier of a request: a new turn of model auto asks the classifier, a tool loop keeps its turn's tier,
@@ -485,10 +515,34 @@ func (r *Router) candidates(tier Tier, sticky *Target) []Target {
 	return out
 }
 
-// putAside rests a profile after an answer that says it cannot take requests now.
-func (r *Router) putAside(id string, status int, h http.Header) {
+// soonest is the target to ask when every one with a key rests: of the profile that comes back first, of the tier when
+// it has one there.
+func (r *Router) soonest(tier Tier) []Target {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	other := TierLight
+	if tier == TierLight {
+		other = TierHeavy
+	}
+	var out []Target
+	var until time.Time
+	for _, t := range append(slices.Clone(r.targets()[tier]), r.targets()[other]...) {
+		if r.Store == nil || !r.Store.Configured(t.Profile) {
+			continue
+		}
+		if back := r.down[t.Profile].until; len(out) == 0 || back.Before(until) {
+			out, until = []Target{t}, back
+		}
+	}
+	return out
+}
+
+// putAside rests a profile after an answer that says it cannot take requests now; throttle: it can in seconds.
+func (r *Router) putAside(id string, status int, h http.Header, throttle bool) {
 	wait := downError
 	switch {
+	case throttle:
+		wait = downThrottle
 	case status == http.StatusTooManyRequests || status == http.StatusPaymentRequired:
 		wait = downQuota
 	case status == http.StatusUnauthorized || status == http.StatusForbidden:
@@ -514,10 +568,18 @@ func (r *Router) changed() {
 	}
 }
 
-// answered remembers the target that took the conversation's turn and that its vendor is in the history now.
+// answered remembers the target that took the conversation's turn and that its vendor is in the history now. A profile
+// that was asked while it rested is up again.
 func (r *Router) answered(conv string, t Target) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
+	_, rested := r.down[t.Profile]
+	delete(r.down, t.Profile)
+	defer func() {
+		r.mu.Unlock()
+		if rested {
+			r.changed()
+		}
+	}()
 	if r.convs == nil {
 		r.convs = map[string]*routedConv{}
 	}
@@ -1013,8 +1075,9 @@ func (r *Router) classifyWith(ctx context.Context, t Target, cr ClassifyRequest)
 	defer res.Body.Close()
 	data, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 	if res.StatusCode >= 300 {
-		if retryable(res.StatusCode) {
-			r.putAside(t.Profile, res.StatusCode, res.Header)
+		// A 429 of this side call does not rest the vendor: the turn itself asks it next.
+		if retryable(res.StatusCode) && res.StatusCode != http.StatusTooManyRequests {
+			r.putAside(t.Profile, res.StatusCode, res.Header, false)
 		}
 		return "", "", fmt.Errorf("answered %d", res.StatusCode)
 	}
