@@ -29,6 +29,8 @@ type cliSetting struct {
 	Max        *int   `json:"max"`
 	Value      string `json:"value"`
 	ValueLabel string `json:"valueLabel"`
+	// State is how what the setting switches is doing, a line each.
+	State []string `json:"state,omitempty"`
 }
 
 // takes is the values a setting takes, in a line.
@@ -53,6 +55,9 @@ func (s cliSetting) takes() string {
 
 func (c *cli) printSetting(s cliSetting) {
 	c.out("%s = %s\n  %s — %s\n  %s\n  takes: %s\n", s.Key, s.Value, s.Section, s.Title, s.Description, s.takes())
+	for _, line := range s.State {
+		c.out("  %s\n", line)
+	}
 }
 
 var settingsReasons = map[string]string{
