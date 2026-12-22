@@ -15,11 +15,21 @@ export type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 
 export const SHORT_POLL_MS = 5000;
 
-/** Held background reads can fill an HTTP/1.1 browser's small per-origin connection pool. */
+/**
+ * Held background reads can fill an HTTP/1.1 browser's small per-origin connection pool. A page the service worker
+ * answered (every open but the first) names no protocol of its own: then a plain http address is HTTP/1.1 (browsers
+ * speak HTTP/2 over TLS only), and over TLS the page's own requests that went past the worker tell.
+ */
 export function usesHttp1(): boolean {
-  const navigation = globalThis.performance?.getEntriesByType?.('navigation')[0] as
-    PerformanceNavigationTiming | undefined;
-  return navigation?.nextHopProtocol === 'http/1.1' || navigation?.nextHopProtocol === 'http/1.0';
+  const entries = (type: string) =>
+    (globalThis.performance?.getEntriesByType?.(type) ?? []) as PerformanceResourceTiming[];
+  const navigation = entries('navigation')[0];
+  if (!navigation) return false;
+  const old = (protocol: string) => protocol === 'http/1.1' || protocol === 'http/1.0';
+  if (navigation.nextHopProtocol) return old(navigation.nextHopProtocol);
+  if (location.protocol === 'http:') return true;
+  const own = entries('resource').find((e) => e.nextHopProtocol && e.name.startsWith(`${location.origin}/`));
+  return own !== undefined && old(own.nextHopProtocol);
 }
 
 let fetcher: Fetch = (url, init) => fetch(url, init);
