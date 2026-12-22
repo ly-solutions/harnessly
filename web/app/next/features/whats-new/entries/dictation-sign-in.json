@@ -1,0 +1,12 @@
+{
+  "date": "2026-12-22",
+  "icon": "mic",
+  "ru": {
+    "title": "Вход в ChatGPT для диктовки — прямо там, где он нужен",
+    "text": "Если подписке ChatGPT нужен вход, рядом с записью есть кнопка «Войти»: откроется страница входа и код для неё, терминал не нужен, с телефона тоже. Codex, если его нет на машине, поставится сам. Пока входа нет или лимит исчерпан, запись распознаёт сама машина, а если она не может — запись ждёт."
+  },
+  "en": {
+    "title": "Sign in to ChatGPT for dictation right where it is needed",
+    "text": "When the ChatGPT plan needs a sign-in, a Sign in button stands by the recording: it opens the sign-in page and gives the code for it, with no terminal, on a phone too. Codex is installed by itself if the machine lacks it. Without a sign-in or past the limit the machine recognizes the recording itself, and if it cannot, the recording waits."
+  }
+}

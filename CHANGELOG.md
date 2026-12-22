@@ -190,6 +190,14 @@ All notable changes to this project are documented here. The format follows
 - The bottom row of the field on a phone: the model's name no longer shrinks to «O…» and nothing stands over its
   neighbour. A mode that is on (Ultracode, a mode of Antigravity) is its mark alone, which a tap switches off, and what
   does not fit in the line goes under it whole.
+- Dictation on the ChatGPT plan without a sign-in on the machine: the page offers the sign-in where it is needed, on a phone
+  too (the code, a button that copies it, the address), instead of a command for a terminal. `POST /api/v2/voice` answers
+  409 or 429 with a `reason` (`?caps=voicereason`), not a bare 500. Settings → Voice input shows whose sign-in the machine has.
+- A recording the ChatGPT plan cannot take is recognized by the machine's own model when it is ready, and one line says so;
+  otherwise it is kept and recognized after the sign-in.
+- Signing in to Codex where it is not installed installs it first. The installer finds npm that only the runtime knows, which
+  ended with "npm is not installed on this machine". A sign-in outlives a reload and a closed page, and a second page joins it.
+- The voice conversation asks for the sign-in it needs, that of Codex, and not for the one of the plain ChatGPT chat.
 - Russian names in a zip made by Windows are readable whatever the language of the runtime: the old Cyrillic encoding is
   told from the Western one by the bytes of the archive's names, also when they happen to be valid UTF-8 («резюме.doc»).
   Only names too short to tell still follow `RUNTIME_LOCALE`: «да.txt» alone in an archive, or «ход.txt», whose bytes are
