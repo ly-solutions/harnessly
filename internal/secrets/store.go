@@ -135,8 +135,9 @@ type Store struct {
 	apart map[string]bool
 	// held are the ones of them whose new values stay out of it too (Hold).
 	held map[string]bool
-	// staysHere says of a value that it never leaves the machine (KeepHere).
+	// staysHere says of a value that it never leaves the machine, kept hears of a name whose new value stayed (KeepHere).
 	staysHere func(value string) bool
+	kept      func(name string, onServer bool) bool
 }
 
 // Open is the safe in dir (created on the first write) with its key in keyFile.
@@ -315,7 +316,7 @@ func (s *Store) Put(name, value string) (v View, created bool, err error) {
 	if !ValidName(name) {
 		return View{}, false, refuse(ReasonBadName, nil)
 	}
-	return s.put(name, value, nil)
+	return s.put(name, value, nil, nil)
 }
 
 // PutAsked stores a value from a specific card without overwriting a foreign project entry.
@@ -323,7 +324,7 @@ func (s *Store) PutAsked(a Ask, value string) (View, bool, error) {
 	if !ValidName(a.Name) {
 		return View{}, false, refuse(ReasonBadName, nil)
 	}
-	return s.put(a.Name, value, &a)
+	return s.put(a.Name, value, &a, nil)
 }
 
 // seal is a value sealed under a name with the installation's key, made when there is none yet.
@@ -360,8 +361,10 @@ func (s *Store) open(e *entry) (string, error) {
 	return string(plain), nil
 }
 
-// put keeps a value under a name its caller checked: a person's (ValidName) or an app's (AppName, with its slash).
-func (s *Store) put(name, value string, asked *Ask) (v View, created bool, err error) {
+// put keeps a value under a name its caller checked: a person's (ValidName) or an app's (AppName, with its slash). over is
+// the server's secret of the name when this one is to stand before it: its limits are the new one's from the first moment,
+// and a copy of it that the file has is gone.
+func (s *Store) put(name, value string, asked *Ask, over *View) (v View, created bool, err error) {
 	value = Clean(value)
 	if value == "" {
 		return View{}, false, refuse(ReasonEmpty, nil)
@@ -375,8 +378,11 @@ func (s *Store) put(name, value string, asked *Ask) (v View, created bool, err e
 	if err != nil {
 		return View{}, false, err
 	}
+	if over != nil {
+		f.Secrets = slices.DeleteFunc(f.Secrets, func(e *entry) bool { return e.Name == name })
+	}
 	if asked != nil {
-		if asked.NeedsGrant() {
+		if asked.NeedsGrant() || over != nil && !over.Allowed(asked.Project) {
 			return View{}, false, refuse(ReasonNotFound, nil)
 		}
 		if existing := find(f, name); existing != nil && !existing.Allowed(asked.Project) {
@@ -392,7 +398,9 @@ func (s *Store) put(name, value string, asked *Ask) (v View, created bool, err e
 	if e == nil {
 		e = &entry{View: View{Name: name, CreatedAt: now, UsedBy: []Use{}}}
 		f.Secrets = append(f.Secrets, e)
-		created = true
+		if created = over == nil; !created {
+			e.Projects, e.Origins = slices.Clone(over.Projects), slices.Clone(over.Origins)
+		}
 	}
 	if asked != nil {
 		if created && asked.Project != "" {

@@ -188,14 +188,18 @@ func (s *Safe) SetPlaces(mine, copies []string) {
 	}
 }
 
-// ownAgain: the file got a value of its own under a name it had only a copy of.
-func (s *Safe) ownAgain(name string) {
+// keepOwn: the file got a value of its own under a name, which is the one in use from now on, whatever Primary has.
+// onServer says whether Primary has the name too.
+func (s *Safe) keepOwn(name string, onServer bool) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.copies[name] {
-		s.copies = maps.Clone(s.copies)
-		delete(s.copies, name)
+	if !s.mine[name] || s.copies[name] {
+		mine, copies := map[string]bool{name: true}, maps.Clone(s.copies)
+		maps.Copy(mine, s.mine)
+		delete(copies, name)
+		s.mine, s.copies = mine, copies
 	}
+	s.mu.Unlock()
+	s.Local.tell(name, onServer)
 }
 
 // Mine says whether a name is used from this machine's file although the safe is on a server (SetPlaces).
@@ -210,30 +214,54 @@ func (s *Safe) inFile(name string) bool {
 
 // putsHere says whether a new value of a name goes to the file: one of the machine's own that Primary has under the same
 // name (or may have: it does not answer) is not written over there, and the credentials of an integration that stayed
-// here stay with their new value. A value that never leaves the machine (Store.KeepHere) stays under any name that is
-// not already another secret of Primary's.
-func (s *Safe) putsHere(name, value string) bool {
+// here stay with their new value. A value that never leaves the machine (Store.KeepHere) stays under any name; theirs is
+// then the secret Primary has under it, which stays as it is there.
+func (s *Safe) putsHere(name, value string) (here bool, theirs *View) {
 	if !s.split() {
-		return false
+		return false, nil
 	}
-	own, stays := s.own(name), s.Local.Stays(value)
+	r, _ := s.Primary.(*Remote)
+	if s.Local.Stays(value) {
+		if r != nil {
+			theirs = r.theirs(name)
+		}
+		return true, theirs
+	}
 	switch {
-	case !own && !stays:
-		return false
-	case own && (stays || IntegrationCredential(name) || MachineBound(name)):
-		return true
-	}
-	r, ok := s.Primary.(interface {
-		Names() (map[string]bool, error)
-	})
-	if !ok {
-		return s.Primary.Has(name) == own
+	case !s.own(name):
+		return false, nil
+	case IntegrationCredential(name) || MachineBound(name):
+		return true, nil
+	case r == nil:
+		return s.Primary.Has(name), nil
 	}
 	names, err := r.Names()
-	if own {
-		return err != nil || names[name]
+	return err != nil || names[name], nil
+}
+
+// putHere keeps a value in the file under a name that is the machine's own from then on (putsHere).
+func (s *Safe) putHere(live *Safe, name, value string, asked *Ask, theirs *View) (View, bool, error) {
+	over := theirs
+	if s.own(name) {
+		over = nil // its own limits stand
 	}
-	return err == nil && !names[name]
+	v, created, err := s.Local.put(name, value, asked, over)
+	if err == nil {
+		live.keepOwn(name, theirs != nil)
+	}
+	v.Where = WhereLocal
+	return v, created, err
+}
+
+// PutOwn is PutAsked for a name of the machine's own (Mine) whose new value stays in the file also when Primary has
+// nothing under the name: it is not the person who puts it.
+func (s *Safe) PutOwn(a Ask, value string) (View, bool, error) {
+	if !ValidName(a.Name) {
+		return View{}, false, refuse(ReasonBadName, nil)
+	}
+	at := s.at()
+	_, theirs := at.putsHere(a.Name, value)
+	return at.putHere(s, a.Name, value, &a, theirs)
 }
 
 // knower is a Primary that remembers the names it keeps, for when it does not answer.
@@ -333,13 +361,8 @@ func (s *Safe) Put(name, value string) (View, bool, error) {
 		}
 		return View{}, false, refuse(ReasonBadName, nil)
 	}
-	if s.putsHere(name, value) {
-		v, created, err := s.Local.Put(name, value)
-		if err == nil {
-			live.ownAgain(name)
-		}
-		v.Where = WhereLocal
-		return v, created, err
+	if here, theirs := s.putsHere(name, value); here {
+		return s.putHere(live, name, value, nil, theirs)
 	}
 	var moved *View
 	if s.split() && !s.Primary.Has(name) && s.inFile(name) {
@@ -441,13 +464,11 @@ func (s *Safe) PutAsked(a Ask, value string) (View, bool, error) {
 	if !s.split() {
 		return s.Local.PutAsked(a, value)
 	}
-	if s.putsHere(a.Name, value) {
-		v, created, err := s.Local.PutAsked(a, value)
-		if err == nil {
-			live.ownAgain(a.Name)
-		}
-		v.Where = WhereLocal
-		return v, created, err
+	if !ValidName(a.Name) {
+		return View{}, false, refuse(ReasonBadName, nil)
+	}
+	if here, theirs := s.putsHere(a.Name, value); here {
+		return s.putHere(live, a.Name, value, &a, theirs)
 	}
 	var moved *View
 	if !s.Primary.Has(a.Name) && s.inFile(a.Name) {

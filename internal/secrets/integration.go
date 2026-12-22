@@ -32,7 +32,7 @@ func (s *Store) PutIntegration(integration, name, value string) error {
 	if full == "" {
 		return refuse(ReasonBadName, nil)
 	}
-	_, _, err := s.put(full, value, nil)
+	_, _, err := s.put(full, value, nil, nil)
 	return err
 }
 

@@ -190,9 +190,7 @@ func placesFor(dir string, local *secrets.Store, mode string) (mine, copies []st
 	if j.Step == stepMoving && strings.EqualFold(strings.TrimSpace(mode), safeModeHub) {
 		j.renewed(local)
 		j.Step = stepMoved
-		if err := j.save(dir); err != nil {
-			agent.Log("warn", "safe: the names that stay were not written down", agent.F{K: "error", V: err.Error()})
-		}
+		logUnsaved(j.save(dir))
 	}
 	return j.places(local)
 }
@@ -200,6 +198,32 @@ func placesFor(dir string, local *secrets.Store, mode string) (mine, copies []st
 func (m *safeMove) hold(name, reason string, onHub bool) {
 	m.Held[name] = heldSecret{Reason: reason, OnHub: onHub}
 	delete(m.Same, name)
+}
+
+// stays holds a name whose new value stayed in the file though the safe is the hub's: a sign-in of a Claude subscription,
+// whatever the hub has under the name (onHub), and what is put in its place where the hub has another value, which is then
+// one of two like any other. was says that a sign-in gave place to such a one.
+func (m *safeMove) stays(local *secrets.Store, name string, onHub bool) (was, changed bool) {
+	value, _, err := local.Peek(name)
+	if err != nil {
+		return false, false
+	}
+	h, held := m.Held[name]
+	switch {
+	case held && (h.Reason == heldMachine || h.Reason == heldAccount || h.Reason == heldPrivate && secrets.IsAppName(name)):
+		return false, false // these stay with every new value already
+	case refuseSignIn(value) != nil:
+		if held && h.Reason == heldSignIn && h.OnHub == onHub {
+			return false, false
+		}
+		m.hold(name, heldSignIn, onHub)
+		delete(m.Taken, name)
+		return false, true
+	case held && h.Reason == heldSignIn:
+		m.hold(name, heldClash, true)
+		return true, true
+	}
+	return false, false
 }
 
 // safeStop is a move that was refused or cut short: a code for the page and words for the person.
@@ -222,6 +246,9 @@ type safeMover struct {
 	d deps
 	// one is one move, way back or choice at a time.
 	one sync.Mutex
+	// late are the names that stayed (stayed) while one was held, with whether the hub has them.
+	lateMu sync.Mutex
+	late   map[string]bool
 }
 
 var (
@@ -241,10 +268,66 @@ func safeMoverFor(d deps) *safeMover {
 }
 
 func (m *safeMover) begin() (func(), error) {
-	if !m.one.TryLock() {
+	// What the runtime does by itself is short: it is waited for, and a move is not.
+	for left := 20; !m.one.TryLock(); left-- {
+		if left > 0 {
+			time.Sleep(50 * time.Millisecond)
+			continue
+		}
 		return nil, stopMove("busy", locale.Pick("The move is going on already. Wait for it to end.", "Перенос уже идёт. Дождитесь, пока он закончится."))
 	}
 	return m.one.Unlock, nil
+}
+
+// stayed hears of a value that was put and stayed here (secrets.Store.KeepHere).
+func (m *safeMover) stayed(name string, onHub bool) bool {
+	sf := safeFor(m.d)
+	if sf.at().Mode != safeModeHub {
+		return false
+	}
+	if !m.one.TryLock() {
+		m.lateMu.Lock()
+		if m.late == nil {
+			m.late = map[string]bool{}
+		}
+		m.late[name] = onHub
+		m.lateMu.Unlock()
+		go func() {
+			m.one.Lock()
+			defer m.one.Unlock()
+			if sf.at().Mode == safeModeHub {
+				logUnsaved(m.settle(sf, loadSafeMove(sf.dir)))
+			}
+		}()
+		was, _ := loadSafeMove(sf.dir).stays(sf.store.Local, name, onHub)
+		return was
+	}
+	defer m.one.Unlock()
+	j := loadSafeMove(sf.dir)
+	was, changed := j.stays(sf.store.Local, name, onHub)
+	if changed {
+		logUnsaved(j.save(sf.dir))
+	}
+	return was
+}
+
+func logUnsaved(err error) {
+	if err != nil {
+		agent.Log("warn", "safe: the names that stay were not written down", agent.F{K: "error", V: err.Error()})
+	}
+}
+
+// settle puts the names that stay in force and writes them down, those that came while the lock was held among them.
+func (m *safeMover) settle(sf *safe, j *safeMove) error {
+	m.lateMu.Lock()
+	late := m.late
+	m.late = nil
+	m.lateMu.Unlock()
+	for name, onHub := range late {
+		j.stays(sf.store.Local, name, onHub)
+	}
+	sf.store.SetPlaces(j.places(sf.store.Local))
+	return j.save(sf.dir)
 }
 
 // safeLeft is one name that stays on the machine, as the page and the CLI are told it.
@@ -638,7 +721,7 @@ func (p *passing) app(v secrets.View) error {
 		}
 		return hold(heldUnread, false)
 	}
-	theirs, err := p.hub.ReadApp(name)
+	theirs, err := p.hub.ReadApp(p.owner.Person, name)
 	if err != nil && secrets.ReasonOf(err) == secrets.ReasonNotFound {
 		switch {
 		case !p.ours(v):
@@ -652,7 +735,7 @@ func (p *passing) app(v secrets.View) error {
 			}
 			return hold(heldFailed, false)
 		}
-		theirs, err = p.hub.ReadApp(name)
+		theirs, err = p.hub.ReadApp(p.owner.Person, name)
 	}
 	switch {
 	case err != nil && !secrets.OfOne(err):
@@ -783,7 +866,9 @@ func (m *safeMover) toHub() error {
 		return moveWords(err)
 	}
 	// The names that stay are known before the hub's are looked at for the first time.
-	sf.store.SetPlaces(j.places(sf.store.Local))
+	if err := m.settle(sf, j); err != nil {
+		return moveWords(err)
+	}
 	if !onHub {
 		if err := m.choose(sf, safeModeHub); err != nil {
 			return err
@@ -796,9 +881,8 @@ func (m *safeMover) toHub() error {
 	if err := pass(); err != nil {
 		agent.Log("warn", "safe: the last look after the move failed", agent.F{K: "error", V: err.Error()})
 	}
-	sf.store.SetPlaces(j.places(sf.store.Local))
 	agent.Log("info", "safe: moved to the hub", agent.F{K: "same", V: len(j.Same)}, agent.F{K: "held", V: len(j.Held)})
-	return j.save(sf.dir)
+	return m.settle(sf, j)
 }
 
 // choose keeps the person's word on the place and puts it in force.
@@ -861,7 +945,7 @@ func (m *safeMover) toLocal(anyway bool) error {
 	differ := map[string]bool{}
 	// What came into the file until it stopped is a copy, and no secret of the machine's own.
 	stay := func(err error) error {
-		sf.store.SetPlaces(j.places(sf.store.Local))
+		logUnsaved(m.settle(sf, j))
 		return moveWords(err)
 	}
 	if err := pullSafe(sf, hub, j, conns, differ, 0, until); err != nil && !anyway {
@@ -948,7 +1032,7 @@ func pullSafe(sf *safe, hub *secrets.Remote, j *safeMove, conns map[string]strin
 	}
 	for _, full := range local.SharedApps() {
 		// The shared value wins for an app's secret both places have (secrets.Store.RevealApp).
-		value, err := hub.ReadApp(full)
+		value, err := hub.ReadApp(j.Person, full)
 		if err != nil && !secrets.OfOne(err) {
 			return err
 		}
@@ -981,19 +1065,22 @@ func (m *safeMover) decide(name, use string) error {
 		return moveWords(err)
 	}
 	if owner.Person != j.Person {
-		if j, err = m.handOver(sf, hub, owner); err != nil {
+		first := j.Person == ""
+		if j, err = m.meet(sf, hub, owner); err != nil {
 			return moveWords(err)
 		}
 		if use == useHub && j.Taken[name] != 0 {
 			return nil // the new owner's is in use by the handover itself
 		}
-		return stopMove("person-changed", locale.Pick("The machine has another owner by now, so this was not done. Open the page again: it lists what stays.",
-			"У машины уже другой владелец, поэтому ничего не сделано. Откройте страницу заново: на ней видно, что остаётся."))
+		if !first || !slices.Contains(j.Held[name].choices(), use) {
+			return stopMove("person-changed", locale.Pick("The machine has another owner by now, so this was not done. Open the page again: it lists what stays.",
+				"У машины уже другой владелец, поэтому ничего не сделано. Откройте страницу заново: на ней видно, что остаётся."))
+		}
 	}
 	if use == useHere {
 		err = m.decideHere(sf, hub, owner, name)
 	} else {
-		err = m.decideHub(sf, hub, name)
+		err = m.decideHub(sf, hub, owner, name)
 	}
 	if err != nil {
 		return moveWords(err)
@@ -1004,10 +1091,9 @@ func (m *safeMover) decide(name, use string) error {
 	} else {
 		j.Taken[name] = now
 	}
-	if err := j.save(sf.dir); err != nil {
+	if err := m.settle(sf, j); err != nil {
 		return moveWords(err)
 	}
-	sf.store.SetPlaces(j.places(sf.store.Local))
 	sf.forget(name)
 	agent.Log("info", "safe: the person chose one of two values", agent.F{K: "name", V: name}, agent.F{K: "use", V: use})
 	return nil
@@ -1024,7 +1110,7 @@ func (m *safeMover) decideHere(sf *safe, hub *secrets.Remote, owner secrets.Owne
 			return stopMove("refused", heldMessage(name, heldSecret{Reason: heldSignIn}))
 		}
 		if secrets.IsAppName(name) {
-			if err := hub.ReplaceApp(owner.Person, name, value); err != nil {
+			if err := hub.WriteApp(owner.Person, name, value); err != nil {
 				return err
 			}
 			if ok, err := sf.store.Local.JoinApp(name, value); ok || err != nil {
@@ -1044,10 +1130,10 @@ func (m *safeMover) decideHere(sf *safe, hub *secrets.Remote, owner secrets.Owne
 	return stopMove("busy", locale.Pick("The value on this machine keeps changing. Try again in a moment.", "Значение на этой машине всё время меняется. Попробуйте ещё раз чуть позже."))
 }
 
-func (m *safeMover) decideHub(sf *safe, hub *secrets.Remote, name string) error {
+func (m *safeMover) decideHub(sf *safe, hub *secrets.Remote, owner secrets.Owner, name string) error {
 	gone := stopMove("not-held", locale.Pick("The hub has no such secret any more, so this machine goes on using its own.", "В хабе этого секрета уже нет, поэтому машина пользуется своим."))
 	if secrets.IsAppName(name) {
-		value, err := hub.ReadApp(name)
+		value, err := hub.ReadApp(owner.Person, name)
 		if err != nil && secrets.ReasonOf(err) == secrets.ReasonNotFound {
 			return gone
 		}
@@ -1099,15 +1185,26 @@ func (m *safeMover) lookAtOwner(ctx context.Context) {
 		return // the move that is going on asks by itself
 	}
 	defer end()
-	if loadSafeMove(sf.dir).Person == owner.Person {
-		return
-	}
-	if _, err := m.handOver(sf, m.remote(sf), owner); err != nil {
+	if _, err := m.meet(sf, m.remote(sf), owner); err != nil {
 		agent.Log("warn", "safe: the names of the former owner were not sorted", agent.F{K: "error", V: err.Error()})
 	}
 }
 
-// handOver sorts the file of a machine that was moved for one person and is another's now. The former owner's choices are
+// meet sorts the names that stay for the owner the hub names. Where the hub's safe came with no move, the first choice is
+// what tells whose the machine is.
+func (m *safeMover) meet(sf *safe, hub *secrets.Remote, owner secrets.Owner) (*safeMove, error) {
+	j := loadSafeMove(sf.dir)
+	switch {
+	case j.Person == owner.Person:
+		return j, nil
+	case j.Person == "" && (!owner.Handed && !j.Handed || sf.build == nil):
+		j.Person = owner.Person
+		return j, m.settle(sf, j)
+	}
+	return m.handOver(sf, hub, owner)
+}
+
+// handOver sorts the file of a machine whose safe was the hub's for one person and that is another's now. The former owner's choices are
 // not the new one's: a name the new owner's safe has is the hub's from here on, with the file's own value standing by, and
 // the rest is held as everything that was here before the machine became theirs. Nothing is sent. One that was cut short
 // is made again from the start.
@@ -1143,7 +1240,7 @@ func (m *safeMover) handOver(sf *safe, hub *secrets.Remote, owner secrets.Owner)
 			// The account goes to its own address with its own key, never with another one of the same name.
 			j.hold(name, heldAccount, true)
 		case secrets.ValidAppName(name):
-			theirs, err := hub.ReadApp(name)
+			theirs, err := hub.ReadApp(owner.Person, name)
 			if err != nil && !secrets.OfOne(err) {
 				return nil, err
 			}
@@ -1163,10 +1260,9 @@ func (m *safeMover) handOver(sf *safe, hub *secrets.Remote, owner secrets.Owner)
 			j.hold(name, heldPrivate, false)
 		}
 	}
-	if err := j.save(sf.dir); err != nil {
+	if err := m.settle(sf, j); err != nil {
 		return nil, err
 	}
-	sf.store.SetPlaces(j.places(local))
 	for _, e := range entries {
 		sf.forget(e.Name)
 	}

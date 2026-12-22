@@ -89,6 +89,9 @@ All notable changes to this project are documented here. The format follows
   connectors and MCP servers stay, and so does what was on a handed-over machine, each with the new values put in its place.
   A moved machine that changes hands goes by its new owner's safe.
   `RUNTIME_SECRETS_MODE` still decides where it is set.
+- The sign-in of a Claude subscription stays on its machine also under a name the hub keeps another secret under: the hub's
+  is not changed, this machine uses its own, and Settings → Machines lists the name (docs/safe.md «A Claude sign-in never
+  leaves its machine»).
 - `POST /agent/memory/projects`: the projects a machine's person has notes of, with their count and last change.
 - The hub's rollout switch `providers-shared`, and with it `connections-shared`, is on when no row speaks. A row with
   `enabled = false` keeps its machines apart, as before.

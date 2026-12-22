@@ -308,9 +308,8 @@ harnessly settings set safe.place local --why "…"       # the way back
 - **It may stop at any step.** Until everything is copied the machine works from its file. The next press compares what is
   there and goes on. One press works for up to 30 seconds. When the hub's safe comes to the machine by another way after a
   move that was cut short, a value put here since is the one in use, and the name waits for the choice.
-- **What stays on the machine**: a sign-in of a Claude subscription, wherever it is written, and the next one put in its
-  place or under a new name (only a name the hub already keeps another secret under takes any value as before); the
-  sign-ins of connectors and MCP servers; the credentials of the built-in integrations. The keys of the API accounts and
+- **What stays on the machine**: a sign-in of a Claude subscription, wherever it is written and under whatever name
+  ([below](#a-claude-sign-in-never-leaves-its-machine)); the sign-ins of connectors and MCP servers; the credentials of the built-in integrations. The keys of the API accounts and
   the credentials of [connections](connections.md#on-every-machine-of-the-person) go with their own lists, which begin to
   sync after the move. An app's secrets go as the others do; `vault:` references are not secrets of the file and stay
   references.
@@ -323,6 +322,20 @@ harnessly settings set safe.place local --why "…"       # the way back
   move; a value of the file that was never on the hub, or that the hub's was taken instead of, is the one in use here, and
   so is a copy of a secret that was removed on the hub since. The hub keeps everything. While the hub does not answer the
   way back waits; `local:anyway` goes back at once, without what only the hub has.
+
+### A Claude sign-in never leaves its machine
+
+The hub's safe takes no value with the sign-in of a Claude subscription in it, whichever way it is put: Settings → Safe, a
+card of `harnessly secret ask`, an app, an API account, a connection. It does not matter how the hub's safe came to the
+machine, by the move, the installation or a line. The value goes into the machine's own file, and Settings → Machines and
+`harnessly settings get safe.place` list the name as one that stays.
+
+- **The hub has another secret under the name.** That one is not changed, and the other machines go on using it. This
+  machine uses its own value, for the projects and sites the name already had. «Use the hub's here» takes the hub's instead.
+- **An ordinary value put in its place** goes to the hub when the hub has nothing under the name. Otherwise the two wait for
+  the person's choice, as any name with two values does.
+
+With a server of the machine's own (`vault`, `exec`) nothing is held back: every value goes where its operator said.
 
 The choice lies in `v2/safe-place` of the data folder, the names that stay and why in `secrets/hub-move.json` (names and
 times, no value). `RUNTIME_SECRETS_MODE` on the machine is over the choice, and so is a locked `machines.safe` that reaches

@@ -182,6 +182,24 @@ func (r *Remote) Known(name string) bool {
 	return r.seen[name] || r.readLedger().Secrets[name] != nil
 }
 
+// theirs is what the server has under a name, with the limits as far as they are known; nil when it has nothing. While it
+// does not answer, what this machine knows of it is the answer.
+func (r *Remote) theirs(name string) *View {
+	names, err := r.Names()
+	if err == nil && !names[name] || err != nil && !r.Known(name) {
+		return nil
+	}
+	if err == nil {
+		r.syncLimits(name)
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if e := r.readLedger().Secrets[name]; e != nil {
+		return e
+	}
+	return &View{Name: name}
+}
+
 // Put writes the value to the server.
 func (r *Remote) Put(name, value string) (View, bool, error) {
 	return r.put(name, value, nil)
@@ -512,14 +530,15 @@ func (r *Remote) refAllowed(path string) bool {
 
 var _ AppShared = (*Remote)(nil)
 
-// ReadApp reads an app's secret (app/<id>/<name>) the server keeps; not-found when it keeps none.
-func (r *Remote) ReadApp(full string) (string, error) {
+// ReadApp reads an app's secret (app/<id>/<name>) the server keeps; not-found when it keeps none. person is whose it is to
+// be (Owner), "" when nobody can say.
+func (r *Remote) ReadApp(person, full string) (string, error) {
 	if !ValidAppName(full) {
 		return "", refuse(ReasonBadName, nil)
 	}
 	ctx, cancel := ctxCall()
 	defer cancel()
-	data, err := r.KV.Read(ctx, r.path(full))
+	data, err := r.KV.Read(withPerson(ctx, person), r.path(full))
 	if err != nil {
 		return "", err
 	}
@@ -530,27 +549,14 @@ func (r *Remote) ReadApp(full string) (string, error) {
 	return v, nil
 }
 
-// WriteApp keeps an app's secret on the server; the person's list never shows it (it is not a plain name).
-func (r *Remote) WriteApp(full, value string) error {
-	if !ValidAppName(full) {
-		return refuse(ReasonBadName, nil)
-	}
-	if value == "" {
-		return refuse(ReasonEmpty, nil)
-	}
-	ctx, cancel := ctxCall()
-	defer cancel()
-	return r.KV.Write(ctx, r.path(full), map[string]string{ValueKey: value})
-}
-
 // DeleteApp forgets an app's secret on the server.
-func (r *Remote) DeleteApp(full string) error {
+func (r *Remote) DeleteApp(person, full string) error {
 	if !ValidAppName(full) {
 		return refuse(ReasonBadName, nil)
 	}
 	ctx, cancel := ctxCall()
 	defer cancel()
-	return r.KV.Delete(ctx, r.path(full))
+	return r.KV.Delete(withPerson(ctx, person), r.path(full))
 }
 
 // ReadSys reads one of harnessly's own records of the person (sys/<name>); not-found when the server keeps none.

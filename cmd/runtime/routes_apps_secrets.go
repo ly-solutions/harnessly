@@ -100,7 +100,7 @@ func appSecretRoutes(d deps, reg *apps.Registry, chats appChats, live appLive) [
 			}
 			if sf.store.Mine(b.Name) {
 				// It waits for the person's choice, or was a former owner's (safe_move.go): an app's new value is no such choice.
-				_, created, err = sf.store.Local.PutAsked(ask, b.Secret)
+				_, created, err = sf.store.PutOwn(ask, b.Secret)
 			} else {
 				_, created, err = sf.store.PutAsked(ask, b.Secret)
 			}

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -376,6 +377,210 @@ func TestTheChoiceSaysWhomItReaches(t *testing.T) {
 				t.Errorf("%s in %s: %s", reason, lang, got)
 			}
 		}
+	}
+}
+
+// byInstallation gives the machine the hub's safe by the installation's word, with no move of the person.
+func byInstallation(t *testing.T, d deps) {
+	t.Helper()
+	b := hubBlock()
+	b.Defaults["safe"] = hubproto.MachineDefault{Value: "hub", From: hubproto.FromInstallation, ApplyTo: hubproto.ApplyAll}
+	(&loopbackAgent{dir: d.DataDir}).list(t, b)
+	defaultsOf(d.DataDir).apply()
+	if safeFor(d).at().Mode != safeModeHub {
+		t.Fatal("the installation's word did not reach the machine")
+	}
+}
+
+// safeCall is a request of the person's page to the safe.
+func safeCall(t *testing.T, d deps, method, path, body string) {
+	t.Helper()
+	r := httptest.NewRequest(method, "http://machine.example"+platformAPI+path, strings.NewReader(body))
+	r.Header.Set("Origin", "http://machine.example")
+	routes := safeFor(d).routes(d, func(string) (string, string) { return "", "" })
+	if code, out := serveJSON(t, routes, r); code != http.StatusOK {
+		t.Fatalf("%s %s: %d %v", method, path, code, out)
+	}
+}
+
+// The sign-in of a Claude subscription put under a name the hub keeps another secret under stays on this machine, by every
+// way in and however the hub's safe came here. What is put in its place waits for the person, as any other of two values.
+func TestASignInUnderATakenNameStaysHere(t *testing.T) {
+	const conn, key = "conn-c0123456789ab", "provider-main-key"
+	line := func(t *testing.T, d deps) {
+		t.Setenv("RUNTIME_SECRETS_MODE", "hub")
+		againDefaults(d.DataDir)
+	}
+	for way, c := range map[string]struct{ come, again func(*testing.T, deps) }{
+		"by the move":         {func(t *testing.T, d deps) { moved(t, d) }, func(t *testing.T, d deps) { restarted(t, d) }},
+		"by the installation": {byInstallation, func(t *testing.T, d deps) { restarted(t, d) }},
+		"by a line": {line, func(t *testing.T, d deps) {
+			restarted(t, d)
+			line(t, d)
+		}},
+	} {
+		t.Run(way, func(t *testing.T) {
+			h := newMoveHub()
+			d := oldMachine(t, h)
+			c.come(t, d)
+			names := []string{"page", "card", "app-put", conn, key, appToken}
+			for _, n := range names {
+				h.put(n, "hub-"+n)
+			}
+			// Every way in, with a value that ends so.
+			put := func(value string) {
+				t.Helper()
+				sf := safeFor(d)
+				safeCall(t, d, "PUT", "/secrets/page", `{"value":"`+value+`"}`)
+				a, _, err := sf.asks.OpenScoped(secrets.Ask{Name: "card", Why: "w", Replace: true})
+				if err != nil {
+					t.Fatal(err)
+				}
+				safeCall(t, d, "POST", "/secret-asks/"+a.ID+"/put", `{"value":"`+value+`"}`)
+				if _, _, err := sf.store.PutAsked(secrets.Ask{Name: "app-put"}, value); err != nil {
+					t.Fatal(err)
+				}
+				if err := (&connSecrets{store: sf.store}).Put(conn, `{"token":"`+value+`"}`); err != nil {
+					t.Fatal(err)
+				}
+				if err := (extproviders.SafeSecrets{Store: sf.store}).PutFor(key, value, "https://llm.example.com/v1"); err != nil {
+					t.Fatal(err)
+				}
+				putApp(t, d, value)
+			}
+			check := func(last, reason string) {
+				t.Helper()
+				sf := safeFor(d)
+				sf.store.Local.ShareApps()
+				for _, n := range names {
+					if h.has(n) != "hub-"+n {
+						t.Errorf("the hub's %s was written over", n)
+					}
+					if n != appToken && !strings.HasSuffix(strings.TrimSuffix(usedValue(t, d, n), `"}`), last) {
+						t.Errorf("this machine does not use its own %s", n)
+					}
+				}
+				if got, err := sf.store.Local.RevealApp("tracker", []string{"token"}); err != nil || !strings.HasSuffix(got["token"], last) {
+					t.Errorf("the app does not use this machine's own: %v", err)
+				}
+				_, _, v := placeCall(t, d, "GET", "")
+				for _, n := range names {
+					if got := leftOf(v)[n]; got != reason {
+						t.Errorf("%s is listed as %q, want %q", n, got, reason)
+					}
+				}
+				if state := strings.Join(safePlaceItem(d).State(), "\n"); !strings.Contains(state, "Stays here: page") {
+					t.Errorf("the CLI does not list it: %s", state)
+				}
+			}
+			put(subscriptionToken("AA"))
+			check("AA", "sign-in hub")
+			c.again(t, d)
+			check("AA", "sign-in hub")
+			put(subscriptionToken("BB"))
+			check("BB", "sign-in hub")
+			put("plain-1")
+			check("plain-1", "clash here,hub")
+			c.again(t, d)
+			check("plain-1", "clash here,hub")
+			// The person chooses.
+			for n, use := range map[string]string{"page": useHere, "card": useHub, appToken: useHere} {
+				if v := chosen(t, d, n, use); leftOf(v)[n] != "" {
+					t.Errorf("%s is still asked", n)
+				}
+			}
+			if h.has("page") != "plain-1" || h.has(appToken) != "plain-1" || h.has("card") != "hub-card" || usedValue(t, d, "card") != "hub-card" {
+				t.Error("the choice is not in force")
+			}
+		})
+	}
+}
+
+// The person may take the hub's in place of a sign-in, also where the machine was never moved.
+func TestTheHubsValueInPlaceOfASignIn(t *testing.T) {
+	h := newMoveHub()
+	d := oldMachine(t, h)
+	byInstallation(t, d)
+	h.put("login", "hub-login")
+	putSecret(t, d, "login", subscriptionToken("AA"))
+	chosen(t, d, "login", useHub)
+	restarted(t, d)
+	if usedValue(t, d, "login") != "hub-login" {
+		t.Fatal("the hub's value is not in use")
+	}
+	putSecret(t, d, "login", subscriptionToken("BB"))
+	restarted(t, d)
+	if h.has("login") != "hub-login" || usedValue(t, d, "login") != subscriptionToken("BB") {
+		t.Fatal("the next sign-in went to the hub or is not used")
+	}
+}
+
+// A sign-in in place of a secret of some projects and sites is for the same ones, and other projects cannot put it.
+func TestASignInTakesTheLimitsOfTheName(t *testing.T) {
+	h := newMoveHub()
+	d := oldMachine(t, h)
+	moved(t, d)
+	store := safeFor(d).store
+	for _, n := range []string{"page", "card"} {
+		putSecret(t, d, n, "hub-"+n)
+		if _, err := store.Metadata(n, []string{"https://api.example.com"}, []string{"/work/shop"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, err := store.PutAsked(secrets.Ask{Name: "card", Project: "/work/other"}, subscriptionToken("AA")); secrets.ReasonOf(err) != secrets.ReasonNotFound {
+		t.Fatalf("another project took the name: %v", err)
+	}
+	putSecret(t, d, "page", subscriptionToken("AA"))
+	if _, _, err := store.PutAsked(secrets.Ask{Name: "card", Project: "/work/shop", Origin: "https://b.example.com"}, subscriptionToken("AA")); err != nil {
+		t.Fatal(err)
+	}
+	for n, sites := range map[string]int{"page": 1, "card": 2} {
+		if h.has(n) != "hub-"+n {
+			t.Errorf("the hub's %s was written over", n)
+		}
+		if _, err := store.Reveal([]string{n}, secrets.Use{Project: "/work/other"}); err == nil {
+			t.Errorf("%s is open to another project", n)
+		}
+		if got, err := store.Reveal([]string{n}, secrets.Use{Project: "/work/shop"}); err != nil || got[n] != subscriptionToken("AA") {
+			t.Errorf("%s does not work in its project: %v", n, err)
+		}
+		if v, err := store.Lookup(n, "/work/shop"); err != nil || len(v.Origins) != sites || v.Where != secrets.WhereLocal {
+			t.Errorf("%s: %+v %v", n, v, err)
+		}
+	}
+}
+
+// While the hub is away nobody knows what it has: a sign-in is not tried there, and the hub's stands when it is back.
+func TestASignInPutWhileTheHubIsAway(t *testing.T) {
+	h := newMoveHub()
+	d := oldMachine(t, h)
+	moved(t, d)
+	putSecret(t, d, "login", "hub-login")
+	putApp(t, d, "hub-app")
+	h.set(func() { h.away = true })
+	putSecret(t, d, "login", subscriptionToken("AA"))
+	putApp(t, d, subscriptionToken("AA"))
+	h.set(func() { h.away = false })
+	restarted(t, d)
+	safeFor(d).store.Local.ShareApps()
+	appUses(t, d, subscriptionToken("AA"))
+	if usedValue(t, d, "login") != subscriptionToken("AA") || h.has("login") != "hub-login" || h.has(appToken) != "hub-app" {
+		t.Fatal("the sign-in is lost, or the hub's value is")
+	}
+}
+
+// An app's sign-in under a name the hub does not have gives place to an ordinary value, which goes to every machine.
+func TestAnAppsSignInUnderAFreeName(t *testing.T) {
+	h := newMoveHub()
+	d := oldMachine(t, h)
+	moved(t, d)
+	putApp(t, d, subscriptionToken("AA"))
+	if _, _, v := placeCall(t, d, "GET", ""); leftOf(v)[appToken] != "sign-in " || h.has(appToken) != "" {
+		t.Fatalf("left %v", leftOf(v))
+	}
+	putApp(t, d, "app-plain")
+	if _, _, v := placeCall(t, d, "GET", ""); h.has(appToken) != "app-plain" || len(v.Left) != 0 {
+		t.Fatalf("left %v", leftOf(v))
 	}
 }
 

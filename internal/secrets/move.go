@@ -109,12 +109,13 @@ func (r *Remote) store(person, name, value string, v View, fresh bool) error {
 	return nil
 }
 
-// CopyApp is Copy for an app's secret, ReplaceApp is Replace for one.
+// CopyApp is Copy for an app's secret, WriteApp is Replace for one: the person's list never shows it (it is not a plain
+// name).
 func (r *Remote) CopyApp(person, full, value string) error {
 	return r.storeApp(WithNew(context.Background()), person, full, value)
 }
 
-func (r *Remote) ReplaceApp(person, full, value string) error {
+func (r *Remote) WriteApp(person, full, value string) error {
 	return r.storeApp(context.Background(), person, full, value)
 }
 
@@ -260,7 +261,7 @@ func (s *Store) FollowApp(full, value string) error {
 	if !ValidAppName(full) {
 		return refuse(ReasonBadName, nil)
 	}
-	if _, _, err := s.put(full, value, nil); err != nil {
+	if _, _, err := s.put(full, value, nil, nil); err != nil {
 		return err
 	}
 	s.mark(full, true)
@@ -312,11 +313,7 @@ func (s *Store) ReturnApps() ([]string, error) {
 
 // SharedApps are the app's secrets of the file that the shared safe has too.
 func (s *Store) SharedApps() []string {
-	var names []string
-	if raw, err := os.ReadFile(s.sharedMarks()); err == nil {
-		_ = json.Unmarshal(raw, &names)
-	}
-	return slices.DeleteFunc(names, func(n string) bool { return !s.Has(n) })
+	return slices.DeleteFunc(s.listed(s.sharedMarks()), func(n string) bool { return !s.Has(n) })
 }
 
 // Alone forgets what the shared safe has of the apps' secrets: the file is the machine's alone from now on, and the next

@@ -104,10 +104,14 @@ func newSafe(d deps) *safe {
 	mine, copies := placesFor(dir, local, mode)
 	// Before the hub's safe is at hand: an app may put a new value the moment it is.
 	local.Hold(mine)
-	store, where := first(mode)
-	if build != nil || where.Mode == safeModeHub {
-		local.KeepHere(func(value string) bool { return refuseSignIn(value) != nil })
+	if build != nil || strings.EqualFold(strings.TrimSpace(mode), safeModeHub) {
+		m := safeMoverFor(d)
+		local.KeepHere(func(value string) bool { return refuseSignIn(value) != nil }, m.stayed)
+		if build == nil {
+			local.KeepHeld()
+		}
 	}
+	store, where := first(mode)
 	store.LocalWhenAway = build != nil && where.Mode == safeModeHub
 	store.SetPlaces(mine, copies)
 	if where.Error != "" {
