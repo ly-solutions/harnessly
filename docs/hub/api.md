@@ -264,7 +264,8 @@ Owners receive `job` and `login`; members receive `machine`, `machineRemoved`, `
 Parts of the hub that are new ship dark: each is a flag, off until switched on for an organization. A flag is on for an
 organization when, in this order: the instance forces it (`HUB_FEATURES_FORCE`: `name` on, `-name` off); else the
 organization chose (the `org_features` table); else the instance defaults it on (the built-in `org.events` and
-`machine.seats`, which need no service or secret, then `HUB_FEATURES_DEFAULT`); else it is off. A choice made by this process is seen at once, one made by another replica within 5 seconds.
+`machine.seats`, which need no service or secret, the [installation document](installation.md) over them, then `HUB_FEATURES_DEFAULT`); else it is off. A flag the document
+locks is forced like one of `HUB_FEATURES_FORCE`, which wins over it. A choice made by this process is seen at once, one made by another replica within 5 seconds.
 
 | Flag | Switches on |
 | --- | --- |
@@ -1051,6 +1052,7 @@ requests already carry the base path and pass the route filter unchanged, `X-For
 | `HUB_CODEX_RESETS_URL` | `https://codex-resets.com/api/v1/status,https://gpt-resets.com/api/v1/status` | the open sources of the news of Codex resets, in the order they are asked ([machines-resources.md](machines-resources.md#the-news-of-codex-resets)); `off` asks nobody |
 | `HUB_RATES_URL` | `https://www.cbr.ru/scripts/XML_daily.asp` | the Central Bank's daily rates the organizations' money is shown in ([analytics.md](analytics.md#money-and-periods)); `off` never fetches: dollars unless an admin put a rate in `currency_rates` |
 | `HUB_AGENT_URL` | `HUB_PUBLIC_URL` | the address machines reach the hub at (`http(s)://host[:port][/path]`), when it differs from the people's one: the install command and script, registration, the signature of a machine's dial, the ssh install and the runtime domain use it; people's links, cookies and sign-in keep `HUB_PUBLIC_URL`; reported as `agentUrl` in `/api/config` |
+| `HUB_INSTALLATION_FILE`, `HUB_INSTALLATION` | | the [installation document](installation.md), as a file or as its text; empty: none |
 | `HUB_FEATURES_FORCE` | | comma-separated flags the instance decides for every organization: `name` forces on, `-name` forces off ([Feature flags](#feature-flags)) |
 | `HUB_FEATURES_DEFAULT` | `org.events,machine.seats` built in | comma-separated flags that are on for every organization that has not chosen, on top of the built-in two: `name` adds one, `-name` takes a built-in one away |
 | `HUB_PROXY_JWT_JWKS_URL` | | the identity provider's key set; setting it turns [proxy sign-in](#proxy-sign-in) on |

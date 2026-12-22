@@ -68,7 +68,7 @@ Chosen with `--profile`; the choice is part of the command the hub shows.
 | --- | --- |
 | `/usr/local/bin/harnessly-agent`, `harnessly-runtime` | the programs, owned by root |
 | `/etc/harnessly/policy.toml` | the [local policy](#the-local-policy), root-owned; an existing one is never overwritten |
-| `/etc/harnessly/runtime.env`, `agent.env` | the services' environment: ports, folders, the hub's address, the machine's base path. No secret in them |
+| `/etc/harnessly/runtime.env`, `agent.env` | the services' environment: ports, folders, the hub's address, the machine's base path. No secret in them. What is not here follows the [installation document](installation.md) on a new machine; `RUNTIME_HUB_DEFAULTS=off` refuses that, and `harnessly doctor config` says what is in force |
 | `/etc/systemd/system/harnessly-runtime.service`, `harnessly-agent.service` | the units |
 | `/var/lib/harnessly` | the user's home: `.harnessly` (the runtime's data, `machine.json`, the env files), `tmux` (the tmux socket), the agents' own logins |
 | `/srv/harnessly/work` | the workspaces |
@@ -264,6 +264,10 @@ peers = true             # messages from and to agents of other machines of the 
 deny_routes = []         # route prefixes of the runtime to refuse, e.g. ["/api/terminal", "/api/fs/write"]
 oauth_hosts = []         # hosts ("host" for 443, or "host:port") the hub's OAuth requests may reach through this machine
 ```
+
+The installer writes this file for a new machine and never touches one that is there. A machine whose file was written before
+`peers` existed therefore refuses messages; when the [installation](installation.md) turned them on, the machine's page
+shows a check with the line to add.
 
 A refused operation answers `policy_denied`, and the hub shows «запрещено настройками машины». The agent puts the policy
 in `hello` and sends it again when it changes, so the hub's page shows what the machine allows.

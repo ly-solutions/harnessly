@@ -42,7 +42,8 @@ hub. The address the hub announces to machines, `HUB_PUBLIC_URL`, has to work fo
 The try-out name is `hub.localhost`: browsers send `*.localhost` to the host's loopback, where the port is published,
 and the machine's container is told (`extra_hosts`) that the name is the hub's address on their network. The port inside
 the container is `HUB_PORT` too, for the same reason. Moving the port means setting `HUB_PORT` (and `HUB_PUBLIC_URL` if
-you set it) in `.env`, copied from [`.env.hub.example`](../../.env.hub.example).
+you set it) in `.env`, copied from [`.env.hub.example`](../../.env.hub.example). The flags of the organizations, the rollout switches and what machines start with
+can be written in one file instead and kept in git: the [installation document](installation.md).
 
 The hub believes `X-Forwarded-For` from one address only: the gateway of that network (`HUB_TRUSTED_PROXIES`, exactly
 `<HUB_NET>.1/32`), which is where a connection to the published port, the reverse proxy on the host, comes from. The
@@ -130,6 +131,9 @@ install -Dm644 deploy/systemd/harnessly-hub.service /etc/systemd/system/harnessl
 install -Dm600 deploy/systemd/hub.env.example /etc/harnessly/hub.env     # edit HUB_PUBLIC_URL at least
 systemctl daemon-reload && systemctl enable --now harnessly-hub
 ```
+
+Your own defaults for the whole installation go into one file, the [installation document](installation.md)
+(`HUB_INSTALLATION_FILE` in `hub.env`).
 
 The unit runs `harnessly-hub check-config` before every start: a bad setting stops it with the reason in
 `journalctl -u harnessly-hub`. Put Caddy (or nginx) in front, as above.
@@ -227,6 +231,7 @@ secret; it exits with 2 and every problem it found when the settings are wrong. 
 | `HUB_APP_TOKEN`, `HUB_APP_TOKEN_KEY_FILE`, `HUB_APP_TOKEN_PREVIOUS_KEYS` | `on`, `<HUB_DATA_DIR>/app-token.pem`, none | The platform token the hub signs for apps' backends. The key is an Ed25519 PKCS#8 PEM, made when missing; every replica reads the same file. `HUB_APP_TOKEN_PREVIOUS_KEYS` is a comma-separated list of public-key files of earlier rotations, still published; `off` mints no tokens |
 | `HUB_APP_TOKEN_EXCHANGE_URL`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_SUBJECT_TOKEN_TYPE`, `_AUDIENCE`, `_SCOPE`, `_AUDIENCES` | no exchange | The hub as a client of your identity provider for token exchange (RFC 8693). `_URL` and `_CLIENT_ID` turn it on and `_AUDIENCES` is then required: `audience=https://host,…`, the provider audiences apps may get, each with the one backend origin it may be sent to. `_AUDIENCE` (default: the client id) is the `aud` of the platform token handed to the provider |
 | `HUB_INBOX_TRIAGE_TOKEN` | none | Bearer token of the inbox triage endpoint, at least 32 characters and not equal to `HUB_LAUNCH_TOKEN`; without it the endpoint answers 404 |
+| `HUB_INSTALLATION_FILE`, `HUB_INSTALLATION` | none | The [installation document](installation.md): a file, or its text. The hub does not start on one it cannot use; `hub config check` checks it before |
 | `HUB_FEATURES_DEFAULT` | `org.events,machine.seats` built in | Flags on for every organization that has not chosen, added to the built-in two (`name` adds, `-name` takes one away); `HUB_FEATURES_FORCE` decides over the organizations' own choice ([Feature flags](api.md#feature-flags)). What is on, off and why, per switch: «Возможности» in an organization's settings |
 | `HARNESSLY_SITES_DOMAIN` | path fallback | [Published sites](sites.md) at `<site>--<space>.<domain>`: a domain of its own, with a wildcard record and certificate. Without it a self-hosted hub serves sites under `/sites/` sandboxed; the cloud edition serves none |
 | `HARNESSLY_SITES`, `HARNESSLY_SITES_ABUSE_URL` | `on`, none | `off` switches sites off; the complaint link on the 404 page of the bare sites domain |

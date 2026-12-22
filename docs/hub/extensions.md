@@ -19,7 +19,7 @@ The file is a JSON array:
 ```json
 [
   {"name": "acme-vault", "kind": "credentials", "url": "http://vault-adapter.internal:8080",
-   "token_file": "/run/secrets/acme-vault-token", "protocol": "harnessly.credentials/v1", "timeout_seconds": 15}
+   "tokenFile": "/run/secrets/acme-vault-token", "protocol": "harnessly.credentials/v1", "timeoutSeconds": 15}
 ]
 ```
 
@@ -28,9 +28,9 @@ The file is a JSON array:
 | `name` | unique, `[a-z0-9-]`, up to 64 characters; shown as `extension.<name>` |
 | `kind` | what the adapter provides (`credentials`, `documents`, `connections`, `memory`, …) |
 | `url` | base address of the adapter |
-| `token_file` | file with the bearer token; read again when it changes, so a rotation needs no restart |
+| `tokenFile` | file with the bearer token; read again when it changes, so a rotation needs no restart |
 | `protocol` | the protocol the hub expects, `harnessly.<kind>/v<major>` |
-| `timeout_seconds` | per attempt; default 15 |
+| `timeoutSeconds` | per attempt; default 15 |
 
 A bad file stops the hub at start with the reason, instead of running half-configured.
 
@@ -40,7 +40,7 @@ With `HARNESSLY_UI_SLOTS=on` an entry may also declare a page of the Hub's setti
 
 ```json
 {"name": "example-corp", "kind": "connections", "url": "http://adapter.internal:8080",
- "token_file": "/run/secrets/example-corp-token", "protocol": "harnessly.connections/v1",
+ "tokenFile": "/run/secrets/example-corp-token", "protocol": "harnessly.connections/v1",
  "ui": [{"id": "main", "slot": "hub-settings", "label": "Example Corp", "url": "https://ext.example.com/hub/settings"}],
  "branding": {"name": "Example Corp Agents", "accent": "#2f6fed", "supportUrl": "https://support.example.com"}}
 ```

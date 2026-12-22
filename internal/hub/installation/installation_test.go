@@ -3,6 +3,7 @@ package installation
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -303,5 +304,26 @@ func TestExplainPrecedence(t *testing.T) {
 func TestText(t *testing.T) {
 	if (Text{En: "a"}).In("ru") != "a" || (Text{Ru: "б"}).In("en") != "б" || (Text{En: "a", Ru: "б"}).In("ru") != "б" {
 		t.Error("a missing language falls back to the other")
+	}
+}
+
+// The document the guide shows is one the hub takes, the same in both languages.
+func TestTheDocumentOfTheGuide(t *testing.T) {
+	hashes := map[string]bool{}
+	for _, file := range []string{"../../../docs/hub/installation.md", "../../../docs/ru/hub/installation.md"} {
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, text, _ := strings.Cut(string(raw), "```yaml\n")
+		text, _, ok := strings.Cut(text, "```")
+		doc, problems := Parse([]byte(text), filepath.Base(file))
+		if !ok || doc == nil || len(problems) > 0 {
+			t.Fatalf("%s: %v", file, problems)
+		}
+		hashes[doc.Hash()] = true
+	}
+	if len(hashes) != 1 {
+		t.Error("the guides show different documents")
 	}
 }

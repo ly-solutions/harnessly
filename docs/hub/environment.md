@@ -521,7 +521,8 @@ proxy variables, `NODE_TLS_REJECT_UNAUTHORIZED`, the switches to another cloud. 
 in no log: the registry keeps the names.
 
 A deployment names more families of its own in the runtime's `RUNTIME_LAUNCH_ENV_RESERVED` (prefixes, comma-separated;
-empty says there are none). A hub's machine without it says so in its log at start and in the machine checks.
+empty says there are none). A hub's machine without it says so in its log at start and in the machine checks. The installer and the
+machine image write the empty value for a new machine; add the prefixes there if your deployment has some.
 
 The hub sends the kind only to a machine whose `hello` has `environment.providers` (and the machine setup); an older
 machine gets the list without it. Only an organization admin writes such an item (as an `access`).

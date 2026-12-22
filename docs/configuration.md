@@ -90,7 +90,7 @@ and the kill switch are in [hub/machine.md](hub/machine.md).
 | `RUNTIME_API_GUIDE_FILE` | the CLI's API guide served at `/api/cli/api-guide` (default `runtime-static/api-guide.md` beside `RUNTIME_RELEASE_FILE`; no file: the previous runtime's) |
 | `RUNTIME_REACT_SCAN_FILE` | the render inspector script a developer's page may ask for at `/api/react-scan` (unset: none) |
 | `RUNTIME_LAYOUT_KEY` | the runtime config's field holding the workspace's column widths (default `layout`) |
-| `RUNTIME_PEER_RELAY_URL` | the relay of messages to other machines' agents: on a hub's machine its agent, `http://127.0.0.1:<AGENT_PORT>/peers` ([hub/peers.md](hub/peers.md)); unset: messages stay on this machine |
+| `RUNTIME_PEER_RELAY_URL` | the relay of messages to other machines' agents: on a hub's machine its agent, `http://127.0.0.1:<AGENT_PORT>/peers` ([hub/peers.md](hub/peers.md)); unset: a new machine of a hub follows [the installation](hub/installation.md), else messages stay on this machine |
 | `RUNTIME_OWNER_EMAIL` | the owner of automations when the runtime config names none (`automationOwnerEmail`) |
 
 ### tmux, tabs and agents
@@ -493,6 +493,7 @@ Run only trusted cells. The machine agent treats notebook routes as terminal acc
 | `RUNTIME_IMAGEGEN_BIN`, `AGENT_EVAL_TOOL_DIRS`, `AGENT_EVAL_WORKSPACE`, `AGENT_HUB_EVAL` | [agent evals](agent-evals.md), [hub evals](hub/eval.md) |
 | `RUNTIME_DATA_MOVE`, `RUNTIME_DATA_MOVE_DELAY` | [the data move to the hub](migrations/0001-data-to-hub.md) |
 | `RUNTIME_UPDATE_MODE`, `RUNTIME_UPDATE_INTERVAL`, `RUNTIME_UPDATE_MIN_GAP`, `RUNTIME_DISK_ROOTS`, `RUNTIME_ENV_SETUP`, `AGENT_CLI_LOGINS_FILE`, `AGENT_HUB_SETUP` | [the machine](hub/machine.md) |
+| `RUNTIME_HUB_DEFAULTS`, and on the hub `HUB_INSTALLATION_FILE`, `HUB_INSTALLATION` | [the installation document](hub/installation.md): what this machine takes of the hub's defaults (`off`: nothing; `-messages,-memory`: all but these) |
 | `RUNTIME_HUB_ENV_OWN` (its earlier name `RUNTIME_HUB_ENV_SWITCH` still works), `RUNTIME_HUB_ENV_UI`, `RUNTIME_LAUNCH_ENV_RESERVED` | [the hub's environment](hub/environment.md) |
 | `RUNTIME_FLEET_*`, `RUNTIME_ROLLOUT_DRIVER`, `RUNTIME_ROLLOUT_FLEET`, `RUNTIME_ROLLOUT_SSH` | [fleet rollout](hub/fleet-rollout.md) |
 | `AGENT_HUB_AUTOMATIONS`, `AGENT_HUB_DOCS`, `AGENT_HUB_JOBS`, `AGENT_JOBS_CAPS`, `AGENT_JOBS_SLOTS`, `AGENT_JOBS_TOOLS`, `AGENT_USAGE_SKILL_METRICS` | [automations](hub/automations.md), [documents](hub/docs.md), [builders](hub/builders.md), [analytics](hub/analytics.md) |
@@ -522,7 +523,7 @@ These apply when `RUNTIME_GATE_UPSTREAM` is empty and the runtime does the start
 | `RUNTIME_PLUGIN_RELOAD_MARK` | the plugin reconciler's mark file (`{"plugins": ms, "skills": ms}`); unset: no reloads |
 | `RUNTIME_PROVIDERS_SYNC` | `on` or `off`: whether this machine's API accounts follow the person's list in the hub's safe, for a machine with `RUNTIME_SECRETS_MODE=hub`; set, it locks the switch in Settings → Providers and the setting `sync.providers`. Unset: the person's own choice, on by default (`docs/hub/store.md`, «API accounts») |
 | `RUNTIME_CONNECTIONS_SYNC` | `on` or `off`: the same for the person's connections to trackers, wikis and code hosts; set, it locks the switch in Settings → Connections and the setting `sync.connections`. Unset: the person's own choice, on by default ([connections](connections.md), «On every machine of the person») |
-| `RUNTIME_PROFILE_SYNC` | `hub`: the person's Claude profile (`~/.claude` settings, CLAUDE.md, skills, agents, commands, rules, hooks) syncs through their room in the hub's store, sealed with the room key the hub's safe keeps (`profile-room-key`), and the plugins the settings enable are installed here (`docs/hub/store.md`, «The Claude profile»); unset: design-sync's profile agents keep it |
+| `RUNTIME_PROFILE_SYNC` | `hub`: the person's Claude profile (`~/.claude` settings, CLAUDE.md, skills, agents, commands, rules, hooks) syncs through their room in the hub's store, sealed with the room key the hub's safe keeps (`profile-room-key`), and the plugins the settings enable are installed here (`docs/hub/store.md`, «The Claude profile»); unset: the person's switch, else [the installation](hub/installation.md); without either design-sync's profile agents keep it |
 | `RUNTIME_CHAT_RESUME` | `hub`: after each turn a sealed snapshot of the chat goes to the person's room in the hub's store (key `chat-resume-key` in their folder of the hub's safe), and this machine continues the person's chats of another machine that is off from theirs (`docs/hub/resume.md`); unset: nothing is sent |
 | `RUNTIME_PROFILE_WORKSPACE` | the workspace the profile's paths are written against (else `RUNTIME_WORKSPACE`) |
 | `RUNTIME_PROFILE_STATE_DIR` | the HOME-relative folder of the profile sync's staging, lost edits and lock, design-sync's identities (`agent-*/identity.age`) and the reload mark (`claude-reload.json`); default `.local/state/profile-sync` |

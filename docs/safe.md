@@ -175,7 +175,10 @@ service accounts but not personal Vault access, and for machines that should car
 The hub does not store the values itself: the hub's safe needs a Vault-compatible server (OpenBao, HashiCorp Vault) the
 hub can reach. So a machine of the compose install (`compose.hub.yaml`) keeps its safe in its own sealed file
 (`RUNTIME_SECRETS_MODE=local`, the default) until an administrator gives the hub a server (`HUB_SECRETS_VAULT_*`), turns
-on `secrets.vault` for the organisation and sets the machine to `hub`. The Safe page says which of the two it is.
+on `secrets.vault` for the organisation. A machine registered by this version then uses the hub's safe by itself; one
+registered before keeps its file until it is set to `hub` below, or the
+[installation document](hub/installation.md) says `machines.safe` with `applyTo: all`. The Safe page says which of the two it is.
+A line on the machine always decides.
 
 ```sh
 # the runtime of the machine

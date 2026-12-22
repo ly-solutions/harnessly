@@ -27,6 +27,9 @@ that needs nothing but the hub (today `automation-triggers`, `hub-design-home`, 
 turns it off for its scope. A row with `enabled = false` turns it off again for
 its scope, whatever the wider rows say.
 
+The [installation document](installation.md) may name the answer for when no row speaks, on or off, under `switches`. It
+replaces the built-in answer of `DefaultOn` and loses to any row that matches.
+
 ## In code
 
 `internal/hub/switches`: `Gate.On(ctx, feature, person, machine)`; `Store.ByPrefix(ctx, prefix, person, machine)` is the

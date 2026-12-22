@@ -64,6 +64,13 @@ All notable changes to this project are documented here. The format follows
   source and when it was checked, and one notice for a new one. It is read by the hub or the runtime from an open source
   that is not OpenAI's, one answer for everybody; `HUB_CODEX_RESETS_URL` and `RUNTIME_CODEX_RESETS_URL` name another one
   or turn it `off`.
+- The installation document ([docs/hub/installation.md](docs/hub/installation.md)): your own defaults for the whole
+  installation in one YAML file kept in git. It holds the flags of the organizations (`mode: locked` keeps one as it is),
+  the rollout switches, and what machines start with: the hub's safe, the agents' memory, messages between machines, the
+  profile. `HUB_INSTALLATION_FILE` names it; compose, the chart (`installation`) and systemd have a place for it. `hub config
+  check` finds every problem at once and refuses a key written into it, `hub config explain` says where a value comes from,
+  `hub config schema` is for an editor, and `harnessly doctor config` says the same on a machine. An existing `HUB_` variable
+  wins over it, and an upgrade without the file changes no flag and no switch.
 - «Что нового» as slides: one card per feature, leafed to the right by a swipe, the arrows or the arrow keys,
   the untold ones first and marked «Новое», a few told ones after them. Every entry is a file of its own in
   `web/app/next/features/whats-new/entries/` with both languages side by side, so two branches that each add one merge
@@ -132,7 +139,6 @@ All notable changes to this project are documented here. The format follows
   the write-ahead log filled the database's disk. The same content is now not written at all, and repeated reads of a
   secret by one machine are one audit line an hour. New settings, both off by default: `HUB_DB_BLOBS=s3` keeps the chats'
   pictures and the voice recordings in the hub's bucket (docs/hub/db-blobs.md), `HUB_AUDIT_DAYS` gives the audit a term.
-- Dictation: a stream that breaks off before the final text no longer passes the words heard so far for the whole
 - Dictation: a stream that breaks off or falls silent before the final text no longer passes the words heard so far for the whole
   recording; the recording is recognized anew, and its text takes the place of those words instead of being added after
   them. The caret stays with your text when dictated words come before it.
@@ -179,6 +185,9 @@ All notable changes to this project are documented here. The format follows
 - The Metis feed counts its real sources, shows the next step of a card as a button and its area, and says when it is
   loading, offline or failed instead of «nothing here». A message that was not sent stays in the field, on the voice
   assistant's screen too.
+- A new machine no longer shows «The reserved launch variables are not set»: the installer and the machine image say so for
+  it. The field names of `HUB_EXTENSIONS_FILE` in [docs/hub/extensions.md](docs/hub/extensions.md) are those the hub reads
+  (`tokenFile`, `timeoutSeconds`).
 - Beside a design or an app's space the agent's `open` no longer brings the shut right pane out over the screen the
   person is on: the tab waits behind with a dot.
 - Moving a chat between machines: when the old machine does not confirm the last step, the moved copy is kept instead of
@@ -209,6 +218,12 @@ All notable changes to this project are documented here. The format follows
   Before, the next sync sent the local version over the other machine's. A note that cannot be read or is longer than
   256 KiB no longer counts as deleted.
 - With `autoMemoryDirectory` set in Claude Code's settings, memory syncs only by `harnessly memory sync`.
+- A machine registered for the first time by this version uses what its hub serves without a line in `runtime.env`: the
+  hub's safe (`HUB_SECRETS_VAULT_ADDR` and `secrets.vault`), the memory (`HUB_MEMORY_SYNC=on`) and the messages between
+  machines (`HUB_PEERS=on`; those of other people wait for the owner). Machines registered before stay as they are, a line of
+  the machine always wins, and `RUNTIME_HUB_DEFAULTS=off` refuses all of it. The installer writes `peers = true` into the
+  policy of a new machine; a policy that is there is not touched, and one without the key gets a check that says which line
+  to add.
 - The agent's browser keeps no network rule of its own: its egress proxy is gone, so Chrome reaches private networks
   and every port of `localhost`, and what it may reach is the deployment's network to decide. A proxy for it goes in
   `RUNTIME_BROWSER_CHROME_ARGS` (`--proxy-server`, `--proxy-bypass-list`). `RUNTIME_PREVIEW_PRIVATE_HOSTS` is gone

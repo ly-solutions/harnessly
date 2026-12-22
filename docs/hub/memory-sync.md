@@ -5,7 +5,9 @@ Claude Code keeps what it learns about a project in memory notes:
 a note written on one of your machines reaches your other machines through the hub. It reaches only machines that belong
 to you, never anyone else's.
 
-It is off by default. Both sides have to turn it on:
+It is off by default. On a machine registered by this version the hub's `HUB_MEMORY_SYNC=on` is enough. A machine
+registered before needs its own line too, or `machines.memory` with `applyTo: all` in the
+[installation document](installation.md):
 
 | Where | Setting |
 | --- | --- |
