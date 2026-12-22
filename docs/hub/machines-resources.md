@@ -184,6 +184,33 @@ renews it when it next runs) or `none` (no sign-in, or the provider tells no lim
 numbers of the last account are dropped and the new one is asked at once; a sign-in made in a terminal is noticed by the
 time of its file.
 
+### The news of Codex resets
+
+OpenAI sometimes gives everybody their Codex limits back outside the schedule. It says so in posts of the Codex team on
+X and has no feed for it: its status page and the Codex changelog do not carry resets, and its help calls them
+promotional, with no schedule. Independent sites collect the posts. The hub, or a runtime that serves its own page, asks
+one of them and shows the news next to the Codex limits.
+
+| Source, in this order | Key | Terms |
+| --- | --- | --- |
+| `https://codex-resets.com/api/v1/status` ([API](https://codex-resets.com/api)) | none | free, with a link back |
+| `https://gpt-resets.com/api/v1/status` ([API](https://gpt-resets.com/api)), when the first does not answer | none | CC BY 4.0, with a link back |
+
+Neither is affiliated with OpenAI. `HUB_CODEX_RESETS_URL` and `RUNTIME_CODEX_RESETS_URL` name other addresses of the same
+format, or `off`.
+
+- Nobody is asked until a page looks. One answer serves everybody for 30 minutes; after a failure the next try waits 10
+  minutes, then longer, up to 2 hours, and a source's `Retry-After` is honoured. The browser never asks a source.
+- The request is a plain `GET` without a cookie, a key or a word about the person, the machine or its accounts.
+- `GET /api/v2/codex-resets` answers `{on, announced?, last?, forecast?, source?, checkedAt?, failed?}`. `announced` and
+  `last` are `{id, kind: full|partial|banked, at, for?, text?, url?, observed?}`: `for` is the time the source read in the
+  announcement, `observed` a reset nobody announced. `forecast` is the source's guess and is shown as a forecast. Times
+  are epoch ms.
+- The post's words are somebody else's: plain text of 280 characters at most, without links; a link leads to X, OpenAI or
+  the source only. An answer of another format, or of a source that stood still for a day, is a failure and not «nothing
+  announced».
+- The news never changes the limits: those come from the provider alone.
+
 ## Load
 
 The agent sends `metrics.sample` events (CPU, memory and disk percentages and the number of chats; any may be missing)

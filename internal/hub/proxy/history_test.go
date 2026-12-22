@@ -350,6 +350,15 @@ func TestMachinePageReadsTheChatsFromTheHub(t *testing.T) {
 	} else if r.JSON(&roll); roll.Active == nil {
 		t.Errorf("rollout without «active»: %s", r)
 	}
+	// And the news of Codex resets, whichever way it is asked: this hub asks nobody.
+	for _, path := range []string{base + "/api/v2/codex-resets", "/api/v2/codex-resets"} {
+		news := struct{ On *bool }{}
+		if r := owner.Do("GET", path, nil); r.Code != 200 {
+			t.Errorf("%s: %s", path, r)
+		} else if r.JSON(&news); news.On == nil || *news.On {
+			t.Errorf("%s: %s", path, r)
+		}
+	}
 }
 
 // hidden test chats are omitted from /history/conversations by default (and their updates do not bust the

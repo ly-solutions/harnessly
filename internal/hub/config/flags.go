@@ -159,6 +159,7 @@ var Flags = []Flag{
 	{Name: "HUB_EVENT_BUS_RETENTION", Owner: "eventbus"},
 	{Name: "HUB_HISTORY", Owner: "history", Temporary: true, RemoveAfter: "2027-03-01"},
 	{Name: "HUB_HISTORY_DELETED_DAYS", Owner: "history"},
+	{Name: "HUB_CODEX_RESETS_URL", Owner: "limits"},
 	{Name: "HUB_LIMITS_ENFORCE", Owner: "limits", Temporary: true, RemoveAfter: "2027-03-01"},
 	{Name: "HUB_AGENT_URL", Owner: "link"},
 	{Name: "HUB_DRAIN_LINKS", Owner: "link"},

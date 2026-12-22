@@ -186,7 +186,7 @@ func New(t *testing.T, opts ...Option) *Stack {
 	// HUB_SMTP_URL stands for the stack's own mailer (s.Mail takes the place of the SMTP server): a hub on https or in the
 	// cloud edition does not start without one.
 	env := map[string]string{"HUB_PUBLIC_URL": s.URL, "HUB_DATA_DIR": t.TempDir(), "HUB_PASSKEY": "off", "HUB_DIST_DIR": s.DistDir,
-		"HUB_SMTP_URL": "smtp://mail.hubtest.invalid:587", "HUB_RATES_URL": "off", "HUB_ANALYTICS_CACHE": "0",
+		"HUB_SMTP_URL": "smtp://mail.hubtest.invalid:587", "HUB_RATES_URL": "off", "HUB_CODEX_RESETS_URL": "off", "HUB_ANALYTICS_CACHE": "0",
 		// The tests were written against a hub without organizations; the ones about organizations switch them on.
 		"HUB_ORGS": "off",
 		// They were written against a hub that keeps every design project in the hub and on every machine of the people

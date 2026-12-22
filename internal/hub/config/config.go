@@ -21,6 +21,7 @@ import (
 	"golang.org/x/net/publicsuffix"
 
 	"github.com/ly-solutions/harnessly/internal/apptoken"
+	"github.com/ly-solutions/harnessly/internal/resetnews"
 	"github.com/ly-solutions/harnessly/internal/secrets/vaultkv"
 	"github.com/ly-solutions/harnessly/internal/workspaceui"
 )
@@ -477,7 +478,11 @@ type Config struct {
 	WorkspaceExtension *workspaceui.Manifest
 	// RatesURL (HUB_RATES_URL) is where the Central Bank's daily rates are read; "" is cbr.ru, "off" never fetches (money
 	// is then shown in dollars).
-	RatesURL  string
+	RatesURL string
+	// CodexResetsURLs (HUB_CODEX_RESETS_URL) are the open sources of the news of Codex resets, in the order they are asked
+	// (internal/resetnews); none: the hub asks nobody.
+	CodexResetsURLs []string
+
 	TermsURL  string
 	WebDir    string
 	LogLevel  string
@@ -1358,6 +1363,11 @@ func Load(lookup func(string) (string, bool)) (*Config, error) {
 		bad("HUB_LIMITS_ENFORCE must be off, warn or stop, got %q", c.LimitsEnforce)
 	}
 	c.RatesURL = get("HUB_RATES_URL")
+	if urls, err := resetnews.ParseURLs(get("HUB_CODEX_RESETS_URL")); err != nil {
+		bad("HUB_CODEX_RESETS_URL %v", err)
+	} else {
+		c.CodexResetsURLs = urls
+	}
 	c.Machines = loadMachines(lookup, def, bad)
 	c.Extensions = loadExtensions(lookup, def, bad)
 	if ui, err := workspaceui.Parse(get("HUB_UI_EXTENSIONS")); err != nil {

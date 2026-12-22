@@ -285,7 +285,7 @@ func (s *Stand) start(cfg StandConfig) error {
 		"HARNESSLY_DATA_DIR=" + s.Data, "AGENT_DATA_DIR=" + s.Data,
 		"RUNTIME_GATE_LISTEN=127.0.0.1:" + strconv.Itoa(s.Port), "RUNTIME_GATE_UPSTREAM=",
 		"RUNTIME_TMUX_SOCKET=" + s.socket(), "TMUX_TMPDIR=" + s.Dir,
-		"RUNTIME_UPDATE_CHECK=0", "RUNTIME_PREVIEW_LISTEN=off", "RUNTIME_DESIGN_LIBRARY_DIR=" + s.Library,
+		"RUNTIME_UPDATE_CHECK=0", "RUNTIME_CODEX_RESETS_URL=off", "RUNTIME_PREVIEW_LISTEN=off", "RUNTIME_DESIGN_LIBRARY_DIR=" + s.Library,
 		// Landlock is the stand's boundary, as a container is: Codex's own bubblewrap sandbox cannot start inside it
 		// (nor on machines without user namespaces), and with it every command of Codex fails.
 		"RUNTIME_CODEX_SANDBOX=container"}

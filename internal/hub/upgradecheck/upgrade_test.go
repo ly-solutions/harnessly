@@ -209,7 +209,7 @@ func TestAdapterSurvivesHubUpdate(t *testing.T) {
 	hubEnv := func(protocol string) []string {
 		env := []string{
 			"HUB_PUBLIC_URL=" + hubURL, "HUB_LISTEN=" + hubAddr, "HUB_DATA_DIR=" + filepath.Join(dir, "data"),
-			"HUB_DATABASE_URL=sqlite://" + filepath.Join(dir, "hub.db"), "HUB_PASSKEY=off", "HUB_RATES_URL=off",
+			"HUB_DATABASE_URL=sqlite://" + filepath.Join(dir, "hub.db"), "HUB_PASSKEY=off", "HUB_RATES_URL=off", "HUB_CODEX_RESETS_URL=off",
 			"HUB_ORGS=on", "HUB_MACHINE_RESOURCES=on", "HUB_PROVIDER=http", "HUB_PROVIDER_URL=" + adapterURL, "HUB_PROVIDER_TOKEN_FILE=" + token,
 			"HUB_ADMIN_EMAILS=owner@example.com",
 		}

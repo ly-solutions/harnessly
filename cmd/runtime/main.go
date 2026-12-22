@@ -594,7 +594,7 @@ func build(cfg gate.Config) (*runtimeGate, error) {
 	checker, checkOn := newUpdateChecker(cfg.Standalone())
 	self := newSelfUpdater(cfg.DataDir)
 	f.Add(updateRoutes(d, checker, checkOn, self)...)
-	f.Add(limitsRefreshRoute(d))
+	f.Add(limitsRefreshRoute(d), codexResetsRoute(d, newResetNews()))
 	f.Add(machineCheckRoutes(d, self)...)
 	f.Add(agentCLIRoutes(d)...)
 	f.Add(connectRoutes(d, func(session string) string {

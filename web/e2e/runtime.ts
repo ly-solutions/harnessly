@@ -117,6 +117,7 @@ export async function startRuntime(
     RUNTIME_GATE_COUNT_SECONDS: '3600',
     // The merge request smoke runs the release binaries, whose version is a real one: no asking GitHub.
     RUNTIME_UPDATE_CHECK: '0',
+    RUNTIME_CODEX_RESETS_URL: 'off',
     ...opts.env,
   };
   // A page built since the binary was (pnpm build) is served from disk.

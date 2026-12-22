@@ -84,6 +84,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/hub/vaultsvc"
 	"github.com/ly-solutions/harnessly/internal/hub/webpkg"
 	"github.com/ly-solutions/harnessly/internal/hubproto"
+	"github.com/ly-solutions/harnessly/internal/resetnews"
 	"github.com/ly-solutions/harnessly/internal/safego"
 	"github.com/ly-solutions/harnessly/internal/secrets"
 	"github.com/ly-solutions/harnessly/internal/secrets/vaultkv"
@@ -660,7 +661,8 @@ func New(o Options) (*Hub, error) {
 		deliver = h.Notices.Relay(send)
 	}
 	webAssets := newWebAssetsFallback(cfg, log)
-	px = proxy.New(proxy.Deps{Config: cfg, DB: db, Auth: h.Auth, Spaces: h.Spaces, Reg: h.Registry, Tickets: h.Tickets, Log: log, Now: o.Now, Design: noticehub.Chain{h.Notices, h.Design}, Features: h.Features, Workspace: o.Workspace, WebAssets: webAssets, History: cfg.History, VoiceTakes: cfg.VoiceTakes, Blobs: h.blobs, Pictures: h.History.FillPictures, Fleet: h.Fleet, Switches: h.Switches, SlotKey: slotKey, Rollout: h.Rollout.ServeState})
+	px = proxy.New(proxy.Deps{Config: cfg, DB: db, Auth: h.Auth, Spaces: h.Spaces, Reg: h.Registry, Tickets: h.Tickets, Log: log, Now: o.Now, Design: noticehub.Chain{h.Notices, h.Design}, Features: h.Features, Workspace: o.Workspace, WebAssets: webAssets, History: cfg.History, VoiceTakes: cfg.VoiceTakes, Blobs: h.blobs, Pictures: h.History.FillPictures, Fleet: h.Fleet, Switches: h.Switches, SlotKey: slotKey, Rollout: h.Rollout.ServeState,
+		CodexResets: &resetnews.Checker{URLs: cfg.CodexResetsURLs, Client: o.HTTPClient, Now: o.Now, Log: func(msg string, err error) { log.Info(msg, "err", err) }}})
 	// a comment to the agent kept while the machine was off goes on as its author once the machine is back.
 	h.Design.UseForward(px.ForwardAs)
 	// A person whose sessions were all ended at once holds nothing open: neither the live streams of their spaces nor
