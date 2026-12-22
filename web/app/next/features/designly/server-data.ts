@@ -31,10 +31,19 @@ export interface ICheckShot {
   failedRequests: string[];
 }
 
+/** A defect the check read on a deck's slide. */
+export interface ISlideFinding {
+  level: string;
+  /** The start of the text it is about; empty when it is about the slide. */
+  text: string;
+  message: string;
+}
+
 export interface ICheckBoard {
   path: string;
   status: string;
   shots: ICheckShot[];
+  findings: ISlideFinding[];
 }
 
 /** The last check of a design (`/design/library/check`), as far as the tab reads it. */
@@ -72,6 +81,11 @@ export const readCheck = (raw: unknown): ICheckReport | null => {
         status: text(s.status),
         errors: strings(s.errors),
         failedRequests: strings(s.failedRequests),
+      })),
+      findings: list(b.findings).map((f) => ({
+        level: text(f.level),
+        text: text(f.text),
+        message: text(f.message),
       })),
     })),
   };
@@ -161,7 +175,7 @@ const logRow = (e: IPageLogEntry, board: string, index: number): IServerRow => {
   };
 };
 
-const SHOT_VIEWS = new Set(['desktop', 'phone']);
+const SHOT_VIEWS = new Set(['desktop', 'phone', 'slide']);
 const viewText = (view: string) => (SHOT_VIEWS.has(view) ? t(`next.site.dev.server.view.${view}`) : view);
 
 /** The problems of the last check on this board, one row each; the check's time is their time. */
@@ -181,6 +195,13 @@ const checkRows = (report: ICheckReport, board: string): IServerRow[] => {
       if (shot.status === 'blank')
         add(`${shot.view}:blank`, 'warn', `${view}: ${t('next.site.dev.server.blank')}`);
     }
+    found.findings.forEach((f, i) =>
+      add(
+        `finding${i}`,
+        f.level === 'error' ? 'error' : 'warn',
+        f.text ? `«${f.text}»: ${f.message}` : f.message,
+      ),
+    );
   }
   return rows;
 };

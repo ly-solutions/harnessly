@@ -49,11 +49,13 @@ const check: ICheckReport = {
         },
         { view: 'phone', status: 'blank', errors: [], failedRequests: [] },
       ],
+      findings: [],
     },
     {
       path: 'Other.dc.html',
       status: 'error',
       shots: [{ view: 'desktop', status: 'error', errors: ['not ours'], failedRequests: [] }],
+      findings: [],
     },
   ],
 };
@@ -162,6 +164,29 @@ describe('what the runtime answers', () => {
       { at: 1, kind: 'error', page: 'a', message: 'm' },
     ]);
     expect(readPageLog(null)).toEqual([]);
+  });
+
+  it('says what the check read on a slide, with the text it is about', () => {
+    const report = readCheck({
+      startedAt: 1,
+      finishedAt: 2,
+      boards: [
+        {
+          path: BOARD,
+          status: 'warning',
+          shots: [{ view: 'slide', status: 'ok', errors: [], failedRequests: [] }],
+          findings: [
+            { rule: 'small-text', level: 'error', text: 'A note', message: '15 px cannot be read' },
+            { rule: 'wordy', level: 'warning', message: '80 words' },
+          ],
+        },
+      ],
+    });
+    const rows = allServerRows({ ...noSources(), check: report }, BOARD);
+    expect(rows.map((r) => [r.lv, r.title])).toEqual([
+      ['error', '«A note»: 15 px cannot be read'],
+      ['warn', '80 words'],
+    ]);
   });
 
   it('reads a report whose empty lists came as null, and a design never checked as null', () => {

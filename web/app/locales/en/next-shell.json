@@ -1419,6 +1419,7 @@
   "next.site.dev.server.check": "check · {text}",
   "next.site.dev.server.blank": "the page is empty",
   "next.site.dev.server.view.desktop": "desktop",
+  "next.site.dev.server.view.slide": "slide",
   "next.site.dev.server.view.phone": "phone",
   "next.site.dev.elements.silent": "The page does not answer: the board's script is not there or has not loaded",
   "next.site.dev.elements.retry": "Try again",

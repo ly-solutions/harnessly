@@ -1479,6 +1479,7 @@
   "next.site.dev.server.check": "проверка · {text}",
   "next.site.dev.server.blank": "страница пустая",
   "next.site.dev.server.view.desktop": "десктоп",
+  "next.site.dev.server.view.slide": "слайд",
   "next.site.dev.server.view.phone": "телефон",
   "next.site.dev.elements.silent": "Страница не отвечает: скрипта доски в ней нет или он не загрузился",
   "next.site.dev.elements.retry": "Повторить",

@@ -96,6 +96,7 @@
   "pane.paneRegistry.vault": "Vault",
   "pane.paneRegistry.app": "App",
   "pane.designCheckPanel.desktop": "desktop",
+  "pane.designCheckPanel.slide": "slide",
   "pane.designCheckPanel.phone": "phone",
   "pane.designCheckPanel.open": "Open “{title}”",
   "pane.designCheckPanel.noShot": "no screenshot",
