@@ -332,6 +332,23 @@ func (p *localProc) stop() {
 	p.die()
 }
 
+// stopUnused stops p unless a request waits for its answer. One that comes at the same moment is refused before it is
+// sent, never cut off after it.
+func (p *localProc) stopUnused() bool {
+	p.mu.Lock()
+	if len(p.pending) > 0 {
+		p.mu.Unlock()
+		return false
+	}
+	if !p.dead {
+		p.dead = true
+		close(p.done)
+	}
+	p.mu.Unlock()
+	p.stop()
+	return true
+}
+
 func (p *localProc) write(v any) error {
 	raw, err := json.Marshal(v)
 	if err != nil {
@@ -569,11 +586,7 @@ func (r *localRunner) dropUnused(id string) {
 	if p == nil {
 		return
 	}
-	p.mu.Lock()
-	unused := len(p.pending) == 0
-	p.mu.Unlock()
-	if unused {
-		p.stop()
+	if p.stopUnused() {
 		r.forget(id, p)
 	}
 }

@@ -380,3 +380,33 @@ func TestHubProtocol(t *testing.T) {
 		t.Fatalf("connections: %s", b)
 	}
 }
+
+// A process is stopped only between requests: one that waits keeps it, and after the stop nothing is sent to it.
+func TestLocalServerStopsOnlyUnused(t *testing.T) {
+	withEntry(t, fakeLocalEntry(t))
+	s, _ := newService(t)
+	srv, _, err := s.Add(ctx(t), AddInput{CatalogID: "fake-local", Env: map[string]string{"FAKE_KEY": "s3cret-value"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { runner.drop(srv.ID) })
+	if _, err := s.CallTool(ctx(t), srv.ID, "echo", json.RawMessage(`{"text":"warm"}`)); err != nil {
+		t.Fatal(err)
+	}
+	p := runner.running(srv.ID)
+	p.mu.Lock()
+	p.pending[-1] = make(chan rpcIn, 1)
+	p.mu.Unlock()
+	if p.stopUnused() || !p.alive() {
+		t.Fatal("stopped under a waiting request")
+	}
+	p.mu.Lock()
+	delete(p.pending, -1)
+	p.mu.Unlock()
+	if !p.stopUnused() || p.alive() {
+		t.Fatal("an unused process goes on")
+	}
+	if _, err := p.request(ctx(t), "tools/list", nil); !errors.Is(err, ErrUnreachable) || p.waiting() != 0 {
+		t.Fatalf("a request after the stop: %v", err)
+	}
+}
