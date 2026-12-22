@@ -602,7 +602,16 @@ func (s *Service) cancelOp(w http.ResponseWriter, r *http.Request, p *auth.Princ
 		if errors.As(err, &he) && he.Code == "provider_off" {
 			return errDrainOld
 		}
-		return err
+		if !errors.As(err, &he) || he.Code != "not_found" {
+			return err
+		}
+		// The agent has no such restart waiting: it was restarted meanwhile, or the restart is over and the hub did not
+		// hear it. Either way nothing is left to take back.
+		if op.Kind != store.OpRestartMachine {
+			if ev, err := s.restartState(ctx, m, op); err == nil {
+				s.applyRestart(ctx, m, op, ev)
+			}
+		}
 	}
 	s.finishOp(ctx, m, op.ID, store.OpCancelled, "")
 	s.auth.Audit(ctx, p.User.ID, "machine_op_cancel", r, m.ID+" "+op.ID)

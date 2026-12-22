@@ -24,6 +24,10 @@ const (
 
 	// OpRuntimeRestartCancel takes back a restart that waits for the chats: {jobId}.
 	OpRuntimeRestartCancel = "runtime.restart.cancel"
+	// OpRuntimeRestartStatus asks how a restart stands: {jobId}, answered as a RestartEvent (the live job or the last one
+	// that ended) or not_found when the agent does not remember it: it was restarted meanwhile. An older agent answers
+	// unsupported.
+	OpRuntimeRestartStatus = "runtime.restart.status"
 
 	// MetricsEvery is the seconds between two samples.
 	MetricsEvery = 60

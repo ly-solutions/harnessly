@@ -100,7 +100,8 @@ machine**: a second request gets 409 `op_busy`.
 `{ machineId, ops: Op[] }`.
 `POST /api/machines/{id}/ops/{opId}/cancel` (manager) cancels an operation that waits for chats (`restart_*` with
 `when=after_chats` or `drain`); 200 `{ op }`, 409 `not_cancellable` for anything else, 409 `op_finished` when it is over,
-422 `drain_unsupported` when the agent is too old to be asked.
+422 `drain_unsupported` when the agent is too old to be asked. An operation the agent does not know any more is
+cancelled too; if its restart was over already, the answer carries how it ended.
 
 ### Move to another tenant
 
@@ -138,8 +139,10 @@ Limits worth knowing:
 
 - A `restart_machine` that waits for chats is written off (`failed`) if the hub restarts in the meantime; it is not
   resumed.
-- A link lost during a drain is only cleaned up by the stale reaper: a restart that waits more than 24 hours, or a call
-  that never reached the provider for 5 minutes, is failed.
+- Once a minute the hub asks a machine that is online how its unfinished restart stands. So the end of a restart that
+  came while the link was down is learned late rather than lost, and a restart the agent does not know any more (it was
+  restarted itself) is `failed`. An agent too old to be asked is left to `cancel` and to the stale reaper: a restart
+  that waits more than 24 hours, or a call that never reached the provider for 5 minutes, is failed.
 - The hub asks a provider about an operation until it finishes, for at most 30 minutes or 8 failed answers in a row.
 - Counting chats is best effort: the number comes from the runtime when it answers and from the hub's own sessions
   otherwise.

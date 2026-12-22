@@ -77,6 +77,27 @@ func (g *restartRig) waitState(t *testing.T, want string) {
 	t.Fatalf("states %q never ended with %q", g.states(), want)
 }
 
+// The end of a restart may be said while no hub listens: the hub asks afterwards.
+func TestRestartStatusRemembersHowTheLastOneEnded(t *testing.T) {
+	g := newRestartRig()
+	g.chats.Store(1)
+	if _, err := g.r.Status(jobA); err == nil {
+		t.Error("a restart nobody started has a status")
+	}
+	if _, err := g.r.Start(context.Background(), jobA, hubproto.RestartAfterChats); err != nil {
+		t.Fatal(err)
+	}
+	if ev, err := g.r.Status(jobA); err != nil || ev.State != hubproto.RestartWaiting {
+		t.Errorf("while it waits: %+v %v", ev, err)
+	}
+	g.chats.Store(0)
+	g.waitState(t, "done")
+	g.r.Wait()
+	if ev, err := g.r.Status(jobA); err != nil || ev.State != hubproto.RestartDone || ev.JobID != jobA {
+		t.Errorf("after it ended: %+v %v", ev, err)
+	}
+}
+
 func TestRestartNow(t *testing.T) {
 	g := newRestartRig()
 	g.chats.Store(4) // chats do not hold a restart "now"

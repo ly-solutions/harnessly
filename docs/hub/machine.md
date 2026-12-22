@@ -394,7 +394,9 @@ asks for neither; `drain` also covers `runtime.restart.cancel` and the `restart`
 - the operation `runtime.restart` `{ jobId, when: 'now'|'after_chats'|'drain' }` answers at once with
   `{ state, chatsNow }`; progress is the event `restart` `{ jobId, state: 'waiting'|'restarting'|'done'|'failed'|'cancelled',
   chatsNow?, error? }`. One restart at a time. `drain` refuses new chats on the machine until none is at work. The
-  operation `runtime.restart.cancel` `{ jobId }` takes back a restart that waits. The runtime restarts by exiting, its
+  operation `runtime.restart.cancel` `{ jobId }` takes back a restart that waits. `runtime.restart.status` `{ jobId }`
+  answers how a restart stands, `{ jobId, state, chatsNow?, error? }`: the live one or the last one that ended, and
+  `not_found` for any other (the agent keeps this in memory; an older agent answers `unsupported`). The runtime restarts by exiting, its
   service starts it again, and `done` is said when it answers.
 
 What the hub does with them, and the API, is in [machines-resources.md](machines-resources.md).
