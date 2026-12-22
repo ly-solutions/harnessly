@@ -103,6 +103,16 @@ All notable changes to this project are documented here. The format follows
 - A change of model or effort made while Plan, Fast or Ultracode waits for the agent no longer takes them back.
 - Beside a design or an app's space the agent's `open` no longer brings the shut right pane out over the screen the
   person is on: the tab waits behind with a dot.
+- Moving a chat between machines: when the old machine does not confirm the last step, the moved copy is kept instead of
+  deleted, so a sealed chat always has a place to go on.
+- Memory sync: a note over 256 KiB or one that cannot be read is no longer taken for a deleted one.
+- Folder sync: a local file over the size limit no longer stops everything after it, and a file whose download failed
+  after a change of roles is tried again.
+- A local machine just connected, or one moved to another tenant, tells its events to its new space at once.
+- A restart that waits for chats and was forgotten by the agent can be cancelled, and the hub closes it by itself.
+- Aborted downloads through the hub no longer leave connections open on the machine.
+- `harnessly fleet rollback` writes the units of the release it goes back to; `harnessly upgrade rollback` undoes the last
+  upgrade only.
 - An agent asked to write to a teammate's agent looks in `harnessly peers`: the harnessly MCP server's
   instructions now say that a chat of another person or machine is listed by `harnessly peers` and written to with
   `harnessly peers send`, and that Claude Code's ListAgents sees only this machine. Before, the agent checked ListAgents,
