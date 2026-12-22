@@ -217,7 +217,7 @@ const deckMeasureJS = `(() => {
       const deco = decorated(el, owner);
       deco.from.forEach((n) => lined.add(n));
       const look = {
-        sz: parseFloat(s.fontSize), b: parseInt(s.fontWeight, 10) >= 600 || s.fontWeight === 'bold', i: /italic|oblique/.test(s.fontStyle),
+        sz: parseFloat(s.fontSize), w: parseInt(s.fontWeight, 10) || 400, b: parseInt(s.fontWeight, 10) >= 600 || s.fontWeight === 'bold', i: /italic|oblique/.test(s.fontStyle),
         u: deco.u, s: deco.s, c: col.c, a: Math.round(col.a * op * 1000) / 1000, f: family(s), spc: Number.isFinite(ls) ? ls : 0,
         href: hrefOf(el), sh: shadowOf(s),
       };
@@ -557,6 +557,7 @@ type deckBlock struct {
 		Br   bool    `json:"br"`
 		Sz   float64 `json:"sz"`
 		B    bool    `json:"b"`
+		W    int     `json:"w"`
 		I    bool    `json:"i"`
 		U    bool    `json:"u"`
 		S    bool    `json:"s"`
@@ -584,7 +585,7 @@ func (b deckBlock) text() pptxText {
 	for _, r := range b.Runs {
 		run := pptxRun{
 			Text: r.T, Br: r.Br, Size: r.Sz,
-			Bold: r.B, Italic: r.I, Underline: r.U, Strike: r.S,
+			Bold: r.B, Weight: r.W, Italic: r.I, Underline: r.U, Strike: r.S,
 			Color: r.C, Alpha: r.A, Spacing: r.Sp, Href: r.Href,
 		}
 		if r.F != nil {
@@ -678,7 +679,7 @@ func runDeckPPTX(ctx context.Context, run DeckExportRun) error {
 	}
 
 	var allFontFaces []deckFontFaceDOM
-	usedFonts := map[string]bool{}
+	usedFonts := pptxFontUse{}
 	var losses pptxLosses
 
 	for i, sl := range slides {
@@ -838,9 +839,7 @@ func runDeckPPTX(ctx context.Context, run DeckExportRun) error {
 			}
 			for j, r := range t.Runs {
 				t.Runs[j].Href = hrefOf(r.Href)
-				if r.Font != "" {
-					usedFonts[r.Font] = true
-				}
+				usedFonts.add(r)
 			}
 			ps.Texts = append(ps.Texts, t)
 		}
@@ -863,7 +862,7 @@ func runDeckPPTX(ctx context.Context, run DeckExportRun) error {
 	}
 
 	// Embed all local/kit web fonts used across the slides.
-	deck.Fonts = buildPPTXFonts(run.L, run.Artifact, allFontFaces, usedFonts)
+	deck.Fonts, losses.fonts = buildPPTXFonts(run.L, run.Artifact, allFontFaces, usedFonts)
 	losses.tell(run, usedFonts, deck.Fonts)
 	run.Progress(0.95)
 

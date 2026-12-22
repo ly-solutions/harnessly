@@ -250,11 +250,11 @@ func deckPageLink(slides []deckSlideSrc, from, href string) int {
 
 // pptxLosses gathers what a presentation cannot keep, to be said to the person in one line for each kind.
 type pptxLosses struct {
-	videos, steps []string
-	shapes        bool
+	videos, steps, fonts []string
+	shapes               bool
 }
 
-func (l pptxLosses) tell(run DeckExportRun, used map[string]bool, embedded []pptxEmbeddedFont) {
+func (l pptxLosses) tell(run DeckExportRun, used pptxFontUse, embedded []pptxEmbeddedFont) {
 	if run.Note == nil {
 		return
 	}
@@ -272,6 +272,9 @@ func (l pptxLosses) tell(run DeckExportRun, used map[string]bool, embedded []ppt
 	}
 	if l.shapes {
 		run.Note(locale.Pick("slides of another shape have bands at their sides", "у слайдов других пропорций поля по краям"))
+	}
+	if len(l.fonts) > 0 {
+		run.Note(locale.Pick("fonts not whole in the file, some letters look different: ", "шрифты вошли в файл не целиком, часть букв будет другой: ") + some(l.fonts))
 	}
 	var fonts []string
 	for f := range used {

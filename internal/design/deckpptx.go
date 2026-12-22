@@ -25,6 +25,7 @@ type pptxRun struct {
 	Br        bool
 	Size      float64
 	Bold      bool
+	Weight    int // the board's own weight, 0 when it is not known
 	Italic    bool
 	Underline bool
 	Strike    bool

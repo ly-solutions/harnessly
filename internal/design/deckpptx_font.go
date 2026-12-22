@@ -4,11 +4,14 @@ import (
 	"bytes"
 	"encoding/binary"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/tdewolff/font"
 )
@@ -37,6 +40,50 @@ type deckFontFaceDOM struct {
 	Weight string `json:"weight"` // e.g. "400", "700", "100 900", "normal", "bold"
 	Style  string `json:"style"`  // "normal", "italic", "oblique"
 	Src    string `json:"src"`    // resolved URL of the font file
+}
+
+// pptxFontUse is how many letters the slides show in each weight of a family.
+type pptxFontUse map[string]map[int]int
+
+func (u pptxFontUse) add(r pptxRun) {
+	if r.Font == "" {
+		return
+	}
+	if u[r.Font] == nil {
+		u[r.Font] = map[int]int{}
+	}
+	u[r.Font][r.Weight] += utf8.RuneCountInString(r.Text)
+}
+
+// weight is the weight most of a family's letters are shown in, of the bold ones or of the others: PowerPoint keeps one
+// of each.
+func (u pptxFontUse) weight(family string, bold bool) int {
+	best, most := 400, 0
+	if bold {
+		best = 700
+	}
+	for _, w := range slices.Sorted(maps.Keys(u[family])) {
+		if n := u[family][w]; w > 0 && (w >= pptxBoldFrom) == bold && n > most {
+			best, most = w, n
+		}
+	}
+	return best
+}
+
+// pptxBoldFrom is the least weight that goes to PowerPoint as bold.
+const pptxBoldFrom = 600
+
+// faceDistance is how far the weights an @font-face has are from the one asked for.
+func faceDistance(face string, weight int) int {
+	lo, hi := 400, 400
+	switch f := strings.Fields(strings.ToLower(face)); {
+	case len(f) == 1 && f[0] == "bold":
+		lo, hi = 700, 700
+	case len(f) > 0 && atoiSafe(f[0]) > 0:
+		lo = atoiSafe(f[0])
+		hi = max(lo, atoiSafe(f[len(f)-1]))
+	}
+	return max(lo-weight, weight-hi, 0)
 }
 
 // ttfToEOT wraps raw TrueType/OpenType bytes in an uncompressed, unobfuscated EOT v0x00020002 header
@@ -171,6 +218,12 @@ const (
 	slotBoldItalic
 )
 
+func (s fontStyleSlot) bold() bool   { return s == slotBold || s == slotBoldItalic }
+func (s fontStyleSlot) italic() bool { return s == slotItalic || s == slotBoldItalic }
+func (s fontStyleSlot) name() string {
+	return [...]string{"Regular", "Bold", "Italic", "Bold Italic"}[s]
+}
+
 func parseCSSFontSlots(weightStr, styleStr string) []fontStyleSlot {
 	italic := strings.Contains(strings.ToLower(styleStr), "italic") || strings.Contains(strings.ToLower(styleStr), "oblique")
 	w := strings.TrimSpace(strings.ToLower(weightStr))
@@ -259,37 +312,65 @@ func panoseHex(sf *font.SFNT) string {
 		p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8], p[9])
 }
 
-// buildCmapFormat12 encodes a minimal OpenType cmap table (Windows Unicode full repertoire, format 12).
-func buildCmapFormat12(mapping map[rune]uint16) []byte {
-	runes := make([]rune, 0, len(mapping))
-	for r := range mapping {
-		runes = append(runes, r)
-	}
-	sort.Slice(runes, func(i, j int) bool { return runes[i] < runes[j] })
-	type group struct {
-		start, end, gid uint32
-	}
+// buildCmap writes which glyph a letter is, in the two forms Windows reads: the old one for the first 65 thousand
+// characters, without which a font there has no letters, and the full one.
+func buildCmap(mapping map[rune]uint16) []byte {
+	type group struct{ start, end, gid uint32 }
 	var groups []group
-	for _, r := range runes {
-		u := uint32(r)
-		g := uint32(mapping[r])
-		if n := len(groups); n > 0 && u == groups[n-1].end+1 && g == groups[n-1].gid+(u-groups[n-1].start) {
+	for _, r := range slices.Sorted(maps.Keys(mapping)) {
+		u, g := uint32(r), uint32(mapping[r])
+		if n := len(groups); n > 0 && u != 0x10000 && u == groups[n-1].end+1 && g == groups[n-1].gid+(u-groups[n-1].start) {
 			groups[n-1].end = u
 		} else {
 			groups = append(groups, group{start: u, end: u, gid: g})
 		}
 	}
+	short := make([]group, 0, len(groups)+1)
+	for _, g := range groups {
+		if g.end < 0xFFFF {
+			short = append(short, g)
+		}
+	}
+	short = append(short, group{start: 0xFFFF, end: 0xFFFF})
 	var b bytes.Buffer
-	w16 := func(v uint16) { _ = binary.Write(&b, binary.BigEndian, v) }
+	w16 := func(v uint32) { _ = binary.Write(&b, binary.BigEndian, uint16(v)) }
 	w32 := func(v uint32) { _ = binary.Write(&b, binary.BigEndian, v) }
-	// cmap header: version=0, numTables=1
-	w16(0)
-	w16(1)
-	// EncodingRecord: platformID=3 (Windows), encodingID=10 (Unicode full), offset=12
+	n := uint32(len(short))
+	size := 16 + 8*n
+	// Both tables are Windows's (3): the characters of the first plane (1), all of them (10).
+	for _, v := range []uint32{0, 2, 3, 1} {
+		w16(v)
+	}
+	w32(20)
 	w16(3)
 	w16(10)
-	w32(12)
-	// Format 12 subtable: format=12, reserved=0, length=16+12*len(groups), language=0, numGroups
+	w32(20 + size)
+
+	half, log := uint32(1), uint32(0)
+	for half*2 <= n {
+		half, log = half*2, log+1
+	}
+	for _, v := range []uint32{4, size, 0, n * 2, half * 2, log, (n - half) * 2} {
+		w16(v)
+	}
+	for _, g := range short {
+		w16(g.end)
+	}
+	w16(0)
+	for _, g := range short {
+		w16(g.start)
+	}
+	for _, g := range short {
+		if g.start == 0xFFFF {
+			w16(1)
+		} else {
+			w16(g.gid - g.start)
+		}
+	}
+	for range short {
+		w16(0)
+	}
+
 	w16(12)
 	w16(0)
 	w32(uint32(16 + 12*len(groups)))
@@ -309,6 +390,9 @@ func buildCmapFormat12(mapping map[rune]uint16) []byte {
 func mergeSFNTDisjoint(base, extra *font.SFNT) error {
 	if base == nil || extra == nil {
 		return fmt.Errorf("nil sfnt")
+	}
+	if base.IsTrueType && extra.IsTrueType {
+		return joinFonts(base, extra)
 	}
 	keep := []uint16{0} // .notdef
 	n := extra.NumGlyphs()
@@ -331,7 +415,8 @@ func mergeSFNTDisjoint(base, extra *font.SFNT) error {
 	if len(keep) <= 1 {
 		return nil // nothing new to merge
 	}
-	sub, err := extra.Subset(keep, font.SubsetOptions{Tables: font.KeepAllTables})
+	// Only what stands for the letters themselves: other tables speak of the glyphs by their old numbers.
+	sub, err := extra.Subset(keep, font.SubsetOptions{Tables: font.KeepMinTables})
 	if err != nil {
 		return err
 	}
@@ -350,7 +435,7 @@ func mergeSFNTDisjoint(base, extra *font.SFNT) error {
 	if len(mapping) == 0 {
 		return nil
 	}
-	sub.Tables["cmap"] = buildCmapFormat12(mapping)
+	sub.Tables["cmap"] = buildCmap(mapping)
 	subClean, err := font.ParseSFNT(sub.Write(), 0)
 	if err != nil {
 		return err
@@ -358,25 +443,26 @@ func mergeSFNTDisjoint(base, extra *font.SFNT) error {
 	return base.Merge(subClean, font.MergeOptions{})
 }
 
-// buildPPTXFonts resolves, decodes, merges unicode-range subsets, and wraps in EOT all local @font-face fonts
-// actually referenced by text runs on the slides.
-func buildPPTXFonts(l *Library, artifact string, faces []deckFontFaceDOM, usedFamilies map[string]bool) []pptxEmbeddedFont {
-	if len(faces) == 0 || len(usedFamilies) == 0 {
-		return nil
-	}
+// buildPPTXFonts puts the fonts of the slides' words into the file: the files of a family (one for each alphabet) become
+// one font for its regular and one for its bold, each of the weight the slides show. broken names the families that are
+// not whole in it.
+func buildPPTXFonts(l *Library, artifact string, faces []deckFontFaceDOM, used pptxFontUse) (fonts []pptxEmbeddedFont, broken []string) {
 	type slotKey struct {
 		family string
 		slot   fontStyleSlot
 	}
-	// Preserve canonical family casing from usedFamilies (case-insensitive match).
+	// Preserve canonical family casing from used (case-insensitive match).
 	canonFamily := map[string]string{}
-	for f := range usedFamilies {
-		canonFamily[strings.ToLower(strings.TrimSpace(f))] = strings.TrimSpace(f)
+	for f := range used {
+		canonFamily[strings.ToLower(strings.TrimSpace(f))] = f
 	}
 
-	// Collect unique local file paths per (family, slot).
-	bySlot := map[slotKey][]string{}
-	seenFile := map[slotKey]map[string]bool{}
+	// The files of each family and slot: those whose weight is the nearest to the one shown.
+	type files struct {
+		far   int
+		paths []string
+	}
+	bySlot := map[slotKey]*files{}
 	for _, face := range faces {
 		fam, ok := canonFamily[strings.ToLower(strings.TrimSpace(face.Family))]
 		if !ok {
@@ -387,95 +473,76 @@ func buildPPTXFonts(l *Library, artifact string, faces []deckFontFaceDOM, usedFa
 			continue
 		}
 		for _, sl := range parseCSSFontSlots(face.Weight, face.Style) {
-			k := slotKey{family: fam, slot: sl}
-			if seenFile[k] == nil {
-				seenFile[k] = map[string]bool{}
+			k, far := slotKey{fam, sl}, faceDistance(face.Weight, used.weight(fam, sl.bold()))
+			f := bySlot[k]
+			if f == nil || far < f.far {
+				f = &files{far: far}
+				bySlot[k] = f
 			}
-			if !seenFile[k][localPath] {
-				seenFile[k][localPath] = true
-				bySlot[k] = append(bySlot[k], localPath)
+			if far == f.far && !slices.Contains(f.paths, localPath) {
+				f.paths = append(f.paths, localPath)
 			}
 		}
-	}
-	if len(bySlot) == 0 {
-		return nil
 	}
 
-	// Decode and cache SFNT per file path so variable fonts used in both regular and bold are parsed once.
-	rawCache := map[string][]byte{}
-	loadSFNT := func(p string) ([]byte, *font.SFNT, error) {
-		raw, ok := rawCache[p]
-		if !ok {
-			st, err := os.Stat(p)
-			if err != nil || st.Size() == 0 || st.Size() > maxPPTXFontFileBytes {
-				return nil, nil, fmt.Errorf("font unavailable: %s", filepath.Base(p))
-			}
-			raw, err = os.ReadFile(p)
-			if err != nil {
-				return nil, nil, err
-			}
-			rawCache[p] = raw
+	load := func(p string, weight int) (*font.SFNT, error) {
+		st, err := os.Stat(p)
+		if err != nil || st.Size() == 0 || st.Size() > maxPPTXFontFileBytes {
+			return nil, fmt.Errorf("font unavailable: %s", filepath.Base(p))
 		}
-		sfntBytes, err := font.ToSFNT(raw)
+		raw, err := os.ReadFile(p)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
-		sf, err := font.ParseSFNT(sfntBytes, 0)
+		if raw, err = font.ToSFNT(raw); err != nil {
+			return nil, err
+		}
+		sf, err := font.ParseSFNT(raw, 0)
 		if err != nil {
-			return sfntBytes, nil, nil
+			return nil, err
 		}
-		return sfntBytes, sf, nil
+		return fontOfWeight(sf, weight)
 	}
 
 	byFam := map[string]*pptxEmbeddedFont{}
-	for k, paths := range bySlot {
-		// Sort paths deterministically so latin is merged with cyrillic in a stable order.
-		sort.Strings(paths)
-		var baseSF *font.SFNT
-		var baseBytes []byte
-		merged := false
-		for _, p := range paths {
-			sb, sf, err := loadSFNT(p)
-			if err != nil || len(sb) == 0 {
-				continue
+	for k, f := range bySlot {
+		// In one order every time, so that the same deck gives the same file.
+		sort.Strings(f.paths)
+		weight, style := used.weight(k.family, k.slot.bold()), k.slot.name()
+		var whole *font.SFNT
+		for _, p := range f.paths {
+			sf, err := load(p, weight)
+			if err == nil && whole != nil {
+				err = mergeSFNTDisjoint(whole, sf)
 			}
-			if baseBytes == nil {
-				baseBytes, baseSF = sb, sf
-				continue
-			}
-			if baseSF != nil && sf != nil {
-				if err := mergeSFNTDisjoint(baseSF, sf); err == nil {
-					merged = true
+			if err != nil {
+				if l.cfg.Log != nil {
+					l.cfg.Log("warn", "deck pptx font", fmt.Errorf("%s: %w", filepath.Base(p), err))
 				}
+				if !slices.Contains(broken, k.family) {
+					broken = append(broken, k.family)
+				}
+				continue
+			}
+			if whole == nil {
+				whole = sf
 			}
 		}
-		if baseBytes == nil {
+		if whole == nil {
 			continue
 		}
-		finalTTF := baseBytes
-		if merged && baseSF != nil {
-			if out := baseSF.Write(); len(out) > 12 {
-				finalTTF = out
-			}
+		office := 400
+		if k.slot.bold() {
+			office = 700
 		}
-		var weight uint32 = 400
-		italic := false
-		styleName := "Regular"
-		switch k.slot {
-		case slotBold:
-			weight, styleName = 700, "Bold"
-		case slotItalic:
-			italic, styleName = true, "Italic"
-		case slotBoldItalic:
-			weight, italic, styleName = 700, true, "Bold Italic"
-		}
-		eot, err := ttfToEOT(finalTTF, k.family, styleName, weight, italic, baseSF)
+		nameFont(whole, k.family, style, office, k.slot.italic())
+		eot, err := ttfToEOT(whole.Write(), k.family, style, uint32(office), k.slot.italic(), whole)
 		if err != nil {
 			continue
 		}
 		ef := byFam[k.family]
 		if ef == nil {
-			ef = &pptxEmbeddedFont{Family: k.family, PANOSE: panoseHex(baseSF)}
+			ef = &pptxEmbeddedFont{Family: k.family, PANOSE: panoseHex(whole)}
 			byFam[k.family] = ef
 		}
 		switch k.slot {
@@ -489,18 +556,9 @@ func buildPPTXFonts(l *Library, artifact string, faces []deckFontFaceDOM, usedFa
 			ef.BoldItalic = eot
 		}
 	}
-
-	fams := make([]string, 0, len(byFam))
-	for f := range byFam {
-		fams = append(fams, f)
+	for _, f := range slices.Sorted(maps.Keys(byFam)) {
+		fonts = append(fonts, *byFam[f])
 	}
-	sort.Strings(fams)
-	out := make([]pptxEmbeddedFont, 0, len(fams))
-	for _, f := range fams {
-		ef := byFam[f]
-		if len(ef.Regular) > 0 || len(ef.Bold) > 0 || len(ef.Italic) > 0 || len(ef.BoldItalic) > 0 {
-			out = append(out, *ef)
-		}
-	}
-	return out
+	slices.Sort(broken)
+	return fonts, broken
 }
