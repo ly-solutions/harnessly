@@ -343,3 +343,46 @@ func TestNoteThatCannotSyncIsNotADeletedOne(t *testing.T) {
 		t.Fatalf("after it shrank: %+v", rep)
 	}
 }
+
+// The same for a note that cannot be read, and for one that became a link: the hub's text is not written over either.
+func TestUnreadableOrLinkedNoteStays(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root reads everything")
+	}
+	ctx := context.Background()
+	hub := newHub()
+	a, b := &Syncer{Client: machine{hub, "a"}}, &Syncer{Client: machine{hub, "b"}}
+	da, db := t.TempDir(), t.TempDir()
+	write(t, da, "closed.md", "v1\n")
+	write(t, da, "link.md", "v1\n")
+	a.Sync(ctx, []Project{{project, da}})
+	b.Sync(ctx, []Project{{project, db}})
+
+	closed, link, own := filepath.Join(da, "closed.md"), filepath.Join(da, "link.md"), filepath.Join(t.TempDir(), "own.md")
+	for _, err := range []error{os.Chmod(closed, 0), os.Remove(link), os.WriteFile(own, []byte("own\n"), 0o600), os.Symlink(own, link)} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if rep := a.Sync(ctx, []Project{{project, da}}); len(rep.Deleted) != 0 || len(rep.Errors) != 2 {
+		t.Fatalf("notes that cannot sync: %+v", rep)
+	}
+	write(t, db, "closed.md", "v2\n")
+	write(t, db, "link.md", "v2\n")
+	b.Sync(ctx, []Project{{project, db}})
+	if rep := a.Sync(ctx, []Project{{project, da}}); len(rep.Pulled) != 0 || len(rep.Errors) != 2 {
+		t.Fatalf("after the other machine's edit: %+v", rep)
+	}
+	if to, err := os.Readlink(link); err != nil || to != own {
+		t.Errorf("the link was replaced: %q %v", to, err)
+	}
+
+	// Readable again: the other version arrives as usual.
+	if err := os.Chmod(closed, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a.Sync(ctx, []Project{{project, da}})
+	if got := read(t, da, "closed.md"); got != "v2\n" {
+		t.Errorf("after it could be read again: %q", got)
+	}
+}
