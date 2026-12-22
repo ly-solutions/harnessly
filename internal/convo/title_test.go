@@ -154,15 +154,32 @@ func TestNoTitleIsMadeWhenTheAgentOrThePersonNamedTheChatMeanwhile(t *testing.T)
 
 func TestATitleThatCouldNotBeMadeLeavesTheFirstMessage(t *testing.T) {
 	r := newRig(t)
-	r.rt.d.Titler = func(TitleAsk) (string, error) { return "", errors.New("no claude") }
+	calls := 0
+	r.rt.d.Titler = func(TitleAsk) (string, error) {
+		calls++
+		if calls == 1 {
+			return "", errors.New("transient failure")
+		}
+		return "Починенный заголовок", nil
+	}
 	r.named("first")
 	r.settle(wire.StateReady)
 	r.user("first")
 	r.say("answer")
 	r.turnEnd()
+	r.tick(time.Second)
 	r.tick(titleWait + time.Second)
-	if rec := r.record(); rec.Title != "first" || rec.TitleSource != wire.TitleFromFirstMessage {
-		t.Fatalf("%q %q", rec.Title, rec.TitleSource)
+	if rec := r.record(); calls != 1 || rec.Title != "first" || rec.TitleSource != wire.TitleFromFirstMessage {
+		t.Fatalf("calls=%d %q %q", calls, rec.Title, rec.TitleSource)
+	}
+	// On the next turn, a failed first attempt is retried automatically.
+	r.user("second")
+	r.say("answer 2")
+	r.turnEnd()
+	r.tick(time.Second)
+	r.tick(titleWait + time.Second)
+	if rec := r.record(); calls != 2 || rec.Title != "Починенный заголовок" || rec.TitleSource != wire.TitleFromAgent {
+		t.Fatalf("expected retry to succeed: calls=%d title=%q src=%q", calls, rec.Title, rec.TitleSource)
 	}
 }
 

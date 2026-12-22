@@ -311,10 +311,10 @@ type conv struct {
 	pics pictureState
 
 	// titleDueAt is when a conversation still named by its first message gets a title made for it (the agent had until
-	// then to write its own); titling is that work off the actor, titleTried that it was done once.
+	// then to write its own); titling is that work off the actor, titleTries counts attempts made.
 	titleDueAt time.Time
 	titling    bool
-	titleTried bool
+	titleTries int
 	// titles is what the automatic titles remember over a restart; titlePrompts counts the person's messages since the
 	// one titles.At names; nameReading and nameAt pace the reads of the name the agent keeps elsewhere (watchName).
 	titles       titleMemo

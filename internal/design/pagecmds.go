@@ -93,6 +93,10 @@ var fileNameBad = regexp.MustCompile("[\x00-\x1f\x7f/\\\\:*?\"<>|]+")
 func fileStemOf(title string) string {
 	s := jscompat.Trim(spaceRun.ReplaceAllString(fileNameBad.ReplaceAllString(title, "-"), " "))
 	s = strings.TrimLeft(s, ".- ")
+	s = strings.TrimRight(s, ".…- ")
+	if utf8Len := len([]rune(s)); utf8Len > 60 {
+		s = cutWordBoundary(s, 60)
+	}
 	s = jscompat.Trim(jscompat.Slice(s, 100))
 	if s == "" || IsTemplateFile(s+dcSuffix) {
 		s = locale.Pick("Page", "Страница")

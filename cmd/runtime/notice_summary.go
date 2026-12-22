@@ -31,7 +31,7 @@ func noticeSummaryFor(d deps) noticeSummary {
 }
 
 func isAgentProvider(p string) bool {
-	return p == string(wire.ProviderClaude) || p == string(wire.ProviderCodex)
+	return p == string(wire.ProviderClaude) || p == string(wire.ProviderCodex) || p == string(wire.ProviderAntigravity)
 }
 
 // Pick is the setting as a provider and a model: ("", "") is default, ("off", "") is off.

@@ -421,9 +421,7 @@ const ChatDock = ({ conv, machine, extra = null, handoff = null }: IChatDockProp
   );
   const suggestion = useNextPrompt(
     record,
-    fieldEmpty &&
-      files.length + refs.length + notes.length + pending.length + open.questions.length === 0 &&
-      agentState !== 'working',
+    fieldEmpty && files.length + refs.length + notes.length + pending.length + open.questions.length === 0,
     !machineOff && connection?.k === 'live' && machineView?.machine.mine !== false,
   );
   const canMove = machineView?.features.includes('queue-move') ?? false;

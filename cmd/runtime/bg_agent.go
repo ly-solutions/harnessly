@@ -13,6 +13,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/bgmodel"
 	"github.com/ly-solutions/harnessly/internal/jsvalue"
 	"github.com/ly-solutions/harnessly/internal/sidechat"
+	"github.com/ly-solutions/harnessly/internal/wire"
 )
 
 // The background features on the machine's own agents: a model of Claude Code or Codex, through its CLI and
@@ -23,10 +24,12 @@ import (
 type bgAgentCaller struct {
 	runtimeFile string
 	envDir      string
+	home        string
 }
 
 func newBgAgentCaller(dataDir string) bgmodel.AgentCall {
-	c := bgAgentCaller{runtimeFile: os.Getenv("RUNTIME_SIDE_CHAT_CONFIG"), envDir: agentEnvDir(dataDir)}
+	home, _ := os.UserHomeDir()
+	c := bgAgentCaller{runtimeFile: os.Getenv("RUNTIME_SIDE_CHAT_CONFIG"), envDir: agentEnvDir(dataDir), home: home}
 	return c.call
 }
 
@@ -43,6 +46,29 @@ func (c bgAgentCaller) call(ctx context.Context, agent, model string, call bgmod
 	defer os.RemoveAll(dir)
 	var cmd *exec.Cmd
 	stream := false
+	if agent == bgmodel.AgentAntigravity {
+		p := &v2ComputerPlan{home: c.home, envDir: c.envDir}
+		var out strings.Builder
+		err := p.askAntigravity(ctx, planCall{
+			Provider: wire.ProviderAntigravity,
+			Model:    model,
+			Alone:    true,
+			Dir:      dir,
+			Req: planRequest{
+				System:   call.System,
+				Messages: []planMessage{{Role: "user", Blocks: []planBlock{{Type: "text", Text: call.Prompt}}}},
+			},
+		}, func(text string) {
+			out.WriteString(text)
+			if onDelta != nil && text != "" {
+				onDelta(text)
+			}
+		})
+		if err != nil {
+			return "", err
+		}
+		return strings.TrimSpace(out.String()), nil
+	}
 	if agent == bgmodel.AgentCodex {
 		args := []string{"exec", "--skip-git-repo-check", "--ephemeral", "--sandbox", "read-only", "-c", `approval_policy="never"`}
 		if model != "" {

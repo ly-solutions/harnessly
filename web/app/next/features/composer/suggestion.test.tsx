@@ -94,7 +94,7 @@ describe('the hint of the next message', () => {
     expect(fireEvent.keyDown(field(), { key: 'Escape' })).toBe(true);
   });
 
-  it('is put away by Esc and by typing, and does not come back', () => {
+  it('is put away permanently by Esc, but typing hides it only while the field is non-empty', () => {
     const { unmount } = render(<Host />);
     expect(fireEvent.keyDown(field(), { key: 'Escape' })).toBe(false);
     expect(shown()).toBeNull();
@@ -104,11 +104,18 @@ describe('the hint of the next message', () => {
     fireEvent.change(field(), { target: { value: 'o' } });
     expect(shown()).toBeNull();
     fireEvent.change(field(), { target: { value: '' } });
+    expect(shown()?.textContent).toBe(`${HINT}Tab`);
+  });
+
+  it('shows while the agent is working, and Tab puts it in the field', () => {
+    render(<Host over={{ mode: 'working' }} />);
+    expect(shown()?.textContent).toBe(`${HINT}Tab`);
+    expect(fireEvent.keyDown(field(), { key: 'Tab' })).toBe(false);
+    expect(field().value).toBe(HINT);
     expect(shown()).toBeNull();
   });
 
   it.each<[string, Partial<IComposerProps>]>([
-    ['the agent works', { mode: 'working' }],
     ['the agent asks', { mode: 'answer' }],
     ['there is a draft', { value: 'mine' }],
     [

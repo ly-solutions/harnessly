@@ -35,6 +35,8 @@ type v2Designly struct {
 	apps *apps.Registry
 	// links are the designs each conversation's transcript worked on, whatever its folder.
 	links *design.ChatLinks
+	// namer generates a clean short project title from the brief on the chat's own provider; nil falls back to heuristic.
+	namer func(c wire.DesignlyCreate, brief string) string
 	// disk keeps what the library's list reads of the projects' folders and the transcripts between two lists.
 	disk designlyDisk
 
@@ -200,7 +202,18 @@ func (d *v2Designly) Create(ctx context.Context, c wire.DesignlyCreate) (wire.De
 			return wire.DesignlyCreated{}, createFailure(deckCreateFailure(err))
 		}
 	}
-	project, err := lib.CreateProject(c.Title)
+	title := c.Title
+	if design.IsBriefDerivedTitle(title, brief, c.Kind) {
+		if d.namer != nil {
+			if named := strings.TrimSpace(d.namer(c, brief)); named != "" {
+				title = named
+			}
+		}
+		if design.IsBriefDerivedTitle(title, brief, c.Kind) {
+			title = design.TitleFromBrief(brief, c.Kind)
+		}
+	}
+	project, err := lib.CreateProject(title)
 	if err != nil {
 		return wire.DesignlyCreated{}, createFailure(err)
 	}

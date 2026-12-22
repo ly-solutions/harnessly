@@ -778,7 +778,7 @@ type Goal struct {
 }
 
 // NextPromptMax is the longest hint of a next message, in characters.
-const NextPromptMax = 200
+const NextPromptMax = 400
 
 // NextPromptBy is who wrote the hint of a next message.
 type NextPromptBy string

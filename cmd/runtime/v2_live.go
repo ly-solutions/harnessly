@@ -249,12 +249,13 @@ func newV2Live(d deps, c *core) *v2Live {
 	}
 	moveStore := openMoveStore(d)
 	titler := newV2Titler(os.Getenv("RUNTIME_SIDE_CHAT_CONFIG"), agentEnvDir(d.DataDir))
-	summarizer := newV2Summarizer(titler, filepath.Join(d.DataDir, "v2", "turn-summaries"))
-	summarizer.models = v.machine.modelsOf
 	plan := &v2ComputerPlan{dataDir: d.DataDir, home: d.Home, runtimeFile: os.Getenv("RUNTIME_SIDE_CHAT_CONFIG"), envDir: agentEnvDir(d.DataDir)}
 	if c.agents != nil && c.agents.codexArgs.Profiles != nil {
 		plan.profiles = c.agents.codexArgs.Profiles
 	}
+	summarizer := newV2Summarizer(titler, filepath.Join(d.DataDir, "v2", "turn-summaries"))
+	summarizer.models = v.machine.modelsOf
+	summarizer.plan = plan
 	small := newV2Small(plan, v.machine.modelsOf)
 	var noticesRT atomic.Pointer[convo.Runtime]
 	notices := newChatNotices(c, &noticesRT)
@@ -475,7 +476,23 @@ func newV2Live(d deps, c *core) *v2Live {
 	if c.launcher != nil && c.agents != nil {
 		api := designAPI(d)
 		v.designly = &v2Designly{v: v, api: api, file: filepath.Join(d.DataDir, "v2", "designly.json"), apps: apps.Open(d.DataDir),
-			links: design.NewChatLinks(api.L, filepath.Join(d.DataDir, "v2", "designly-chats.json"))}
+			links: design.NewChatLinks(api.L, filepath.Join(d.DataDir, "v2", "designly-chats.json")),
+			namer: func(req wire.DesignlyCreate, brief string) string {
+				if runtimeSettings.RuntimeSettings().AutoTitles == wire.Off {
+					return ""
+				}
+				var m *wire.Model
+				if req.Model != nil || req.Profile != "" {
+					m = &wire.Model{Profile: req.Profile}
+					if req.Model != nil {
+						m.ID = *req.Model
+					}
+				}
+				if title, err := small.DesignTitle(convo.TitleAsk{Provider: req.Provider, Model: m, First: brief}, req.Kind); err == nil {
+					return title
+				}
+				return ""
+			}}
 		v.srv.Designly = v.designly
 	}
 	if slices.Contains(features, wire.FeatureTerminal) {

@@ -12,7 +12,10 @@ import (
 // titleWait is how long the agent has, after the first answer, to write a title of its own before one is made for the
 // chat: Claude writes its ai-title a moment after the answer, and the read of the transcript that finds it is every
 // metaEvery.
-const titleWait = 30 * time.Second
+const (
+	titleWait     = 30 * time.Second
+	titleMaxTries = 3
+)
 
 // TitleAsk is what a title is made from: texts of the chat, which are data for whoever makes it.
 type TitleAsk struct {
@@ -91,29 +94,30 @@ func (c *conv) watchName(now time.Time) {
 // turn that ended while we watched counts: a chat opened on a transcript that is over already is not named anew at
 // every start of the runtime.
 func (c *conv) armTitle(now time.Time) {
-	if c.d.Titler == nil || c.titleTried || !c.titleDueAt.IsZero() || c.rec.TitleSource != wire.TitleFromFirstMessage || !c.autoTitles() {
+	if c.d.Titler == nil || c.titleTries >= titleMaxTries || !c.titleDueAt.IsZero() || c.rec.TitleSource != wire.TitleFromFirstMessage || !c.autoTitles() {
 		return
 	}
-	if c.rec.Provider == wire.ProviderAntigravity {
-		// Antigravity never writes an ai-title to its transcript: name it right after the first answer.
+	if c.rec.Provider == wire.ProviderAntigravity || c.rec.Provider == wire.ProviderCodex {
+		// Neither Antigravity nor Codex writes an ai-title to its transcript: name it right after the first answer.
 		c.titleDueAt = now
 		return
 	}
 	c.titleDueAt = now.Add(titleWait)
 }
 
-// watchTitle makes a title for a chat the agent wrote none for, off the actor, once.
+// watchTitle makes a title for a chat the agent wrote none for, off the actor, retrying on subsequent turns up to
+// titleMaxTries if a transient failure occurs.
 func (c *conv) watchTitle(now time.Time) {
 	if c.titleDueAt.IsZero() || c.titling || now.Before(c.titleDueAt) || c.deletedAt != 0 {
 		return
 	}
 	if c.rec.TitleSource != wire.TitleFromFirstMessage || !c.autoTitles() {
-		c.titleDueAt, c.titleTried = time.Time{}, true // the agent or the person named it meanwhile
+		c.titleDueAt, c.titleTries = time.Time{}, titleMaxTries // the agent or the person named it meanwhile
 		return
 	}
 	if c.titles.Native != "" {
 		// The agent named it while the setting was off.
-		c.titleDueAt, c.titleTried = time.Time{}, true
+		c.titleDueAt, c.titleTries = time.Time{}, titleMaxTries
 		if c.setAgentTitle(c.titles.Native) {
 			c.touch()
 			c.flush(now, true)
@@ -141,11 +145,13 @@ func (c *conv) watchTitle(now time.Time) {
 		}
 		return t
 	}, func(r any) {
-		c.titling, c.titleTried, c.titleDueAt = false, true, time.Time{}
+		c.titling, c.titleDueAt = false, time.Time{}
+		c.titleTries++
 		t, _ := r.(string)
 		now := c.d.Clock.Now()
 		// The agent's own title, or a rename, may have come while the title was being made: then it is not needed.
 		if c.rec.TitleSource == wire.TitleFromFirstMessage && c.setAgentTitle(t) {
+			c.titleTries = titleMaxTries
 			c.titled()
 			c.touch()
 			c.flush(now, true)

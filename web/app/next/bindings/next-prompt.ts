@@ -13,6 +13,8 @@ import type { Conversation } from '@/next/protocol/v2';
 const FRESH_MS = 30 * 60_000;
 /** A person who goes on writing at once needs no hint: it is asked for after this. */
 export const ASK_AFTER_MS = 1500;
+/** While the agent is working, wait a little longer so very quick turns do not spend an extra call. */
+export const ASK_AFTER_WORKING_MS = 4000;
 
 /** The turns this page asked about, and the ones whose hint was taken or put away: neither comes back. */
 const asked = new Set<string>();
@@ -29,10 +31,12 @@ const REST: ReadonlySet<string> = new Set(['idle', 'ready', 'stopped']);
 /** The chat's last turn as the hint's key, if the chat stands where a hint may be shown; null otherwise. */
 export const hintTurnOf = (c: Conversation | undefined): string | null => {
   const turn = c?.lastTurn;
-  if (!c || !turn || turn.status !== 'done' || turn.endedAt === null) return null;
-  if (!REST.has(c.state.k) || c.gate !== null || c.queue.count > 0 || (c.bgAgents ?? 0) > 0) return null;
+  if (!c || !turn || c.gate !== null || c.queue.count > 0) return null;
   if (c.limited || c.terminalFailure || c.parentId || c.test) return null;
-  return `${c.id}:${turn.id}`;
+  if (turn.status === 'live' && c.state.k === 'working') return `${c.id}:${turn.id}:working`;
+  if (turn.status === 'done' && turn.endedAt !== null && REST.has(c.state.k) && (c.bgAgents ?? 0) === 0)
+    return `${c.id}:${turn.id}`;
+  return null;
 };
 
 /** What of the record a hint depends on (useConversationOn). */
@@ -49,6 +53,7 @@ export const useNextPrompt = (
   mayAsk: boolean,
 ): IComposerSuggestion | null => {
   const key = hintTurnOf(record);
+  const working = key?.endsWith(':working') ?? false;
   const done = useKey(doneStore, key) === true;
   const hint = record?.nextPrompt;
   const text = key !== null && hint && hint.turnId === record?.lastTurn?.id ? hint.text : null;
@@ -58,17 +63,20 @@ export const useNextPrompt = (
   const mute = record ? muteKey(record) : '';
   const turnId = record?.lastTurn?.id ?? null;
   const endedAt = record?.lastTurn?.endedAt ?? null;
-  const wanted = free && mayAsk && !done && text === null && key !== null;
+  const wanted = free && mayAsk && !done && key !== null && (text === null || (!working && !asked.has(key)));
   useEffect(() => {
-    if (!wanted || key === null || !machine || !conv || !turnId || endedAt === null) return undefined;
+    if (!wanted || key === null || !machine || !conv || !turnId) return undefined;
+    if (!working && endedAt === null) return undefined;
     if (asked.has(key)) return undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const delay = working ? ASK_AFTER_WORKING_MS : ASK_AFTER_MS;
     // A page nobody looks at asks for nothing until it is looked at.
     const arm = () => {
       clearTimeout(timer);
       if (document.visibilityState === 'hidden') return;
       timer = setTimeout(() => {
-        if (asked.has(key) || machineNow(machine) - endedAt > FRESH_MS) return;
+        if (asked.has(key)) return;
+        if (!working && endedAt !== null && machineNow(machine) - endedAt > FRESH_MS) return;
         if ((muted.get(mute) ?? 0) > Date.now()) return;
         asked.add(key);
         void suggestPrompt(machine, conv, turnId).done.then((end) => {
@@ -80,7 +88,7 @@ export const useNextPrompt = (
               : failure.code === 'http' && !end.retryable;
           if (never) muted.set(mute, Date.now() + MUTE_MS);
         });
-      }, ASK_AFTER_MS);
+      }, delay);
     };
     arm();
     document.addEventListener('visibilitychange', arm);
@@ -88,7 +96,7 @@ export const useNextPrompt = (
       clearTimeout(timer);
       document.removeEventListener('visibilitychange', arm);
     };
-  }, [wanted, key, machine, conv, turnId, endedAt, mute]);
+  }, [wanted, key, working, machine, conv, turnId, endedAt, mute]);
 
   return useMemo(
     () =>

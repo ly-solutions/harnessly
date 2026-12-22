@@ -201,7 +201,7 @@
       "required": ["text", "turnId", "by"],
       "additionalProperties": false,
       "properties": {
-        "text": {"type": "string", "minLength": 1, "maxLength": 200},
+        "text": {"type": "string", "minLength": 1, "maxLength": 400},
         "turnId": {"$ref": "#/$defs/TurnId"},
         "by": {"$ref": "#/$defs/NextPromptBy"}
       }
@@ -211,7 +211,7 @@
       "required": ["provider"],
       "additionalProperties": false,
       "properties": {
-        "provider": {"enum": ["claude", "codex", "off", "auto"]},
+        "provider": {"enum": ["claude", "codex", "antigravity", "off", "auto"]},
         "model": {"type": "string"}
       }
     },

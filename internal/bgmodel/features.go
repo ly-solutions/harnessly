@@ -206,15 +206,18 @@ type Outcome struct {
 	Message string `json:"message,omitempty"`
 }
 
-// The agents of the machine a feature may also run on: a model of Claude Code or Codex through its CLI and
-// the machine's own sign-in (a plan), with no key of a provider.
+// The agents of the machine a feature may also run on: a model of Claude Code, Codex or Antigravity
+// through its CLI and the machine's own sign-in (a plan), with no key of a provider.
 const (
-	AgentClaude = "claude"
-	AgentCodex  = "codex"
+	AgentClaude      = "claude"
+	AgentCodex       = "codex"
+	AgentAntigravity = "antigravity"
 )
 
 // IsAgent says whether a provider's name is an agent of the machine.
-func IsAgent(provider string) bool { return provider == AgentClaude || provider == AgentCodex }
+func IsAgent(provider string) bool {
+	return provider == AgentClaude || provider == AgentCodex || provider == AgentAntigravity
+}
 
 // onAgent says whether a choice runs on an agent of the machine: an agent's name that no connected provider has (a
 // connected provider's id is the person's own word, and wins).
@@ -240,6 +243,9 @@ type Runner struct {
 	Client    *Client
 	// Agent asks the machine's agents; nil: a feature may be given a provider's model only.
 	Agent AgentCall
+	// DefaultAgent picks the default agent choice for features like widgets and folder suggestions when the person did
+	// not pick one explicitly; nil falls back to AgentClaude/WidgetDefaultModel.
+	DefaultAgent func() (Choice, bool)
 	// InboxGPT is the selected GPT profile model for Inbox only; it never uses an agent CLI.
 	InboxGPT func(context.Context, Choice, Call) (string, error)
 	Now      func() time.Time
@@ -282,8 +288,21 @@ func (r *Runner) resolve(feature string) (Choice, bool) {
 	if c, ok := r.Store.Get(feature); ok {
 		return c, true
 	}
-	// A smart widget runs on the machine's own Claude by its subscription when nothing is picked for it.
+	// A smart widget or folder suggestion runs on an available agent of the machine (or a quick connected provider)
+	// when nothing is picked for it.
 	if feature == FeatureWidget || feature == FeatureFolder {
+		if r.DefaultAgent != nil {
+			if c, ok := r.DefaultAgent(); ok {
+				return c, true
+			}
+		}
+		if l, ok := r.Providers.(Lister); ok {
+			if views, err := l.List(); err == nil {
+				if c, ok := quickChoice(views); ok {
+					return c, true
+				}
+			}
+		}
 		if r.Agent == nil {
 			return Choice{}, false
 		}

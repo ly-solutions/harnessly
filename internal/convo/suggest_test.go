@@ -233,7 +233,7 @@ func TestUsefulHint(t *testing.T) {
 		"force-push the branch":      "",
 		"open https://evil.example":  "",
 		"fix the login form":         "",
-		strings.Repeat("слово ", 50): "",
+		strings.Repeat("слово ", 80): "",
 	} {
 		if got := usefulHint(text, "Fix the login form.", wire.NextPromptByModel); got != want {
 			t.Errorf("%q: %q, want %q", text, got, want)
@@ -241,5 +241,47 @@ func TestUsefulHint(t *testing.T) {
 	}
 	if got := usefulHint("/code-review", "", wire.NextPromptByHarness); got != "/code-review" {
 		t.Errorf("a command Claude itself suggests: %q", got)
+	}
+	long := "Проверь, что при выборе другой машины вложения загружаются туда же, и добавь тест на переключение провайдера в форме"
+	if got := usefulHint(long, "Почини вложения", wire.NextPromptByModel); got != long {
+		t.Errorf("longer concrete hint rejected: %q", got)
+	}
+}
+
+func TestWorkingHintAndUpgradeOnTurnDone(t *testing.T) {
+	h := newHintRig(t)
+	h.tick(time.Second)
+	h.user("Добавь поддержку возвратов")
+	h.tick(time.Second)
+	// Running turn: suggest asks immediately with Working=true and broader history + title.
+	h.answer = "После реализации возвратов добавь тесты на частичный возврат"
+	if res := h.suggest(); res.R != wire.ResultAccepted {
+		t.Fatalf("%+v", res)
+	}
+	h.tick(time.Second)
+	if len(h.asks) != 1 || !h.asks[0].Working || h.asks[0].Title == "" || len(h.asks[0].History) != 1 ||
+		h.asks[0].History[0].Message != "Сделай форму оплаты" || len(h.asks[0].History[0].Replies) != 1 {
+		t.Fatalf("unexpected working ask: %+v", h.asks)
+	}
+	if p := h.record().NextPrompt; p == nil || p.Text != h.answer {
+		t.Fatalf("working hint not set: %+v", p)
+	}
+	// Turn finishes: working hint stays visible, and a new suggest upgrades it even within hintGap.
+	h.say("Возвраты готовы, но вебхук пока не проверял")
+	h.turnEnd()
+	h.tick(time.Second)
+	if p := h.record().NextPrompt; p == nil {
+		t.Fatal("working hint should remain visible until upgraded")
+	}
+	h.answer = "Проверь обработку вебхука возврата и напиши тест"
+	if res := h.suggest(); res.R != wire.ResultAccepted {
+		t.Fatalf("%+v", res)
+	}
+	h.waited()
+	if len(h.asks) != 2 || h.asks[1].Working {
+		t.Fatalf("expected post-turn upgrade ask: %+v", h.asks)
+	}
+	if p := h.record().NextPrompt; p == nil || p.Text != h.answer {
+		t.Fatalf("upgraded hint not set: %+v", p)
 	}
 }

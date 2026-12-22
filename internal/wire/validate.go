@@ -1357,9 +1357,9 @@ func (s RuntimeSettings) Validate() error {
 // Validate: a provider the runtime knows (or off), and a model id that is one word of a CLI argument.
 func (m NoticeSummaryModel) Validate() error {
 	switch m.Provider {
-	case NoticeSummaryOff, NoticeSummaryAuto, string(ProviderClaude), string(ProviderCodex):
+	case NoticeSummaryOff, NoticeSummaryAuto, string(ProviderClaude), string(ProviderCodex), string(ProviderAntigravity):
 	default:
-		return errors.New("noticeSummary.provider: claude, codex, auto or off")
+		return errors.New("noticeSummary.provider: claude, codex, antigravity, auto or off")
 	}
 	if (m.Provider == NoticeSummaryOff || m.Provider == NoticeSummaryAuto) && m.Model != "" {
 		return errors.New("noticeSummary.model: none with off or auto")

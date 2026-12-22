@@ -1685,9 +1685,9 @@ export interface NextPrompt {
   turnId: TurnId;
   by: NextPromptBy;
 }
-/** `provider`: claude, codex, `off` for no summaries, or `auto` for the default; `model`: one of the provider's, absent for its cheap one. */
+/** `provider`: claude, codex, antigravity, `off` for no summaries, or `auto` for the default; `model`: one of the provider's, absent for its cheap one. */
 export interface NoticeSummaryModel {
-  provider: 'claude' | 'codex' | 'off' | 'auto';
+  provider: 'claude' | 'codex' | 'antigravity' | 'off' | 'auto';
   model?: string;
 }
 /** How many chats one chat's agent may have delegated at a time (1–10), and whether agents may write to any chat. */
@@ -3167,7 +3167,10 @@ const runtimeSettings: Decoder<RuntimeSettings> = object(
       { maxChildren: int, anyChat: bool },
       { delivery: oneOf(['step', 'turn'] as const), answers: oneOf(DELEGATION_ANSWERS) },
     ),
-    noticeSummary: object({ provider: oneOf(['claude', 'codex', 'off', 'auto'] as const) }, { model: str }),
+    noticeSummary: object(
+      { provider: oneOf(['claude', 'codex', 'antigravity', 'off', 'auto'] as const) },
+      { model: str },
+    ),
     autoTitles: oneOf(ON_OFFS),
     nextPrompt: oneOf(NEXT_PROMPT_MODES),
   },

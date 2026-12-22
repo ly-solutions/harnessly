@@ -135,6 +135,46 @@ func TestAHintIsAskedOfTheChatsProviderAndNoMoreThanTheHourLets(t *testing.T) {
 	}
 }
 
+func TestWorkingHintIncludesTitleAndHistory(t *testing.T) {
+	s, calls := smallFake("Прогони тесты на новом роуте\n", nil)
+	ask := convo.SuggestAsk{
+		Provider: wire.ProviderCodex,
+		Title:    "Оплата и возвраты",
+		Working:  true,
+		Message:  "добавь возвраты",
+		History: []convo.SuggestTurn{
+			{Message: "сделай форму оплаты", Replies: []string{"Форма готова"}},
+		},
+	}
+	got, err := s.Suggest(ask)
+	if err != nil || got != "Прогони тесты на новом роуте" {
+		t.Fatalf("%q %v", got, err)
+	}
+	c := (*calls)[0]
+	prompt := c.Req.Messages[0].Blocks[0].Text
+	if !strings.Contains(c.Req.System, "still working") ||
+		!strings.Contains(prompt, "<title>\nОплата и возвраты\n</title>") ||
+		!strings.Contains(prompt, "<earlier-answer>\nФорма готова\n</earlier-answer>") {
+		t.Fatalf("unexpected working prompt/system:\nsystem=%q\nprompt=%q", c.Req.System, prompt)
+	}
+}
+
+func TestDesignTitleNamesProjectFromBrief(t *testing.T) {
+	s, calls := smallFake("«Презентация Acme».\n", nil)
+	got, err := s.DesignTitle(convo.TitleAsk{
+		Provider: wire.ProviderCodex,
+		First:    "Привет, надо сделать презентацию про Acme для инвесторов",
+	}, wire.DesignSlides)
+	if err != nil || got != "Презентация Acme" {
+		t.Fatalf("%q %v", got, err)
+	}
+	c := (*calls)[0]
+	prompt := c.Req.Messages[0].Blocks[0].Text
+	if !strings.Contains(prompt, "<kind>\nslides\n</kind>") || !strings.Contains(prompt, "Acme") {
+		t.Fatalf("unexpected design title prompt: %q", prompt)
+	}
+}
+
 func TestLooksSecret(t *testing.T) {
 	for text, want := range map[string]bool{
 		"Запусти тесты в /home/dev/app/internal": false,

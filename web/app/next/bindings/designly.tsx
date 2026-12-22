@@ -73,7 +73,34 @@ const workingOf = (list: Conversation[] | null) =>
 /** Only the owner deletes a project; a runtime that restricts nobody names no role, and then the owner is who made it. */
 const DELETERS: ReadonlySet<string> = new Set(['owner']);
 
-const titleOf = (brief: string) => (brief.length > TITLE_MAX ? `${brief.slice(0, TITLE_MAX)}…` : brief);
+const BRIEF_FILLER =
+  /^(?:добрый\s+день|добрый\s+вечер|доброе\s+утро|нам\s+надо|нам\s+нужно|мне\s+надо|мне\s+нужно|а\s+ещё|а\s+еще|помоги\s+пожалуйста|сделай\s+пожалуйста|привет|здравствуйте|здравствуй|хай|слушай|смотри|короче|плиз|пожалуйста|можешь|помоги|надо|нужно|хочу|давай|сделай|сделать|нарисуй|нарисовать|создай|создать|собери|собрать|набросай|набросать|подготовь|подготовить|мне|нам|просто|быстро|быстренько|тут|ещё|еще|could\s+you|would\s+you|can\s+you|help\s+me|make\s+me|i\s+need|i\s+want|we\s+need|let'?s|hello|hey|hi|please|make|create|build|design|draw|generate|prepare|a|an|the)(?:[\s,.:;!?—–-]+|$)/i;
+
+const titleOf = (brief: string) => {
+  let s = (brief.split(/\r?\n/)[0] ?? '').replace(/\s+/g, ' ').trim();
+  for (let i = 0; i < 8; i++) {
+    const trimmed = s.replace(/^[\s,.:;!?—–\-/]+/, '');
+    const m = BRIEF_FILLER.exec(trimmed);
+    if (!m) {
+      s = trimmed;
+      break;
+    }
+    const rest = trimmed.slice(m[0].length).replace(/^[\s,.:;!?—–\-/]+/, '');
+    if (!rest) {
+      s = trimmed;
+      break;
+    }
+    s = rest;
+  }
+  s = s.replace(/[\s.,:;!?…—–-]+$/, '');
+  if (s.length > TITLE_MAX) {
+    const cut = s.slice(0, TITLE_MAX);
+    const space = cut.lastIndexOf(' ');
+    s = (space > TITLE_MAX / 3 ? cut.slice(0, space) : cut).replace(/[\s.,:;!?…—–-]+$/, '');
+  }
+  if (!s) return brief.slice(0, TITLE_MAX).trim();
+  return s[0].toUpperCase() + s.slice(1);
+};
 
 const cardOf = (
   m: MachineId,

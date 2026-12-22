@@ -609,13 +609,13 @@ const Composer = (props: IComposerProps) => {
   const cancelHint = useKeyHint('composer.cancelDictation');
   const stopHint = useKeyHint('composer.stopAgent');
 
-  // The hint of the next message: only in an empty field nothing else speaks from, of an agent at rest.
+  // The hint of the next message: in an empty field nothing else speaks from, at rest or while working.
   const offered =
     props.suggestion &&
     value === '' &&
     !hasContent &&
     attachments.length === 0 &&
-    (mode === 'idle' || mode === 'stopped') &&
+    (mode === 'idle' || mode === 'stopped' || mode === 'working') &&
     !recording &&
     !bar &&
     !voice &&
@@ -865,7 +865,6 @@ const Composer = (props: IComposerProps) => {
                 }
                 noteCaret(event.target);
                 onChange(event.target.value);
-                offered?.onDone();
                 history.onInput(event.target.value);
                 palette.sync(event.target.value, event.target.selectionStart);
               }}

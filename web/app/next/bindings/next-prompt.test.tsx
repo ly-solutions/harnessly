@@ -6,7 +6,13 @@ vi.mock('@/next/bindings/use-limits', () => ({ useAgentLimits: () => null, useMa
 vi.mock('@/next/bindings/use-context-window', () => ({ useContextWindow: () => null }));
 
 import ChatDock from '@/next/bindings/chat-dock';
-import { ASK_AFTER_MS, forgetHints, hintTurnOf, MUTE_MS } from '@/next/bindings/next-prompt';
+import {
+  ASK_AFTER_MS,
+  ASK_AFTER_WORKING_MS,
+  forgetHints,
+  hintTurnOf,
+  MUTE_MS,
+} from '@/next/bindings/next-prompt';
 import { hub } from '@/next/core/realtime/hub';
 import type { FakeRuntime } from '@/next/core/testing/fake-runtime';
 import { bootFake, settle, useFakeTime } from '@/next/core/testing/setup';
@@ -146,8 +152,40 @@ describe('the hint of a chat', () => {
     expect(shown()).toBeNull();
   });
 
+  it('asks and shows a hint while the agent is working, and refreshes once the turn finishes', async () => {
+    const running = chat({
+      state: { k: 'working', since: Date.now(), turnId: TURN, compacting: false },
+      lastTurn: {
+        id: TURN,
+        status: 'live',
+        startedAt: Date.now() - 1000,
+        endedAt: null,
+        durationMs: null,
+        toolCount: 0,
+        snippet: '',
+      },
+    });
+    put(running);
+    render(<ChatDock conv={CONV} machine={machine} />);
+    await pass(ASK_AFTER_MS + 100);
+    expect(asks()).toHaveLength(0);
+    await pass(ASK_AFTER_WORKING_MS);
+    expect(asks()).toHaveLength(1);
+    put({
+      ...running,
+      rev: ++rev,
+      nextPrompt: { text: 'добавь тесты после правок', turnId: TURN, by: 'model' },
+    });
+    expect(shown()).toBe('добавь тесты после правок');
+
+    put(chat({ nextPrompt: { text: 'добавь тесты после правок', turnId: TURN, by: 'model' } }));
+    await pass(ASK_AFTER_MS + 100);
+    expect(asks()).toHaveLength(2);
+    put(chat({ nextPrompt: { text: TEXT, turnId: TURN, by: 'model' } }));
+    expect(shown()).toBe(TEXT);
+  });
+
   it.each<[string, () => Partial<Conversation>]>([
-    ['works', () => ({ state: { k: 'working', since: 1 } as Conversation['state'] })],
     ['asks', () => ({ gate: { kind: 'permission', id: 'p1' } })],
     ['has a queue', () => ({ queue: { count: 1, paused: null } })],
     ['waits for its background work', () => ({ bgAgents: 1 })],

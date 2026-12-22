@@ -256,7 +256,7 @@ html[data-theme='dark'] .hx-dock,
 }
 .hx-composer__next {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--hx-space-2);
   max-width: 100%;
   min-width: 0;
@@ -266,13 +266,17 @@ html[data-theme='dark'] .hx-dock,
   animation: hx-composer-next 180ms var(--hx-ease-out) backwards;
 }
 .hx-composer__nexttext {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .hx-composer__next kbd {
   flex: none;
+  margin-top: 2px;
   padding: 0 5px;
   border-radius: 5px;
   background: color-mix(in srgb, currentColor 14%, transparent);

@@ -38,6 +38,8 @@ type v2Summarizer struct {
 	dir string
 	// run is the CLI call; a test puts its own.
 	run func(ctx context.Context, p wire.Provider, model, prompt string) (string, error)
+	// plan runs one-shot calls for providers like Antigravity.
+	plan *v2ComputerPlan
 	// models are the models the machine found for a provider; nil knows none.
 	models func(p wire.Provider) []wire.AgentModel
 }
@@ -46,15 +48,19 @@ type v2Summarizer struct {
 const claudeCheapModel = "haiku"
 
 // modelFor is the model a summary is asked of: the picked one, else the provider's cheap one — Haiku for Claude, a
-// «mini» model of Codex if the machine has one, else "" (Codex's own default).
+// «mini» model of Codex if the machine has one, else "" (the CLI's own default).
 func (s *v2Summarizer) modelFor(p wire.Provider, picked string) string {
 	if picked != "" {
 		return picked
 	}
-	if p != wire.ProviderCodex {
+	switch p {
+	case wire.ProviderCodex:
+		return cheapModel(p, s.models)
+	case wire.ProviderAntigravity:
+		return ""
+	default:
 		return claudeCheapModel
 	}
-	return cheapModel(p, s.models)
 }
 
 func newV2Summarizer(t *v2Titler, dir string) *v2Summarizer {
@@ -140,6 +146,25 @@ func cleanSummary(out string) string {
 }
 
 func (s *v2Summarizer) runCLI(ctx context.Context, p wire.Provider, model, prompt string) (string, error) {
+	if p == wire.ProviderAntigravity && s.plan != nil {
+		dir, err := os.MkdirTemp("", "hs-summary-")
+		if err != nil {
+			return "", err
+		}
+		defer os.RemoveAll(dir)
+		var out strings.Builder
+		err = s.plan.ask(ctx, planCall{
+			Provider: wire.ProviderAntigravity,
+			Model:    model,
+			Alone:    true,
+			Dir:      dir,
+			Req:      planRequest{Messages: []planMessage{{Role: "user", Blocks: []planBlock{{Type: "text", Text: prompt}}}}},
+		}, func(text string) { out.WriteString(text) })
+		if err != nil {
+			return "", err
+		}
+		return out.String(), nil
+	}
 	var cmd *exec.Cmd
 	if p == wire.ProviderCodex {
 		dir, err := os.MkdirTemp("", "hs-summary-")
