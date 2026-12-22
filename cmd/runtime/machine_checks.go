@@ -26,7 +26,9 @@ import (
 	"github.com/ly-solutions/harnessly/internal/basepkg"
 	"github.com/ly-solutions/harnessly/internal/extproviders"
 	"github.com/ly-solutions/harnessly/internal/gate"
+	"github.com/ly-solutions/harnessly/internal/heavy"
 	"github.com/ly-solutions/harnessly/internal/hubproto"
+	"github.com/ly-solutions/harnessly/internal/locale"
 	"github.com/ly-solutions/harnessly/internal/preflight"
 	"github.com/ly-solutions/harnessly/internal/preview"
 	"github.com/ly-solutions/harnessly/internal/selfupdate"
@@ -125,6 +127,10 @@ type machineProbe struct {
 	RunLogin func(ctx context.Context, script string, extraEnv ...string) (preflight.LoginResult, error)
 	// EnvDir holds per-agent env files (proxy, keys) sourced before running agent installers.
 	EnvDir string
+	// LookTool finds a program on the runtime's PATH and takes no launcher of harnessly's for it.
+	LookTool func(string) (string, error)
+	// BringNode puts the publishers' Node.js in the runtime's own folder, on the runtime's PATH.
+	BringNode func(context.Context) error
 	// RefreshMachine pushes updated agent/tool state to the hub after an install.
 	RefreshMachine func()
 	// AskBasepkg asks the machine's root basepkg service (or voice downloader) to install an item.
@@ -575,10 +581,16 @@ func (p machineProbe) install(ctx context.Context, target string) error {
 	case "antigravity":
 		return p.installUserCLI(ctx, "antigravity", "curl -fsSL https://antigravity.google/cli/install.sh | bash 2>&1 </dev/null")
 	case "codex":
+		// One at a time: the page's button and a sign-in that found no Codex install into the same folder.
+		codexInstall.Lock()
+		defer codexInstall.Unlock()
+		node, err := p.nodeForCodex(ctx)
+		if err != nil {
+			return err
+		}
 		root := filepath.Join(cliupdate.Dir(p.Home), "codex")
 		localBin := p.localBin()
-		script := `set -e
-command -v npm >/dev/null 2>&1 || { echo "Node.js / npm is required to install Codex"; exit 127; }
+		script := node.Before() + `set -e
 root=` + agents.ShellQuote(root) + `
 localbin=` + agents.ShellQuote(localBin) + `
 mkdir -p "$root" "$localbin"
@@ -587,12 +599,62 @@ npm install --prefix "$root/install.tmp" --no-save --no-fund --no-audit --loglev
 ver=$("$root/install.tmp/node_modules/.bin/codex" --version 2>&1 </dev/null | head -n 1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1 || true)
 [ -n "$ver" ] || ver="latest"
 rm -rf "$root/$ver"
-mv "$root/install.tmp" "$root/$ver"
+mv "$root/install.tmp" "$root/$ver"` + node.After(`"$root/$ver"`, "codex") + `
 ln -sfn "$root/$ver/node_modules/.bin/codex" "$localbin/codex"`
 		return p.installUserCLI(ctx, "codex", script)
 	default:
 		return p.installBasepkgItem(ctx, target)
 	}
+}
+
+var codexInstall sync.Mutex
+
+var (
+	msgNoNode = locale.T("Codex needs Node.js, and this machine has none: install Node.js and try again.",
+		"Для Codex нужен Node.js, а на этой машине его нет: установите Node.js и попробуйте ещё раз.")
+	msgNoNodeWhy = locale.T("Codex needs Node.js, and it could not be brought to this machine: ",
+		"Для Codex нужен Node.js, а поставить его на эту машину не удалось: ")
+	msgNoRegistry = locale.T("The machine could not download Codex: the npm registry did not answer. Check its network or proxy and try again.",
+		"Не удалось скачать Codex: реестр npm не ответил. Проверьте сеть или прокси машины и попробуйте ещё раз.")
+	msgNoRoom = locale.T("There is no room on the machine's disk for Codex.", "На диске машины не хватает места для Codex.")
+)
+
+// nodeForCodex finds npm and node for Codex, which comes as an npm package: the login shell's, the runtime's, or, where
+// there are none, the Node.js the runtime brings.
+func (p machineProbe) nodeForCodex(ctx context.Context) (cliupdate.Node, error) {
+	look := p.LookTool
+	if look == nil {
+		look = lookTool
+	}
+	find := func() (cliupdate.Node, bool) {
+		return cliupdate.FindNode(basepkg.LookPast(p.ShellPath(), heavy.Marker), look)
+	}
+	node, ok := find()
+	if ok {
+		return node, nil
+	}
+	if p.BringNode != nil {
+		if err := p.BringNode(ctx); err != nil {
+			return node, errors.New(msgNoNodeWhy.String() + err.Error())
+		}
+		if node, ok = find(); ok {
+			return node, nil
+		}
+	}
+	return node, errors.New(msgNoNode.String())
+}
+
+// npmFailure is what an npm run that failed means in the person's words; "" when only npm's own words say it.
+func npmFailure(out string) string {
+	for _, code := range []string{"ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "ERR_SOCKET_TIMEOUT", "ENETUNREACH"} {
+		if strings.Contains(out, code) {
+			return msgNoRegistry.String()
+		}
+	}
+	if strings.Contains(out, "ENOSPC") {
+		return msgNoRoom.String()
+	}
+	return ""
 }
 
 func (p machineProbe) installUserCLI(ctx context.Context, provider, script string) error {
@@ -608,6 +670,9 @@ func (p machineProbe) installUserCLI(ctx context.Context, provider, script strin
 		return err
 	}
 	if res.Exit != 0 {
+		if words := npmFailure(res.Stdout); provider == "codex" && words != "" {
+			return errors.New(words)
+		}
 		tail := installErrorTail(res.Stdout)
 		if tail != "" {
 			return fmt.Errorf("%s install failed (exit %d): %s", provider, res.Exit, tail)
@@ -937,7 +1002,12 @@ func newMachineProbe(d deps, self *selfupdate.Updater) machineProbe {
 		Answered:            answeredLately(d),
 		Net:                 agentNetLook(),
 		EnvDir:              agentEnvDir(d.DataDir),
-		RefreshMachine:      d.RefreshMachine,
+		LookTool:            lookTool,
+		BringNode: func(ctx context.Context) error {
+			_, err := installOwnTool(ctx, d.DataDir, "node")
+			return err
+		},
+		RefreshMachine: d.RefreshMachine,
 		AskBasepkg: func(id string) (bool, error) {
 			inbox := basepkgInbox(d.DataDir)
 			_ = basepkg.WriteSkip(inbox, id, false)

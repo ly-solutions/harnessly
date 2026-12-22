@@ -12,8 +12,10 @@ import (
 
 	"github.com/ly-solutions/harnessly/internal/agents"
 	"github.com/ly-solutions/harnessly/internal/agents/cliupdate"
+	"github.com/ly-solutions/harnessly/internal/basepkg"
 	"github.com/ly-solutions/harnessly/internal/codexaccounts"
 	"github.com/ly-solutions/harnessly/internal/gate"
+	"github.com/ly-solutions/harnessly/internal/heavy"
 	"github.com/ly-solutions/harnessly/internal/preflight"
 	"github.com/ly-solutions/harnessly/internal/providers"
 )
@@ -45,6 +47,10 @@ func agentCLIs(d deps) *cliupdate.Updater {
 	}
 	u := cliupdate.New(cliupdate.Deps{
 		Shell: tools, EnvDir: agentEnvDir(d.DataDir), Home: d.Home,
+		Node: func() cliupdate.Node {
+			n, _ := cliupdate.FindNode(basepkg.LookPast(tools.ShellPath(), heavy.Marker), lookTool)
+			return n
+		},
 		Log: log.Printf,
 		Changed: func(cli string) {
 			tools.Invalidate()
