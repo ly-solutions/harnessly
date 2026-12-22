@@ -73,6 +73,9 @@ func (t *Tmux) shellEnv() [][2]string {
 			path += string(os.PathListSeparator) + personal
 		}
 	}
+	if t.cfg.PaneBinLast != "" {
+		path += string(os.PathListSeparator) + t.cfg.PaneBinLast
+	}
 	set("PATH", path)
 	// The hooks and the CLI ask tmux for their pane's session. A tmux older or newer than the server's, first on the
 	// pane's PATH, fails that question ("server exited unexpectedly"), so they ask with the runtime's own binary.

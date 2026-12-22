@@ -191,8 +191,13 @@ the list of them, built into harnessly (`internal/basepkg`). The same list feeds
   takes no commands from the hub or the runtime. From its inbox (`<data dir>/basepkg`, written by the runtime) it reads
   only the ids the person skipped and a proxy address, and it writes its state to `/var/lib/harnessly-basepkg`.
   `HARNESSLY_BASEPKG=0` at install leaves the service out.
-- `full`: nothing is installed as root. The card shows one command for the machine's package manager
-  (`sudo apt-get install …`), with «Скопировать команду» and «Пропустить».
+- `full`: nothing is installed as root. The runtime brings Node.js with npm, ripgrep and jq itself when the machine
+  lacks them: the publishers' own builds, pinned by SHA-256 in `internal/basepkg/own.go`, go to
+  `<data dir>/own-tools` right after the start. The folder comes last on the PATH of the runtime and of the chats, so
+  a tool of the machine always wins. npm runs on its own Node.js, and `npm install -g` goes to `~/.local`. A newer
+  harnessly renews them. `RUNTIME_OWN_TOOLS=off` turns this off. For the other items, and for one of these that could
+  not be fetched, the card shows one command for the machine's package manager (`sudo apt-get install …`), with
+  «Скопировать команду» and «Пропустить».
 - `container`: the image carries the system tools.
 - The speech model is the runtime's own. It is fetched in the background a few minutes after start, when there is
   room and the machine is not busy.

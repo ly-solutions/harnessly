@@ -20,7 +20,8 @@ import (
 // The base package (docs/hub/machine.md, «Base package»). The system part is installed by the root service
 // harnessly-basepkg where the installer put one (HARNESSLY_BASEPKG_STATE names its folder); the runtime only reads its
 // state and writes the inbox: the person's «Пропустить», the proxy, and «Повторить». The personal part — the speech
-// model — is the runtime's own: it is fetched in the background, without waiting for the first dictation.
+// model — is the runtime's own: it is fetched in the background, without waiting for the first dictation. Without the
+// root service the runtime also brings the tools it can put in place without root (basepkg_own.go).
 
 func basepkgInbox(dataDir string) string { return filepath.Join(dataDir, "basepkg") }
 
@@ -33,7 +34,8 @@ func basepkgView(dataDir string) basepkg.View {
 		st, _ = basepkg.ReadState(stateDir)
 	}
 	return basepkg.MakeView(basepkg.Look{
-		LookPath:   exec.LookPath,
+		LookPath:   lookTool,
+		Own:        ownStates(dataDir),
 		Snap:       basepkg.IsSnap,
 		Manager:    basepkg.Detect(exec.LookPath, runtime.GOOS),
 		State:      st,
@@ -76,6 +78,7 @@ func prefetchVoice(dataDir string) {
 
 // watchBasepkg looks after the personal part: a few minutes after start, then every half an hour.
 func watchBasepkg(ctx context.Context, dataDir string) {
+	go bringOwnTools(ctx, dataDir)
 	t := time.NewTimer(3 * time.Minute)
 	defer t.Stop()
 	for {
@@ -84,6 +87,7 @@ func watchBasepkg(ctx context.Context, dataDir string) {
 			return
 		case <-t.C:
 			prefetchVoice(dataDir)
+			go bringOwnTools(ctx, dataDir)
 			t.Reset(30 * time.Minute)
 		}
 	}
@@ -105,6 +109,7 @@ func loadBusy() bool {
 func askBasepkg(dataDir string) error {
 	go prefetchVoice(dataDir)
 	if os.Getenv("HARNESSLY_BASEPKG_STATE") == "" {
+		go bringOwnTools(context.Background(), dataDir)
 		return nil
 	}
 	return basepkg.Ask(basepkgInbox(dataDir), time.Now())

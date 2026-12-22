@@ -868,7 +868,7 @@ func newMachineProbe(d deps, self *selfupdate.Updater) machineProbe {
 				return true, nil
 			}
 			if os.Getenv("HARNESSLY_BASEPKG_STATE") == "" {
-				return false, nil
+				return installOwnTool(context.Background(), d.DataDir, id)
 			}
 			return true, basepkg.Ask(inbox, time.Now())
 		},
