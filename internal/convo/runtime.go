@@ -108,10 +108,12 @@ type recView struct {
 	rec     wire.Conversation
 	deleted bool
 	left    []string
+	// titled: harnessly named the conversation or looks after its name (titleMemo.At).
+	titled bool
 }
 
 func (a *actor) publish() {
-	a.last.Store(&recView{rec: a.c.rec, deleted: a.c.deletedAt != 0, left: a.c.left})
+	a.last.Store(&recView{rec: a.c.rec, deleted: a.c.deletedAt != 0, left: a.c.left, titled: a.c.titles.At != 0})
 }
 
 // listWait is how long a list waits for one actor before it takes that actor's last published record.
@@ -293,7 +295,7 @@ func (r *Runtime) wake(f convFile, parked bool) *actor {
 	}
 	c.bgAtStop, c.lostAtWork = bgAtStop, f.LostAtWork
 	c.handoffArtifact, c.handoffArtifactClientID = f.HandoffArtifact, f.HandoffArtifactClientID
-	c.metisThreadContext = f.MetisThreadContext
+	c.metisThreadContext, c.titles = f.MetisThreadContext, f.Titles
 	c.deletedAt = f.DeletedAt
 	c.rewinds, c.left = f.Rewinds, f.Left
 	c.rec.Rewinds = c.marks()
@@ -1068,7 +1070,7 @@ func (c *conv) file() convFile {
 	return convFile{Conv: rec, Session: c.rec.Session, TranscriptPath: c.rec.TranscriptPath,
 		AgentSessionID: c.rec.AgentSessionID, Person: c.rec.Person, HandoffArtifact: c.handoffArtifact,
 		HandoffArtifactClientID: c.handoffArtifactClientID, MetisThreadContext: c.metisThreadContext, Outbox: c.box.State(), Questions: c.questions(), Permissions: c.permissions(),
-		DeletedAt: c.deletedAt, Rewinds: c.rewinds, Left: c.left, Rest: c.rest(), LostAtWork: c.lostAtWork}
+		DeletedAt: c.deletedAt, Rewinds: c.rewinds, Left: c.left, Rest: c.rest(), LostAtWork: c.lostAtWork, Titles: c.titles}
 }
 
 // save writes the conversation when it changed, at most every SaveEvery; a conversation deleted longer than
@@ -2073,7 +2075,7 @@ func (r *Runtime) create(m wire.ConversationCreateCmd, person string) wire.CmdRe
 		}
 	}
 	if m.First != nil {
-		rec.Title = titleOf(firstMessageTitle(m.First.Text))
+		rec.Title = ruleTitle(firstMessageTitle(m.First.Text))
 	}
 	if t := strings.TrimSpace(m.Title); t != "" {
 		rec.Title, rec.TitleSource = t, wire.TitleFromUser

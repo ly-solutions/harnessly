@@ -251,11 +251,16 @@ func newV2Live(d deps, c *core) *v2Live {
 	titler := newV2Titler(os.Getenv("RUNTIME_SIDE_CHAT_CONFIG"), agentEnvDir(d.DataDir))
 	summarizer := newV2Summarizer(titler, filepath.Join(d.DataDir, "v2", "turn-summaries"))
 	summarizer.models = v.machine.modelsOf
+	plan := &v2ComputerPlan{dataDir: d.DataDir, home: d.Home, runtimeFile: os.Getenv("RUNTIME_SIDE_CHAT_CONFIG"), envDir: agentEnvDir(d.DataDir)}
+	if c.agents != nil && c.agents.codexArgs.Profiles != nil {
+		plan.profiles = c.agents.codexArgs.Profiles
+	}
+	small := newV2Small(plan, v.machine.modelsOf)
 	var noticesRT atomic.Pointer[convo.Runtime]
 	notices := newChatNotices(c, &noticesRT)
 	var projects atomic.Pointer[projectsFeed]
 	v.rt = convo.New(convo.Deps{PersonOf: design.PersonIn, ProjectsChanged: func(list []wire.Project) { projects.Load().changed(); memoryProjects(list) }, Notify: notices.notice, Moves: moveStore, Index: index, Digest: digest, ExportDir: filepath.Join(d.DataDir, "v2", "chat-exports"), AgentSession: ses.Find, SessionAccount: noteSessionAccount(d.DataDir, v.profiles), MachineID: v2Machine, Publisher: publisher, Machine: v.tm, Launcher: v.starter, Input: inputsOf(c), Handoffs: handoffs,
-		Uploads: v2Uploads{up: uploads, hub: hubUploads}, Refs: v2Refs{v}, Store: convo.NewStore(filepath.Join(d.DataDir, "v2")), Log: v2Log{}, Limits: wire.DefaultLimits, Models: v.machine.modelsOf, Background: v2Background{reader: c.bg, flows: &workflows.Reader{}}, Meta: &sessionmeta.Reader{Index: c.transcripts}, Transcripts: c.transcripts, Shots: &shots.Reader{Index: c.transcripts}, PictureRoots: []string{shots.ScratchRoot(), uploadsDir(d), uploads.Dir, imagesDir(d), mediaDir(d), codexImagesDir(d), antigravityBrainDir(d)}, Titler: titler.Title, Summarizer: turnSummarizer(d.DataDir, summarizer.Summarize), SummaryModel: func() *wire.NoticeSummaryModel { return runtimeSettings.RuntimeSettings().NoticeSummary }, Closer: v2Closer{v}, DefaultCwd: d.WorkspaceRoot, FolderGone: folderGone,
+		Uploads: v2Uploads{up: uploads, hub: hubUploads}, Refs: v2Refs{v}, Store: convo.NewStore(filepath.Join(d.DataDir, "v2")), Log: v2Log{}, Limits: wire.DefaultLimits, Models: v.machine.modelsOf, Background: v2Background{reader: c.bg, flows: &workflows.Reader{}}, Meta: &sessionmeta.Reader{Index: c.transcripts}, Transcripts: c.transcripts, Shots: &shots.Reader{Index: c.transcripts}, PictureRoots: []string{shots.ScratchRoot(), uploadsDir(d), uploads.Dir, imagesDir(d), mediaDir(d), codexImagesDir(d), antigravityBrainDir(d)}, Titler: small.Title, AutoTitles: func() bool { return runtimeSettings.RuntimeSettings().AutoTitles != wire.Off }, SessionName: codexSessionName(d.Home), Spare: planSpare(c.limits.Read), Summarizer: turnSummarizer(d.DataDir, summarizer.Summarize), SummaryModel: func() *wire.NoticeSummaryModel { return runtimeSettings.RuntimeSettings().NoticeSummary }, Closer: v2Closer{v}, DefaultCwd: d.WorkspaceRoot, FolderGone: folderGone,
 		Terminals: terminals, IdleStop: func() time.Duration { return runtimeSettings.RuntimeSettings().IdleStop.After() },
 		IdleFloor: idleFloor, MemoryShort: memoryShort, PressureStop: pressureFloor, LegacyLife: !sessionOwnerOn(os.Getenv),
 		TerminalOff: chatGuard.Off,
@@ -314,11 +319,7 @@ func newV2Live(d deps, c *core) *v2Live {
 		sc.cwdOf = func(session string) string { return machine.SessionDir(c.cfg.Tmux, session) }
 	}
 	v.srv.SideChat = sc.Serve
-	plan := &v2ComputerPlan{record: v.rt.Record, dataDir: d.DataDir, home: d.Home, runtimeFile: os.Getenv("RUNTIME_SIDE_CHAT_CONFIG"),
-		envDir: agentEnvDir(d.DataDir)}
-	if c.agents != nil && c.agents.codexArgs.Profiles != nil {
-		plan.profiles = c.agents.codexArgs.Profiles
-	}
+	plan.record = v.rt.Record
 	v.srv.ComputerPlan = plan.Serve
 	if c.agents != nil {
 		checker := c.agents.checker

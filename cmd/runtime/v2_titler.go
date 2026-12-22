@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"os"
 	"os/exec"
 	"strings"
@@ -20,8 +19,9 @@ const (
 	titleInputRunes  = 700
 )
 
-// v2Titler makes a short title for a chat whose agent wrote none: one cheap, tool-less, session-less call of the agent's
-// own CLI (Claude on Haiku; Codex's default model). The calls take turns: the machine is small and a chat's title can wait.
+// v2Titler makes one cheap, tool-less, session-less call of an agent's CLI (Claude on Haiku; Codex's default model): a
+// deck's notes (deck_tidy.go), and the ground of the turns' summaries. A chat's title is v2Small's. The calls take
+// turns: the machine is small, and what they make can wait.
 type v2Titler struct {
 	runtimeFile string
 	// envDir holds the machine agent's env files, whose variables the CLI gets ("" when there is none).
@@ -31,7 +31,7 @@ type v2Titler struct {
 	run func(ctx context.Context, p wire.Provider, prompt string) (string, error)
 }
 
-// oneShotSlot is the machine's one turn for these calls, shared by every titler.
+// oneShotSlot is the machine's one turn for these calls, shared by every titler and by v2Small.
 var oneShotSlot = make(chan struct{}, 1)
 
 func newV2Titler(runtimeFile, envDir string) *v2Titler {
@@ -52,31 +52,11 @@ func (t *v2Titler) oneShot(ctx context.Context, p wire.Provider, prompt string) 
 	return t.run(ctx, p, prompt)
 }
 
-func (t *v2Titler) Title(p wire.Provider, firstMessage, firstAnswer string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), titleCallTimeout)
-	defer cancel()
-	out, err := t.oneShot(ctx, p, titlePrompt(firstMessage, firstAnswer))
-	if err != nil {
-		return "", err
-	}
-	title := cleanTitle(out)
-	if title == "" {
-		return "", errors.New("the agent answered with no title")
-	}
-	return title, nil
-}
-
 func cut(s string, runes int) string {
 	if utf8.RuneCountInString(s) <= runes {
 		return s
 	}
 	return string([]rune(s)[:runes]) + "…"
-}
-
-func titlePrompt(message, answer string) string {
-	return "Name this chat for a sidebar list: 2 to 6 words, in the language of the person's message, no quotes, no final " +
-		"period, say what the chat is about, not how it starts. Reply with the title only.\n\n" +
-		"Person's first message:\n" + cut(message, titleInputRunes) + "\n\nAgent's first answer:\n" + cut(answer, titleInputRunes)
 }
 
 // cleanTitle takes the first non-empty line of what the agent said, without the quotes, markup and final period it adds.

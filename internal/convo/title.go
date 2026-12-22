@@ -1,10 +1,10 @@
 package convo
 
 import (
-	"github.com/ly-solutions/harnessly/internal/attach"
 	"strings"
 	"time"
 
+	"github.com/ly-solutions/harnessly/internal/attach"
 	"github.com/ly-solutions/harnessly/internal/safego"
 	"github.com/ly-solutions/harnessly/internal/wire"
 )
@@ -14,11 +14,84 @@ import (
 // metaEvery.
 const titleWait = 30 * time.Second
 
+// TitleAsk is what a title is made from: texts of the chat, which are data for whoever makes it.
+type TitleAsk struct {
+	Provider wire.Provider
+	// Model is the chat's: a chat on a backend profile is named on that profile, never on another account.
+	Model *wire.Model
+	// First is the person's first message, Answer what the agent said to it.
+	First, Answer string
+	// Now is set when a chat that has a title is asked about again, because its subject may have changed: the title it
+	// has. Recent are the person's latest messages then, oldest first. A "" with no error keeps the title.
+	Now    string
+	Recent []string
+}
+
+// titleMemo is what the automatic titles remember of a conversation, kept in its file: without it a restart, or the
+// next read of the transcript, would put an older title back.
+type titleMemo struct {
+	// Native is the agent's own title last seen. It is taken when it changes, not at every read.
+	Native string `json:"native,omitempty"`
+	// Person: the person gave that title in the agent (/rename). Nothing made here takes its place.
+	Person bool `json:"person,omitempty"`
+	// At is the person's latest message when the title was made or last looked at; 0 until then.
+	At wire.Ms `json:"at,omitempty"`
+	// LookedAt is when the chat's subject was last asked about, Looks how many times it was.
+	LookedAt wire.Ms `json:"lookedAt,omitempty"`
+	Looks    int     `json:"looks,omitempty"`
+}
+
+// autoTitles: the setting lets conversations be named by themselves.
+func (c *conv) autoTitles() bool { return c.d.AutoTitles == nil || c.d.AutoTitles() }
+
+// titled notes that the title now is of everything the person wrote so far.
+func (c *conv) titled() {
+	c.titles.At, c.titlePrompts, c.dirty = max(c.lastWroteAt, 1), 0, true
+}
+
+// nativeTitle takes the title the agent itself gave the session, when it is not the one seen before: person says it is
+// the person's own word (/rename), which stands whatever the setting is. Reports whether the record changed.
+func (c *conv) nativeTitle(text string, person bool) bool {
+	title := titleOf(strings.TrimSpace(text))
+	if title == "" || title == c.titles.Native && person == c.titles.Person {
+		return false
+	}
+	// The agent's first title, come after the chat was named here or taken over with a name: a second change of the
+	// name for the same talk.
+	late := c.titles.Native == "" && !person && c.rec.TitleSource == wire.TitleFromAgent && (c.titles.At != 0 || c.rec.Origin != nil)
+	c.titles.Native, c.titles.Person, c.dirty = title, person, true
+	if late || !person && !c.autoTitles() {
+		return false
+	}
+	return c.setAgentTitle(title)
+}
+
+// nameEvery is how often the name an agent keeps beside the transcript is asked for.
+const nameEvery = 15 * time.Second
+
+// watchName reads, off the actor, the name the agent keeps of the session outside the transcript (Codex's /rename). It
+// is the person's: Codex names no session of its own by itself.
+func (c *conv) watchName(now time.Time) {
+	if c.d.SessionName == nil || c.rec.Provider != wire.ProviderCodex || c.rec.AgentSessionID == "" || c.deletedAt != 0 ||
+		c.nameReading || now.Sub(c.nameAt) < nameEvery || c.asleep() {
+		return
+	}
+	c.nameReading, c.nameAt = true, now
+	name, rec := c.d.SessionName, c.rec
+	c.spawn(func() any { return name(rec) }, func(r any) {
+		c.nameReading = false
+		if s, _ := r.(string); c.deletedAt == 0 && c.nativeTitle(s, true) {
+			c.touch()
+			c.flush(c.d.Clock.Now(), false)
+		}
+	})
+}
+
 // armTitle starts the wait for the agent's title when a turn ends in a chat still named by its first message. Only a
 // turn that ended while we watched counts: a chat opened on a transcript that is over already is not named anew at
 // every start of the runtime.
 func (c *conv) armTitle(now time.Time) {
-	if c.d.Titler == nil || c.titleTried || !c.titleDueAt.IsZero() || c.rec.TitleSource != wire.TitleFromFirstMessage {
+	if c.d.Titler == nil || c.titleTried || !c.titleDueAt.IsZero() || c.rec.TitleSource != wire.TitleFromFirstMessage || !c.autoTitles() {
 		return
 	}
 	if c.rec.Provider == wire.ProviderAntigravity {
@@ -34,12 +107,23 @@ func (c *conv) watchTitle(now time.Time) {
 	if c.titleDueAt.IsZero() || c.titling || now.Before(c.titleDueAt) || c.deletedAt != 0 {
 		return
 	}
-	if c.rec.TitleSource != wire.TitleFromFirstMessage {
+	if c.rec.TitleSource != wire.TitleFromFirstMessage || !c.autoTitles() {
 		c.titleDueAt, c.titleTried = time.Time{}, true // the agent or the person named it meanwhile
 		return
 	}
+	if c.titles.Native != "" {
+		// The agent named it while the setting was off.
+		c.titleDueAt, c.titleTried = time.Time{}, true
+		if c.setAgentTitle(c.titles.Native) {
+			c.touch()
+			c.flush(now, true)
+		}
+		return
+	}
 	if c.metaReading {
-		c.titleDueAt = now.Add(metaEvery) // the transcript is being asked for the agent's title just now
+		// The transcript is being asked for the agent's title just now. Sooner than metaEvery: the next read would begin
+		// on that very tick, and the title would wait for reads for good.
+		c.titleDueAt = now.Add(metaEvery / 3)
 		return
 	}
 	first, answer := c.firstExchange()
@@ -48,9 +132,9 @@ func (c *conv) watchTitle(now time.Time) {
 		return
 	}
 	c.titling = true
-	titler, provider := c.d.Titler, c.rec.Provider
+	titler, ask := c.d.Titler, TitleAsk{Provider: c.rec.Provider, Model: c.rec.Model, First: first, Answer: answer}
 	c.spawn(func() any {
-		t, err := titler(provider, first, answer)
+		t, err := titler(ask)
 		if err != nil {
 			c.d.Log.Warn("chat title not made", "conv", c.rec.ID, "err", err)
 			return ""
@@ -62,6 +146,7 @@ func (c *conv) watchTitle(now time.Time) {
 		now := c.d.Clock.Now()
 		// The agent's own title, or a rename, may have come while the title was being made: then it is not needed.
 		if c.rec.TitleSource == wire.TitleFromFirstMessage && c.setAgentTitle(t) {
+			c.titled()
 			c.touch()
 			c.flush(now, true)
 		}
@@ -103,10 +188,10 @@ func (c *conv) retitle(finish func(wire.CmdResult), now time.Time) {
 		return
 	}
 	c.titling = true
-	titler, provider := c.d.Titler, c.rec.Provider
+	titler, ask := c.d.Titler, TitleAsk{Provider: c.rec.Provider, Model: c.rec.Model, First: first, Answer: answer}
 	made := make(chan retitleDone, 1)
 	safego.Go("convo title", func() {
-		t, err := titler(provider, first, answer)
+		t, err := titler(ask)
 		made <- retitleDone{t, err}
 	})
 	apply := func(r retitleDone) bool {
@@ -118,6 +203,8 @@ func (c *conv) retitle(finish func(wire.CmdResult), now time.Time) {
 			return false
 		}
 		c.rec.Title, c.rec.TitleSource = titleOf(r.title), wire.TitleFromAgent
+		c.titles.Person = false // they asked for another
+		c.titled()
 		c.touch()
 		c.flush(c.d.Clock.Now(), true)
 		return true

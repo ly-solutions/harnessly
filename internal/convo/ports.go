@@ -324,8 +324,18 @@ type Deps struct {
 	// the feed read its transcript itself.
 	Transcripts *transcriptindex.Index
 	// Titler names a conversation from its first message and the agent's first answer, for an agent that wrote no title
-	// of its own (Codex, or Claude before it did); nil never names one, and the first message stays the title.
-	Titler func(p wire.Provider, firstMessage, firstAnswer string) (string, error)
+	// of its own (Codex, or Claude before it did), and looks at its subject again later (TitleAsk.Now); nil never names
+	// one, and the first message stays the title.
+	Titler func(ask TitleAsk) (string, error)
+	// AutoTitles is the setting of the automatic titles; nil is on. Off, a conversation is named only by a person: by
+	// their rename, or by their ask to name it anew.
+	AutoTitles func() bool
+	// SessionName is the name an agent keeps of a session beside its transcript (Codex's /rename), "" when it has none;
+	// nil knows none.
+	SessionName func(c wire.Conversation) string
+	// Spare says whether the plan the conversation runs on has room for a call nobody asked for: false near its limit.
+	// nil is always.
+	Spare func(c wire.Conversation) bool
 	// Summarizer writes a few lines on what the agent did in a turn, from the person's message and the agent's replies
 	// (never the tools' input or output); nil writes none, and the notification keeps the start of the answer.
 	// provider and model are the ones SummaryModel picked, else the chat's provider and ""; the implementation takes its

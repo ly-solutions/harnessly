@@ -72,6 +72,8 @@ type Info struct {
 	// Title is the session's own name: the title the person gave it in the agent (/rename, a custom-title line), else
 	// the one Claude wrote after the first answer (the last ai-title line); "" when the transcript has neither yet.
 	Title string
+	// TitleByPerson: Title is the one the person gave.
+	TitleByPerson bool
 }
 
 var (
@@ -227,7 +229,7 @@ func (s *scan) take(l line) {
 func (s *scan) setTitle() {
 	s.info.Title = s.aiTitle
 	if s.customTitle != "" {
-		s.info.Title = s.customTitle
+		s.info.Title, s.info.TitleByPerson = s.customTitle, true
 	}
 }
 

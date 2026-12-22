@@ -225,6 +225,29 @@ consumer-plan support caveat in the image section applies here too.
 | `RUNTIME_PROMPT_HANDOFF_UNKEYED_SOCKET` | the tmux server whose panes' hand-off files carry no server name (default `RUNTIME_TMUX_LEGACY_SOCKET`) |
 | `RUNTIME_PROMPT_HUMAN_EDITOR_VAR` | the variable the editor script finds the person's own editor in, set in front of every Claude launch (the earlier `RUNTIME_HUMAN_EDITOR_VAR` is still read) |
 
+### Chat titles
+
+A chat is called by its first message until its first exchange is over: the first sentence that says something, without
+the greeting, the code and the markup. Then it gets a title, once:
+
+1. the agent's own, where it makes one: Claude Code writes one into its transcript (`ai-title`), and a name given in
+   the agent itself (`/rename` in Claude Code and in Codex) is taken as the person's;
+2. else one small call on the CLI, the account and the backend profile the chat runs on (Haiku for Claude Code, a «mini»
+   model for Codex when the machine has one, Antigravity's own default): the first message and the start of the answer,
+   700 characters of each, no tools, no saved session, one call at a time on the machine;
+3. else the first message stays.
+
+A chat with a title is looked at again only after three new messages of the person's and ten minutes since the last
+look, when fewer than a third of those messages share a word with what the title stands for, never past 70% of the
+plan's window, and at most eight times in its life; the model is told to keep the title unless the subject has clearly
+changed. A title the person wrote, here or in the agent, is never replaced, and neither is the title of a chat another
+chat delegated. A chat keeps its title when it is forked, handed to another agent or moved to another machine.
+
+**Settings → Machines → «Name chats by themselves»** (`runtime.autoTitles`, `autoTitles` in `runtime-settings.json`; on by
+default) turns it off for the machine: chats then keep the words of their first message until somebody names them, and
+«Name anew» in a chat's menu still works. Turning it on renames nothing by itself: a chat is named when its next turn
+ends.
+
 ### Folders and files
 
 | Variable | Meaning |

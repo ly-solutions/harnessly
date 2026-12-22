@@ -310,6 +310,12 @@ type conv struct {
 	titleDueAt time.Time
 	titling    bool
 	titleTried bool
+	// titles is what the automatic titles remember over a restart; titlePrompts counts the person's messages since the
+	// one titles.At names; nameReading and nameAt pace the reads of the name the agent keeps elsewhere (watchName).
+	titles       titleMemo
+	titlePrompts int
+	nameReading  bool
+	nameAt       time.Time
 	// summarized is the turn whose summary was asked of the model (one call a turn, whoever asks again); summary is
 	// the recap it made, which the transcript's own recaps do not push out while it is the newer.
 	summarized string
@@ -769,6 +775,9 @@ func (c *conv) endTurn(id string, st wire.TurnStatus, failure *wire.TurnFailure,
 	c.lastTurn()
 	c.notifyTurnEnded()
 	c.armTitle(now)
+	if st == wire.TurnDone {
+		c.watchSubject(now)
+	}
 	c.summarizeEnded(now)
 }
 
@@ -920,6 +929,9 @@ func (c *conv) promptedAt(at wire.Ms) {
 // record's creation time, unlike lastPromptAt). A recap written before it is the one for an earlier absence: the
 // person came back and the chat went on, so it is no longer what is happening and is dropped.
 func (c *conv) personWroteAt(at wire.Ms) {
+	if at > c.titles.At && at > c.lastWroteAt {
+		c.titlePrompts++
+	}
 	if at > c.lastWroteAt {
 		c.lastWroteAt = at
 		if c.metisThreadContext != "" {
@@ -2482,6 +2494,7 @@ func (c *conv) tick(now time.Time) {
 	c.watchBackground(now)
 	c.watchMeta(now)
 	c.watchPictures(now)
+	c.watchName(now)
 	c.watchTitle(now)
 	c.releaseQuietFeed(now)
 	c.flush(now, false)

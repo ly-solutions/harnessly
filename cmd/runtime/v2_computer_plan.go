@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -264,6 +265,10 @@ type planCall struct {
 	// Dir is the empty folder the CLI runs in; it is removed after the step.
 	Dir string
 	Req planRequest
+	// OwnConfig has Codex read the person's config, as their chats do: it may name another provider than OpenAI.
+	OwnConfig bool
+	// Env is added to the environment of Claude Code.
+	Env []string
 }
 
 // planModel is the model a Claude step runs on without a profile: a fast one with eyes (RUNTIME_COMPUTER_PLAN_MODEL
@@ -519,7 +524,7 @@ func (p *v2ComputerPlan) askClaude(ctx context.Context, c planCall, onDelta func
 	}
 	cmd := exec.Command(rt.Binary, claudePlanArgs(c.Model, systemFile, settings)...)
 	cmd.Dir = c.Dir
-	cmd.Env = sidechat.Env(withAgentEnv(os.Environ(), p.envDir, agents.Claude), rt)
+	cmd.Env = append(sidechat.Env(withAgentEnv(os.Environ(), p.envDir, agents.Claude), rt), c.Env...)
 	cmd.Stdin = strings.NewReader(string(claudePlanInput(c.Req)))
 	st := &claudePlanStream{}
 	stderr, err := runPlanCLI(ctx, cmd, func(line []byte) { st.line(line, onDelta) })
@@ -692,7 +697,11 @@ func (p *v2ComputerPlan) askCodex(ctx context.Context, c planCall, onDelta func(
 			env = append(env, prof.KeyEnv+"="+strings.TrimSpace(string(key)))
 		}
 	}
-	cmd := exec.Command("codex", codexPlanArgs(c.Model, profileArgs, images)...)
+	args := codexPlanArgs(c.Model, profileArgs, images)
+	if c.OwnConfig {
+		args = slices.DeleteFunc(args, func(a string) bool { return a == "--ignore-user-config" })
+	}
+	cmd := exec.Command("codex", args...)
 	cmd.Dir = c.Dir
 	cmd.Env = env
 	cmd.Stdin = strings.NewReader(prompt)

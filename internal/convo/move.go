@@ -118,9 +118,13 @@ func (r *Runtime) MoveOpen(in MoveOpen) (string, wire.RefuseCode) {
 	if err != nil {
 		return "", wire.RefuseInternal
 	}
-	title := strings.TrimSpace(in.Title)
+	// Who wrote the title does not travel with the chat, so it is kept as one the person wrote.
+	title, source := strings.TrimSpace(in.Title), wire.TitleFromUser
+	if title == "" {
+		source = wire.TitleFromFirstMessage
+	}
 	rec := wire.Conversation{ID: id, MachineID: r.d.MachineID, Cwd: in.Cwd, Provider: in.Provider, Model: model, Title: title,
-		TitleSource: wire.TitleFromFirstMessage, CreatedAt: ms(now), LastActivityAt: ms(now), LastPromptAt: ms(now), SeenAt: ms(now),
+		TitleSource: source, CreatedAt: ms(now), LastActivityAt: ms(now), LastPromptAt: ms(now), SeenAt: ms(now),
 		State: wire.AgentState{K: wire.StateUnknown, Since: ms(now)}, Rev: 1}
 	request := LaunchRequest{Cwd: in.Cwd, Provider: in.Provider, Model: model}
 	first := &wire.FirstMessage{ClientID: "move-" + newID(), Text: handoff.Bootstrap(handoff.From{}, wire.HandoffHistory, false, path),

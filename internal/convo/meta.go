@@ -201,7 +201,7 @@ func (c *conv) metaApply(info sessionmeta.Info, now time.Time) {
 		c.rec.Recap = recap
 		changed = true
 	}
-	if c.setAgentTitle(info.Title) {
+	if c.nativeTitle(info.Title, info.TitleByPerson) {
 		changed = true
 	}
 	if changed {
@@ -210,7 +210,7 @@ func (c *conv) metaApply(info sessionmeta.Info, now time.Time) {
 	}
 }
 
-// setAgentTitle names the conversation by the agent's own title. A title the person typed (a rename) stays whatever the
+// setAgentTitle names the conversation by the agent's own title, or by one made for it. A title the person typed (a rename) stays whatever the
 // agent says; one taken from the first message, or an earlier agent title, gives way. Reports whether the record changed.
 func (c *conv) setAgentTitle(text string) bool {
 	title := titleOf(strings.TrimSpace(text))
