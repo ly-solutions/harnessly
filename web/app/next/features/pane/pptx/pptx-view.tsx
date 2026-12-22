@@ -1,12 +1,12 @@
 // A PowerPoint file in the pane: the slide as the file lays it out, with a strip of the rest under it. Words are typed right on
 // the slide; a change goes into the slide's XML at once and to the disk a moment later. Its own chunk.
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
-import type { MachineId } from '@/next/protocol/v2';
+import type { ConvId, MachineId } from '@/next/protocol/v2';
 import { t } from '@/next/i18n';
 import Icon from '@/next/ui/icon';
-import LoadFailed from '@/next/ui/load-failed';
 import Tooltip from '@/next/ui/tooltip';
 import { parsePagePlace } from '@/next/features/pane/file-place';
+import FileFailed from '@/next/features/pane/file-failed';
 import FileHistory from '@/next/features/pane/file-history';
 import { slideSelection, type IFileSelection } from '@/next/features/pane/file-selection';
 import { SAVE, SaveConflict, SaveWord } from '@/next/features/pane/file-save-state';
@@ -35,9 +35,11 @@ import { drawSlide } from '@/next/features/pane/pptx/pptx-draw';
 
 export interface IPptxViewProps {
   machine: MachineId;
+  conv: ConvId;
   path: string;
   src: string;
   name: string;
+  saveHref: string;
   onSelection?: (selection: IFileSelection | null) => void;
   /** A slide, from 1, the agent asked to show; onPlaced when it is there. */
   place?: string | null;
@@ -118,8 +120,18 @@ const Thumb = ({ book, images, at, current, version, onPick }: IThumbProps) => {
   );
 };
 
-const PptxView = ({ machine, path, src, name, onSelection, place, onPlaced }: IPptxViewProps) => {
-  const file = useOfficeFile({ machine, path, src, kind: PPTX });
+const PptxView = ({
+  machine,
+  conv,
+  path,
+  src,
+  name,
+  saveHref,
+  onSelection,
+  place,
+  onPlaced,
+}: IPptxViewProps) => {
+  const file = useOfficeFile({ machine, path, src, kind: PPTX, conv });
   const { book, touch } = file;
   const shell = useRef<HTMLDivElement | null>(null);
   const holder = useRef<HTMLDivElement | null>(null);
@@ -298,7 +310,17 @@ const PptxView = ({ machine, path, src, name, onSelection, place, onPlaced }: IP
   };
 
   if (file.failed !== null)
-    return <LoadFailed title={t('next.pptx.failed')} reason={file.failed} onRetry={file.reload} />;
+    return (
+      <FileFailed
+        machine={machine}
+        conv={conv}
+        path={path}
+        fault={file.failed}
+        title={t('next.pptx.failed')}
+        saveHref={saveHref}
+        onRetry={file.reload}
+      />
+    );
 
   return (
     <div ref={shell} className="hx-slides" tabIndex={-1} onKeyDown={onKey}>

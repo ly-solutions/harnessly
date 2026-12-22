@@ -5,7 +5,6 @@ import { boundedBlob } from '@/next/offline/file';
 import { copyWriter } from '@/next/offline/client';
 import Icon from '@/next/ui/icon';
 import Swap from '@/next/ui/swap';
-import LoadFailed from '@/next/ui/load-failed';
 import { t } from '@/next/i18n';
 import { bytes } from '@/next/features/pane/machine/charts';
 import type { ConvId, MachineId } from '@/next/protocol/v2';
@@ -14,12 +13,14 @@ import { settleFilePlace, useFilePlace } from '@/next/features/pane/file-place';
 import { useFileChanges } from '@/next/features/pane/use-file-changes';
 import { reportFileSelection } from '@/next/features/pane/report-selection';
 import { DELIVERED_VIEW, type DeliveredView } from '@/next/features/pane/delivered-kind';
+import FileFailed from '@/next/features/pane/file-failed';
+import { faultAt, faultOf, type TFileFault } from '@/next/features/pane/file-fault';
 import ImageStage from '@/next/features/pane/image-stage';
 import LazyView from '@/next/ui/lazy-view';
 import MediaPlayer from '@/next/features/pane/media/media-player';
 import { SHEET_FILE } from '@/next/features/pane/sheet/sheet-api';
 import { MEDIA_KIND } from '@/next/features/pane/media/media-model';
-import { chatPreviewUrl, listZip, zipEntryUrl, type IZipList } from '@/next/features/pane/delivered';
+import { chatPreviewUrl, listZip, type IZipList } from '@/next/features/pane/delivered';
 import { downloadHref } from '@/next/features/pane/download';
 import PaneHead, { Crumbs, type ICrumb } from '@/next/features/pane/pane-head';
 
@@ -44,6 +45,8 @@ const loadDocxView = () => import('@/next/features/pane/docx/docx-view');
 const loadPptxView = () => import('@/next/features/pane/pptx/pptx-view');
 const loadFontView = () => import('@/next/features/pane/font-view');
 
+const COPY_AFTER_MS = 3000;
+
 const nameOf = (path: string) => path.slice(path.lastIndexOf('/') + 1);
 
 const Save = ({ href }: { href: string }) => (
@@ -52,29 +55,40 @@ const Save = ({ href }: { href: string }) => (
   </a>
 );
 
-const ZipContents = ({ machine, path }: { machine: MachineId; path: string }) => {
+interface IFileOnDisk {
+  machine: MachineId;
+  conv: ConvId;
+  path: string;
+  saveHref: string;
+}
+
+const ZipContents = ({ machine, conv, path, saveHref }: IFileOnDisk) => {
   const [list, setList] = useState<IZipList | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<TFileFault | null>(null);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     const abort = new AbortController();
-    listZip(machine, path, abort.signal).then(
+    listZip(machine, conv, path, abort.signal).then(
       (next) => {
         if (abort.signal.aborted) return;
         setList(next);
         setError(null);
       },
-      (failure: Error) => {
-        if (!abort.signal.aborted) setError(failure.message);
+      (failure: unknown) => {
+        if (!abort.signal.aborted) setError(faultOf(failure));
       },
     );
     return () => abort.abort();
-  }, [machine, path, attempt]);
+  }, [machine, conv, path, attempt]);
   if (error !== null)
     return (
-      <LoadFailed
+      <FileFailed
+        machine={machine}
+        conv={conv}
+        path={path}
+        fault={error}
         title={t('next.delivered.zipFailed')}
-        reason={error}
+        saveHref={saveHref}
         onRetry={() => {
           setError(null);
           setAttempt((n) => n + 1);
@@ -82,6 +96,7 @@ const ZipContents = ({ machine, path }: { machine: MachineId; path: string }) =>
       />
     );
   const files = list?.entries.filter((e) => !e.directory) ?? [];
+  const hrefOf = list?.hrefOf ?? (() => saveHref);
   return (
     <div
       role={list === null ? 'status' : undefined}
@@ -103,7 +118,7 @@ const ZipContents = ({ machine, path }: { machine: MachineId; path: string }) =>
               <span className="hx-tv__name">{entry.name}</span>
             </span>
             <span className="hx-tv__muted">{bytes(entry.size)}</span>
-            <Save href={zipEntryUrl(machine, path, entry.name)} />
+            <Save href={hrefOf(entry.name)} />
           </div>
         ))}
         {list !== null && files.length === 0 && (
@@ -112,6 +127,38 @@ const ZipContents = ({ machine, path }: { machine: MachineId; path: string }) =>
         {list?.truncated && <div className="hx-tv__note">{t('next.files.truncated')}</div>}
       </Swap>
     </div>
+  );
+};
+
+interface IPictureProps extends IFileOnDisk {
+  src: string;
+  name: string;
+  onSelection: (selection: IFileSelection | null) => void;
+}
+
+/** A picture, or why there is none: the browser's broken mark on a blank pane told nothing. */
+const Picture = ({ machine, conv, path, saveHref, src, name, onSelection }: IPictureProps) => {
+  const [failed, setFailed] = useState<{ src: string; fault: TFileFault } | null>(null);
+  if (failed?.src === src)
+    return (
+      <FileFailed
+        machine={machine}
+        conv={conv}
+        path={path}
+        fault={failed.fault}
+        title={t('next.pdf.broken')}
+        saveHref={saveHref}
+        onRetry={() => setFailed(null)}
+      />
+    );
+  return (
+    <ImageStage
+      src={src}
+      name={name}
+      onSelection={onSelection}
+      markTo={conv}
+      onFailed={() => void faultAt(src).then((fault) => setFailed({ src, fault }))}
+    />
   );
 };
 
@@ -128,13 +175,14 @@ const DeliveredView = ({ conv, machine, path, view, crumbs, onCrumb, tools }: ID
   const toFile = { onSelection, place, onPlaced };
   // Saved through the chat: a file in its folder is saved wherever the folder lies.
   const saveHref = downloadHref(machine, conv, [path]);
+  const onDisk: IFileOnDisk = { machine, conv, path, saveHref };
   // A spreadsheet looks after its own file; the rest are read again from an address that says the file changed.
   const reads =
     view === DELIVERED_VIEW.pdf ||
     view === DELIVERED_VIEW.image ||
     view === DELIVERED_VIEW.video ||
     view === DELIVERED_VIEW.audio;
-  const changes = useFileChanges(machine, path, reads);
+  const changes = useFileChanges(machine, path, reads, conv);
   const src =
     changes === 0
       ? chatPreviewUrl(machine, conv, path)
@@ -154,23 +202,33 @@ const DeliveredView = ({ conv, machine, path, view, crumbs, onCrumb, tools }: ID
       const body = await boundedBlob(response, controller.signal);
       if (!controller.signal.aborted) await write?.(['file', machine, conv, path], name, 'media', body);
     }
-    void keep().catch(() => undefined);
-    return () => controller.abort();
+    // The viewer reads the file first: the copy for the offline page asks for all of it once more, and on a thin link the
+    // two shared what one of them needed.
+    const later = setTimeout(() => void keep().catch(() => undefined), COPY_AFTER_MS);
+    return () => {
+      clearTimeout(later);
+      controller.abort();
+    };
   }, [reads, src, machine, conv, path, name]);
   return (
     <div className="hx-tv hx-deliv" data-tool="disk" data-view={view}>
       <PaneHead lead={<Crumbs items={crumbs} onPick={onCrumb} />} tools={tools}>
         {view === DELIVERED_VIEW.model && (
-          <LazyView load={loadModel} props={{ src, path, machine, conv }} title={name} fallback={null} />
+          <LazyView
+            load={loadModel}
+            props={{ src, path, machine, conv, saveHref }}
+            title={name}
+            fallback={null}
+          />
         )}
-        {view === DELIVERED_VIEW.zip && <ZipContents machine={machine} path={path} />}
+        {view === DELIVERED_VIEW.zip && <ZipContents key={path} {...onDisk} />}
         {view === DELIVERED_VIEW.image && (
-          <ImageStage key={path} src={src} name={name} onSelection={onSelection} markTo={conv} />
+          <Picture key={path} {...onDisk} src={src} name={name} onSelection={onSelection} />
         )}
         {view === DELIVERED_VIEW.pdf && (
           <LazyView
             load={loadPdfView}
-            props={{ src, name, saveHref, ...toFile }}
+            props={{ ...onDisk, src, name, ...toFile }}
             fallback={<span className="hx-sk hx-pdf__wait-sheet" />}
             title={t('next.pdf.broken')}
           />
@@ -201,12 +259,10 @@ const DeliveredView = ({ conv, machine, path, view, crumbs, onCrumb, tools }: ID
           <LazyView
             load={loadSheetView}
             props={{
-              machine,
-              path,
+              ...onDisk,
               src: chatPreviewUrl(machine, conv, path),
               name,
               kind: /\.(?:csv|tsv)$/i.test(path) ? SHEET_FILE.csv : SHEET_FILE.xlsx,
-              saveHref,
               ...toFile,
             }}
             fallback={<span className="hx-sk hx-pdf__wait-sheet" />}
@@ -216,7 +272,7 @@ const DeliveredView = ({ conv, machine, path, view, crumbs, onCrumb, tools }: ID
         {view === DELIVERED_VIEW.docx && (
           <LazyView
             load={loadDocxView}
-            props={{ machine, path, src: chatPreviewUrl(machine, conv, path), name, ...toFile }}
+            props={{ ...onDisk, src: chatPreviewUrl(machine, conv, path), name, ...toFile }}
             fallback={<span className="hx-sk hx-pdf__wait-sheet" />}
             title={t('next.docx.failed')}
           />
@@ -224,7 +280,7 @@ const DeliveredView = ({ conv, machine, path, view, crumbs, onCrumb, tools }: ID
         {view === DELIVERED_VIEW.pptx && (
           <LazyView
             load={loadPptxView}
-            props={{ machine, path, src: chatPreviewUrl(machine, conv, path), name, ...toFile }}
+            props={{ ...onDisk, src: chatPreviewUrl(machine, conv, path), name, ...toFile }}
             fallback={<span className="hx-sk hx-pdf__wait-sheet" />}
             title={t('next.pptx.failed')}
           />
@@ -232,7 +288,7 @@ const DeliveredView = ({ conv, machine, path, view, crumbs, onCrumb, tools }: ID
         {view === DELIVERED_VIEW.font && (
           <LazyView
             load={loadFontView}
-            props={{ href: saveHref, name }}
+            props={{ machine, conv, path, href: saveHref, name }}
             fallback={<span className="hx-sk hx-plan__sk" />}
             title={t('next.font.failed')}
           />

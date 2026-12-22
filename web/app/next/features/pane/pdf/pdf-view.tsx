@@ -14,6 +14,9 @@ import {
 import { textSelection, type IFileSelection } from '@/next/features/pane/file-selection';
 import { parsePagePlace } from '@/next/features/pane/file-place';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
+import type { ConvId, MachineId } from '@/next/protocol/v2';
+import FileFailed from '@/next/features/pane/file-failed';
+import { faultAt, type TFileFault } from '@/next/features/pane/file-fault';
 import Icon from '@/next/ui/icon';
 import Tooltip from '@/next/ui/tooltip';
 import Segmented from '@/next/ui/segmented';
@@ -32,6 +35,9 @@ import {
 } from '@/next/features/pane/pdf/pdf-model';
 
 export interface IPdfViewProps {
+  machine: MachineId;
+  conv: ConvId;
+  path: string;
   src: string;
   name: string;
   saveHref: string;
@@ -54,9 +60,13 @@ interface IOutlineEntry {
   items: IOutlineEntry[];
 }
 
+const LOCKED = 'locked';
+
 const usePdf = (src: string) => {
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
-  const [failed, setFailed] = useState<'locked' | 'broken' | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  // Of one address: the file read again from its next one is a new try, whatever the last one ended with.
+  const [failure, setFailure] = useState<{ src: string; what: TFileFault | typeof LOCKED } | null>(null);
   useEffect(() => {
     let stopped = false;
     const task = openPdf(src);
@@ -68,15 +78,24 @@ const usePdf = (src: string) => {
         // A view that left destroys its loading: that is no failure.
         if (stopped) return;
         console.warn('pdf open', failure.name, failure.message);
-        setFailed(failure.name === 'PasswordException' ? 'locked' : 'broken');
+        if (failure.name === 'PasswordException') setFailure({ src, what: LOCKED });
+        else
+          void faultAt(src).then((what) => {
+            if (!stopped) setFailure({ src, what });
+          });
       },
     );
     return () => {
       stopped = true;
       void task.destroy();
     };
-  }, [src]);
-  return { doc, failed };
+  }, [src, attempt]);
+  const retry = () => {
+    setFailure(null);
+    setDoc(null);
+    setAttempt((n) => n + 1);
+  };
+  return { doc, failed: failure?.src === src ? failure.what : null, retry };
 };
 
 /** Every page's height for a width of 1. Until they are read, all are taken to be like the first. */
@@ -140,8 +159,18 @@ const Outline = ({
   </ul>
 );
 
-const PdfView = ({ src, name, saveHref, onSelection, place, onPlaced }: IPdfViewProps) => {
-  const { doc, failed } = usePdf(src);
+const PdfView = ({
+  machine,
+  conv,
+  path,
+  src,
+  name,
+  saveHref,
+  onSelection,
+  place,
+  onPlaced,
+}: IPdfViewProps) => {
+  const { doc, failed, retry } = usePdf(src);
   const proportions = useProportions(doc);
   const scroller = useRef<HTMLDivElement | null>(null);
   const railRef = useRef<HTMLDivElement | null>(null);
@@ -271,13 +300,23 @@ const PdfView = ({ src, name, saveHref, onSelection, place, onPlaced }: IPdfView
     if (event.key === '0') setZoom(1);
   };
 
+  if (failed !== null && failed !== LOCKED)
+    return (
+      <FileFailed
+        machine={machine}
+        conv={conv}
+        path={path}
+        fault={failed}
+        title={t('next.pdf.broken')}
+        saveHref={saveHref}
+        onRetry={retry}
+      />
+    );
   if (failed !== null)
     return (
       <div className="hx-media__failed" role="status">
         <Icon name="file-text" />
-        <span className="hx-media__failed-title">
-          {t(failed === 'locked' ? 'next.pdf.locked' : 'next.pdf.broken')}
-        </span>
+        <span className="hx-media__failed-title">{t('next.pdf.locked')}</span>
         <a className="hx-media__failed-save" href={saveHref} download>
           {t('next.delivered.save')}
         </a>

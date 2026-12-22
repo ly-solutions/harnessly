@@ -8,12 +8,9 @@ import { toast } from '@/next/ui/toast';
 import MenuPanel, { MenuRoot, useMenuActions } from '@/next/ui/menu-panel';
 import type { ConvId, MachineId } from '@/next/protocol/v2';
 import { downloadHref, saveFrom } from '@/next/features/pane/download';
-import { previewUrl } from '@/next/features/pane/delivered';
+import { inTab, previewUrl } from '@/next/features/pane/delivered';
 import { addQuote } from '@/next/stores/quotes';
 import { isChatPlace } from '@/next/features/pane/place';
-
-/** What opens as a page of its own in a new tab of the browser: the runtime's viewer shows these as they are. */
-const IN_TAB = /\.(?:png|jpe?g|gif|webp|svg|avif|bmp|ico|pdf|html?|mp4|m4v|webm|mov|mp3|wav|m4a|ogg|flac)$/i;
 
 export interface IFileMenuProps {
   trigger: ReactElement;
@@ -83,7 +80,7 @@ const FileMenu = ({
             <span className="hx-cmenu__txt">{t('next.fileMenu.openBeside')}</span>
           </Menu.Item>
         )}
-        {!folder && IN_TAB.test(abs) && (
+        {!folder && inTab(abs) && (
           <Menu.Item
             className="hx-cmenu__item"
             onClick={() => window.open(previewUrl(machine, abs), '_blank', 'noopener')}
