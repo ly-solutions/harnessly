@@ -9,7 +9,7 @@ import { join } from 'node:path';
 
 import { expect, type Frame, type Page, test } from '@playwright/test';
 
-import { deckGateway, pageId, SLIDES, slideFile } from './deck-rig';
+import { deckGateway, pageId, SLIDE_FRAME, SLIDES, slideFile } from './deck-rig';
 import { type Runtime, startRuntime } from './runtime';
 
 const PASSWORD = 'correct horse';
@@ -27,7 +27,7 @@ const gw = deckGateway(
 const links = gw.links;
 const stubAccess = gw.stubAccess;
 
-const frameOf = async (p: Page, slot = 'iframe.hx-deck__frame'): Promise<Frame> => {
+const frameOf = async (p: Page, slot = SLIDE_FRAME): Promise<Frame> => {
   const handle = await p.locator(slot).last().elementHandle({ timeout: 30_000 });
   const frame = await handle?.contentFrame();
   if (!frame) throw new Error(`no frame in ${slot}`);
@@ -114,6 +114,10 @@ const bar = (k: string) => page.locator(`.hx-deck__bar [data-k="${k}"]`);
 const NEW_TITLE = 'Acme yearly review';
 
 test('2. a title edited in place on the slide is saved into the board and stays after a reload', async () => {
+  // A deck is looked at until its editing is asked for; the address keeps the mode for the steps after this one.
+  await bar('mode-edit').click();
+  await expect(page).toHaveURL(/[?&]edit=1/);
+  await expect(page.frameLocator(SLIDE_FRAME).locator('h1[data-tk-deck-text]')).toBeVisible();
   const frame = await frameOf(page);
   const title = frame.locator('h1');
   await title.click();
@@ -131,6 +135,8 @@ test('2. a title edited in place on the slide is saved into the board and stays 
 
 test('3. the notes typed under the slide are saved for that slide', async () => {
   const notes = page.getByRole('textbox', { name: 'Speaker notes for slide 1' });
+  // The line under the slide opens from the pager.
+  await page.getByRole('button', { name: 'Notes under the slide' }).click();
   await notes.click();
   await page.keyboard.type('Welcome everyone, this is the yearly review of Acme.');
   await page.locator('.hx-deck__stage').click({ position: { x: 4, y: 4 } });
@@ -145,21 +151,20 @@ test('3. the notes typed under the slide are saved for that slide', async () => 
     })
     .toContain('yearly review of Acme');
   await page.reload();
-  await expect(page.getByRole('textbox', { name: 'Speaker notes for slide 1' })).toContainText(
-    'yearly review of Acme',
-    { timeout: 30_000 },
-  );
+  await page.getByRole('button', { name: 'Notes under the slide' }).click();
+  await expect(notes).toContainText('yearly review of Acme', { timeout: 30_000 });
 });
 
 test('4. a comment picked on the slide is kept with its place and counted on the Comments tab', async () => {
-  await bar('comment').click();
+  // While the deck is edited its bar has no room for the button: a comment starts with its key.
+  await page.locator('.hx-deck__stage').click({ position: { x: 4, y: 4 } });
+  await page.keyboard.press('c');
   await expect(deck()).toHaveAttribute('data-pick', '1');
   const frame = await frameOf(page);
   await frame.locator('p').click();
-  const text = page.getByRole('textbox', { name: 'Comment text' });
-  await expect(text).toBeVisible();
-  await text.fill('Make the subtitle bigger');
-  await page.getByRole('button', { name: 'Send', exact: true }).last().click();
+  const draft = page.getByRole('dialog', { name: 'New comment' });
+  await draft.getByRole('textbox').fill('Make the subtitle bigger');
+  await draft.getByRole('button', { name: 'Send', exact: true }).click();
   const dir = join(lib(), 'meta', 'comments');
   await expect
     .poll(() => {
@@ -172,7 +177,10 @@ test('4. a comment picked on the slide is kept with its place and counted on the
     .toBe(1);
   const saved = JSON.parse(readFileSync(join(dir, readdirSync(dir)[0]), 'utf8')) as Record<string, unknown>;
   expect(saved.text).toBe('Make the subtitle bigger');
-  expect(saved.page).toBe(pageId(0));
+  // A slide is commented as a board of a site is: the thread stands on the slide's board, at the point pressed.
+  expect(saved.board).toBe('slide-1.dc.html');
+  expect(saved.x).toBeGreaterThan(0);
+  expect(saved.y).toBeGreaterThan(0);
   expect(saved.resolved).toBe(false);
   await expect(page.getByRole('tab', { name: /Comments/ })).toContainText('1');
   await page.screenshot({ path: join(shots(), 'deck-4-comment.png') });
@@ -229,20 +237,14 @@ test('7. the guest opens the link and steps through the slides', async ({ browse
   guest.on('pageerror', (e) => errors.push(e.message));
   try {
     await guest.goto(guestUrl);
-    const handle = await guest.locator('iframe').first().elementHandle({ timeout: 30_000 });
-    const frame = await handle?.contentFrame();
-    if (!frame) throw new Error('no slide on the guest page');
-    await expect(frame.locator('h1')).toHaveText(NEW_TITLE, { timeout: 30_000 });
+    // The slide on screen: the guest page keeps the next ones loaded in frames of their own.
+    const title = guest.frameLocator('iframe.hx-deck-guest__frame[data-ready="1"]').locator('h1');
+    await expect(title).toHaveText(NEW_TITLE, { timeout: 30_000 });
     // The board ran: no error of its script on the guest page.
     expect(errors).toEqual([]);
     await guest.screenshot({ path: join(shots(), 'deck-7-guest-1440.png') });
     await guest.keyboard.press('ArrowRight');
-    await expect
-      .poll(async () => {
-        const h = await guest.locator('iframe').last().elementHandle();
-        return (await h?.contentFrame())?.locator('h1').textContent();
-      })
-      .toBe(SLIDES[1].head);
+    await expect(title).toHaveText(SLIDES[1].head);
     await guest.setViewportSize({ width: 390, height: 844 });
     await guest.waitForTimeout(600);
     await guest.screenshot({ path: join(shots(), 'deck-7-guest-390.png') });
@@ -255,8 +257,14 @@ const exported = async (item: string) => {
   await bar('more').click();
   const [download] = await Promise.all([
     page.waitForEvent('download', { timeout: 120_000 }),
-    page.getByRole('menuitem', { name: new RegExp(`^${item}`) }).click(),
+    (async () => {
+      await page.getByRole('menuitem', { name: 'Download…' }).click();
+      await page.getByRole('menuitem', { name: new RegExp(`^${item}`) }).click();
+    })(),
   ]);
+  // The menu stays open over the page after a pick: it shows how each file is coming along.
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu', { name: 'Download' })).toHaveCount(0);
   const path = await download.path();
   return { name: download.suggestedFilename(), bytes: readFileSync(path) };
 };
@@ -295,11 +303,13 @@ test('9. on a phone the editor edits a text in a sheet, shows the notes in a she
   const p = await phone.newPage();
   try {
     await stubAccess(p);
-    await p.goto(`${rt.url}/agents/designly/${project}`);
+    // The address the desk was left at: it keeps the editing mode and the slide the show ended on (the second).
+    expect(new URL(page.url()).searchParams.get('page')).toBe('slide-2.dc.html');
+    await p.goto(page.url());
     const dock = p.locator('.hx-deck-mdock');
     await expect(dock).toBeVisible({ timeout: 30_000 });
     await expect(dock.getByRole('button', { name: 'Comments' })).toContainText('1');
-    // The deck opens on the slide the show ended on (the second); the pager goes back to the first.
+    // The deck opens on that slide; the pager goes back to the first.
     await expect
       .poll(async () => (await frameOf(p)).locator('h1').textContent(), { timeout: 30_000 })
       .toBe(SLIDES[1].head);
@@ -318,6 +328,7 @@ test('9. on a phone the editor edits a text in a sheet, shows the notes in a she
     await expect(edit).toBeHidden();
 
     // The notes under the slide open in their sheet with the text.
+    await p.getByRole('button', { name: 'Notes under the slide' }).tap();
     await p.getByRole('button', { name: 'Notes for slide 1: edit' }).tap();
     const notes = p.getByRole('dialog', { name: 'Notes for slide 1' });
     await expect(notes).toBeVisible();
