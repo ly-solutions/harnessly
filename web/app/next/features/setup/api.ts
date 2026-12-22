@@ -231,6 +231,21 @@ export const withBase = (setup: ISetupView | null, base: IBaseView | null): ISet
   };
 };
 
+/**
+ * Whether a card hidden at `hidden` stays hidden at `hash` (both are hashes of withBase): the same list with nothing new
+ * left to set up. A tool that got installed since only makes the rest shorter, which is no reason to come back.
+ */
+export const staysHidden = (hidden: string, hash: string): boolean => {
+  if (hidden === hash) return true;
+  const [was, now] = [hidden.lastIndexOf('|'), hash.lastIndexOf('|')];
+  if (was < 0 || now < 0 || hidden.slice(0, was) !== hash.slice(0, now)) return false;
+  const known = hidden.slice(was + 1).split(',');
+  return hash
+    .slice(now + 1)
+    .split(',')
+    .every((id) => id === '' || known.includes(id));
+};
+
 export const loadBase = (machine: MachineId): Promise<PageOutcome<IBaseView>> =>
   getPage(path(machine, '/basepkg'), readBaseView, TIMEOUT_MS);
 

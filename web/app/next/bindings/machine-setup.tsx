@@ -1,6 +1,7 @@
 // The start page's «Настройка машины»: how the team's environment list is set up on the machine a new chat
 // starts on, read every few seconds while the page is visible, with «Повторить» and «Открыть сейф». A card that was
-// hidden stays hidden until the list changes; a card goes away, fading, once everything is done.
+// hidden stays hidden until the list changes (a tool that got installed only makes it shorter); a card goes away, fading,
+// once everything is done.
 import { useEffect, useEffectEvent, useMemo, useState } from 'react';
 import { pageClock } from '@/next/core/clock';
 import {
@@ -10,6 +11,7 @@ import {
   askSetupRun,
   loadBase,
   loadSetup,
+  staysHidden,
   withBase,
   type IBaseView,
   type ISetupView,
@@ -88,7 +90,8 @@ export const MachineSetup = ({
   const view = seen && seen.machine === machine ? seen.view : null;
   const doneKey = view?.done ? view.hash : '';
   const settledQuiet =
-    view !== null && (view.done || !view.allowed || view.items.length === 0 || view.hash === hidden);
+    view !== null &&
+    (view.done || !view.allowed || view.items.length === 0 || staysHidden(hidden, view.hash));
   const pollMs = settledQuiet ? SETUP_IDLE_POLL_MS : SETUP_POLL_MS;
 
   useEffect(() => {
@@ -139,7 +142,7 @@ export const MachineSetup = ({
     view !== null &&
     view.allowed &&
     view.items.length > 0 &&
-    view.hash !== hidden &&
+    !staysHidden(hidden, view.hash) &&
     (!view.done || (seen?.wasOpen === true && doneGone !== view.hash));
   // The card is built once per view: usePresence takes a new object for a new card, and a fresh one on every render
   // would make it set its state on every render (React #301, a white page).
