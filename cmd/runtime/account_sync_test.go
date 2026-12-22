@@ -19,9 +19,11 @@ import (
 	"github.com/ly-solutions/harnessly/internal/extproviders"
 	"github.com/ly-solutions/harnessly/internal/gate"
 	"github.com/ly-solutions/harnessly/internal/hubproto"
+	"github.com/ly-solutions/harnessly/internal/memsync"
 	"github.com/ly-solutions/harnessly/internal/providers"
 	"github.com/ly-solutions/harnessly/internal/secrets"
 	"github.com/ly-solutions/harnessly/internal/secrets/secretstest"
+	"github.com/ly-solutions/harnessly/internal/wire"
 )
 
 // syncHub is the machine agent's route to the hub's safe over one person's folder in kv.
@@ -340,6 +342,22 @@ func TestSyncNeverTouchesClaudeSignIns(t *testing.T) {
 	done := make(chan error, 1)
 	a, b := syncMachine(t, &syncHub{kv: kv}), syncMachine(t, &syncHub{kv: kv})
 	a.Home, b.Home = home, home
+	notes := &memoryHub{}
+	relay := memoryRelay(t, notes)
+	t.Setenv("CLAUDE_CONFIG_DIR", extra)
+	t.Setenv("RUNTIME_MEMORY_SYNC_URL", relay)
+	a.Secret, b.Secret = []byte("fixture-secret"), []byte("fixture-secret")
+	connBefore(t, a, "c1", "https://jira.example.com", connFixture)
+	app, appID := memoryClone(t, "app")
+	writeMemory(t, memoryFor(a), app, "MEMORY.md", "the app")
+	// Sign-ins somebody put beside the notes are no notes.
+	for _, name := range []string{".credentials.json", ".claude.json"} {
+		p := filepath.Join(memsync.MemoryDir(memoryFor(a).projects, app), name)
+		if err := syscall.Mkfifo(p, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		pipes = append(pipes, p)
+	}
 	token := "sk-ant-" + "oat01-" + strings.Repeat("y", 40)
 	go func() {
 		done <- func() error {
@@ -364,6 +382,29 @@ func TestSyncNeverTouchesClaudeSignIns(t *testing.T) {
 			if list, err := extProvidersFor(b).List(); err != nil || len(list) != 1 {
 				return errors.New("the account did not arrive")
 			}
+			for _, d := range []deps{a, b, a} {
+				if err := connectionsFor(d).Sync(); err != nil {
+					return err
+				}
+				m := memoryFor(d)
+				m.registry([]wire.Project{{Path: app}})
+				if err := m.round(ctx); err != nil {
+					return err
+				}
+				m.syncFolder(ctx, app, false)
+				if rep := m.byHand(ctx, ""); len(rep.Errors) != 0 {
+					return errors.New(strings.Join(rep.Errors, "; "))
+				}
+				if out := personSyncOf(d); out.Accounts == nil || out.Connections == nil || out.Memory == nil || out.Memory.State != syncOK {
+					return errors.New("not everything is told of")
+				}
+			}
+			if list, err := connectionsFor(b).List(); err != nil || len(list) != 1 {
+				return errors.New("the connection did not arrive")
+			}
+			if notes.note(appID, "MEMORY.md").Body != "the app" {
+				return errors.New("the note did not go")
+			}
 			return nil
 		}()
 	}()
@@ -383,14 +424,14 @@ func TestSyncNeverTouchesClaudeSignIns(t *testing.T) {
 	if len(logged) == 0 {
 		t.Fatal("nothing was logged: the check below says nothing")
 	}
-	for what, said := range map[string]string{"hub": string(raw), "log": string(logged)} {
+	for what, said := range map[string]string{"hub": string(raw), "log": string(logged), "memory": strings.Join(notes.bodies, "\n")} {
 		for _, no := range append([]string{token, ".claude", "credentials", home, "claude-sign-in"}, pipes...) {
 			if strings.Contains(said, no) {
 				t.Errorf("the %s has %q", what, no)
 			}
 		}
 	}
-	if strings.Contains(string(logged), "value-key-1") {
+	if strings.Contains(string(logged), "value-key-1") || strings.Contains(string(logged), connFixture) {
 		t.Error("the log has a key")
 	}
 }

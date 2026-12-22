@@ -6,7 +6,8 @@
 //
 // A sync is pull, then push, by the version of each note the machine saw last (kept in .harnessly-sync.json beside the
 // notes). A note changed on both sides is a conflict: the local note stays as it is and the other version lands beside
-// it as <name>.conflict-<version>.md, so both are kept. A failure leaves the local notes as they are.
+// it as <name>.conflict-<version>.md, so both are kept; until the copy is gone the note is neither sent nor replaced. A
+// failure leaves the local notes as they are.
 package memsync
 
 import (
@@ -36,7 +37,36 @@ type Client interface {
 	Put(ctx context.Context, put hubproto.MemoryPut) (hubproto.MemoryPutResult, error)
 }
 
-// HTTPClient calls POST <URL>/pull and <URL>/put, signed with the runtime's secret for the agent's memory relay.
+// Lister is a Client that also names the projects the hub keeps notes of. ErrNoList: this one, or its hub, cannot.
+type Lister interface {
+	Projects(ctx context.Context) ([]hubproto.MemoryProject, error)
+}
+
+var (
+	// ErrNoList: the hub or the machine's agent is of before the list of projects (or the hub keeps no memory at all:
+	// the next pull tells).
+	ErrNoList = errors.New("the hub does not name the projects it keeps notes of")
+	// ErrNotKept: the hub keeps no memory.
+	ErrNotKept = errors.New("the hub does not keep memory")
+)
+
+// StatusError is a refusal of the relay, with its words.
+type StatusError struct {
+	Code int
+	Text string
+}
+
+func (e *StatusError) Error() string { return e.Text }
+
+// notServed says whether the call is not there: the relay says 501 for a hub without it, a relay of before answers 404
+// to a call it does not know, and one a little older passes the hub's own 404 on in words.
+func notServed(err error) bool {
+	var e *StatusError
+	return errors.As(err, &e) && (e.Code == http.StatusNotFound || e.Code == http.StatusNotImplemented ||
+		e.Code == http.StatusBadGateway && strings.HasSuffix(e.Text, "(HTTP 404)"))
+}
+
+// HTTPClient calls POST <URL>/pull, <URL>/put and <URL>/projects, signed with the runtime's secret for the agent's memory relay.
 type HTTPClient struct {
 	URL    string
 	Secret []byte
@@ -68,21 +98,38 @@ func (c *HTTPClient) do(ctx context.Context, path string, body, out any) error {
 		if e.Error == "" {
 			e.Error = res.Status
 		}
-		return errors.New(e.Error)
+		return &StatusError{Code: res.StatusCode, Text: e.Error}
 	}
 	return json.NewDecoder(res.Body).Decode(out)
+}
+
+// kept is an error of a call every hub with memory serves.
+func kept(err error) error {
+	if notServed(err) {
+		return fmt.Errorf("%w: %w", ErrNotKept, err)
+	}
+	return err
+}
+
+func (c *HTTPClient) Projects(ctx context.Context) ([]hubproto.MemoryProject, error) {
+	var out hubproto.MemoryProjects
+	err := c.do(ctx, "/projects", map[string]any{}, &out)
+	if notServed(err) {
+		return nil, ErrNoList
+	}
+	return out.Projects, err
 }
 
 func (c *HTTPClient) Pull(ctx context.Context, projects []string) ([]hubproto.MemoryNote, error) {
 	var out hubproto.MemoryNotes
 	err := c.do(ctx, "/pull", hubproto.MemoryPull{Projects: projects}, &out)
-	return out.Notes, err
+	return out.Notes, kept(err)
 }
 
 func (c *HTTPClient) Put(ctx context.Context, put hubproto.MemoryPut) (hubproto.MemoryPutResult, error) {
 	var out hubproto.MemoryPutResult
 	err := c.do(ctx, "/put", put, &out)
-	return out, err
+	return out, kept(err)
 }
 
 // StateFile is the file beside the notes that keeps the project id and the version of each note seen last.
@@ -94,6 +141,18 @@ const TrashDir = ".harnessly-sync-trash"
 type state struct {
 	Project string            `json:"project"`
 	Seen    map[string]string `json:"seen"`
+	// Person is whose memory the folder was synced with last (the hub's tag), "" when the hub could not say. Foreign: the
+	// notes were here when the machine became somebody else's.
+	Person  string `json:"person,omitempty"`
+	Foreign bool   `json:"foreign,omitempty"`
+}
+
+// Held says whether a folder has the notes of somebody who is not person ("": the hub cannot say who the owner is).
+func Held(dir, person string) bool { return readState(dir).heldFor(person) }
+
+// heldFor says whether the folder has another person's notes: they do not go into this one's memory by themselves.
+func (st state) heldFor(person string) bool {
+	return st.Foreign || st.Person != "" && person != "" && st.Person != person
 }
 
 // Project is a memory folder and the id it syncs under.
@@ -120,9 +179,27 @@ type Report struct {
 	Conflicts []Conflict `json:"conflicts"`
 	// Errors are the failures; the local notes they touch are as they were.
 	Errors []string `json:"errors"`
+	// Held are the projects whose folder has the notes of the machine's previous owner: nothing went or came.
+	Held []string `json:"held,omitempty"`
+
+	err error
 }
 
-func newReport(now time.Time) Report {
+// Err is the first failure of a call to the hub, nil when the hub answered them all.
+func (r Report) Err() error { return r.err }
+
+// Add takes what another sync did into the report.
+func (r *Report) Add(o Report) {
+	r.At, r.Projects = o.At, r.Projects+o.Projects
+	r.Pulled, r.Pushed, r.Deleted = append(r.Pulled, o.Pulled...), append(r.Pushed, o.Pushed...), append(r.Deleted, o.Deleted...)
+	r.Conflicts, r.Errors, r.Held = append(r.Conflicts, o.Conflicts...), append(r.Errors, o.Errors...), append(r.Held, o.Held...)
+	if r.err == nil {
+		r.err = o.err
+	}
+}
+
+// NewReport is a report of nothing yet.
+func NewReport(now time.Time) Report {
 	return Report{At: now, Pulled: []string{}, Pushed: []string{}, Deleted: []string{}, Conflicts: []Conflict{}, Errors: []string{}}
 }
 
@@ -319,14 +396,79 @@ func conflictName(name, version string) string {
 	return strings.TrimSuffix(name, ".md") + ".conflict-" + v + ".md"
 }
 
+// copyOf is the note a conflict copy is of, and the start of the version it holds.
+func copyOf(name string) (note, version string) {
+	i := strings.LastIndex(name, ".conflict-")
+	if i < 0 {
+		return "", ""
+	}
+	return name[:i] + ".md", strings.TrimSuffix(name[i+len(".conflict-"):], ".md")
+}
+
+// unmerged are the conflict copies of a folder that wait to be merged, by note: the note was seen last at the version
+// the copy holds. A copy somebody left lying after its note went on holds nothing.
+func unmerged(dir string, st state) map[string]string {
+	entries, _ := os.ReadDir(dir)
+	out := map[string]string{}
+	for _, e := range entries {
+		if !e.Type().IsRegular() || !IsConflictCopy(e.Name()) {
+			continue
+		}
+		if note, v := copyOf(e.Name()); v != "" && strings.HasPrefix(st.Seen[note], v) {
+			out[note] = e.Name()
+		}
+	}
+	return out
+}
+
+// Unmerged are the conflicts of a project's folder that nobody merged yet.
+func Unmerged(p Project) []Conflict {
+	var out []Conflict
+	st := readState(p.Dir)
+	for note, cp := range unmerged(p.Dir, st) {
+		if raw, err := os.ReadFile(filepath.Join(p.Dir, note)); err == nil && hubproto.MemoryVersion(string(raw)) == st.Seen[note] {
+			// The note is the hub's own: the copy only repeats it.
+			continue
+		}
+		out = append(out, Conflict{Project: p.ID, Name: note, Copy: cp})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
+// Look is what a folder holds now: how many notes, and a mark that changes when a note or a conflict copy does. It
+// reads no note.
+func Look(dir string) (notes int, mark string) {
+	entries, _ := os.ReadDir(dir)
+	var b strings.Builder
+	for _, e := range entries {
+		if !e.Type().IsRegular() || !hubproto.MemoryNameOK(e.Name()) {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil {
+			continue
+		}
+		if !IsConflictCopy(e.Name()) {
+			notes++
+		}
+		fmt.Fprintf(&b, "%s %d %d\n", e.Name(), info.Size(), info.ModTime().UnixNano())
+	}
+	return notes, hubproto.MemoryVersion(b.String())
+}
+
 // IsConflictCopy says whether name is a copy a sync made of the other version of a note.
 func IsConflictCopy(name string) bool { return strings.Contains(name, ".conflict-") }
 
-// Syncer syncs memory folders through a Client; one sync at a time.
+// Syncer syncs memory folders through a Client; one sync of a folder at a time.
 type Syncer struct {
 	Client Client
 	Now    func() time.Time
-	mu     sync.Mutex
+	// Refuse says why a note's text must not leave the machine; nil: every note may.
+	Refuse func(body string) error
+
+	mu   sync.Mutex
+	busy map[string]chan struct{}
 }
 
 func (s *Syncer) now() time.Time {
@@ -336,15 +478,50 @@ func (s *Syncer) now() time.Time {
 	return time.Now()
 }
 
+// hold waits for a folder until ctx ends; the answer lets it go.
+func (s *Syncer) hold(ctx context.Context, dir string) (func(), error) {
+	s.mu.Lock()
+	if s.busy == nil {
+		s.busy = map[string]chan struct{}{}
+	}
+	c := s.busy[dir]
+	if c == nil {
+		c = make(chan struct{}, 1)
+		s.busy[dir] = c
+	}
+	s.mu.Unlock()
+	select {
+	case c <- struct{}{}:
+		return func() { <-c }, nil
+	case <-ctx.Done():
+		return nil, fmt.Errorf("another sync of this folder is on its way: %w", ctx.Err())
+	}
+}
+
+// For is whose memory a sync is of.
+type For struct {
+	// Person is the hub's tag of the machine's owner; "" when it cannot say.
+	Person string
+	// Claim: the person asked for this very folder, so the notes a previous owner left in it go into their memory.
+	Claim bool
+}
+
 // Sync pulls and pushes the notes of the projects. A project whose pull fails is left as it is.
 func (s *Syncer) Sync(ctx context.Context, projects []Project) Report {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	rep := newReport(s.now())
+	return s.SyncFor(ctx, projects, For{})
+}
+
+// SyncFor is Sync for a known person: a folder with another person's notes is left alone, unless it is claimed.
+func (s *Syncer) SyncFor(ctx context.Context, projects []Project, who For) Report {
+	rep := NewReport(s.now())
 	byID := map[string][]Project{}
 	ids := []string{}
 	for _, p := range projects {
 		if p.ID == "" || !hubproto.MemoryProjectOK(p.ID) {
+			continue
+		}
+		if !who.Claim && readState(p.Dir).heldFor(who.Person) {
+			rep.Held = append(rep.Held, p.ID)
 			continue
 		}
 		if _, ok := byID[p.ID]; !ok {
@@ -360,9 +537,26 @@ func (s *Syncer) Sync(ctx context.Context, projects []Project) Report {
 	if len(ids) == 0 {
 		return rep
 	}
+	// The folders are held from before the pull: what it brings is not older than what another sync did meanwhile.
+	for _, id := range ids {
+		var free []Project
+		for _, p := range byID[id] {
+			release, err := s.hold(ctx, p.Dir)
+			if err != nil {
+				rep.fail(p.ID, err)
+				continue
+			}
+			defer release()
+			free = append(free, p)
+		}
+		byID[id] = free
+	}
+	if rep.err != nil {
+		return rep
+	}
 	notes, err := s.Client.Pull(ctx, ids)
 	if err != nil {
-		rep.Errors = append(rep.Errors, "pull: "+err.Error())
+		rep.fail("pull", err)
 		return rep
 	}
 	remote := map[string]map[string]hubproto.MemoryNote{}
@@ -374,20 +568,62 @@ func (s *Syncer) Sync(ctx context.Context, projects []Project) Report {
 	}
 	for _, id := range ids {
 		for _, p := range byID[id] {
-			s.syncDir(ctx, p, remote[id], &rep)
+			s.syncDir(ctx, p, who, remote[id], &rep)
 		}
 	}
 	return rep
 }
 
-func (s *Syncer) syncDir(ctx context.Context, p Project, remote map[string]hubproto.MemoryNote, rep *Report) {
+func (r *Report) fail(what string, err error) {
+	r.Errors = append(r.Errors, what+": "+err.Error())
+	if r.err == nil {
+		r.err = err
+	}
+}
+
+// Disown marks every memory folder under projectsDir that was not synced for person: the machine is theirs now, the
+// notes in it are the previous owner's.
+func (s *Syncer) Disown(ctx context.Context, projectsDir, person string) error {
+	dirs, _ := filepath.Glob(filepath.Join(projectsDir, "*", "memory"))
+	for _, dir := range dirs {
+		release, err := s.hold(ctx, dir)
+		if err != nil {
+			return err
+		}
+		err = func() error {
+			defer release()
+			st := readState(dir)
+			if notes, _ := Look(dir); st.Foreign || notes == 0 && st.Project == "" || st.Person != "" && st.Person == person {
+				return nil
+			}
+			st.Foreign = true
+			return writeState(dir, st)
+		}()
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Syncer) syncDir(ctx context.Context, p Project, who For, remote map[string]hubproto.MemoryNote, rep *Report) {
 	label := func(name string) string { return p.ID + " " + name }
 	fail := func(name string, err error) { rep.Errors = append(rep.Errors, label(name)+": "+err.Error()) }
+	if _, err := os.Stat(p.Dir); errors.Is(err, os.ErrNotExist) {
+		live := false
+		for _, n := range remote {
+			live = live || !n.Deleted
+		}
+		if !live {
+			// No notes on either side: no folder is made for them.
+			return
+		}
+	}
 	if err := os.MkdirAll(p.Dir, 0o700); err != nil {
 		fail("", err)
 		return
 	}
-	local, held, err := localNotes(p.Dir)
+	local, odd, err := localNotes(p.Dir)
 	if err != nil {
 		fail("", err)
 		return
@@ -397,18 +633,26 @@ func (s *Syncer) syncDir(ctx context.Context, p Project, remote map[string]hubpr
 		// The folder now belongs to another project (a new remote): what it saw of the old one says nothing.
 		st.Seen = map[string]string{}
 	}
+	if st.heldFor(who.Person) {
+		// Claimed: what was seen of the other person's memory says nothing of this one's.
+		st.Seen, st.Foreign, st.Person = map[string]string{}, false, ""
+	}
 	st.Project = p.ID
+	if who.Person != "" {
+		st.Person = who.Person
+	}
+	waits := unmerged(p.Dir, st)
 	names := map[string]bool{}
 	for n := range local {
+		names[n] = true
+	}
+	for n := range odd {
 		names[n] = true
 	}
 	for n := range remote {
 		if !IsConflictCopy(n) {
 			names[n] = true
 		}
-	}
-	for n := range held {
-		names[n] = true
 	}
 	sorted := make([]string, 0, len(names))
 	for n := range names {
@@ -435,12 +679,18 @@ func (s *Syncer) syncDir(ctx context.Context, p Project, remote map[string]hubpr
 		if pushHeld {
 			return
 		}
+		if s.Refuse != nil && !put.Delete {
+			if err := s.Refuse(put.Body); err != nil {
+				fail(name, err)
+				return
+			}
+		}
 		put.Project, put.Name = p.ID, name
 		res, err := s.Client.Put(ctx, put)
 		switch {
 		case err != nil:
 			pushHeld = true
-			fail(name, err)
+			rep.fail(label(name), err)
 		case res.Conflict != nil:
 			if res.Conflict.Deleted {
 				// Deleted elsewhere while edited here: the edit wins over the delete next time.
@@ -459,10 +709,10 @@ func (s *Syncer) syncDir(ctx context.Context, p Project, remote map[string]hubpr
 	}
 	for _, name := range sorted {
 		if ctx.Err() != nil {
-			fail(name, ctx.Err())
+			rep.fail(label(name), ctx.Err())
 			break
 		}
-		if err := held[name]; err != nil {
+		if err := odd[name]; err != nil {
 			// Neither deleted here nor replaced by the other version: it stays until it can sync again.
 			if _, known := remote[name]; known || !errors.Is(err, errNotRegular) {
 				fail(name, err)
@@ -476,6 +726,15 @@ func (s *Syncer) syncDir(ctx context.Context, p Project, remote map[string]hubpr
 		}
 		base := st.Seen[name]
 		r, there := remote[name]
+		if cp, ok := waits[name]; ok && !(here && there && h == r.Version) {
+			// Nobody merged the two versions yet: neither side is given the other's.
+			k := Conflict{Project: p.ID, Name: name, Copy: cp}
+			if r.Version == base {
+				k.Machine = r.Machine
+			}
+			rep.Conflicts = append(rep.Conflicts, k)
+			continue
+		}
 		switch {
 		case !here && !there:
 			delete(st.Seen, name)

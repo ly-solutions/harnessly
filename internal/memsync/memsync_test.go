@@ -3,11 +3,14 @@ package memsync
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ly-solutions/harnessly/internal/hubproto"
 )
@@ -127,13 +130,212 @@ func TestNoteReachesAnotherMachineAndConflictsKeepBoth(t *testing.T) {
 	if got := read(t, db, rep.Conflicts[0].Copy); got != "from a\n" {
 		t.Fatalf("the other version: %q", got)
 	}
-	// Resolved by keeping b's: the next sync pushes it over a's (the copy stays local), and a gets it.
-	if rep := b.Sync(ctx, []Project{{project, db}}); len(rep.Pushed) != 1 || len(hub.notes) != 2 {
+	// Nobody merged them yet: three syncs in a row send nothing, take nothing and say it again.
+	cp := rep.Conflicts[0].Copy
+	write(t, da, "deploy.md", "from a again\n")
+	for i := range 3 {
+		if i == 1 {
+			a.Sync(ctx, []Project{{project, da}})
+		}
+		rep := b.Sync(ctx, []Project{{project, db}})
+		if len(rep.Pushed)+len(rep.Pulled) != 0 || len(rep.Conflicts) != 1 || rep.Conflicts[0].Copy != cp || read(t, db, "deploy.md") != "from b\n" {
+			t.Fatalf("sync %d with the copy there: %+v", i, rep)
+		}
+	}
+	if got := Unmerged(Project{project, db}); len(got) != 1 || got[0].Name != "deploy.md" || got[0].Copy != cp {
+		t.Fatalf("Unmerged: %+v", got)
+	}
+	if got := hub.notes[project+"/deploy.md"]; got.Body != "from a again\n" {
+		t.Fatalf("the hub has %+v", got)
+	}
+	// Merged, but the note went on elsewhere: a new conflict with the newer version, never a lost one.
+	os.Remove(filepath.Join(db, cp))
+	write(t, db, "deploy.md", "from a and b\n")
+	rep = b.Sync(ctx, []Project{{project, db}})
+	if len(rep.Conflicts) != 1 || rep.Conflicts[0].Copy == cp || read(t, db, rep.Conflicts[0].Copy) != "from a again\n" {
+		t.Fatalf("a further change: %+v", rep)
+	}
+	// Merged for good: it goes up over the version the copy came from, and a gets it.
+	os.Remove(filepath.Join(db, rep.Conflicts[0].Copy))
+	if rep := b.Sync(ctx, []Project{{project, db}}); len(rep.Pushed) != 1 || len(rep.Conflicts) != 0 || len(hub.notes) != 2 {
 		t.Fatalf("after the merge: %+v %v", rep, hub.notes)
 	}
 	a.Sync(ctx, []Project{{project, da}})
-	if got := read(t, da, "deploy.md"); got != "from b\n" {
+	if got := read(t, da, "deploy.md"); got != "from a and b\n" {
 		t.Fatalf("after the merge a reads %q", got)
+	}
+}
+
+// Both sides became the same note: the copy holds nothing. Nor does one that was left after its note went on.
+func TestACopyOfNoConflictHoldsNothing(t *testing.T) {
+	hub := newHub()
+	a, b := &Syncer{Client: machine{hub, "a"}}, &Syncer{Client: machine{hub, "b"}}
+	da, db := t.TempDir(), t.TempDir()
+	ctx := context.Background()
+	write(t, da, "n.md", "from a")
+	a.Sync(ctx, []Project{{project, da}})
+	write(t, db, "n.md", "from b")
+	if rep := b.Sync(ctx, []Project{{project, db}}); len(rep.Conflicts) != 1 {
+		t.Fatalf("%+v", rep)
+	}
+	write(t, db, "n.md", "from a")
+	if rep := b.Sync(ctx, []Project{{project, db}}); len(rep.Conflicts) != 0 || len(Unmerged(Project{project, db})) != 0 {
+		t.Fatalf("equal on both sides: %+v", rep)
+	}
+	write(t, da, "n.md", "from a, more")
+	a.Sync(ctx, []Project{{project, da}})
+	write(t, da, "n.conflict-00000000.md", "somebody's old copy")
+	write(t, da, "n.md", "from a, and more")
+	if rep := a.Sync(ctx, []Project{{project, da}}); len(rep.Pushed) != 1 || len(rep.Conflicts) != 0 {
+		t.Fatalf("an old copy: %+v", rep)
+	}
+}
+
+// A new machine never takes a note away: an empty folder without a state is no list of deletions, and a note that
+// cannot be read is not a deleted one.
+func TestAbsenceDeletesNothing(t *testing.T) {
+	hub := newHub()
+	a, b := &Syncer{Client: machine{hub, "a"}}, &Syncer{Client: machine{hub, "b"}}
+	da, db := t.TempDir(), t.TempDir()
+	ctx := context.Background()
+	for _, n := range []string{"one.md", "two.md", "three.md"} {
+		write(t, da, n, n)
+	}
+	a.Sync(ctx, []Project{{project, da}})
+	if rep := b.Sync(ctx, []Project{{project, db}}); len(rep.Pulled) != 3 || len(rep.Deleted) != 0 {
+		t.Fatalf("a new machine: %+v", rep)
+	}
+	// The whole folder is gone, its state too: as a new machine.
+	os.RemoveAll(da)
+	if rep := a.Sync(ctx, []Project{{project, da}}); len(rep.Pulled) != 3 || len(rep.Deleted) != 0 {
+		t.Fatalf("a lost folder: %+v", rep)
+	}
+	// Too long to sync, and not a file any more: there, but not a note to send. The hub keeps what it has.
+	write(t, db, "one.md", string(make([]byte, hubproto.MemoryMaxNote+1)))
+	os.Remove(filepath.Join(db, "two.md"))
+	if err := os.Symlink(filepath.Join(db, "nowhere"), filepath.Join(db, "two.md")); err != nil {
+		t.Fatal(err)
+	}
+	rep := b.Sync(ctx, []Project{{project, db}})
+	if len(rep.Errors) != 2 || len(rep.Deleted) != 0 || rep.Err() != nil {
+		t.Fatalf("notes that cannot be read: %+v", rep)
+	}
+	for k, n := range hub.notes {
+		if n.Deleted {
+			t.Fatalf("%s was deleted", k)
+		}
+	}
+	// No notes on either side: no folder is made.
+	none := filepath.Join(t.TempDir(), "p", "memory")
+	if rep := b.Sync(ctx, []Project{{"git:example.com/acme/none", none}}); len(rep.Errors) != 0 {
+		t.Fatalf("%+v", rep)
+	}
+	if _, err := os.Stat(none); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("an empty memory folder was made: %v", err)
+	}
+}
+
+// The notes a machine's previous owner left do not go into the new one's memory until they ask for that folder.
+func TestAnotherPersonsNotesWait(t *testing.T) {
+	ann, bob := newHub(), newHub()
+	ctx := context.Background()
+	projects := t.TempDir()
+	synced, never := MemoryDir(projects, "/src/app"), MemoryDir(projects, "/src/lib")
+	write(t, synced, "n.md", "ann's")
+	write(t, never, "m.md", "ann's too")
+	p := []Project{{project, synced}}
+	s := &Syncer{Client: machine{ann, "a"}}
+	if rep := s.SyncFor(ctx, p, For{Person: "ann"}); len(rep.Pushed) != 1 {
+		t.Fatalf("%+v", rep)
+	}
+	s = &Syncer{Client: machine{bob, "a"}}
+	if err := s.Disown(ctx, projects, "bob"); err != nil {
+		t.Fatal(err)
+	}
+	both := append(p, Project{"git:example.com/acme/lib", never})
+	for _, who := range []For{{Person: "bob"}, {}} {
+		if rep := s.SyncFor(ctx, both, who); len(rep.Held) != 2 || len(rep.Pushed) != 0 || len(bob.notes) != 0 {
+			t.Fatalf("%+v: %+v", who, rep)
+		}
+	}
+	if !Held(never, "bob") {
+		t.Fatal("not marked")
+	}
+	bob.notes[project+"/n.md"] = hubproto.MemoryNote{Project: project, Name: "n.md", Deleted: true, Version: hubproto.MemoryTombstone}
+	if rep := s.SyncFor(ctx, p, For{Person: "bob", Claim: true}); len(rep.Pushed) != 1 || len(rep.Deleted) != 0 || Held(synced, "bob") {
+		t.Fatalf("claimed: %+v", rep)
+	}
+	if rep := s.SyncFor(ctx, both, For{Person: "bob"}); len(rep.Held) != 1 {
+		t.Fatalf("the other folder: %+v", rep)
+	}
+}
+
+type slowClient struct {
+	machine
+	in, out chan struct{}
+}
+
+func (c slowClient) Pull(ctx context.Context, projects []string) ([]hubproto.MemoryNote, error) {
+	if projects[0] == project {
+		c.in <- struct{}{}
+		<-c.out
+	}
+	return c.machine.Pull(ctx, projects)
+}
+
+// A sync that hangs holds its own folder only, and nobody waits for that one longer than they said.
+func TestASlowSyncHoldsItsFolderOnly(t *testing.T) {
+	c := slowClient{machine{newHub(), "a"}, make(chan struct{}), make(chan struct{})}
+	s := &Syncer{Client: c}
+	d1, d2 := t.TempDir(), t.TempDir()
+	write(t, d2, "n.md", "x")
+	done := make(chan Report)
+	go func() { done <- s.Sync(context.Background(), []Project{{project, d1}}) }()
+	<-c.in
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if rep := s.Sync(ctx, []Project{{project, d1}}); !errors.Is(rep.Err(), context.DeadlineExceeded) {
+		t.Fatalf("the same folder: %+v", rep)
+	}
+	if rep := s.Sync(context.Background(), []Project{{"git:example.com/acme/lib", d2}}); len(rep.Pushed) != 1 {
+		t.Fatalf("another folder: %+v", rep)
+	}
+	close(c.out)
+	<-done
+}
+
+// The answers of the relay: a hub or an agent without the list of projects, a hub without memory, and a refusal.
+func TestRelayAnswers(t *testing.T) {
+	code, body := 0, ""
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(code)
+		_, _ = w.Write([]byte(body))
+	}))
+	defer srv.Close()
+	c := &HTTPClient{URL: srv.URL, Secret: []byte("fixture")}
+	ctx := context.Background()
+	for _, x := range []struct {
+		code         int
+		body         string
+		noList, none bool
+	}{
+		{http.StatusNotFound, `{"error":"not found"}`, true, true},
+		{http.StatusNotImplemented, `{"error":"no"}`, true, true},
+		{http.StatusBadGateway, `{"error":"Not found (HTTP 404)"}`, true, true},
+		{http.StatusBadGateway, `{"error":"the hub does not answer"}`, false, false},
+		{http.StatusServiceUnavailable, `{"error":"off"}`, false, false},
+	} {
+		code, body = x.code, x.body
+		if _, err := c.Projects(ctx); err == nil || errors.Is(err, ErrNoList) != x.noList {
+			t.Errorf("%d %s: projects: %v", x.code, x.body, err)
+		}
+		if _, err := c.Pull(ctx, []string{project}); err == nil || errors.Is(err, ErrNotKept) != x.none {
+			t.Errorf("%d %s: pull: %v", x.code, x.body, err)
+		}
+	}
+	code, body = http.StatusOK, `{"projects":[{"id":"git:example.com/acme/app","notes":2,"updatedAt":5}]}`
+	if got, err := c.Projects(ctx); err != nil || len(got) != 1 || got[0].Notes != 2 {
+		t.Errorf("%+v %v", got, err)
 	}
 }
 
@@ -189,7 +391,18 @@ func TestOnlyNotesSync(t *testing.T) {
 	write(t, da, "note.md", "x")
 	write(t, da, "secret.env", "x")
 	write(t, da, ".hidden.md", "x")
-	a.Sync(context.Background(), []Project{{project, da}, {"", t.TempDir()}})
+	write(t, da, ".credentials.json", "x")
+	write(t, da, ".claude.json", "x")
+	write(t, da, "token.md", "a sign-in")
+	a.Refuse = func(body string) error {
+		if body == "a sign-in" {
+			return errors.New("it has a sign-in")
+		}
+		return nil
+	}
+	if rep := a.Sync(context.Background(), []Project{{project, da}, {"", t.TempDir()}}); len(rep.Errors) != 1 {
+		t.Fatalf("%+v", rep)
+	}
 	if len(hub.notes) != 1 {
 		t.Fatalf("synced more than notes: %v", hub.notes)
 	}

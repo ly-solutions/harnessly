@@ -132,7 +132,7 @@ type runtimeGate struct {
 	// safe is not the hub's.
 	accounts func(ctx context.Context)
 	// connections and memory do the same for the connections (connections_sync.go) and the notes of the agents
-	// (routes_memory.go); nil where there is nothing to follow.
+	// (memory_follow.go); nil where there is nothing to follow.
 	connections func(ctx context.Context)
 	memory      func(ctx context.Context)
 	*gate.Gate
@@ -586,6 +586,7 @@ func build(cfg gate.Config) (*runtimeGate, error) {
 	f.Add(peerRoutes(d, ref.c)...)
 	f.Add(builderRoutes(d)...)
 	f.Add(memoryRoutes(d)...)
+	f.Add(personSyncRoutes(d)...)
 	f.Add(routinesRoutes(d)...)
 	f.Add(devicesRoutes(d)...)
 	f.Add(ref.c.desktopModeRoute(d))
@@ -696,6 +697,9 @@ func build(cfg gate.Config) (*runtimeGate, error) {
 	}
 	if cs := connectionsFor(d); connSyncView(d, cs) != nil {
 		rg.connections = cs.Run
+	}
+	if m := memoryFor(d); m != nil {
+		rg.memory = m.run
 	}
 	if checkOn {
 		rg.update = checker

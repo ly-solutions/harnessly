@@ -16,7 +16,7 @@ import (
 )
 
 // What follows the person to all their machines — the API accounts (profile_providers.go), the connections
-// (connections_sync.go) and the memory of the projects (routes_memory.go) — has one kind of switch and is told of in one
+// (connections_sync.go) and the memory of the projects (memory_follow.go) — has one kind of switch and is told of in one
 // shape, on the pages, in the settings and in the CLI.
 
 // followSwitch is the switch of one of them. It is on unless somebody said otherwise: the operator of the machine by
