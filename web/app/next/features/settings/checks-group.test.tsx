@@ -31,6 +31,34 @@ describe('ChecksGroup', () => {
     expect(container.textContent).toBe('');
   });
 
+  it("words an agent's trouble with its name, and never as an alarm what is only good to know", () => {
+    const { rerender, container } = render(
+      <ChecksGroup
+        checks={[
+          check({ id: 'agent_proxy_codex', ok: false, title: 'Codex', detail: 'chatgpt.com: 407' }),
+          check({ id: 'agent_login_claude', ok: true, title: 'Claude Code' }),
+        ]}
+        fixing={null}
+        onCopy={vi.fn()}
+        onFix={vi.fn()}
+      />,
+    );
+    expect(screen.getByText('The proxy refuses Codex')).toBeTruthy();
+    expect(screen.getByText('chatgpt.com: 407')).toBeTruthy();
+    expect(container.textContent).not.toContain('Claude Code');
+    rerender(
+      <ChecksGroup
+        checks={[check({ id: 'agent_cli_new_claude', title: 'Claude Code', detail: '9.0.0 > 2.1.341' })]}
+        fixing={null}
+        onCopy={vi.fn()}
+        onFix={vi.fn()}
+      />,
+    );
+    expect(screen.getByText('Claude Code is newer than harnessly was tested with')).toBeTruthy();
+    expect(screen.getByText('Everything works. This is only good to know.')).toBeTruthy();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
   it('shows only what is wrong, its command, and copies it', () => {
     const onCopy = vi.fn();
     render(

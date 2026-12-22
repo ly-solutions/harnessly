@@ -1,10 +1,11 @@
 // «Проверка машины» of «General»: only what is not in order on the machine, each with what was seen, the command that
 // puts it right and a button that copies it; «Исправить» where the runtime can do it itself without root. Nothing is
-// drawn while everything is in order.
+// drawn while everything is in order, except a quiet word about an agent newer than the tested versions.
 import { Group, SetButton, Spin } from '@/next/features/settings/rows';
 import {
   installActionOfCheck,
-  isKnownCheck,
+  isNoteCheck,
+  wordsOfCheck,
   type IMachineCheck,
 } from '@/next/features/settings/machine-checks';
 import { t } from '@/next/i18n';
@@ -19,8 +20,14 @@ export interface IChecksGroupProps {
   onInstall?: (id: string, fallbackCommand?: string) => void;
 }
 
-const label = (c: IMachineCheck) => (isKnownCheck(c.id) ? t(`next.settings.checks.${c.id}`) : c.title);
-const hint = (c: IMachineCheck) => (isKnownCheck(c.id) ? t(`next.settings.checks.${c.id}.hint`) : null);
+const label = (c: IMachineCheck) => {
+  const words = wordsOfCheck(c.id);
+  return words ? t(`next.settings.checks.${words.key}`, { agent: words.agent }) : c.title;
+};
+const hint = (c: IMachineCheck) => {
+  const words = wordsOfCheck(c.id);
+  return words ? t(`next.settings.checks.${words.key}.hint`, { agent: words.agent }) : null;
+};
 
 const CheckRow = ({
   check,
@@ -72,10 +79,14 @@ const CheckRow = ({
 
 const ChecksGroup = ({ checks, fixing, installingIds, onCopy, onFix, onInstall }: IChecksGroupProps) => {
   const failing = checks.filter((c) => !c.ok);
-  if (failing.length === 0) return null;
+  const notes = checks.filter(isNoteCheck);
+  if (failing.length + notes.length === 0) return null;
   return (
-    <Group title={t('next.settings.checks.title')} foot={t('next.settings.checks.foot')}>
-      {failing.map((check) => (
+    <Group
+      title={t('next.settings.checks.title')}
+      foot={t(failing.length > 0 ? 'next.settings.checks.foot' : 'next.settings.checks.footNote')}
+    >
+      {[...failing, ...notes].map((check) => (
         <CheckRow
           key={check.id}
           check={check}

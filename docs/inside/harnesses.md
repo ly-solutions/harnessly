@@ -78,3 +78,20 @@ Each CLI words the same trouble its own way. One reading turns the words into a 
 | The model is overloaded or answers 5xx | yes | yes | yes | wait a minute, «Retry turn» |
 | The conversation does not fit | yes | yes | yes | `/compact` or a new chat |
 | The model is not there for the account | yes | yes | yes | choose another one |
+
+### What the machine checks
+
+Settings → General → «Machine check» names what keeps the agents from working, before a chat runs into it.
+
+| | Claude Code | Codex | Antigravity | The next step |
+| --- | --- | --- | --- | --- |
+| No agent is installed | yes | yes | yes, when it is turned on | «Install» |
+| No agent is signed in | yes | yes | yes, when it is turned on | the command, or Settings → Providers. One signed-out agent beside a signed-in one is no fault, and neither is a machine with a connection of your own |
+| Older than the tested versions | yes | no: its screens are not kept by version | no: no screen is read | «Fix» puts the newest version in place |
+| Newer than the tested versions | a quiet note, never an alarm | no, the same | no, the same | nothing, or update harnessly |
+| Its update did not go in | yes | yes | no: harnessly does not update it | «Fix» |
+| Its model does not answer from here | yes | yes | no: its address is not documented | network, proxy or filter, each with its own words |
+
+The last row is looked at the way the agent goes: with the environment of the login shell, its env files and its
+settings. It is skipped for an agent that goes to an address of your own, and for one that has answered in the last 15
+minutes: an agent that works is never called cut off. `RUNTIME_AGENT_NETWORK_CHECK=off` turns it off.

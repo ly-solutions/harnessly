@@ -126,6 +126,7 @@ and the kill switch are in [hub/machine.md](hub/machine.md).
 | `RUNTIME_TMUX_BIN` | the tmux program the runtime runs (default: the first `tmux` on an absolute `PATH` entry that is a program, not a guard script) |
 | `RUNTIME_CODEX_MEMORY` | `off`, `0` or `false` starts Codex chats without the memory feature this runtime turns on by default; a `features.memories` in the person's own `config.toml` wins |
 | `RUNTIME_CLI_AUTOUPDATE` | `off` leaves the Claude Code and Codex programs alone: the runtime then does not install new versions beside the running one |
+| `RUNTIME_AGENT_NETWORK_CHECK` | `off`, `0` or `false` keeps the machine check from looking whether the models of Claude Code and Codex answer from this machine. The look is one connection to `api.anthropic.com`, `chatgpt.com` or `api.openai.com` when the Settings page opens, with no key and nothing about the person; it is not made for an agent that goes to an address of your own or that has answered in the last 15 minutes |
 | `RUNTIME_MACHINE_NAME`, `RUNTIME_FLEET_ID` | the machine's display name for messages between machines (default the host name) and the id the fleet's gateway knows it by (default the host name made of lowercase letters, digits and dashes) |
 | `RUNTIME_EVAL_NOTICE_FIRST` | `1` answers a choice the agent asks the person with its first option; for an evaluation stand where nobody answers |
 

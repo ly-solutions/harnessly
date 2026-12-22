@@ -19,12 +19,14 @@ import (
 
 	"github.com/ly-solutions/harnessly/internal/agentbrowser/provision"
 	"github.com/ly-solutions/harnessly/internal/agentlogin"
+	"github.com/ly-solutions/harnessly/internal/agentnet"
 	"github.com/ly-solutions/harnessly/internal/agents"
 	"github.com/ly-solutions/harnessly/internal/agents/cliupdate"
 	"github.com/ly-solutions/harnessly/internal/apps"
 	"github.com/ly-solutions/harnessly/internal/basepkg"
 	"github.com/ly-solutions/harnessly/internal/extproviders"
 	"github.com/ly-solutions/harnessly/internal/gate"
+	"github.com/ly-solutions/harnessly/internal/hubproto"
 	"github.com/ly-solutions/harnessly/internal/preflight"
 	"github.com/ly-solutions/harnessly/internal/preview"
 	"github.com/ly-solutions/harnessly/internal/selfupdate"
@@ -104,6 +106,12 @@ type machineProbe struct {
 	// LaunchEnvUndeclared: the machine is a hub's and its deployment has not said which variables of its own a
 	// provider's launch may not set (extproviders.ReservedPrefixesEnv; set and empty says "none").
 	LaunchEnvUndeclared func() bool
+	// Connected says the person has a connection of their own beside the agents' accounts (agent_checks.go).
+	Connected func() bool
+	// Answered says an agent finished a turn since then: its way to the model is open.
+	Answered func(cli string, since time.Time) bool
+	// Net looks whether a model's address answers through a proxy (nil for direct); nil leaves the network unchecked.
+	Net func(ctx context.Context, cli, host string, light bool, proxy *agentnet.ProxyURL) hubproto.ProviderCheck
 	// RunLogin runs a shell script in the account's login shell (used by install:* fixes).
 	RunLogin func(ctx context.Context, script string, extraEnv ...string) (preflight.LoginResult, error)
 	// EnvDir holds per-agent env files (proxy, keys) sourced before running agent installers.
@@ -233,8 +241,13 @@ func (p machineProbe) run(ctx context.Context) []machineCheck {
 			probe(eng.BinaryURL())
 		}
 	}
+	var network []machineCheck
 	wg.Add(2)
-	go func() { defer wg.Done(); tools = p.Tools() }()
+	go func() {
+		defer wg.Done()
+		tools = p.Tools()
+		network = p.networkChecks(ctx, installedAgents(tools, nativeAntigravityEnabled()))
+	}()
 	go func() { defer wg.Done(); author = p.GitIdentity() }()
 	wg.Wait()
 
@@ -256,12 +269,16 @@ func (p machineProbe) run(ctx context.Context) []machineCheck {
 		git.FixCommand = p.pkgInstall("git")
 	}
 	add(git)
-	agentCLI := machineCheck{ID: "agent_cli", OK: tools.Claude.Installed || tools.Codex.Installed, Title: "Claude Code / Codex"}
+	installed := installedAgents(tools, nativeAntigravityEnabled())
+	agentCLI := machineCheck{ID: "agent_cli", OK: len(installed) > 0, Title: "Claude Code / Codex"}
 	if !agentCLI.OK {
 		agentCLI.FixCommand = "curl -fsSL https://claude.ai/install.sh | bash"
 		agentCLI.Detail = "npm install -g @openai/codex"
 	}
 	add(agentCLI)
+	out = append(out, p.loginChecks(installed)...)
+	out = append(out, versionChecks(installed)...)
+	out = append(out, network...)
 	if p.CLIs != nil {
 		for _, c := range cliChecks(p.CLIs()) {
 			add(c)
@@ -486,6 +503,9 @@ func (p machineProbe) fix(ctx context.Context, id string) error {
 	if strings.HasPrefix(id, "agent_cli_version_") && p.UpdateCLIs != nil {
 		p.UpdateCLIs(ctx)
 		return nil
+	}
+	if target, ok := strings.CutPrefix(id, "agent_cli_old_"); ok && loginCommands[target] != "" {
+		return p.install(ctx, target) // The vendor's installer puts the newest version in place.
 	}
 	if target, ok := strings.CutPrefix(id, "install:"); ok {
 		return p.install(ctx, target)
@@ -858,6 +878,9 @@ func newMachineProbe(d deps, self *selfupdate.Updater) machineProbe {
 		LookPath:       exec.LookPath, Exists: pathExists, Invalidate: tools.Invalidate, ReadFile: os.ReadFile,
 		LaunchEnvUndeclared: func() bool { return launchEnvUndeclared(os.Getenv, os.LookupEnv) },
 		RunLogin:            tools.RunLogin,
+		Connected:           connectedModels(d),
+		Answered:            answeredLately(d),
+		Net:                 agentNetLook(),
 		EnvDir:              agentEnvDir(d.DataDir),
 		RefreshMachine:      d.RefreshMachine,
 		AskBasepkg: func(id string) (bool, error) {

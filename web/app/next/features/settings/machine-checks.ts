@@ -49,6 +49,27 @@ export const KNOWN_CHECKS = [
 export const isKnownCheck = (id: string): id is (typeof KNOWN_CHECKS)[number] =>
   KNOWN_CHECKS.includes(id as (typeof KNOWN_CHECKS)[number]);
 
+/** The checks the runtime makes for each agent, `<check>_<cli>` (cmd/runtime/agent_checks.go, agent_clis.go): one text
+ *  per check, with the agent's name in it. */
+const AGENT_CHECK =
+  /^(agent_login|agent_cli_old|agent_cli_new|agent_cli_version|agent_network|agent_proxy|agent_blocked)_(claude|codex|antigravity)$/;
+
+const AGENT_NAMES: Readonly<Record<string, string>> = {
+  claude: 'Claude Code',
+  codex: 'Codex',
+  antigravity: 'Antigravity',
+};
+
+/** The key of a check's words and what stands in them; null for a check this page has no words for. */
+export const wordsOfCheck = (id: string): { key: string; agent: string } | null => {
+  const found = AGENT_CHECK.exec(id);
+  if (found) return { key: found[1], agent: AGENT_NAMES[found[2]] };
+  return isKnownCheck(id) ? { key: id, agent: '' } : null;
+};
+
+/** In order and still worth a word: an agent newer than the versions harnessly was tested with. */
+export const isNoteCheck = (c: IMachineCheck): boolean => c.ok && c.id.startsWith('agent_cli_new_');
+
 const readCheck = (v: unknown): IMachineCheck | null => {
   if (typeof v !== 'object' || v === null) return null;
   const o = v as Record<string, unknown>;

@@ -84,6 +84,30 @@ func Known(provider string) bool { return len(providerHosts[provider]) > 0 }
 // one light request to the API. proxy is the proxy to go through, nil for direct. No country logic and no judging of
 // the answer beyond ok, network and rejected.
 func (c *Checker) Check(ctx context.Context, provider string, proxy *ProxyURL) hubproto.ProviderCheck {
+	res := c.CheckHosts(ctx, provider, proxy)
+	if res.Verdict != hubproto.VerdictOK {
+		return res
+	}
+	rctx, cancel := context.WithTimeout(ctx, perHost)
+	defer cancel()
+	status, body, err := c.lightRequest(rctx, c.request(provider), proxy, nil)
+	if err != nil {
+		msg := describe(err)
+		res.Verdict, res.Detail = hubproto.VerdictNetwork, &msg
+		return res
+	}
+	res.Status = &status
+	if lightOK(status, body) {
+		return res
+	}
+	res.Verdict = hubproto.VerdictRejected
+	text := cutText(strings.TrimSpace(body), 300)
+	res.Detail = &text
+	return res
+}
+
+// CheckHosts is Check without the request: DNS, TCP and TLS to each host.
+func (c *Checker) CheckHosts(ctx context.Context, provider string, proxy *ProxyURL) hubproto.ProviderCheck {
 	res := hubproto.ProviderCheck{Provider: provider, Via: "direct", At: c.now().UnixMilli(), Hosts: []hubproto.HostCheck{}}
 	if proxy != nil {
 		res.Via = "proxy"
@@ -114,23 +138,7 @@ func (c *Checker) Check(ctx context.Context, provider string, proxy *ProxyURL) h
 			return res
 		}
 	}
-	res.Host = hosts[0]
-	rctx, cancel := context.WithTimeout(ctx, perHost)
-	defer cancel()
-	status, body, err := c.lightRequest(rctx, c.request(provider), proxy, nil)
-	if err != nil {
-		msg := describe(err)
-		res.Verdict, res.Detail = hubproto.VerdictNetwork, &msg
-		return res
-	}
-	res.Status = &status
-	if lightOK(status, body) {
-		res.Verdict = hubproto.VerdictOK
-		return res
-	}
-	res.Verdict = hubproto.VerdictRejected
-	text := cutText(strings.TrimSpace(body), 300)
-	res.Detail = &text
+	res.Verdict, res.Host = hubproto.VerdictOK, hosts[0]
 	return res
 }
 

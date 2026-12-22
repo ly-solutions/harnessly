@@ -30,7 +30,7 @@ func fakeProbe(t *testing.T) (machineProbe, string) {
 		User: "someone", Shell: "/bin/bash",
 		Tools: func() preflight.Result {
 			return preflight.Result{Tmux: preflight.Tmux{Tool: preflight.Tool{Installed: true, Version: &ver}, Compatible: true},
-				Git: preflight.Tool{Installed: true}, Claude: preflight.Claude{Installed: true}}
+				Git: preflight.Tool{Installed: true}, Claude: preflight.Claude{Installed: true, LoggedIn: true}}
 		},
 		ShellPath:   func() string { return "/usr/bin:/bin" },
 		HasDecoder:  func() bool { return true },

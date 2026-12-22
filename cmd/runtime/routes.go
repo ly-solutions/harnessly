@@ -11,6 +11,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/machine"
 	"github.com/ly-solutions/harnessly/internal/preflight"
 	"github.com/ly-solutions/harnessly/internal/tmux"
+	"github.com/ly-solutions/harnessly/internal/wire"
 )
 
 // deps is what a group of routes may use.
@@ -53,7 +54,9 @@ type deps struct {
 	// machine's first workspace there.
 	CoreRunning func() bool
 	// Busy is how many chats have an agent at work now (0 while the core is not up).
-	Busy           func() int
+	Busy func() int
+	// Answered says a chat on this provider's own account got an answer since then (convo.Runtime.Answered).
+	Answered       func(provider wire.Provider, since time.Time) bool
 	FirstWorkspace func() error
 	// MachineKit hands the v2's Machine tool what the machine slice looks at the machine with (nil in a test that has none).
 	MachineKit *machineKitRef

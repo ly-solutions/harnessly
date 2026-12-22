@@ -419,6 +419,14 @@ func build(cfg gate.Config) (*runtimeGate, error) {
 			}
 			return 0
 		},
+		Answered: func(provider wire.Provider, since time.Time) bool {
+			if c := ref.running(); c != nil {
+				if v := c.v2.Load(); v != nil && v.rt != nil {
+					return v.rt.Answered(provider, since)
+				}
+			}
+			return false
+		},
 		MediaChat: func(ctx context.Context, chat, upload string) (string, bool) {
 			if c := ref.running(); c != nil {
 				if v := c.v2.Load(); v != nil && v.rt != nil {

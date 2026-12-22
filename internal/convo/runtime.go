@@ -970,6 +970,19 @@ func (r *Runtime) Busy() int {
 	return n
 }
 
+// Answered says a chat on the provider's own account finished a turn since then: the way to its model was open. An agent
+// at work proves nothing by itself, it may be trying again and again.
+func (r *Runtime) Answered(provider wire.Provider, since time.Time) bool {
+	for _, a := range r.all() {
+		rec := a.last.Load().rec
+		if t := rec.LastTurn; rec.Provider == provider && t != nil && t.Status == wire.TurnDone && t.EndedAt != nil &&
+			*t.EndedAt >= since.UnixMilli() && (rec.Model == nil || rec.Model.Profile == "") {
+			return true
+		}
+	}
+	return false
+}
+
 // Record is a conversation as its actor last left it, with its tmux session and folder; false for one the runtime does
 // not have or that is deleted.
 func (r *Runtime) Record(id string) (wire.Conversation, bool) {
