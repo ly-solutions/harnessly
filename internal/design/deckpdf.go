@@ -155,10 +155,14 @@ func pdfByFrames(ctx context.Context, sh *deckShooter, tab *deckTab, slides []de
 	if err := tab.visit(sh.url(slides[0])); err != nil {
 		return nil, err
 	}
+	// Its page must be read to the end first: a document is not written into a page whose reading was broken off.
+	if err := tab.parsed(ctx); err != nil {
+		return nil, err
+	}
 	if err := tab.watch(); err != nil {
 		return nil, err
 	}
-	if _, err := tab.eval("window.stop();document.open();document.write(" + jsString(deckPrintPage(slides)) + ");document.close();true"); err != nil {
+	if _, err := tab.eval("document.open();document.write(" + jsString(deckPrintPage(slides)) + ");document.close();true"); err != nil {
 		return nil, err
 	}
 	tab.net.reset()

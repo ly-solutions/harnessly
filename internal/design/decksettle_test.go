@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -37,6 +38,13 @@ func readyLibrary(t *testing.T, boards map[string]string, slow map[string]time.D
 		t.Fatal(err)
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/__lib/events" {
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.WriteHeader(http.StatusOK)
+			w.(http.Flusher).Flush()
+			<-r.Context().Done()
+			return
+		}
 		ref, file, ok := ParsePagePath(r.URL.Path)
 		if !ok {
 			http.NotFound(w, r)
@@ -120,6 +128,72 @@ func TestPDFWaitsForItsBoards(t *testing.T) {
 	}
 	if n := len(fidelityImage.FindAll(pdf, -1)); n < 1 {
 		t.Error("the PDF was printed before its picture came")
+	}
+}
+
+func TestPDFOfABoardThatIsSlowToRead(t *testing.T) {
+	// The script stops the reading of the first board, on whose page the print page is built.
+	l := readyLibrary(t, map[string]string{
+		"A.dc.html": `<!doctype html><html><head><script src="late.js"></script></head><body><h1>A</h1></body></html>`,
+		"B.dc.html": strings.Replace(readyPic, "%PIC%", "pic.png", 1),
+		"late.js":   "",
+	}, map[string]time.Duration{"late.js": time.Second})
+	j, pdf := exported(t, l, DeckExportPDF, "")
+	if j.State != DeckJobDone || deckPDFPages(pdf) != 2 {
+		t.Fatalf("job = %+v", j)
+	}
+}
+
+func TestPDFOfBoardsThatListenForChanges(t *testing.T) {
+	prev := deckLoadMax
+	deckLoadMax = 8 * time.Second
+	defer func() { deckLoadMax = prev }()
+	boards := map[string]string{}
+	for i := range 9 {
+		boards[string(rune('A'+i))+".dc.html"] = `<!doctype html><html><head><script>new EventSource('/__lib/events?a=demo')</script></head><body><img src="pic.png?` +
+			string(rune('A'+i)) + `" width="300"></body></html>`
+	}
+	l := readyLibrary(t, boards, nil)
+	j, pdf := exported(t, l, DeckExportPDF, "")
+	if j.State != DeckJobDone || j.Note != "" || deckPDFPages(pdf) != len(boards) {
+		t.Fatalf("job = %+v", j)
+	}
+}
+
+func TestPDFOfManyVideos(t *testing.T) {
+	ff := DeckFFmpeg()
+	if ff == "" {
+		t.Skip("no ffmpeg on this machine")
+	}
+	// More videos than a browser has connections, each too long to be taken whole: they must not leave the boards after
+	// them nothing to load by.
+	prev := deckLoadMax
+	deckLoadMax = 12 * time.Second
+	defer func() { deckLoadMax = prev }()
+	boards := map[string]string{}
+	for i := range 9 {
+		name := string(rune('A' + i))
+		boards[name+".dc.html"] = `<!doctype html><html><body><h1>` + name + `</h1><video src="clip.mp4?` + name +
+			`" autoplay muted loop width="640" height="360"></video><img src="pic.png?` + name + `" width="50"></body></html>`
+	}
+	l := readyLibrary(t, boards, nil)
+	clip := filepath.Join(l.ProjectDir("demo"), "clip.mp4")
+	if out, err := exec.Command(ff, "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=25:d=40,noise=alls=100:allf=t", "-c:v", "libx264",
+		"-preset", "ultrafast", "-b:v", "12M", "-minrate", "12M", "-maxrate", "12M", "-bufsize", "12M", "-pix_fmt", "yuv420p", "-movflags", "+faststart", clip).CombinedOutput(); err != nil {
+		t.Skipf("no clip: %v %s", err, out)
+	}
+	j, pdf := exported(t, l, DeckExportPDF, "")
+	if j.State != DeckJobDone || j.Note != "" {
+		if j.Error != nil {
+			t.Error(*j.Error)
+		}
+		t.Fatalf("job = %+v", j)
+	}
+	if n := deckPDFPages(pdf); n != len(boards) {
+		t.Errorf("%d pages", n)
+	}
+	if n := len(fidelityImage.FindAll(pdf, -1)); n < len(boards) {
+		t.Errorf("%d pictures: a video left nothing in its place", n)
 	}
 }
 

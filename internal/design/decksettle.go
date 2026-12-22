@@ -123,6 +123,11 @@ func (t *deckTab) watch() error {
 	if _, err := t.call("Network.enable", nil); err != nil {
 		return err
 	}
+	// Every board listens for changes to itself, and each keeps a connection for that. A browser opens six to a server:
+	// in a deck of seven boards the last ones would have none left to load by. An export needs no news.
+	if _, err := t.call("Network.setBlockedURLs", map[string]any{"urls": []string{t.s.base + "/__lib/events*"}}); err != nil {
+		return err
+	}
 	t.net = n
 	return nil
 }
@@ -137,6 +142,27 @@ func (t *deckTab) visit(url string) error {
 		return errors.New(locale.Pick("the board did not open: ", "доска не открылась: ") + msg)
 	}
 	return nil
+}
+
+// parsed waits until the page in the tab has been read; its files may still be on their way.
+func (t *deckTab) parsed(ctx context.Context) error {
+	for began := time.Now(); ; {
+		v, err := t.eval("document.readyState !== 'loading'")
+		if err != nil {
+			return err
+		}
+		if v == true {
+			return nil
+		}
+		if time.Since(began) >= deckLoadMax {
+			return errors.New(locale.Pick("the board did not load in time", "доска не успела загрузиться"))
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(deckSettleEvery):
+		}
+	}
 }
 
 // deckLook says what the documents of WINDOWS still wait for and how they look now. A picture marked lazy is asked
@@ -156,6 +182,7 @@ const deckLook = `(() => {
     }
     for (const p of d.querySelectorAll('.sc-placeholder')) if (!p.querySelector('.sc-placeholder-error')) waits.add('components');
     for (const v of d.querySelectorAll('video')) {
+      if (v.hasAttribute('data-tk-still')) { mark += 's'; continue; }
       const src = v.currentSrc || v.getAttribute('src') || v.querySelector('source');
       if (src && !v.error && v.readyState < 2 && !(v.poster && v.preload === 'none')) {
         if (v.preload === 'none' || v.preload === 'metadata') v.preload = 'auto';
@@ -184,6 +211,33 @@ const deckFinish = `(() => {
   return true;
 })()`
 
+// deckStills lets go of the videos of WINDOWS whose picture is there: it stays as the poster, in the same place. A
+// browser opens six connections to a server and a playing video keeps one, so the videos of the first boards of a print
+// page would leave the next boards none to load by.
+const deckStills = `(() => {
+  const still = (d) => {
+    if (!d) return;
+    for (const v of d.querySelectorAll('video:not([data-tk-still])')) {
+      if (v.readyState < 2 || !v.videoWidth || !(v.paused || v.ended || v.currentTime > 0.4)) continue;
+      try {
+        if (!v.getAttribute('poster')) {
+          const c = d.createElement('canvas');
+          c.width = v.videoWidth; c.height = v.videoHeight;
+          c.getContext('2d').drawImage(v, 0, 0);
+          v.poster = c.toDataURL('image/jpeg', 0.92);
+        }
+      } catch (e) { continue; }
+      v.setAttribute('data-tk-still', '');
+      v.removeAttribute('src');
+      v.querySelectorAll('source').forEach((s) => s.removeAttribute('src'));
+      v.load();
+    }
+    for (const f of d.querySelectorAll('iframe')) { try { still(f.contentDocument); } catch (e) {} }
+  };
+  for (const w of WINDOWS) { try { still(w.document); } catch (e) {} }
+  return true;
+})()`
+
 func deckIn(script, windows string) string { return strings.Replace(script, "WINDOWS", windows, 1) }
 
 // settle waits until the documents of windows (a script's list of them) are ready to be shown. It gives back what they
@@ -208,6 +262,11 @@ func (t *deckTab) settle(ctx context.Context, windows string) ([]string, error) 
 		raw, _ := v.(string)
 		if err := json.Unmarshal([]byte(raw), &now); err != nil {
 			return nil, err
+		}
+		if windows != "[window]" {
+			if _, err := t.eval(deckIn(deckStills, windows)); err != nil {
+				return nil, err
+			}
 		}
 		pending := t.net.pending()
 		at := time.Now()
