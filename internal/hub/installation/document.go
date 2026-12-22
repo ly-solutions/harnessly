@@ -13,6 +13,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+
+	"github.com/ly-solutions/harnessly/internal/hubproto"
 )
 
 const (
@@ -40,6 +42,10 @@ type Document struct {
 	Features      map[string]Flag `json:"features,omitempty"`
 	// Switches are the rollout switches when no row of the hub speaks.
 	Switches map[string]bool `json:"switches,omitempty"`
+	// Providers are the model providers every machine has, ProviderPresets what is said of the templates of the «add a
+	// provider» form.
+	Providers       []Provider `json:"providers,omitempty"`
+	ProviderPresets []Preset   `json:"providerPresets,omitempty"`
 
 	// Source is the name of the file (or the variable) the text came from, for messages.
 	Source string `json:"-"`
@@ -60,18 +66,7 @@ type Setting struct {
 func (s Setting) Locked() bool { return s.Mode == ModeLocked }
 
 // Text is what a person reads, in the two languages of the product. The document's short form is one string for both.
-type Text struct {
-	En string `json:"en,omitempty"`
-	Ru string `json:"ru,omitempty"`
-}
-
-// In is the text in a language ("ru", anything else is English); a missing one falls back to the other.
-func (t Text) In(lang string) string {
-	if lang == "ru" && t.Ru != "" || t.En == "" {
-		return t.Ru
-	}
-	return t.En
-}
+type Text = hubproto.Text
 
 // Hash is the hash of what the document says: the order of its keys, the comments and the short forms do not matter.
 // "" for no document.
@@ -159,7 +154,7 @@ type section struct {
 
 // sections are the document's sections in the order they are shown.
 var sections = []section{machinesSection, featuresSection, switchesSection,
-	later("providers"), later("providerPresets"), later("checks")}
+	providersSection, presetsSection, later("checks")}
 
 // later is a section whose name is taken and whose content this version does not read: a document written for a newer
 // hub is refused with a clear word instead of being half used.

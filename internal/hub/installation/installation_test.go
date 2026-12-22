@@ -69,7 +69,7 @@ features:
   org.events: [on]
 switches:
   connections-shared: {value: on, mode: locked}
-providers: []
+checks: []
 `), "installation.yaml")
 	got := texts(ps)
 	for _, want := range []string{
@@ -81,7 +81,7 @@ providers: []
 		`installation.yaml:10: features.secret.vault: the hub has no such flag | did you mean "secrets.vault"?`,
 		`installation.yaml:11: features.org.events: expected a value or a mapping, got a list`,
 		`installation.yaml:13: switches.connections-shared.mode: a switch cannot be locked`,
-		`installation.yaml:14: providers: not supported by this version yet`,
+		`installation.yaml:14: checks: not supported by this version yet`,
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("no %s in\n%s", want, got)
@@ -156,6 +156,12 @@ func TestExampleDocument(t *testing.T) {
 	if d.Machines.Safe == nil || d.Machines.Memory == nil || d.Machines.Messages == nil || d.Machines.Profile == nil {
 		t.Error("the example shows every machine default")
 	}
+	if len(d.Providers) == 0 || len(d.ProviderPresets) == 0 {
+		t.Error("the example shows a provider and a template")
+	}
+	if ps := d.Check(Hub{SafeServer: true, Peers: true, Memory: true}); len(ps) > 0 {
+		t.Errorf("the example does not work with a hub that has everything:\n%s", texts(ps))
+	}
 }
 
 // Every field the parser takes is in the schema, with the values it takes.
@@ -179,6 +185,12 @@ func TestSchemaHasEveryField(t *testing.T) {
 				continue
 			}
 			walk(path+"."+name, p, sub)
+		}
+		if f.kind == kindList {
+			walk(path+"[]", f.item, s["items"].(map[string]any))
+		}
+		if f.kind == kindString && s["type"] != "string" || f.kind == kindText && s["oneOf"] == nil || f.kind == kindNumber && s["type"] != "number" {
+			t.Errorf("the schema of %s does not say what it takes: %v", path, s)
 		}
 		if f.kind == kindMap {
 			walk(path+".*", f.item, s["additionalProperties"].(map[string]any))

@@ -81,6 +81,9 @@ func (d *Document) Explain(h Hub, key string) ([]Entry, error) {
 	if i := slices.IndexFunc(out, func(e Entry) bool { return e.Key == key }); i >= 0 {
 		out = out[i : i+1]
 	}
+	if len(out) == 0 && slices.ContainsFunc(sections, func(s section) bool { return s.name == key }) {
+		return nil, fmt.Errorf("the installation document says nothing under %s", key)
+	}
 	if len(out) == 0 {
 		if near := closest(key, known); near != "" {
 			return nil, fmt.Errorf("no value is called %s, did you mean %s?", show(key), near)

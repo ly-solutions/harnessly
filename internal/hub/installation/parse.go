@@ -23,7 +23,11 @@ const (
 	kindOnOff       // on, off, true, false → bool
 	kindEnum        // one of `values`; on and off among them are also written true and false
 	kindInt
-	kindLater // a name this version does not read
+	kindNumber // a number from min to max, with a fraction or without
+	kindString // one line of text that `check` takes
+	kindText   // what a person reads: one string for both languages, or {en, ru}; one line each, at most max characters
+	kindList   // values of one kind, at most max of them; `unique` names the key that tells them apart
+	kindLater  // a name this version does not read
 )
 
 // field is one place of the document: what the parser takes there and what the JSON Schema says of it.
@@ -43,6 +47,14 @@ type field struct {
 	refuse map[string]string
 	min    int
 	max    int
+	// check says what is wrong with a string and what to write instead; "" is fine.
+	check func(s string) (why, hint string)
+	// pattern is the string's shape for the JSON Schema.
+	pattern string
+	// after checks what the table cannot say of one object: fields that have to fit each other. It is called with what
+	// could be read, also when something else of the object is wrong, so that all of it is said at once.
+	after  func(p *parser, path string, value map[string]any)
+	unique string
 	// def is the value of a key that is absent.
 	def any
 }
@@ -55,7 +67,13 @@ type parser struct {
 	problems []Problem
 	lines    map[string]int
 	nodes    int
+	// presets are the ids of the document's templates, uses the places that name one: compared once all of it is read.
+	presets []string
+	uses    []use
 }
+
+// use is a place of the document that names something declared in another.
+type use struct{ path, name string }
 
 // Parse reads the text of a document. The document is usable only when no problem is an error (Errors); all of them are
 // found at once. source is the name the messages give the text.
@@ -88,6 +106,7 @@ func Parse(raw []byte, source string) (*Document, []Problem) {
 	p.secrets(root, "", 0)
 	d := &Document{Source: source, lines: p.lines}
 	values, clean := p.top(root)
+	p.presetNames()
 	for _, s := range sections {
 		if v, ok := values[s.name]; ok && clean[s.name] && s.load != nil {
 			s.load(p, v, d)
@@ -134,7 +153,10 @@ func (p *parser) top(root *yaml.Node) (map[string]any, map[string]bool) {
 		}
 		before := len(p.problems)
 		values[kv.name] = p.walk(kv.value, sections[i].field, kv.name)
-		clean[kv.name] = len(p.problems) == before
+		// A value that looks like a key was refused before the walk, which leaves it out.
+		clean[kv.name] = len(p.problems) == before && !slices.ContainsFunc(p.problems, func(b Problem) bool {
+			return b.Code == CodeSecret && strings.HasPrefix(b.Path, kv.name)
+		})
 	}
 	if !version {
 		p.bad(root.Line, "schemaVersion", "is required", "write schemaVersion: 1 as the first line")
@@ -198,8 +220,119 @@ func (p *parser) walk(n *yaml.Node, f *field, path string) any {
 			}
 			return v
 		}
+	case kindNumber:
+		if s, ok := p.scalar(n, path, "a number"); ok {
+			v, err := strconv.ParseFloat(s, 64)
+			if err != nil || !(v >= float64(f.min) && v <= float64(f.max)) {
+				p.bad(n.Line, path, fmt.Sprintf("%s is not a number from %d to %d", show(s), f.min, f.max), "")
+				return nil
+			}
+			return v
+		}
+	case kindString:
+		if s, ok := p.scalar(n, path, "a text"); ok {
+			if keyshape.InText(s) {
+				return nil // said already (secrets)
+			}
+			s = strings.TrimSpace(s)
+			if f.check != nil {
+				if why, hint := f.check(s); why != "" {
+					p.bad(n.Line, path, why, hint)
+					return nil
+				}
+			}
+			return s
+		}
+	case kindText:
+		return p.text(n, f, path)
+	case kindList:
+		return p.list(n, f, path)
 	}
 	return nil
+}
+
+func (p *parser) text(n *yaml.Node, f *field, path string) any {
+	langs := map[string]*yaml.Node{"en": n, "ru": n}
+	if n.Kind == yaml.MappingNode {
+		langs = map[string]*yaml.Node{}
+		for _, kv := range p.pairs(n, path) {
+			if kv.name != "en" && kv.name != "ru" {
+				p.unknown(kv.line, join(path, kv.name), kv.name, []string{"en", "ru"})
+				continue
+			}
+			langs[kv.name] = kv.value
+		}
+	} else if n.Kind != yaml.ScalarNode {
+		p.bad(n.Line, path, "expected a text or {en: ..., ru: ...}, got "+kindName(n), "")
+		return nil
+	}
+	out := map[string]any{}
+	for _, lang := range []string{"en", "ru"} {
+		v := p.deref(langs[lang], path)
+		if v == nil {
+			continue
+		}
+		at := path
+		if n.Kind == yaml.MappingNode {
+			at = join(path, lang)
+		} else if lang == "ru" {
+			out[lang] = out["en"] // one string is both, and what is wrong with it was said
+			continue
+		}
+		s, ok := p.scalar(v, at, "a text")
+		if !ok || keyshape.InText(s) {
+			return nil
+		}
+		s = strings.TrimSpace(s)
+		switch {
+		case s == "":
+			p.bad(v.Line, at, "is empty", "write a text or remove the line")
+			return nil
+		case !(Text{En: s}).Fits(len(s)):
+			p.bad(v.Line, at, "is not one line of plain text", "remove the line breaks and the control characters")
+			return nil
+		case !(Text{En: s}).Fits(f.max):
+			p.bad(v.Line, at, fmt.Sprintf("is longer than %d characters", f.max), "")
+			return nil
+		}
+		out[lang] = s
+	}
+	if len(out) == 0 {
+		p.bad(n.Line, path, "has no text", "write a string, or {en: ..., ru: ...} with at least one of them")
+		return nil
+	}
+	return out
+}
+
+func (p *parser) list(n *yaml.Node, f *field, path string) any {
+	if n.Kind != yaml.SequenceNode {
+		p.bad(n.Line, path, "expected a list, got "+kindName(n), "")
+		return nil
+	}
+	if len(n.Content) > f.max {
+		p.bad(n.Line, path, fmt.Sprintf("has %d entries, %d at most", len(n.Content), f.max), "")
+		return nil
+	}
+	out, first := []any{}, map[string]string{}
+	for i, c := range n.Content {
+		at := fmt.Sprintf("%s[%d]", path, i)
+		v := p.walk(c, f.item, at)
+		out = append(out, v)
+		name, _ := v.(string)
+		if f.unique != "" {
+			entry, _ := v.(map[string]any)
+			name, _ = entry[f.unique].(string)
+		}
+		if name == "" {
+			continue
+		}
+		if was, dup := first[name]; dup {
+			p.bad(p.lines[at], at, fmt.Sprintf("%s is there already: %s", show(name), was), "keep one of them")
+			continue
+		}
+		first[name] = at
+	}
+	return out
 }
 
 func (p *parser) object(n *yaml.Node, f *field, path string) any {
@@ -240,6 +373,9 @@ func (p *parser) object(n *yaml.Node, f *field, path string) any {
 			out[name] = prop.def
 		}
 	}
+	if f.after != nil {
+		f.after(p, path, out)
+	}
 	return out
 }
 
@@ -251,13 +387,15 @@ func (p *parser) mapping(n *yaml.Node, f *field, path string) any {
 	out := map[string]any{}
 	for _, kv := range p.pairs(n, path) {
 		at := join(path, kv.name)
-		if why := f.key(kv.name); why != "" {
-			hint := ""
-			if near := closest(kv.name, f.known); near != "" {
-				hint = fmt.Sprintf("did you mean %q?", near)
+		if f.key != nil {
+			if why := f.key(kv.name); why != "" {
+				hint := ""
+				if near := closest(kv.name, f.known); near != "" {
+					hint = fmt.Sprintf("did you mean %q?", near)
+				}
+				p.bad(kv.line, at, why, hint)
+				continue
 			}
-			p.bad(kv.line, at, why, hint)
-			continue
 		}
 		out[kv.name] = p.walk(kv.value, f.item, at)
 	}
@@ -364,6 +502,17 @@ func (p *parser) secrets(n *yaml.Node, path string, depth int) {
 
 func (p *parser) bad(line int, path, message, hint string) {
 	p.problems = append(p.problems, Problem{Code: CodeField, Source: p.source, Line: line, Path: safePath(path), Message: message, Hint: hint})
+}
+
+// line is the line of a path, or of the nearest thing around it that has one.
+func (p *parser) line(path string) int {
+	for path != "" {
+		if l := p.lines[path]; l > 0 {
+			return l
+		}
+		path = path[:max(0, strings.LastIndexAny(path, ".["))]
+	}
+	return 0
 }
 
 func (p *parser) unknown(line int, path, name string, known []string) {

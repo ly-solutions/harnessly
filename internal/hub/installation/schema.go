@@ -51,6 +51,19 @@ func (f *field) schema() map[string]any {
 		out["enum"] = values
 	case kindInt:
 		out["type"], out["minimum"], out["maximum"] = "integer", f.min, f.max
+	case kindNumber:
+		out["type"], out["minimum"], out["maximum"] = "number", f.min, f.max
+	case kindString:
+		out["type"] = "string"
+		if f.pattern != "" {
+			out["pattern"] = f.pattern
+		}
+	case kindText:
+		one := map[string]any{"type": "string", "minLength": 1, "maxLength": f.max}
+		out["oneOf"] = []any{one, map[string]any{"type": "object", "additionalProperties": false, "minProperties": 1,
+			"properties": map[string]any{"en": one, "ru": one}}}
+	case kindList:
+		out["type"], out["maxItems"], out["items"] = "array", f.max, f.item.schema()
 	}
 	if f.doc != "" {
 		out["description"] = f.doc

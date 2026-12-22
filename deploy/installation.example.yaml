@@ -37,3 +37,43 @@ features:
 switches:
   # The connections a person made on one machine appear on their others. Needs the hub's safe.
   connections-shared: on
+
+# Model providers every machine has, beside the accounts a person adds. They reach the machines whose policy.toml allows
+# `setup`. The key is the NAME of a secret: each person puts a secret of that name into their safe, or it is read from
+# the safe's server by a reference (vault:shared/llm/gateway#key).
+providers:
+  - id: company-gateway           # another title keeps it the same provider, another id makes it a new one
+    title: {en: Company gateway, ru: Шлюз компании}
+    description: {en: Models approved for work code, ru: "Модели, разрешённые для рабочего кода"}
+    mode: default                 # default: a person may switch it off for their machines; locked: nobody may
+    order: 10                     # a lower one comes first
+    preset: company-gateway       # the template it belongs to: one of providerPresets or a built-in one
+    api: openai                   # openai or anthropic
+    baseUrl: https://llm.example.com/v1
+    key: company-llm-key
+    defaultModel: code-large
+    models:                       # none: the machine asks the provider for its list
+      - id: code-large
+        label: Code Large
+        window: 200000
+        efforts: [low, medium, high]
+        defaultEffort: medium
+        price: {input: 2.5, output: 10}      # US dollars per million tokens
+      - code-small                # the short form of {id: code-small}
+    env: {API_TIMEOUT_MS: "600000"}
+    secretEnv: {EXTRA_TOKEN: company-extra-token}      # the name of a secret again, never its value
+
+# Templates of the «add a provider» form: the person only gives a key. With the id of a built-in template only title,
+# description, order and hidden can be written; `custom` and `local` cannot be hidden.
+providerPresets:
+  - id: regional-llm
+    title: Regional LLM           # one string stands for both languages
+    description: {en: For data that stays in the region, ru: "Для данных, которые не покидают регион"}
+    order: 5
+    api: openai
+    baseUrl: https://llm.region.example.com/v1
+    keyUrl: https://llm.region.example.com/keys
+    defaultModel: region-1
+    models: [region-1]
+  - {id: company-gateway, title: Company gateway, api: openai, baseUrl: "https://llm.example.com/v1"}
+  - {id: openrouter, hidden: true}
