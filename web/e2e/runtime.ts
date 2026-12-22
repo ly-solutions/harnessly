@@ -118,6 +118,9 @@ export async function startRuntime(
     // The merge request smoke runs the release binaries, whose version is a real one: no asking GitHub.
     RUNTIME_UPDATE_CHECK: '0',
     RUNTIME_CODEX_RESETS_URL: 'off',
+    // A page open would ask npm's registry for the CLIs' newest versions: the stand-ins have none, and an npm still at
+    // work writes ~/.npm while the temporary home is being deleted.
+    RUNTIME_CLI_AUTOUPDATE: 'off',
     ...opts.env,
   };
   // A page built since the binary was (pnpm build) is served from disk.
