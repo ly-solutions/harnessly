@@ -133,7 +133,7 @@ func TestSyncProvidersSetting(t *testing.T) {
 	if fi, err := os.Stat(filepath.Join(d.DataDir, "v2", "providers-sync")); err != nil || fi.Mode().Perm() != 0o600 {
 		t.Fatalf("the choice is kept as %v %v", fi, err)
 	}
-	again := &accountSync{dataDir: d.DataDir, mode: safeModeHub}
+	again := newAccountSync(d.DataDir, safeModeHub)
 	if again.on() {
 		t.Fatal("off did not survive a restart")
 	}
@@ -268,7 +268,9 @@ func TestSyncedRemovalTakesTheKeyCopy(t *testing.T) {
 	}
 	ctx := context.Background()
 	stores := map[string]*providers.Store{}
-	for name, d := range map[string]deps{"a": a, "b": b} {
+	machines := map[string]deps{"a": a, "b": b}
+	for _, name := range []string{"a", "b"} {
+		d := machines[name]
 		svc := extProvidersFor(d)
 		store := &providers.Store{Dir: filepath.Join(d.DataDir, "providers"), Safe: profileSecrets(svc)}
 		stores[name] = store
@@ -288,7 +290,8 @@ func TestSyncedRemovalTakesTheKeyCopy(t *testing.T) {
 	if err := extProvidersFor(a).Remove(view.ID); err != nil {
 		t.Fatal(err)
 	}
-	for name, d := range map[string]deps{"a": a, "b": b} {
+	for _, name := range []string{"a", "b"} {
+		d := machines[name]
 		if name == "b" {
 			_ = accountSyncFor(a).shared.Sync(ctx)
 			_ = accountSyncFor(d).shared.Sync(ctx)
