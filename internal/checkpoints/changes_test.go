@@ -95,7 +95,7 @@ func TestChangesAreTheFilesOfTheDiff(t *testing.T) {
 func TestChangesOnRandomFolders(t *testing.T) {
 	for seed := int64(1); seed <= 12; seed++ {
 		s, root, now := poolStore(t, seed%2 == 0)
-		r := rand.New(rand.NewSource(seed)) //nolint:gosec // a repeatable shuffle, not a secret
+		r := rand.New(rand.NewSource(seed))
 		names := []string{"a", "b", "d/a", "d/b", "d/e/c", "k.log", "x y", "z"}
 		var ids []string
 		var sc *Scope

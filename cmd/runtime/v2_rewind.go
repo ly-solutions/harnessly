@@ -51,8 +51,8 @@ func (r v2Rewinder) scope(tab, cwd string) (*checkpoints.Scope, error) {
 func (r v2Rewinder) Snapshot(ctx context.Context, conv wire.Conversation, from, to wire.Ms) (convo.Snapshot, bool, error) {
 	cwd := r.cwd(conv)
 	sc, err := r.scope(conv.ID, cwd)
-	if err != nil {
-		return convo.Snapshot{}, false, nil //nolint:nilerr // a folder that is gone, or too broad, has no snapshots
+	if err != nil { // a folder that is gone, or too broad, has no snapshots
+		return convo.Snapshot{}, false, nil
 	}
 	c, ok, err := sc.Find(ctx, func(c checkpoints.Checkpoint) bool {
 		at := wire.Ms(c.At)
