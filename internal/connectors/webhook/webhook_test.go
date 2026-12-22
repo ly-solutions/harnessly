@@ -195,6 +195,18 @@ func TestCheckNeedsTheHubAndSentrySecret(t *testing.T) {
 	if _, err := (hookConn{}).Check(context.Background(), in); err == nil {
 		t.Fatal("no hub must fail")
 	}
+	reason := func() *connectors.Text {
+		for _, sp := range connectors.Catalog() {
+			if sp.ID == ID {
+				return sp.Unavailable
+			}
+		}
+		t.Fatal("not in the catalog")
+		return nil
+	}
+	if why := reason(); why == nil || !strings.Contains(why.En, "owner links it to a hub") {
+		t.Fatalf("the catalog offers a webhook without a hub: %v", why)
+	}
 	in = instance(t, map[string]string{"preset": PresetSentry}, map[string]string{"secret": "x"})
 	if _, err := (hookConn{}).Check(context.Background(), in); err == nil {
 		t.Fatal("sentry without its secret must fail")

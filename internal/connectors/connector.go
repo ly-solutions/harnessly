@@ -144,6 +144,12 @@ type Spec struct {
 	Title   Text    `json:"title"`
 	Summary Text    `json:"summary"`
 	Fields  []Field `json:"fields"`
+	// SignIn says how the person signs in when the form alone is not enough (keys of their own app, then a QR code):
+	// the page shows it above the form, and an agent asked to connect the service passes it on.
+	SignIn Text `json:"signIn,omitzero"`
+	// Unavailable is why the connector cannot be connected on this machine now and what changes that (a Limited's
+	// answer), filled in by Catalog; nil when it can.
+	Unavailable *Text `json:"unavailable,omitempty"`
 	// Events are the event types its source emits ("feed.item"); empty for a connector without a source.
 	Events  []string `json:"events,omitempty"`
 	Tools   []Tool   `json:"tools,omitempty"`
@@ -240,6 +246,18 @@ type Step struct {
 // Next answers it, or false when there is none.
 type Stepper interface {
 	Next(ctx context.Context, in Instance) (Step, bool)
+}
+
+// Waiter is a Stepper that can say in words what the person still has to do, without starting anything: the agents'
+// listing asks it (a step's link or picture is the person's alone), and so does the page while the hub has not handed
+// the connection to this machine yet. in.Load is nil then: the record is the hub's, only in.Dir can be looked at.
+type Waiter interface {
+	Waits(in Instance) (Text, bool)
+}
+
+// Limited is a connector some machines cannot connect at all: Unavailable says why and who can change that, or false.
+type Limited interface {
+	Unavailable() (Text, bool)
 }
 
 // Relay is a connector that shows the proposed actions of every connection to the person in another place too (a bot's
@@ -417,7 +435,13 @@ func Catalog() []Spec {
 	regMu.RLock()
 	out := make([]Spec, 0, len(registry))
 	for _, c := range registry {
-		out = append(out, c.Spec())
+		sp := c.Spec()
+		if l, ok := c.(Limited); ok {
+			if why, no := l.Unavailable(); no {
+				sp.Unavailable = &why
+			}
+		}
+		out = append(out, sp)
 	}
 	regMu.RUnlock()
 	for i := range out {

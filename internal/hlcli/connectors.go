@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"github.com/ly-solutions/harnessly/internal/hubproto"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -22,7 +23,9 @@ Mail, calendars, folders, chat bots, feeds and webhooks the person connected in 
 hold their passwords or tokens: the runtime does the work.
 
   harnessly connectors                                  connections (id, connector, name, account, state) with their
-                                                        tools and actions
+                                                        tools and actions, then what else the person can connect;
+                                                        with --json "catalog" is what can be connected, "connections"
+                                                        what is
   harnessly connector read <id> <tool> key=value…       a read, free: harnessly connector read cx1a2b items limit=5
     In a Metis run, --json can include the hub's evidenceRef alongside text. Use only this returned ID for the receipt.
   harnessly connector act <id> <action> key=value… --why "what the person asked for"
@@ -53,6 +56,9 @@ type cliConnector struct {
 	Title struct {
 		En string `json:"en"`
 	} `json:"title"`
+	Unavailable *struct {
+		En string `json:"en"`
+	} `json:"unavailable"`
 	Events []string `json:"events"`
 	Tools  []struct {
 		Name    string `json:"name"`
@@ -80,6 +86,12 @@ type cliConnection struct {
 	Account   string `json:"account"`
 	State     string `json:"state"`
 	Error     string `json:"error"`
+	// Next is what the person still has to do before it can be used (scan a QR code).
+	Next *struct {
+		Text struct {
+			En string `json:"en"`
+		} `json:"text"`
+	} `json:"next"`
 }
 
 var connectorReasons = map[string]string{
@@ -133,18 +145,18 @@ func (c *cli) connectorsList(args []string) error {
 		specs[sp.ID] = sp
 	}
 	if len(out.Connections) == 0 {
-		var names []string
-		for _, sp := range out.Catalog {
-			names = append(names, sp.Title.En)
-		}
-		sort.Strings(names)
+		names, cannot := connectable(out.Catalog, nil)
 		c.out("nothing is connected. Tell the person to connect it in Settings → Connections (%s); do not look for mail programs, accounts or tokens on this machine, and do not try IMAP, SMTP or curl yourself.\n", strings.Join(names, ", "))
+		c.out("%s", cannot)
 		return nil
 	}
 	for _, conn := range out.Connections {
 		state := conn.State
 		if conn.Error != "" {
 			state += ": " + conn.Error
+		}
+		if conn.Next != nil {
+			state = "waits for the person: " + conn.Next.Text.En
 		}
 		c.out("%s\t%s\t%s\t%s\t%s\n", conn.ID, conn.Connector, conn.Name, conn.Account, state)
 		sp := specs[conn.Connector]
@@ -164,7 +176,30 @@ func (c *cli) connectorsList(args []string) error {
 			c.out("  events: %s\n", strings.Join(sp.Events, ", "))
 		}
 	}
+	names, cannot := connectable(out.Catalog, out.Connections)
+	if len(names) > 0 {
+		c.out("not connected, the person can connect in Settings → Connections: %s\n", strings.Join(names, ", "))
+	}
+	c.out("%s", cannot)
 	return nil
+}
+
+// connectable are the catalog's connectors without a connection, as "Title (id)", and a line for each one this machine
+// cannot connect with the reason. The MCP recipe is a trigger's (harnessly connector trigger), not one to connect.
+func connectable(catalog []cliConnector, have []cliConnection) (names []string, cannot string) {
+	for _, sp := range catalog {
+		if sp.ID == "mcp-recipe" || slices.ContainsFunc(have, func(c cliConnection) bool { return c.Connector == sp.ID }) {
+			continue
+		}
+		name := sp.Title.En + " (" + sp.ID + ")"
+		if sp.Unavailable != nil {
+			cannot += "cannot be connected here: " + name + " — " + sp.Unavailable.En + "\n"
+			continue
+		}
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names, cannot
 }
 
 func argsLine(args []struct {

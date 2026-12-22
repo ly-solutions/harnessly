@@ -157,6 +157,12 @@ func preset(in connectors.Instance) string { return in.Config["preset"] }
 // pathAuth says the secret is the last part of the address (a sender that cannot sign or set a header).
 func pathAuth(in connectors.Instance) bool { return hookauth.PathAuth(preset(in), in.Config["auth"]) }
 
+var needsHub = connectors.T("This machine is not linked to a hub: a webhook needs the hub's public address. The machine's owner links it to a hub first",
+	"Эта машина не подключена к хабу, а вебхуку нужен публичный адрес хаба. Сначала владелец машины подключает её к хабу")
+
+// Unavailable: without a hub there is no address to give the service.
+func (hookConn) Unavailable() (connectors.Text, bool) { return needsHub, Base() == "" }
+
 func (hookConn) Check(_ context.Context, in connectors.Instance) (connectors.Account, error) {
 	switch preset(in) {
 	case PresetGitHub, PresetGitLab, PresetGrafana, PresetAlertmanager, PresetSentry, PresetJSON:
@@ -175,7 +181,7 @@ func (hookConn) Check(_ context.Context, in connectors.Instance) (connectors.Acc
 	}
 	addr := address(in)
 	if addr == "" {
-		return connectors.Account{}, connectors.Sayf("This machine is not linked to a hub: a webhook needs the hub's public address")
+		return connectors.Account{}, connectors.Sayf("%s", needsHub.En)
 	}
 	return connectors.Account{Label: addr}, nil
 }

@@ -73,6 +73,11 @@ const (
 	connectorCallMax    = 45 * time.Second
 )
 
+// connectorListNote goes with the agents' listing: the catalog in it was taken for what is connected.
+const connectorListNote = "catalog is what this machine can connect, not what is connected: only connections can be read. " +
+	"The person connects an entry themselves in Settings → Connections (signIn: the steps of its sign-in, unavailable: why it cannot be connected here); " +
+	"a connection with next still waits for the person"
+
 var (
 	connectorsMu  sync.Mutex
 	connectorsAll = map[string]*connectors.Service{}
@@ -259,7 +264,7 @@ func connectorRoutes(d deps, c *core) []gate.Route {
 	// listing is the catalog and the connections; the page's also has the step each waits for (a pairing link that is
 	// the person's alone, never an agent's).
 	listing := func(w http.ResponseWriter, r *http.Request, page bool) {
-		list, err := svc.List()
+		list, err := svc.Listed()
 		if page {
 			list, err = svc.Views(r.Context())
 		}
@@ -307,6 +312,8 @@ func connectorRoutes(d deps, c *core) []gate.Route {
 			if len(hubWaiting) > 0 {
 				out["hubWaiting"] = hubWaiting
 			}
+		} else {
+			out["note"] = connectorListNote
 		}
 		secretJSON(w, http.StatusOK, out)
 	}

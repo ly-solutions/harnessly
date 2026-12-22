@@ -97,6 +97,10 @@ func (accountConn) Spec() connectors.Spec {
 		Title: connectors.T("Telegram account", "Telegram-аккаунт"),
 		Summary: connectors.T("Your own account: the agent reads your chats and writes as you after your yes",
 			"Ваш собственный аккаунт: агент читает ваши чаты и пишет от вашего имени после вашего «да»"),
+		SignIn: connectors.T("Two steps: enter the api_id and api_hash of your own app from my.telegram.org and press Connect, then "+
+			"scan the QR code that appears here from Telegram on your phone",
+			"Два шага: введите api_id и api_hash своего приложения с my.telegram.org и нажмите «Подключить», затем "+
+				"отсканируйте QR-код, который появится здесь, из Telegram на телефоне"),
 		Fields: []connectors.Field{
 			{ID: "apiId", Type: connectors.FieldNumber, Label: connectors.T("api_id", "api_id"),
 				Hint: connectors.T("my.telegram.org → API development tools: create an app, it gives api_id and api_hash",
@@ -531,6 +535,21 @@ func (accountConn) Next(_ context.Context, in connectors.Instance) (connectors.S
 				"Подключить устройство. Код меняется каждые полминуты."),
 		Image: l.image,
 	}, true
+}
+
+// Waits says the account is not signed in yet, without making a code. Without the record (the hub has not handed the
+// connection to this machine) only the lack of a session file is certain.
+func (accountConn) Waits(in connectors.Instance) (connectors.Text, bool) {
+	text := connectors.T("Not signed in yet: the person opens Settings → Connections → Telegram account and scans the QR code from Telegram on their phone",
+		"Вход ещё не выполнен: откройте Настройки → Подключения → Telegram-аккаунт и отсканируйте QR-код из Telegram на телефоне")
+	if in.Dir == "" {
+		return connectors.Text{}, false
+	}
+	if in.Load == nil {
+		_, err := os.Stat(sessionFile(in))
+		return text, errors.Is(err, os.ErrNotExist)
+	}
+	return text, !signed(in)
 }
 
 var errNoPassword = errors.New("no cloud password")
