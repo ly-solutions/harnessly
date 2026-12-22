@@ -354,18 +354,37 @@ const deckMeasureJS = `(() => {
   return JSON.stringify({ blocks, links: links.slice(0, 100) });
 })()`
 
-// deckMeasureFonts collects all @font-face rules from the slide's stylesheets with resolved URLs.
-const deckMeasureFonts = `(() => {
+// deckMeasureFonts collects all @font-face rules from the slide's stylesheets with resolved URLs. A sheet of the open
+// font library (open are its addresses) is not readable where it is linked, so it is read once more; of its many parts
+// only those with letters of the slide count.
+const deckMeasureFonts = `(async (open) => {
   const out = [];
   const URL_RE = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)"'\s]+))\s*\)/g;
-  const walk = (sheet, seen) => {
+  const isOpen = (url) => open.some((o) => String(url).startsWith(o));
+  const letters = [...new Set(document.body.textContent)].map((c) => c.codePointAt(0)).filter((c) => c > 32);
+  const wanted = (range) => !range || range.split(',').some((part) => {
+    const m = /^U\+([0-9A-F?]+)(?:-([0-9A-F]+))?$/i.exec(part.trim());
+    if (!m) return true;
+    const lo = parseInt(m[1].replace(/\?/g, '0'), 16), hi = parseInt(m[2] || m[1].replace(/\?/g, 'F'), 16);
+    return letters.some((c) => c >= lo && c <= hi);
+  });
+  const walk = async (sheet, seen, href) => {
     if (!sheet || seen.has(sheet)) return;
     seen.add(sheet);
     let rules;
-    try { rules = sheet.cssRules; } catch (_) { return; }
-    const base = sheet.href || document.baseURI;
+    try { rules = sheet.cssRules; } catch (_) {
+      if (!isOpen(sheet.href)) return;
+      try {
+        const got = await fetch(sheet.href, { signal: AbortSignal.timeout(10000) }), read = new CSSStyleSheet();
+        if (!got.ok) return;
+        read.replaceSync(await got.text());
+        await walk(read, seen, sheet.href);
+      } catch (_) {}
+      return;
+    }
+    const base = href || sheet.href || document.baseURI;
     for (const r of rules) {
-      if (r instanceof CSSImportRule) { walk(r.styleSheet, seen); continue; }
+      if (r instanceof CSSImportRule) { await walk(r.styleSheet, seen); continue; }
       if (r instanceof CSSFontFaceRule) {
         const fam = (r.style.getPropertyValue('font-family') || '').trim().replace(/^["']|["']$/g, '');
         const weight = (r.style.getPropertyValue('font-weight') || 'normal').trim();
@@ -377,17 +396,17 @@ const deckMeasureFonts = `(() => {
           if (!raw || raw.startsWith('data:')) continue;
           try {
             const abs = new URL(raw, base).href;
-            out.push({ family: fam, weight, style, src: abs });
+            if (!isOpen(abs) || wanted(r.style.getPropertyValue('unicode-range'))) out.push({ family: fam, weight, style, src: abs });
           } catch (_) {}
         }
       }
     }
   };
   const seen = new Set();
-  for (const s of document.styleSheets) if (!s.disabled) walk(s, seen);
-  for (const s of document.adoptedStyleSheets || []) walk(s, seen);
+  for (const s of document.styleSheets) if (!s.disabled) await walk(s, seen);
+  for (const s of document.adoptedStyleSheets || []) await walk(s, seen);
   return JSON.stringify(out);
-})()`
+})(%s)`
 
 // deckMeasureVideos waits briefly for videos to decode their first frame, collects their geometry and playback
 // flags, and returns JSON.
@@ -758,7 +777,7 @@ func runDeckPPTX(ctx context.Context, run DeckExportRun) error {
 		}
 
 		// 2. Collect @font-face declarations for font embedding.
-		if fv, err := tab.eval(deckMeasureFonts); err == nil {
+		if fv, err := tab.eval(fmt.Sprintf(deckMeasureFonts, jsJSON(deckOpenFonts))); err == nil {
 			var faces []deckFontFaceDOM
 			if fRaw, _ := fv.(string); json.Unmarshal([]byte(fRaw), &faces) == nil {
 				allFontFaces = append(allFontFaces, faces...)
@@ -966,6 +985,7 @@ func runDeckPPTX(ctx context.Context, run DeckExportRun) error {
 	}
 
 	// Embed all local/kit web fonts used across the slides.
+	tab.bringFonts(allFontFaces, usedFonts)
 	deck.Fonts, losses.fonts = buildPPTXFonts(run.L, run.Artifact, allFontFaces, usedFonts)
 	losses.tell(run, usedFonts, deck.Fonts)
 	run.Progress(0.95)

@@ -2,8 +2,13 @@ package design
 
 import (
 	"encoding/binary"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
 
 	"github.com/tdewolff/font"
@@ -149,5 +154,54 @@ func TestPPTXFontsAreOfTheWeightsShown(t *testing.T) {
 	}
 	if _, lacks := buildPPTXFonts(l, "demo", append(faces, deckFontFaceDOM{Family: "Acme", Weight: "100 900", Src: "broken.woff2"}), used); len(lacks) != 1 {
 		t.Errorf("a file that is no font is not told of: %v", lacks)
+	}
+}
+
+func TestPPTXCarriesFontsOfTheOpenLibrary(t *testing.T) {
+	asked := map[string]int{}
+	var mu sync.Mutex
+	var base string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		asked[r.URL.Path]++
+		mu.Unlock()
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		w.Header().Set("Cache-Control", "max-age=600")
+		face := func(file, ranges string) string {
+			return `@font-face{font-family:'Acme Sans';font-weight:400;src:url(` + base + file + `) format('woff2');unicode-range:` + ranges + `}` +
+				`@font-face{font-family:'Acme Sans';font-weight:700;src:url(` + base + file + `) format('woff2');unicode-range:` + ranges + `}`
+		}
+		switch r.URL.Path {
+		case "/css2":
+			w.Header().Set("Content-Type", "text/css")
+			_, _ = io.WriteString(w, face("/greek.woff2", "U+0370-03FF")+face("/inter-cyrillic-wght-normal.woff2", "U+0301,U+0400-045F")+
+				face("/inter-latin-wght-normal.woff2", "U+0000-00FF,U+2000-206F"))
+		case "/greek.woff2":
+			w.WriteHeader(http.StatusNotFound)
+		default:
+			w.Header().Set("Content-Type", "font/woff2")
+			http.ServeFile(w, r, filepath.Join("vendor", "motion", "fonts", filepath.Base(r.URL.Path)))
+		}
+	}))
+	defer srv.Close()
+	base = srv.URL
+	prev := deckOpenFonts
+	deckOpenFonts = []string{srv.URL + "/"}
+	defer func() { deckOpenFonts = prev }()
+	l := readyLibrary(t, map[string]string{"A.dc.html": `<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="` + srv.URL + `/css2?family=Acme+Sans">
+<style>html,body{margin:0;background:#fff;font:36px/50px 'Acme Sans'}</style></head><body><h1>Выручка 48 %</h1><p>за год</p></body></html>`}, nil)
+	j, raw := exported(t, l, DeckExportPPTX, "")
+	if j.Note != "" {
+		t.Errorf("note %q", j.Note)
+	}
+	_, _, parts := slidesOf(t, raw, "1")
+	pres := string(parts["ppt/presentation.xml"])
+	if !strings.Contains(pres, `typeface="Acme Sans"`) || !strings.Contains(pres, "<p:regular ") || !strings.Contains(pres, "<p:bold ") {
+		t.Errorf("the font is not in the file: %s", pres)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if asked["/greek.woff2"] != 0 {
+		t.Error("a part of the font with no letter of the slide was asked for")
 	}
 }

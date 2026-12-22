@@ -2,6 +2,7 @@ package design
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/binary"
 	"fmt"
 	"maps"
@@ -40,6 +41,47 @@ type deckFontFaceDOM struct {
 	Weight string `json:"weight"` // e.g. "400", "700", "100 900", "normal", "bold"
 	Style  string `json:"style"`  // "normal", "italic", "oblique"
 	Src    string `json:"src"`    // resolved URL of the font file
+	Data   []byte `json:"-"`      // the file itself, when it is of the open font library (bringFonts)
+}
+
+// deckOpenFonts are the addresses of the open font library boards take their fonts from. Its licences let a document
+// carry the fonts; those of other sites are not known, and stay out of the file.
+var deckOpenFonts = []string{"https://fonts.googleapis.com/", "https://fonts.gstatic.com/"}
+
+// deckOpenFontsMax is how many files of the open font library one presentation takes.
+const deckOpenFontsMax = 60
+
+// deckBringFont reads a file the board has shown its words with.
+const deckBringFont = `(async (url) => {
+  try {
+    const got = await fetch(url, { signal: AbortSignal.timeout(15000) });
+    if (!got.ok) return '';
+    const raw = new Uint8Array(await got.arrayBuffer());
+    let text = '';
+    for (let i = 0; i < raw.length; i += 32768) text += String.fromCharCode(...raw.subarray(i, i + 32768));
+    return btoa(text);
+  } catch (e) { return ''; }
+})(%s)`
+
+// bringFonts gets the files of the open font library that the slides' words are in, by the browser that has them
+// already. A font that does not come is told of with the others that are not in the file.
+func (t *deckTab) bringFonts(faces []deckFontFaceDOM, used pptxFontUse) {
+	have := map[string][]byte{}
+	for i, f := range faces {
+		isUsed := slices.ContainsFunc(slices.Collect(maps.Keys(used)), func(u string) bool { return strings.EqualFold(strings.TrimSpace(u), strings.TrimSpace(f.Family)) })
+		if !isUsed || !slices.ContainsFunc(deckOpenFonts, func(o string) bool { return strings.HasPrefix(f.Src, o) }) {
+			continue
+		}
+		raw, asked := have[f.Src]
+		if !asked && len(have) < deckOpenFontsMax {
+			if v, err := t.eval(fmt.Sprintf(deckBringFont, jsString(f.Src))); err == nil {
+				text, _ := v.(string)
+				raw, _ = base64.StdEncoding.DecodeString(text)
+			}
+			have[f.Src] = raw
+		}
+		faces[i].Data = raw
+	}
 }
 
 // pptxFontUse is how many letters the slides show in each weight of a family.
@@ -463,13 +505,16 @@ func buildPPTXFonts(l *Library, artifact string, faces []deckFontFaceDOM, used p
 		paths []string
 	}
 	bySlot := map[slotKey]*files{}
+	brought := map[string][]byte{}
 	for _, face := range faces {
 		fam, ok := canonFamily[strings.ToLower(strings.TrimSpace(face.Family))]
 		if !ok {
 			continue
 		}
-		localPath := l.resolveDeckAsset(artifact, "", face.Src)
-		if localPath == "" {
+		localPath := face.Src
+		if len(face.Data) > 0 {
+			brought[localPath] = face.Data
+		} else if localPath = l.resolveDeckAsset(artifact, "", face.Src); localPath == "" {
 			continue
 		}
 		for _, sl := range parseCSSFontSlots(face.Weight, face.Style) {
@@ -486,13 +531,15 @@ func buildPPTXFonts(l *Library, artifact string, faces []deckFontFaceDOM, used p
 	}
 
 	load := func(p string, weight int) (*font.SFNT, error) {
-		st, err := os.Stat(p)
-		if err != nil || st.Size() == 0 || st.Size() > maxPPTXFontFileBytes {
-			return nil, fmt.Errorf("font unavailable: %s", filepath.Base(p))
-		}
-		raw, err := os.ReadFile(p)
-		if err != nil {
-			return nil, err
+		raw, err := brought[p], error(nil)
+		if raw == nil {
+			st, err := os.Stat(p)
+			if err != nil || st.Size() == 0 || st.Size() > maxPPTXFontFileBytes {
+				return nil, fmt.Errorf("font unavailable: %s", filepath.Base(p))
+			}
+			if raw, err = os.ReadFile(p); err != nil {
+				return nil, err
+			}
 		}
 		if raw, err = font.ToSFNT(raw); err != nil {
 			return nil, err
