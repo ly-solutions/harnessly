@@ -36,6 +36,10 @@ var (
 	CheckTimeout = 90 * time.Second
 	// StartTimeout is how long the CLI has to print its link.
 	StartTimeout = 30 * time.Second
+	// StartWait is how long StartLogin waits for the link before it answers with a flow that is still starting.
+	StartWait = 8 * time.Second
+	// InstallTimeout bounds the install of a CLI that is missing.
+	InstallTimeout = 10 * time.Minute
 	// KeyTimeout bounds one call that hands a key or signs out.
 	KeyTimeout = 30 * time.Second
 )
@@ -52,6 +56,9 @@ const (
 type Config struct {
 	// Bin finds the CLI; an error means it is not installed.
 	Bin func(p wire.Provider) (string, error)
+	// Install is how a CLI that Bin does not find is put on the machine; nil, or nil for that CLI, installs nothing. Its
+	// error is in words for the person.
+	Install func(p wire.Provider) func(context.Context) error
 	// Env is the environment a CLI starts with, built by the caller from the person's own (HOME, PATH, proxies…): the
 	// service adds nothing to it and passes on nothing else, so none of the runtime's tokens reach a CLI.
 	Env func() []string
@@ -67,9 +74,10 @@ type Config struct {
 type Service struct {
 	cfg Config
 
-	mu    sync.Mutex
-	flows map[wire.Provider]*flow
-	log   map[wire.Provider][]time.Time
+	mu       sync.Mutex
+	flows    map[wire.Provider]*flow
+	installs map[wire.Provider]*installRun
+	log      map[wire.Provider][]time.Time
 }
 
 var _ wire.LoginSource = (*Service)(nil)
@@ -79,15 +87,15 @@ func New(cfg Config) *Service {
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
-	return &Service{cfg: cfg, flows: map[wire.Provider]*flow{}, log: map[wire.Provider][]time.Time{}}
+	return &Service{cfg: cfg, flows: map[wire.Provider]*flow{}, installs: map[wire.Provider]*installRun{}, log: map[wire.Provider][]time.Time{}}
 }
 
 type flow struct {
 	view wire.LoginFlow
-	// in is the terminal's input: set while the flow can take a code.
+	// term is the CLI's terminal: set while the CLI runs.
 	term   *os.File
 	cancel context.CancelFunc
-	// done is closed when the process is reaped.
+	// done is closed when the flow is over and its process is reaped.
 	done chan struct{}
 }
 
@@ -135,15 +143,23 @@ func (f *flow) live() bool {
 	return false
 }
 
-// StartLogin starts a flow and answers once the CLI has given its link (or failed to), so the page has something to show.
+// StartLogin starts a flow and answers once the CLI has given its link (or failed to), or after StartWait with a flow
+// that is still starting: a CLI that is not on the machine is installed first, which takes longer than a page waits for
+// an answer. The flow does not hang on the request: a page that went away finds it with Login.
 func (s *Service) StartLogin(ctx context.Context, p wire.Provider, mode wire.LoginMode) (wire.LoginStatus, error) {
 	args, ok := argv(p, mode)
 	if !ok {
 		return wire.LoginStatus{}, wire.ErrLoginUnsupported
 	}
 	bin, err := s.cfg.Bin(p)
+	var install func(context.Context) error
 	if err != nil {
-		return wire.LoginStatus{}, wire.ErrLoginNotInstalled
+		if s.cfg.Install != nil {
+			install = s.cfg.Install(p)
+		}
+		if install == nil {
+			return wire.LoginStatus{}, wire.ErrLoginNotInstalled
+		}
 	}
 	s.mu.Lock()
 	if f, ok := s.flows[p]; ok && f.live() {
@@ -164,39 +180,131 @@ func (s *Service) StartLogin(ctx context.Context, p wire.Provider, mode wire.Log
 	}
 	s.log[p] = append(recent, now)
 
-	fctx, cancel := context.WithTimeout(context.Background(), FlowTimeout)
-	cmd := exec.CommandContext(fctx, bin, args...)
-	cmd.Env = s.cfg.Env()
-	cmd.Cancel = func() error { return killGroup(cmd) }
-	cmd.WaitDelay = 2 * time.Second
-	term, err := pty.StartWithSize(cmd, &pty.Winsize{Rows: 24, Cols: 4000})
-	if err != nil {
-		cancel()
-		s.mu.Unlock()
-		return wire.LoginStatus{}, err
-	}
+	fctx, cancel := context.WithCancel(context.Background())
 	started := s.ms()
-	f := &flow{cancel: cancel, term: term, done: make(chan struct{}),
+	f := &flow{cancel: cancel, done: make(chan struct{}),
 		view: wire.LoginFlow{ID: newID(), Provider: p, Mode: mode, State: wire.LoginStarting, Input: inputOf(mode),
-			StartedAt: started, ExpiresAt: started + wire.Ms(FlowTimeout.Milliseconds())}}
+			StartedAt: started, ExpiresAt: started + wire.Ms(FlowTimeout.Milliseconds()), Installing: install != nil}}
 	s.flows[p] = f
 	s.mu.Unlock()
 
 	linked := make(chan struct{})
-	go s.run(fctx, f, cmd, linked)
+	go s.drive(fctx, f, bin, args, install, sync.OnceFunc(func() { close(linked) }))
 
 	select {
 	case <-linked:
-	case <-time.After(StartTimeout):
-		s.finish(f, wire.LoginFailed, wire.LoginStartFailed)
-		f.cancel()
+	case <-time.After(StartWait):
 	case <-ctx.Done():
-		s.finish(f, wire.LoginCancelled, "")
-		f.cancel()
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.statusLocked(p), nil
+}
+
+// drive is a flow from its start to its end: the install of a CLI that is missing, then the CLI. linked is called when
+// there is something to show: a link, or the end.
+func (s *Service) drive(ctx context.Context, f *flow, bin string, args []string, install func(context.Context) error, linked func()) {
+	defer close(f.done)
+	defer f.cancel()
+	defer linked()
+	p := f.view.Provider
+	if install != nil {
+		failed := s.installed(ctx, p, install)
+		if ctx.Err() != nil {
+			return // cancelled: whoever did it has said so
+		}
+		var err error
+		if bin, err = s.cfg.Bin(p); err != nil {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			if f.live() {
+				f.view.State, f.view.Reason, f.view.Installing = wire.LoginFailed, ptr(wire.LoginNotInstalled), false
+				if failed != nil {
+					f.view.Detail = clip(failed.Error(), wire.LoginDetailMax)
+				}
+			}
+			return
+		}
+	}
+
+	cctx, stop := context.WithTimeout(ctx, FlowTimeout)
+	defer stop()
+	cmd := exec.CommandContext(cctx, bin, args...)
+	cmd.Env = s.cfg.Env()
+	cmd.Cancel = func() error { return killGroup(cmd) }
+	cmd.WaitDelay = 2 * time.Second
+
+	s.mu.Lock()
+	if !f.live() {
+		s.mu.Unlock()
+		return
+	}
+	term, err := pty.StartWithSize(cmd, &pty.Winsize{Rows: 24, Cols: 4000})
+	f.view.Installing = false
+	if err != nil {
+		f.view.State, f.view.Reason = wire.LoginFailed, ptr(wire.LoginStartFailed)
+		s.mu.Unlock()
+		return
+	}
+	f.term = term
+	f.view.ExpiresAt = s.ms() + wire.Ms(FlowTimeout.Milliseconds()) // the code is as old as the CLI, not as the install
+	s.mu.Unlock()
+
+	late := time.AfterFunc(StartTimeout, func() {
+		s.mu.Lock()
+		starting := f.view.State == wire.LoginStarting
+		if starting {
+			f.view.State, f.view.Reason = wire.LoginFailed, ptr(wire.LoginStartFailed)
+		}
+		s.mu.Unlock()
+		if starting {
+			linked()
+			f.cancel()
+		}
+	})
+	defer late.Stop()
+	s.run(cctx, f, cmd, linked)
+}
+
+// installRun is an install that is on; everyone who needs the CLI waits for the same one.
+type installRun struct {
+	done chan struct{}
+	err  error
+}
+
+// installed waits for the CLI's install, starting it unless one is on. A flow that is cancelled stops waiting; the
+// install goes on, as half of one is of no use to anybody.
+func (s *Service) installed(ctx context.Context, p wire.Provider, install func(context.Context) error) error {
+	s.mu.Lock()
+	run := s.installs[p]
+	if run == nil {
+		run = &installRun{done: make(chan struct{})}
+		s.installs[p] = run
+		go func() {
+			ictx, cancel := context.WithTimeout(context.Background(), InstallTimeout)
+			defer cancel()
+			run.err = install(ictx)
+			s.mu.Lock()
+			delete(s.installs, p)
+			s.mu.Unlock()
+			close(run.done)
+		}()
+	}
+	s.mu.Unlock()
+	select {
+	case <-run.done:
+		return run.err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// clip is s in at most n runes.
+func clip(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n-1]) + "…"
+	}
+	return s
 }
 
 func inputOf(m wire.LoginMode) wire.LoginInput {
@@ -207,20 +315,15 @@ func inputOf(m wire.LoginMode) wire.LoginInput {
 }
 
 // run reads the CLI's output until it has the link, then reads and drops the rest while it waits for the process.
-func (s *Service) run(ctx context.Context, f *flow, cmd *exec.Cmd, linked chan struct{}) {
-	defer close(f.done)
-	defer f.cancel()
-	var once sync.Once
-	signal := func() { once.Do(func() { close(linked) }) }
-	defer signal()
-
+func (s *Service) run(ctx context.Context, f *flow, cmd *exec.Cmd, linked func()) {
+	term := f.term
 	grabbed := make(chan struct{})
 	go func() {
 		defer close(grabbed)
-		s.grab(f, signal)
+		s.grab(f, term, linked)
 	}()
 	waitErr := cmd.Wait()
-	_ = f.term.Close()
+	_ = term.Close()
 	<-grabbed
 
 	s.mu.Lock()
@@ -251,12 +354,12 @@ func ptr[T any](v T) *T { return &v }
 // grab reads the terminal: until the link (and, for a device flow, its code) is found, what is read is looked through
 // for them and kept at most grabMax long; after that it is only read and dropped, so the CLI never blocks on a full
 // terminal. The buffer is gone with the link.
-func (s *Service) grab(f *flow, linked func()) {
+func (s *Service) grab(f *flow, term *os.File, linked func()) {
 	var buf []byte
 	chunk := make([]byte, 4096)
 	found := false
 	for {
-		n, err := f.term.Read(chunk)
+		n, err := term.Read(chunk)
 		if n > 0 && !found {
 			buf = append(buf, chunk[:n]...)
 			if len(buf) > grabMax {
@@ -370,7 +473,7 @@ func (s *Service) CancelLogin(_ context.Context, p wire.Provider) (wire.LoginSta
 	f, ok := s.flows[p]
 	if ok && f.live() {
 		f.view.State = wire.LoginCancelled
-		f.view.URL, f.view.UserCode = nil, nil
+		f.view.URL, f.view.UserCode, f.view.Installing = nil, nil, false
 	}
 	s.mu.Unlock()
 	if ok {
@@ -381,19 +484,6 @@ func (s *Service) CancelLogin(_ context.Context, p wire.Provider) (wire.LoginSta
 		}
 	}
 	return s.Login(context.Background(), p)
-}
-
-// finish ends a flow that is on with a state.
-func (s *Service) finish(f *flow, st wire.LoginState, reason wire.LoginReason) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if !f.live() {
-		return
-	}
-	f.view.State = st
-	if reason != "" {
-		f.view.Reason = &reason
-	}
 }
 
 func killGroup(cmd *exec.Cmd) error {

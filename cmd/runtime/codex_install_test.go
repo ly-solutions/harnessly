@@ -50,7 +50,7 @@ func newNodeMachine(t *testing.T) *nodeMachine {
 	}
 	root := t.TempDir()
 	m := &nodeMachine{t: t, home: filepath.Join(root, "agent"), sys: filepath.Join(root, "sys")}
-	for _, name := range []string{"sh", "bash", "env", "mkdir", "rm", "mv", "ln", "chmod", "grep", "head", "readlink", "dirname", "cat"} {
+	for _, name := range []string{"sh", "bash", "env", "mkdir", "rm", "mv", "ln", "chmod", "grep", "head", "readlink", "dirname", "cat", "sleep"} {
 		p, err := exec.LookPath(name)
 		if err != nil {
 			t.Skip("no " + name)

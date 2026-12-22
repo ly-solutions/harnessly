@@ -525,7 +525,9 @@
         "userCode": {"oneOf": [{"type": "string", "minLength": 1}, {"type": "null"}]},
         "startedAt": {"type": "integer", "minimum": 0},
         "expiresAt": {"type": "integer", "minimum": 0},
-        "reason": {"oneOf": [{"$ref": "#/$defs/LoginReason"}, {"type": "null"}]}
+        "reason": {"oneOf": [{"$ref": "#/$defs/LoginReason"}, {"type": "null"}]},
+        "installing": {"type": "boolean"},
+        "detail": {"type": "string", "minLength": 1, "maxLength": 400}
       }
     },
     "LoginStatus": {

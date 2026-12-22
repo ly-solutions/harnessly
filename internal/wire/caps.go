@@ -51,6 +51,9 @@ const (
 	// model recognized it in place of the picked one (Transcript.Here). Only POST /api/v2/voice looks for it (README 40),
 	// so it is no part of Caps: no event has a form for it.
 	CapVoiceReason Cap = "voicereason"
+	// CapLoginInstall: the page reads that a sign-in installs its CLI first and why it could not (LoginFlow.Installing and
+	// Detail, README 66). Only the sign-in routes look for it, so it is no part of Caps either.
+	CapLoginInstall Cap = "logininstall"
 )
 
 // Caps is what a page reads.

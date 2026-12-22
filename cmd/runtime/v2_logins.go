@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"os"
 	"os/exec"
@@ -20,20 +21,22 @@ var loginEnvNames = []string{"USER", "LOGNAME", "LANG", "LC_ALL", "XDG_CONFIG_HO
 	"HTTP_PROXY", "http_proxy", "NO_PROXY", "no_proxy", "ALL_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS", "CODEX_HOME", "CLAUDE_CONFIG_DIR"}
 
 // v2Logins builds the sign-in service over the machine's CLIs. path is the PATH the person's login shell builds.
-func v2Logins(home string, path func() string, changed func(wire.Provider)) *loginflow.Service {
-	return v2LoginsIn(home, "", path, changed)
+func v2Logins(home string, path func() string, installCodex func(context.Context) error, changed func(wire.Provider)) *loginflow.Service {
+	return v2LoginsIn(home, "", path, installCodex, changed)
 }
 
 // v2LoginsIn is v2Logins for a Codex home other than the main one (one more sign-in, internal/codexaccounts): the CLI
-// signs in, and out, in that home. "" is the main home.
-func v2LoginsIn(home, codexHome string, path func() string, changed func(wire.Provider)) *loginflow.Service {
+// signs in, and out, in that home. "" is the main home. installCodex puts a Codex that is missing on the machine; nil
+// leaves the sign-in to fail.
+func v2LoginsIn(home, codexHome string, path func() string, installCodex func(context.Context) error, changed func(wire.Provider)) *loginflow.Service {
 	return loginflow.New(loginflow.Config{
 		Bin: func(p wire.Provider) (string, error) {
 			name := string(p)
 			if name != "claude" && name != "codex" {
 				return "", errors.New("no such CLI")
 			}
-			for _, dir := range filepath.SplitList(path()) {
+			// ~/.local/bin is where the installs put a CLI, and a PATH read a minute ago may not have it yet.
+			for _, dir := range append(filepath.SplitList(path()), filepath.Join(home, ".local", "bin")) {
 				if dir == "" {
 					continue
 				}
@@ -44,8 +47,15 @@ func v2LoginsIn(home, codexHome string, path func() string, changed func(wire.Pr
 			}
 			return exec.LookPath(name)
 		},
+		Install: func(p wire.Provider) func(context.Context) error {
+			if p != wire.ProviderCodex {
+				return nil
+			}
+			return installCodex
+		},
 		Env: func() []string {
-			env := []string{"HOME=" + home, "PATH=" + path(), "TERM=xterm-256color",
+			// The runtime's PATH stands last: a CLI found there may need what lies beside it (node).
+			env := []string{"HOME=" + home, "PATH=" + path() + string(filepath.ListSeparator) + os.Getenv("PATH"), "TERM=xterm-256color",
 				// No browser opens on the machine: the person opens the link on their own screen.
 				"BROWSER=/bin/false",
 				// The person's tmux shim wraps a CLI that has a terminal; this one is driven by the runtime.

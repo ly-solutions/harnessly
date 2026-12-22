@@ -761,7 +761,12 @@ event (`prompt_state`, `message_upsert`); the page never decides that a message 
     `done`, `failed` (with a `reason`: `not-installed`, `start-failed`, `code-rejected`, `refused`, `timeout`),
     `cancelled`, `expired`. `GET .../login` answers the last flow (`{flow: null}` if none), `POST .../login/code`
     `{id, code}` hands the code to that flow (a stale `id` is `conflict`), `DELETE .../login` cancels. One flow a CLI at
-    a time (`conflict` for a second start); starts are limited (`rate-limited`). `PUT /api/v2/agents/codex/key` `{key}`
+    a time (`conflict` for a second start: the page reads the one that is on with `GET`); starts are limited
+    (`rate-limited`). A flow belongs to the machine and not to the request or the page that started it: the start answers
+    after 8 seconds at the latest, maybe with a flow still `starting`, and any page may read, finish or cancel it. A Codex
+    that is not on the machine is installed first: the flow is `starting` meanwhile, and a page that names the cap
+    (`?caps=logininstall`) gets `installing: true` and, when that failed (`not-installed`), `detail`, why, in the
+    person's words. `PUT /api/v2/agents/codex/key` `{key}`
     gives the CLI an API key on its standard input, `POST .../logout` signs it out; both answer `{ok: true}`. A page
     reads who is signed in from `GET /api/v2/agent-settings/{provider}` (`account`), as before. Writes are same-origin
     only; no answer carries a code or a key, and the code and the key are not logged. Claude takes no API key this way:
