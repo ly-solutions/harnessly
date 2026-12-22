@@ -43,7 +43,7 @@ var DeckTones = []DeckTone{DeckToneTalk, DeckToneBiz, DeckToneShort}
 var DeckFonts = map[string]string{
 	"inter": "Inter, system-ui, sans-serif",
 	"golos": `"Golos Text", Inter, sans-serif`,
-	"serif": `Georgia, "PT Serif", serif`,
+	"serif": `"Source Serif 4", Georgia, "PT Serif", serif`,
 }
 
 // The bounds of a deck's settings.

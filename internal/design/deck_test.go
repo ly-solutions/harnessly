@@ -151,7 +151,7 @@ func TestDeckSettingsAreMergedValidatedAndWrittenAsTheThemeCSS(t *testing.T) {
 		t.Fatalf("%+v %v", s, err)
 	}
 	css := readFileT(t, filepath.Join(g.root, "admin", ProjectDirname, "deck-theme.css"))
-	for _, want := range []string{":root{", "--deck-acc:#7b61ff;", "--deck-bg:#fbfaff;", `--deck-font:Georgia, "PT Serif", serif;`} {
+	for _, want := range []string{":root{", "--deck-acc:#7b61ff;", "--deck-bg:#fbfaff;", `--deck-font:"Source Serif 4", Georgia, "PT Serif", serif;`} {
 		if !strings.Contains(css, want) {
 			t.Errorf("css has no %q: %s", want, css)
 		}

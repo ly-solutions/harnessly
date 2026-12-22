@@ -193,12 +193,17 @@ func DeckThemeCSSOf(s DeckSettings) string { return deckThemeCSS(s, "", DeckFont
 // deckThemeCSS is DeckThemeCSSOf with the font's @font-face rules (a kit font's) in front and its stack.
 func deckThemeCSS(s DeckSettings, faces, stack string) string {
 	vars := map[string]string{}
+	var theme map[string]string
 	for _, t := range DeckThemesOf(s) {
 		if t.ID == s.Theme {
-			for k, v := range t.Vars {
-				vars[k] = v
-			}
+			theme = t.Vars
 		}
+	}
+	for k, v := range deckInkVars(theme) {
+		vars[k] = v
+	}
+	for k, v := range theme { // a theme may name its own
+		vars[k] = v
 	}
 	keys := make([]string, 0, len(vars))
 	for k := range vars {
@@ -232,6 +237,14 @@ func (l *Library) WriteDeckSettings(id string, s DeckSettings) error {
 	}
 	if err := l.ensureMetaDirs(id); err != nil {
 		return err
+	}
+	// A machine that draws or shows the slides may have none of the fonts: they come as files of the project. A video
+	// takes its fonts from the motion kit.
+	if l.IsSlides(id) && faces == "" {
+		var err error
+		if faces, err = l.writeDeckFonts(id, s.Font); err != nil {
+			return err
+		}
 	}
 	if _, err := writeIfChanged(l.deckFile(id, DeckSettingsFile), deckJSON(s)); err != nil {
 		return err
