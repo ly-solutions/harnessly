@@ -250,6 +250,9 @@ type Conversation struct {
 	// GateLogMax of them: the feed shows who allowed what where it happened. Absent when there were none.
 	GateLog []GateAnswer `json:"gateLog,omitempty"`
 	Recap   *Recap       `json:"recap,omitempty"` // Claude's latest «while you were away» summary; absent when it has none
+	// NextPrompt is a hint of what the person may write next, for the empty composer. It is of the last turn only: it
+	// goes when the person writes or another turn begins. Nothing sends it but the person. Absent when there is none.
+	NextPrompt *NextPrompt `json:"nextPrompt,omitempty"`
 	// BgAgents is how many pieces of background work the agent waits for now — subagents, commands, monitors and a
 	// scheduled wakeup together: a chat that waits for them is still at work although its prompt is free. Absent when
 	// it waits for nothing. The name is from when only subagents counted; a client that knows nothing else still
@@ -605,7 +608,29 @@ type RuntimeSettings struct {
 	// NoticeSummary is the model that sums up a finished turn for the «готово» notification; absent is
 	// «Авто»: the chat's own provider and its cheap model. A PUT without it keeps what was set.
 	NoticeSummary *NoticeSummaryModel `json:"noticeSummary,omitempty"`
+	// AutoTitles: a chat gets a title of its own after its first exchange, and a new one when its subject clearly
+	// changes. Off: it keeps the words of its first message until somebody names it. Absent from an older runtime.
+	AutoTitles OnOff `json:"autoTitles,omitempty"`
+	// NextPrompt is where the hint of the person's next message (Conversation.NextPrompt) may come from. Absent from an
+	// older runtime.
+	NextPrompt NextPromptMode `json:"nextPrompt,omitempty"`
 }
+
+// NextPromptMode is who may write the hint of the next message.
+type NextPromptMode string
+
+const (
+	// NextPromptOff: nobody, no hints.
+	NextPromptOff NextPromptMode = "off"
+	// NextPromptNative: only the agent's own CLI, where it makes one (Claude Code's prompt suggestions): harnessly calls
+	// no model for it.
+	NextPromptNative NextPromptMode = "native"
+	// NextPromptEverywhere: the agent's own, else one small call on the provider the chat already runs on.
+	NextPromptEverywhere NextPromptMode = "everywhere"
+)
+
+// NextPromptModes is every NextPromptMode, in the schema's order.
+var NextPromptModes = []NextPromptMode{NextPromptOff, NextPromptNative, NextPromptEverywhere}
 
 // NoticeSummaryOff as NoticeSummaryModel.Provider turns the summaries off; NoticeSummaryAuto picks the default (a PUT
 // that leaves the field out keeps the old one, so «back to Авто» has to be said).
@@ -750,6 +775,30 @@ type Goal struct {
 	Text   string     `json:"text"`
 	Status GoalStatus `json:"status"`
 	Since  Ms         `json:"since"`
+}
+
+// NextPromptMax is the longest hint of a next message, in characters.
+const NextPromptMax = 200
+
+// NextPromptBy is who wrote the hint of a next message.
+type NextPromptBy string
+
+const (
+	// NextPromptByHarness: the agent's own CLI (Claude Code draws it in its input box).
+	NextPromptByHarness NextPromptBy = "harness"
+	// NextPromptByModel: a small call harnessly made on the chat's own provider.
+	NextPromptByModel NextPromptBy = "model"
+)
+
+// NextPromptBys is every NextPromptBy, in the schema's order.
+var NextPromptBys = []NextPromptBy{NextPromptByHarness, NextPromptByModel}
+
+// NextPrompt is a hint of the person's next message, one line of at most NextPromptMax characters. TurnID is the turn it
+// was made for: a page shows it only while that is the conversation's last turn.
+type NextPrompt struct {
+	Text   string       `json:"text"`
+	TurnID string       `json:"turnId"`
+	By     NextPromptBy `json:"by"`
 }
 
 // Recap is the summary Claude Code writes for the person who comes back after being away. At is when it was written.
@@ -2131,6 +2180,16 @@ type ConversationSummarizeCmd struct {
 	TurnID string `json:"turnId"`
 }
 
+// ConversationSuggestCmd asks for a hint of the person's next message after the conversation's last turn: the page that
+// shows the chat with an empty composer asks once a turn. The hint comes back on the record (Conversation.NextPrompt),
+// or never does: the runtime waits for the agent's own first, and makes one only within its limits (internal/convo
+// suggest.go). An accepted answer promises nothing.
+type ConversationSuggestCmd struct {
+	OpID   string `json:"opId"`
+	ID     string `json:"id"`
+	TurnID string `json:"turnId"`
+}
+
 // ConversationPinCmd pins or unpins a conversation.
 type ConversationPinCmd struct {
 	OpID   string `json:"opId"`
@@ -2400,6 +2459,7 @@ func (ConversationTestCmd) Op() Op      { return OpConversationTest }
 func (ConversationViewCmd) Op() Op      { return OpConversationView }
 func (ConversationRetitleCmd) Op() Op   { return OpConversationRetitle }
 func (ConversationSummarizeCmd) Op() Op { return OpConversationSummarize }
+func (ConversationSuggestCmd) Op() Op   { return OpConversationSuggest }
 func (ConversationMoveCmd) Op() Op      { return OpConversationMove }
 func (ConversationDeleteCmd) Op() Op    { return OpConversationDelete }
 func (TerminalStopCmd) Op() Op          { return OpTerminalStop }
@@ -2442,6 +2502,7 @@ func (c ConversationTestCmd) OpKey() string      { return c.OpID }
 func (c ConversationViewCmd) OpKey() string      { return c.OpID }
 func (c ConversationRetitleCmd) OpKey() string   { return c.OpID }
 func (c ConversationSummarizeCmd) OpKey() string { return c.OpID }
+func (c ConversationSuggestCmd) OpKey() string   { return c.OpID }
 func (c ConversationMoveCmd) OpKey() string      { return c.OpID }
 func (c ConversationDeleteCmd) OpKey() string    { return c.OpID }
 func (c TerminalStopCmd) OpKey() string          { return c.OpID }
@@ -3192,6 +3253,7 @@ const (
 	OpConversationView      Op = "conversation.view"
 	OpConversationRetitle   Op = "conversation.retitle"
 	OpConversationSummarize Op = "conversation.summarize"
+	OpConversationSuggest   Op = "conversation.suggest"
 	OpConversationMove      Op = "conversation.move"
 	OpConversationDelete    Op = "conversation.delete"
 	OpConversationRestore   Op = "conversation.restore"
@@ -3219,7 +3281,7 @@ const (
 )
 
 // Ops is every Op, in the schema's order.
-var Ops = []Op{OpSend, OpCancel, OpRetry, OpPromote, OpAnswer, OpDecide, OpInterrupt, OpQueueResume, OpSeen, OpConversationCreate, OpConversationRename, OpConversationPin, OpConversationApps, OpConversationTest, OpConversationView, OpConversationMove, OpConversationDelete, OpConversationRestore, OpConversationResume, OpModel, OpBgStop, OpProjectCreate, OpProjectUpdate, OpProjectDelete, OpFavGroupCreate, OpFavGroupRename, OpFavGroupDelete, OpFavGroupMove, OpFavPlace, OpGoal, OpConversationRetitle, OpConversationSummarize, OpDraftSet, OpQueueMove, OpTerminalStop, OpRewind, OpRewindUndo, OpConversationFork, OpConversationHandoff, OpConversationMerge, OpLimit}
+var Ops = []Op{OpSend, OpCancel, OpRetry, OpPromote, OpAnswer, OpDecide, OpInterrupt, OpQueueResume, OpSeen, OpConversationCreate, OpConversationRename, OpConversationPin, OpConversationApps, OpConversationTest, OpConversationView, OpConversationMove, OpConversationDelete, OpConversationRestore, OpConversationResume, OpModel, OpBgStop, OpProjectCreate, OpProjectUpdate, OpProjectDelete, OpFavGroupCreate, OpFavGroupRename, OpFavGroupDelete, OpFavGroupMove, OpFavPlace, OpGoal, OpConversationRetitle, OpConversationSummarize, OpConversationSuggest, OpDraftSet, OpQueueMove, OpTerminalStop, OpRewind, OpRewindUndo, OpConversationFork, OpConversationHandoff, OpConversationMerge, OpLimit}
 
 // PromoteTo is where promote moves a queued message.
 type PromoteTo string

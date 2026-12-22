@@ -41,6 +41,9 @@ const (
 	CapDesignKey Cap = "designkey"
 	// CapProjectRemoved: the page reads the event project_removed (README 80).
 	CapProjectRemoved Cap = "projectremoved"
+	// CapNextPrompt: the page reads the hint of the next message (Conversation.NextPrompt) and the two settings that came
+	// with it, RuntimeSettings.NextPrompt and RuntimeSettings.AutoTitles (README 81).
+	CapNextPrompt Cap = "nextprompt"
 )
 
 // Caps is what a page reads.
@@ -56,6 +59,7 @@ type Caps struct {
 	RunsIn         bool
 	DesignKey      bool
 	ProjectRemoved bool
+	NextPrompt     bool
 }
 
 // CapsOf reads the caps a page named in its request's address; an unknown one is ignored.
@@ -69,12 +73,12 @@ func CapsOf(r *http.Request) Caps {
 		Links: slices.Contains(names, string(CapLinks)), AppsSync: slices.Contains(names, string(CapAppsSync)),
 		MachineInfo: slices.Contains(names, string(CapMachineInfo)), Antigravity: slices.Contains(names, string(CapAntigravity)),
 		RunsIn: slices.Contains(names, string(CapRunsIn)), DesignKey: slices.Contains(names, string(CapDesignKey)),
-		ProjectRemoved: slices.Contains(names, string(CapProjectRemoved))}
+		ProjectRemoved: slices.Contains(names, string(CapProjectRemoved)), NextPrompt: slices.Contains(names, string(CapNextPrompt))}
 }
 
 // AllCaps reads every optional part.
 var AllCaps = Caps{Delegation: true, Workflows: true, Profiles: true, MsgStatus: true, Links: true, AppsSync: true, MachineInfo: true, Antigravity: true,
-	RunsIn: true, DesignKey: true, ProjectRemoved: true}
+	RunsIn: true, DesignKey: true, ProjectRemoved: true, NextPrompt: true}
 
 // olderCaps is every Caps short of AllCaps that a page may have: the forms an event can go out in besides its own.
 // Each cap came with a build of the page that read the ones before it.
@@ -84,7 +88,8 @@ var olderCaps = []Caps{{}, {Delegation: true}, {Delegation: true, Workflows: tru
 	{Delegation: true, Workflows: true, Profiles: true, MsgStatus: true, Links: true, AppsSync: true, MachineInfo: true},
 	{Delegation: true, Workflows: true, Profiles: true, MsgStatus: true, Links: true, AppsSync: true, MachineInfo: true, Antigravity: true},
 	{Delegation: true, Workflows: true, Profiles: true, MsgStatus: true, Links: true, AppsSync: true, MachineInfo: true, Antigravity: true, RunsIn: true},
-	{Delegation: true, Workflows: true, Profiles: true, MsgStatus: true, Links: true, AppsSync: true, MachineInfo: true, Antigravity: true, RunsIn: true, DesignKey: true}}
+	{Delegation: true, Workflows: true, Profiles: true, MsgStatus: true, Links: true, AppsSync: true, MachineInfo: true, Antigravity: true, RunsIn: true, DesignKey: true},
+	{Delegation: true, Workflows: true, Profiles: true, MsgStatus: true, Links: true, AppsSync: true, MachineInfo: true, Antigravity: true, RunsIn: true, DesignKey: true, ProjectRemoved: true}}
 
 // eventFor is e as a page with caps gets it, and whether it differs from e.
 func eventFor(e Event, caps Caps) (Event, bool) {
@@ -139,6 +144,12 @@ func eventFor(e Event, caps Caps) (Event, bool) {
 	if !caps.RunsIn {
 		if up, ok := e.(ConversationUpsertEv); ok && up.Conv.RunsIn != "" {
 			up.Conv.RunsIn = ""
+			e, changed = up, true
+		}
+	}
+	if !caps.NextPrompt {
+		if up, ok := e.(ConversationUpsertEv); ok && up.Conv.NextPrompt != nil {
+			up.Conv.NextPrompt = nil
 			e, changed = up, true
 		}
 	}
@@ -485,6 +496,14 @@ func snapshotFor(f SnapshotFrame, caps Caps) SnapshotFrame {
 		}
 		f.Convs = &cs
 	}
+	if !caps.NextPrompt && f.Convs != nil && slices.ContainsFunc(f.Convs.Conversations, func(c Conversation) bool { return c.NextPrompt != nil }) {
+		cs := *f.Convs
+		cs.Conversations = slices.Clone(cs.Conversations)
+		for i := range cs.Conversations {
+			cs.Conversations[i].NextPrompt = nil
+		}
+		f.Convs = &cs
+	}
 	if !caps.Links && f.Conv != nil {
 		if turns, cut := turnsWithoutLinks(f.Conv.Turns); cut {
 			cv := *f.Conv
@@ -530,6 +549,9 @@ func delegated(c Conversation) bool { return c.ParentID != nil }
 func settingsFor(s RuntimeSettings, caps Caps) RuntimeSettings {
 	if !caps.Delegation {
 		s.Delegation = nil
+	}
+	if !caps.NextPrompt {
+		s.AutoTitles, s.NextPrompt = "", ""
 	}
 	return s
 }

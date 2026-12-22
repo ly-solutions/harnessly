@@ -1,4 +1,4 @@
 {
   "http": "runtimeSettings",
-  "response": {"idleStop": "2h", "limitContinue": "on", "restartContinue": "off"}
+  "response": {"idleStop": "2h", "limitContinue": "on", "restartContinue": "off", "autoTitles": "off", "nextPrompt": "native"}
 }

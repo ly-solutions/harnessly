@@ -27,7 +27,7 @@ type FileRuntimeSettings struct {
 
 // DefaultRuntimeSettings are the settings of a runtime nobody set.
 func DefaultRuntimeSettings() RuntimeSettings {
-	return RuntimeSettings{IdleStop: DefaultIdleStop, LimitContinue: On, RestartContinue: On}
+	return RuntimeSettings{IdleStop: DefaultIdleStop, LimitContinue: On, RestartContinue: On, AutoTitles: On, NextPrompt: NextPromptEverywhere}
 }
 
 // over is s with what it leaves out taken from base: a file or a PUT from before a switch existed keeps that switch.
@@ -46,6 +46,12 @@ func (s RuntimeSettings) over(base RuntimeSettings) RuntimeSettings {
 	}
 	if s.NoticeSummary == nil {
 		s.NoticeSummary = base.NoticeSummary
+	}
+	if s.AutoTitles == "" {
+		s.AutoTitles = base.AutoTitles
+	}
+	if s.NextPrompt == "" {
+		s.NextPrompt = base.NextPrompt
 	}
 	return s
 }

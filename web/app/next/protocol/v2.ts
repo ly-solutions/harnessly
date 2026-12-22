@@ -88,6 +88,12 @@ export const HANDOFF_TEXT_MAX = 90_000;
 /** A switch of the runtime's settings. */
 export const ON_OFFS = ['on', 'off'] as const;
 export type OnOff = (typeof ON_OFFS)[number];
+/** Who may write the hint of the next message: nobody, only the agent's own CLI, or a small call too. */
+export const NEXT_PROMPT_MODES = ['off', 'native', 'everywhere'] as const;
+export type NextPromptMode = (typeof NEXT_PROMPT_MODES)[number];
+/** Who wrote a hint: the agent's own CLI, or a small model harnessly asked on the chat's provider. */
+export const NEXT_PROMPT_BYS = ['harness', 'model'] as const;
+export type NextPromptBy = (typeof NEXT_PROMPT_BYS)[number];
 /** Which usage limit an agent hit: the five-hour session, the weekly one, or one it did not name. */
 export const LIMIT_WINDOWS = ['session', 'weekly', 'other'] as const;
 export type LimitWindow = (typeof LIMIT_WINDOWS)[number];
@@ -317,6 +323,7 @@ export const CLIENT_CAPS = [
   'runsin',
   'designkey',
   'projectremoved',
+  'nextprompt',
 ] as const;
 /** CLIENT_CAPS as a query: `caps=…`. */
 export const CAPS_QUERY = `caps=${CLIENT_CAPS.join(',')}`;
@@ -395,6 +402,7 @@ export const OPS = [
   'goal',
   'conversation.retitle',
   'conversation.summarize',
+  'conversation.suggest',
   'draft.set',
   'queue.move',
   'terminal.stop',
@@ -1533,6 +1541,7 @@ export interface Conversation {
   apps?: string[]; // the installed apps turned on in this chat; absent when none is on
   view?: Record<string, unknown>; // how the person left this chat's window (stores/chat-view.ts); absent when none was kept
   recap?: Recap; // Claude's latest recap; absent when it has none
+  nextPrompt?: NextPrompt; // a hint of the next message, of the last turn only; absent when there is none
   bgAgents?: number; // background work it waits for, all kinds together (subagents, commands, monitors, a wakeup); absent when none — the chat is at work, not done
   bgWait?: BgWait; // what bgAgents is made of; absent when it waits for nothing
   pendingModel?: PendingModel; // a model change that waits for the agent; absent when none does
@@ -1656,6 +1665,17 @@ export interface RuntimeSettings {
   delegation?: DelegationSettings;
   /** The model that sums a finished turn up for the «готово» notice; absent: the chat's provider and its cheap model. */
   noticeSummary?: NoticeSummaryModel;
+  /** Chats are named by themselves; absent from an older runtime. */
+  autoTitles?: OnOff;
+  /** Where the hint of the next message may come from; absent from an older runtime. */
+  nextPrompt?: NextPromptMode;
+}
+/** A hint of the person's next message for the empty composer: one line. It stands only while `turnId` is the chat's
+ *  last turn, and nothing but the person sends it. */
+export interface NextPrompt {
+  text: string;
+  turnId: TurnId;
+  by: NextPromptBy;
 }
 /** `provider`: claude, codex, `off` for no summaries, or `auto` for the default; `model`: one of the provider's, absent for its cheap one. */
 export interface NoticeSummaryModel {
@@ -2212,6 +2232,8 @@ export interface CommandBodies {
   'conversation.retitle': OpBody & { id: ConvId };
   /** A few lines on what the agent did in the last turn, from the cheap model; they come on the record as its recap. */
   'conversation.summarize': OpBody & { id: ConvId; turnId: TurnId };
+  /** A hint of the next message after the last turn; it comes on the record (`nextPrompt`), or does not. */
+  'conversation.suggest': OpBody & { id: ConvId; turnId: TurnId };
   'conversation.pin': OpBody & { id: ConvId; pinned: boolean };
   'conversation.apps': OpBody & { id: ConvId; apps: string[] };
   'conversation.test': OpBody & { id: ConvId; test: boolean };
@@ -3096,6 +3118,7 @@ const dir: Decoder<Dir> = object({ path: id, name: id, git: bool, branch: nullab
 const launch: Decoder<Launch> = object({ id, prompt: str });
 const goal: Decoder<Goal> = object({ text: str, status: oneOf(GOAL_STATUSES), since: ms });
 const recap: Decoder<Recap> = object({ text: str, at: ms });
+const nextPrompt: Decoder<NextPrompt> = object({ text: id, turnId, by: oneOf(NEXT_PROMPT_BYS) });
 const pendingModel: Decoder<PendingModel> = legacyUltracode(
   object(
     {
@@ -3137,6 +3160,8 @@ const runtimeSettings: Decoder<RuntimeSettings> = object(
       { delivery: oneOf(['step', 'turn'] as const), answers: oneOf(DELEGATION_ANSWERS) },
     ),
     noticeSummary: object({ provider: oneOf(['claude', 'codex', 'off', 'auto'] as const) }, { model: str }),
+    autoTitles: oneOf(ON_OFFS),
+    nextPrompt: oneOf(NEXT_PROMPT_MODES),
   },
 );
 const rewindMark: Decoder<RewindMark> = object({
@@ -3223,6 +3248,7 @@ const conversation: Decoder<Conversation> = object(
     apps: array(id),
     view: record,
     recap,
+    nextPrompt,
     pendingModel,
     runsIn: oneOf(PERMISSION_MODES),
     modelLog: array(modelSwitch),
@@ -3728,6 +3754,7 @@ const commandBodies: { [K in Op]: Decoder<CommandBodies[K]> } = {
   'conversation.rename': object({ opId: id, id: convId, title: str }),
   'conversation.retitle': object({ opId: id, id: convId }),
   'conversation.summarize': object({ opId: id, id: convId, turnId }),
+  'conversation.suggest': object({ opId: id, id: convId, turnId }),
   'conversation.pin': object({ opId: id, id: convId, pinned: bool }),
   'conversation.apps': object({ opId: id, id: convId, apps: array(id) }),
   'conversation.test': object({ opId: id, id: convId, test: bool }),

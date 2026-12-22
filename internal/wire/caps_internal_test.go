@@ -195,7 +195,7 @@ func TestAppsAtGoesOnlyToAPageThatReadsIt(t *testing.T) {
 	}
 	// Every older form of the page that has the caps before this one is in the hub's list.
 	last := olderCaps[len(olderCaps)-1]
-	if !last.MachineInfo || !last.Antigravity || !last.RunsIn || !last.DesignKey || last.ProjectRemoved {
+	if !last.MachineInfo || !last.Antigravity || !last.RunsIn || !last.DesignKey || !last.ProjectRemoved || last.NextPrompt {
 		t.Fatalf("the newest older form: %+v", last)
 	}
 	b, err := Marshal(EvFrame{Ch: ChannelMachine, Seq: 1, E: old})
@@ -287,10 +287,38 @@ func TestRunsInCap(t *testing.T) {
 	}
 }
 
+// The hint of the next message and the settings that came with it reach only a page that reads them.
+func TestNextPromptCap(t *testing.T) {
+	older := AllCaps
+	older.NextPrompt = false
+	hint := &NextPrompt{Text: "run the tests", TurnID: "c:1#0", By: NextPromptByModel}
+	up := ConversationUpsertEv{Conv: Conversation{ID: "c1", Provider: ProviderClaude, NextPrompt: hint}}
+	old, changed := eventFor(up, older)
+	if got, ok := old.(ConversationUpsertEv); !changed || !ok || got.Conv.NextPrompt != nil || up.Conv.NextPrompt != hint {
+		t.Fatalf("an upsert for an older page: %+v changed=%v", old, changed)
+	}
+	if _, changed := eventFor(up, AllCaps); changed {
+		t.Fatal("a page with the cap is given the event as it is")
+	}
+	convs := &ConvsSnapshot{Conversations: []Conversation{up.Conv}}
+	if snap := snapshotFor(SnapshotFrame{Convs: convs}, older); snap.Convs.Conversations[0].NextPrompt != nil || convs.Conversations[0].NextPrompt != hint {
+		t.Fatalf("snapshot for an older page: %+v", snap.Convs.Conversations)
+	}
+	set := DefaultRuntimeSettings()
+	if got := settingsFor(set, older); got.AutoTitles != "" || got.NextPrompt != "" {
+		t.Fatalf("settings for an older page: %+v", got)
+	}
+	if got := settingsFor(set, AllCaps); got.AutoTitles != On || got.NextPrompt != NextPromptEverywhere {
+		t.Fatalf("settings nobody set: %+v", got)
+	}
+}
+
 // A page that does not read project_removed gets the removal of a conversation it does not hold, at the same seq.
 func TestAPageWithoutProjectRemovedGetsAnEventItReads(t *testing.T) {
 	ev := ProjectRemovedEv{ID: "prj-1"}
-	old, changed := eventFor(ev, olderCaps[len(olderCaps)-1])
+	older := AllCaps
+	older.ProjectRemoved = false
+	old, changed := eventFor(ev, older)
 	if gone, ok := old.(ConversationRemovedEv); !changed || !ok || gone.ID != "tab-prj-1" {
 		t.Fatalf("an older page got %+v (%v)", old, changed)
 	}

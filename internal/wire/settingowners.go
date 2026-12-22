@@ -64,6 +64,8 @@ var Settings = []Setting{
 	{Doc: SettingsDocRuntime, Key: "confirmConnectorActions", Owner: OwnerMachine},
 	{Doc: SettingsDocRuntime, Key: "delegation", Owner: OwnerMachine},
 	{Doc: SettingsDocRuntime, Key: "noticeSummary", Owner: OwnerMachine},
+	{Doc: SettingsDocRuntime, Key: "autoTitles", Owner: OwnerMachine},
+	{Doc: SettingsDocRuntime, Key: "nextPrompt", Owner: OwnerMachine},
 
 	{Doc: SettingsDocAgent, Key: "provider", Owner: OwnerMachine},
 	{Doc: SettingsDocAgent, Key: "path", Owner: OwnerMachine},

@@ -867,3 +867,14 @@ event (`prompt_state`, `message_upsert`); the page never decides that a message 
     `convs` at the seq of `project_removed {id}`. The folder and its files stay. Only a page that names the cap
     (`?caps=projectremoved` on the socket) gets the event: any other page gets a `conversation_removed` of
     `tab-<project id>`, a conversation it does not hold, and shows the project until it is loaded again.
+81. **The hint of the next message.** `Conversation.nextPrompt {text, turnId, by}` is what the person may want to write
+    next, one line of at most 200 characters, for the empty composer: `by` `harness` when the agent's own CLI wrote it
+    (Claude Code's prompt suggestion, read off its input box), `model` when harnessly asked a small model on the chat's
+    own provider. It belongs to the turn it names: it goes when the person writes, a question or a permission opens or
+    another turn begins, and nothing but the person ever sends it. A page that shows the chat with an empty composer
+    asks for one with `conversation.suggest {id, turnId}`, once a turn; `accepted` promises nothing (the hint comes on
+    the record or does not), `refused{unsupported}` is a setting that makes none, `refused{conflict}` a chat that is at
+    work, waits for an answer or has a queue, `refused{bad-request}` a turn that is not the last one or did not end
+    done. `RuntimeSettings.nextPrompt` (`off`, `native`: only the CLI's own, `everywhere`) and
+    `RuntimeSettings.autoTitles` are its machine's settings. Only a page that names the cap (`?caps=nextprompt`) gets
+    the three fields.

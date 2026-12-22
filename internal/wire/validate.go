@@ -296,6 +296,12 @@ func (c Conversation) Validate() error {
 	if c.Recap != nil {
 		errs = append(errs, need("recap.text", c.Recap.Text))
 	}
+	if n := c.NextPrompt; n != nil {
+		errs = append(errs, need("nextPrompt.text", n.Text), turnID("nextPrompt.turnId", n.TurnID), in("nextPrompt.by", n.By, NextPromptBys))
+		if utf8.RuneCountInString(n.Text) > NextPromptMax {
+			errs = append(errs, fmt.Errorf("nextPrompt.text: longer than %d characters", NextPromptMax))
+		}
+	}
 	if o := c.Origin; o != nil {
 		errs = append(errs, in("origin.k", o.K, OriginKinds), convID("origin.fromId", o.FromID),
 			in("origin.fromProvider", o.FromProvider, Providers), in("origin.via", o.Via, OriginVias))
@@ -1077,6 +1083,9 @@ func (c ConversationRetitleCmd) Validate() error { return byID(c.OpID, c.ID) }
 func (c ConversationSummarizeCmd) Validate() error {
 	return errors.Join(byID(c.OpID, c.ID), turnID("turnId", c.TurnID))
 }
+func (c ConversationSuggestCmd) Validate() error {
+	return errors.Join(byID(c.OpID, c.ID), turnID("turnId", c.TurnID))
+}
 func (c ConversationPinCmd) Validate() error  { return byID(c.OpID, c.ID) }
 func (c ConversationTestCmd) Validate() error { return byID(c.OpID, c.ID) }
 
@@ -1335,6 +1344,12 @@ func (s RuntimeSettings) Validate() error {
 	}
 	if n := s.NoticeSummary; n != nil {
 		errs = append(errs, n.Validate())
+	}
+	if s.AutoTitles != "" {
+		errs = append(errs, in("autoTitles", s.AutoTitles, OnOffs))
+	}
+	if s.NextPrompt != "" {
+		errs = append(errs, in("nextPrompt", s.NextPrompt, NextPromptModes))
 	}
 	return errors.Join(errs...)
 }
