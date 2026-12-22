@@ -1688,6 +1688,7 @@ func (s *Service) HandleReport(ctx context.Context, rep WorkerReport) (result *M
 	}
 	if checkedMeta != nil {
 		rep.Body = formatFeedBodyWithFallback(rep.Body, *checkedMeta, s.originLabel(ctx, run.UserID, run.PromptContext))
+		rep.Actions = withNextStep(rep.Actions, *checkedMeta)
 	} else if run.TriggerKind == TriggerDelta && threadID == "" {
 		if line := s.originLine(ctx, run.PromptContext); line != "" && !strings.Contains(rep.Body, "Откуда:") {
 			rep.Body = strings.TrimSpace(rep.Body) + "\n\n" + line

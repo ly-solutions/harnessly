@@ -96,6 +96,28 @@ func formatFeedBodyWithFallback(body string, meta dotreport.Metadata, fallbackLa
 	return fmt.Sprintf("%s\n\n_Откуда: %s · %s_", text, origin, mskStamp(stamp))
 }
 
+// KindNextStep is the button of a card's one action: it opens the source, or a reply when there is no link. The body
+// keeps the same words for the places without buttons (Telegram, the digest); the page shows them once.
+const KindNextStep = "next_step"
+
+// withNextStep adds the button of the report's action. A card with a button of its own (a draft to send, a task to
+// start) keeps that one: two are a choice, not a step.
+func withNextStep(actions []ActionButton, meta dotreport.Metadata) []ActionButton {
+	if meta.Action == "" {
+		return actions
+	}
+	for _, a := range actions {
+		if a.Kind != "edit" && a.Kind != "dismiss" && a.Kind != "ack" {
+			return actions
+		}
+	}
+	step := ActionButton{ID: KindNextStep, Kind: KindNextStep, Label: meta.Action, Primary: true}
+	if dotreport.ValidSource(meta.Source) {
+		step.Payload = meta.Source
+	}
+	return append([]ActionButton{step}, actions...)
+}
+
 func sourceLabelFromURL(raw string) string {
 	raw = strings.TrimSpace(raw)
 	if !dotreport.ValidSource(raw) {

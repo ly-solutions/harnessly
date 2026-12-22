@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -178,11 +179,39 @@ type FocusItem struct {
 // then by importance; and the messages of the feed whose case is settled, so the feed can fold them.
 type Focus struct {
 	Items   []FocusItem       `json:"items"`
+	More    int               `json:"more,omitempty"`    // how many more wait and are not listed
 	Settled map[string]string `json:"settled,omitempty"` // message id → resolved | cancelled | stale
 }
 
 // FocusMax is how many lines «Сейчас важно» shows at most (roast D.10).
 const FocusMax = 7
+
+// focusStale is how long after its deadline a case that nothing moved is still «сейчас».
+const focusStale = 7 * 24 * time.Hour
+
+// outdated tells a case whose deadline passed long ago and that nothing moved since: it stays open with its overdue
+// mark, but is no longer what matters now. A deadline ahead keeps it.
+func outdated(c Case, now time.Time) bool {
+	old := now.Add(-focusStale).UnixMilli()
+	if len(c.Time.Overdue) == 0 || c.State.UpdatedAt > old {
+		return false
+	}
+	for _, m := range c.Time.Timeline {
+		if due := m.Due(now); (m.Kind == MarkDeadline || m.Kind == MarkEvent || m.Kind == MarkAwaiting) && due > old {
+			return false
+		}
+	}
+	return true
+}
+
+// focusKeys are what makes two cases one line: the same words of the title, or the same task or link.
+func focusKeys(c Case) []string {
+	keys := []string{"title:" + canonicalMarkLabel(c.Title)}
+	if ref := strings.ToLower(strings.TrimSpace(c.ExternalRef)); ref != "" {
+		keys = append(keys, "ref:"+ref)
+	}
+	return keys
+}
 
 // CaseFocus builds «Сейчас важно».
 func (s *Service) CaseFocus(ctx context.Context, userID string) (Focus, error) {
@@ -192,10 +221,12 @@ func (s *Service) CaseFocus(ctx context.Context, userID string) (Focus, error) {
 		return Focus{}, err
 	}
 	out := Focus{Items: []FocusItem{}}
+	keys := map[string][]string{}
 	for _, c := range cases {
-		if c.State.Attention != AttnWaitsMe || (c.State.AttentionUntil > 0 && c.State.AttentionUntil <= now.UnixMilli()) {
+		if c.State.Attention != AttnWaitsMe || (c.State.AttentionUntil > 0 && c.State.AttentionUntil <= now.UnixMilli()) || outdated(c, now) {
 			continue
 		}
+		keys[c.ID] = focusKeys(c)
 		it := FocusItem{CaseID: c.ID, Title: c.Title, Why: firstNonEmpty(c.State.AttentionWhy, c.Title), Importance: c.State.Importance,
 			CardMessageID: c.State.CardMessageID, UpdatedAt: c.State.UpdatedAt}
 		var due *CaseMark
@@ -237,7 +268,17 @@ func (s *Service) CaseFocus(ctx context.Context, userID string) (Focus, error) {
 		}
 		return a.UpdatedAt > b.UpdatedAt
 	})
+	// Of two lines about the same thing the first one stays: the nearer deadline, then the more important.
+	seen := map[string]bool{}
+	out.Items = slices.DeleteFunc(out.Items, func(it FocusItem) bool {
+		double := slices.ContainsFunc(keys[it.CaseID], func(k string) bool { return seen[k] })
+		for _, k := range keys[it.CaseID] {
+			seen[k] = true
+		}
+		return double
+	})
 	if len(out.Items) > FocusMax {
+		out.More = len(out.Items) - FocusMax
 		out.Items = out.Items[:FocusMax]
 	}
 	out.Settled, err = s.settledMessages(ctx, userID)

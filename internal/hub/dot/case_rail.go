@@ -202,7 +202,7 @@ func (s *Service) CaseRailForDate(ctx context.Context, userID, dateStr, tzStr st
 			continue
 		}
 		isHotFocus := c.State.Importance >= 5 && c.State.Attention == AttnWaitsMe && (c.State.AttentionUntil == 0 || c.State.AttentionUntil > nowMs)
-		if !isAlertKey && !isHotFocus {
+		if !isAlertKey && (!isHotFocus || outdated(c, now)) {
 			continue
 		}
 		started := firstPositive(c.CreatedAt, c.State.CreatedAt, c.UpdatedAt)
@@ -240,8 +240,16 @@ func (s *Service) CaseRailForDate(ctx context.Context, userID, dateStr, tzStr st
 		}
 		return alerts[i].created < alerts[j].created
 	})
+	seenAlert := map[string]bool{}
 	for _, a := range alerts {
-		out.Alerts = append(out.Alerts, a.item)
+		same := false
+		for _, k := range focusKeys(caseByID[a.item.CaseID]) {
+			same = same || seenAlert[k]
+			seenAlert[k] = true
+		}
+		if !same {
+			out.Alerts = append(out.Alerts, a.item)
+		}
 	}
 
 	// 2. Day timeline items from case marks.

@@ -82,7 +82,10 @@ interface ICronHistGroup {
 
 export interface IDotRailProps {
   rail: IDotRail | null;
-  routines: IDotRoutine[];
+  /** The day could not be read: said so, never «a free day». */
+  railFailed?: boolean;
+  /** null until the first answer: said so, never «no routines». */
+  routines: IDotRoutine[] | null;
   runs: IDotRoutineRun[];
   /** The routines could not be read: said so, never «no routines». */
   routinesFailed?: boolean;
@@ -249,9 +252,12 @@ function railDayHeading(dayKey: string, nowMs: number, tz?: string): string {
   return dayKey;
 }
 
+const NO_ROUTINES: IDotRoutine[] = [];
+
 export function DotRail({
   rail,
-  routines,
+  railFailed = false,
+  routines: loadedRoutines,
   runs,
   routinesFailed = false,
   selectedDate,
@@ -261,6 +267,7 @@ export function DotRail({
   onDismissAlert,
   onSnoozeAlert,
 }: IDotRailProps) {
+  const routines = loadedRoutines ?? NO_ROUTINES;
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [folded, setFolded] = useState<Record<string, boolean>>(() =>
     readJsonRecord<boolean>(FOLD_STORAGE_KEY),
@@ -400,7 +407,9 @@ export function DotRail({
   }, [tlHome]);
 
   const alerts = useMemo(() => rail?.alerts ?? [], [rail]);
-  const today = useMemo(() => rail?.today ?? [], [rail]);
+  // The answer for another day is not this day's: until its own comes the island says so.
+  const dayLoaded = !!rail && (selectedDate ? rail.date === selectedDate : rail.isToday !== false);
+  const today = useMemo(() => (dayLoaded ? (rail?.today ?? []) : []), [dayLoaded, rail]);
 
   // Index of the row that «Сегодня» centers on: `now` row, else first non-past row.
   const todayAnchorIndex = useMemo(() => {
@@ -669,8 +678,10 @@ export function DotRail({
 
   const railTZ = rail?.tz || 'Europe/Moscow';
   const todayDayKey = dayKeyInTZ(nowMs, railTZ);
-  const activeDayKey = selectedDate || rail?.date || todayDayKey;
-  const isTodayView = rail?.isToday ?? activeDayKey === todayDayKey;
+  const activeDayKey = selectedDate || (dayLoaded && rail?.date) || todayDayKey;
+  const isTodayView = dayLoaded
+    ? (rail?.isToday ?? activeDayKey === todayDayKey)
+    : activeDayKey === todayDayKey;
   const dayHeading = railDayHeading(activeDayKey, nowMs, railTZ);
 
   const stepDay = useCallback(
@@ -804,7 +815,13 @@ export function DotRail({
             )}
             {today.length === 0 ? (
               <p className="hx-dot-rw__q">
-                {isTodayView ? 'Сегодня пока свободно' : 'На этот день ничего не записано'}
+                {railFailed && !dayLoaded
+                  ? 'Не удалось загрузить день'
+                  : !dayLoaded
+                    ? 'Загрузка…'
+                    : isTodayView
+                      ? 'Сегодня пока свободно'
+                      : 'На этот день ничего не записано'}
               </p>
             ) : (
               <div
@@ -890,7 +907,11 @@ export function DotRail({
           <div className="hx-dot-rw__b" inert={folded.cron || undefined}>
             {cronCards.length === 0 && cronGroups.length === 0 ? (
               <p className="hx-dot-rw__q">
-                {routinesFailed ? 'Не удалось загрузить регулярные задачи' : 'Регулярных задач пока нет'}
+                {routinesFailed
+                  ? 'Не удалось загрузить регулярные задачи'
+                  : loadedRoutines
+                    ? 'Регулярных задач пока нет'
+                    : 'Загрузка…'}
               </p>
             ) : (
               <div className="hx-dot-crv" ref={crvRef} data-hist={crHist || undefined}>

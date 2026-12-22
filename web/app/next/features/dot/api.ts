@@ -280,6 +280,8 @@ export interface IDotState {
   pinnedMessages?: IDotMessage[];
   activity?: string;
   sources?: IDotSource[];
+  /** how many connections Metis hears from, polls and live ones alike; absent on an older hub */
+  watched?: number;
   paused: boolean;
   activeSlots: number;
   maxSlots: number;
@@ -371,6 +373,8 @@ export interface ICaseFocusItem {
 
 export interface ICaseFocus {
   items: ICaseFocusItem[];
+  /** how many more cases wait and are not listed */
+  more?: number;
   /** Feed messages whose case is settled: message id → resolved | cancelled | stale. */
   settled?: Record<string, string>;
 }
