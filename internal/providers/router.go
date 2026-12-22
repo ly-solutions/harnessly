@@ -1106,8 +1106,9 @@ func (r *Router) classifyWith(ctx context.Context, t Target, cr ClassifyRequest)
 	defer res.Body.Close()
 	data, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 	if res.StatusCode >= 300 {
-		// A 429 of this side call does not rest the vendor: the turn itself asks it next.
-		if retryable(res.StatusCode) && res.StatusCode != http.StatusTooManyRequests {
+		// A throttle of this side call does not rest the vendor: the turn itself may ask it next. A used-up quota does,
+		// or every step of a turn on the other vendor would ask this one first in vain.
+		if retryable(res.StatusCode) && !(res.StatusCode == http.StatusTooManyRequests && throttleRE.Match(data)) {
 			r.putAside(t.Profile, res.StatusCode, res.Header, false)
 		}
 		return "", "", fmt.Errorf("answered %d", res.StatusCode)

@@ -458,9 +458,12 @@ func TestRouterRestsAThrottleShortly(t *testing.T) {
 func TestRouterSideCallsDoNotRestAVendor(t *testing.T) {
 	rig := newRouterRig(t, "glm")
 	rig.r.Classify = nil
-	rig.vendors["glm"].classify = http.StatusTooManyRequests
+	rig.vendors["glm"].classify, rig.vendors["glm"].refusal = http.StatusTooManyRequests, glmThrottle
+	if _, _, err := rig.r.classifyByModel(context.Background(), ClassifyRequest{Text: "x", Turns: 1}); err == nil || len(rig.r.RouterStatus()) != 0 {
+		t.Fatalf("the classifier's throttle: %v, resting %v", err, rig.r.RouterStatus())
+	}
 	if res, body := rig.post(t, turnBody); res.StatusCode != http.StatusOK {
-		t.Fatalf("the turn after its classifier's 429: %d %s", res.StatusCode, body)
+		t.Fatalf("the turn after its classifier's throttle: %d %s", res.StatusCode, body)
 	}
 	rig.vendors["glm"].status = http.StatusTooManyRequests
 	req, _ := http.NewRequest(http.MethodPost, rig.srv.URL+RouterPath+"/v1/messages/count_tokens", strings.NewReader(turnBody))
@@ -472,6 +475,30 @@ func TestRouterSideCallsDoNotRestAVendor(t *testing.T) {
 	res.Body.Close()
 	if rest := rig.r.RouterStatus(); res.StatusCode != http.StatusTooManyRequests || len(rest) != 0 {
 		t.Fatalf("count_tokens: %d, resting %v", res.StatusCode, rest)
+	}
+}
+
+// A quota the classifier finds used up rests its vendor: the steps of a turn on the other one do not ask it each time.
+// With no other subscription the turn is still asked of it.
+func TestRouterClassifierRestsAUsedUpVendor(t *testing.T) {
+	const usedUp = `{"error":{"code":"1308","message":"Usage limit reached for 5 hour. Your limit will reset at 2026-10-25 18:23:45"}}`
+	rig := newRouterRig(t, "glm", "kimi-code")
+	rig.r.Classify = nil
+	rig.vendors["glm"].status, rig.vendors["glm"].refusal = http.StatusTooManyRequests, usedUp
+	rig.vendors["kimi-code"].verdict = `{"tier":"heavy","reason":"x"}`
+	for _, body := range []string{turnBody, loopBody, loopBody} {
+		if res, got := rig.post(t, body); res.StatusCode != http.StatusOK {
+			t.Fatalf("%d %s", res.StatusCode, got)
+		}
+	}
+	if n := rig.vendors["glm"].calls(); n != 1 {
+		t.Fatalf("the vendor out of its quota was asked %d times", n)
+	}
+	rig = newRouterRig(t, "glm")
+	rig.r.Classify = nil
+	rig.vendors["glm"].classify, rig.vendors["glm"].refusal = http.StatusTooManyRequests, usedUp
+	if res, got := rig.post(t, turnBody); res.StatusCode != http.StatusOK {
+		t.Fatalf("the only subscription: %d %s", res.StatusCode, got)
 	}
 }
 
