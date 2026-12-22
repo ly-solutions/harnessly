@@ -57,6 +57,7 @@ import { AppButtons, AppStarters, appButtonsOf, appStartersOf } from '@/next/fea
 import type { ISlashActions } from '@/next/features/composer/slash-model';
 import { failureText, settled } from '@/next/bindings/outcome';
 import { isHanded } from '@/next/bindings/feed-items';
+import { useMachineInstall } from '@/next/bindings/use-machine-install';
 import { useUploads } from '@/next/bindings/use-uploads';
 import { useCentral } from '@/next/stores/central';
 import ConnectionBanner from '@/next/features/connection/banner';
@@ -436,6 +437,7 @@ const ChatDock = ({ conv, machine, extra = null, handoff = null }: IChatDockProp
   } = useVoice(machine, '', onChange, read, conv);
   const takes = useTakesMenu(insert);
   const provider = record?.provider ?? null;
+  const { install } = useMachineInstall(machine);
   const antigravity = provider === 'antigravity';
   const window = useContextWindow(machine, conv, working, antigravity);
   // The usage meter of whoever the chat spends: the agent's own account, or the vendor's profile it runs on.
@@ -832,6 +834,16 @@ const ChatDock = ({ conv, machine, extra = null, handoff = null }: IChatDockProp
         rows={rows}
         paused={queue?.paused?.reason === 'limited' ? null : (queue?.paused ?? null)}
         launchFailure={chatState?.k === 'launch-failed' ? chatState.reason : null}
+        provider={provider}
+        onInstall={
+          provider
+            ? async () => {
+                const installed = await install(`install:${provider}`);
+                if (installed) await settled(resumeQueue(machine, conv));
+                return installed;
+              }
+            : undefined
+        }
         waitingLimit={heldOnLimit}
         onRemove={(id) => settled(cancelMessage(id))}
         onEdit={onEdit}

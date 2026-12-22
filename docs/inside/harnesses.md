@@ -46,3 +46,17 @@ with «already answered». The other pages then close the card and say how it en
 | The runtime restarted while it stood | the card is read again from the transcript |
 | The connection to Codex's app-server dropped | the card stays: Codex still asks in its terminal, and the answer is typed there |
 | The agent did not take the answer | the choices and the words stay, with «Retry», or with «Open the terminal» when the terminal shows something else |
+
+## What went wrong, and the next step
+
+The page names a problem only when the machine knows it; a cause it cannot tell is «the agent did not start», not a guess.
+
+### An agent that does not start
+
+| | Claude Code | Codex | Antigravity | What the chat offers |
+| --- | --- | --- | --- | --- |
+| Its program is not installed | yes | yes | yes | «Install», then the messages go on by themselves |
+| It is not signed in | its sign-in screen in the terminal | its sign-in screen in the terminal | the machine's check before the start | the sign-in: in the terminal, by its command, or in Settings → Providers |
+| It closed right after the start | yes | yes | yes | its terminal, which keeps the reason |
+| It shows a screen harnessly does not know | yes | yes | no: the bridge draws its own terminal | «Open the terminal»; the screen's words stay there, they may hold account details |
+| The machine is overloaded | yes | yes | yes | wait, then «Continue sending» |

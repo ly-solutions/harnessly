@@ -80,6 +80,16 @@ const titleKey = ({ kind, tool, command }: Permission): string => {
   return permTitleKey(tool, command);
 };
 
+/** The startup screens whose own words stay in the terminal (internal/convo/conv.go names them): said in the person's
+ *  language. Any other text is the agent's own question. */
+const STARTUP_KEYS: Readonly<Record<string, string>> = {
+  'The agent needs input to finish starting.': 'next.gate.startup',
+  'The agent asks to sign in before it starts.': 'next.gate.startupSignIn',
+};
+
+const dialogText = (request: string): string =>
+  Object.hasOwn(STARTUP_KEYS, request) ? t(STARTUP_KEYS[request]) : request;
+
 type TPlanMode = 'plan-ask' | 'plan-auto';
 
 const Done = ({ permission, device, decided }: Omit<IGateCardProps, 'onDecide' | 'onOpenTerminal'>) => {
@@ -172,7 +182,7 @@ const GateCard = ({ permission, device, decided, onDecide, onOpenTerminal = null
         </div>
       )}
       {permission.kind === 'dialog' && permission.planMd && waiting && (
-        <div className="hx-gate__planmd">{permission.planMd}</div>
+        <div className="hx-gate__planmd">{dialogText(permission.planMd)}</div>
       )}
       {live && !plan && (
         <div className="hx-gate__acts">

@@ -1405,13 +1405,16 @@ func (c *conv) seeing(s seen, now time.Time) {
 	}
 	startup := c.startupMenus
 	if g := c.openGate(c.rec.State.PermissionID); g != nil && g.p != nil && g.p.Kind == wire.PermDialog && g.p.PlanMD != nil {
-		startup = startup || *g.p.PlanMD == startupTerminalRequest
+		startup = startup || startupRequest(g.p.PlanMD)
 	}
 	if startup && !look.CodexRateLimit && c.probe.Foreground && look.CredentialPromptID == "" && !look.Busy &&
 		look.Menu != typist.MenuQuestion && look.StartupPicker() {
 		// Startup pickers vary across providers. Only recognized credential menus get chat actions.
 		// The contents of another picker may include account details or a tool confirmation.
 		look.Menu, look.Request, look.Options = typist.MenuOther, startupTerminalRequest, nil
+		if screen.SignIn(look.Plain) {
+			look.Request = startupSignInRequest
+		}
 		look.InputLine = false
 	}
 	c.look = &look
@@ -1808,7 +1811,17 @@ func (c *conv) screenPlanOf(turn *string) bool {
 // typist's own dialogs and the menus that go by themselves are gone by then.
 const DialogHold = 5 * time.Second
 
-const startupTerminalRequest = "The agent needs input to finish starting."
+// What the card of a startup screen asks when none of its own words may be shown (the page words both, gate-card.tsx):
+// a screen nobody read before, and the agent's sign-in.
+const (
+	startupTerminalRequest = "The agent needs input to finish starting."
+	startupSignInRequest   = "The agent asks to sign in before it starts."
+)
+
+// startupRequest: the request is one of a startup screen whose contents stay in the terminal.
+func startupRequest(request *string) bool {
+	return request != nil && (*request == startupTerminalRequest || *request == startupSignInRequest)
+}
 
 // dialogOnScreen: a menu no tool call named stands on the screen, in place of the input box, during a turn. The agent
 // waits on it, and whatever it is, the person gets the card; a picker the person opened between turns gets none.
@@ -1816,7 +1829,7 @@ func (c *conv) dialogOnScreen(look typist.Screen, now time.Time) {
 	if id := c.rec.State.PermissionID; id != "" {
 		// A card keeps the options it opened with: what it approves does not change under the person.
 		if g := c.openGate(id); g != nil && g.p != nil && g.p.Kind != wire.PermPlan {
-			if g.p.Kind == wire.PermDialog && g.p.PlanMD != nil && *g.p.PlanMD == startupTerminalRequest &&
+			if g.p.Kind == wire.PermDialog && startupRequest(g.p.PlanMD) &&
 				look.CredentialPromptID != "" && len(look.Options) > 0 {
 				// The person completed the terminal-only step; a recognized credential question came next.
 				c.input(agentstate.Input{K: agentstate.GateResolved}, now)
@@ -1835,7 +1848,7 @@ func (c *conv) dialogOnScreen(look typist.Screen, now time.Time) {
 	}
 	// A chat that works with no turn open (the turn ended, its stop never came) and a menu on the screen waits all the
 	// same: nothing else would ever end that work.
-	startup := c.probe.Foreground && (look.CredentialPromptID != "" || look.Request == startupTerminalRequest)
+	startup := c.probe.Foreground && (look.CredentialPromptID != "" || startupRequest(&look.Request))
 	if (!startup && c.rec.State.K != wire.StateWorking) || c.typing || look.Busy || look.InputLine {
 		c.dialogPlain, c.dialogSince = "", time.Time{}
 		return
@@ -1865,7 +1878,7 @@ func (c *conv) questionOnScreen(now time.Time) {
 	hid := false
 	for _, id := range c.order {
 		g := c.openGate(id)
-		if g == nil || g.p == nil || g.p.Kind != wire.PermDialog || g.p.PlanMD == nil || *g.p.PlanMD != startupTerminalRequest {
+		if g == nil || g.p == nil || g.p.Kind != wire.PermDialog || !startupRequest(g.p.PlanMD) {
 			continue
 		}
 		hid = true
@@ -1894,7 +1907,7 @@ func (c *conv) openDialog(look typist.Screen, now time.Time) {
 		Options: permissionOptions(look.Options, false), State: wire.GateState{K: wire.GateStateOpen}}
 	c.placeScreenGate(&p)
 	in := agentstate.Input{K: agentstate.PermissionPrompt, GateID: p.ID,
-		Alive: c.probe.Foreground && (look.CredentialPromptID != "" || look.Request == startupTerminalRequest)}
+		Alive: c.probe.Foreground && (look.CredentialPromptID != "" || startupRequest(&look.Request))}
 	if in.Alive && c.fd.OpenTurn() == "" {
 		c.startupMenus = true
 	}

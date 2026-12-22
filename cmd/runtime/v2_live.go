@@ -1175,6 +1175,21 @@ func launchEffort(profiles interface {
 	return &effort
 }
 
+// launchRefusal is why the launcher did not start an agent: its CLI is not there, or is there and signed out. An agent
+// that is switched off in the machine's settings is neither, and the page must not offer to install it.
+func launchRefusal(res launch.Result) wire.LaunchFailure {
+	if res.Status != http.StatusConflict || res.Body == nil {
+		return wire.LaunchFailedNoSession
+	}
+	switch res.Body.String("error") {
+	case "agent-login-required":
+		return wire.LaunchFailedLoginRequired
+	case "agent-setup-required":
+		return wire.LaunchFailedNoSession
+	}
+	return wire.LaunchFailedCliMissing
+}
+
 func (l *v2Launcher) start(req convo.LaunchRequest, chosen *agents.Launch, promptFiles []string) {
 	v, rt := l.v, l.v.rt
 	rt.LaunchStep(req.ID, wire.StepCli)
@@ -1185,10 +1200,7 @@ func (l *v2Launcher) start(req convo.LaunchRequest, chosen *agents.Launch, promp
 	}
 	res, err := v.c.launcher.Start(opts)
 	if err != nil || !res.OK {
-		reason := wire.LaunchFailedNoSession
-		if !res.OK && res.Status == http.StatusConflict {
-			reason = wire.LaunchFailedCliMissing
-		}
+		reason := launchRefusal(res)
 		var slow *tmux.SlowError
 		if errors.As(err, &slow) {
 			reason = wire.LaunchFailedMachineBusy
