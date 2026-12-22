@@ -403,7 +403,9 @@ func (s *Service) restartMachine(ctx context.Context, m store.Machine, by, when 
 func (s *Service) continueReboot(ctx context.Context, m store.Machine, op store.MachineOp) {
 	s.res.mu.Lock()
 	waiting := s.res.waiters[op.ID]
-	delete(s.res.waiters, op.ID)
+	if waiting {
+		s.res.waiters[op.ID] = false // until the operation ends (finishOp)
+	}
 	s.res.mu.Unlock()
 	if !waiting {
 		return
@@ -537,7 +539,8 @@ func (s *Service) afterResize(ctx context.Context, m store.Machine, want provide
 	s.Publish(ctx, m)
 }
 
-// Maintain asks after the restarts the agents run, writes off operations that stand without a word and deletes old load buckets. Call it every minute or so.
+// Maintain asks after the restarts the agents run, writes off operations that stand without a word and deletes old load
+// buckets. Call it every minute or so.
 func (s *Service) Maintain(ctx context.Context) {
 	if s.gate == nil {
 		return

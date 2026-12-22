@@ -59,6 +59,15 @@ type resCase struct {
 // (none when withProvider is false).
 func newRes(t *testing.T, withProvider bool) resCase {
 	t.Helper()
+	if !withProvider {
+		return newResOn(t, nil)
+	}
+	return newResOn(t, func(mem *provider.Memory) provider.Provider { return mem })
+}
+
+// newResOn is newRes with the provider on makes of the one in memory; nil: no provider.
+func newResOn(t *testing.T, on func(*provider.Memory) provider.Provider) resCase {
+	t.Helper()
 	rc := resCase{mem: provider.NewMemory(), gate: &fakeGate{}, pub: &fakePub{}}
 	rc.gate.on.Store(true)
 	rc.mem.Auto = true
@@ -72,8 +81,8 @@ func newRes(t *testing.T, withProvider bool) resCase {
 		return provider.Price{Amount: int64(r.CPU*40000 + r.RAMGB*10000 + r.DiskGB*100), Currency: "RUB", Period: "month"}
 	}
 	rc.veraCase = newVera(t, hubtest.WithOptions(func(o *api.Options) {
-		if withProvider {
-			o.Provider = rc.mem
+		if on != nil {
+			o.Provider = on(rc.mem)
 		}
 		o.Features = rc.gate
 		o.Publisher = rc.pub
@@ -512,6 +521,61 @@ func TestRestartMachine(t *testing.T) {
 	restartEvent(a, out.JobID, hubproto.RestartDone, nil)
 	time.Sleep(60 * time.Millisecond)
 	if got := rc.mem.Calls(); len(got) != 2 {
+		t.Errorf("provider calls = %v", got)
+	}
+}
+
+// slowReboot is a provider that takes its time to accept a reboot.
+type slowReboot struct {
+	*provider.Memory
+	asked, accept chan struct{}
+}
+
+func (p *slowReboot) Reboot(ctx context.Context, m provider.Machine) (provider.OpRef, error) {
+	close(p.asked)
+	<-p.accept
+	return p.Memory.Reboot(ctx, m)
+}
+
+// The chats are done and the reboot is being asked of the provider. The agent has no job left to cancel, and the
+// operation is not called cancelled while the server reboots.
+func TestARebootOnItsWayToTheProviderIsNotCancelled(t *testing.T) {
+	slow := &slowReboot{asked: make(chan struct{}), accept: make(chan struct{})}
+	rc := newResOn(t, func(mem *provider.Memory) provider.Provider { slow.Memory = mem; return slow })
+	a := rc.agent(t, hubproto.FeatureDrain)
+	id := a.MachineID
+	rc.manage(t, id)
+	a.Handle(hubproto.OpRuntimeRestart, func(c hubtest.Call) (any, error) {
+		return hubproto.RestartEvent{JobID: c.Str("jobId"), State: hubproto.RestartWaiting, ChatsNow: intp(1)}, nil
+	})
+	a.Handle(hubproto.OpRuntimeRestartCancel, func(hubtest.Call) (any, error) {
+		return nil, hubtest.Fail(hubproto.CodeNotFound, "no such restart")
+	})
+	start := func() string {
+		t.Helper()
+		var out struct{ JobID string }
+		r := rc.anna.Do("POST", "/api/machines/"+id+"/restart", map[string]any{"what": "machine", "when": "drain"})
+		if r.JSON(&out); r.Code != http.StatusAccepted {
+			t.Fatalf("restart: %s", r)
+		}
+		return out.JobID
+	}
+	cancel := func(op string) hubtest.Resp {
+		return rc.anna.Do("POST", "/api/machines/"+id+"/ops/"+op+"/cancel", map[string]any{})
+	}
+	// One the agent forgot while it waited is taken back, and nothing reboots.
+	if r := cancel(start()); r.Code != http.StatusOK {
+		t.Errorf("cancel of a forgotten restart: %s", r)
+	}
+	op := start()
+	restartEvent(a, op, hubproto.RestartDone, nil)
+	<-slow.asked
+	if r := cancel(op); r.Code != http.StatusConflict || r.Err() != "not_cancellable" {
+		t.Errorf("cancel while the provider is asked: %s", r)
+	}
+	close(slow.accept)
+	rc.waitOp(t, id, op, "done")
+	if got := rc.mem.Calls(); len(got) != 1 {
 		t.Errorf("provider calls = %v", got)
 	}
 }

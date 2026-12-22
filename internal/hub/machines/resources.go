@@ -60,7 +60,8 @@ type resState struct {
 	features map[string][]string
 	// latest is the newest load reading of each connected machine.
 	latest map[string]liveSample
-	// waiters are the machine restarts that wait for the agent to finish draining before the server is rebooted.
+	// waiters are the machine restarts that wait for the agent to finish draining before the server is rebooted; false
+	// once the reboot is being asked of the provider.
 	waiters map[string]bool
 	// chats is how many chats a waiting restart still waits for, by operation id.
 	chats map[string]int
@@ -607,10 +608,19 @@ func (s *Service) cancelOp(w http.ResponseWriter, r *http.Request, p *auth.Princ
 		}
 		// The agent has no such restart waiting: it was restarted meanwhile, or the restart is over and the hub did not
 		// hear it. Either way nothing is left to take back.
-		if op.Kind != store.OpRestartMachine {
-			if ev, err := s.restartState(ctx, m, op); err == nil {
-				s.applyRestart(ctx, m, op, ev)
+		if op.Kind == store.OpRestartMachine {
+			// Unless the drain ended and the reboot is on its way to the provider.
+			s.res.mu.Lock()
+			waiting, known := s.res.waiters[op.ID]
+			if waiting {
+				delete(s.res.waiters, op.ID)
 			}
+			s.res.mu.Unlock()
+			if known && !waiting {
+				return errNotCancel
+			}
+		} else if ev, err := s.restartState(ctx, m, op); err == nil {
+			s.applyRestart(ctx, m, op, ev)
 		}
 	}
 	s.finishOp(ctx, m, op.ID, store.OpCancelled, "")
