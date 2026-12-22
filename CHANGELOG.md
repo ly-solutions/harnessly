@@ -59,6 +59,14 @@ All notable changes to this project are documented here. The format follows
   on the machine, every ten minutes and after a turn of Claude (docs/hub/memory-sync.md); the setting `sync.memory`
   switches it. `harnessly connections` and `harnessly memory` say the state, what waits and what is held; Settings →
   Machines shows accounts, connections and memory in one group.
+- The settings of harnessly follow the person to all their machines (docs/hub/settings-sync.md): when chats stop and go on,
+  titles and hints, delegation, the models of background tasks and of subagents, anonymous reports. Each setting goes by
+  itself and the later change wins; what nobody chose replaces nothing; a new machine has the values at once; a model a
+  machine lacks leaves the default there and the choice whole. The hub keeps them without a safe. Settings and
+  `harnessly settings list|get` say for which machines a value holds, and a setting may stay on one machine. Values that let
+  agents do more (`runtime.delegation.anyChat`, `runtime.delegation.answers=parent`) go to the other machines only by the
+  owner's own word; a machine that changed hands takes nothing along. The setting `sync.settings` and
+  `RUNTIME_SETTINGS_SYNC` switch it, `AGENT_HUB_SETTINGS=on` lets a machine of a closed cluster take part.
 - `POST /agent/memory/projects`: the projects a machine's person has notes of, with their count and last change.
 - The hub's rollout switch `providers-shared`, and with it `connections-shared`, is on when no row speaks. A row with
   `enabled = false` keeps its machines apart, as before.

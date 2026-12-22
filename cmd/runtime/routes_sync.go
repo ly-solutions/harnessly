@@ -11,10 +11,11 @@ import (
 
 // What follows the person, in one place: Settings → Machines. The person's page: a page session, same origin.
 //
-//	GET  <platform>/sync                {accounts?, connections?, memory?: syncView} — one that this machine has nothing
+//	GET  <platform>/sync                {accounts?, connections?, memory?, settings?: syncView} — one that this machine has nothing
 //	                                    to follow with is left out
 //	PUT  <platform>/sync/memory {on}    the switch of the memory -> {sync: syncView}
 //	POST <platform>/sync/memory         one round of it now -> {sync: syncView}
+//	PUT, POST <platform>/sync/settings  the same for the settings of harnessly itself (settings_follow.go)
 //
 // The accounts and the connections have their switches on their own pages (routes_extproviders.go, connections_sync.go).
 
@@ -22,6 +23,7 @@ type personSync struct {
 	Accounts    *syncView `json:"accounts,omitempty"`
 	Connections *syncView `json:"connections,omitempty"`
 	Memory      *syncView `json:"memory,omitempty"`
+	Settings    *syncView `json:"settings,omitempty"`
 }
 
 func personSyncOf(d deps) personSync {
@@ -34,6 +36,7 @@ func personSyncOf(d deps) personSync {
 	if m := memoryFor(d); m.served() {
 		out.Memory = m.view()
 	}
+	out.Settings = settingsFollowFor(d).view()
 	return out
 }
 
@@ -57,6 +60,30 @@ func personSyncRoutes(d deps) []gate.Route {
 				return
 			}
 			secretJSON(w, http.StatusOK, personSyncOf(d))
+		}),
+		route("/sync/settings", func(w http.ResponseWriter, r *http.Request) {
+			f := settingsFollowFor(d)
+			switch {
+			case r.Method != http.MethodPut && r.Method != http.MethodPost:
+				secretJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
+				return
+			case !f.served():
+				noHubList(w)
+				return
+			case r.Method == http.MethodPost:
+				_ = f.sync.Round(r.Context())
+			default:
+				on, ok := readSwitch(w, r)
+				if !ok {
+					return
+				}
+				if err := f.turn(on); err != nil {
+					refusePinned(w, err)
+					return
+				}
+				agent.Log("info", "settings: the sync was switched", agent.F{K: "on", V: on})
+			}
+			secretJSON(w, http.StatusOK, map[string]any{"sync": f.view()})
 		}),
 		route("/sync/memory", func(w http.ResponseWriter, r *http.Request) {
 			m := memoryFor(d)

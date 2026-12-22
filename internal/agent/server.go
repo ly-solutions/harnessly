@@ -116,6 +116,10 @@ func (a *Agent) handler(w http.ResponseWriter, r *http.Request) {
 		a.safeRoute(w, r)
 		return
 	}
+	if a.localToken != "" && r.Method == http.MethodPost && r.URL.RequestURI() == SettingsRoute {
+		a.settingsRoute(w, r)
+		return
+	}
 	if a.localToken != "" && r.Method == http.MethodPost && r.URL.RequestURI() == "/sites/session" {
 		a.sitesSessionRoute(w, r)
 		return

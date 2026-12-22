@@ -11529,6 +11529,38 @@
         }
       ]
     },
+    "person_machine_settings": {
+      "columns": [
+        {
+          "name": "user_id",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "name",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "value",
+          "type": "text",
+          "notNull": true
+        },
+        {
+          "name": "set_at",
+          "type": "bigint",
+          "notNull": true
+        },
+        {
+          "name": "machine_id",
+          "type": "text"
+        }
+      ],
+      "primaryKey": [
+        "user_id",
+        "name"
+      ]
+    },
     "person_settings": {
       "columns": [
         {

@@ -85,9 +85,7 @@ func (n noticeSummary) Set(provider, model string) error {
 	if _, err := n.runner.Pick(bgmodel.FeatureNotifySummary, choice); err != nil {
 		return err
 	}
-	s := n.rs.RuntimeSettings()
-	s.NoticeSummary = &agentSide
-	_, err := n.rs.SetRuntimeSettings(s)
+	_, err := n.rs.Edit(func(s *wire.RuntimeSettings) { s.NoticeSummary = &agentSide })
 	return err
 }
 

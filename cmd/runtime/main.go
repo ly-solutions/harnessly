@@ -135,6 +135,8 @@ type runtimeGate struct {
 	// (memory_follow.go); nil where there is nothing to follow.
 	connections func(ctx context.Context)
 	memory      func(ctx context.Context)
+	// settings does it for the settings of harnessly itself (settings_follow.go).
+	settings func(ctx context.Context)
 	*gate.Gate
 	terms        *terminal.Server
 	agentBrowser *agentbrowser.Manager
@@ -707,6 +709,7 @@ func build(cfg gate.Config) (*runtimeGate, error) {
 	if m := memoryFor(d); m != nil {
 		rg.memory = m.run
 	}
+	rg.settings = settingsFollowFor(d).sync.Run
 	if checkOn {
 		rg.update = checker
 	}
@@ -825,7 +828,7 @@ func run(ctx context.Context, cfg gate.Config) error {
 	if f.agentCLIs != nil {
 		go f.agentCLIs(ctx)
 	}
-	for _, follow := range []func(context.Context){f.accounts, f.connections, f.memory} {
+	for _, follow := range []func(context.Context){f.accounts, f.connections, f.memory, f.settings} {
 		if follow != nil {
 			go follow(ctx)
 		}

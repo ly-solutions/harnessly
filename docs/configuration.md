@@ -248,7 +248,7 @@ changed. A title the person wrote, here or in the agent, is never replaced, and 
 chat delegated. A chat keeps its title when it is forked, handed to another agent or moved to another machine.
 
 **Settings → Virtual machines → «Name chats automatically»** (`runtime.autoTitles`, `autoTitles` in `runtime-settings.json`; on by
-default) turns it off for the machine: chats then keep the words of their first message until somebody names them, and
+default) turns it off, on all your machines ([settings sync](hub/settings-sync.md)): chats then keep the words of their first message until somebody names them, and
 «Update title» in a chat's menu still works. Turning it on renames nothing by itself: a chat is named when its next turn
 ends.
 
@@ -488,6 +488,7 @@ Run only trusted cells. The machine agent treats notebook routes as terminal acc
 | `RUNTIME_PROFILES_FILE`, `RUNTIME_PROFILES_ADAPTER_URL`, `RUNTIME_PROFILES_ADAPTER_TOKEN_FILE`, `RUNTIME_PROFILES_SECRET_CMD` | [model profiles](model-profiles.md) |
 | `RUNTIME_CONNECTION_ADAPTERS_FILE`, `RUNTIME_DOC_ADAPTERS_FILE`, `RUNTIME_DOCUMENT_READER_PACKAGES`, `RUNTIME_MEMORY_ADAPTERS_FILE` | [connection adapters](connection-adapters.md), [document adapters](doc-adapters.md), [memory adapters](memory-adapters.md) |
 | `RUNTIME_MEMORY_LOCAL_FOLDERS`, `RUNTIME_MEMORY_SYNC_URL`, `AGENT_HUB_MEMORY` | [memory sync](hub/memory-sync.md); the person switches it for a machine by the setting `sync.memory` |
+| `RUNTIME_SETTINGS_SYNC`, `AGENT_HUB_SETTINGS` | [settings sync](hub/settings-sync.md); the person switches it for a machine by the setting `sync.settings` |
 | `RUNTIME_DELEGATE_FULL_CONTEXT` | [orchestration](agents/orchestration.md) |
 | `RUNTIME_CONNECT_URL`, `RUNTIME_CONNECT_RELEASES`, `RUNTIME_CONNECT_DOWNLOAD` | [Harnessly Connect](connect.md): the address a computer reaches the runtime at, the GitHub repository of the app's releases (default `ly-solutions/harnessly-connect`), a folder of release files instead |
 | `RUNTIME_IMAGEGEN_BIN`, `AGENT_EVAL_TOOL_DIRS`, `AGENT_EVAL_WORKSPACE`, `AGENT_HUB_EVAL` | [agent evals](agent-evals.md), [hub evals](hub/eval.md) |

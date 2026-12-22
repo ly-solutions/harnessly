@@ -28,7 +28,7 @@ Any of these, the first that says off wins:
 | --- | --- |
 | the installer | `sh install.sh --disable-telemetry` (writes `RUNTIME_TELEMETRY=off` to the env file, kept across updates) |
 | the environment | `HARNESSLY_TELEMETRY=off` or `RUNTIME_TELEMETRY=off` (also `0`, `false`, `no`), or [`DO_NOT_TRACK=1`](https://consoledonottrack.com) |
-| the page | Settings → Privacy → «Send anonymous error reports» (kept in `<data dir>/telemetry.json`) |
+| the page | Settings → Privacy → «Send anonymous error reports» (kept in `<data dir>/telemetry.json`; it holds on [all your machines](../hub/settings-sync.md)) |
 
 Turning it off on the page also forgets the install id: turned on again, the machine is a new one. The runtime and the
 hub log on start whether telemetry is on and how to turn it off. A hub has no page switch: set

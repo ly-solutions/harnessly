@@ -69,6 +69,38 @@ type Setting struct {
 	// State is how the thing the setting switches is doing now, a line each: whether it works, and what stands in its
 	// way. Not every setting has one.
 	State []string `json:"state,omitempty"`
+	// Where says where the value comes from: this machine, the person's choice for all their machines, the installation.
+	Where *Where `json:"where,omitempty"`
+}
+
+// Where is the place a value comes from.
+type Where struct {
+	// From is one of the places of internal/settingsync, or "stays" for a setting that is always one machine's.
+	From string `json:"from"`
+	// Text says it in words.
+	Text string `json:"text"`
+	// Machine and At are where and when the person's choice for all their machines was made; Others is that choice in words
+	// where another value is in force here.
+	Machine string `json:"machine,omitempty"`
+	At      int64  `json:"at,omitempty"`
+	Others  string `json:"others,omitempty"`
+	// Can are the places the person may put the value to now: "machine", "all", "follow".
+	Can []string `json:"can,omitempty"`
+}
+
+// Follow is a setting that goes with the person to all their machines (internal/settingsync). A nil function takes the
+// setting's own way.
+type Follow struct {
+	// Default is the value when nobody chose one.
+	Default string
+	// Widens says that a value lets agents do more, or asks the person less, than the default does.
+	Widens func(value string) bool
+	// Pinned says, in words, what of this machine has the last word over the person's choice; "" is nothing.
+	Pinned func() string
+	// Get, Take and Fits are for a setting that has more to it than the catalog's value.
+	Get  func() (string, error)
+	Take func(value string) error
+	Fits func(value string) error
 }
 
 // Item is a setting with the way to read and to change it.
@@ -99,7 +131,14 @@ type Item struct {
 	State func() []string
 	// Shown says whether the catalog has the setting now (one that a rollout opens while the process runs); nil: always.
 	Shown func() bool
+	// Follow is set for a setting that is the person's on all their machines; Stays says, in words, why another one is
+	// each machine's own. A setting has one of the two.
+	Follow *Follow
+	Stays  string
 }
+
+// Takes says whether the setting takes the value now.
+func (it Item) Takes(v string) bool { return it.check(v) }
 
 func (it Item) shown() bool { return it.Shown == nil || it.Shown() }
 
@@ -227,6 +266,8 @@ const (
 	ViaSettingsChat = "settings-chat"
 	// ViaConfirmed: an agent of another chat proposed it and the person said yes.
 	ViaConfirmed = "confirmed"
+	// ViaSync: the person changed it on another machine of theirs (Change.Machine) and it came here.
+	ViaSync = "sync"
 )
 
 // Actor is who made a change: a person, or the agent of a chat.
@@ -235,6 +276,9 @@ type Actor struct {
 	// Conv and Title are the agent's chat (its title as it was then); empty for a person.
 	Conv  string `json:"conv,omitempty"`
 	Title string `json:"title,omitempty"`
+	// Account is the tag of the address whose page session made the change or agreed to it; "" is not known. It is not
+	// written down.
+	Account string `json:"-"`
 }
 
 // Change is one line of the journal.
@@ -254,6 +298,8 @@ type Change struct {
 	Why string `json:"why,omitempty"`
 	// Note, when not empty, says that the value was not set here but passed on, and what it waits for.
 	Note string `json:"note,omitempty"`
+	// Machine is where a change that came from another machine was made (ViaSync).
+	Machine string `json:"machine,omitempty"`
 }
 
 // The states of a proposal.
@@ -282,6 +328,8 @@ type Proposal struct {
 	// Failed says why a change the person agreed to was not made, in the setting's words; "" for one that was not
 	// tried or was made. Such a proposal is declined: nothing changed.
 	Failed string `json:"failed,omitempty"`
+	// Everywhere: a yes changes the setting on all the person's machines, not on this one alone.
+	Everywhere bool `json:"everywhere,omitempty"`
 }
 
 type proposal struct {
@@ -310,6 +358,11 @@ type Service struct {
 	// SettingsChat says whether a chat is the Settings window's own: its agent changes a setting at once.
 	SettingsChat func(conv string) bool
 	Now          func() time.Time
+	// Changed is told of every change Apply made; WhereOf says where a setting's value comes from (nil: nothing to
+	// say) and Everywhere whether a change of it would go to all the person's machines. Each may be nil.
+	Changed    func(key string, by Actor, via string)
+	WhereOf    func(key string) *Where
+	Everywhere func(key string) bool
 
 	mu     sync.Mutex
 	list   map[string]*proposal
@@ -359,7 +412,7 @@ func (s *Service) List() []Setting {
 			continue
 		}
 		if v, err := it.view(); err == nil {
-			out = append(out, v)
+			out = append(out, s.placed(v))
 		}
 	}
 	return out
@@ -375,7 +428,22 @@ func (s *Service) Get(key string) (Setting, error) {
 	if err != nil {
 		return Setting{}, &Refusal{Reason: ReasonFailed, Err: err}
 	}
-	return v, nil
+	return s.placed(v), nil
+}
+
+func (s *Service) placed(v Setting) Setting {
+	if s.WhereOf != nil {
+		v.Where = s.WhereOf(v.Key)
+	}
+	return v
+}
+
+// LabelOf is a value of a setting in words.
+func (s *Service) LabelOf(key, value string) string {
+	if it, ok := s.item(key); ok {
+		return it.label(value)
+	}
+	return value
 }
 
 // checked is the setting and its item when it takes the value and does not have it yet.
@@ -435,8 +503,22 @@ func (s *Service) Apply(key, value string, by Actor, via, why string) (Change, e
 	if s.Journal != nil {
 		_ = s.Journal.Append(ch)
 	}
+	if s.Changed != nil && note == "" {
+		s.Changed(key, by, via)
+	}
 	s.bump()
 	return ch, nil
+}
+
+// Arrived writes into the journal a change the person made on another machine, which came into force here.
+func (s *Service) Arrived(key, old, value, machine string) {
+	it, ok := s.item(key)
+	if !ok || s.Journal == nil {
+		return
+	}
+	_ = s.Journal.Append(Change{ID: newID("sc_"), At: s.now().UnixMilli(), Key: key, Title: it.Title, Old: old, New: value,
+		OldLabel: it.label(old), NewLabel: it.label(value), By: Actor{Kind: ByPerson}, Via: ViaSync, Machine: machine})
+	s.bump()
 }
 
 // Record writes into the journal a change that was made past the catalog (a person saved the Settings screen): the
@@ -531,7 +613,8 @@ func (s *Service) Propose(key, value, why string, by Actor) (Outcome, error) {
 		}
 	}
 	p := &proposal{Proposal: Proposal{ID: newID("sp_"), At: now.UnixMilli(), Key: key, Title: it.Title, Old: cur.Value, New: value,
-		OldLabel: was, NewLabel: it.label(value), Why: CleanWhy(why), Conv: by.Conv, ConvTitle: by.Title, State: StateWaiting},
+		OldLabel: was, NewLabel: it.label(value), Why: CleanWhy(why), Conv: by.Conv, ConvTitle: by.Title, State: StateWaiting,
+		Everywhere: s.Everywhere != nil && s.Everywhere(key)},
 		done: make(chan struct{})}
 	if s.list == nil {
 		s.list = map[string]*proposal{}
@@ -589,8 +672,8 @@ func (s *Service) Pending() []Proposal {
 
 // Approve is the person's yes: the setting is changed as the agent of the proposal's chat, and the proposal is
 // applied. A change the setting no longer takes (it has the value already, the value is gone) closes the proposal as
-// declined and is told.
-func (s *Service) Approve(id string) (Outcome, error) {
+// declined and is told. account is the tag of the address whose page says yes, "" when it is not known.
+func (s *Service) Approve(id, account string) (Outcome, error) {
 	s.mu.Lock()
 	s.prune(s.now())
 	p := s.list[id]
@@ -608,7 +691,7 @@ func (s *Service) Approve(id string) (Outcome, error) {
 	req := p.Proposal
 	s.mu.Unlock()
 
-	ch, err := s.Apply(req.Key, req.New, Actor{Kind: ByAgent, Conv: req.Conv, Title: req.ConvTitle}, ViaConfirmed, req.Why)
+	ch, err := s.Apply(req.Key, req.New, Actor{Kind: ByAgent, Conv: req.Conv, Title: req.ConvTitle, Account: account}, ViaConfirmed, req.Why)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p.settled = s.now()

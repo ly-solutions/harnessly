@@ -12,6 +12,7 @@ import (
 
 	"github.com/ly-solutions/harnessly/internal/agent"
 	"github.com/ly-solutions/harnessly/internal/bgmodel"
+	"github.com/ly-solutions/harnessly/internal/design"
 	"github.com/ly-solutions/harnessly/internal/extproviders"
 	"github.com/ly-solutions/harnessly/internal/gate"
 	"github.com/ly-solutions/harnessly/internal/locale"
@@ -82,13 +83,17 @@ func bgRunnerFor(d deps) *bgmodel.Runner {
 	// A removed account leaves no feature pointing at it: what ran on it goes on with the default account of the same
 	// provider when that one has the model, and back to «as now» otherwise.
 	onExtProviderChange(d.DataDir, func(what string, before, _ *extproviders.Provider) {
+		// A model chosen on another machine may have waited for this account.
+		follow := settingsFollowOf(d.DataDir)
 		if what != "removed" || before == nil {
+			follow.moved()
 			return
 		}
+		var changed []string
 		if next, ok := providers.DefaultOf(*before); ok {
-			r.Move(before.ID, next.ID, next.HasModel)
+			changed = r.Move(before.ID, next.ID, next.HasModel)
 		}
-		r.Forget(before.ID)
+		follow.moved(append(changed, r.Forget(before.ID)...)...)
 	})
 	return r
 }
@@ -240,6 +245,7 @@ func backgroundRoutes(d deps) []gate.Route {
 			return c.String()
 		}
 		var was, now string
+		follow := settingsFollowOf(d.DataDir).watching(backgroundPrefix + feature)
 		if feature == bgmodel.FeatureNotifySummary {
 			// One setting over the agents' models and the providers' (notice_summary.go).
 			was = summary.Value()
@@ -264,6 +270,7 @@ func backgroundRoutes(d deps) []gate.Route {
 			secretJSON(w, status, map[string]string{"error": reason, "message": message})
 			return
 		}
+		follow(whoIn(design.WithPerson(r.Context(), sessionPerson(d.Claims)(r))))
 		if ctl := settingsCtlOf(d.DataDir); ctl != nil {
 			// The person's change goes into the journal of the settings' changes.
 			ctl.Record("background."+feature, was, now, settingsctl.Actor{Kind: settingsctl.ByPerson}, settingsctl.ViaPage)

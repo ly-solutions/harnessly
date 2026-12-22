@@ -31,6 +31,14 @@ type cliSetting struct {
 	ValueLabel string `json:"valueLabel"`
 	// State is how what the setting switches is doing, a line each.
 	State []string `json:"state,omitempty"`
+	// Where says where the value comes from: this machine, all the person's machines, the installation.
+	Where *struct {
+		From    string `json:"from"`
+		Text    string `json:"text"`
+		Machine string `json:"machine,omitempty"`
+		At      int64  `json:"at,omitempty"`
+		Others  string `json:"others,omitempty"`
+	} `json:"where,omitempty"`
 }
 
 // takes is the values a setting takes, in a line.
@@ -55,6 +63,9 @@ func (s cliSetting) takes() string {
 
 func (c *cli) printSetting(s cliSetting) {
 	c.out("%s = %s\n  %s — %s\n  %s\n  takes: %s\n", s.Key, s.Value, s.Section, s.Title, s.Description, s.takes())
+	if s.Where != nil && s.Where.Text != "" {
+		c.out("  holds for: %s\n", s.Where.Text)
+	}
 	for _, line := range s.State {
 		c.out("  %s\n", line)
 	}

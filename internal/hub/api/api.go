@@ -962,6 +962,8 @@ func New(o Options) (*Hub, error) {
 		mux.Handle("POST /agent/peers/send", httpx.Handler(h.peersSend))
 		mux.Handle("POST /agent/peers/directory", httpx.Handler(h.peersDirectory))
 	}
+	// The settings a person set on one machine, for all of their machines (docs/hub/settings-sync.md).
+	mux.Handle("POST "+hubproto.SettingsPath, httpx.Handler(h.agentSettings))
 	// A person's agent memory for all of the person's machines (docs/hub/memory-sync.md): off unless HUB_MEMORY_SYNC=on.
 	if h.cfg.Memory {
 		mux.Handle("POST "+hubproto.MemoryPullPath, httpx.Handler(h.memoryPull))

@@ -561,7 +561,8 @@ window shows: what changed, from what to what, and which chat's agent did it.
 
 From the Settings window's own chat a change is made at once. From any other chat the person gets a card in the chat
 and the setting changes only after they say yes: the command waits (--wait seconds, 600 by default) and prints
-"changed", or "waiting" (run it again), or fails with "declined". Never change a setting the person did not ask for.
+"changed", or "waiting" (run it again), or fails with "declined". "holds for" in list and get says where a value comes
+from: all the person's machines (a change goes to all of them), only this machine, or the machine's operator. Never change a setting the person did not ask for.
 `,
 	"theme":       themeHelp,
 	"connections": connectionsHelp,

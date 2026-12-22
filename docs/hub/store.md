@@ -341,13 +341,14 @@ Sign in to each subscription on the new machine. See [chat recovery](resume.md).
 | API accounts with their keys | the hub's safe, by itself | below |
 | connections to trackers, wikis and code hosts with their credentials | the hub's safe, by itself | [connections](../connections.md) |
 | Claude's memory notes of the projects that have a folder there | the hub's memory, by itself where the hub keeps it | [memory sync](memory-sync.md) |
+| the settings of harnessly itself | the hub, by itself; no safe is needed | [settings sync](settings-sync.md) |
 | the Claude profile (settings, skills, agents, commands, hooks) | the store, once the person turns `sync.profile` on | above |
 
 These stay on their machine: Claude sign-ins (`~/.claude/.credentials.json`, `~/.claude.json` and the extra ones), CLI login
 files, browser cookies and private keys, which nothing here reads; MCP servers and their sign-ins; speech keys; local
-servers and accounts with a proxy; the settings of the runtime; the folders of the projects themselves. Everything goes
+servers and accounts with a proxy; the variables, paths and policy of the machine; the folders of the projects themselves. Everything goes
 only between machines of one person that the person has accepted in the hub; a machine that is revoked, disabled or
-handed over and not accepted gets nothing. Settings → Machines shows the first three in one group, with what did not come
+handed over and not accepted gets nothing. Settings → Machines shows the first four in one group, with what did not come
 and why.
 
 ### API accounts

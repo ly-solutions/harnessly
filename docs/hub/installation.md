@@ -137,7 +137,8 @@ instead of putting them into its own file quietly.
 The hub never writes or edits `policy.toml`. In a file written before `peers` existed the key is missing, and a missing key
 means no: the machine then shows a check with the line to add. A machine that a closed cluster runs and the hub only
 observes needs its operator's `AGENT_HUB_SAFE=on`, `AGENT_HUB_MEMORY=on` or `AGENT_HUB_PEERS=on`, seen by both the agent and
-the runtime, as before.
+the runtime, as before; [the settings of harnessly](settings-sync.md) need `AGENT_HUB_SETTINGS=on` there. The document says
+nothing of those settings and locks none of them.
 
 A hub that is away changes nothing: the last values a machine got stay in force. They reach every machine of the hub,
 also in spaces outside organizations and in organizations without the flag `env`.
