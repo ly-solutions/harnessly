@@ -191,9 +191,9 @@ func (a *API) isChosenBoard(lib *Library, project string, boards []Board, scope 
 }
 
 // hidesSource: the file tells of pages the guest may not open. canvas.json names every page of the project; what is
-// under pages/ is what the boards are built from (tsxpage.go), whole texts and data, and no built board loads it; a
-// component source elsewhere may be a part of a hidden page too, so it is open only when a chosen board names it. The
-// files of a design kit are nobody's page.
+// under pages/ is what the boards are built from (tsxpage.go), whole texts and data, and no built board loads its .ts
+// and .tsx; a script or data there, and a component source elsewhere, may be a part of a hidden page too, so it is open
+// only when a chosen board names it. The files of a design kit are nobody's page.
 func (l *Library) hidesSource(scope publicScope, project string, boards []Board, file string) bool {
 	if !scope.limited {
 		return false
@@ -206,7 +206,12 @@ func (l *Library) hidesSource(scope publicScope, project string, boards []Board,
 	first, _, _ := strings.Cut(file, "/")
 	switch first = strings.ToLower(first); {
 	case first == pagesDirname:
-		return compilable[ext] || ext == ".json"
+		if ext == ".ts" || ext == ".tsx" {
+			return true
+		}
+		if !compilable[ext] && ext != ".json" {
+			return false
+		}
 	case first == "ds" || first == "_ds" || ext != ".ts" && ext != ".tsx" && ext != ".jsx":
 		return false
 	}
