@@ -107,7 +107,8 @@ func (f *runtimeGate) startStore(ctx context.Context, cfg gate.Config) func() {
 	recCtx, recStop := context.WithCancel(ctx)
 	go func() {
 		defer close(recDone)
-		if f.records != nil {
+		// No store (paired with a cluster's agent, RUNTIME_STORE=off): nowhere to write the records to.
+		if f.store != nil && f.records != nil {
 			startRecords(recCtx, f.store, f.records, f.watch, f.covers, f.shareBlocked)
 		}
 	}()

@@ -1,11 +1,13 @@
 package main
 
 import (
+	"context"
 	"encoding/base64"
 	"path/filepath"
 	"testing"
 
 	"github.com/ly-solutions/harnessly/internal/agent"
+	"github.com/ly-solutions/harnessly/internal/filestore"
 	"github.com/ly-solutions/harnessly/internal/gate"
 	"github.com/ly-solutions/harnessly/internal/hubproto"
 	"github.com/ly-solutions/harnessly/internal/storelink"
@@ -66,5 +68,32 @@ func TestStoreOptions(t *testing.T) {
 	t.Setenv("RUNTIME_STORE", "sometimes")
 	if _, err := storeOptions(alone); err == nil {
 		t.Error("a bad RUNTIME_STORE was taken")
+	}
+}
+
+// a runtime with no store (paired with a cluster's agent, or RUNTIME_STORE=off) starts with its Sinopia library and
+// writes no records: the library's records used to be written into the store that was not there, and the runtime died.
+func TestStartStoreWithoutAStore(t *testing.T) {
+	for name, vars := range map[string]map[string]string{
+		"paired": {"AGENT_SECRET_FILE": "/run/agent.secret"},
+		"off":    {"RUNTIME_STORE": "off"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for _, k := range []string{"RUNTIME_STORE", "AGENT_SECRET_FILE", "AGENT_CLUSTER_URL", "AGENT_MACHINE_FILE", "AGENT_HUB_OBSERVE_FILE"} {
+				t.Setenv(k, vars[k])
+			}
+			f := &runtimeGate{
+				library: t.TempDir,
+				records: func() []filestore.Record {
+					t.Error("the records were asked for with no store to write them to")
+					return nil
+				},
+			}
+			stop := f.startStore(context.Background(), gate.Config{DataDir: t.TempDir()})
+			stop()
+			if f.store != nil {
+				t.Errorf("a store was opened: %q", f.store.Kind())
+			}
+		})
 	}
 }
