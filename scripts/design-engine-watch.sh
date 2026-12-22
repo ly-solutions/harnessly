@@ -16,7 +16,22 @@ mkdir -p "$out"
 
 field() { node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s)[process.argv[1]]))' "$1"; }
 
-release="$(harnessly --json design engine check | field release)"
+# failed ANSWER: ends the run with the reason a check or a fetch gave (docs/design-engine-upstream.md). A used up plan is
+# not a fault of the engine or of this watcher: the next run looks again.
+failed() {
+  local reason message
+  reason="$(printf '%s' "$1" | field error 2>/dev/null)" || reason=""
+  message="$(printf '%s' "$1" | field message 2>/dev/null)" || message="no answer"
+  if [ "$reason" = plan-limit ]; then
+    printf 'not checked: %s\n' "$message"
+    exit 0
+  fi
+  printf 'design engine watch failed (%s): %s\n' "${reason:-unknown}" "$message" >&2
+  exit 1
+}
+
+checked="$(harnessly --json design engine check)" || failed "$checked"
+release="$(printf '%s' "$checked" | field release)"
 if [ -e "$out/$release.notified" ]; then
   exit 0
 fi
@@ -32,7 +47,7 @@ if [ -z "${DESIGN_ENGINE_WATCH_CANVAS:-}" ]; then
 fi
 
 # A folder of its own: a release in the machine's engine folder would move this machine's new projects onto it.
-fetched="$(harnessly --json design engine fetch --dir "$out/engine" --canvas "$DESIGN_ENGINE_WATCH_CANVAS")"
+fetched="$(harnessly --json design engine fetch --dir "$out/engine" --canvas "$DESIGN_ENGINE_WATCH_CANVAS")" || failed "$fetched"
 release="$(printf '%s' "$fetched" | field release)"
 engine="$(printf '%s' "$fetched" | field engine)"
 case "$engine" in

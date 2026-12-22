@@ -70,6 +70,8 @@ All notable changes to this project are documented here. The format follows
 - A greeting or a hint the login shell prints (Ubuntu's note about sudo in a new home) is no longer taken for a part of
   the PATH, which made installed agents look missing.
 - The iOS app builds again: the push plugin imports the Swift bridge by its real name.
+- `harnessly --json design engine check` and `fetch` answer JSON on failure too, and tell a used up Claude plan
+  (`plan-limit`) from a broken engine; `scripts/design-engine-watch.sh` no longer fails on the plan's limit.
 - Video: a render survives a browser that gives no answer to one picture (the scene is opened again, and a second failure
   names the scene, the moment and the machine's load); the check's warning of a block outside the frame names the camera as
   a possible cause; `design video frame --sheet` no longer marks its picture `0s`; `design video guide motion` has a whole

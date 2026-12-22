@@ -3,12 +3,14 @@ package hlcli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"strings"
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/design"
+	"github.com/ly-solutions/harnessly/internal/wire"
 )
 
 // harnessly design engine fetch|status|hook: the vendor's board engine, an optional alternative to the built-in one.
@@ -27,6 +29,10 @@ design type on your account, which it remembers). The files are checked against 
 in the engine folder; new projects start on the newest one, existing ones stay on theirs until you upgrade them.
 
 check only names the vendor's current release: it needs no canvas and saves nothing.
+
+With --json, check and fetch answer JSON on failure too, with exit code 1: {"error", "message"}, where error is
+plan-limit (the account's plan has no usage left, the engine was not looked at; with window and, when known, resetsAt in
+milliseconds), timeout or failed.
 
   --canvas URL   read from this canvas of the design type instead of the remembered one (or a new one), and remember
                  it; for a machine whose policy refuses making a canvas: make one in your browser
@@ -103,7 +109,7 @@ func (c *cli) engineFetch(opt design.FetchOptions) error {
 	defer cancel()
 	res, err := design.FetchEngine(ctx, opt)
 	if err != nil {
-		return fail("%v", err)
+		return c.engineFailed(err)
 	}
 	if c.json {
 		raw, _ := json.Marshal(res)
@@ -128,7 +134,7 @@ func (c *cli) engineCheck(opt design.FetchOptions) error {
 	defer cancel()
 	release, err := design.CheckEngine(ctx, opt)
 	if err != nil {
-		return fail("%v", err)
+		return c.engineFailed(err)
 	}
 	if c.json {
 		raw, _ := json.Marshal(map[string]string{"release": release})
@@ -137,6 +143,36 @@ func (c *cli) engineCheck(opt design.FetchOptions) error {
 	}
 	c.out("%s\n", release)
 	return nil
+}
+
+// The reasons of a failed check or fetch, as --json names them.
+const (
+	engineFailPlanLimit = "plan-limit"
+	engineFailTimeout   = "timeout"
+	engineFailOther     = "failed"
+)
+
+// engineFailed ends a check or a fetch that failed. With --json the answer on stdout is JSON too, so a script that reads
+// it learns why, and that a used up plan is not a broken engine; the exit code is 1 and the words are on stderr either way.
+func (c *cli) engineFailed(err error) error {
+	if c.json {
+		out := struct {
+			Error    string           `json:"error"`
+			Message  string           `json:"message"`
+			Window   wire.LimitWindow `json:"window,omitempty"`
+			ResetsAt wire.Ms          `json:"resetsAt,omitempty"`
+		}{Error: engineFailOther, Message: err.Error()}
+		var limit *design.PlanLimitError
+		switch {
+		case errors.As(err, &limit):
+			out.Error, out.Window, out.ResetsAt = engineFailPlanLimit, limit.Window, limit.ResetsAt
+		case errors.Is(err, context.DeadlineExceeded):
+			out.Error = engineFailTimeout
+		}
+		raw, _ := json.Marshal(out)
+		c.out("%s\n", raw)
+	}
+	return fail("%v", err)
 }
 
 func (c *cli) engineStatus(dir string) error {

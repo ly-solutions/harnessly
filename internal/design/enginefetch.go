@@ -16,6 +16,9 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/ly-solutions/harnessly/internal/feed"
+	"github.com/ly-solutions/harnessly/internal/wire"
 )
 
 // Fetching the board engine with the owner's own account. The engine and the format's rules are published by the
@@ -231,7 +234,13 @@ func claudeSession(bin, model, budget, settings, dir string) func(context.Contex
 			}
 			var ee *exec.ExitError
 			if errors.As(err, &ee) && len(ee.Stderr) > 0 {
-				detail = strings.TrimSpace(detail + " " + string(ee.Stderr))
+				detail = strings.TrimSpace(detail + "\n" + string(ee.Stderr))
+			}
+			if ctx.Err() != nil {
+				return "", fmt.Errorf("the Claude Code session did not finish in time: %w", ctx.Err())
+			}
+			if limit := planLimitOf(detail, time.Now()); limit != nil {
+				return "", limit
 			}
 			return "", sessionFailure(detail, os.Getenv("ANTHROPIC_API_KEY") != "")
 		}
@@ -246,6 +255,34 @@ func claudeSession(bin, model, budget, settings, dir string) func(context.Contex
 type sessionAnswer struct {
 	Result  string `json:"result"`
 	IsError bool   `json:"is_error"`
+}
+
+// PlanLimitError: the account's plan has no usage left, so the session never got to the engine. It says nothing about the
+// engine or this machine: the same command works after the reset.
+type PlanLimitError struct {
+	Window wire.LimitWindow
+	// ResetsAt is 0 when Claude Code named no time.
+	ResetsAt wire.Ms
+	Said     string
+}
+
+func (e *PlanLimitError) Error() string {
+	return "the usage limit of the Claude plan is reached, the engine was not looked at: run the command again after the reset. Claude Code said: " + clip(e.Said, 400)
+}
+
+// planLimitOf reads a plan's limit off what a failed session said; nil when it failed of something else.
+func planLimitOf(detail string, now time.Time) *PlanLimitError {
+	for _, line := range strings.Split(detail, "\n") {
+		line = strings.TrimSpace(line)
+		// The session's own --max-budget-usd is ours, not the plan's.
+		if strings.Contains(strings.ToLower(line), "budget") {
+			continue
+		}
+		if l, ok := feed.ClaudeLimitText(line, now); ok {
+			return &PlanLimitError{Window: l.Window, ResetsAt: l.ResetsAt, Said: line}
+		}
+	}
+	return nil
 }
 
 // worksWithout: fetching is optional, so a failure says that designs work without it.

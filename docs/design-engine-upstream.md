@@ -21,6 +21,12 @@ The comparison needs the release's engine, and downloading it needs a canvas. Na
 and the watcher fetches the release into a folder of its own, so the machine's new projects stay on their engine, and runs
 the parity check. Each run is a short session on a small model of that account.
 
+With `--json`, `check` and `fetch` answer JSON on failure too, with exit code 1: `{"error", "message"}`. `error` is
+`plan-limit` when the account's plan has no usage left and the engine was not looked at (`window` is `session`, `weekly`
+or `other`, `resetsAt` the reset in milliseconds when Claude Code named it), `timeout`, or `failed`. The watcher ends with 0
+on `plan-limit` and looks again on its next run; on the others it says the reason and ends with 1. A watcher of your own
+should read `error` the same way before it reports a broken engine.
+
 Where a machine's enforced Claude Code settings hook the `Artifact` tool, a session cannot make a canvas. The settings page
 does not offer the fetch command there unless a canvas is already remembered. To fetch on such a machine, make an empty
 artifact of the design type in the browser and pass it with `--canvas`.
