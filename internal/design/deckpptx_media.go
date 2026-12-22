@@ -6,7 +6,9 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	pics "image"
 	"image/gif"
+	_ "image/jpeg" // a poster may be a JPEG
 	"image/png"
 	"math"
 	"net/url"
@@ -132,6 +134,21 @@ type deckVideoDOM struct {
 	Controls   bool    `json:"controls"`
 	DelayMs    int     `json:"delayMs"`
 	Step       int     `json:"step"`
+	// VW and VH are the clip's own size; Index is its place among the page's videos.
+	VW    float64 `json:"vw"`
+	VH    float64 `json:"vh"`
+	Index int     `json:"index"`
+	deckCutDOM
+}
+
+// deckCutDOM is how much of a video or a picture is cut on each side of its box, and the radius of its corners.
+type deckCutDOM struct {
+	Crop   [4]float64 `json:"crop"`
+	Radius float64    `json:"radius"`
+}
+
+func (c deckCutDOM) cut(scale float64) pptxCut {
+	return pptxCut{Crop: c.Crop, Radius: c.Radius * scale}
 }
 
 // deckAnimImageDOM is a visible <img> pointing to a .gif or .webp file.
@@ -143,6 +160,7 @@ type deckAnimImageDOM struct {
 	Src  string  `json:"src"`
 	Alt  string  `json:"alt"`
 	Step int     `json:"step"`
+	deckCutDOM
 }
 
 // resolveDeckVideo loads a local video clip and its poster for PPTX embedding, transcoding WebM/OGV to MP4
@@ -201,6 +219,11 @@ func resolveDeckVideo(ctx context.Context, l *Library, artifact, boardPath strin
 			}
 		}
 	}
+	// PowerPoint cuts the clip as it cuts its poster: a poster of another shape would squeeze the clip.
+	if c, _, err := pics.DecodeConfig(bytes.NewReader(poster)); err == nil && v.VW > 0 && v.VH > 0 && c.Height > 0 &&
+		math.Abs(float64(c.Width)/float64(c.Height)/(v.VW/v.VH)-1) > 0.03 {
+		poster = nil
+	}
 	if len(poster) == 0 && strings.HasPrefix(v.PosterData, "data:image/png;base64,") {
 		if raw, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(v.PosterData, "data:image/png;base64,")); err == nil && len(raw) > 0 {
 			poster, posterExt = raw, "png"
@@ -215,7 +238,7 @@ func resolveDeckVideo(ctx context.Context, l *Library, artifact, boardPath strin
 	// Presentation screencasts without controls (e.g. muted playsinline) are meant to auto-play on slide entry.
 	autoplay := v.Autoplay || (!v.Controls && v.Muted)
 	return pptxVideo{
-		X: v.X * scale, Y: v.Y * scale, W: v.W * scale, H: v.H * scale,
+		X: v.X * scale, Y: v.Y * scale, W: v.W * scale, H: v.H * scale, pptxCut: v.cut(scale),
 		Ext: ext, Media: media, Poster: poster, PosterExt: posterExt,
 		Name: filepath.Base(relPath), Autoplay: autoplay, Loop: v.Loop, Muted: v.Muted, DelayMs: v.DelayMs, Step: v.Step,
 	}, ""
@@ -303,7 +326,7 @@ func resolveDeckAnimImage(ctx context.Context, l *Library, artifact, boardPath s
 			return pptxImage{}, false
 		}
 		return pptxImage{
-			X: img.X * scale, Y: img.Y * scale, W: img.W * scale, H: img.H * scale,
+			X: img.X * scale, Y: img.Y * scale, W: img.W * scale, H: img.H * scale, pptxCut: img.cut(scale),
 			Ext: "gif", Data: raw, Name: name, Step: img.Step,
 		}, true
 	case "webp":
@@ -315,7 +338,7 @@ func resolveDeckAnimImage(ctx context.Context, l *Library, artifact, boardPath s
 			return pptxImage{}, false
 		}
 		return pptxImage{
-			X: img.X * scale, Y: img.Y * scale, W: img.W * scale, H: img.H * scale,
+			X: img.X * scale, Y: img.Y * scale, W: img.W * scale, H: img.H * scale, pptxCut: img.cut(scale),
 			Ext: "gif", Data: gifBytes, Name: name, Step: img.Step,
 		}, true
 	}
