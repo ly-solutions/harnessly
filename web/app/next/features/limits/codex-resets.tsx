@@ -55,6 +55,17 @@ export const CodexResets = ({ news }: { news: IResetNews | null }) => {
   if (!news) return null;
   const state = newsOf(news, now);
   const { announced, last, forecast, source } = news;
+  const foot = [
+    source && (
+      <span key="source">
+        {t('next.resets.source')} {source.url ? <Link href={source.url}>{source.name}</Link> : source.name}
+      </span>
+    ),
+    news.checkedAt !== null && (
+      <span key="checked">{t('next.resets.checked', { at: stamp(news.checkedAt) })}</span>
+    ),
+    source && news.failed && <span key="stale">{t('next.resets.stale')}</span>,
+  ].filter(Boolean);
   const lastWhen = last && [agoOf(last.at, now), last.observed ? t('next.resets.observed') : null];
   return (
     <Group title={t('next.resets.title')}>
@@ -103,16 +114,8 @@ export const CodexResets = ({ news }: { news: IResetNews | null }) => {
             <Post text={forecast.text} url={forecast.url} link={t('next.resets.forecastPost')} />
           </div>
         )}
-        {(source || news.failed) && (
-          <p className="hx-resets__foot">
-            {source && (
-              <>
-                {t('next.resets.source')} <Link href={source.url}>{source.name}</Link>
-              </>
-            )}
-            {news.checkedAt !== null && ` · ${t('next.resets.checked', { at: stamp(news.checkedAt) })}`}
-            {source && news.failed && ` · ${t('next.resets.stale')}`}
-          </p>
+        {foot.length > 0 && (
+          <p className="hx-resets__foot">{foot.flatMap((part, i) => (i > 0 ? [' · ', part] : [part]))}</p>
         )}
       </div>
     </Group>

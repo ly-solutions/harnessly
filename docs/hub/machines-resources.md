@@ -213,7 +213,7 @@ format, or `off`.
   are epoch ms.
 - The post's words are somebody else's: plain text of 280 characters at most, without links; a link leads to X, OpenAI or
   the source only. An answer of another format, or of a source that stood still for a day, is a failure and not «nothing
-  announced».
+  announced»; after a day without any answer the page says «not known».
 - The news never changes the limits: those come from the provider alone.
 - The page shows it on Codex's page of Settings and, while a reset is announced or has just been, in the card of the
   limits in a chat. A new reset makes one notice in a browser whose person has Codex on one of their machines: the

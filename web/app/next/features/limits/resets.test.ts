@@ -33,7 +33,8 @@ describe('the reader', () => {
     expect(got.last).toMatchObject({ kind: 'full', url: null, due: null, observed: false });
     expect(got.last?.text).toHaveLength(300);
     expect(got.announced).toBeNull();
-    expect(got.source).toBeNull();
+    // A mirror inside a network without https is still named, with no link.
+    expect(got.source).toEqual({ name: 'n', url: null });
   });
 });
 
@@ -46,6 +47,14 @@ describe('what the news comes to', () => {
       NEWS.none,
     );
     expect(newsOf(news({ checkedAt: undefined, failed: true }), NOW)).toBe(NEWS.unknown);
+  });
+
+  it('does not say what is announced now from news of days ago', () => {
+    const old = { checkedAt: NOW - 30 * HOUR, failed: true };
+    expect(newsOf(news({ ...old, last: reset('a', NOW - 200 * HOUR) }), NOW)).toBe(NEWS.unknown);
+    expect(newsOf(news({ ...old, announced: reset('b', NOW - 40 * HOUR) }), NOW)).toBe(NEWS.unknown);
+    // What has been stays so.
+    expect(newsOf(news({ ...old, last: reset('a', NOW - 40 * HOUR) }), NOW)).toBe(NEWS.happened);
   });
 });
 
@@ -70,6 +79,25 @@ describe('the notice', () => {
     expect(tell({}, { last: reset('a', NOW - 30 * HOUR) }).due).toBeNull();
     expect(tell({}, { last: reset('a', NOW - HOUR, { observed: true }) }).due).toBeNull();
     expect(tell({}, { forecast: { percent: 95, text: 'soon' } }).due).toBeNull();
+  });
+
+  it('takes the same event from the other source for the one it told', () => {
+    const told = tell({}, { last: reset('post-1', NOW - 5 * HOUR) });
+    expect(told.due).toMatchObject({ ahead: false });
+    expect(tell(told.memory, { last: reset('post-2', NOW - 2 * HOUR) }).due).toBeNull();
+    const ahead = tell({}, { announced: reset('p-1', NOW - 5 * HOUR, { for: NOW + HOUR }) });
+    expect(
+      tell(ahead.memory, { announced: reset('p-2', NOW - HOUR, { for: NOW + 3 * HOUR }) }).due,
+    ).toBeNull();
+    // Another reset two days on is told.
+    const next = NOW + 48 * HOUR;
+    expect(tell(told.memory, { last: reset('post-3', next) }, next).due).not.toBeNull();
+  });
+
+  it('tells the post that follows a reset seen before it', () => {
+    const seen = tell({}, { last: reset('2026-12-21T09', NOW - 3 * HOUR, { observed: true }) });
+    expect(seen.due).toBeNull();
+    expect(tell(seen.memory, { last: reset('post', NOW - 2 * HOUR) }).due).toMatchObject({ ahead: false });
   });
 
   it('forgets what is long gone', () => {
