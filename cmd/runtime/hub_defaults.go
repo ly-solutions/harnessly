@@ -103,6 +103,8 @@ type defaultsState struct {
 	PolicyFile string   `json:"policyFile,omitempty"`
 
 	Settings []machineSetting `json:"settings"`
+	// Providers are the installation's model providers here (installation_providers.go), told when they are asked for.
+	Providers []installationProvider `json:"providers,omitempty"`
 }
 
 func (s *defaultsState) of(key string) machineSetting {
@@ -216,6 +218,7 @@ type hubDefaults struct {
 	facts   defaultsFacts // the files as they were last read whole
 	mark    bool
 	linked  bool
+	linkDir string // the folder of the link the facts are of
 	said    string // the last thing the log was told of a file that cannot be read
 	lastLog string
 }
@@ -311,6 +314,7 @@ func (h *hubDefaults) readFacts() {
 		if h.facts.Observe = file != h.files[0]; h.facts.Observe {
 			dir = filepath.Dir(file)
 		}
+		h.linkDir = dir
 		var list struct {
 			Installation *hubproto.InstallationBlock `json:"installation"`
 		}
@@ -354,7 +358,11 @@ func readJSONFile(path string, out any) error {
 func (h *hubDefaults) apply() bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	templates := templatesOf(h.facts.Block)
 	h.readFacts()
+	if next := templatesOf(h.facts.Block); !sameJSONValue(templates, next) {
+		takeTemplates(h.facts.Block)
+	}
 	f := h.facts
 	f.Lines, f.Refuses, f.Opted, f.Mark, f.Person = h.lines, h.refuses, h.opted, h.mark, map[string]string{}
 	if v, ok := personProfile(h.dataDir); ok {
@@ -451,12 +459,15 @@ func (h *hubDefaults) took(key string) bool {
 	return s.Applied && (s.Value == hubproto.ValueOn || s.Value == hubproto.ValueHub)
 }
 
-// defaultsNow is the state for the page, the checks and the CLI; a runtime without a watcher reads the files once.
-func defaultsNow(dataDir string) *defaultsState {
+// defaultsOf is the watcher of the data folder; a runtime without one reads the files once.
+func defaultsOf(dataDir string) *hubDefaults {
 	h := machineDefaults.Load()
 	if h == nil {
 		h = newHubDefaults(dataDir, machineFiles(dataDir), os.LookupEnv)
 		h.apply()
 	}
-	return h.state.Load()
+	return h
 }
+
+// defaultsNow is the state for the checks.
+func defaultsNow(dataDir string) *defaultsState { return defaultsOf(dataDir).state.Load() }

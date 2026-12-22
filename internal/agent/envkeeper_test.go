@@ -294,6 +294,8 @@ func TestEnvKeeperKeepsTheLinks(t *testing.T) {
 func installationBlock() *hubproto.InstallationBlock {
 	return &hubproto.InstallationBlock{Source: "installation.yaml", DocumentHash: "0123456789abcdef", Defaults: map[string]hubproto.MachineDefault{
 		hubproto.DefaultMemory: {Value: hubproto.ValueOn, From: hubproto.FromInstallation, ApplyTo: hubproto.ApplyAll},
+	}, ProviderPresets: []hubproto.InstallationPreset{{ID: "openrouter", Hidden: true}}, Providers: []hubproto.InstallationProvider{
+		{ID: "company-gateway", Title: hubproto.Text{En: "Company gateway"}, State: hubproto.ProviderSent},
 	}}
 }
 
@@ -321,6 +323,12 @@ func TestEnvKeeperKeepsTheInstallation(t *testing.T) {
 
 	// A bad block is refused with its list, and what was held stays.
 	for name, spoil := range map[string]func(b *hubproto.InstallationBlock){
+		"a template that is no template": func(b *hubproto.InstallationBlock) {
+			b.ProviderPresets = append(b.ProviderPresets, hubproto.InstallationPreset{ID: "../x"})
+		},
+		"an unknown state of a provider": func(b *hubproto.InstallationBlock) {
+			b.Providers = []hubproto.InstallationProvider{{ID: "company-gateway", State: "maybe"}}
+		},
 		"an unknown setting": func(b *hubproto.InstallationBlock) {
 			b.Defaults["RUNTIME_SECRETS_MODE"] = hubproto.MachineDefault{Value: "hub", From: hubproto.FromInstallation, ApplyTo: hubproto.ApplyAll}
 		},

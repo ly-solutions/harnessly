@@ -12,6 +12,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/apps"
 	"github.com/ly-solutions/harnessly/internal/envsetup"
 	"github.com/ly-solutions/harnessly/internal/extproviders"
+	"github.com/ly-solutions/harnessly/internal/hubproto"
 	"github.com/ly-solutions/harnessly/internal/locale"
 	"github.com/ly-solutions/harnessly/internal/secrets"
 )
@@ -113,8 +114,15 @@ func (s setupProviders) Apply(itemID, name string, source json.RawMessage) (bool
 	}
 	if s.ask != nil {
 		origin := extproviders.OriginOf(src.BaseURL)
+		why := locale.Pick("Team environment: the provider «", "Окружение команды: провайдер «")
+		if hubproto.IsInstallationItem(itemID) {
+			why = locale.Pick("The installation: the provider «", "Установка: провайдер «")
+			if title := extproviders.Localized(src.Texts.Title); title != "" {
+				name = title
+			}
+		}
 		for _, n := range waiting {
-			s.ask(n, origin, locale.Pick("Team environment: the provider «", "Окружение команды: провайдер «")+name+"» ("+origin+")")
+			s.ask(n, origin, why+name+"» ("+origin+")")
 		}
 	}
 	return changed, waiting, shared, nil

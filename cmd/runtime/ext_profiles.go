@@ -366,7 +366,7 @@ func moveVendorKeys(svc *extproviders.Service, store *providers.Store) {
 	if err != nil {
 		return
 	}
-	templates := extproviders.Presets()
+	templates := extproviders.BuiltinPresets() // the installation may hide a vendor from the form; the key is still the vendor's
 	for _, id := range providers.AccountVendors {
 		key, err := store.Key(id)
 		if err != nil || strings.TrimSpace(key) == "" {

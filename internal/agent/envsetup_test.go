@@ -411,7 +411,7 @@ func TestTheAllowFileSaysWhatThePolicyDoesNotMention(t *testing.T) {
 	}
 	c := r.connect()
 	hello := decode[hubproto.Hello](t, c.mustCall("hello", nil))
-	if !slices.Contains(hello.Features, hubproto.FeatureEnvInstallation) || hello.Policy.Peers {
+	if !slices.Contains(hello.Features, hubproto.FeatureEnvInstallation) || !slices.Contains(hello.Features, hubproto.FeatureEnvInstallPresets) || hello.Policy.Peers {
 		t.Errorf("hello: %+v", hello)
 	}
 	block := &hubproto.InstallationBlock{Source: "installation.yaml", DocumentHash: "0123456789abcdef", Defaults: map[string]hubproto.MachineDefault{

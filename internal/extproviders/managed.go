@@ -349,6 +349,13 @@ func (s *Service) withoutWaiting(p Provider) (Provider, []string) {
 	return p, waiting
 }
 
+// Waiting are the secrets of the person's safe a source names that the person has not put there or not allowed for its
+// server yet.
+func (s *Service) Waiting(src ManagedSource) []string {
+	_, waiting := s.withoutWaiting(src.provider("", ""))
+	return waiting
+}
+
 // HasManaged says whether the registry has the provider of an environment item.
 func (s *Service) HasManaged(origin string) bool {
 	_, err := s.Store.Get(managedID(origin))

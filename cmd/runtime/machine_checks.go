@@ -1043,7 +1043,7 @@ func machineCheckRoutes(d deps, self *selfupdate.Updater) []gate.Route {
 					peerJSON(w, http.StatusUnauthorized, map[string]string{"error": "Unauthorized"})
 					return
 				}
-				peerJSON(w, http.StatusOK, defaultsNow(d.DataDir))
+				peerJSON(w, http.StatusOK, machineConfig(d))
 			}),
 		},
 		{
@@ -1059,7 +1059,7 @@ func machineCheckRoutes(d deps, self *selfupdate.Updater) []gate.Route {
 					peerJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
 					return
 				}
-				peerJSON(w, http.StatusOK, defaultsNow(d.DataDir))
+				peerJSON(w, http.StatusOK, machineConfig(d))
 			}),
 		},
 		{
