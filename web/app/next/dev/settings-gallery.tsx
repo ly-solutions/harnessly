@@ -469,12 +469,16 @@ const Gallery = () => {
         idleStop="2h"
         limitContinue="on"
         restartContinue="on"
+        autoTitles="on"
+        nextPrompt="everywhere"
         delegation={{ maxChildren: 4, anyChat: true, delivery: 'step' }}
         onOpenHost={(id) => setItem(id)}
         onMakeMain={() => {}}
         onIdleStop={() => {}}
         onLimitContinue={() => {}}
         onRestartContinue={() => {}}
+        onAutoTitles={() => {}}
+        onNextPrompt={() => {}}
         onDelegation={() => {}}
       />
     );

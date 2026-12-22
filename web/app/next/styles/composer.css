@@ -243,6 +243,80 @@ html[data-theme='dark'] .hx-dock,
   color: transparent;
   transition: none;
 }
+/* The hint of the next message (suggestion.tsx): half transparent where the placeholder would be. The field lies over it
+   and keeps its clicks and caret; on a touch screen the hint is a button, and room beside it is left to tap the field. */
+.hx-dock .hx-composer__field[data-next='true'] .hx-composer__input {
+  position: absolute;
+  inset: 0;
+}
+.hx-composer__next {
+  display: flex;
+  align-items: center;
+  gap: var(--hx-space-2);
+  max-width: 100%;
+  min-width: 0;
+  color: var(--hx-fg-1);
+  opacity: 0.5;
+  pointer-events: none;
+  animation: hx-composer-next 180ms var(--hx-ease-out) backwards;
+}
+.hx-composer__nexttext {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hx-composer__next kbd {
+  flex: none;
+  padding: 0 5px;
+  border-radius: 5px;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+  font: inherit;
+  font-size: 11px;
+  line-height: 18px;
+}
+button.hx-composer__next {
+  position: relative;
+  z-index: 1;
+  max-width: calc(100% - 56px);
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: start;
+  pointer-events: auto;
+}
+/* A finger needs more than the height of a line. */
+button.hx-composer__next::after {
+  content: '';
+  position: absolute;
+  inset: -10px 0;
+}
+button.hx-composer__next .hx-composer__nexttext {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@keyframes hx-composer-next {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hx-composer__next {
+    animation: none;
+  }
+}
+.hx-composer__sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 .hx-composer__limit {
   margin-top: calc(-1 * var(--hx-space-2));
   font-size: var(--hx-text-xs);

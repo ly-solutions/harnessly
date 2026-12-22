@@ -1,0 +1,12 @@
+{
+  "date": "2026-12-21",
+  "icon": "message-square-text",
+  "ru": {
+    "title": "Чаты называются сами",
+    "text": "Чат любого агента получает короткое название после первого ответа, а новое — только когда тема явно сменилась. Название, которое вы дали сами, не меняется."
+  },
+  "en": {
+    "title": "Chats name themselves",
+    "text": "A chat of any agent gets a short title after its first answer, and a new one only when the subject clearly changes. A title you wrote stays."
+  }
+}

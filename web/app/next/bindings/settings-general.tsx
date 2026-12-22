@@ -771,6 +771,12 @@ export const HostsSettingsPage = ({
       onRestartContinue={(on) =>
         void run('restartContinue', failure, () => runtime.save({ restartContinue: on ? 'on' : 'off' }))
       }
+      autoTitles={runtime.value?.autoTitles ?? null}
+      nextPrompt={runtime.value?.nextPrompt ?? null}
+      onAutoTitles={(on) =>
+        void run('autoTitles', failure, () => runtime.save({ autoTitles: on ? 'on' : 'off' }))
+      }
+      onNextPrompt={(nextPrompt) => void run('nextPrompt', failure, () => runtime.save({ nextPrompt }))}
       onDelegation={(delegation: DelegationSettings) =>
         void run('delegation', failure, () => runtime.save({ delegation }))
       }

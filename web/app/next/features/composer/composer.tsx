@@ -48,6 +48,7 @@ import { NoteChips, type INoteChipGroup } from '@/next/ui/notes/note-chips';
 import type { IAnnotation } from '@/next/features/pane/annotations';
 import { usePromptHistory } from '@/next/features/composer/prompt-history';
 import { useSlashPalette, type ISlashSource } from '@/next/features/composer/slash-palette';
+import Suggestion, { type IComposerSuggestion } from '@/next/features/composer/suggestion';
 import type {
   ComposerAttachment,
   ComposerContext,
@@ -141,6 +142,8 @@ export interface IComposerProps {
   mode: ComposerMode;
   /** Words for the empty field in place of the mode's own (a chat held on its usage limit says when a message goes). */
   placeholder?: string;
+  /** What the person may want to write next, shown in the empty field while the agent is at rest (suggestion.tsx). */
+  suggestion?: IComposerSuggestion | null;
   /** Stops the agent; the button waits for the runtime's answer. */
   onStop: () => Promise<unknown>;
   /** The agent only waits for its background agents: the stop button says it ends the wait. */
@@ -325,6 +328,13 @@ const Composer = (props: IComposerProps) => {
   useFieldValue(fieldRef, value);
   useFitField(fieldRef, value);
   useFieldEdges(fieldRef, value);
+  // A hint taken into the field: the caret goes to its end, where the person writes on.
+  const taken = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (taken.current !== null && taken.current === value)
+      fieldRef.current?.setSelectionRange(value.length, value.length);
+    taken.current = null;
+  }, [value]);
 
   // While it listens the layer over the field shows the same text: the newest words are in view, the layer scrolls with
   // the field and wraps where the field's scrollbar leaves room.
@@ -585,13 +595,49 @@ const Composer = (props: IComposerProps) => {
   const cancelHint = useKeyHint('composer.cancelDictation');
   const stopHint = useKeyHint('composer.stopAgent');
 
+  // The hint of the next message: only in an empty field nothing else speaks from, of an agent at rest.
+  const offered =
+    props.suggestion &&
+    value === '' &&
+    !hasContent &&
+    attachments.length === 0 &&
+    (mode === 'idle' || mode === 'stopped') &&
+    !recording &&
+    !bar &&
+    !voice &&
+    !props.quiet &&
+    !props.sending &&
+    !props.automation?.intent &&
+    !palette.panel &&
+    !history.panel
+      ? props.suggestion
+      : null;
+  const takeSuggestion = () => {
+    if (!offered) return;
+    taken.current = offered.text;
+    onChange(offered.text);
+    offered.onDone();
+    fieldRef.current?.focus({ preventScroll: true });
+  };
+  /** Tab takes the hint and Esc puts it away; with no hint on the screen both keys are left to what they do. */
+  const suggestionKey = (event: KeyboardEvent<HTMLTextAreaElement>): boolean => {
+    const { key, shiftKey, ctrlKey, metaKey, altKey, nativeEvent } = event;
+    if (!offered || nativeEvent.isComposing || shiftKey || ctrlKey || metaKey || altKey) return false;
+    if (key === 'Tab') takeSuggestion();
+    else if (key === 'Escape') offered.onDone();
+    else return false;
+    event.preventDefault();
+    event.stopPropagation();
+    return true;
+  };
+
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (props.stash && isStashKey(event.nativeEvent)) {
       event.preventDefault();
       if (props.stash.canStash && !recording) props.stash.onStash();
       return;
     }
-    if (palette.onKeyDown(event) || history.onKeyDown(event)) return;
+    if (palette.onKeyDown(event) || history.onKeyDown(event) || suggestionKey(event)) return;
     let action = keyAction(event.nativeEvent, touch, props.enterSends ?? true);
     // «After the turn» is the action of the shortcuts list (composer.send): whatever it is bound to queues, and ⌥↵ no
     // longer does once it is bound elsewhere.
@@ -645,8 +691,8 @@ const Composer = (props: IComposerProps) => {
     narrowField && !intent && !bar && props.placeholder === undefined && shortKey
       ? t(shortKey)
       : fullPlaceholder;
-  // The voice's wave stands where the placeholder would.
-  if (voice) placeholder = '';
+  // The voice's wave, or the hint of the next message, stands where the placeholder would.
+  if (voice || offered) placeholder = '';
   // A recording's own words (getting ready, listen) come at once: they tell a state, not a kind of chat.
   const hint = useHintSwap(placeholder, calm || !!bar || voice !== null);
 
@@ -775,7 +821,7 @@ const Composer = (props: IComposerProps) => {
               </button>
             </span>
           ))}
-          <div className="hx-composer__field">
+          <div className="hx-composer__field" data-next={offered ? 'true' : undefined}>
             <textarea
               ref={fieldRef}
               className="hx-composer__input"
@@ -783,7 +829,7 @@ const Composer = (props: IComposerProps) => {
               disabled={props.quiet}
               placeholder={hint.text}
               data-hint={hint.out ? 'out' : undefined}
-              title={placeholder === fullPlaceholder ? undefined : fullPlaceholder}
+              title={offered ? offered.text : placeholder === fullPlaceholder ? undefined : fullPlaceholder}
               aria-label={t('next.composer.label')}
               aria-invalid={tooLong || undefined}
               onChange={(event) => {
@@ -801,6 +847,7 @@ const Composer = (props: IComposerProps) => {
                 ownCaret.current.start = event.target.selectionStart;
                 ownCaret.current.end = event.target.selectionEnd;
                 onChange(event.target.value);
+                offered?.onDone();
                 history.onInput(event.target.value);
                 palette.sync(event.target.value, event.target.selectionStart);
               }}
@@ -829,6 +876,9 @@ const Composer = (props: IComposerProps) => {
               }}
               onPaste={onPaste}
             />
+            {props.suggestion !== undefined && (
+              <Suggestion hint={offered} touch={touch} onTake={takeSuggestion} />
+            )}
             {bar && <DictationMirror text={value} ref={mirrorRef} />}
             {voice && (
               <div

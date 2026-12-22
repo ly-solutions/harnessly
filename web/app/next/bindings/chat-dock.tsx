@@ -114,6 +114,7 @@ import { REFS_MAX, type MessageRef } from '@/next/protocol/v2';
 import { limitPlaceholder } from '@/next/features/chat/limit';
 import { machineNow } from '@/next/core/clock';
 import { useDraftParts, useDraftText } from '@/next/bindings/use-draft';
+import { hintView, useNextPrompt } from '@/next/bindings/next-prompt';
 import { useFieldStash } from '@/next/bindings/use-stash';
 import { agyBridgedOf, limitsOf, useMachine } from '@/next/stores/machines';
 import { useVoice } from '@/next/bindings/use-voice';
@@ -218,6 +219,7 @@ const dockView = (c: Conversation) => [
   c.limited,
   c.goal,
   c.state.k,
+  hintView(c),
 ];
 
 const ChatDock = ({ conv, machine, extra = null, handoff = null }: IChatDockProps) => {
@@ -384,6 +386,13 @@ const ChatDock = ({ conv, machine, extra = null, handoff = null }: IChatDockProp
         line,
       ),
     [pending, agentState, fed, line],
+  );
+  const suggestion = useNextPrompt(
+    record,
+    fieldEmpty &&
+      files.length + refs.length + notes.length + pending.length + open.questions.length === 0 &&
+      agentState !== 'working',
+    !machineOff && connection?.k === 'live',
   );
   const canMove = machineView?.features.includes('queue-move') ?? false;
 
@@ -801,6 +810,7 @@ const ChatDock = ({ conv, machine, extra = null, handoff = null }: IChatDockProp
         onSubmit={onSubmit}
         mode={mode}
         placeholder={hint ?? extra?.placeholder}
+        suggestion={suggestion}
         quiet={goneVendor !== null}
         onStop={() => settled(interrupt(machine, conv))}
         waiting={waitingAgents.length > 0}

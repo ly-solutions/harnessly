@@ -407,6 +407,8 @@
   "next.search.syn.feed": "лента показывать артефакты файлы запросы",
   "next.search.syn.limitContinue": "лимит продолжать сброс возобновить",
   "next.search.syn.restartContinue": "перезапуск продолжать рестарт перезагрузка",
+  "next.search.syn.autoTitles": "название чата заголовок имя переименовать тема",
+  "next.search.syn.nextPrompt": "подсказка следующее сообщение промпт предложение tab дополнение",
   "next.search.syn.signOut": "выйти выход аккаунт разлогиниться",
   "next.search.syn.theme": "тема тёмная темная светлая ночной режим оформление",
   "next.search.syn.textSize": "размер текста шрифт крупнее мельче масштаб",

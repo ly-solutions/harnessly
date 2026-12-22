@@ -17,10 +17,12 @@ import {
   DELEGATION_DELIVERY,
   DELEGATION_MAX_CHILDREN,
   IDLE_STOPS,
+  NEXT_PROMPT_MODES,
   type DelegationSettings,
   type IdleStop,
   type MachineAgent,
   type MachineLoad,
+  type NextPromptMode,
   type OnOff,
   type Provider,
 } from '@/next/protocol/v2';
@@ -43,12 +45,16 @@ export interface IHostsListPageProps {
   idleStop: IdleStop | null;
   limitContinue: OnOff | null;
   restartContinue: OnOff | null;
+  autoTitles: OnOff | null;
+  nextPrompt: NextPromptMode | null;
   delegation: DelegationSettings | null;
   onOpenHost: (id: string) => void;
   onMakeMain: (id: string) => void;
   onIdleStop: (value: IdleStop) => void;
   onLimitContinue: (on: boolean) => void;
   onRestartContinue: (on: boolean) => void;
+  onAutoTitles: (on: boolean) => void;
+  onNextPrompt: (mode: NextPromptMode) => void;
   onDelegation: (value: DelegationSettings) => void;
 }
 
@@ -68,12 +74,16 @@ export const HostsListPage = ({
   idleStop,
   limitContinue,
   restartContinue,
+  autoTitles,
+  nextPrompt,
   delegation,
   onOpenHost,
   onMakeMain,
   onIdleStop,
   onLimitContinue,
   onRestartContinue,
+  onAutoTitles,
+  onNextPrompt,
   onDelegation,
 }: IHostsListPageProps) => {
   const [addOpen, setAddOpen] = useState(addOpenDefault);
@@ -252,6 +262,35 @@ export const HostsListPage = ({
               busy={busy.has('restartContinue')}
               mark={markOf(marks, 'runtime.restartContinue')}
               onChange={onRestartContinue}
+            />
+          )}
+        </Group>
+      )}
+
+      {(autoTitles !== null || nextPrompt !== null) && (
+        <Group title={t('next.settings.general.chatHelp')}>
+          {autoTitles !== null && (
+            <SwitchRow
+              label={t('next.settings.general.autoTitles')}
+              hint={t('next.settings.general.autoTitles.hint')}
+              on={autoTitles === 'on'}
+              busy={busy.has('autoTitles')}
+              mark={markOf(marks, 'runtime.autoTitles')}
+              onChange={onAutoTitles}
+            />
+          )}
+          {nextPrompt !== null && (
+            <SegRow
+              label={t('next.settings.general.nextPrompt')}
+              hint={t('next.settings.general.nextPrompt.hint')}
+              value={nextPrompt}
+              choices={NEXT_PROMPT_MODES.map((value) => ({
+                value,
+                label: t(`next.settings.general.nextPrompt.${value}`),
+              }))}
+              busy={busy.has('nextPrompt')}
+              mark={markOf(marks, 'runtime.nextPrompt')}
+              onPick={onNextPrompt}
             />
           )}
         </Group>

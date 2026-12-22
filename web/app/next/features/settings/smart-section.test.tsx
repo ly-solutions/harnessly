@@ -37,9 +37,9 @@ const tasks = {
       last: { at: NOW, ok: false, reason: 'unauthorized', message: 'The key is not accepted.' },
     },
     {
-      id: 'next-step',
-      title: 'Next-step hints',
-      description: 'What to ask the agent next.',
+      id: 'memory',
+      title: 'Background memory',
+      description: 'What is worth remembering.',
       live: false,
       provider: null,
       model: null,
@@ -54,8 +54,8 @@ const journal = {
     {
       id: 'sc_2',
       at: NOW - 60_000,
-      key: 'background.next-step',
-      title: 'Next-step hints',
+      key: 'background.memory',
+      title: 'Background memory',
       old: 'default',
       new: 'deepseek/deepseek-chat',
       oldLabel: 'as now',
@@ -103,7 +103,7 @@ describe('the answer of the background tasks', () => {
 describe('the rows to light', () => {
   it('are the settings whose newest change is a recent one of an agent', () => {
     const list = changes();
-    expect(litChanges(list, NOW).map((change) => change.key)).toEqual(['background.next-step']);
+    expect(litChanges(list, NOW).map((change) => change.key)).toEqual(['background.memory']);
     expect(litChanges(list, NOW + LIT_MS)).toEqual([]);
   });
 
@@ -123,7 +123,7 @@ describe('the smart features', () => {
         state={{ k: 'ready', view: view() }}
         busy={new Set()}
         agentModels={{ claude: [], codex: [] }}
-        marks={{ 'background.next-step': { was: 'as now', busy: false, onUndo } }}
+        marks={{ 'background.memory': { was: 'as now', busy: false, onUndo } }}
         onPick={onPick}
         onOpenProviders={() => {}}
       />,
@@ -151,7 +151,7 @@ describe('the smart features', () => {
     const { onPick } = draw();
     fireEvent.click(screen.getByRole('button', { name: /As now/ }));
     fireEvent.click(screen.getByRole('option', { name: /DeepSeek · deepseek-chat/ }));
-    expect(onPick).toHaveBeenLastCalledWith('next-step', { provider: 'deepseek', model: 'deepseek-chat' });
+    expect(onPick).toHaveBeenLastCalledWith('memory', { provider: 'deepseek', model: 'deepseek-chat' });
 
     fireEvent.click(screen.getByRole('button', { name: /DeepSeek · deepseek-chat/ }));
     fireEvent.click(screen.getAllByRole('option', { name: /As now/ })[0] as HTMLElement);

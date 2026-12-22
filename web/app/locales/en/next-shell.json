@@ -395,6 +395,8 @@
   "next.search.syn.feed": "feed show artifacts files merge requests",
   "next.search.syn.limitContinue": "limit continue resume reset usage",
   "next.search.syn.restartContinue": "restart continue resume reboot",
+  "next.search.syn.autoTitles": "chat title name rename subject",
+  "next.search.syn.nextPrompt": "hint suggestion next prompt message tab completion predict",
   "next.search.syn.signOut": "sign out log out exit account",
   "next.search.syn.theme": "theme dark light night mode appearance",
   "next.search.syn.textSize": "text size font larger smaller zoom",

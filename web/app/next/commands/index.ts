@@ -112,6 +112,10 @@ export const retitleConversation = (m: MachineId, id: ConvId) =>
 export const summarizeTurn = (m: MachineId, id: ConvId, turnId: TurnId) =>
   runCommand(m, 'conversation.summarize', { id, turnId });
 
+/** A hint of the next message after the chat's last turn: the record's nextPrompt carries it if the machine makes one. */
+export const suggestPrompt = (m: MachineId, id: ConvId, turnId: TurnId) =>
+  runCommand(m, 'conversation.suggest', { id, turnId });
+
 export const renameConversation = (m: MachineId, id: ConvId, title: string) =>
   runCommand(m, 'conversation.rename', { id, title });
 export const pinConversation = (m: MachineId, id: ConvId, pinned: boolean) =>

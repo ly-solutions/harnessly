@@ -27,6 +27,8 @@ const LABELS: readonly { id: string; section: SettingsSection; label: string }[]
   { id: 'feed', section: 'look', label: 'next.settings.general.feed' },
   { id: 'limitContinue', section: 'hosts', label: 'next.settings.general.limitContinue' },
   { id: 'restartContinue', section: 'hosts', label: 'next.settings.general.restartContinue' },
+  { id: 'autoTitles', section: 'hosts', label: 'next.settings.general.autoTitles' },
+  { id: 'nextPrompt', section: 'hosts', label: 'next.settings.general.nextPrompt' },
   { id: 'signOut', section: 'more', label: 'next.settings.general.signOut' },
   { id: 'theme', section: 'look', label: 'next.settings.general.theme' },
   { id: 'textSize', section: 'look', label: 'next.settings.general.textSize' },
