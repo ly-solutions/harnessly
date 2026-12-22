@@ -80,6 +80,10 @@ func (c *conv) saidLimit(st wire.TurnStatus, failure *wire.TurnFailure, now time
 	if in := agentproblem.ResetIn(*failure.Detail); l.ResetsAt == 0 && in > 0 {
 		l.ResetsAt = ms(now.Add(in))
 	}
+	if l.ResetsAt == 0 && c.d.LimitReset != nil {
+		// The words name no time: the limits the plan last reported may.
+		l.ResetsAt = c.d.LimitReset(c.rec.Provider, now)
+	}
 	return l, true
 }
 

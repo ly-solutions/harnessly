@@ -51,6 +51,26 @@ func TestAQuotaOverTheChannelHoldsTheChatUntilItsReset(t *testing.T) {
 	}
 }
 
+// Words that name the limit and no time still get the reset the plan last reported.
+func TestALimitWithoutATimeTakesThePlansReset(t *testing.T) {
+	r := newRig(t)
+	r.deps = func(d *Deps) {
+		d.LimitReset = func(_ wire.Provider, now time.Time) wire.Ms { return now.Add(time.Hour).UnixMilli() }
+	}
+	r.rt = r.runtime()
+	r.working("hello")
+	if err := r.rt.Hook(r.id, Hook{Kind: "stop-failure", Failure: wire.TurnFailedRateLimit, Detail: "You have reached your usage limit"}); err != nil {
+		t.Fatal(err)
+	}
+	turns := r.snap().Turns
+	if len(turns) != 1 || turns[0].Failure == nil || turns[0].Failure.RetryAt == nil {
+		t.Fatalf("the turn does not say when to come back: %+v", turns)
+	}
+	if limited := r.rec().Limited; limited == nil || limited.ResetsAt == nil {
+		t.Fatalf("the chat is not held until the reset: %+v", limited)
+	}
+}
+
 // A plan that ran out does not explain a turn that failed on something it names itself: the person has to sign in, and
 // waiting for the reset would not help.
 func TestAnotherTroubleIsNotTheLimit(t *testing.T) {
