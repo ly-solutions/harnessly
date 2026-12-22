@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -158,6 +159,22 @@ func TestPDFOfBoardsThatListenForChanges(t *testing.T) {
 	j, pdf := exported(t, l, DeckExportPDF, "")
 	if j.State != DeckJobDone || j.Note != "" || deckPDFPages(pdf) != len(boards) {
 		t.Fatalf("job = %+v", j)
+	}
+}
+
+func TestPDFLosesNoPage(t *testing.T) {
+	// The second board empties itself for paper; the third is only a colour, which is all it has to show.
+	l := readyLibrary(t, map[string]string{
+		"A.dc.html": `<!doctype html><html><body><h1>One</h1></body></html>`,
+		"B.dc.html": `<!doctype html><html><body><h1>Two</h1><script>addEventListener('beforeprint',()=>{document.body.style.visibility='hidden'});
+addEventListener('afterprint',()=>{document.body.style.visibility=''})</script></body></html>`,
+		"C.dc.html": `<!doctype html><html><body style="background:#0a0"></body></html>`}, nil)
+	j, pdf := exported(t, l, DeckExportPDF, "")
+	if j.State != DeckJobDone || deckPDFPages(pdf) != 3 {
+		t.Fatalf("job = %+v, %d pages", j, deckPDFPages(pdf))
+	}
+	if got := deckPDFBlanks(pdf); slices.Contains(got, 0) || slices.Contains(got, 1) {
+		t.Errorf("empty pages %v", got)
 	}
 }
 

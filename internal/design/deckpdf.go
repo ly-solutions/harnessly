@@ -1,12 +1,16 @@
 package design
 
 import (
+	"bytes"
+	"compress/zlib"
 	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -53,6 +57,76 @@ func deckPageSizes(slides []deckSlideSrc) string {
 var deckPDFPage = regexp.MustCompile(`/Type\s*/Page[^s]`)
 
 func deckPDFPages(pdf []byte) int { return len(deckPDFPage.FindAll(pdf, -1)) }
+
+var (
+	pdfObject   = regexp.MustCompile(`(?:^|\n)(\d+) 0 obj`)
+	pdfContents = regexp.MustCompile(`/Contents (\d+) 0 R`)
+	pdfLength   = regexp.MustCompile(`/Length (\d+)`)
+	pdfPaint    = regexp.MustCompile(`(?m)(?:^|\s)(Do|T[jJ]|sh|[fFSsBb]\*?)\s*$`)
+)
+
+// deckPDFBlanks are the pages of a PDF (from 0) nothing is painted on but its ground.
+func deckPDFBlanks(pdf []byte) []int {
+	at := map[string]int{}
+	for _, m := range pdfObject.FindAllSubmatchIndex(pdf, -1) {
+		at[string(pdf[m[2]:m[3]])] = m[1]
+	}
+	var blanks []int
+	for i, m := range deckPDFPage.FindAllIndex(pdf, -1) {
+		page := pdf[m[0]:]
+		if end := bytes.Index(page, []byte("endobj")); end >= 0 {
+			page = page[:end]
+		}
+		c := pdfContents.FindSubmatch(page)
+		if c == nil {
+			blanks = append(blanks, i)
+			continue
+		}
+		stream := pdf[at[string(c[1])]:]
+		head, body, _ := bytes.Cut(stream, []byte("stream\n"))
+		if n := pdfLength.FindSubmatch(head); n != nil {
+			if size, _ := strconv.Atoi(string(n[1])); size < len(body) {
+				body = body[:size]
+			}
+		}
+		if bytes.Contains(head, []byte("/FlateDecode")) {
+			r, err := zlib.NewReader(bytes.NewReader(body))
+			if err != nil {
+				continue
+			}
+			body, _ = io.ReadAll(r)
+		}
+		seen, grounds := false, 0
+		for _, op := range pdfPaint.FindAllSubmatch(body, -1) {
+			if o := string(op[1]); o == "Do" || o == "Tj" || o == "TJ" || o == "sh" {
+				seen = true
+				break
+			}
+			grounds++
+		}
+		if !seen && grounds <= 2 {
+			blanks = append(blanks, i)
+		}
+	}
+	return blanks
+}
+
+// deckSaysWords tells for each frame of the print page whether its board has words to show.
+const deckSaysWords = `[...document.querySelectorAll('iframe')].map((f) => { const b = f.contentDocument && f.contentDocument.body; return !!b && b.innerText.trim() !== ''; })`
+
+// lostPages says whether a board with words came out as an empty page.
+func lostPages(tab *deckTab, pdf []byte) (bool, error) {
+	blanks := deckPDFBlanks(pdf)
+	if len(blanks) == 0 {
+		return false, nil
+	}
+	v, err := tab.eval(deckSaysWords)
+	if err != nil {
+		return false, err
+	}
+	words, _ := v.([]any)
+	return slices.ContainsFunc(blanks, func(i int) bool { return i < len(words) && words[i] == true }), nil
+}
 
 func printOptions(w, h int) map[string]any {
 	return map[string]any{
@@ -181,6 +255,9 @@ func pdfByFrames(ctx context.Context, sh *deckShooter, tab *deckTab, slides []de
 	}
 	if deckPDFPages(pdf) != len(slides) {
 		return nil, nil
+	}
+	if lost, err := lostPages(tab, pdf); err != nil || lost {
+		return nil, err
 	}
 	return pdf, nil
 }
