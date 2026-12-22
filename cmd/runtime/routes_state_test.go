@@ -290,6 +290,9 @@ func TestStateGolden(t *testing.T) {
 			}
 		}
 		for _, k := range []string{"ETag", "Allow", "Cache-Control", "Set-Cookie"} {
+			if k == "ETag" && strings.HasSuffix(c.Path, "/file-preview") {
+				continue // a download names the file's revision, so that it resumes only over the same file
+			}
 			if _, ok := c.AnswerHeaders[strings.ToLower(k)]; !ok && res.Header.Get(k) != "" {
 				t.Errorf("%s: unexpected %s: %s", where, k, res.Header.Get(k))
 			}

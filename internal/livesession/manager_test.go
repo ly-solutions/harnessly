@@ -342,9 +342,9 @@ func TestStopInterruptsAndCancelsOnTheDevice(t *testing.T) {
 			t.Errorf("the waiting call was not ended: %v", resultText(out))
 		}
 		<-r.interrupted
-		// A tool after the stop is refused.
-		if out := r.tool("computer_snapshot", jsvalue.NewObject()); !strings.Contains(resultText(out), "stopped") {
-			t.Errorf("a tool ran after the stop: %v", resultText(out))
+		// A tool after the stop is refused: as stopped, or, once the task has left the session, as having no task.
+		if out := resultText(r.tool("computer_snapshot", jsvalue.NewObject())); !strings.Contains(out, "stopped") && !strings.Contains(out, CodeWrongState) {
+			t.Errorf("a tool ran after the stop: %v", out)
 		}
 		r.sink.Ended("stopped", nil)
 	}
