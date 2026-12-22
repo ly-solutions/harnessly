@@ -473,6 +473,10 @@ func writeJSON(path string, v any) error {
 	return writeRaw(path, raw)
 }
 
+// syncFile is fsync. A variable for the tests: they write thousands of small files, and on a runner's slow disk the
+// waits were most of the package's time.
+var syncFile = (*os.File).Sync
+
 func writeRaw(path string, raw []byte) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -487,7 +491,7 @@ func writeRaw(path string, raw []byte) error {
 		tmp.Close()
 		return err
 	}
-	if err := tmp.Sync(); err != nil {
+	if err := syncFile(tmp); err != nil {
 		tmp.Close()
 		return err
 	}
@@ -498,7 +502,7 @@ func writeRaw(path string, raw []byte) error {
 		return err
 	}
 	if d, err := os.Open(dir); err == nil {
-		_ = d.Sync() // the file is already renamed; syncing the directory only makes it durable sooner
+		_ = syncFile(d) // the file is already renamed; syncing the directory only makes it durable sooner
 		d.Close()
 	}
 	return nil
