@@ -424,11 +424,11 @@ const Gallery = () => {
             fixable: false,
           },
           {
-            id: 'apps_boundary',
+            id: 'apps_boundary_kernel',
             ok: false,
             title: 'Изоляция',
             detail: 'kernel Landlock v4, нужно 6',
-            fixCommand: 'sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict',
+            fixCommand: '',
             fixable: false,
           },
           {

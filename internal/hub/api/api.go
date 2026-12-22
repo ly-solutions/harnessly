@@ -674,6 +674,7 @@ func New(o Options) (*Hub, error) {
 	})
 	h.Proxy = px
 	h.Dist = dist.New(cfg.DistDir, cfg.AgentURL, buildinfo.Version, cfg.ContainerImage)
+	h.Dist.PlatformAPI = cfg.DesignPlatformAPI
 	if cfg.WebPackageURL != "" {
 		// each replica keeps its own verified copy of the machines' page in its data folder.
 		h.Dist.WebDir = filepath.Join(cfg.DataDir, "web-package")
