@@ -690,7 +690,8 @@ func (t *turn) carry(p *Provider, apart bool) (lost bool, reason string, err err
 			t.names[to] = true
 			t.raised = append(t.raised, ref)
 			ref = to
-		case !t.names[ref] && t.inFile(ref):
+		case !t.names[ref] && t.inFile(ref), !own && t.s.Safe.Mine(ref):
+			// Under the same name the hub may keep another secret than the one this machine uses.
 			return ref, false, StayKeyHere, nil
 		case !t.names[ref] && own:
 			return ref, true, "", nil
@@ -755,6 +756,10 @@ func (t *turn) arriving(body fileBody, a Account) (Left, error) {
 	for _, ref := range a.source().SecretRefs() {
 		if !t.names[ref] {
 			left.Reason, left.Secret = ReasonNoSecret, ref
+			return left, nil
+		}
+		if t.s.Safe.Mine(ref) && !slices.Contains(t.raised, ref) {
+			left.Reason, left.Secret = WaitName, ref
 			return left, nil
 		}
 		sites, err := t.sites(ref)

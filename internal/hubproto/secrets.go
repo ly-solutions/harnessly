@@ -72,6 +72,9 @@ type SecretsRequest struct {
 	// from another holder. Lease, swap and release need Person as well.
 	Holder string `json:"holder,omitempty"`
 	Force  bool   `json:"force,omitempty"`
+	// New asks a write to keep what the name has already: a name that is taken is refused (safe_exists). A hub of before
+	// does not know it and writes, so the machine looks first all the same.
+	New bool `json:"new,omitempty"`
 }
 
 // CodePersonChanged is the hub's refusal of a request for a person who is not the machine's owner any more.

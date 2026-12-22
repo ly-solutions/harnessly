@@ -587,3 +587,36 @@ func TestHubSafeLeases(t *testing.T) {
 	}
 	value("v3")
 }
+
+// blindKV does not show in a list what it has: a name another machine took after this one looked.
+type blindKV struct{ *secretstest.MemKV }
+
+func (blindKV) List(context.Context, string) ([]string, error) { return nil, nil }
+
+// Through the agent and the hub: a copy takes a free name with its limits and leaves a taken one as it is, also one that
+// was taken after the look.
+func TestHubSafeCopiesOnlyToAFreeName(t *testing.T) {
+	kv := secretstest.New()
+	s := hubWithSafe(t, blindKV{kv}, "secrets.vault")
+	alice := s.SignIn("alice@example.com")
+	id, _ := alice.NewSpace("Acme")
+	mf := hubMachine(s, alice.Machine(id, nil))
+	r := runtimeSafe(t, mf)
+	person := whose(r)
+	if person == "" {
+		t.Fatal("the hub does not say whose machine it is")
+	}
+	limits := secrets.View{Projects: []string{"p"}}
+	if err := r.Copy(person, "deploy", "one", limits); err != nil {
+		t.Fatal(err)
+	}
+	if err := runtimeSafe(t, mf).Copy(person, "deploy", "two", limits); secrets.ReasonOf(err) != secrets.ReasonExists {
+		t.Fatalf("a taken name: %v", err)
+	}
+	if got, v, err := r.Peek("deploy"); err != nil || got != "one" || !secrets.SameLimits(v, limits) {
+		t.Fatalf("%+v %v", v, err)
+	}
+	if err := r.Copy("somebody-else", "late", "v", limits); err == nil || r.Has("late") {
+		t.Fatalf("into another person's safe: %v", err)
+	}
+}

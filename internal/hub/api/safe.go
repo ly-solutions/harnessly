@@ -257,6 +257,7 @@ func safeError(err error) error {
 	reason := secrets.ReasonOf(err)
 	status := map[string]int{
 		secrets.ReasonNotFound:    http.StatusNotFound,
+		secrets.ReasonExists:      http.StatusConflict,
 		secrets.ReasonDenied:      http.StatusForbidden,
 		secrets.ReasonBadName:     http.StatusBadRequest,
 		secrets.ReasonEmpty:       http.StatusBadRequest,

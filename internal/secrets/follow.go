@@ -32,6 +32,17 @@ func PersonOf(ctx context.Context) string {
 	return p
 }
 
+type newKey struct{}
+
+// withNew marks a write of the server as one of a new name: one that is taken is to be refused with ReasonExists.
+func withNew(ctx context.Context) context.Context { return context.WithValue(ctx, newKey{}, true) }
+
+// OnlyNew says whether a write was marked as one of a new name.
+func OnlyNew(ctx context.Context) bool {
+	on, _ := ctx.Value(newKey{}).(bool)
+	return on
+}
+
 // ErrWhoUnknown: the hub (or the machine's agent) is of before the question and cannot say whose machine this is.
 var ErrWhoUnknown = errors.New("the hub cannot say whose machine this is")
 

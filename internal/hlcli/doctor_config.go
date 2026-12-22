@@ -303,6 +303,10 @@ func (m machineConfig) why(s machineConfOf) string {
 	case "refused":
 		return locale.Pick("RUNTIME_HUB_DEFAULTS of this machine refuses it", "отклонено строкой RUNTIME_HUB_DEFAULTS этой машины")
 	case "existing_machine":
+		if s.Key == "safe" && s.NeedsLine == "" {
+			return locale.Pick("the machine was registered before the installation had defaults; move its safe in Settings → Machines or with: harnessly settings set safe.place hub",
+				"машина зарегистрирована до появления значений установки; перенесите её сейф в «Настройки → Машины» или командой: harnessly settings set safe.place hub")
+		}
 		return locale.Pick("the machine was registered before the installation had defaults; the document reaches it with applyTo: all, or set "+s.Variable+" here",
 			"машина зарегистрирована до появления значений установки; документ затронет её с applyTo: all, либо задайте "+s.Variable+" здесь")
 	case "not_served":

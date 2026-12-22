@@ -3,6 +3,7 @@ package hubsafe
 import (
 	"context"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/ly-solutions/harnessly/internal/hubproto"
@@ -119,5 +120,37 @@ func TestBrokerKeepsLimitsBesideTheValue(t *testing.T) {
 	write(map[string]string{"value": "v3", secrets.LimitsKey: `{}`})
 	if got := kv.Data["harnessly/users/u1/n"]; got[secrets.LimitsKey] != `{}` {
 		t.Fatalf("stored %v", got)
+	}
+}
+
+// A write of a new name is refused when somebody took the name meanwhile, whatever else runs at the moment.
+func TestBrokerGivesANewNameOnce(t *testing.T) {
+	kv := secretstest.New()
+	b := New(kv, "harnessly", nil)
+	var wg sync.WaitGroup
+	errs := make([]error, 8)
+	for i := range errs {
+		wg.Go(func() {
+			_, _, errs[i] = b.Do(context.Background(), "u1", hubproto.SecretsRequest{Op: hubproto.SecretsWrite, Name: "n", New: true,
+				Data: map[string]string{"value": string(rune('a' + i))}})
+		})
+	}
+	wg.Wait()
+	won := -1
+	for i, err := range errs {
+		switch {
+		case err == nil && won < 0:
+			won = i
+		case secrets.ReasonOf(err) != secrets.ReasonExists || err == nil:
+			t.Fatalf("write %d: %v", i, err)
+		}
+	}
+	if won < 0 || kv.Data["harnessly/users/u1/n"]["value"] != string(rune('a'+won)) {
+		t.Fatalf("won %d, stored %v", won, kv.Data)
+	}
+	kv.Down = true
+	if _, _, err := b.Do(context.Background(), "u1", hubproto.SecretsRequest{Op: hubproto.SecretsWrite, Name: "m", New: true,
+		Data: map[string]string{"value": "x"}}); secrets.ReasonOf(err) != secrets.ReasonUnavailable {
+		t.Fatalf("a server away reads as a free name: %v", err)
 	}
 }

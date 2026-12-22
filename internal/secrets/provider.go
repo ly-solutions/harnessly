@@ -139,7 +139,11 @@ type Safe struct {
 	// the file.
 	LocalWhenAway bool
 
-	// mu guards the four fields above against Use; a Safe nobody calls Use on needs no lock to fill them in.
+	// mine are the names this machine uses from its file although Primary may keep them too, copies the ones the file has
+	// only a copy of (SetPlaces). The maps are never changed, only replaced.
+	mine, copies map[string]bool
+
+	// mu guards the fields above against Use and SetPlaces; a Safe nobody calls Use on needs no lock to fill them in.
 	mu sync.RWMutex
 }
 
@@ -158,7 +162,53 @@ func (s *Safe) Server() Provider { return s.at().Primary }
 func (s *Safe) at() *Safe {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return &Safe{Local: s.Local, Primary: s.Primary, Refs: s.Refs, Where: s.Where, LocalWhenAway: s.LocalWhenAway}
+	return &Safe{Local: s.Local, Primary: s.Primary, Refs: s.Refs, Where: s.Where, LocalWhenAway: s.LocalWhenAway, mine: s.mine, copies: s.copies}
+}
+
+// SetPlaces tells the safe what the move to the server left in the file (docs/safe.md). mine are the secrets this machine
+// goes on using, whatever Primary keeps under their names; one the file has no more is Primary's again. copies went to
+// Primary and only stand by in the file: they are not listed and not used, also when the name is removed on Primary, or
+// a secret removed on another machine would come to life here.
+func (s *Safe) SetPlaces(mine, copies []string) {
+	set := func(names []string) map[string]bool {
+		out := make(map[string]bool, len(names))
+		for _, n := range names {
+			out[n] = true
+		}
+		return out
+	}
+	s.mu.Lock()
+	s.mine, s.copies = set(mine), set(copies)
+	s.mu.Unlock()
+}
+
+// Mine says whether a name is used from this machine's file although the safe is on a server (SetPlaces).
+func (s *Safe) Mine(name string) bool { return s.at().own(name) }
+
+func (s *Safe) own(name string) bool { return s.split() && s.mine[name] && s.Local.Has(name) }
+
+// inFile says whether the file has a secret of its own under the name, and not a copy of Primary's.
+func (s *Safe) inFile(name string) bool {
+	return !(s.split() && s.copies[name] && !s.mine[name]) && s.Local.Has(name)
+}
+
+// putsHere says whether a new value of a name goes to the file: one of the machine's own that Primary has under the same
+// name (or may have: it does not answer) is not written over there, and the credentials of an integration that stayed
+// here stay with their new value.
+func (s *Safe) putsHere(name string) bool {
+	if !s.own(name) {
+		return false
+	}
+	if IntegrationCredential(name) || MachineBound(name) {
+		return true
+	}
+	if r, ok := s.Primary.(interface {
+		Names() (map[string]bool, error)
+	}); ok {
+		names, err := r.Names()
+		return err != nil || names[name]
+	}
+	return s.Primary.Has(name)
 }
 
 // knower is a Primary that remembers the names it keeps, for when it does not answer.
@@ -166,7 +216,7 @@ type knower interface{ Known(name string) bool }
 
 // ownNow says whether a name is used from the file although Primary did not answer.
 func (s *Safe) ownNow(name string, err error) bool {
-	if !s.LocalWhenAway || ReasonOf(err) != ReasonUnavailable || !s.Local.Has(name) {
+	if !s.LocalWhenAway || ReasonOf(err) != ReasonUnavailable || !s.inFile(name) {
 		return false
 	}
 	k, ok := s.Primary.(knower)
@@ -211,12 +261,15 @@ func (s *Safe) ListAway() (views []View, away, err error) {
 	seen := make(map[string]bool, len(remote))
 	out := make([]View, 0, len(remote)+len(local))
 	for _, v := range remote {
+		if s.own(v.Name) {
+			continue
+		}
 		v.Where = s.Where
 		seen[v.Name] = true
 		out = append(out, v)
 	}
 	for _, v := range local {
-		if seen[v.Name] {
+		if seen[v.Name] || !s.inFile(v.Name) {
 			continue
 		}
 		v.Where = WhereLocal
@@ -240,7 +293,7 @@ func (s *Safe) Has(name string) bool {
 	case s.split() && s.Primary.Has(ref.Name):
 		return true
 	default:
-		return s.Local.Has(ref.Name)
+		return s.inFile(ref.Name)
 	}
 }
 
@@ -254,8 +307,13 @@ func (s *Safe) Put(name, value string) (View, bool, error) {
 		}
 		return View{}, false, refuse(ReasonBadName, nil)
 	}
+	if s.putsHere(name) {
+		v, created, err := s.Local.Put(name, value)
+		v.Where = WhereLocal
+		return v, created, err
+	}
 	var moved *View
-	if s.split() && !s.Primary.Has(name) && s.Local.Has(name) {
+	if s.split() && !s.Primary.Has(name) && s.inFile(name) {
 		if views, err := s.Local.List(); err == nil {
 			for i := range views {
 				if views[i].Name == name {
@@ -292,19 +350,23 @@ func (s *Safe) Remove(name string) error {
 		return refuse(ReasonBadName, nil)
 	case ref.Kind == WhereVault:
 		return refuse(ReasonReadOnly, nil)
-	case ref.Kind == WhereLocal || !s.split():
+	case ref.Kind == WhereLocal || !s.split() || s.own(ref.Name):
 		return s.Local.Remove(ref.Name)
 	}
 	err := s.Primary.Remove(ref.Name)
-	if ReasonOf(err) == ReasonNotFound {
+	if err != nil && ReasonOf(err) == ReasonNotFound {
 		return s.Local.Remove(ref.Name)
+	}
+	if err == nil && s.Local.Has(ref.Name) && !s.inFile(ref.Name) {
+		_ = s.Local.Remove(ref.Name) // a copy the file cannot forget now goes on standing by, unused
 	}
 	return err
 }
 
-// holder is where a plain name lives now: Primary when it keeps the name, otherwise the file.
+// holder is where a plain name lives now: Primary when it keeps the name and it is not the machine's own, otherwise the
+// file.
 func (s *Safe) holder(name string) Provider {
-	if s.split() && s.Primary.Has(name) {
+	if s.split() && !s.own(name) && (s.Primary.Has(name) || !s.inFile(name)) {
 		return s.Primary
 	}
 	return s.Local
@@ -321,7 +383,7 @@ func (s *Safe) Lookup(name, project string) (View, error) {
 }
 
 func (s *Safe) whereOf(name string) string {
-	if s.Primary.Has(name) {
+	if !s.own(name) && s.Primary.Has(name) {
 		return s.Where
 	}
 	return WhereLocal
@@ -349,8 +411,13 @@ func (s *Safe) PutAsked(a Ask, value string) (View, bool, error) {
 	if !s.split() {
 		return s.Local.PutAsked(a, value)
 	}
+	if s.putsHere(a.Name) {
+		v, created, err := s.Local.PutAsked(a, value)
+		v.Where = WhereLocal
+		return v, created, err
+	}
 	var moved *View
-	if !s.Primary.Has(a.Name) && s.Local.Has(a.Name) {
+	if !s.Primary.Has(a.Name) && s.inFile(a.Name) {
 		lv, err := s.Local.Lookup(a.Name, a.Project)
 		if err != nil {
 			return View{}, false, err
@@ -403,7 +470,7 @@ func (s *Safe) Reveal(names []string, use Use) (map[string]string, error) {
 				return nil, err
 			}
 			out[name] = v
-		case s.split():
+		case s.split() && !s.own(ref.Name):
 			plain = append(plain, ref.Name)
 		default:
 			local = appendOnce(local, ref.Name)
@@ -411,7 +478,7 @@ func (s *Safe) Reveal(names []string, use Use) (map[string]string, error) {
 	}
 	for _, name := range plain {
 		values, err := s.Primary.Reveal([]string{name}, use)
-		if ReasonOf(err) == ReasonNotFound && s.Local.Has(name) || err != nil && s.ownNow(name, err) {
+		if ReasonOf(err) == ReasonNotFound && s.inFile(name) || err != nil && s.ownNow(name, err) {
 			local = appendOnce(local, name)
 			continue
 		}

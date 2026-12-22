@@ -209,3 +209,21 @@ func (s *Service) unlist(body *fileBody, gone Provider) []string {
 // later is now, or the moment after prev when this machine's clock is behind the one that made the last change: a
 // change always wins over the one it followed.
 func later(now, prev int64) int64 { return max(now, prev+1) }
+
+// OwnKeys are the secrets the registry itself keeps for the accounts a person added: they travel with the accounts
+// (Shared), not with the person's other secrets.
+func (s *Service) OwnKeys() (map[string]bool, error) {
+	list, err := s.Store.List()
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]bool{}
+	for _, p := range list {
+		for _, ref := range p.secretRefs() {
+			if p.owns(ref) {
+				out[ref] = true
+			}
+		}
+	}
+	return out, nil
+}

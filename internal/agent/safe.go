@@ -301,7 +301,7 @@ func (l LocalSafe) Write(ctx context.Context, path string, data map[string]strin
 	if !ok {
 		return notOwn()
 	}
-	_, err := l.call(hubproto.SecretsRequest{Op: hubproto.SecretsWrite, Name: name, Data: data, Person: secrets.PersonOf(ctx)})
+	_, err := l.call(hubproto.SecretsRequest{Op: hubproto.SecretsWrite, Name: name, Data: data, Person: secrets.PersonOf(ctx), New: secrets.OnlyNew(ctx)})
 	return err
 }
 

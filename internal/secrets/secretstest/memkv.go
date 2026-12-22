@@ -114,11 +114,14 @@ func (m *MemKV) Read(_ context.Context, p string) (map[string]string, error) {
 	return out, nil
 }
 
-func (m *MemKV) Write(_ context.Context, p string, d map[string]string) error {
+func (m *MemKV) Write(ctx context.Context, p string, d map[string]string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.Down {
 		return down()
+	}
+	if _, taken := m.Data[p]; taken && secrets.OnlyNew(ctx) {
+		return &secrets.Refusal{Reason: secrets.ReasonExists, Err: errors.New("the name is taken")}
 	}
 	m.Data[p] = d
 	return nil
