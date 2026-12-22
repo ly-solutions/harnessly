@@ -837,9 +837,12 @@ func (p *mcpProxy) serve(w http.ResponseWriter, r *http.Request, rest string) {
 	defer res.Body.Close()
 	agent.Log("debug", "mcp proxy", agent.F{K: "id", V: id}, agent.F{K: "status", V: res.StatusCode})
 	if res.StatusCode == http.StatusUnauthorized {
-		// Still refused after a fresh sign-in: the person signs in again on the page. Not a 401, which the agent's
-		// CLI would take for its own sign-in to start.
+		// Still refused after a fresh sign-in: the person signs in again on the page, which now says so. Not a 401, which
+		// the agent's CLI would take for its own sign-in to start.
 		_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 64<<10))
+		if srv.Auth != mcpconn.AuthNone {
+			p.ms.Refused(srv)
+		}
 		p.refuse(w, http.StatusConflict, "signin-required")
 		return
 	}

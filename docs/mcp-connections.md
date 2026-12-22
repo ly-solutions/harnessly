@@ -90,7 +90,8 @@ next.
   and cookies never go upstream; the server's sign-in challenge never comes back.
 - Fresh credentials come from the service at every request. A 401 from the server refreshes the sign-in once and sends
   the buffered request again (bodies up to 4 MiB); a second 401 answers 409 `signin-required`, not a 401 the agent's
-  CLI would try to answer with a sign-in of its own.
+  CLI would try to answer with a sign-in of its own, and the page asks for a sign-in (`signin`) or a new token
+  (`denied`). When the refresh itself gets no answer the state stays: the sign-in may be good.
 - Event streams are copied as they come, flushed at every write.
 - The legacy SSE transport: the `endpoint` event of the stream is rewritten to `/api/cli/mcp-proxy/<id>/message?to=…`,
   and a POST there goes to the announced endpoint, only on the server's own origin.

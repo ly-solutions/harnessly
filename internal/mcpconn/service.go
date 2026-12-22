@@ -684,6 +684,17 @@ func (s *Service) applyCheck(srv *Server, tools []Tool, err error) {
 	}
 }
 
+// Refused records that srv's server refused its credentials even afresh, as the caller saw it: the page then asks for a
+// new token or a sign-in. A sign-in made since srv was read is not touched.
+func (s *Service) Refused(srv Server) {
+	_, _ = s.update(srv.ID, func(x *Server) error {
+		if x.AuthRevision == srv.AuthRevision {
+			s.applyCheck(x, nil, ErrDenied)
+		}
+		return nil
+	})
+}
+
 // Authorize is the headers that sign a request to the server in, fresh: an OAuth token is refreshed when it is about
 // to expire. ErrSignInRequired when the person has to sign in (again).
 func (s *Service) Authorize(ctx context.Context, id string) (http.Header, error) {
