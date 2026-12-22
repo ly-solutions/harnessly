@@ -2,6 +2,7 @@
 import { useAppsFeed, useSignIn } from '@/next/bindings/settings-data';
 import type { ISettingChangesHandle } from '@/next/bindings/settings-changes';
 import type { Pending } from '@/next/bindings/settings-agents';
+import { overlaid } from '@/next/features/settings/runtime-overlay';
 import AppearanceSection from '@/next/features/settings/appearance-section';
 import InterfacePage from '@/next/features/settings/interface-page';
 import { HostDetailPage, HostsListPage } from '@/next/features/settings/hosts-page';
@@ -121,11 +122,13 @@ const useRuntimeSettings = (machine: MachineId, stamp: string) => {
       ? read.value
       : (bundle?.runtimeSettings ?? null)
     : null;
-  // Pessimistic: the row moves when the runtime has kept the new value. It is asked for the whole as it was read with
-  // the one change; the settings it does not name are the runtime's to keep.
+  // Pessimistic: the row moves when the runtime has kept the new value. It is asked for the whole as the machine has it
+  // now with the one change (features/settings/runtime-overlay.ts).
   const save = async (patch: Partial<RuntimeSettings>): Promise<void> => {
     if (!value) return;
-    const res = await saveRuntimeSettings(machine, { ...value, ...patch });
+    const now = await loadRuntimeSettings(machine);
+    if (!('ok' in now)) throw new Error(pageText(now));
+    const res = await saveRuntimeSettings(machine, overlaid(now.value, value, patch));
     if (!('ok' in res)) throw new Error(pageText(res));
     patchBundleRuntime(machine, res.value);
     setRead({ machine, value: res.value });

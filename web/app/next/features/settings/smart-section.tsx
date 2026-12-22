@@ -151,6 +151,7 @@ const SmartSection = ({ state, busy, marks, agentModels, onPick, onOpenProviders
               choices={choices}
               busy={busy.has(feature.id)}
               mark={markOf(marks, smartKey(feature.id))}
+              setting={smartKey(feature.id)}
               onPick={(value) => {
                 if (value === SMART_CONNECT) onOpenProviders();
                 else onPick(feature.id, value === null ? null : (byValue.get(String(value)) ?? null));

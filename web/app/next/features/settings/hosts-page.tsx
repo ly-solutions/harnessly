@@ -245,6 +245,7 @@ export const HostsListPage = ({
               }))}
               busy={busy.has('idleStop')}
               mark={markOf(marks, 'runtime.idleStop')}
+              setting="runtime.idleStop"
               onPick={onIdleStop}
             />
           )}
@@ -255,6 +256,7 @@ export const HostsListPage = ({
               on={limitContinue === 'on'}
               busy={busy.has('limitContinue')}
               mark={markOf(marks, 'runtime.limitContinue')}
+              setting="runtime.limitContinue"
               onChange={onLimitContinue}
             />
           )}
@@ -265,6 +267,7 @@ export const HostsListPage = ({
               on={restartContinue === 'on'}
               busy={busy.has('restartContinue')}
               mark={markOf(marks, 'runtime.restartContinue')}
+              setting="runtime.restartContinue"
               onChange={onRestartContinue}
             />
           )}
@@ -280,6 +283,7 @@ export const HostsListPage = ({
               on={autoTitles === 'on'}
               busy={busy.has('autoTitles')}
               mark={markOf(marks, 'runtime.autoTitles')}
+              setting="runtime.autoTitles"
               onChange={onAutoTitles}
             />
           )}
@@ -294,6 +298,7 @@ export const HostsListPage = ({
               }))}
               busy={busy.has('nextPrompt')}
               mark={markOf(marks, 'runtime.nextPrompt')}
+              setting="runtime.nextPrompt"
               onPick={onNextPrompt}
             />
           )}
@@ -311,6 +316,7 @@ export const HostsListPage = ({
             choices={DELEGATION_MAX_CHILDREN.map((value) => ({ value, label: String(value) }))}
             busy={busy.has('delegation')}
             mark={markOf(marks, 'runtime.delegation.maxChildren')}
+            setting="runtime.delegation.maxChildren"
             onPick={(maxChildren) => onDelegation({ ...delegation, maxChildren })}
           />
           <SwitchRow
@@ -319,6 +325,7 @@ export const HostsListPage = ({
             on={delegation.anyChat}
             busy={busy.has('delegation')}
             mark={markOf(marks, 'runtime.delegation.anyChat')}
+            setting="runtime.delegation.anyChat"
             onChange={(anyChat) => onDelegation({ ...delegation, anyChat })}
           />
           <SegRow
@@ -331,6 +338,7 @@ export const HostsListPage = ({
             }))}
             busy={busy.has('delegation')}
             mark={markOf(marks, 'runtime.delegation.delivery')}
+            setting="runtime.delegation.delivery"
             onPick={(delivery) => onDelegation({ ...delegation, delivery })}
           />
           <SegRow
@@ -343,6 +351,7 @@ export const HostsListPage = ({
             }))}
             busy={busy.has('delegation')}
             mark={markOf(marks, 'runtime.delegation.answers')}
+            setting="runtime.delegation.answers"
             onPick={(answers) => onDelegation({ ...delegation, answers })}
           />
         </Group>

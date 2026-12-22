@@ -141,6 +141,25 @@ describe('what follows the person, in Settings → Machines', () => {
     expect(screen.getByText('Off: they change apart.')).toBeTruthy();
   });
 
+  it('folds the settings of harnessly out in place of the memory', async () => {
+    const own = {
+      id: 'runtime.idleStop',
+      name: 'Stop an idle chat',
+      reason: 'machine',
+      message: 'Only here.',
+    };
+    sync = { memory: view(), settings: view({ here: [own] }) };
+    await openMachines();
+    await press(screen.getByRole('button', { name: "Claude's memory: Details" }));
+    await press(screen.getByRole('button', { name: 'Settings of harnessly: Details' }));
+    expect(screen.queryByRole('switch', { name: "Claude's memory on all my machines" })).toBeNull();
+    await press(screen.getByRole('button', { name: 'Did not travel: 1' }));
+    expect(screen.getByText('Stop an idle chat')).toBeTruthy();
+    await press(screen.getByRole('button', { name: 'Sync now' }));
+    await press(screen.getByRole('switch', { name: 'Settings of harnessly on all my machines' }));
+    expect(calls).toEqual(['POST /sync/settings', 'PUT /sync/settings {"on":false}']);
+  });
+
   it.each([
     ['en', 'What follows you to box', 'On · The hub refused'],
     ['ru', 'Что приходит с вами на box', 'Включена · The hub refused'],

@@ -44,6 +44,9 @@ const ProposalCard = ({ proposal, closing, onAnswer }: IProposalCardProps) => {
           <span>{proposal.newLabel}</span>
         </span>
         {proposal.why !== '' && <span className="hx-setask__why">{proposal.why}</span>}
+        {proposal.everywhere && (
+          <span className="hx-setask__why">{t('next.settingsChanges.ask.everywhere')}</span>
+        )}
       </div>
       {failure && (
         <p className="hx-setask__fail" role="alert">

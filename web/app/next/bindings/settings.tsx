@@ -29,6 +29,7 @@ import { NotifyBotsPage } from '@/next/bindings/settings-notify-bots';
 import { ConnectionsPage } from '@/next/bindings/settings-connections';
 import { SafePage } from '@/next/bindings/settings-safe';
 import { useSettingChanges } from '@/next/bindings/settings-changes';
+import SettingPlacesSource from '@/next/bindings/settings-places';
 import { SmartPage } from '@/next/bindings/settings-smart';
 import { smartKey } from '@/next/features/settings/smart-section';
 import SettingsAgent from '@/next/bindings/settings-agent';
@@ -395,7 +396,7 @@ const SettingsScreen = ({
       onLeave={onLeave}
       island={<SettingsAgent machine={machine} changes={changes} />}
     >
-      {body}
+      <SettingPlacesSource machine={machine}>{body}</SettingPlacesSource>
     </SettingsShell>
   );
 };
