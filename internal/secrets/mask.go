@@ -44,7 +44,7 @@ func Mask(text string, values []string) string {
 		}
 		return patterns[i] < patterns[j]
 	})
-	pairs := make([]string, 0, len(patterns)*2)
+	pairs := make([]string, 0, len(patterns))
 	for _, pattern := range patterns {
 		pairs = append(pairs, pattern, "[redacted]")
 	}
