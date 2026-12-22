@@ -600,6 +600,9 @@
   "next.rewind.sending": "The machine is still working on it. You can close this, the text is kept",
   "next.rewind.sendLost": "The machine has not said whether it is done. Send again: it will not be done twice",
   "next.rewind.close": "Close",
+  "next.rewind.asideSending": "Sending your edit",
+  "next.rewind.asideFailed": "The edit of this message: {reason}",
+  "next.rewind.asideOpen": "Open the edit",
   "next.rewind.original": "Original text",
   "next.rewind.filesSame": "Files have not changed since",
   "next.rewind.filesWill": {

@@ -58,6 +58,20 @@ test('a machine that takes its time is not a failure, and the words outlive a cl
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(ask.field).toHaveCount(0);
-  await page.getByRole('button', { name: 'Edit and continue from here' }).last().dispatchEvent('click');
+  await page.getByRole('button', { name: 'Open the edit' }).click();
+  await expect(ask.field).toHaveValue('Only the mapping, please');
+});
+
+test('an edit refused after its editor was closed says so under the message', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  const ask = await open(page, 'rewind-refused', 'dark');
+  await ask.chatOnly.click();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(page.getByText('Sending your edit')).toBeVisible();
+  await page.screenshot({ path: info.outputPath('sending-aside.png') });
+  await expect(page.getByRole('alert')).toContainText('An error on the machine');
+  await page.screenshot({ path: info.outputPath('refused-aside.png') });
+  await page.getByRole('button', { name: 'Open the edit' }).click();
   await expect(ask.field).toHaveValue('Only the mapping, please');
 });

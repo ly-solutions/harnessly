@@ -26,6 +26,9 @@ import { plural, t } from '@/next/i18n';
 import Md from '@/next/features/chat/md';
 import '@/next/styles/chat.css';
 
+/** An edit after it was sent, until it is done: on its way since then, or not gone and why. */
+export type RewindSending = { k: 'busy'; files: boolean; since: number } | { k: 'failed'; reason: string };
+
 /** What the feed's rewinds ask of the chat; each promise rejects with the words of why it did not happen. */
 export interface IRewindActions {
   /** Whether the message that opened this turn can be edited and the chat go on from it. */
@@ -39,8 +42,14 @@ export interface IRewindActions {
   /** The words of an edit left unsent, and keeping them (null: there is nothing to keep). */
   draft: (turnId: string) => string | null;
   keep: (turnId: string, text: string | null) => void;
-  /** Settles only when it is known how it ended, or nobody could say; `closed`: the person closed the editor. */
-  rewind: (turnId: string, text: string, files: boolean, closed: () => boolean) => Promise<void>;
+  /** The edit that is on its way or did not go, whether or not its editor stayed open; null when there is none. */
+  sending: (turnId: string) => RewindSending | null;
+  /** The person has seen why it did not go. */
+  seen: (turnId: string) => void;
+  /** An editor of the message is on screen until the answer is called. */
+  watch: (turnId: string) => () => void;
+  /** Settles only when it is known how it ended, or nobody could say; `sending` tells how it goes meanwhile. */
+  rewind: (turnId: string, text: string, files: boolean) => Promise<void>;
   stop: () => Promise<void>;
   undo: () => Promise<void>;
   rewound: (n: number) => Promise<TurnsPage>;
@@ -67,9 +76,6 @@ const CHANGE_KEYS: Record<FileChange, string> = {
 type TPlanState =
   { k: 'loading' } | { k: 'ready'; plan: RewindPlan } | { k: 'failed'; reason: string; final: boolean };
 
-type TSending =
-  { k: 'idle' } | { k: 'busy'; files: boolean; slow: boolean } | { k: 'failed'; reason: string };
-
 const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 /** What the files choice says of itself under its name. */
@@ -85,7 +91,7 @@ interface IChoiceProps {
   /** How many turns go away; null when neither the feed nor the machine has said. */
   turns: number | null;
   plan: TPlanState;
-  sending: TSending;
+  sending: RewindSending | null;
   onPick: (files: boolean) => void;
   onRecount: () => void;
 }
@@ -103,7 +109,7 @@ const Choice = ({ turns, plan, sending, onPick, onRecount }: IChoiceProps) => {
     withFiles.current?.focus();
   }, [plan.k]);
   const [recounted, setRecounted] = useState(false);
-  const busy = sending.k === 'busy';
+  const busy = sending?.k === 'busy';
   const files = plan.k === 'ready' ? plan.plan.files : null;
   const hint = filesHint(plan);
   return (
@@ -186,7 +192,9 @@ const Choice = ({ turns, plan, sending, onPick, onRecount }: IChoiceProps) => {
 };
 
 /** How the sending goes, once there is something to say: it takes long, or it failed. */
-const SendState = ({ sending }: { sending: TSending }) => {
+const SendState = ({ sending }: { sending: RewindSending | null }) => {
+  const soon = useBefore(sending?.k === 'busy' ? sending.since + SENDING_SLOW_MS : null);
+  if (sending === null) return null;
   if (sending.k === 'failed')
     return (
       <div className="hx-rewind-choice__state" data-tone="fail" role="alert">
@@ -194,14 +202,35 @@ const SendState = ({ sending }: { sending: TSending }) => {
         {sending.reason}
       </div>
     );
-  if (sending.k === 'busy' && sending.slow)
-    return (
+  return (
+    !soon && (
       <div className="hx-rewind-choice__state" role="status">
         <Icon name="info" size="sm" />
         {t('next.rewind.sending')}
       </div>
-    );
-  return null;
+    )
+  );
+};
+
+/** Under the message whose editor is closed: its edit is on its way, or did not go and why. */
+const SentAside = ({ sending, onOpen }: { sending: RewindSending; onOpen: () => void }) => {
+  const failed = sending.k === 'failed';
+  return (
+    <div
+      className="hx-rewindable__sent"
+      role={failed ? 'alert' : 'status'}
+      data-tone={failed ? 'fail' : undefined}
+      data-busy={!failed || undefined}
+    >
+      {failed ? <Icon name="circle-alert" size="sm" /> : <span className="hx-spin" aria-hidden="true" />}
+      <span>
+        {failed ? t('next.rewind.asideFailed', { reason: sending.reason }) : t('next.rewind.asideSending')}
+      </span>
+      <button type="button" className="hx-msg-user__act" onClick={onOpen}>
+        {t('next.rewind.asideOpen')}
+      </button>
+    </div>
+  );
 };
 
 interface IEditorProps {
@@ -218,10 +247,16 @@ const Editor = ({ turnId, text, closing, actions, onClose }: IEditorProps) => {
   const [plan, setPlan] = useState<TPlanState>({ k: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const [asking, setAsking] = useState(false);
-  const [sending, setSending] = useState<TSending>({ k: 'idle' });
+  const sending = actions.sending(turnId);
   const stop = usePending<'stop'>();
   const field = useRef<HTMLTextAreaElement>(null);
-  const closed = useRef(false);
+  const watch = useEffectEvent(() => actions.watch(turnId));
+  useEffect(() => watch(), [turnId]);
+
+  const words = draft.trim();
+  const send = (files: boolean) => {
+    actions.rewind(turnId, words, files).then(onClose, () => undefined);
+  };
 
   // The files are counted from the moment the editor opens, so the question has its answer by the time the words are
   // ready; not while the agent works, for it would change them. What else the chat does meanwhile does not begin the
@@ -242,7 +277,7 @@ const Editor = ({ turnId, text, closing, actions, onClose }: IEditorProps) => {
       setPlan({ k: 'loading' });
     };
   }, [turnId, busy, attempt]);
-
+  const recount = () => setAttempt((n) => n + 1);
   useEffect(() => {
     const el = field.current;
     if (!el) return;
@@ -250,32 +285,21 @@ const Editor = ({ turnId, text, closing, actions, onClose }: IEditorProps) => {
     el.setSelectionRange(el.value.length, el.value.length);
   }, []);
 
-  const isSending = sending.k === 'busy';
-  const slow = isSending && sending.slow;
-  useEffect(() => {
-    if (!isSending || slow) return;
-    const timer = setTimeout(
-      () => setSending((s) => (s.k === 'busy' ? { ...s, slow: true } : s)),
-      SENDING_SLOW_MS,
-    );
-    return () => clearTimeout(timer);
-  }, [isSending, slow]);
-
-  const words = draft.trim();
+  const isSending = sending?.k === 'busy';
   const write = (next: string) => {
     setDraft(next);
     actions.keep(turnId, next === text || !next.trim() ? null : next);
   };
   const close = () => {
-    closed.current = true;
+    if (sending?.k === 'failed') actions.seen(turnId);
     onClose();
   };
+  const ask = (open: boolean) => {
+    const can = open && !!words && (!busy || isSending);
+    setAsking(can);
+  };
   const pick = (files: boolean) => {
-    if (isSending) return;
-    setSending({ k: 'busy', files, slow: false });
-    actions
-      .rewind(turnId, words, files, () => closed.current)
-      .then(onClose, (error: unknown) => setSending({ k: 'failed', reason: reasonOf(error) }));
+    if (!isSending) send(files);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === 'Escape') {
@@ -284,7 +308,7 @@ const Editor = ({ turnId, text, closing, actions, onClose }: IEditorProps) => {
     }
     if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && words && (!busy || isSending)) {
       event.preventDefault();
-      setAsking(true);
+      ask(true);
     }
   };
 
@@ -328,7 +352,7 @@ const Editor = ({ turnId, text, closing, actions, onClose }: IEditorProps) => {
           </Button>
           <Popover
             open={asking}
-            onOpenChange={(open) => setAsking(open && !!words && (!busy || isSending))}
+            onOpenChange={ask}
             label={t('next.rewind.choiceLabel')}
             className="hx-rewind-choice"
             side="bottom"
@@ -344,7 +368,7 @@ const Editor = ({ turnId, text, closing, actions, onClose }: IEditorProps) => {
               plan={plan}
               sending={sending}
               onPick={pick}
-              onRecount={() => setAttempt((n) => n + 1)}
+              onRecount={recount}
             />
           </Popover>
         </div>
@@ -399,6 +423,11 @@ export const RewindablePrompt = ({ turnId, text, children }: IRewindablePromptPr
         onClose={() => setEditing(false)}
       />
     );
+  const edit = () => {
+    setRevealed(false);
+    setEditing(true);
+  };
+  const sending = can ? actions.sending(turnId) : null;
   const release = () => {
     if (press.current) clearTimeout(press.current);
     press.current = null;
@@ -418,16 +447,10 @@ export const RewindablePrompt = ({ turnId, text, children }: IRewindablePromptPr
       onPointerMove={release}
     >
       {children}
+      {sending && <SentAside sending={sending} onOpen={edit} />}
       <div className="hx-rewindable__acts">
-        {can && (
-          <button
-            type="button"
-            className="hx-msg-user__act hx-rewindable__act"
-            onClick={() => {
-              setRevealed(false);
-              setEditing(true);
-            }}
-          >
+        {can && !sending && (
+          <button type="button" className="hx-msg-user__act hx-rewindable__act" onClick={edit}>
             <Icon name="pencil" size="sm" />
             {t('next.rewind.edit')}
           </button>

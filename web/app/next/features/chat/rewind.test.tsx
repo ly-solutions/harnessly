@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
+import { useState } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pinLocale } from '@/next/i18n';
 import {
   FilesNotComparable,
@@ -8,6 +9,7 @@ import {
   RewindablePrompt,
   RewoundRow,
   type IRewindActions,
+  type RewindSending,
 } from '@/next/features/chat/rewind';
 import type { RewoundItem } from '@/next/features/chat/types';
 import type { RewindPlan } from '@/next/protocol/v2';
@@ -37,6 +39,9 @@ const actionsOf = (over: Partial<IRewindActions> = {}): IRewindActions => ({
   plan: () => Promise.resolve(PLAN),
   draft: () => null,
   keep: vi.fn(),
+  sending: () => null,
+  seen: vi.fn(),
+  watch: () => () => undefined,
   rewind: vi.fn(() => Promise.resolve()),
   stop: vi.fn(() => Promise.resolve()),
   undo: vi.fn(() => Promise.resolve()),
@@ -52,6 +57,35 @@ const prompt = (actions: IRewindActions | null, turnId = 't2') =>
       </RewindablePrompt>
     </RewindActions>,
   );
+
+/** The message in a chat that knows how its edit goes, as the page does (bindings/rewind-edits.ts). */
+const Chat = ({ actions, shown }: { actions: IRewindActions; shown: boolean }) => {
+  const [sending, setSending] = useState<RewindSending | null>(null);
+  const live: IRewindActions = {
+    ...actions,
+    sending: () => sending,
+    seen: () => setSending(null),
+    rewind: async (turnId, text, files) => {
+      setSending({ k: 'busy', files, since: Date.now() });
+      try {
+        await actions.rewind(turnId, text, files);
+        setSending(null);
+      } catch (error) {
+        setSending({ k: 'failed', reason: (error as Error).message });
+        throw error;
+      }
+    },
+  };
+  return (
+    <RewindActions value={live}>
+      {shown && (
+        <RewindablePrompt turnId="t2" text="Покажи адаптер">
+          <p>bubble</p>
+        </RewindablePrompt>
+      )}
+    </RewindActions>
+  );
+};
 
 describe('going on from an earlier message', () => {
   it('offers nothing without the chat’s rewinds, nor on the first message', () => {
@@ -75,7 +109,7 @@ describe('going on from an earlier message', () => {
     expect(await screen.findByText('src/pay.ts')).toBeTruthy();
     fireEvent.click(screen.getByText('Только разговор'));
     await act(async () => {});
-    expect(actions.rewind).toHaveBeenCalledWith('t2', 'Покажи только маппинг', false, expect.any(Function));
+    expect(actions.rewind).toHaveBeenCalledWith('t2', 'Покажи только маппинг', false);
   });
 
   it('cannot take the files back without a snapshot', async () => {
@@ -181,7 +215,7 @@ describe('the conversation goes back without the count of the files', () => {
     expect(document.activeElement).toBe(withFiles());
     expect(screen.queryByText('Посчитать ещё раз')).toBeNull();
     await pick('Только разговор');
-    expect(actions.rewind).toHaveBeenCalledWith('t2', 'Покажи адаптер', false, expect.any(Function));
+    expect(actions.rewind).toHaveBeenCalledWith('t2', 'Покажи адаптер', false);
   });
 
   it('while the files are being counted', async () => {
@@ -221,34 +255,78 @@ describe('the conversation goes back without the count of the files', () => {
 });
 
 describe('an edit that takes its time', () => {
+  const edit = () => fireEvent.click(screen.getByText('Изменить и продолжить отсюда'));
+  const press = async (name: string) => {
+    fireEvent.click(screen.getByText(name));
+    await act(async () => {});
+  };
+  const field = () => screen.getByLabelText<HTMLTextAreaElement>('Новый текст сообщения');
+  const inFlight = () => {
+    let refuse: (why: Error) => void = () => undefined;
+    const actions = actionsOf({
+      draft: () => 'Другое',
+      rewind: vi.fn(() => new Promise<void>((_, reject) => (refuse = reject))),
+    });
+    return { actions, refuse: (why: string) => act(async () => refuse(new Error(why))) };
+  };
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
   it('stays busy past any answer’s term, says it may be closed, and keeps the words', async () => {
-    vi.useFakeTimers();
-    try {
-      let closed: () => boolean = () => false;
-      const actions = actionsOf({
-        rewind: vi.fn((_t: string, _w: string, _f: boolean, is: () => boolean) => {
-          closed = is;
-          return new Promise<void>(() => {});
-        }),
-      });
-      prompt(actions);
-      fireEvent.click(screen.getByText('Изменить и продолжить отсюда'));
-      fireEvent.change(screen.getByLabelText('Новый текст сообщения'), { target: { value: 'Другое' } });
-      expect(actions.keep).toHaveBeenLastCalledWith('t2', 'Другое');
-      await act(async () => {});
-      fireEvent.click(screen.getByText('Отправить'));
-      fireEvent.click(screen.getByText('Только разговор'));
-      await act(() => vi.advanceTimersByTimeAsync(60_000));
-      expect(screen.getAllByText('Машина ещё возвращает. Можно закрыть: текст сохранится').length).toBe(1);
-      fireEvent.click(screen.getByText('Только разговор'));
-      expect(actions.rewind).toHaveBeenCalledTimes(1);
-      expect(closed()).toBe(false);
-      fireEvent.click(screen.getByText('Закрыть'));
-      expect(closed()).toBe(true);
-      expect(actions.keep).not.toHaveBeenCalledWith('t2', null);
-    } finally {
-      vi.useRealTimers();
-    }
+    const { actions } = inFlight();
+    render(<Chat actions={actions} shown />);
+    edit();
+    fireEvent.change(field(), { target: { value: 'Третье' } });
+    expect(actions.keep).toHaveBeenLastCalledWith('t2', 'Третье');
+    await press('Отправить');
+    await press('Только разговор');
+    expect(screen.queryByText(/Машина ещё возвращает/)).toBeNull();
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(screen.getAllByText('Машина ещё возвращает. Можно закрыть: текст сохранится').length).toBe(1);
+    await press('Только разговор');
+    expect(actions.rewind).toHaveBeenCalledTimes(1);
+    await press('Закрыть');
+    expect(actions.keep).not.toHaveBeenCalledWith('t2', null);
+  });
+
+  it('is told under the message with its editor closed, and so is why it did not go', async () => {
+    const { actions, refuse } = inFlight();
+    render(<Chat actions={actions} shown />);
+    edit();
+    await press('Отправить');
+    await press('Только разговор');
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    await press('Закрыть');
+    await act(() => vi.advanceTimersByTimeAsync(500));
+    expect(screen.getByText('Отправляем вашу правку').closest('[role="status"]')).toBeTruthy();
+    await press('Открыть правку');
+    expect(field().readOnly).toBe(true);
+    expect(screen.getByText(/Машина ещё возвращает/)).toBeTruthy();
+    await press('Закрыть');
+    await act(() => vi.advanceTimersByTimeAsync(500));
+    await refuse('папка не вернулась');
+    expect(screen.getByRole('alert').textContent).toContain('папка не вернулась');
+    await press('Открыть правку');
+    expect(field().value).toBe('Другое');
+    expect(field().readOnly).toBe(false);
+    expect(screen.getByRole('alert').textContent).toBe('папка не вернулась');
+    await press('Отмена');
+    await act(() => vi.advanceTimersByTimeAsync(500));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('is no longer watched when the chat is left, not only when its editor is closed', async () => {
+    const unwatch = vi.fn();
+    const watch = vi.fn(() => unwatch);
+    const actions = { ...inFlight().actions, watch };
+    const view = render(<Chat actions={actions} shown />);
+    edit();
+    await press('Отправить');
+    await press('Только разговор');
+    expect(watch).toHaveBeenCalledWith('t2');
+    expect(unwatch).not.toHaveBeenCalled();
+    view.rerender(<Chat actions={actions} shown={false} />);
+    expect(unwatch).toHaveBeenCalledTimes(1);
   });
 
   it('shows the words left unsent, and the original on demand', () => {

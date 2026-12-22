@@ -177,6 +177,9 @@ All notable changes to this project are documented here. The format follows
   its end instead of calling it failed, a second press does not do it twice, and the edited words stay when the editor
   closes, the page reloads or the rewind is taken back. «Undo» that fails after its time has
   passed says so.
+- An edit of an earlier message whose editor was closed says under the message that it is being sent, or why it was not.
+  One that never reached the machine is not sent any more once the person has left the chat, and words written after it
+  was sent are kept.
 - Russian names in a zip made by Windows are readable whatever the language of the runtime: the old Cyrillic encoding is
   told from the Western one by the bytes of the archive's names, also when they happen to be valid UTF-8 («резюме.doc»).
   Only names too short to tell still follow `RUNTIME_LOCALE`: «да.txt» alone in an archive, or «ход.txt», whose bytes are

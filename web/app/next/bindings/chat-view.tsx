@@ -21,7 +21,16 @@ import {
 import { machineNow } from '@/next/core/clock';
 import { deviceId } from '@/next/core/device';
 import { pageText, settled } from '@/next/bindings/outcome';
-import { editDraft, keepEdit, sendEdit, turnsFrom, undoEdit } from '@/next/bindings/rewind-edits';
+import {
+  editDraft,
+  keepEdit,
+  seenEdit,
+  sendEdit,
+  turnsFrom,
+  undoEdit,
+  useEditSends,
+  watchEdit,
+} from '@/next/bindings/rewind-edits';
 import BeforeTurnGates from '@/next/bindings/before-turn-gates';
 import { useCentralFeed } from '@/next/bindings/use-central';
 import ChatDock, { type IDockExtra } from '@/next/bindings/chat-dock';
@@ -358,6 +367,7 @@ const ChatView = ({
     !!record && record.provider !== 'antigravity' && !!machineView?.features.includes('rewind');
   const firstTurn = before === null ? (items ?? []).find((item) => item.kind === 'turn')?.key : undefined;
   const agentBusy = BUSY.has(agentState?.k ?? 'unknown');
+  const editSends = useEditSends(conv);
   const rewindActions = useMemo<IRewindActions | null>(
     () =>
       canRewind
@@ -377,7 +387,10 @@ const ChatView = ({
             },
             draft: (turnId) => editDraft(conv, turnId),
             keep: (turnId, text) => keepEdit(conv, turnId, text),
-            rewind: (turnId, text, files, closed) => sendEdit(machine, conv, turnId, text, files, closed),
+            sending: (turnId) => editSends?.[turnId]?.state ?? null,
+            seen: (turnId) => seenEdit(conv, turnId),
+            watch: (turnId) => watchEdit(conv, turnId),
+            rewind: (turnId, text, files) => sendEdit(machine, conv, turnId, text, files),
             stop: () => settled(interrupt(machine, conv)),
             undo: () => undoEdit(machine, conv),
             rewound: async (n) => {
@@ -387,7 +400,7 @@ const ChatView = ({
             },
           }
         : null,
-    [canRewind, turnPrompt, firstTurn, agentBusy, machine, conv],
+    [canRewind, turnPrompt, firstTurn, agentBusy, machine, conv, editSends],
   );
 
   // The chats this chat's agent delegated (and their descendants for WaitingBelow): only these belong to this chat,

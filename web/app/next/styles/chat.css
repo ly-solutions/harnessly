@@ -2561,6 +2561,31 @@ html[data-theme='dark'] .hx-ref[data-type='link'] {
     transform 160ms var(--hx-ease-out);
   pointer-events: none;
 }
+/* The edit of the message goes on, or did not go, with its editor closed: said without a hover. */
+.hx-rewindable__sent {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-self: flex-end;
+  justify-content: flex-end;
+  gap: 2px 6px;
+  max-width: 100%;
+  margin-top: 4px;
+  color: var(--hx-fg-3);
+  font-size: var(--hx-text-xs);
+}
+.hx-rewindable__sent > span:not(.hx-spin) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.hx-rewindable__sent[data-tone='fail'] {
+  color: var(--hx-danger);
+}
+@media (pointer: coarse) {
+  .hx-rewindable__sent > .hx-msg-user__act {
+    min-height: 36px;
+  }
+}
 .hx-rewindable__act {
   margin: 0;
   color: var(--hx-fg-3);
