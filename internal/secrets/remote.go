@@ -122,7 +122,8 @@ func (r *Remote) listNames(fresh bool) (map[string]bool, error) {
 	ctx, cancel := ctxCall()
 	defer cancel()
 	keys, err := r.KV.List(ctx, r.Prefix)
-	if err != nil {
+	// A person with nothing on the server yet has no folder there, and some servers say so with a refusal.
+	if err != nil && ReasonOf(err) != ReasonNotFound {
 		return nil, err
 	}
 	names := make(map[string]bool, len(keys))
