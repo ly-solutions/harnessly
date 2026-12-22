@@ -227,13 +227,27 @@ func (t *deckTab) callLong(method string, params map[string]any) (map[string]any
 }
 
 // eval runs a script of ours in the page through the browser's DevTools protocol (Runtime.evaluate, not JavaScript's
-// eval; the scripts are constants of this package or built from numbers). A promise is awaited and and gives back its value; a thrown error is an error.
+// eval; the scripts are constants of this package or built from numbers). A promise is awaited and gives back its value; a thrown error is an error.
 func (t *deckTab) eval(expr string) (any, error) {
 	if t.framed {
-		expr = "document.querySelector('iframe').contentWindow.eval(" + jsString(expr) + ")"
+		expr = fmt.Sprintf(deckInFrame, jsString(expr), deckFrameWait.Milliseconds())
 	}
 	return t.evalPage(expr)
 }
+
+// deckFrameWait is how long a script in a player's frame may take.
+var deckFrameWait = 30 * time.Second
+
+// deckInFrame runs a script in the board of a player's frame. A promise of a board that is opened anew never comes to
+// its end: that is an error at once, not a wait.
+const deckInFrame = `(() => {
+  const w = document.querySelector('iframe').contentWindow, v = w.eval(%s);
+  if (!(v instanceof w.Promise)) return v;
+  return Promise.race([v, new Promise((_, no) => {
+    w.addEventListener('pagehide', () => no(new Error('the board was opened anew')), { once: true });
+    setTimeout(() => no(new Error('the board does not answer')), %d);
+  })]);
+})()`
 
 // evalPage runs a script in the tab's own page, also when a board is in a frame of it.
 func (t *deckTab) evalPage(expr string) (any, error) {
@@ -349,8 +363,15 @@ func (r DeckExportRun) show(ctx context.Context, t *deckTab, sl *deckSlideSrc, s
 }
 
 // png is a picture of the tab (the whole viewport).
-func (t *deckTab) png() ([]byte, error) {
-	r, err := t.callLong("Page.captureScreenshot", map[string]any{"format": "png"})
+func (t *deckTab) png() ([]byte, error) { return t.picture(map[string]any{"format": "png"}) }
+
+// quickPNG is a picture to look at and throw away: the same points, packed worse and sooner.
+func (t *deckTab) quickPNG() ([]byte, error) {
+	return t.picture(map[string]any{"format": "png", "optimizeForSpeed": true})
+}
+
+func (t *deckTab) picture(how map[string]any) ([]byte, error) {
+	r, err := t.callLong("Page.captureScreenshot", how)
 	if err != nil {
 		return nil, err
 	}

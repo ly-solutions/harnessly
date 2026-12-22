@@ -49,6 +49,7 @@ func TestPPTXTextIsWhatTheBoardShows(t *testing.T) {
 <div class="a" style="left:80px;top:200px">Covered</div><div class="a" style="left:60px;top:180px;width:300px;height:100px;background:#00f"></div>
 <div class="a" style="left:600px;top:200px;width:120px;overflow:hidden;white-space:nowrap">Cut by its box</div>
 <div class="a" style="left:900px;top:200px;writing-mode:vertical-rl">Turned</div>
+<div class="a" style="left:1200px;top:200px;rotate:-6deg">Tilted</div>
 <div class="a" style="left:80px;top:400px;width:200px;text-indent:60px">First second third</div>
 <div class="a" style="left:600px;top:400px;text-shadow:0 3px 4px #0a0">Shade</div>
 <a class="a" style="left:900px;top:400px" href="https://example.com/x">Out</a><a class="a" style="left:1100px;top:400px" href="B.dc.html">In</a>
@@ -65,7 +66,7 @@ func TestPPTXTextIsWhatTheBoardShows(t *testing.T) {
 			t.Errorf("no text box %q in\n%s", want, got)
 		}
 	}
-	for _, not := range []string{"Covered", "Cut", "Turned"} {
+	for _, not := range []string{"Covered", "Cut", "Turned", "Tilted"} {
 		if strings.Contains(got, not) {
 			t.Errorf("%q is a text box: it would show what the board hides", not)
 		}

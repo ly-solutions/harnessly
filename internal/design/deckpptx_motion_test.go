@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // effectOn is an effect of a slide as its timing tells it.
@@ -219,5 +220,56 @@ func TestPPTXMotionGoesWithTheWhole(t *testing.T) {
 	}
 	if m := word.Moves[len(word.Moves)-1]; m != (pptxMove{At: 1, SX: 1, SY: 1}) {
 		t.Errorf("the word stays at %+v", m)
+	}
+}
+
+func TestPPTXHasNoEmptyEffects(t *testing.T) {
+	l := readyLibrary(t, map[string]string{"A.dc.html": layersHead + `<style>@keyframes hair{from{transform:translateX(.5px)}}
+@media (prefers-reduced-motion:no-preference){.hair{animation:hair 300ms both}}</style>
+<div class="a hair" style="left:80px;top:300px;width:400px;height:200px;background:#f00">Card</div></body></html>`}, nil)
+	_, raw := exported(t, l, DeckExportPPTX, "")
+	slide, _, _ := slidesOf(t, raw, "1")
+	if strings.Contains(slide, "<p:timing>") {
+		t.Errorf("what moves by a hair has an effect: %+v", effectsOf(t, slide))
+	}
+}
+
+func TestBoardOpenedAnewIsAnErrorAtOnce(t *testing.T) {
+	l := readyLibrary(t, map[string]string{"A.dc.html": layersHead + `Card</body></html>`}, nil)
+	sh, done, err := l.exportShooter(t.Context(), "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer done()
+	tab, err := sh.tab()
+	if err != nil {
+		t.Fatal(err)
+	}
+	slides, err := l.deckSlides("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tab.player(t.Context(), slides[0]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tab.open(t.Context(), slides[0], 1); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := tab.eval(`(async () => 'still ' + document.body.textContent.trim())()`); err != nil || v != "still Card" {
+		t.Fatalf("a promise of the board gives %v, %v", v, err)
+	}
+	began := time.Now()
+	_, err = tab.eval(`(location.reload(), new Promise(() => {}))`)
+	if err == nil || !strings.Contains(err.Error(), "opened anew") || time.Since(began) > 5*time.Second {
+		t.Errorf("after %s: %v", time.Since(began), err)
+	}
+	prev := deckFrameWait
+	deckFrameWait = 100 * time.Millisecond
+	defer func() { deckFrameWait = prev }()
+	if _, err := tab.open(t.Context(), slides[0], 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tab.eval(`new Promise(() => {})`); err == nil || !strings.Contains(err.Error(), "does not answer") {
+		t.Errorf("a board that is silent: %v", err)
 	}
 }

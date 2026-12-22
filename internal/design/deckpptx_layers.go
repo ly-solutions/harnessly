@@ -2,7 +2,6 @@ package design
 
 import (
 	"bytes"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	img "image"
@@ -134,13 +133,8 @@ func (t *deckTab) seeThrough() (done func(), err error) {
 }
 
 func (t *deckTab) clip(x, y, w, h float64) ([]byte, error) {
-	r, err := t.callLong("Page.captureScreenshot", map[string]any{"format": "png",
+	return t.picture(map[string]any{"format": "png", "optimizeForSpeed": true,
 		"clip": map[string]any{"x": x, "y": y, "width": w, "height": h, "scale": 1}})
-	if err != nil {
-		return nil, err
-	}
-	data, _ := r["data"].(string)
-	return base64.StdEncoding.DecodeString(data)
 }
 
 // alone is a picture of the i-th thing that moves, see-through around it, and its place on the slide's picture.
@@ -272,7 +266,12 @@ func (t *deckTab) takeApart(m deckMotion, there []bool, steps int, sl deckSlideS
 		if _, err := t.eval(fmt.Sprintf(deckHide, jsJSON(hidden))); err != nil {
 			return nil, nil, err
 		}
-		pic, err := t.png()
+		// The first picture is the slide's own and goes into the file; the others are looked at.
+		take := t.quickPNG
+		if out.base == nil {
+			take = t.png
+		}
+		pic, err := take()
 		if err != nil {
 			return nil, nil, err
 		}

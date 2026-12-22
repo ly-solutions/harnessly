@@ -59,7 +59,8 @@ const deckMeasureJS = `(() => {
   const cs = (el) => getComputedStyle(el);
   const rotated = (el) => {
     for (let n = el; n && n.nodeType === 1; n = n.parentElement) {
-      const t = cs(n).transform;
+      const s = cs(n), t = s.transform;
+      if ((s.rotate && s.rotate !== 'none' && parseFloat(s.rotate) !== 0) || (s.scale && s.scale !== 'none' && s.scale.split(' ').some((v) => Number(v) !== 1))) return true;
       if (!t || t === 'none') continue;
       const m = t.match(/^matrix(3d)?\((.+)\)$/);
       if (!m) return true;
@@ -767,6 +768,13 @@ func runDeckPPTX(ctx context.Context, run DeckExportRun) error {
 		// 3. Read how the board moves, and record what goes on without an end. That sets the slide going from its
 		//    beginning: it is opened again, at rest, with everything its clicks bring.
 		motion, err := tab.readMotion(ctx, sl, k)
+		if err != nil && ctx.Err() == nil {
+			// A board that was opened anew under the exporter's hands is played once more.
+			if err := run.show(ctx, tab, &sl, deckScale(sl.W)); err != nil {
+				return err
+			}
+			motion, err = tab.readMotion(ctx, sl, k)
+		}
 		if err != nil {
 			return fmt.Errorf("%s: %w", sl.Title, err)
 		}

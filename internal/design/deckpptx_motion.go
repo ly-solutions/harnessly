@@ -289,11 +289,14 @@ func (t *deckTab) readMotion(ctx context.Context, sl deckSlideSrc, k float64) (d
 			m.clips, m.paths, m.left = captureDeckAnimClips(ctx, t, k)
 		}
 	}
-	// What moves inside a recorded clip is in the clip. What a later click moves again keeps its first way.
+	// What moves inside a recorded clip is in the clip. What a later click moves again keeps its first way. What moves by
+	// less than anyone sees does not move.
 	var kept []deckTrack
 	for _, tr := range m.tracks {
 		inClip := slices.ContainsFunc(m.paths, func(p []int) bool { return len(tr.Path) > len(p) && slices.Equal(tr.Path[:len(p)], p) })
-		if !inClip && !slices.ContainsFunc(kept, func(o deckTrack) bool { return slices.Equal(o.Path, tr.Path) }) {
+		z := tr.Points[len(tr.Points)-1]
+		e := tr.effect([4]float64{z.X - z.W/2, z.Y - z.H/2, z.W, z.H}, float64(sl.W), float64(sl.H))
+		if still := e.Shown && e.Moves == nil; !still && !inClip && !slices.ContainsFunc(kept, func(o deckTrack) bool { return slices.Equal(o.Path, tr.Path) }) {
 			kept = append(kept, tr)
 		}
 	}
