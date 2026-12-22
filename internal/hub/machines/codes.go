@@ -425,8 +425,8 @@ func (s *Service) claimLocal(w http.ResponseWriter, r *http.Request, t *tenant.C
 		return err
 	}
 	s.Publish(ctx, m)
-	if s.claimed != nil {
-		s.claimed()
+	if s.onClaimed != nil {
+		s.onClaimed()
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"machine": v})
 	return nil

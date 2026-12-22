@@ -1,6 +1,7 @@
 package extproviders
 
 import (
+	"cmp"
 	"encoding/json"
 	"net/url"
 	"regexp"
@@ -58,12 +59,14 @@ type ManagedSource struct {
 	DefaultModel string `json:"defaultModel,omitempty"`
 	// Texts are the provider's title and description in both languages; the title stands for the item's name.
 	Texts Texts `json:"texts,omitzero"`
+	// Order is the place among the installation's providers, from 1; 0 for any other source.
+	Order int `json:"order,omitempty"`
 }
 
 // First is the source as a machine of the first version reads it: without what came later, and without a template that
 // only the installation has, which such a machine would refuse.
 func (m ManagedSource) First() ManagedSource {
-	m.ModelInfo, m.DefaultModel, m.Texts = nil, "", Texts{}
+	m.ModelInfo, m.DefaultModel, m.Texts, m.Order = nil, "", Texts{}, 0
 	if !BuiltinPreset(m.Preset) {
 		m.Preset = ""
 	}
@@ -130,10 +133,13 @@ func (m ManagedSource) Clean() (ManagedSource, error) {
 	if !wellFormedPreset(m.Preset) {
 		return ManagedSource{}, refuse(ReasonBadPreset)
 	}
+	if m.Order < 0 {
+		return ManagedSource{}, refuse(ReasonFailed)
+	}
 	if !m.Texts.Title.Fits(hubproto.MaxTitle) || !m.Texts.Description.Fits(hubproto.MaxDescription) {
 		return ManagedSource{}, refuse(ReasonBadText)
 	}
-	out := ManagedSource{API: m.API, BaseURL: base, Preset: m.Preset, Texts: m.Texts}
+	out := ManagedSource{API: m.API, BaseURL: base, Preset: m.Preset, Texts: m.Texts, Order: m.Order}
 	models, err := cleanOffer(m.Models, m.ModelInfo, m.DefaultModel)
 	if err != nil {
 		return ManagedSource{}, err
@@ -211,7 +217,7 @@ func managedID(origin string) string {
 // provider is the registry's record of a source.
 func (m ManagedSource) provider(origin, name string) Provider {
 	p := Provider{ID: managedID(origin), Origin: origin, Name: name, BaseURL: m.BaseURL, API: m.API, Preset: m.Preset, KeyRef: m.Key,
-		Models: []Model{}, ManagedInfo: m.ModelInfo, ManagedDefault: m.DefaultModel, Texts: m.Texts}
+		Models: []Model{}, ManagedInfo: m.ModelInfo, ManagedDefault: m.DefaultModel, Texts: m.Texts, ManagedOrder: m.Order}
 	for _, id := range m.Models {
 		p.Models = append(p.Models, Model{ID: id})
 	}
@@ -399,7 +405,7 @@ func (s *Service) ApplyManaged(origin, name string, src ManagedSource) (bool, []
 				}
 				if sameList && sameInfo {
 					want.ModelsAt = have.ModelsAt
-					if have.Name == want.Name && have.Texts == want.Texts && slices.EqualFunc(have.Models, want.Models, Model.Equal) {
+					if have.Name == want.Name && have.Texts == want.Texts && have.ManagedOrder == want.ManagedOrder && slices.EqualFunc(have.Models, want.Models, Model.Equal) {
 						return nil
 					}
 				}
@@ -412,7 +418,9 @@ func (s *Service) ApplyManaged(origin, name string, src ManagedSource) (bool, []
 			}
 			body.Providers[i] = want
 		}
+		placeManaged(body.Providers)
 		settleDefaults(body.Providers)
+		i = slices.IndexFunc(body.Providers, func(p Provider) bool { return p.ID == want.ID })
 		after, changed = body.Providers[i], true
 		return nil
 	})
@@ -425,6 +433,22 @@ func (s *Service) ApplyManaged(origin, name string, src ManagedSource) (bool, []
 	}
 	s.changed(what, before, &after)
 	return true, waiting, nil
+}
+
+// placeManaged puts the installation's providers in their order among the places they take: the person's own accounts
+// and an organization's stay where they are.
+func placeManaged(list []Provider) {
+	var places []int
+	var placed []Provider
+	for i, p := range list {
+		if p.ManagedOrder > 0 {
+			places, placed = append(places, i), append(placed, p)
+		}
+	}
+	slices.SortStableFunc(placed, func(a, b Provider) int { return cmp.Compare(a.ManagedOrder, b.ManagedOrder) })
+	for k, i := range places {
+		list[i] = placed[k]
+	}
 }
 
 // PruneManaged takes off the providers of the environment whose items are not in keep and says which went. Their

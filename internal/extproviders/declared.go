@@ -154,7 +154,7 @@ func (s *Service) Declare(list []Declared, whole, dry bool) error {
 				continue
 			}
 			// What an item of the environment says of its models and its texts is not a part of a person's account.
-			d.ModelInfo, d.DefaultModel, d.Texts = nil, "", Texts{}
+			d.ModelInfo, d.DefaultModel, d.Texts, d.Order = nil, "", Texts{}, 0
 			src, err := d.ManagedSource.Clean()
 			if err != nil {
 				return err

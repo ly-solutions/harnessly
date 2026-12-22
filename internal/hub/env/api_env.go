@@ -518,6 +518,9 @@ func (s *Service) addEntry(w http.ResponseWriter, r *http.Request, p *auth.Princ
 		if !ok || it.ArchivedAt != nil || (it.OrgID != "" && it.OrgID != q.w.org.ID) || it.OwnerLayer == store.EnvLayerUser {
 			return httpx.Invalid("itemId", "Такого элемента нет в каталоге")
 		}
+		if hubproto.IsInstallationItem(it.ID) {
+			return httpx.Conflict("built_in", "Провайдера установки меняют в документе установки")
+		}
 		if !FitsLayer(it.OwnerLayer, it.OwnerScope, in.Layer, in.ScopeID) {
 			return httpx.Invalid("itemId", "Этот пункт принадлежит другому слою — скопируйте его")
 		}

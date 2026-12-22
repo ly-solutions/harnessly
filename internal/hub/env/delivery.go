@@ -177,8 +177,8 @@ func (s *Service) machineListMemo(w *world, spaceID string, m store.Machine, mem
 		ex = s.push.ExtraOf(m.ID)
 	}
 	owner := ""
-	if len(w.groups) > 0 {
-		owner = s.db.S().AsPerson(context.Background(), m).CreatedBy // with groups the list depends on the owner's choices
+	if len(w.groups) > 0 || len(w.providers) > 0 {
+		owner = s.db.S().AsPerson(context.Background(), m).CreatedBy // with these the list depends on the owner's choices
 	}
 	block := func(ex Extra) *hubproto.InstallationBlock {
 		b, err := s.inst.blockFor(context.Background(), w.org.ID, ex)
@@ -188,22 +188,24 @@ func (s *Service) machineListMemo(w *world, spaceID string, m store.Machine, mem
 		return b
 	}
 	inst := block(ex)
-	key := fmt.Sprintf("%s/%s/%s/%t/%t/%t/%t/%t/%t/%t/%t/%t/%s", spaceID, m.TeamID, owner, setup, known, ex.Claude, ex.Apps, ex.Packs, ex.AppsConsent, ex.Providers, ex.Links, ex.Mark,
+	key := fmt.Sprintf("%s/%s/%s/%t/%t/%t/%t/%t/%t/%t/%t/%t/%t/%t/%s", spaceID, m.TeamID, owner, setup, known, ex.Claude, ex.Apps, ex.Packs, ex.AppsConsent, ex.Providers, ex.ProvidersV2, ex.InstallationPresets, ex.Links, ex.Mark,
 		hubproto.EnvSetHashWith("", "", nil, inst))
 	if v, ok := memo[key]; ok {
 		return v
 	}
 	items := MachineItems(w, spaceID, m.TeamID, owner, setup, ex)
+	inst = blockOf(inst, w, owner, items, ex)
 	out := wantList{items: items, installation: inst != nil,
 		hashes: []string{hubproto.EnvSetHashWith(hubproto.EnvHash(items), AppsConsentFor(w.org, ex), LinksFor(w.org, ex), inst)}}
 	if !known {
-		full := MachineItems(w, spaceID, m.TeamID, owner, true, All)
-		// With the installation's settings, and as an agent of a version before them holds it.
-		for _, b := range []*hubproto.InstallationBlock{block(All), nil} {
-			out.hashes = append(out.hashes, hubproto.EnvSetHashWith(hubproto.EnvHash(full), AppsConsentFor(w.org, All), LinksFor(w.org, All), b))
-		}
-		if len(items) == 0 {
-			out.items = full
+		// As the newest agent holds it, and as the agents of the versions before do.
+		for _, ex := range append([]Extra{All}, All.earlier()...) {
+			full := MachineItems(w, spaceID, m.TeamID, owner, true, ex)
+			inst := blockOf(block(ex), w, owner, full, ex)
+			out.hashes = append(out.hashes, hubproto.EnvSetHashWith(hubproto.EnvHash(full), AppsConsentFor(w.org, ex), LinksFor(w.org, ex), inst))
+			if len(out.items) == 0 {
+				out.items = full
+			}
 		}
 	}
 	if memo != nil {

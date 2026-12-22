@@ -368,6 +368,7 @@ func (d *Document) MachineProviders() []MachineProvider {
 		if err != nil {
 			continue // Parse refused such a document
 		}
+		src.Order = i + 1
 		raw, _ := json.Marshal(src)
 		out = append(out, MachineProvider{ID: v.ID, Title: v.Title, Locked: v.Mode == ModeLocked, Place: i + 1, Source: raw})
 	}

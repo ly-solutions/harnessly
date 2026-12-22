@@ -8,6 +8,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/ly-solutions/harnessly/internal/extproviders"
 	"github.com/ly-solutions/harnessly/internal/hub/config"
 	"github.com/ly-solutions/harnessly/internal/hub/envseed"
 	"github.com/ly-solutions/harnessly/internal/hub/store"
@@ -35,6 +36,11 @@ func runEnvSeed(ctx context.Context, args []string, lookup func(string) (string,
 	f, err := os.Open(*file)
 	if err != nil {
 		fmt.Fprintln(stderr, "hub env-seed:", err)
+		return 2
+	}
+	if err := extproviders.SetConfigured(cfg.Installation.Presets()); err != nil {
+		f.Close()
+		fmt.Fprintln(stderr, "hub env-seed: installation document: providerPresets:", err)
 		return 2
 	}
 	plan, err := envseed.Parse(f)

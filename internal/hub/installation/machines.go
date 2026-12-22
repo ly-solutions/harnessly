@@ -106,11 +106,13 @@ func resolve(key string, s Setting, served Served) hubproto.MachineDefault {
 }
 
 // Block is what a machine is sent of the document, for an organization the hub serves this way. Without a document it
-// holds the built-in values, which existing machines leave alone.
+// holds the built-in values, which existing machines leave alone. What became of the providers is each machine's own and
+// is added where its list is made (internal/hub/env).
 func (d *Document) Block(served Served) *hubproto.InstallationBlock {
 	b := &hubproto.InstallationBlock{Defaults: map[string]hubproto.MachineDefault{}}
 	if d != nil {
 		b.Source, b.DocumentHash = d.Source, d.ShortHash()
+		b.ProviderPresets = d.MachinePresets()
 	}
 	for _, key := range hubproto.MachineDefaultKeys {
 		s, named := d.Machine(key)

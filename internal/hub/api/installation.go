@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/ly-solutions/harnessly/internal/hub/env"
 	"github.com/ly-solutions/harnessly/internal/hub/features"
 	"github.com/ly-solutions/harnessly/internal/hub/installation"
 	"github.com/ly-solutions/harnessly/internal/hubproto"
@@ -24,4 +25,13 @@ func (h *Hub) installationBlock(ctx context.Context, orgKey string) (*hubproto.I
 		served.Safe = on
 	}
 	return h.cfg.Installation.Block(served), nil
+}
+
+// installationProviders are the model providers of the installation document as the environment gives them.
+func installationProviders(doc *installation.Document) []env.InstallationProvider {
+	var out []env.InstallationProvider
+	for _, v := range doc.MachineProviders() {
+		out = append(out, env.InstallationProvider{ID: v.ID, Title: v.Title, Locked: v.Locked, Place: v.Place, Source: v.Source})
+	}
+	return out
 }

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -166,7 +167,7 @@ func (s *Service) openMeFor(ctx context.Context, st store.Store, userID, ref str
 	if err != nil {
 		return nil, err
 	}
-	person := Person{OrgID: o.ID, SpaceID: sp.ID, Teams: teams, Off: off, Groups: w.resolverGroups(), GroupOn: w.choicesOf(sp.ID, userID)}
+	person := Person{OrgID: o.ID, SpaceID: sp.ID, Teams: teams, Off: w.withProviderOffs(off, userID), Groups: w.resolverGroups(), GroupOn: w.choicesOf(sp.ID, userID)}
 	if w.own {
 		person.UserID = userID
 	}
@@ -207,7 +208,7 @@ func (s *Service) meEnv(w http.ResponseWriter, r *http.Request, p *auth.Principa
 			scope = p.User.ID
 		}
 		out.Items = append(out.Items, MeItem{ItemID: e.ID, EntryID: e.EntryID, Kind: e.Kind, Name: e.Name, Hint: e.Hint, Layer: e.Layer, ScopeID: scope,
-			LayerTitle: m.w.layerTitle(e.Layer, scope), Pinned: e.Pinned, Off: e.Off, CanToggle: !e.Pinned && !hubproto.IsBuiltInEnvItem(e.ID), GroupID: e.GroupID,
+			LayerTitle: m.w.layerTitle(e.Layer, scope), Pinned: e.Pinned, Off: e.Off, CanToggle: !e.Pinned && canSwitch(e.ID), GroupID: e.GroupID,
 			Own: e.Layer == store.EnvLayerUser})
 		if e.Layer == store.EnvLayerUser {
 			out.Items[len(out.Items)-1].Source = e.Source
@@ -232,6 +233,11 @@ func (s *Service) meEnv(w http.ResponseWriter, r *http.Request, p *auth.Principa
 	return nil
 }
 
+// canSwitch says whether a person's switch reaches an item: any of the catalog's, and the installation's providers.
+func canSwitch(itemID string) bool {
+	return !hubproto.IsBuiltInEnvItem(itemID) || hubproto.IsInstallationItem(itemID)
+}
+
 func (m *me) entryScope(entryID string) string {
 	for _, e := range m.w.entries {
 		if e.ID == entryID {
@@ -249,6 +255,8 @@ type offIn struct {
 
 // putMeEnv switches an item off or back on for the person in a tenant. It is theirs alone: no change of the
 // organization; only the audit trail remembers it. With a person's own layer (FeatureOwn) their machines' lists follow.
+// A provider of the installation is switched for all the person's machines, and the tenant may be left out: a person whose
+// space is in no organization has the choice too.
 func (s *Service) putMeEnv(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
 	var in offIn
 	if err := httpx.Decode(r, &in); err != nil {
@@ -265,6 +273,10 @@ func (s *Service) putMeEnv(w http.ResponseWriter, r *http.Request, p *auth.Princ
 	var out MeItem
 	err := s.db.Tx(r.Context(), func(st store.Store) error {
 		m, err := s.openMe(r, st, p, space)
+		if hubproto.IsInstallationItem(itemID) && (errors.Is(err, ErrNotEnabled) || err != nil && space == "") {
+			out, _, err = s.switchProvider(r.Context(), st, p.User.ID, itemID, *in.Off)
+			return err
+		}
 		if err != nil {
 			return err
 		}
@@ -294,16 +306,25 @@ func (s *Service) switchMe(m *me, userID, itemID string, off bool) (MeItem, erro
 	if eff.Pinned {
 		return MeItem{}, httpx.Conflict("locked", "Закреплено: выключить нельзя")
 	}
-	if hubproto.IsBuiltInEnvItem(itemID) {
+	was := m.person.Off[itemID]
+	switch {
+	case hubproto.IsInstallationItem(itemID):
+		// Kept apart from the catalog's items, and for all of the person's spaces.
+		if _, _, err := s.switchProvider(m.ctx, m.st, userID, itemID, off); err != nil {
+			return MeItem{}, err
+		}
+	case eff.Kind == hubproto.EnvKindApp && hubproto.IsBuiltInEnvItem(itemID):
 		// The platform's items are not rows of the catalog, and this switch is kept by catalog item. A person turns
 		// a platform's app off on their machine («Приложения»), a platform's group with the group's switch.
-		return MeItem{}, httpx.Conflict("built_in", "Встроенное выключают на своей машине, в «Приложениях»")
-	}
-	was := m.person.Off[itemID]
-	if was != off {
+		return MeItem{}, httpx.Conflict("built_in", "Встроенное приложение выключают на своей машине, в «Приложениях»")
+	case hubproto.IsBuiltInEnvItem(itemID):
+		return MeItem{}, httpx.Conflict("built_in", "Встроенное выключают вместе с его группой: переключатель у группы")
+	case was != off:
 		if err := m.st.SetEnvPersonOff(m.ctx, userID, m.space.ID, itemID, off, s.now()); err != nil {
 			return MeItem{}, err
 		}
+	}
+	if was != off {
 		chain, err := orgs.Chain(m.ctx, m.st, m.org, authz.Scope{Kind: store.ScopeTenant, ID: m.space.ID})
 		if err != nil {
 			return MeItem{}, err

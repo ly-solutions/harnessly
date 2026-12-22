@@ -72,6 +72,8 @@ type builtIns struct {
 	// apps are the platform's apps (nil: HUB_ENV_APPS=off); install are the installation's values (InstallValues).
 	apps    []BuiltInApp
 	install map[string]string
+	// providers are the installation's model providers (installproviders.go).
+	providers []InstallationProvider
 	// feat says which organizations have a person's own layer (FeatureOwn); nil: none.
 	feat FeatureGate
 }
@@ -130,17 +132,17 @@ func (b builtIns) hasApps() bool {
 	return false
 }
 
-// bareWorld is an organization with nothing of its own in the environment: the platform's apps alone. It is what the
-// machines of an organization without «Окружение» hold, so that the apps of the installation's services need no
-// setting up at all.
+// bareWorld is an organization with nothing of its own in the environment: the platform's apps and the installation's
+// providers alone. It is what the machines of an organization without «Окружение» hold, so that they need no setting up
+// at all.
 func bareWorld(ctx context.Context, st store.Store, o store.Org, b builtIns) (*world, error) {
-	w := &world{org: o, items: map[string]store.CatalogItem{}, install: b.install}
+	w := &world{org: o, items: map[string]store.CatalogItem{}, install: b.install, installationOnly: !b.hasApps()}
 	off, err := builtInAppsOff(ctx, st, o.ID, b)
 	if err != nil {
 		return nil, err
 	}
 	w.addBuiltInApps(b, off)
-	return w, nil
+	return w, w.loadProviders(ctx, st, b)
 }
 
 // builtInAppsOff reads which of the platform's apps the organization turned off.

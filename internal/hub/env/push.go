@@ -28,11 +28,13 @@ type Caller interface {
 // computes from what it received. owner is the person the machine is theirs (store.Machine.CreatedBy, "" for none): an
 // optional group they switched off (or that starts off and they did not switch on) is not on the machine. With a
 // person's own layer (FeatureOwn) the list is the owner's: their own items are in it, and what they switched off is not.
+// An installation's provider the owner switched off is not on their machines, with that layer or without it.
 func MachineItems(w *world, spaceID, teamID, owner string, setup bool, ex Extra) []hubproto.EnvItem {
 	person := Person{OrgID: w.org.ID, SpaceID: spaceID, Groups: w.resolverGroups(), GroupOn: w.choicesOf(spaceID, owner)}
 	if w.own && owner != "" {
 		person.UserID, person.Off = owner, w.offs[spaceID][owner]
 	}
+	person.Off = w.withProviderOffs(person.Off, owner)
 	if teamID != "" {
 		person.Teams = []string{teamID}
 	}
@@ -46,6 +48,9 @@ func MachineItems(w *world, spaceID, teamID, owner string, setup bool, ex Extra)
 		src := json.RawMessage(e.Source)
 		if e.Kind == hubproto.EnvKindApp {
 			src = withInstall(src, w.install)
+		}
+		if e.Kind == hubproto.EnvKindProvider && !ex.ProvidersV2 {
+			src = firstSource(src)
 		}
 		it := hubproto.EnvItem{ItemID: e.ID, Kind: e.Kind, Name: e.Name, Layer: e.Layer, Pinned: e.Pinned,
 			Source: hubproto.CanonicalJSON(src)}
@@ -147,6 +152,8 @@ type PushDeps struct {
 	Apps []BuiltInApp
 	// Installation: what the installation declared for the machines (Deps.Installation).
 	Installation InstallationFunc
+	// Providers: the installation document's model providers (Deps.Providers).
+	Providers []InstallationProvider
 }
 
 // InstallationFunc is what the installation declared for the machines of an organization (its id, or "space:<id>" for a
@@ -168,6 +175,11 @@ func (f InstallationFunc) blockFor(ctx context.Context, orgKey string, ex Extra)
 		return nil, nil
 	}
 	b, err := f(ctx, orgKey)
+	if err == nil && b != nil && !ex.InstallationPresets {
+		first := *b
+		first.ProviderPresets, first.Providers = nil, nil
+		b = &first
+	}
 	if err != nil || b.Empty() {
 		return nil, err
 	}
@@ -208,7 +220,7 @@ type Pusher struct {
 
 // NewPusher starts the pusher.
 func NewPusher(d PushDeps) *Pusher {
-	p := &Pusher{builtIn: builtIns{recommended: d.Recommended, apps: d.Apps, install: d.Install, feat: d.Features}, db: d.DB, reg: d.Reg, feat: d.Features, log: d.Log, now: d.Now, every: d.Every, pub: d.Publisher, inst: d.Installation, kick: make(chan struct{}, 1), held: map[string]string{}, setup: map[string]bool{}, extra: map[string]Extra{}, newRuns: map[string][]time.Time{}}
+	p := &Pusher{builtIn: builtIns{recommended: d.Recommended, apps: d.Apps, install: d.Install, providers: d.Providers, feat: d.Features}, db: d.DB, reg: d.Reg, feat: d.Features, log: d.Log, now: d.Now, every: d.Every, pub: d.Publisher, inst: d.Installation, kick: make(chan struct{}, 1), held: map[string]string{}, setup: map[string]bool{}, extra: map[string]Extra{}, newRuns: map[string][]time.Time{}}
 	if p.log == nil {
 		p.log = slog.Default()
 	}
@@ -249,6 +261,10 @@ func (p *Pusher) Connected(machineID string, hello hubproto.Hello) {
 		// The installation's settings too.
 		Installation: slices.Contains(hello.Features, hubproto.FeatureEnvInstallation),
 	}
+	ex := p.extra[machineID]
+	ex.ProvidersV2 = ex.Providers && slices.Contains(hello.Features, hubproto.FeatureEnvProvidersV2)
+	ex.InstallationPresets = ex.Installation && slices.Contains(hello.Features, hubproto.FeatureEnvInstallPresets)
+	p.extra[machineID] = ex
 	if slices.Contains(hello.Features, hubproto.FeatureEnvironment) {
 		p.held[machineID] = hello.EnvHash
 	} else {
@@ -373,8 +389,9 @@ func (p *Pusher) world(ctx context.Context, st store.Store, spaceOrg string, wor
 		if w, err = loadWorld(ctx, st, o, p.builtIn); err != nil {
 			return nil, err
 		}
-	case p.builtIn.hasApps():
-		// «Окружение» is off for the organization: its machines still get the platform's apps, and nothing else.
+	case p.builtIn.hasApps() || len(p.builtIn.providers) > 0:
+		// «Окружение» is off for the organization: its machines still get the platform's apps and the installation's
+		// providers, and nothing else.
 		o, err := st.OrgByID(ctx, spaceOrg)
 		if err != nil {
 			return nil, err
@@ -408,18 +425,29 @@ func (p *Pusher) pushOne(ctx context.Context, st store.Store, machineID string, 
 		return err
 	}
 	var w *world
-	if sp.OrgID != "" {
+	owner := ""
+	switch {
+	case sp.OrgID != "":
 		if w, err = p.world(ctx, st, sp.OrgID, worlds); err != nil {
 			return err
 		}
+	case len(p.builtIn.providers) > 0:
+		owner = st.AsPerson(ctx, m).CreatedBy
+		if w, err = looseWorld(ctx, st, sp, owner, p.builtIn); err != nil {
+			return err
+		}
 	}
-	// The installation's settings reach every machine; the items only those of an organization that has any.
+	// The installation's settings and providers reach every machine; other items only those of an organization that has any.
 	items, consent, links := []hubproto.EnvItem{}, "", (*hubproto.LinkSettings)(nil)
 	switch {
 	case w != nil:
-		items = MachineItems(w, sp.ID, m.TeamID, st.AsPerson(ctx, m).CreatedBy, setup, ex)
+		if owner == "" {
+			owner = st.AsPerson(ctx, m).CreatedBy
+		}
+		items = MachineItems(w, sp.ID, m.TeamID, owner, setup, ex)
+		inst = blockOf(inst, w, owner, items, ex)
 		consent, links = AppsConsentFor(w.org, ex), LinksFor(w.org, ex)
-	case inst == nil:
+	case inst == nil && (!ok || held == ""):
 		return nil
 	}
 	hash := hubproto.EnvSetHashWith(hubproto.EnvHash(items), consent, links, inst)
@@ -433,10 +461,17 @@ func (p *Pusher) pushOne(ctx context.Context, st store.Store, machineID string, 
 	if last.SentRev == 0 && held == "" && len(items) == 0 && consent == "" && links.Empty() && inst.Empty() {
 		return nil // nothing was ever put in, and the machine holds nothing
 	}
-	if w == nil && last.Applied != "" && last.Applied != "[]" {
+	installed, other := appliedKinds(last.Applied)
+	if (w == nil || w.installationOnly) && other {
 		// «Окружение» was turned off, or the space left its organization: the machine keeps the items it has, as it always
-		// did. A list with the installation's settings and no items would take them away.
+		// did. A list with the installation's settings and providers alone would take them away.
 		return nil
+	}
+	if w == nil && inst == nil && !installed {
+		return nil // nothing to say; a machine that holds a provider the document dropped is told to let it go
+	}
+	if w != nil && w.installationOnly && len(items) == 0 && inst.Empty() && !installed {
+		return nil // the providers are not for this machine
 	}
 	rev := last.SentRev
 	if last.SentHash != hash || rev == 0 {
@@ -473,10 +508,31 @@ type Extra struct {
 	Mark bool
 	// Installation: the machine keeps the installation's settings (hubproto.FeatureEnvInstallation).
 	Installation bool
+	// ProvidersV2: the machine reads what a provider's source says of its models (hubproto.FeatureEnvProvidersV2).
+	ProvidersV2 bool
+	// InstallationPresets: the machine keeps the providers' parts of the installation's settings
+	// (hubproto.FeatureEnvInstallPresets).
+	InstallationPresets bool
 }
 
 // All is every kind: a list as the newest agent would hold it.
-var All = Extra{Claude: true, Apps: true, Packs: true, AppsConsent: true, Links: true, Mark: true, Installation: true}
+var All = Extra{Claude: true, Apps: true, Packs: true, AppsConsent: true, Providers: true, Links: true, Mark: true, Installation: true, ProvidersV2: true,
+	InstallationPresets: true}
+
+// earlier are the lists as the agents of the versions before hold them: without the installation's providers told in
+// full, without the installation's settings and the logo, and each of the two without model providers.
+func (e Extra) earlier() []Extra {
+	first := e
+	first.ProvidersV2, first.InstallationPresets = false, false
+	bare := first
+	bare.Installation, bare.Mark = false, false
+	out := []Extra{first, bare}
+	for _, x := range out {
+		x.Providers = false
+		out = append(out, x)
+	}
+	return out
+}
 
 // AppsConsentFor is the rule for apps a machine is sent: hubproto.AppsConsentAuto when the organization gives apps their
 // rights without asking and the machine keeps the rule, else "" (ask: the field is not sent, and the hash is the

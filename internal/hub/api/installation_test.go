@@ -96,3 +96,44 @@ func TestTheHubsOwnMachineIsToldWhenItIsClaimed(t *testing.T) {
 	}
 	s.Eventually("env.set", func() bool { return len(a.Calls(hubproto.OpEnvSet)) > 0 })
 }
+
+// A machine of a space without an organization gets the document's providers and templates over the real link, and no
+// value of a secret travels: only names.
+func TestTheProvidersOfTheDocumentOverTheLink(t *testing.T) {
+	s := hubtest.New(t, hubtest.Env("HUB_INSTALLATION", `schemaVersion: 1
+providers:
+  - {id: company-gateway, title: Company gateway, api: openai, baseUrl: "https://llm.example.com/v1", key: "vault:shared/llm/gateway#key", secretEnv: {EXTRA_TOKEN: company-extra-token},
+     models: [{id: code-large, label: Code Large, window: 200000}]}
+providerPresets:
+  - {id: openrouter, hidden: true}
+`))
+	anna := s.SignIn("anna@example.com")
+	space, _ := anna.NewSpace("Дом")
+	a := s.NewAgent(nil)
+	a.Hello.Features = append(append([]string{}, a.Hello.Features...), hubproto.FeatureEnvironment, hubproto.FeatureEnvSetup, hubproto.FeatureEnvProviders,
+		hubproto.FeatureEnvProvidersV2, hubproto.FeatureEnvInstallation, hubproto.FeatureEnvInstallPresets)
+	a.Handle(hubproto.OpEnvSet, func(c hubtest.Call) (any, error) {
+		return hubproto.EnvState{Rev: 1, Hash: c.Str("hash"), Applied: []hubproto.EnvApplied{}}, nil
+	})
+	if r := a.Register(anna.NewCode(space, "dir"), hubproto.ProfileDir, hubproto.ViaCommand); r.Code != 201 {
+		t.Fatalf("register: %s", r)
+	}
+	a.Connect()
+	s.Eventually("env.set", func() bool { return len(a.Calls(hubproto.OpEnvSet)) > 0 })
+	raw, _ := json.Marshal(a.Calls(hubproto.OpEnvSet)[0].Params)
+	var set hubproto.EnvSet
+	if err := json.Unmarshal(raw, &set); err != nil || len(set.Items) != 1 || set.Items[0].ItemID != "builtin-installation-company-gateway" || set.Installation == nil {
+		t.Fatalf("%v: %s", err, raw)
+	}
+	if set.Hash != hubproto.EnvSetHashWith(hubproto.EnvHash(set.Items), set.AppsConsent, set.Links, set.Installation) {
+		t.Error("the agent refuses the list: another hash")
+	}
+	if p := set.Installation.ProviderPresets; len(p) != 1 || p[0].ID != "openrouter" || !p[0].Hidden || set.Installation.Providers[0].State != "sent" {
+		t.Errorf("the block: %+v", set.Installation)
+	}
+	for _, name := range []string{"vault:shared/llm/gateway#key", "company-extra-token", `"window":200000`} {
+		if !strings.Contains(string(raw), name) {
+			t.Errorf("no %s in %s", name, raw)
+		}
+	}
+}

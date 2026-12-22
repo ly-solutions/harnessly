@@ -48,7 +48,7 @@ func TestTheProvidersOfADocument(t *testing.T) {
 		`"key":"company-llm-key","env":["API_TIMEOUT_MS=600000"],"secretEnv":["EXTRA_TOKEN=vault:shared/llm/gateway#extra"],` +
 		`"modelInfo":[{"id":"code-large","label":"Code Large","window":200000,"efforts":["low","medium"],"effortKnown":true,"defaultEffort":"medium","inPrice":2.5,"outPrice":10},` +
 		`{"id":"code-plain","effortKnown":true}],"defaultModel":"code-large",` +
-		`"texts":{"title":{"en":"Company gateway","ru":"Шлюз компании"},"description":{"en":"Models approved for work code"}}}`
+		`"texts":{"title":{"en":"Company gateway","ru":"Шлюз компании"},"description":{"en":"Models approved for work code"}},"order":2}`
 	if string(list[1].Source) != want {
 		t.Errorf("source\n got %s\nwant %s", list[1].Source, want)
 	}

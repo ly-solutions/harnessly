@@ -25,14 +25,14 @@ func SetApplyDelay(d time.Duration) func() {
 
 // DeliveryFor answers whether a hash is the current list of a machine that said hello with the features, over one memo
 // as the screen uses it; forget makes the process one that has not heard from the machine yet.
-func DeliveryFor(t *testing.T, db *store.DB, orgID, spaceID, machineID string, features []string, inst InstallationFunc) (current func(hash string) bool, forget func()) {
+func DeliveryFor(t *testing.T, db *store.DB, orgID, spaceID, machineID string, features []string, inst InstallationFunc, providers ...InstallationProvider) (current func(hash string) bool, forget func()) {
 	t.Helper()
 	ctx := context.Background()
 	o, err := db.S().OrgByID(ctx, orgID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	w, err := loadWorld(ctx, db.S(), o, builtIns{})
+	w, err := loadWorld(ctx, db.S(), o, builtIns{providers: providers})
 	if err != nil {
 		t.Fatal(err)
 	}

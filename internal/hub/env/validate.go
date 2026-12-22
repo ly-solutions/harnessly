@@ -55,7 +55,7 @@ var sourceKeys = map[string][]string{
 	store.CatalogPack: {"from", "repo", "repoUrl", "branch", "path"},
 	// A model provider: the kind of its API, its address, the models offered, the name of the secret with its key, the
 	// plain variables of a launch (NAME=value) and the secret ones (NAME=<the secret's name or vault: reference>).
-	store.CatalogProvider: {"api", "baseUrl", "preset", "models", "key", "env", "secretEnv"},
+	store.CatalogProvider: {"api", "baseUrl", "preset", "models", "key", "env", "secretEnv", "modelInfo", "defaultModel", "texts"},
 }
 
 // objectKeys are the keys whose value is an object of Claude Code's settings.
@@ -243,6 +243,8 @@ var providerRefusals = map[string][2]string{
 	extproviders.ReasonBadAPI:         {"source.api", "Выберите тип API: совместимый с OpenAI или с Anthropic"},
 	extproviders.ReasonBadURL:         {"source.baseUrl", "Адрес начинается с https:// или http:// и содержит имя сервера"},
 	extproviders.ReasonBadModel:       {"source.models", "Название модели — одно слово без пробелов"},
+	extproviders.ReasonBadPreset:      {"source.preset", "Такого шаблона провайдера нет"},
+	extproviders.ReasonBadText:        {"source.texts", "Название — одна строка до 60 символов, описание — одна строка до 300"},
 	extproviders.ReasonBadSecretRef:   {"source.key", "Секрет называют именем в сейфе или ссылкой vault:<путь>#<ключ>"},
 	extproviders.ReasonSecretInSource: {"source.env", "Токен или ключ в окружение не пишут: назовите секрет, в котором он лежит"},
 	extproviders.ReasonBadEnv:         {"source.env", "Переменная пишется ИМЯ=значение: имя из букв, цифр и _, один раз, значение в одну строку"},
@@ -258,6 +260,10 @@ func cleanProvider(raw json.RawMessage) (json.RawMessage, error) {
 			return nil, httpx.Invalid(said[0], said[1])
 		}
 		return nil, httpx.Invalid("source", "Источник провайдера не разобран")
+	}
+	if !extproviders.KnownPreset(src.Preset) {
+		said := providerRefusals[extproviders.ReasonBadPreset]
+		return nil, httpx.Invalid(said[0], said[1])
 	}
 	return json.Marshal(src)
 }

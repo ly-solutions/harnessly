@@ -182,6 +182,8 @@ type Provider struct {
 	ManagedInfo    []hubproto.ModelInfo `json:"managedInfo,omitempty"`
 	ManagedDefault string               `json:"managedDefault,omitempty"`
 	Texts          Texts                `json:"texts,omitzero"`
+	// ManagedOrder is the place among the installation's providers; 0 for any other.
+	ManagedOrder int `json:"managedOrder,omitempty"`
 	// ModelsAt is when the models were last taken from the provider (ms); 0 when they never were.
 	ModelsAt int64 `json:"modelsAt,omitempty"`
 	// Env are the variables the provider adds to the launch of an agent on it (launchenv.go).
