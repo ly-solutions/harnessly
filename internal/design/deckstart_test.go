@@ -116,6 +116,24 @@ func TestSlidesAreMadeFromLayouts(t *testing.T) {
 	}
 }
 
+// Two rows of flex with paddings of their own drift apart: the names stood beside their parts, and the parts were not the
+// shares they said.
+func TestThePartsOfAWholeAndTheirNamesShareOneGrid(t *testing.T) {
+	src, err := newDeckFS.ReadFile("newdeck/layouts/share.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	grid := regexp.MustCompile(`grid-template-columns: minmax\(0, (\d+)fr\) minmax\(0, (\d+)fr\) minmax\(0, (\d+)fr\)`).FindSubmatch(src)
+	if grid == nil || strings.Contains(string(src), "display: flex") {
+		t.Fatalf("the shares are not columns of one grid: %s", src)
+	}
+	for _, share := range grid[1:] {
+		if !strings.Contains(string(src), "‹"+string(share)+"¦") {
+			t.Errorf("a column of %s fr says another number", share)
+		}
+	}
+}
+
 func TestTheFirstSlideTakesTheEmptyOnesPlace(t *testing.T) {
 	l, id := newSlides(t)
 	if _, err := l.CreatePage(id, PageSpec{Title: "Talk"}); err != nil {

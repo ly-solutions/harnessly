@@ -28,8 +28,8 @@ html,body{margin:0;background:var(--deck-bg)}
 .slide .note{font-size:var(--t-note);line-height:1.35;color:var(--mute)}
 .slide .mute{color:var(--mute)}
 .slide .num{font-weight:var(--w-title);letter-spacing:-.045em;line-height:.82;font-variant-numeric:lining-nums tabular-nums}
-/* a unit beside a number: smaller, and spaced as words are */
-.slide .num span{font-size:.45em;letter-spacing:0;margin-left:.12em}
+/* a unit beside a number: smaller, and spaced as words are (the digits before it are set tight) */
+.slide .num span{font-size:.45em;letter-spacing:0;margin-left:.24em}
 .slide svg text{font-family:var(--deck-font)}
 .slide img{display:block;width:100%;height:100%;object-fit:cover}
 .slide [data-image-slot]{overflow:hidden;background:var(--panel)}
