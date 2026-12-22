@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/ly-solutions/harnessly/internal/hubproto"
@@ -21,6 +22,21 @@ type machineConfig struct {
 	Settings   []machineConfOf `json:"settings"`
 	// Providers are the installation's model providers here (cmd/runtime/installation_providers.go).
 	Providers []providerConf `json:"providers,omitempty"`
+	// Checks are the installation's machine checks here (cmd/runtime/machine_checks_custom.go).
+	Checks     []checkConf `json:"checks,omitempty"`
+	NeedsSetup []string    `json:"needsSetup,omitempty"`
+	SetupOff   bool        `json:"setupOff,omitempty"`
+	SetupUnset bool        `json:"setupUnset,omitempty"`
+}
+
+type checkConf struct {
+	ID      string        `json:"id"`
+	Title   hubproto.Text `json:"title,omitzero"`
+	State   string        `json:"state"`
+	Detail  string        `json:"detail,omitempty"`
+	At      int64         `json:"at,omitempty"`
+	Running bool          `json:"running,omitempty"`
+	Fix     bool          `json:"fix,omitempty"`
 }
 
 type providerConf struct {
@@ -60,8 +76,11 @@ func (c *cli) doctorConfig(args []string) error {
 	}
 	provider, one := strings.CutPrefix(key, "providers.")
 	providers := key == "providers" || one
-	if key != "" && !providers && !slices.Contains(hubproto.MachineDefaultKeys, key) {
-		return usageErr("unknown setting %q (there are: machines.%s, providers)", key, strings.Join(hubproto.MachineDefaultKeys, ", machines."))
+	check, oneCheck := strings.CutPrefix(key, "checks.")
+	check = strings.TrimPrefix(check, hubproto.CustomCheckPrefix)
+	checks := key == "checks" || oneCheck
+	if key != "" && !providers && !checks && !slices.Contains(hubproto.MachineDefaultKeys, key) {
+		return usageErr("unknown setting %q (there are: machines.%s, providers, checks)", key, strings.Join(hubproto.MachineDefaultKeys, ", machines."))
 	}
 	raw, err := c.request("GET", "/api/cli/machine/config", nil, nil)
 	if err != nil {
@@ -71,12 +90,17 @@ func (c *cli) doctorConfig(args []string) error {
 	if err := json.Unmarshal(raw, &conf); err != nil {
 		return fail("the runtime answered something else: %v", err)
 	}
+	unsent := len(conf.Checks) == 0 && slices.Contains(conf.NeedsSetup, hubproto.NeedsChecks)
 	if key != "" {
 		conf.Settings = slices.DeleteFunc(conf.Settings, func(s machineConfOf) bool { return s.Key != key })
 		conf.Providers = slices.DeleteFunc(conf.Providers, func(p providerConf) bool { return !providers || one && p.ID != provider })
+		conf.Checks = slices.DeleteFunc(conf.Checks, func(v checkConf) bool { return !checks || oneCheck && v.ID != check })
 	}
 	if one && len(conf.Providers) == 0 {
 		return fail(locale.Pick("the installation has no provider %q for this machine", "у установки нет провайдера %q для этой машины"), provider)
+	}
+	if oneCheck && len(conf.Checks) == 0 && !unsent {
+		return fail(locale.Pick("the installation has no check %q for this machine", "у установки нет проверки %q для этой машины"), check)
 	}
 	if c.json {
 		if key == "" {
@@ -100,7 +124,71 @@ func (c *cli) doctorConfig(args []string) error {
 	for _, p := range conf.Providers {
 		c.out("%s", conf.provider(p))
 	}
+	if key == "" || checks {
+		c.out("%s", conf.checksText(unsent, checks))
+	}
 	return nil
+}
+
+// checksText is the installation's checks with what each said. unsent: the document has some and the machine got none.
+func (m machineConfig) checksText(unsent, asked bool) string {
+	switch {
+	case unsent && m.SetupOff:
+		return "checks\n  " + locale.Pick("state", "состояние") + ": " + m.policyText(m.SetupUnset) + "\n"
+	case unsent:
+		return "checks\n  " + locale.Pick("state", "состояние") + ": " + agentText() + "\n"
+	case len(m.Checks) == 0:
+		if asked && m.Linked {
+			return locale.Pick("the installation declares no checks for this machine\n", "установка не задаёт проверок для этой машины\n")
+		}
+		return ""
+	}
+	var b strings.Builder
+	if asked && m.Source != "" {
+		b.WriteString(locale.Pick("from", "откуда") + ": " + strings.Trim(m.document(), " ()") + "\n")
+	}
+	for _, v := range m.Checks {
+		b.WriteString(strings.TrimRight("checks."+v.ID+"  "+v.Title.In(locale.Pick("en", "ru")), " ") + "\n")
+		b.WriteString("  " + locale.Pick("state", "состояние") + ": " + m.checkState(v) + "\n")
+	}
+	return b.String()
+}
+
+func (m machineConfig) checkState(v checkConf) string {
+	said := ""
+	switch v.State {
+	case "ok":
+		said = locale.Pick("in order", "в порядке")
+	case "failed":
+		said = locale.Pick("not in order", "не в порядке")
+	case "absent":
+		said = locale.Pick("not for this machine, so it is not on the page", "не для этой машины, поэтому её нет на странице")
+	case "unfinished":
+		return locale.Pick("not finished yet; it is on the page when it is", "ещё не закончилась; появится на странице, когда закончится")
+	case "policy":
+		return m.policyText(m.SetupUnset)
+	case "off":
+		return locale.Pick("the runtime of this machine does no setup (RUNTIME_ENV_SETUP=off)", "рантайм этой машины не занимается настройкой (RUNTIME_ENV_SETUP=off)")
+	case "words":
+		return locale.Pick("a built-in check in the installation's words", "встроенная проверка со словами установки")
+	case "hidden":
+		return locale.Pick("a built-in check the installation hides", "встроенная проверка, скрытая установкой")
+	case "unknown":
+		return locale.Pick("this version of harnessly has no such built-in check", "в этой версии harnessly нет такой встроенной проверки")
+	default:
+		return v.State
+	}
+	if v.Detail != "" {
+		said += ": " + v.Detail
+	}
+	if v.At > 0 {
+		age := max(0, time.Since(time.UnixMilli(v.At))).Round(time.Second).String()
+		said += locale.Pick(" ("+age+" ago)", " ("+age+" назад)")
+	}
+	if v.Running {
+		said += locale.Pick(", looking again now", ", сейчас проверяется снова")
+	}
+	return said
 }
 
 // provider is one of the installation's providers with what became of it here.
@@ -127,17 +215,26 @@ func (m machineConfig) providerState(p providerConf) string {
 	case "off":
 		return locale.Pick("switched off by you or for this space; switch it on in Settings → Environment", "выключен вами или для этого пространства; включить: Настройки → Окружение")
 	case "policy":
-		file := cmp.Or(m.PolicyFile, "policy.toml")
-		if p.PolicyUnset {
-			return locale.Pick(file+" has no `setup` line, so the policy does not allow setup. To allow it add: setup = true, then restart harnessly-agent",
-				"в "+file+" нет строки `setup`, поэтому политика не разрешает настройку. Чтобы разрешить, добавьте: setup = true, затем перезапустите harnessly-agent")
-		}
-		return locale.Pick("the policy file of this machine does not allow setup ("+file+")", "файл политики этой машины не разрешает настройку ("+file+")")
+		return m.policyText(p.PolicyUnset)
 	case "agent":
-		return locale.Pick("the agent of this machine is too old for it, or its runtime does no setup (RUNTIME_ENV_SETUP); update harnessly here",
-			"агент этой машины слишком старый, либо рантайм не занимается настройкой (RUNTIME_ENV_SETUP); обновите harnessly здесь")
+		return agentText()
 	}
 	return p.State
+}
+
+// policyText is why nothing that needs `setup` is here; unset: the policy file does not mention it.
+func (m machineConfig) policyText(unset bool) string {
+	file := cmp.Or(m.PolicyFile, "policy.toml")
+	if unset {
+		return locale.Pick(file+" has no `setup` line, so the policy does not allow setup. To allow it add: setup = true, then restart harnessly-agent",
+			"в "+file+" нет строки `setup`, поэтому политика не разрешает настройку. Чтобы разрешить, добавьте: setup = true, затем перезапустите harnessly-agent")
+	}
+	return locale.Pick("the policy file of this machine does not allow setup ("+file+")", "файл политики этой машины не разрешает настройку ("+file+")")
+}
+
+func agentText() string {
+	return locale.Pick("the agent of this machine is too old for it, or its runtime does no setup (RUNTIME_ENV_SETUP); update harnessly here",
+		"агент этой машины слишком старый, либо рантайм не занимается настройкой (RUNTIME_ENV_SETUP); обновите harnessly здесь")
 }
 
 func (m machineConfig) text(s machineConfOf) string {

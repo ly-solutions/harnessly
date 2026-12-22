@@ -6,8 +6,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func runDoctor(t *testing.T, ffmpeg string, args ...string) (string, int) {
@@ -188,6 +190,58 @@ func TestDoctorConfigProviders(t *testing.T) {
 	}
 	if out, code := run("providers.zzz"); code == 0 || !strings.Contains(out, "zzz") {
 		t.Errorf("an unknown provider: %d %s", code, out)
+	}
+}
+
+func TestDoctorConfigChecks(t *testing.T) {
+	answer := ""
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"source":"installation.yaml","hash":"3f9c1a2b","linked":true,"policyFile":"/etc/harnessly/policy.toml","settings":[{"key":"memory","value":"on","from":"machine","variable":"X"}]` + answer + `}`))
+	}))
+	t.Cleanup(srv.Close)
+	run := func(args ...string) (string, int) {
+		env := map[string]string{"HARNESSLY_URL": srv.URL, "HARNESSLY_CLI_TOKEN": "tok"}
+		var out bytes.Buffer
+		code := Run(append([]string{"doctor", "config"}, args...), Env{Getenv: func(k string) string { return env[k] }, Stdout: &out, Stderr: &out, Home: t.TempDir()})
+		return out.String(), code
+	}
+	answer = `,"checks":[{"id":"vpn","title":{"en":"Company VPN","ru":"VPN компании"},"state":"failed","detail":"no tunnel","at":` + strconv.FormatInt(time.Now().Add(-time.Hour).UnixMilli(), 10) +
+		`,"running":true},{"id":"slow","title":{"en":"Slow"},"state":"unfinished"},{"id":"ffmpeg","state":"words"},{"id":"linger","state":"hidden"}],"needsSetup":["checks"]`
+	for lang, wants := range map[string][]string{
+		"en": {"from: installation.yaml, hash 3f9c1a2b\n", "checks.vpn  Company VPN\n  state: not in order: no tunnel (1h0m", " ago), looking again now", "not finished yet", "checks.ffmpeg\n  state: a built-in check in"},
+		"ru": {"checks.vpn  VPN компании\n  состояние: не в порядке: no tunnel (1h0m", " назад)", "ещё не закончилась", "скрытая установкой"},
+	} {
+		t.Setenv("RUNTIME_LOCALE", lang)
+		out, code := run("checks")
+		if code != 0 || strings.Contains(out, "machines.") {
+			t.Errorf("%d %s", code, out)
+		}
+		for _, want := range wants {
+			if !strings.Contains(out, want) {
+				t.Errorf("no %q in\n%s", want, out)
+			}
+		}
+	}
+	t.Setenv("RUNTIME_LOCALE", "en")
+	if out, code := run("checks.vpn", "--json"); code != 0 || !strings.Contains(out, "no tunnel") || strings.Contains(out, `"slow"`) || strings.Contains(out, `"memory"`) {
+		t.Errorf("one check: %d %s", code, out)
+	}
+	if out, code := run("checks.zzz"); code == 0 || !strings.Contains(out, "zzz") {
+		t.Errorf("an unknown check: %d %s", code, out)
+	}
+	for more, want := range map[string]string{
+		`,"needsSetup":["checks"],"setupOff":true,"setupUnset":true`: "/etc/harnessly/policy.toml has no `setup` line",
+		`,"needsSetup":["checks"],"setupOff":true`:                   "does not allow setup (/etc/harnessly/policy.toml)",
+		`,"needsSetup":["checks"]`:                                   "too old",
+		"":                                                           "declares no checks",
+	} {
+		answer = more
+		if out, code := run("checks"); code != 0 || !strings.Contains(out, want) {
+			t.Errorf("%s: %d %s", more, code, out)
+		}
+		if out, _ := run(); strings.Contains(out, want) != (more != "") {
+			t.Errorf("%s, without a key: %s", more, out)
+		}
 	}
 }
 

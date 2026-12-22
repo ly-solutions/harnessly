@@ -40,7 +40,8 @@ doctor config says where this machine keeps the secrets and the memory, whether 
 profile, and why: what the hub's installation declared, the machine's own line, the person's choice, or what a machine does
 by itself. KEY is one of machines.safe, machines.memory, machines.messages, machines.profile, or providers (providers.<id> for one):
 the installation's model providers, with what keeps one out: a secret to put in the safe, your own switch, the policy
-file, an older agent (docs/hub/installation.md).
+file, an older agent; or checks (checks.<id> for one): the installation's machine checks, with what each said last, how long
+ago, and why one did not run. It runs none of them (docs/hub/installation.md).
 `
 
 // harnessly doctor render: the render kit's real check.
