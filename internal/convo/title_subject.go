@@ -182,7 +182,7 @@ var (
 	greetingRE = regexp.MustCompile(`(?i)^(?:привет(?:ствую|ик)?|здравствуй(?:те)?|добр(?:ый|ое|ой)\s+(?:день|вечер|утро|ночи)|hi|hello|hey|good\s+(?:morning|afternoon|evening))` +
 		`(?:\s+(?:всем|там|there|all|everyone|team))?(?:[\s,.!)—–-]+|$)`)
 	urlRE      = regexp.MustCompile(`https?://(?:www\.)?([^\s/)>\]]+)[^\s)>\]]*`)
-	markRE     = regexp.MustCompile("^(?:[#>*+•-]+|\\d+[.)])\\s+")
+	markRE     = regexp.MustCompile(`^(?:[#>*+•-]+|\d+[.)])\s+`)
 	sentenceRE = regexp.MustCompile(`[.!?…](?:\s|$)`)
 )
 
