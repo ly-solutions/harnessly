@@ -800,7 +800,7 @@ func run(ctx context.Context, cfg gate.Config) error {
 	if f.agentCLIs != nil {
 		go f.agentCLIs(ctx)
 	}
-	// A GPT switch left on brings its proxy up again.
+	// The proxy of a GPT switch left on, and of the providers whose chats still run, comes up again.
 	if a := f.core.c.agents; a != nil && a.gpt != nil {
 		a.gpt.Resume()
 		a.gpt.ResumeAccounts()

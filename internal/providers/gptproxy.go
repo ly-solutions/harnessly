@@ -305,16 +305,24 @@ func (g *GPTProxy) offLocked() {
 	g.stopLocked()
 }
 
-// Resume starts the proxy in the background when the switch is on and Codex is signed in: at the start of the runtime.
-// A proxy that does not come up is tried again with the pauses of a crash.
+// extServed: the proxy ran before (its port is saved) and there are OpenAI-compatible providers for it. The agents of
+// their chats outlive the runtime in tmux and still send to that port.
+func (g *GPTProxy) extServed() bool {
+	_, ran := g.savedPort()
+	return ran && len(g.extList()) > 0
+}
+
+// Resume starts the proxy in the background at the start of the runtime: when the switch is on and Codex is signed in,
+// and for the chats of the OpenAI-compatible providers (extServed) without either. A proxy that does not come up is
+// tried again with the pauses of a crash.
 func (g *GPTProxy) Resume() {
-	if !g.Ready() {
+	if !g.Ready() && !g.extServed() {
 		return
 	}
 	go func() {
 		g.mu.Lock()
 		defer g.mu.Unlock()
-		if !g.On() {
+		if !g.On() && !g.extServed() {
 			return
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
