@@ -18,6 +18,8 @@ const MemoryDomain = "harnessly-agent-memory-v1"
 const (
 	MemoryPullPath = "/agent/memory/pull"
 	MemoryPutPath  = "/agent/memory/put"
+	// MemoryProjectsPath names the projects the person has notes of. A hub of before does not serve it.
+	MemoryProjectsPath = "/agent/memory/projects"
 )
 
 // Limits of the memory a hub keeps for a person.
@@ -28,6 +30,8 @@ const (
 	MemoryMaxNotes = 1000
 	// MemoryMaxProjects is the most projects one pull asks for.
 	MemoryMaxProjects = 200
+	// MemoryMaxListed is the most projects the list of projects names: the ones changed last.
+	MemoryMaxListed = 1000
 	// MemoryMaxProject is the longest project id.
 	MemoryMaxProject = 300
 )
@@ -53,6 +57,20 @@ type MemoryPull struct {
 // MemoryNotes is the answer of a pull: every note of those projects, tombstones included.
 type MemoryNotes struct {
 	Notes []MemoryNote `json:"notes"`
+}
+
+// MemoryProject is a project the hub keeps notes of: Notes counts the ones that are there now, UpdatedAt is the last
+// change of any (Unix milliseconds), a removal among them.
+type MemoryProject struct {
+	ID        string `json:"id"`
+	Notes     int    `json:"notes"`
+	UpdatedAt int64  `json:"updatedAt"`
+}
+
+// MemoryProjects is the answer of POST /agent/memory/projects, the project changed last first. The request says nothing:
+// whose projects they are the hub knows.
+type MemoryProjects struct {
+	Projects []MemoryProject `json:"projects"`
 }
 
 // MemoryPut is the body of POST /agent/memory/put: write (or, with Delete, remove) one note. Base is the version the

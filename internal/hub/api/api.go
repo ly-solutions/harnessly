@@ -957,6 +957,7 @@ func New(o Options) (*Hub, error) {
 	if h.cfg.Memory {
 		mux.Handle("POST "+hubproto.MemoryPullPath, httpx.Handler(h.memoryPull))
 		mux.Handle("POST "+hubproto.MemoryPutPath, httpx.Handler(h.memoryPut))
+		mux.Handle("POST "+hubproto.MemoryProjectsPath, httpx.Handler(h.memoryProjects))
 	}
 	if h.History != nil {
 		mux.Handle("POST "+hubproto.HistoryReadPath, httpx.Handler(h.agentHistoryRead))

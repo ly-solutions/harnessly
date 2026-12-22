@@ -64,6 +64,34 @@ func (s Store) MemoryNotes(ctx context.Context, userID string, projects []string
 	return out, rows.Err()
 }
 
+// MemoryProject is a project the person has notes of: how many are there, and when one was changed or removed last.
+type MemoryProject struct {
+	Project   string
+	Notes     int
+	UpdatedAt time.Time
+}
+
+// MemoryProjects are the person's projects with notes or marks of removed ones, the one changed last first.
+func (s Store) MemoryProjects(ctx context.Context, userID string, limit int) ([]MemoryProject, error) {
+	rows, err := s.q.Query(ctx, `SELECT project, SUM(CASE WHEN deleted = 0 THEN 1 ELSE 0 END), MAX(updated_at) AS at
+		FROM memory_notes WHERE user_id = ? GROUP BY project ORDER BY at DESC, project LIMIT ?`, userID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []MemoryProject{}
+	for rows.Next() {
+		var p MemoryProject
+		var at int64
+		if err := rows.Scan(&p.Project, &p.Notes, &at); err != nil {
+			return nil, err
+		}
+		p.UpdatedAt = fromMs(at)
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
 // MemoryNote reads one note; ErrNotFound when there is none.
 func (s Store) MemoryNote(ctx context.Context, userID, project, name string) (MemoryNote, error) {
 	return scanMemory(s.q.QueryRow(ctx, `SELECT `+memoryCols+` FROM memory_notes WHERE user_id = ? AND project = ? AND name = ?`,

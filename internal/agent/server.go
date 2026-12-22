@@ -136,7 +136,7 @@ func (a *Agent) handler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The memory of this machine's person, kept by the hub (docs/hub/memory-sync.md): the same relay token, its own audience.
-	if r.Method == http.MethodPost && (r.URL.RequestURI() == "/memory/pull" || r.URL.RequestURI() == "/memory/put") {
+	if r.Method == http.MethodPost && memoryPaths[r.URL.RequestURI()] != "" {
 		a.memoryRoute(w, r)
 		return
 	}

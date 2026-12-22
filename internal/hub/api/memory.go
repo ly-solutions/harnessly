@@ -90,6 +90,26 @@ func (h *Hub) memoryPull(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// memoryProjects is POST /agent/memory/projects: which projects the machine's person has notes of, so that a new machine
+// knows what to ask for and a synced one what changed.
+func (h *Hub) memoryProjects(w http.ResponseWriter, r *http.Request) error {
+	_, person, err := h.memoryOwner(r)
+	if err != nil {
+		return err
+	}
+	list, err := h.db.S().MemoryProjects(r.Context(), person, hubproto.MemoryMaxListed)
+	if err != nil {
+		return err
+	}
+	out := hubproto.MemoryProjects{Projects: make([]hubproto.MemoryProject, 0, len(list))}
+	for _, p := range list {
+		out.Projects = append(out.Projects, hubproto.MemoryProject{ID: p.Project, Notes: p.Notes, UpdatedAt: store.Ms(p.UpdatedAt)})
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	httpx.WriteJSON(w, http.StatusOK, out)
+	return nil
+}
+
 // memoryPut is POST /agent/memory/put: write or delete one note of the machine's person, if it did not change since the
 // version the machine saw; otherwise the answer is the newer note and nothing is written.
 func (h *Hub) memoryPut(w http.ResponseWriter, r *http.Request) error {

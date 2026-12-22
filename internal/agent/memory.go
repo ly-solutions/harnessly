@@ -2,7 +2,6 @@ package agent
 
 import (
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -32,7 +31,12 @@ func (h *hub) memoryAllowed() bool {
 	return true
 }
 
-// memoryRoute is POST /memory/pull and /memory/put on the loopback.
+// memoryPaths are the hub's endpoints behind the routes of the loopback.
+var memoryPaths = map[string]string{
+	"/memory/pull": hubproto.MemoryPullPath, "/memory/put": hubproto.MemoryPutPath, "/memory/projects": hubproto.MemoryProjectsPath,
+}
+
+// memoryRoute is POST /memory/pull, /memory/put and /memory/projects on the loopback.
 func (a *Agent) memoryRoute(w http.ResponseWriter, r *http.Request) {
 	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	secret := a.sessionSecret()
@@ -58,19 +62,25 @@ func (a *Agent) memoryRoute(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusBadRequest, map[string]string{"error": "body"})
 		return
 	}
-	path := hubproto.MemoryPullPath
-	if r.URL.RequestURI() == "/memory/put" {
-		path = hubproto.MemoryPutPath
-	}
+	path := memoryPaths[r.URL.RequestURI()]
 	var out json.RawMessage
-	err = h.signedCall(r.Context(), hubproto.SignMemory, path, json.RawMessage(raw), &out)
+	status, data, err := h.signedPost(r.Context(), peersTimeout, hubproto.SignMemory, path, json.RawMessage(raw))
+	if err == nil {
+		err = readSigned(status, data, &out)
+	}
 	switch {
-	case errors.Is(err, errPeersNotServed):
+	case status == http.StatusNotFound && path == hubproto.MemoryProjectsPath:
+		reply(w, http.StatusNotImplemented, map[string]string{"error": "the hub does not name the projects it keeps notes of: it is of an earlier version, or keeps no memory"})
+	case status == http.StatusNotFound:
+		// None of these calls has a 404 of its own: the hub does not serve them.
 		reply(w, http.StatusNotImplemented, map[string]string{"error": "the hub does not keep memory (HUB_MEMORY_SYNC is off)"})
 	case err != nil:
 		reply(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 	default:
-		h.audit.Record("memory."+strings.TrimPrefix(path, "/agent/memory/"), true, nil)
+		if path != hubproto.MemoryProjectsPath {
+			// The list of projects is looked at every few minutes and brings no note: the journal would hold little else.
+			h.audit.Record("memory."+strings.TrimPrefix(path, "/agent/memory/"), true, nil)
+		}
 		reply(w, http.StatusOK, out)
 	}
 }
