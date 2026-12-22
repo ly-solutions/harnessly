@@ -28,7 +28,7 @@ import ProviderCard, {
   PROVIDER_CARD_STATE,
   type ProviderCardState,
 } from '@/next/features/limits/provider-card';
-import { API_PROFILE, profileLimitsOf, type MachineLimits } from '@/next/features/limits/model';
+import { apiLimitsOf, type MachineLimits } from '@/next/features/limits/model';
 import { FormError, SegControl, SetButton } from '@/next/features/settings/rows';
 import { plural, t } from '@/next/i18n';
 import Icon from '@/next/ui/icon';
@@ -134,6 +134,8 @@ interface IExtProvidersSectionProps {
   focusPreset?: string;
   /** The machine's limits: a provider whose vendor tells the balance of a key shows it in its row. */
   limits?: MachineLimits | null;
+  /** What a connected provider's account has left, spelled out under its card. */
+  account?: (provider: IExtProvider) => ReactNode;
   /** What each account spent (the machine's report), by spendKey; absent or null while unknown. */
   spend?: AccountSpendMap | null;
   /** What each provider does now, by its id: the titles of the features given to it. null: not known yet. */
@@ -705,7 +707,7 @@ const CardMenu = ({ provider, onAnother, onOpen }: ICardMenuProps) => {
 
 interface IConnectedCardProps extends Pick<
   IExtProvidersSectionProps,
-  'onSave' | 'onRemove' | 'onDefault' | 'onCheck' | 'onRefresh' | 'limits' | 'spend'
+  'onSave' | 'onRemove' | 'onDefault' | 'onCheck' | 'onRefresh' | 'limits' | 'account' | 'spend'
 > {
   provider: IExtProvider;
   /** What of this card is open; null: closed. */
@@ -734,16 +736,14 @@ const ConnectedCard = ({
   launch,
   anotherOf,
   limits,
+  account,
   spend,
   onOpen,
   onAdd,
   ...actions
 }: IConnectedCardProps) => {
   const shown = usePresence(open, FOLD_EXIT_MS);
-  const own =
-    limits && provider.preset
-      ? profileLimitsOf(limits, `${API_PROFILE}${provider.preset}`, provider.id)
-      : null;
+  const own = limits ? apiLimitsOf(limits, provider.id) : null;
   const toggle = () =>
     onOpen(open?.k === 'edit' ? null : { k: 'edit', id: provider.id, mode: EDIT_MODE.edit });
   let state: ProviderCardState = PROVIDER_CARD_STATE.on;
@@ -788,6 +788,7 @@ const ConnectedCard = ({
       onOpen={toggle}
       onAction={() => onOpen({ k: 'edit', id: provider.id, mode: EDIT_MODE.key })}
     >
+      {fold === null && provider.hasKey && account?.(provider)}
       {fold?.k === 'edit' && (
         <Fold state={shown.state}>
           <EditForm
@@ -866,6 +867,7 @@ const ExtProvidersSection = ({
   focusId,
   focusPreset,
   limits,
+  account,
   spend,
   usage,
   onAdd,
@@ -984,6 +986,7 @@ const ExtProvidersSection = ({
             launch={state.launch && provider.api === EXT_API.anthropic}
             anotherOf={state.accounts ? presetOf(provider) : null}
             limits={limits}
+            account={account}
             spend={spend}
             onOpen={setOpen}
             onAdd={added}

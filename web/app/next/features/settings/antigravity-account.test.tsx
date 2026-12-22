@@ -34,11 +34,12 @@ describe('Antigravity in providers', () => {
   it('shows native sign-in instructions or reported status, not a key form', () => {
     const { rerender } = render(<AntigravityAccount agent={agent} />);
     expect(screen.getByText('agy acp --login')).toBeTruthy();
-    rerender(<AntigravityAccount agent={{ ...agent, status: 'missing' }} />);
+    rerender(<AntigravityAccount agent={{ ...agent, status: 'missing' }} usage="its limits" />);
     expect(screen.queryByText('agy acp --login')).toBeNull();
     expect(screen.getByText(/1\.5\.21/)).toBeTruthy();
-    rerender(<AntigravityAccount agent={{ ...agent, status: 'ready' }} />);
-    expect(screen.getByText(t('next.settings.antigravity.quotaUnavailable'))).toBeTruthy();
+    expect(screen.queryByText('its limits')).toBeNull();
+    rerender(<AntigravityAccount agent={{ ...agent, status: 'ready' }} usage="its limits" />);
+    expect(screen.getByText('its limits')).toBeTruthy();
   });
 
   it('shows an Install button when Antigravity CLI is missing and onInstall is provided', () => {

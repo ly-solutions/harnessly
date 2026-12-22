@@ -4,7 +4,7 @@
 // drawn; an agent that reports nothing gets a chip with a dash and says so in the card. The card stays while the
 // pointer travels to it (ui/use-hover-intent.ts) and a click pins it. A machine that pays Claude by the API has no
 // subscription windows: its chip tells what Claude cost today, «$4,27 сегодня», and its card the models it went to.
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import LoadFailed, { LOAD_FAILED_SIZE } from '@/next/ui/load-failed';
 import { usd } from '@/next/features/manage/format';
 import {
@@ -30,6 +30,7 @@ import {
   type WindowKind,
 } from '@/next/features/limits/model';
 import LimitsLine from '@/next/features/limits/limits-line';
+import { useNow } from '@/next/features/limits/use-now';
 import CtxCard from '@/next/features/composer/ctx-card';
 import { t } from '@/next/i18n';
 import Icon from '@/next/ui/icon';
@@ -39,17 +40,6 @@ import { useGlide } from '@/next/ui/use-glide';
 import '@/next/styles/limits.css';
 
 const EXIT_MS = 220;
-/** The card's times are minutes: they move once in this long. */
-const TICK_MS = 30_000;
-
-export const useNow = (): number => {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), TICK_MS);
-    return () => window.clearInterval(timer);
-  }, []);
-  return now;
-};
 
 interface IGaugeProps {
   kind: WindowKind;

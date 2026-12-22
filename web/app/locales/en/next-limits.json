@@ -3,7 +3,6 @@
   "next.limits.pool": "Claude and GPT",
   "next.limits.startWith": "New chat with {cli}",
   "next.limits.usageDetail": "{window} · {left}% left · {used}% used",
-  "next.limits.noReading": "No usage data yet",
   "next.limits.resetDue": "Reset passed, waiting for an update",
   "next.limits.aria": "{provider} limits: {summary}",
   "next.limits.title": "{provider} limits",
@@ -97,5 +96,17 @@
   "next.limits.pop.least": "left · {window}",
   "next.limits.pop.resetAt": "resets {at}",
   "next.limits.spend.rest": "Others",
-  "next.limits.spend.chat": "this chat {sum}"
+  "next.limits.spend.chat": "this chat {sum}",
+  "next.limits.unknown": "Not known: the provider told neither what is left nor the reset",
+  "next.limits.otherMachines": "On other machines",
+  "next.limits.machineOff": "offline, the last known data",
+  "next.limits.ask.do": "Refresh",
+  "next.limits.ask.wait": "The provider was asked just now. You can refresh in {span}",
+  "next.limits.ask.noAnswer": "The provider did not answer",
+  "next.limits.ask.noAnswerWait": "The provider did not answer. You can ask again in {span}",
+  "next.limits.ask.expired": "The sign-in token has expired: Claude Code renews it when a chat starts",
+  "next.limits.ask.none": "This account cannot be asked: the provider does not tell its limits",
+  "next.limits.ask.failed": "The machine did not answer, or it runs an older version",
+  "next.limits.readAt": "Read {at}",
+  "next.limits.readStale": "No fresh data, the last: {at}"
 }

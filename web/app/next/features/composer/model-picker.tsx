@@ -51,7 +51,7 @@ import {
   type PermissionMode,
 } from '@/next/protocol/v2';
 import Icon from '@/next/ui/icon';
-import { useNow } from '@/next/features/limits/limits-chip';
+import { useNow } from '@/next/features/limits/use-now';
 import {
   clockOf,
   leftOf,

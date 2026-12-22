@@ -20,7 +20,7 @@ import {
   type ProviderLimits,
   type WindowKind,
 } from '@/next/features/limits/model';
-import { useNow } from '@/next/features/limits/limits-chip';
+import { useNow } from '@/next/features/limits/use-now';
 import { t } from '@/next/i18n';
 import '@/next/styles/limits.css';
 

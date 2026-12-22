@@ -6,7 +6,7 @@
 import { memo, useLayoutEffect, useRef } from 'react';
 import CtxCard from '@/next/features/composer/ctx-card';
 import { ofModel, runsOutLine, slotsOf, type ISlot } from '@/next/features/limits/limits-brief';
-import { useNow } from '@/next/features/limits/limits-chip';
+import { useNow } from '@/next/features/limits/use-now';
 import {
   LEVEL,
   WINDOW,

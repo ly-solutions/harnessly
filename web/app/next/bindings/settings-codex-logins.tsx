@@ -2,7 +2,8 @@
 // login that runs in its own home. A change goes to the machine first; the list shown is the one it answers with.
 import { useCallback, useEffect, useState } from 'react';
 import { refusalOf } from '@/next/bindings/settings-changes';
-import { useMachineLimits } from '@/next/bindings/use-limits';
+import { AccountLimits } from '@/next/bindings/account-limits';
+import { refreshLimits, useKnownLimits, type TKnownLimits } from '@/next/bindings/use-limits';
 import { useLoginFlow } from '@/next/bindings/settings-credentials';
 import LoginPanel from '@/next/features/accounts/login-panel';
 import {
@@ -15,7 +16,6 @@ import {
   type ICodexLogins,
 } from '@/next/features/settings/codex-logins-api';
 import CodexLoginsGroup, { CodexLoginCard } from '@/next/features/settings/codex-logins-group';
-import { CodexUsage } from '@/next/features/settings/codex-usage';
 import { SetButton } from '@/next/features/settings/rows';
 import { useMachine } from '@/next/stores/machines';
 import { goTo, HOME } from '@/next/routes/routes';
@@ -27,8 +27,7 @@ import {
 } from '@/next/stores/new-chat';
 import { firstChoice, pickerAgents, withModel, type IPickerAgent } from '@/next/features/composer/agents';
 import { readLastChoice } from '@/next/features/composer/start-choice';
-import type { ProviderLimits } from '@/next/features/limits/model';
-import { profileLimitsOf, type MachineLimits } from '@/next/features/limits/model';
+import { profileLimitsOf } from '@/next/features/limits/model';
 import { isRefused, type TAnswerOutcome } from '@/next/features/settings/platform-answer';
 import { t } from '@/next/i18n';
 import type { AgentAccount, MachineId } from '@/next/protocol/v2';
@@ -37,11 +36,11 @@ import { noteCodexMain } from '@/next/stores/codex-main';
 export const CodexAccountUsage = ({
   machine,
   profile,
-  limits,
+  known,
 }: {
   machine: MachineId;
   profile?: string;
-  limits: ProviderLimits | null;
+  known: TKnownLimits;
 }) => {
   const view = useMachine(machine);
   const routes = pickerAgents(view?.machine.agents ?? []).filter(
@@ -61,18 +60,15 @@ export const CodexAccountUsage = ({
     newChatChoiceStore.set({ machine, choice });
     goTo(HOME);
   };
+  const own = known ? (profile ? profileLimitsOf(known, profile) : known.codex) : null;
   return (
-    <CodexUsage limits={limits}>
-      {routes.length > 0 && (
-        <div className="hx-codex-usage__actions">
-          {routes.map((a) => (
-            <SetButton key={a.provider} tone="ghost" onClick={() => start(a)}>
-              {t('next.limits.startWith', { cli: a.provider === 'codex' ? 'Codex CLI' : 'Claude Code' })}
-            </SetButton>
-          ))}
-        </div>
-      )}
-    </CodexUsage>
+    <AccountLimits machine={machine} account={profile ?? 'codex'} limits={own} loading={known === undefined}>
+      {routes.map((a) => (
+        <SetButton key={a.provider} tone="ghost" onClick={() => start(a)}>
+          {t('next.limits.startWith', { cli: a.provider === 'codex' ? 'Codex CLI' : 'Claude Code' })}
+        </SetButton>
+      ))}
+    </AccountLimits>
   );
 };
 
@@ -84,13 +80,17 @@ const accountOf = (login: ICodexLogin): AgentAccount =>
 interface ICodexLoginRowProps {
   machine: MachineId;
   login: ICodexLogin;
-  /** The machine's limits; null while it has not said. */
-  limits: MachineLimits | null;
+  known: TKnownLimits;
   reload: () => Promise<void>;
 }
 
-const CodexLoginRow = ({ machine, login, limits, reload }: ICodexLoginRowProps) => {
-  const onChanged = useCallback(() => void reload(), [reload]);
+const CodexLoginRow = ({ machine, login, known, reload }: ICodexLoginRowProps) => {
+  const { profile } = login;
+  // The machine asks for a new sign-in's limits by itself; the page takes them as they come.
+  const onChanged = useCallback(
+    () => void reload().then(() => refreshLimits(machine, [profile]).catch(() => undefined)),
+    [reload, machine, profile],
+  );
   const flow = useLoginFlow(machine, 'codex', login.id, onChanged);
   const change = async <T,>(res: Promise<TAnswerOutcome<T>>) => {
     const got = await res;
@@ -109,11 +109,7 @@ const CodexLoginRow = ({ machine, login, limits, reload }: ICodexLoginRowProps) 
       onLogout={flow.onLogout}
       left={
         login.account !== '' ? (
-          <CodexAccountUsage
-            machine={machine}
-            profile={login.profile}
-            limits={limits ? profileLimitsOf(limits, login.profile) : null}
-          />
+          <CodexAccountUsage machine={machine} profile={profile} known={known} />
         ) : undefined
       }
     >
@@ -131,7 +127,7 @@ const CodexLoginRow = ({ machine, login, limits, reload }: ICodexLoginRowProps) 
 };
 
 export const CodexLogins = ({ machine }: { machine: MachineId }) => {
-  const limits = useMachineLimits(machine);
+  const known = useKnownLimits(machine);
   // null: not read yet (or the machine has no such list: an older runtime). Nothing is drawn until it is read.
   const [box, setBox] = useState<{ machine: MachineId; got: ICodexLogins } | null>(null);
 
@@ -170,7 +166,7 @@ export const CodexLogins = ({ machine }: { machine: MachineId }) => {
         return null;
       }}
       renderLogin={(login) => (
-        <CodexLoginRow key={login.id} machine={machine} login={login} limits={limits} reload={reload} />
+        <CodexLoginRow key={login.id} machine={machine} login={login} known={known} reload={reload} />
       )}
     />
   );

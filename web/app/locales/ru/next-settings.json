@@ -48,7 +48,6 @@
   "next.settings.antigravity.login-required": "Вход не выполнен",
   "next.settings.antigravity.unavailable": "На этой машине Antigravity недоступен.",
   "next.settings.antigravity.login": "Для входа через Google выполните на этой машине:",
-  "next.settings.antigravity.quotaUnavailable": "Antigravity показывает расход контекста в чате. Остаток квоты аккаунта здесь недоступен.",
   "next.settings.choice.antigravity.permissionMode.request-review": "Спрашивать перед действием",
   "next.settings.choice.antigravity.permissionMode.auto": "Авто",
   "next.settings.choice.antigravity.permissionMode.plan": "Только план",

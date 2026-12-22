@@ -56,6 +56,10 @@ All notable changes to this project are documented here. The format follows
 - `POST /agent/memory/projects`: the projects a machine's person has notes of, with their count and last change.
 - The hub's rollout switch `providers-shared`, and with it `connections-shared`, is on when no row speaks. A row with
   `enabled = false` keeps its machines apart, as before.
+- The limits of every connected account in Settings: each window of Claude, of every sign-in of Codex, of Antigravity and
+  of the providers by API that tell them, with what is used, the reset as a span and as a moment, when it was read, and
+  «not known» where the provider tells nothing. The person's other machines are listed by name. «Refresh» and a new
+  sign-in ask the provider at once and within its pace (`POST <platform api>/limits/refresh`).
 - «Что нового» as slides: one card per feature, leafed to the right by a swipe, the arrows or the arrow keys,
   the untold ones first and marked «Новое», a few told ones after them. Every entry is a file of its own in
   `web/app/next/features/whats-new/entries/` with both languages side by side, so two branches that each add one merge

@@ -1,16 +1,17 @@
 // The agent's limits for the composer's chip: asked for when the chat opens and every minute while the page is visible
 // (they move slowly; the machine itself reads them about as often). The last good answer is kept through a stumble, so
 // a failed ask changes nothing for a machine that has answered once.
-import { useEffect } from 'react';
-import { createKeyedStore, useKey } from '@/next/core/store';
+import { useCallback, useEffect, useState } from 'react';
+import { createKeyedStore, sameItems, useAll, useKey } from '@/next/core/store';
 import { useLinkRestored } from '@/next/stores/connection';
 import { useDayStartHour } from '@/next/stores/me';
-import { loadMachineLimits } from '@/next/features/limits/api';
+import { askLimits, loadMachineLimits } from '@/next/features/limits/api';
 import {
   modelLimits,
   otherLimitsOf,
   limitsOfOwner,
   readLimitsOf,
+  type IAsked,
   type LimitsOwner,
   type LimitsView,
   type MachineLimits,
@@ -83,6 +84,60 @@ export const useMachineLimits = (machine: MachineId | null): MachineLimits | nul
   const entry = useKey(entries, machine);
   useLimitsAsked(machine);
   return entry?.limits ?? null;
+};
+
+/** What is known of a machine's limits; undefined until its first answer (or the hub's word of it), good or not. */
+export type TKnownLimits = MachineLimits | null | undefined;
+
+const knownOf = (entry: IEntry | undefined): TKnownLimits => (entry ? entry.limits : undefined);
+
+/** useMachineLimits that tells «has not answered yet» from «has none». */
+export const useKnownLimits = (machine: MachineId | null): TKnownLimits => {
+  const entry = useKey(entries, machine);
+  useLimitsAsked(machine);
+  return knownOf(entry);
+};
+
+/** What is known of several machines' limits, whether they answer now or not; it asks none (LimitsAsked does). */
+export const useFleetLimits = (machines: readonly MachineId[]): ReadonlyMap<MachineId, TKnownLimits> => {
+  const list = useAll(entries, (store) => machines.map((m) => knownOf(store.get(m))), sameItems);
+  return new Map(machines.map((m, i) => [m, list[i]]));
+};
+
+/** Keeps one machine's limits asked while it is on the page: a list of machines has one for each that can answer. */
+export const LimitsAsked = ({ machine }: { machine: MachineId }) => {
+  useLimitsAsked(machine);
+  return null;
+};
+
+/** Has the machine read these accounts now (a press, a new sign-in) and takes what it has after it. */
+export const refreshLimits = async (machine: MachineId, accounts: readonly string[]): Promise<IAsked[]> => {
+  try {
+    return await askLimits(machine, accounts);
+  } finally {
+    await ask(machine);
+  }
+};
+
+/** «Обновить» of one account: whether it is being asked, and what became of the last press. */
+export const useLimitsRefresh = (machine: MachineId, account: string) => {
+  const of = `${machine}\n${account}`;
+  const [box, setBox] = useState<{ of: string; busy: boolean; said: IAsked | 'failed' | null }>({
+    of,
+    busy: false,
+    said: null,
+  });
+  const onRefresh = useCallback(() => {
+    const put = (busy: boolean, said: IAsked | 'failed' | null) => setBox({ of, busy, said });
+    put(true, null);
+    void refreshLimits(machine, [account]).then(
+      (all) => put(false, all.find((a) => a.key === account) ?? 'failed'),
+      () => put(false, 'failed'),
+    );
+  }, [machine, account, of]);
+  return box.of === of
+    ? { busy: box.busy, said: box.said, onRefresh }
+    : { busy: false, said: null, onRefresh };
 };
 
 /** Null while the first answer has not come: the chip is not drawn before it knows what to say. */

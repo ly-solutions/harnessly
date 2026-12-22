@@ -184,6 +184,10 @@ renews it when it next runs) or `none` (no sign-in, or the provider tells no lim
 numbers of the last account are dropped and the new one is asked at once; a sign-in made in a terminal is noticed by the
 time of its file.
 
+In Settings each account has its windows under its card, on the page of its provider, with the reset in the person's own
+time zone. The group «On other machines» lists the same provider's accounts on the person's other machines by the
+machine's name; one that is offline shows what the hub last heard of it and cannot be refreshed.
+
 ### The news of Codex resets
 
 OpenAI sometimes gives everybody their Codex limits back outside the schedule. It says so in posts of the Codex team on

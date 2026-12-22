@@ -3,7 +3,6 @@
   "next.limits.pool": "Claude и GPT",
   "next.limits.startWith": "Новый чат через {cli}",
   "next.limits.usageDetail": "{window} · осталось {left}% · использовано {used}%",
-  "next.limits.noReading": "Нет данных о лимитах",
   "next.limits.resetDue": "Срок сброса прошёл, ждём обновления",
   "next.limits.aria": "Лимиты {provider}: {summary}",
   "next.limits.title": "Лимиты {provider}",
@@ -101,5 +100,17 @@
   "next.limits.pop.least": "осталось · {window}",
   "next.limits.pop.resetAt": "сброс в {at}",
   "next.limits.spend.rest": "Остальные",
-  "next.limits.spend.chat": "этот чат {sum}"
+  "next.limits.spend.chat": "этот чат {sum}",
+  "next.limits.unknown": "Неизвестно: провайдер не сообщил ни остатка, ни сброса",
+  "next.limits.otherMachines": "На других машинах",
+  "next.limits.machineOff": "не в сети, последние известные данные",
+  "next.limits.ask.do": "Обновить",
+  "next.limits.ask.wait": "Провайдера только что спрашивали. Обновить можно через {span}",
+  "next.limits.ask.noAnswer": "Провайдер не ответил",
+  "next.limits.ask.noAnswerWait": "Провайдер не ответил. Спросить снова можно через {span}",
+  "next.limits.ask.expired": "Ключ входа устарел: Claude Code обновит его, когда запустится чат",
+  "next.limits.ask.none": "Этот аккаунт спросить нельзя: провайдер не сообщает его лимиты",
+  "next.limits.ask.failed": "Машина не ответила или на ней старая версия",
+  "next.limits.readAt": "Прочитано {at}",
+  "next.limits.readStale": "Нет свежих данных, последние: {at}"
 }
