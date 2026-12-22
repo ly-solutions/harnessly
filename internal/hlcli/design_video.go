@@ -434,6 +434,11 @@ func (c *cli) videoFrame(args []string) error {
 		return err
 	}
 	for _, fr := range out.Frames {
+		if on["sheet"] {
+			// One picture of the whole scene, not the frame at its start.
+			c.out("sheet\t%s\n", fr.Path)
+			continue
+		}
 		c.out("%s\t%s\n", msText(fr.T), fr.Path)
 	}
 	return nil

@@ -154,7 +154,7 @@ func (p *cdpPipe) sendLong(method string, params map[string]any, session string,
 		p.mu.Lock()
 		delete(p.pending, id)
 		p.mu.Unlock()
-		return nil, errors.New("CDP timeout: " + method)
+		return nil, fmt.Errorf("%w: %s", errCDPTimeout, method)
 	}
 }
 

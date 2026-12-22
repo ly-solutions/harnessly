@@ -70,6 +70,10 @@ All notable changes to this project are documented here. The format follows
 - A greeting or a hint the login shell prints (Ubuntu's note about sudo in a new home) is no longer taken for a part of
   the PATH, which made installed agents look missing.
 - The iOS app builds again: the push plugin imports the Swift bridge by its real name.
+- Video: a render survives a browser that gives no answer to one picture (the scene is opened again, and a second failure
+  names the scene, the moment and the machine's load); the check's warning of a block outside the frame names the camera as
+  a possible cause; `design video frame --sheet` no longer marks its picture `0s`; `design video guide motion` has a whole
+  scene to start from, and `guide check` says how long `render --wait` holds the command.
 - An agent's `preview_console` shows the console and the errors of an app's window; the window's sandbox and policy are
   as they were (docs/build-apps/06-debugging.md).
 - Marks drawn over a board and not sent stayed on it with no way to remove them outside the drawing mode: while they are

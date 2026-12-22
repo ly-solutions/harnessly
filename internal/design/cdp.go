@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"sync"
 	"time"
@@ -25,6 +26,9 @@ type cdpReply struct {
 	result map[string]any
 	err    error
 }
+
+// errCDPTimeout: the browser gave no answer in the call's time.
+var errCDPTimeout = errors.New("CDP timeout")
 
 type cdpPipe struct {
 	in io.WriteCloser
@@ -160,7 +164,7 @@ func (p *cdpPipe) send(method string, params map[string]any, session string) (ma
 		p.mu.Lock()
 		delete(p.pending, id)
 		p.mu.Unlock()
-		return nil, errors.New("CDP timeout: " + method)
+		return nil, fmt.Errorf("%w: %s", errCDPTimeout, method)
 	}
 }
 

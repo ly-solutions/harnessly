@@ -323,7 +323,7 @@ func videoWalk(ctx context.Context, tab *deckTab, sc VideoScene, f VideoFormat) 
 				if outside[block] > videoWalkOutside && !reported[a.Code+block] {
 					reported[a.Code+block] = true
 					out = append(out, VideoCheckIssue{Scene: sc.ID, Format: &f, At: &at, Block: a.Block, Code: a.Code, Level: VideoCheckWarn,
-						Msg: locale.Pick("A block stays outside the frame for over a second", "Блок больше секунды остаётся за кадром")})
+						Msg: locale.Pick("A block stays outside the frame for over a second", "Блок больше секунды остаётся за кадром") + videoCameraHint()})
 				}
 			}
 		}
@@ -438,6 +438,12 @@ func videoAudits(raw any) []videoAudit {
 	return out
 }
 
+// videoCameraHint names the cause that is not the block's own place: a move of the wrapper that holds the scene.
+func videoCameraHint() string {
+	return locale.Pick(". A camera may have pushed it out: a scale or a shift of the wrapper around the scene",
+		". Его могла вытолкнуть камера: масштаб или сдвиг обёртки, в которой лежит сцена")
+}
+
 // videoAuditMsg words a finding of the runtime for a person.
 func videoAuditMsg(code string, px int, detail string) string {
 	switch code {
@@ -446,7 +452,7 @@ func videoAuditMsg(code string, px int, detail string) string {
 	case VideoCheckOverflow:
 		return locale.Pick("Text overflows its box at the scene's end", "Текст не помещается в свой блок к концу сцены")
 	case VideoCheckOffscreen:
-		return locale.Pick("A block is outside the frame at the scene's end", "Блок выходит за кадр к концу сцены")
+		return locale.Pick("A block is outside the frame at the scene's end", "Блок выходит за кадр к концу сцены") + videoCameraHint()
 	}
 	n := strconv.Itoa(px)
 	return locale.Pick("Text of "+n+" px in 9:16: under 28 px is hard to read on a phone", "Текст "+n+" px в 9:16: мельче 28 px на телефоне не прочесть")
