@@ -676,7 +676,7 @@ func (s *Server) toDevice(ss *session, m Msg) {
 // ServeExec is the wrapper's socket (the caller checks the cli-token): one command, start to exit.
 func (s *Server) ServeExec(w http.ResponseWriter, r *http.Request) {
 	s.init()
-	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true, CompressionMode: websocket.CompressionDisabled})
+	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{CompressionMode: websocket.CompressionDisabled})
 	if err != nil {
 		return
 	}
