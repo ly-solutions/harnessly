@@ -1,14 +1,20 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { IVoiceState } from '@/next/features/voice-live/api';
+import { flush } from '@/next/core/store';
 import type { MachineId } from '@/next/protocol/v2';
+import { noteVoiceLogin, useVoiceLoginAsk } from '@/next/stores/voice-login';
 
 vi.mock('@/next/i18n', () => ({ t: (key: string) => key }));
-const toasts = vi.hoisted(() => ({ list: [] as { text: string; action?: string }[] }));
+const toasts = vi.hoisted(() => ({
+  list: [] as { text: string; action?: string }[],
+  run: undefined as (() => void) | undefined,
+}));
 vi.mock('@/next/ui/toast', () => ({
-  toast: (text: string, o: { action?: { label: string } } = {}) => {
+  toast: (text: string, o: { action?: { label: string; onClick: () => void } } = {}) => {
     toasts.list.push({ text, action: o.action?.label });
+    toasts.run = o.action?.onClick;
     return () => undefined;
   },
 }));
@@ -93,6 +99,18 @@ describe('VoiceLive', () => {
       action: 'next.chatgpt.voice.signIn',
     });
     expect(document.querySelector('.hx-voice')).toBeNull();
+    // The sign-in of Codex, in place; once it is made the button works without a reload of the page.
+    act(() => {
+      toasts.run?.();
+      flush();
+    });
+    expect(renderHook(() => useVoiceLoginAsk()).result.current).toEqual({ machine: 'm1', why: 'missing' });
+    state.current = base;
+    await act(async () => {
+      noteVoiceLogin('m1');
+      flush();
+    });
+    expect(screen.getByRole('button', { name: 'next.chatgpt.voice.button' })).toBeTruthy();
   });
 });
 

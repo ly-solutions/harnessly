@@ -19,6 +19,14 @@ describe('the speech keys the runtime lists', () => {
     expect(readSpeechKeys({ keys, chatgpt: 'yes' }).chatgpt).toBe(false);
   });
 
+  it('reads whose sign-in it is, when the runtime says', () => {
+    const keys = { openai: none, yandex: none, 'yandex-folder': none };
+    const chatgptAccount = { email: 'person@example.org', plan: 'plus' };
+    expect(readSpeechKeys({ keys, chatgpt: true, chatgptAccount }).chatgptAccount).toEqual(chatgptAccount);
+    expect(readSpeechKeys({ keys, chatgpt: false, chatgptAccount: null }).chatgptAccount).toBeNull();
+    expect(readSpeechKeys({ keys, chatgpt: true }).chatgptAccount).toBeNull();
+  });
+
   it('refuses an answer that is not the list or whose tail is not a tail', () => {
     expect(() => readSpeechKeys({})).toThrow();
     expect(() => readSpeechKeys({ keys: { openai: none, yandex: none } })).toThrow();

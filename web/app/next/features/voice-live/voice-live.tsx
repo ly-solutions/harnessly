@@ -33,6 +33,7 @@ import {
 } from '@/next/features/voice-live/use-voice-call';
 import type { ConvId, MachineId } from '@/next/protocol/v2';
 import { useVoiceMascot } from '@/next/stores/me';
+import { openVoiceLogin } from '@/next/stores/voice-login';
 import { goTo, ROUTE } from '@/next/routes/routes';
 import VoiceQuick, { QUICK_KIND } from '@/next/features/voice-quick/voice-quick';
 import { RoundButton } from '@/next/ui/button';
@@ -205,7 +206,9 @@ const VoiceLive = ({
         tone: 'warning',
         action: {
           label: t(st.subscription ? 'next.chatgpt.voice.signIn' : 'next.chatgpt.voice.settings'),
-          onClick: () => goTo({ kind: ROUTE.settings, section: st.subscription ? 'models' : 'voice' }),
+          // The talk runs on the sign-in of Codex: the ChatGPT card of the settings signs in only the plain chat.
+          onClick: () =>
+            st.subscription ? openVoiceLogin(machine) : goTo({ kind: ROUTE.settings, section: 'voice' }),
         },
       });
       return;

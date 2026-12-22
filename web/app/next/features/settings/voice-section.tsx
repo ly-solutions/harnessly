@@ -13,7 +13,7 @@ import {
   originOf,
 } from '@/next/features/settings/voice-api';
 import DictionaryGroup from '@/next/features/settings/dictionary-group';
-import { engineChoices } from '@/next/features/settings/voice-engines';
+import { accountText, engineChoices } from '@/next/features/settings/voice-engines';
 import type { SpeechKeys } from '@/next/features/providers/speech-keys';
 import { t } from '@/next/i18n';
 import type { VoiceEngineId, VoiceSettings, VoiceWord } from '@/next/stores/me';
@@ -45,6 +45,8 @@ export interface IVoiceSectionProps {
   speechKeys: SpeechKeys | null;
   voiceBusy: boolean;
   onVoiceEngine: (engine: VoiceEngineId) => void;
+  /** Opens the machine's sign-in to ChatGPT, which the plan's model runs on. */
+  onChatGPTLogin: () => void;
   /** Whether the ChatGPT plan's model gets the recording while the person speaks. */
   onLive: (live: boolean) => void;
   /** Saves the whole dictionary; resolves with the reason in words, null when kept. */
@@ -69,6 +71,20 @@ const stateText = (engine: IVoiceEngine): string => {
   if (engine.state === 'failed') return t('next.settings.voice.failed', { error: engine.error });
   if (engine.state === 'ready') return t('next.settings.voice.ready');
   return t('next.settings.voice.idle');
+};
+
+/** What the row of the ChatGPT sign-in says under it: why this one is asked for, and what recognizes without it. */
+const loginHint = (keys: SpeechKeys, engine: IVoiceEngine | null): string => {
+  if (keys.chatgpt)
+    return t(
+      keys.chatgptAccount?.plan === 'free'
+        ? 'next.voice.login.noPlan'
+        : 'next.settings.voice.chatgptLogin.onHint',
+    );
+  const here = engine?.engine === 'builtin' && engine.builtin && engine.state === 'ready';
+  return t(
+    here ? 'next.settings.voice.chatgptLogin.offHintHere' : 'next.settings.voice.chatgptLogin.offHint',
+  );
 };
 
 /** A download size as the person reads it: «190 МБ», «0,6 ГБ». */
@@ -185,6 +201,7 @@ const VoiceSection = ({
   speechKeys,
   voiceBusy,
   onVoiceEngine,
+  onChatGPTLogin,
   onLive,
   onWords,
   onDevice,
@@ -224,6 +241,24 @@ const VoiceSection = ({
           busy={voiceBusy}
           onPick={(value) => onVoiceEngine(value as VoiceEngineId)}
         />
+        {voice.engine === 'chatgpt' && speechKeys && (
+          <Row
+            type="link"
+            label={
+              speechKeys.chatgpt
+                ? t('next.settings.voice.chatgptLogin.on', {
+                    who:
+                      accountText(speechKeys.chatgptAccount) || t('next.settings.voice.chatgptLogin.nobody'),
+                  })
+                : t('next.settings.voice.chatgptLogin.off')
+            }
+            hint={loginHint(speechKeys, engine)}
+          >
+            <SetButton tone={speechKeys.chatgpt ? 'ghost' : 'primary'} icon="log-in" onClick={onChatGPTLogin}>
+              {t(speechKeys.chatgpt ? 'next.settings.voice.chatgptLogin.change' : 'next.voice.signIn')}
+            </SetButton>
+          </Row>
+        )}
         {voice.engine === 'chatgpt' && (
           <SwitchRow
             label={t('next.settings.voice.live')}

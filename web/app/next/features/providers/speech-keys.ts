@@ -9,8 +9,17 @@ const TIMEOUT_MS = 10_000;
 
 export const SPEECH_KEYS = ['openai', 'yandex', 'yandex-folder'] as const;
 export type SpeechKeyId = (typeof SPEECH_KEYS)[number];
-/** chatgpt: the machine's Codex is signed in by a ChatGPT plan; an older runtime does not say. */
-export type SpeechKeys = Readonly<Record<SpeechKeyId, ProfileKey>> & { readonly chatgpt?: boolean };
+/** Whose ChatGPT plan recognizes; '' for what the sign-in does not say. */
+export interface ChatGPTAccount {
+  readonly email: string;
+  /** The plan as OpenAI names it: free, plus, pro… */
+  readonly plan: string;
+}
+/** chatgpt: the machine's Codex is signed in by a ChatGPT plan; an older runtime does not say, or not by whom. */
+export type SpeechKeys = Readonly<Record<SpeechKeyId, ProfileKey>> & {
+  readonly chatgpt?: boolean;
+  readonly chatgptAccount?: ChatGPTAccount | null;
+};
 
 const TAIL = /^….{4}$/u;
 
@@ -21,6 +30,12 @@ const readKey = (v: unknown): ProfileKey | null => {
   if (o.tail === null) return o.configured ? null : { configured: false, tail: null };
   if (typeof o.tail !== 'string' || !TAIL.test(o.tail)) return null;
   return { configured: o.configured, tail: o.tail };
+};
+
+const readAccount = (v: unknown): ChatGPTAccount | null => {
+  if (typeof v !== 'object' || v === null) return null;
+  const { email, plan } = v as Record<string, unknown>;
+  return { email: typeof email === 'string' ? email : '', plan: typeof plan === 'string' ? plan : '' };
 };
 
 export const readSpeechKeys = (v: unknown): SpeechKeys => {
@@ -35,6 +50,7 @@ export const readSpeechKeys = (v: unknown): SpeechKeys => {
   return {
     ...(out as Record<SpeechKeyId, ProfileKey>),
     chatgpt: (v as { chatgpt?: unknown }).chatgpt === true,
+    chatgptAccount: readAccount((v as { chatgptAccount?: unknown }).chatgptAccount),
   };
 };
 
