@@ -345,6 +345,9 @@ const boardReady = `document.fonts.ready.then(function(){return !!document.body&
 func (l *Library) captureBoard(ctx context.Context, br *browser, base, url string, w, h int, scale float64, steps []int, files []string, wait time.Duration) ([]deckRequest, []string, error) {
 	t, err := (&deckShooter{l: l, br: br, base: base}).tab()
 	if err != nil {
+		if ctx.Err() == nil {
+			err = &deckNoBrowser{err}
+		}
 		return nil, nil, err
 	}
 	t.wait = wait
@@ -429,6 +432,8 @@ func (l *Library) drawBoards(ctx context.Context, run DeckExportRun, id string, 
 			names[i] = filepath.Join(dir, fmt.Sprintf("%s-%d.png", pid, s))
 			files[pid+"/"+strconv.Itoa(s)] = names[i]
 		}
+		var none *deckNoBrowser
+		again := func(err error) bool { return (deckStalled(err) || errors.As(err, &none)) && ctx.Err() == nil }
 		draw := func(wait time.Duration) error {
 			s := l.thumbs()
 			if err := s.takeSlot(ctx, "deck-mp4", false); err != nil {
@@ -437,26 +442,28 @@ func (l *Library) drawBoards(ctx context.Context, run DeckExportRun, id string, 
 			defer s.freeSlot()
 			br, err := l.thumbBrowser(s, bin)
 			if err != nil {
-				return err
+				return &deckNoBrowser{err}
 			}
 			cctx, cancel := context.WithTimeout(ctx, mp4PageWait)
 			defer cancel()
 			missing, lacks, err := l.captureBoard(cctx, br, base, base+BoardHref(id, page.File), w, h, scale, steps, names, wait)
 			if err == nil {
 				run.lacking(page.Title, missing, lacks)
-			} else if deckStalled(err) && ctx.Err() == nil {
+			} else if again(err) {
 				s.dropBrowser(br)
 			}
 			return err
 		}
 		err := draw(deckStallWait[0])
-		if deckStalled(err) && ctx.Err() == nil {
+		if again(err) {
 			err = draw(deckStallWait[1])
 		}
 		switch {
 		case err == nil:
 		case ctx.Err() != nil:
 			return nil, ctx.Err()
+		case errors.As(err, &none):
+			return nil, err
 		case deckStalled(err):
 			return nil, deckStallError(0, 0, page.Title, err)
 		case errors.Is(err, context.DeadlineExceeded):

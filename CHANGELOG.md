@@ -141,7 +141,8 @@ All notable changes to this project are documented here. The format follows
 - An export of a Sinopia deck no longer stands on a slide for good. A board that shows a dialog (`alert`, `confirm`) or
   crashes its page left the export waiting for an answer that never came: a dialog is answered now, a crash is known at
   once. A slide that gives no answer is tried once more in a fresh browser, and in about a minute the export ends and
-  names it: «slide 4 of 35 … does not answer».
+  names it: «slide 4 of 35 … does not answer». When the browser itself does not start, the export says that and no slide is
+  blamed.
 - An export the hub's render worker made says what its file goes without (a font, a picture, text that became a picture), as
   an export of the machine does.
 - A PDF of a deck whose boards do not print as they show is made of pictures; the export says so now: the text of the

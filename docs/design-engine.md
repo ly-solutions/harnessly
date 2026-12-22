@@ -77,7 +77,8 @@ ffmpeg. Both are optional: designs work without them.
 
 An export of a deck draws one slide after another in a browser of its own. A slide whose page does not answer for half a
 minute (a script that never ends, a crash of the page) is tried once more in a fresh browser; when it is silent again the
-export ends and names the slide.
+export ends and names the slide. A browser that does not start at all is said as such, not as a fault of a slide:
+`harnessly doctor render` shows why.
 
 While an export runs the page says which slide it is at, and «Cancel» stops it at once: its browser and ffmpeg go, no
 half file stays, and the next export starts. In a terminal Ctrl-C stops the export of `harnessly design export`, and

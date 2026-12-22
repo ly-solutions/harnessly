@@ -25,6 +25,14 @@ func deckStalled(err error) bool {
 	return errors.Is(err, errCDPTimeout) || errors.Is(err, errCDPTargetGone) || errors.Is(err, errCDPClosed) || errors.Is(err, errBoardSilent)
 }
 
+// deckNoBrowser is a browser that did not start or gave no tab: nothing any slide could cause.
+type deckNoBrowser struct{ why error }
+
+func (e *deckNoBrowser) Error() string {
+	return locale.Pick("the browser did not start on this machine, no slide was opened. `harnessly doctor render` shows what is wrong",
+		"браузер на этой машине не запустился, ни один слайд не открыт. Что не так, покажет `harnessly doctor render`")
+}
+
 // deckStage is the browser and the tab of a job, opened when they are needed.
 type deckStage struct {
 	l        *Library
@@ -50,6 +58,9 @@ func (s *deckStage) open() (*deckTab, error) {
 		return nil, err
 	}
 	tab, err := sh.tab()
+	if err != nil && s.ctx.Err() == nil {
+		err = &deckNoBrowser{err}
+	}
 	if err == nil && s.prepare != nil {
 		tab.wait = deckStallWait[0]
 		err = s.prepare(tab)
@@ -78,8 +89,8 @@ func (s *deckStage) close() {
 	s.tab, s.done = nil, nil
 }
 
-// twice runs draw in the stage's tab, and once more in a fresh one when the browser went silent. The error of a second
-// silence is that silence (deckStalled).
+// twice runs draw in the stage's tab, and once more in a fresh one when the browser went silent or did not start. The
+// error of a second silence is that silence (deckStalled), of a second start a *deckNoBrowser.
 func (s *deckStage) twice(what string, draw func(tab *deckTab) error) error {
 	var err error
 	for _, wait := range deckStallWait {
@@ -88,14 +99,18 @@ func (s *deckStage) twice(what string, draw func(tab *deckTab) error) error {
 			tab.wait = wait
 			err = draw(tab)
 		}
-		if err == nil || !deckStalled(err) {
+		why := err
+		var none *deckNoBrowser
+		if errors.As(err, &none) {
+			why = none.why
+		} else if err == nil || !deckStalled(err) {
 			return err
 		}
 		if gone := s.ctx.Err(); gone != nil {
 			return gone
 		}
 		if s.l.cfg.Log != nil {
-			s.l.cfg.Log("warn", "deck export: no answer from the browser", fmt.Errorf("%s: %w", what, err))
+			s.l.cfg.Log("warn", "deck export: no answer from the browser", fmt.Errorf("%s: %w", what, why))
 		}
 		s.drop()
 	}

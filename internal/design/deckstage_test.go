@@ -72,6 +72,47 @@ func TestExportTriesAHungSlideOnceMore(t *testing.T) {
 	}
 }
 
+func TestExportSaysThatTheBrowserDidNotStart(t *testing.T) {
+	t.Setenv("RUNTIME_LOCALE", "en")
+	prev := libraryBase
+	libraryBase = func(*Library) (string, error) { return "http://127.0.0.1:9", nil }
+	t.Cleanup(func() { libraryBase = prev })
+	l := testDeckLibrary(t)
+	var starts atomic.Int32
+	l.cfg.Log = func(_, msg string, _ error) {
+		if strings.Contains(msg, "no answer from the browser") {
+			starts.Add(1)
+		}
+	}
+	exits := filepath.Join(t.TempDir(), "chrome")
+	if err := os.WriteFile(exits, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	noProgram := filepath.Join(t.TempDir(), "chrome")
+	if err := os.WriteFile(noProgram, []byte("not a program"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, chrome := range []string{exits, noProgram} {
+		l.cfg.Chrome = chrome
+		for _, f := range []DeckExportFormat{DeckExportPDF, DeckExportPNG, DeckExportHTML, DeckExportPPTX} {
+			starts.Store(0)
+			j, _ := exported(t, l, f, "")
+			if j.State != DeckJobFailed || j.Error == nil || !strings.Contains(*j.Error, "the browser did not start") || strings.Contains(*j.Error, "«One»") {
+				t.Errorf("%s: job = %+v", f, j)
+			}
+			if starts.Load() != 2 {
+				t.Errorf("%s: started %d times", f, starts.Load())
+			}
+		}
+		_, err := l.drawBoards(t.Context(), DeckExportRun{}, "demo", map[string]Page{"p": {Title: "One", File: "One.dc.html"}},
+			map[string][]int{"p": {0}}, t.TempDir(), 640, func(int) {})
+		if err == nil || !strings.Contains(err.Error(), "the browser did not start") {
+			t.Errorf("mp4: %v", err)
+		}
+	}
+	l.thumbs().closeBrowser()
+}
+
 func TestExportGoesPastDialogsAndCrashes(t *testing.T) {
 	t.Setenv("RUNTIME_LOCALE", "en")
 	shortStall(t)

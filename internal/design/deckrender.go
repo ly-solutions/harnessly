@@ -134,7 +134,7 @@ func (l *Library) newDeckShooter(artifact string) (*deckShooter, error) {
 	}
 	br, err := l.launchBrowser(bin)
 	if err != nil {
-		return nil, err
+		return nil, &deckNoBrowser{err}
 	}
 	return &deckShooter{l: l, br: br, base: base, artifact: artifact}, nil
 }
