@@ -77,8 +77,10 @@ func followOf(key string, d deps) *settingsctl.Follow {
 
 func staysOf(key string) string {
 	switch key {
-	case "sync.profile", "sync.providers", "sync.connections", "sync.memory", "sync.settings":
+	case "sync.profile", "sync.providers", "sync.connections", "sync.memory", "sync.settings", "sync.mcp":
 		return locale.Pick("This machine: it says whether this very machine takes part.", "Эта машина: настройка говорит, участвует ли именно она.")
+	case "safe.place":
+		return locale.Pick("This machine: it says where this very machine keeps its safe.", "Эта машина: настройка говорит, где хранит сейф именно она.")
 	case "providers":
 		return locale.Pick("Your list of accounts, which follows you by its own sync (sync.providers).", "Ваш список аккаунтов: он ходит за вами своей синхронизацией (sync.providers).")
 	case "environment.providers":

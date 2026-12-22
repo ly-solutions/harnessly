@@ -18,7 +18,8 @@ the time it was made.
 | `runtime.delegation.subagents` | `<data>/v2/subagent-default.json` | yes |
 | `background.*`: the model of each background task, with its effort | `<data>/v2/background-tasks.json`, and `runtime-settings.json` for the summaries | yes |
 | `telemetry` | `<data>/telemetry.json` | yes; the environment's «off» has the last word |
-| `sync.profile`, `sync.providers`, `sync.connections`, `sync.memory`, `sync.settings` | files of `<data>/v2` | no: each says whether this very machine takes part |
+| `sync.profile`, `sync.providers`, `sync.connections`, `sync.mcp`, `sync.memory`, `sync.settings` | files of `<data>/v2` | no: each says whether this very machine takes part |
+| `safe.place` | `<data>/v2/safe-place` | no: it says [where this very machine keeps its safe](../safe.md#moving-a-machine-to-the-hubs-safe) |
 | `providers` | `<data>/v2/ext-providers` | by [its own sync](store.md#api-accounts), with the keys in the safe |
 | `environment.providers` | the hub | it is the team's |
 | language, look, keys, voice, notifications and the rest of `/api/v2/me/settings` | the hub, per person | they were always yours on every machine |
