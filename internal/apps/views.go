@@ -434,6 +434,9 @@ func (s *ViewServer) serveWidget(w http.ResponseWriter, r *http.Request, sess Se
 		http.NotFound(w, r)
 		return
 	}
+	if strings.HasPrefix(typ, "text/html") {
+		journalServed(sess, "view.page", "/"+rel)
+	}
 	h := w.Header()
 	h.Set("Content-Type", typ)
 	h.Set("Content-Security-Policy", WidgetCSP())

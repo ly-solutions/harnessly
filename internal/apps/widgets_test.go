@@ -91,8 +91,22 @@ func TestWidgetHTMLFiles(t *testing.T) {
 	if !ok || string(data) != "window.widgetData = [1,2,3];\n" {
 		t.Fatalf("data.js: %q", data)
 	}
-	if js, _, ok := w.WidgetFile("tab-1", x.ID, "widget.js", ""); !ok || string(js) != "echarts.init(c)" {
+	// A script that only draws is connected to the host after its own code: without a handshake the page hides the frame.
+	if js, _, ok := w.WidgetFile("tab-1", x.ID, "widget.js", ""); !ok || !strings.HasPrefix(string(js), "echarts.init(c)\n;window.harnessly.connect()") {
 		t.Fatalf("widget.js: %q", js)
+	}
+	own := "harnessly.connect().then(function (hl) { hl.chat.send('x') })"
+	if _, err := w.Show("tab-1", WidgetInput{ID: "own", Kind: WidgetHTML, App: WidgetsApp, HTML: "<p>x</p>", Script: own}); err != nil {
+		t.Fatal(err)
+	}
+	if js, _, _ := w.WidgetFile("tab-1", "own", "widget.js", ""); string(js) != own {
+		t.Fatalf("a script that connects itself: %q", js)
+	}
+	if _, err := w.Show("tab-1", WidgetInput{ID: "still", Kind: WidgetHTML, App: WidgetsApp, HTML: "<p>x</p>"}); err != nil {
+		t.Fatal(err)
+	}
+	if js, _, _ := w.WidgetFile("tab-1", "still", "widget.js", ""); !strings.Contains(string(js), "harnessly.connect()") {
+		t.Fatalf("a widget with no script: %q", js)
 	}
 	if _, _, ok := w.WidgetFile("tab-1", x.ID, "../widgets.json", ""); ok {
 		t.Fatal("served a file that is not the widget's")
