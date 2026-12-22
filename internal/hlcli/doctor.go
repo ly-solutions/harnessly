@@ -38,7 +38,9 @@ no answer. A machine a hub carries follows its hub and has no channel (docs/upda
 
 doctor config says where this machine keeps the secrets and the memory, whether it writes to other machines and syncs the
 profile, and why: what the hub's installation declared, the machine's own line, the person's choice, or what a machine does
-by itself. KEY is one of machines.safe, machines.memory, machines.messages, machines.profile (docs/hub/installation.md).
+by itself. KEY is one of machines.safe, machines.memory, machines.messages, machines.profile, or providers (providers.<id> for one):
+the installation's model providers, with what keeps one out: a secret to put in the safe, your own switch, the policy
+file, an older agent (docs/hub/installation.md).
 `
 
 // harnessly doctor render: the render kit's real check.

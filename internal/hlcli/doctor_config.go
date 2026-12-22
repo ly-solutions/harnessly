@@ -1,6 +1,7 @@
 package hlcli
 
 import (
+	"cmp"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -18,6 +19,18 @@ type machineConfig struct {
 	New        bool            `json:"new"`
 	PolicyFile string          `json:"policyFile"`
 	Settings   []machineConfOf `json:"settings"`
+	// Providers are the installation's model providers here (cmd/runtime/installation_providers.go).
+	Providers []providerConf `json:"providers,omitempty"`
+}
+
+type providerConf struct {
+	ID          string        `json:"id"`
+	Title       hubproto.Text `json:"title"`
+	Locked      bool          `json:"locked,omitempty"`
+	State       string        `json:"state"`
+	Secrets     []string      `json:"secrets,omitempty"`
+	Message     string        `json:"message,omitempty"`
+	PolicyUnset bool          `json:"policyUnset,omitempty"`
 }
 
 type machineConfOf struct {
@@ -45,8 +58,10 @@ func (c *cli) doctorConfig(args []string) error {
 			return usageErr("doctor config takes one KEY and --json, got %q", a)
 		}
 	}
-	if key != "" && !slices.Contains(hubproto.MachineDefaultKeys, key) {
-		return usageErr("unknown setting %q (there are: machines.%s)", key, strings.Join(hubproto.MachineDefaultKeys, ", machines."))
+	provider, one := strings.CutPrefix(key, "providers.")
+	providers := key == "providers" || one
+	if key != "" && !providers && !slices.Contains(hubproto.MachineDefaultKeys, key) {
+		return usageErr("unknown setting %q (there are: machines.%s, providers)", key, strings.Join(hubproto.MachineDefaultKeys, ", machines."))
 	}
 	raw, err := c.request("GET", "/api/cli/machine/config", nil, nil)
 	if err != nil {
@@ -58,6 +73,10 @@ func (c *cli) doctorConfig(args []string) error {
 	}
 	if key != "" {
 		conf.Settings = slices.DeleteFunc(conf.Settings, func(s machineConfOf) bool { return s.Key != key })
+		conf.Providers = slices.DeleteFunc(conf.Providers, func(p providerConf) bool { return !providers || one && p.ID != provider })
+	}
+	if one && len(conf.Providers) == 0 {
+		return fail(locale.Pick("the installation has no provider %q for this machine", "у установки нет провайдера %q для этой машины"), provider)
 	}
 	if c.json {
 		if key == "" {
@@ -75,7 +94,50 @@ func (c *cli) doctorConfig(args []string) error {
 	for _, s := range conf.Settings {
 		c.out("%s", conf.text(s))
 	}
+	if key == "providers" && conf.Linked && len(conf.Providers) == 0 {
+		c.out("%s\n", locale.Pick("the installation declares no model providers", "установка не задаёт провайдеров моделей"))
+	}
+	for _, p := range conf.Providers {
+		c.out("%s", conf.provider(p))
+	}
 	return nil
+}
+
+// provider is one of the installation's providers with what became of it here.
+func (m machineConfig) provider(p providerConf) string {
+	head := "providers." + p.ID + "  " + p.Title.In(locale.Pick("en", "ru"))
+	if p.Locked {
+		head += locale.Pick(" (locked)", " (закреплён)")
+	}
+	return head + "\n  " + locale.Pick("state", "состояние") + ": " + m.providerState(p) + "\n"
+}
+
+func (m machineConfig) providerState(p providerConf) string {
+	switch p.State {
+	case "applied":
+		return locale.Pick("applied", "подключён")
+	case "waiting":
+		names := strings.Join(p.Secrets, ", ")
+		return locale.Pick("waiting for the secret "+names+": put it in your safe, or allow it for the provider's server",
+			"ждёт секрет "+names+": положите его в сейф или разрешите для сервера провайдера")
+	case "pending":
+		return locale.Pick("the setup of this machine has not got to it yet", "настройка этой машины до него ещё не дошла")
+	case "failed":
+		return locale.Pick("not applied: ", "не подключён: ") + p.Message
+	case "off":
+		return locale.Pick("switched off by you or for this space; switch it on in Settings → Environment", "выключен вами или для этого пространства; включить: Настройки → Окружение")
+	case "policy":
+		file := cmp.Or(m.PolicyFile, "policy.toml")
+		if p.PolicyUnset {
+			return locale.Pick(file+" has no `setup` line, so the policy does not allow setup. To allow it add: setup = true, then restart harnessly-agent",
+				"в "+file+" нет строки `setup`, поэтому политика не разрешает настройку. Чтобы разрешить, добавьте: setup = true, затем перезапустите harnessly-agent")
+		}
+		return locale.Pick("the policy file of this machine does not allow setup ("+file+")", "файл политики этой машины не разрешает настройку ("+file+")")
+	case "agent":
+		return locale.Pick("the agent of this machine is too old for it, or its runtime does no setup (RUNTIME_ENV_SETUP); update harnessly here",
+			"агент этой машины слишком старый, либо рантайм не занимается настройкой (RUNTIME_ENV_SETUP); обновите harnessly здесь")
+	}
+	return p.State
 }
 
 func (m machineConfig) text(s machineConfOf) string {

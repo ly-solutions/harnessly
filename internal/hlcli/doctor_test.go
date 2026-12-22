@@ -147,6 +147,50 @@ func TestDoctorUpdateShowsTheChannel(t *testing.T) {
 }
 
 // doctor config says what is in force, where it is from and what to do, in both languages.
+// Every state of an installation provider has words in both languages.
+func TestDoctorConfigProviders(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		one := func(id, state, more string) string {
+			return `{"id":"` + id + `","title":{"en":"Gateway ` + id + `","ru":"Шлюз ` + id + `"},"state":"` + state + `"` + more + `}`
+		}
+		_, _ = w.Write([]byte(`{"source":"installation.yaml","hash":"3f9c1a2b","linked":true,"policyFile":"/etc/harnessly/policy.toml","settings":[{"key":"memory","value":"on","from":"machine","variable":"X"}],"providers":[` +
+			strings.Join([]string{one("a", "applied", `,"locked":true`), one("b", "waiting", `,"secrets":["company-llm-key"]`), one("c", "off", ""),
+				one("d", "policy", `,"policyUnset":true`), one("e", "agent", ""), one("f", "failed", `,"message":"bad address"`), one("g", "pending", "")}, ",") + `]}`))
+	}))
+	t.Cleanup(srv.Close)
+	run := func(args ...string) (string, int) {
+		env := map[string]string{"HARNESSLY_URL": srv.URL, "HARNESSLY_CLI_TOKEN": "tok"}
+		var out bytes.Buffer
+		code := Run(append([]string{"doctor", "config"}, args...), Env{Getenv: func(k string) string { return env[k] }, Stdout: &out, Stderr: &out, Home: t.TempDir()})
+		return out.String(), code
+	}
+	for lang, wants := range map[string][]string{
+		"en": {"providers.a  Gateway a (locked)\n  state: applied\n", "providers.b  Gateway b\n  state: waiting for the secret company-llm-key", "switched off by you",
+			"/etc/harnessly/policy.toml has no `setup` line", "too old", "not applied: bad address", "not got to it yet"},
+		"ru": {"providers.a  Шлюз a (закреплён)\n  состояние: подключён\n", "ждёт секрет company-llm-key", "выключен вами", "не разрешает настройку", "слишком старый", "не подключён: bad address", "ещё не дошла"},
+	} {
+		t.Setenv("RUNTIME_LOCALE", lang)
+		out, code := run("providers")
+		if code != 0 || strings.Contains(out, "machines.") {
+			t.Errorf("%d %s", code, out)
+		}
+		for _, want := range wants {
+			if !strings.Contains(out, want) {
+				t.Errorf("no %q in\n%s", want, out)
+			}
+		}
+		if all, _ := run(); !strings.Contains(all, out) || !strings.Contains(all, "machines.memory") {
+			t.Errorf("without a key:\n%s", all)
+		}
+	}
+	if out, code := run("providers.b", "--json"); code != 0 || !strings.Contains(out, `"company-llm-key"`) || strings.Contains(out, `"id":"a"`) || strings.Contains(out, `"memory"`) {
+		t.Errorf("one provider: %d %s", code, out)
+	}
+	if out, code := run("providers.zzz"); code == 0 || !strings.Contains(out, "zzz") {
+		t.Errorf("an unknown provider: %d %s", code, out)
+	}
+}
+
 func TestDoctorConfig(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/cli/machine/config" || r.Header.Get("x-cli-token") != "tok" {
@@ -182,6 +226,9 @@ func TestDoctorConfig(t *testing.T) {
 	}
 	if out, code := run("machines.memroy"); code != 2 || !strings.Contains(out, "machines.memory") {
 		t.Errorf("an unknown key: %d %s", code, out)
+	}
+	if out, code := run("providers"); code != 0 || out != "the installation declares no model providers\n" {
+		t.Errorf("no providers: %d %s", code, out)
 	}
 	t.Setenv("RUNTIME_LOCALE", "ru")
 	if out, _ := run(); !strings.Contains(out, "нет строки `peers`") || !strings.Contains(out, "значение установки") {
