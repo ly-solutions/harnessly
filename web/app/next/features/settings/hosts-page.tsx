@@ -9,7 +9,7 @@ import {
   CUSTOM_CHECK_PREFIX,
   fixableTogether,
   installActionOfCheck,
-  isKnownCheck,
+  checkLabel,
   type IMachineCheck,
 } from '@/next/features/settings/machine-checks';
 import type { IMachineRow } from '@/next/features/settings/machines';
@@ -460,7 +460,7 @@ const checkTitle = (c: IMachineCheck): string => {
   if (c.id === 'linger') return 'Фон systemd';
   if (c.id === 'disk') return 'Диск';
   if (c.id === 'agent_cli') return 'Агенты CLI';
-  return isKnownCheck(c.id) ? t(`next.settings.checks.${c.id}`) : c.title;
+  return checkLabel(c);
 };
 
 export const HostDetailPage = ({
