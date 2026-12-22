@@ -1,6 +1,7 @@
 package env
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -176,6 +177,7 @@ func (s *Service) machineListMemo(w *world, spaceID string, m store.Machine, mem
 		setup, known = s.push.SetupOf(m.ID)
 		ex = s.push.ExtraOf(m.ID)
 	}
+	ex.OS = cmp.Or(ex.OS, m.OS)
 	owner := ""
 	if len(w.groups) > 0 || len(w.providers) > 0 {
 		owner = s.db.S().AsPerson(context.Background(), m).CreatedBy // with these the list depends on the owner's choices
@@ -188,7 +190,7 @@ func (s *Service) machineListMemo(w *world, spaceID string, m store.Machine, mem
 		return b
 	}
 	inst := block(ex)
-	key := fmt.Sprintf("%s/%s/%s/%t/%t/%t/%t/%t/%t/%t/%t/%t/%t/%t/%s", spaceID, m.TeamID, owner, setup, known, ex.Claude, ex.Apps, ex.Packs, ex.AppsConsent, ex.Providers, ex.ProvidersV2, ex.InstallationPresets, ex.Links, ex.Mark,
+	key := fmt.Sprintf("%s/%s/%s/%t/%t/%t/%t/%t/%t/%t/%t/%t/%t/%t/%t/%s/%s", spaceID, m.TeamID, owner, setup, known, ex.Claude, ex.Apps, ex.Packs, ex.AppsConsent, ex.Providers, ex.ProvidersV2, ex.InstallationPresets, ex.InstallationChecks, ex.Links, ex.Mark, ex.OS,
 		hubproto.EnvSetHashWith("", "", nil, inst))
 	if v, ok := memo[key]; ok {
 		return v
@@ -198,9 +200,10 @@ func (s *Service) machineListMemo(w *world, spaceID string, m store.Machine, mem
 	out := wantList{items: items, installation: inst != nil,
 		hashes: []string{hubproto.EnvSetHashWith(hubproto.EnvHash(items), AppsConsentFor(w.org, ex), LinksFor(w.org, ex), inst)}}
 	if !known {
-		// As the newest agent holds it, and as the agents of the versions before do.
-		for _, ex := range append([]Extra{All}, All.earlier()...) {
-			full := MachineItems(w, spaceID, m.TeamID, owner, true, ex)
+		// As the newest agent holds it, with the setup and without, and as the agents of the versions before do.
+		for i, ex := range append([]Extra{noSetup, All}, All.earlier()...) {
+			ex.OS = m.OS
+			full := MachineItems(w, spaceID, m.TeamID, owner, i > 0, ex)
 			inst := blockOf(block(ex), w, owner, full, ex)
 			out.hashes = append(out.hashes, hubproto.EnvSetHashWith(hubproto.EnvHash(full), AppsConsentFor(w.org, ex), LinksFor(w.org, ex), inst))
 			if len(out.items) == 0 {

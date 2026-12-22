@@ -175,10 +175,24 @@ func (f InstallationFunc) blockFor(ctx context.Context, orgKey string, ex Extra)
 		return nil, nil
 	}
 	b, err := f(ctx, orgKey)
-	if err == nil && b != nil && !ex.InstallationPresets {
-		first := *b
-		first.ProviderPresets, first.Providers = nil, nil
-		b = &first
+	if err == nil && b != nil {
+		one := *b
+		if !ex.InstallationPresets {
+			one.ProviderPresets, one.Providers = nil, nil
+		}
+		one.Checks, one.NeedsSetup = nil, nil
+		for _, c := range b.Checks {
+			if c.For(ex.OS) {
+				one.Checks = append(one.Checks, c)
+			}
+		}
+		if len(one.Checks) > 0 {
+			one.NeedsSetup = []string{hubproto.NeedsChecks}
+		}
+		if !ex.InstallationChecks {
+			one.Checks = nil // no script leaves the hub for a machine that did not say it may run one
+		}
+		b = &one
 	}
 	if err != nil || b.Empty() {
 		return nil, err
@@ -264,6 +278,8 @@ func (p *Pusher) Connected(machineID string, hello hubproto.Hello) {
 	ex := p.extra[machineID]
 	ex.ProvidersV2 = ex.Providers && slices.Contains(hello.Features, hubproto.FeatureEnvProvidersV2)
 	ex.InstallationPresets = ex.Installation && slices.Contains(hello.Features, hubproto.FeatureEnvInstallPresets)
+	ex.InstallationChecks = ex.Installation && p.setup[machineID] && slices.Contains(hello.Features, hubproto.FeatureEnvInstallChecks)
+	ex.OS = hello.OS
 	p.extra[machineID] = ex
 	if slices.Contains(hello.Features, hubproto.FeatureEnvironment) {
 		p.held[machineID] = hello.EnvHash
@@ -420,6 +436,7 @@ func (p *Pusher) pushOne(ctx context.Context, st store.Store, machineID string, 
 	held, ok := p.held[machineID]
 	setup, ex := p.setup[machineID], p.extra[machineID]
 	p.mu.Unlock()
+	ex.OS = cmp.Or(ex.OS, m.OS)
 	inst, err := p.inst.blockFor(ctx, OrgKey(sp), ex)
 	if err != nil {
 		return err
@@ -513,17 +530,25 @@ type Extra struct {
 	// InstallationPresets: the machine keeps the providers' parts of the installation's settings
 	// (hubproto.FeatureEnvInstallPresets).
 	InstallationPresets bool
+	// InstallationChecks: the machine keeps the installation's machine checks and may run their scripts
+	// (hubproto.FeatureEnvInstallChecks).
+	InstallationChecks bool
+	// OS is the machine's system, "" while it is not known: a check for another system is not sent.
+	OS string
 }
 
 // All is every kind: a list as the newest agent would hold it.
 var All = Extra{Claude: true, Apps: true, Packs: true, AppsConsent: true, Providers: true, Links: true, Mark: true, Installation: true, ProvidersV2: true,
-	InstallationPresets: true}
+	InstallationPresets: true, InstallationChecks: true}
+
+// noSetup are the parts a machine of this version keeps whose policy does not allow `setup`.
+var noSetup = Extra{AppsConsent: true, Links: true, Mark: true, Installation: true, InstallationPresets: true}
 
 // earlier are the lists as the agents of the versions before hold them: without the installation's providers told in
-// full, without the installation's settings and the logo, and each of the two without model providers.
+// full and without its checks, without the installation's settings and the logo, and each of the two without model providers.
 func (e Extra) earlier() []Extra {
 	first := e
-	first.ProvidersV2, first.InstallationPresets = false, false
+	first.ProvidersV2, first.InstallationPresets, first.InstallationChecks = false, false, false
 	bare := first
 	bare.Installation, bare.Mark = false, false
 	out := []Extra{first, bare}

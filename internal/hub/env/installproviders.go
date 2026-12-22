@@ -90,16 +90,26 @@ func (w *world) providerStates(owner string, items []hubproto.EnvItem, ex Extra)
 }
 
 // blockOf is the installation's block for one machine: inst, which is the same for all machines of the organization, with
-// what became of the installation's providers for this one. w may be nil.
+// what became of the installation's providers for this one, and whether it needs the policy `setup` for them. w may be nil.
 func blockOf(inst *hubproto.InstallationBlock, w *world, owner string, items []hubproto.EnvItem, ex Extra) *hubproto.InstallationBlock {
-	if w == nil || len(w.providers) == 0 || !ex.InstallationPresets {
+	if w == nil || len(w.providers) == 0 || !ex.Installation {
+		return inst
+	}
+	states := w.providerStates(owner, items, ex)
+	wanted := slices.ContainsFunc(states, func(p hubproto.InstallationProvider) bool { return p.State != hubproto.ProviderOff })
+	if !wanted && !ex.InstallationPresets {
 		return inst
 	}
 	out := hubproto.InstallationBlock{}
 	if inst != nil {
 		out = *inst
 	}
-	out.Providers = w.providerStates(owner, items, ex)
+	if wanted {
+		out.NeedsSetup = append(slices.Clone(out.NeedsSetup), hubproto.NeedsProviders)
+	}
+	if ex.InstallationPresets {
+		out.Providers = states
+	}
 	return &out
 }
 

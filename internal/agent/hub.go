@@ -523,7 +523,8 @@ func (h *hub) hello() hubproto.Hello {
 	offered := h.setupOffered()
 	if offered {
 		features = append(features, hubproto.OpGitAuthor)
-		features = append(features, hubproto.FeatureEnvSetup, hubproto.FeatureEnvClaude, hubproto.FeatureEnvApps, hubproto.FeatureEnvPacks, hubproto.FeatureEnvProviders, hubproto.FeatureEnvProvidersV2)
+		features = append(features, hubproto.FeatureEnvSetup, hubproto.FeatureEnvClaude, hubproto.FeatureEnvApps, hubproto.FeatureEnvPacks, hubproto.FeatureEnvProviders, hubproto.FeatureEnvProvidersV2,
+			hubproto.FeatureEnvInstallChecks)
 	}
 	h.mu.Lock()
 	h.setupSaid = offered

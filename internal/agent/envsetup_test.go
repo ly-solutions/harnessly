@@ -86,7 +86,7 @@ func TestEnvRunOverTheHubLink(t *testing.T) {
 	r := startHubAgent(t, rigOptions{beforeStart: beat})
 	c := r.connect()
 	hello := decode[hubproto.Hello](t, c.mustCall("hello", nil))
-	if !slices.Contains(hello.Features, hubproto.FeatureEnvSetup) || !hello.Policy.Setup {
+	if !slices.Contains(hello.Features, hubproto.FeatureEnvSetup) || !slices.Contains(hello.Features, hubproto.FeatureEnvInstallChecks) || !hello.Policy.Setup {
 		t.Fatalf("hello %v setup=%v", hello.Features, hello.Policy.Setup)
 	}
 	c.mustCall("link.subscribe", map[string]any{"events": []string{hubproto.EventEnvRun, hubproto.EventEnvState}})
@@ -184,7 +184,7 @@ func TestEnvRunNeedsThePolicyOnAnOwnLink(t *testing.T) {
 	r := startHubAgent(t, rigOptions{policy: "setup = false\n", beforeStart: beat})
 	c := r.connect()
 	hello := decode[hubproto.Hello](t, c.mustCall("hello", nil))
-	if slices.Contains(hello.Features, hubproto.FeatureEnvSetup) || hello.Policy.Setup {
+	if slices.Contains(hello.Features, hubproto.FeatureEnvSetup) || slices.Contains(hello.Features, hubproto.FeatureEnvInstallChecks) || hello.Policy.Setup {
 		t.Fatalf("hello %v setup=%v", hello.Features, hello.Policy.Setup)
 	}
 	if _, e := c.call(hubproto.OpEnvRun, map[string]any{"runId": "run-12345678", "mode": "check"}); !strings.HasPrefix(e, "policy_denied: ") {
@@ -340,7 +340,7 @@ func TestSetupOffChangesHelloWithoutARestart(t *testing.T) {
 		t.Fatal("the link did not call again after the setup was turned off")
 	}
 	hello = decode[hubproto.Hello](t, again.mustCall("hello", nil))
-	if slices.Contains(hello.Features, hubproto.FeatureEnvSetup) || hello.Policy.Setup {
+	if slices.Contains(hello.Features, hubproto.FeatureEnvSetup) || slices.Contains(hello.Features, hubproto.FeatureEnvInstallChecks) || hello.Policy.Setup {
 		t.Fatalf("hello after the change %v setup=%v", hello.Features, hello.Policy.Setup)
 	}
 }
@@ -422,5 +422,11 @@ func TestTheAllowFileSaysWhatThePolicyDoesNotMention(t *testing.T) {
 		t.Errorf("the hub's settings touched the policy: %s", after)
 	}
 	writeFile(t, policy, "terminal = true\nsetup = true\npeers = false\n")
+	want(false)
+	writeFile(t, policy, "terminal = true\npeers = false\n")
+	if a := want(false, "setup"); a.Setup {
+		t.Error("a file that does not name setup allows it")
+	}
+	writeFile(t, policy, "terminal = true\nsetup = false\npeers = false\n")
 	want(false)
 }
