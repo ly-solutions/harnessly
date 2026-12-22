@@ -46,6 +46,7 @@ A warning: the document is valid and the hub runs, and one of these keeps a valu
 - The hub cannot serve what the document asks for; the message names the setting that is missing (`HUB_PEERS=on`,
   `HUB_MEMORY_SYNC=on`, `HUB_SECRETS_VAULT_ADDR`, the flag `secrets.vault`).
 - A `HUB_*` variable says something about the same flag or switch, and the variable wins. Keep it in one place.
+- A provider that names a secret and has a plain `http://` address: the key can be read on the way.
 - A rollout switch this hub does not know: likely a misspelt name.
 - `HUB_SWITCHES` has a row that cannot be read, and none of its rows are written.
 

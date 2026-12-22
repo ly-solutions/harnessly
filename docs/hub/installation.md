@@ -1,8 +1,9 @@
 # The installation document
 
 One YAML file in which whoever runs the hub says what the installation does by default: the flags of the organizations,
-the rollout switches, and what a machine does without a line in its own environment. It lives in git beside the rest of the
-deployment, is checked before it is used, and `explain` says where every value came from. Русская версия:
+the rollout switches, what a machine does without a line in its own environment, and the model providers every machine has.
+It lives in git beside the rest of the deployment, is checked before it is used, and `explain` says where every value came
+from. Русская версия:
 [docs/ru/hub/installation.md](../ru/hub/installation.md).
 
 The document changes defaults, not screens: people see the same settings, and each still has its own say unless the
@@ -11,6 +12,8 @@ document locks it.
 - [Turning it on](#turning-it-on)
 - [The format](#the-format)
 - [Machines](#machines)
+- [Model providers](#model-providers)
+- [Templates of the add form](#templates-of-the-add-form)
 - [Flags](#flags)
 - [Switches](#switches)
 - [Who wins](#who-wins)
@@ -56,6 +59,18 @@ features:
 
 switches:
   connections-shared: on
+
+providers:
+  - id: company-gateway
+    title: { en: Company gateway, ru: Шлюз компании }
+    api: openai
+    baseUrl: https://llm.example.com/v1
+    key: company-llm-key
+    models:
+      - { id: code-large, label: Code Large, window: 200000 }
+
+providerPresets:
+  - { id: openrouter, hidden: true }
 ```
 
 Every section and every key may be left out. A setting has a short form, the value alone, and a full one:
@@ -71,8 +86,8 @@ Every section and every key may be left out. A setting has a short form, the val
 except for a switch, where it is a warning. YAML anchors may be used, and a key written twice is an error.
 
 **No secret belongs here.** A value that looks like a key or a token is refused and not shown
-([HUB-C011](doctor.md#hub-c011)): the document is kept in git. The sections `providers`, `providerPresets` and `checks` have
-their names taken and are not supported by this version yet.
+([HUB-C011](doctor.md#hub-c011)): the document is kept in git. The name of the section `checks` is taken and is not supported
+by this version yet.
 
 ## Machines
 
@@ -119,6 +134,61 @@ the runtime, as before.
 A hub that is away changes nothing: the last values a machine got stay in force. They reach every machine of the hub,
 also in spaces outside organizations and in organizations without the flag `env`.
 
+## Model providers
+
+`providers` are the model providers every machine of the hub has, beside the accounts people add themselves: a gateway of the
+company, a model server of the region. A person finds one in Settings → Providers under its title, picks its models, and
+cannot change or remove it there.
+
+| Field | Values | Meaning |
+| --- | --- | --- |
+| `id` | `[a-z0-9][a-z0-9-]{0,39}`, not `custom` or `local` | what the provider is known by. Another title keeps it the same provider; another id makes a new one and takes the old one off |
+| `title` | up to 60 characters | the name people see |
+| `description` | up to 300 characters | a line on the provider's card, before the words that say it is not changed here |
+| `mode` | `default` (when left out), `locked` | `default`: a person may switch it off for their machines |
+| `order` | 0 to 100000 | a lower one comes first; without it, in the order they are written, after the ones that have it |
+| `hidden` | `true` | the entry stays in the document and no machine gets it |
+| `preset` | an id | the template it belongs to, one of `providerPresets` or a built-in one: accounts of one template are kept together |
+| `api` | `openai`, `anthropic` | which API it speaks |
+| `baseUrl` | an address | plain `http://` with a secret is a warning |
+| `key` | the name of a secret | see below |
+| `models` | up to 64 | ids, or `{id, label, window, efforts, defaultEffort, price: {input, output}}`; the price in US dollars per million tokens. Left out: the machine asks the provider for its list |
+| `defaultModel` | one of `models` | comes first in the list |
+| `env`, `secretEnv` | `NAME: value`, `NAME: <secret>` | variables of an agent's launch on it, by the same rules as an organization's provider ([environment.md](environment.md#model-providers)) |
+
+A text is one string for both languages, or `{en: …, ru: …}`. With one language written, the other shows the same text.
+
+**Secrets are named, never written.** `key` and the values of `secretEnv` are the name of a secret in the person's own safe,
+or `vault:<path>#<key>`, which every machine reads from the safe's server by itself. A machine whose person has no secret of
+that name opens the usual request in the safe; it names the server, and the provider works without the key until it is
+answered. A secret the person has already goes to the provider only after they allow it for that server.
+
+**Where they go.** To every machine that lets the hub set it up (`setup = true` in [policy.toml](machine.md#the-local-policy)),
+also in spaces outside organizations and in organizations without the flag `env`, which get nothing else of the environment.
+In an organization with `env` they stand in its layer as items it can see and not change. An older agent gets a provider
+without the models' labels, windows and prices.
+
+**A person's choice.** A `default` provider is switched off with «Моё окружение» on the hub, or with
+`PUT /api/me/env/builtin-installation-<id>` and `{"off": true}`; it leaves all of that person's machines, in every space, and
+nobody else's. A provider of the installation never becomes the main account where the person has one of their own.
+
+**Taking one out** of the document, or `hidden: true`, removes it from the machines. The secrets people put for it stay in
+their safes.
+
+## Templates of the add form
+
+`providerPresets` change the list «add a provider»: people choose a template and give only their key.
+
+- An id of your own adds a template: `title`, `api` (`openai`, `anthropic` or `higgsfield`) and `baseUrl` are required;
+  `description`, `keyUrl` (the page where a key is made), `models`, `defaultModel` and `order` are optional. It shows the
+  first letter of its title for a logo.
+- The id of a built-in template changes that one, and only its `title`, `description`, `order` and `hidden`. The built-in ids:
+  `hub config explain providerPresets` lists what you wrote, and an unknown id in `preset` is answered with all of them.
+- Templates with an `order` come first, the lowest at the top, then your own, then the built-in ones. `custom` and `local` cannot be hidden.
+
+A template is not an account: when it is hidden or leaves the document, the accounts people made from it stay and keep
+working. A machine follows a changed list within seconds of getting it, without a restart.
+
 ## Flags
 
 `features` are the flags of the organizations ([api.md](api.md#feature-flags) has the list). `on` is what an organization
@@ -149,7 +219,8 @@ installation has `HUB_FEATURES_DEFAULT=ui.hx` from `compose.hub.yaml`.
 ## An upgrade changes nothing by itself
 
 Without a document the flags and switches are what they were. The built-in `auto` values are taken only by machines
-registered for the first time by a version that knows them (`"hubDefaults": true` in the machine's `machine.json`). A machine
+registered for the first time by a version that knows them (`"hubDefaults": true` in the machine's `machine.json`). Without
+the sections `providers` and `providerPresets` the list of providers and the form are the ones of the release. A machine
 registered before keeps its behaviour until the document says `applyTo: all`, or until somebody adds a line on the machine. A
 machine moved to another hub counts as new; `--re-register` on the same hub does not.
 
@@ -183,7 +254,11 @@ On a machine:
 
 ```sh
 harnessly doctor config [KEY] [--json]           # what is in force here, where from, and what keeps a value out
+harnessly doctor config providers                # each provider of the installation on this machine
 ```
+
+A provider is `applied`; or waiting for a secret, which is named; or switched off by its person; or kept out by a policy that
+does not allow `setup`; or not there because the agent is too old.
 
 ## Kept in git
 

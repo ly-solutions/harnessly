@@ -71,6 +71,13 @@ All notable changes to this project are documented here. The format follows
   check` finds every problem at once and refuses a key written into it, `hub config explain` says where a value comes from,
   `hub config schema` is for an editor, and `harnessly doctor config` says the same on a machine. An existing `HUB_` variable
   wins over it, and an upgrade without the file changes no flag and no switch.
+- Your own model providers on every machine, and your own list in the «add a provider» form: the sections `providers` and
+  `providerPresets` of the installation document. A provider has a title and a line of text in English and Russian, its
+  models with their context windows and prices, and names the secrets it needs; a machine without one asks its person as
+  usual. A person can switch a provider off for their machines unless the document locks it. They reach every space of
+  the hub, `harnessly doctor config providers` says what keeps one out on a machine, and an organization's own provider may
+  describe its models the same way (`modelInfo`, `defaultModel`, `texts`). `RUNTIME_ENV_SETUP=off` and a `policy.toml`
+  without `setup = true` keep them out.
 - «Что нового» as slides: one card per feature, leafed to the right by a swipe, the arrows or the arrow keys,
   the untold ones first and marked «Новое», a few told ones after them. Every entry is a file of its own in
   `web/app/next/features/whats-new/entries/` with both languages side by side, so two branches that each add one merge
