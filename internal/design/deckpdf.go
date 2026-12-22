@@ -359,6 +359,10 @@ func runDeckPDF(ctx context.Context, run DeckExportRun) error {
 		if pdf, err = pdfByPictures(ctx, st, slides, run); err != nil {
 			return err
 		}
+		if run.Note != nil {
+			run.Note(locale.Pick("the slides are in the PDF as pictures: their text cannot be selected or searched",
+				"слайды вошли в PDF картинками: текст в них нельзя выделить и найти"))
+		}
 	}
 	return os.WriteFile(run.Out, pdf, 0o666)
 }
