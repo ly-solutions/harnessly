@@ -86,21 +86,22 @@ export interface IExtSyncLeft {
   message: string;
 }
 
-/** The sync of the accounts over the person's machines (cmd/runtime accountSyncView). */
+/** The sync of one of the person's lists over their machines (cmd/runtime syncView): the accounts here, the connections
+ *  and the memory in person-sync-api.ts. */
 export interface IExtSync {
   on: boolean;
   /** The machine's environment set it: the switch is only shown. */
   pinned: boolean;
-  /** off, starting, ok, older-hub, refused, away or failed; the page only styles by it and shows the message. */
+  /** off, starting, ok, older-hub, refused, away, idle or failed; the page only styles by it and shows the message. */
   state: string;
   message: string;
   /** When the machine was in step last (ms); 0: never. */
   at: number;
   /** When this answer was read, by the device's clock. */
   readAt: number;
-  /** Accounts that stay on this machine. */
+  /** What stays on this machine. */
   here: readonly IExtSyncLeft[];
-  /** Accounts of the list this machine has not taken yet. */
+  /** What this machine has not taken yet. */
   waiting: readonly IExtSyncLeft[];
 }
 
@@ -195,7 +196,7 @@ const readLeft = (v: unknown): IExtSyncLeft => {
   return { id, name: opt(o.name) || id, reason: opt(o.reason), message: opt(o.message) };
 };
 
-const readSync = (v: unknown): IExtSync => {
+export const readSync = (v: unknown): IExtSync => {
   const o = obj(v, 'sync');
   return {
     on: bool(o.on, 'sync.on'),
@@ -243,9 +244,9 @@ export const readExtRegistry = answer((o): IExtRegistry => ({
 
 export const loadExtProviders = (machine: MachineId) => getPage(url(machine), readExtRegistry, TIMEOUT_MS);
 
-const readSynced = answer((o) => readSync(o.sync));
+export const readSynced = answer((o) => readSync(o.sync));
 /** A round asks the hub and writes the keys one by one. */
-const SYNC_TIMEOUT_MS = 60_000;
+export const SYNC_TIMEOUT_MS = 60_000;
 
 /** The accounts of this machine follow the person's list, or not. */
 export const turnExtSync = (machine: MachineId, on: boolean) =>

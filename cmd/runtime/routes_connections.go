@@ -354,6 +354,8 @@ func connectionRoutesOf(d deps, cs *connections.Service) []gate.Route {
 		}
 		if v := connSyncView(d, cs); v != nil {
 			out["sync"] = v
+			// The ones the person's other machines have too.
+			out["shared"] = append([]string{}, cs.SharedIDs()...)
 		}
 		connJSON(w, http.StatusOK, out)
 	}

@@ -95,7 +95,7 @@ func TestConnectionsArriveOnANewMachine(t *testing.T) {
 		t.Fatalf("the new machine reads %q", tok)
 	}
 	_, out := connSyncCall(t, b, "GET", "", "")
-	if raw, _ := json.Marshal(out); syncState(out) != "ok" || strings.Contains(string(raw), connFixture) {
+	if raw, _ := json.Marshal(out); syncState(out) != "ok" || !strings.Contains(string(raw), `"shared":["c1"]`) || strings.Contains(string(raw), connFixture) {
 		t.Fatalf("%s", raw)
 	}
 	// It does not offer a tracker it took: the machine it was made on does.

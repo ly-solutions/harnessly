@@ -292,7 +292,12 @@ const ConnRow = ({ conn, all, leaving, actions, onOwn }: IRowProps) => {
           <Reveal open={panel === PANEL.remove && !leaving}>
             <div className="hx-conn-row__panel">
               <p className="hx-conn-row__confirm">
-                {t('next.connections.disconnectSure', { name: conn.name })}
+                {t(
+                  conn.shared === true
+                    ? 'next.connections.disconnectSureShared'
+                    : 'next.connections.disconnectSure',
+                  { name: conn.name },
+                )}
               </p>
               <div className="hx-conn-row__buttons">
                 <SetButton

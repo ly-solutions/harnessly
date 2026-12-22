@@ -613,8 +613,8 @@ func (m *memoryService) view() *syncView {
 	case st.at.IsZero():
 		out.State, out.Message = syncStarting, locale.Pick("Waiting for the hub: the first sync is on its way.", "Ждёт хаб: идёт первая синхронизация.")
 	case st.older:
-		out.State, out.Message = syncOlder, locale.Pick("On. The hub or the agent of this machine is of an earlier version and does not name your projects: the notes come for the projects whose folder is here.",
-			"Включена. Хаб или агент этой машины более ранней версии и не называет ваши проекты: заметки приходят для проектов, чья папка есть здесь.")
+		out.State, out.Message = syncOlder, locale.Pick("The hub or the agent of this machine is of an earlier version and does not name your projects: the notes come for the projects whose folder is here.",
+			"Хаб или агент этой машины более ранней версии и не называет ваши проекты: заметки приходят для проектов, чья папка есть здесь.")
 	default:
 		out.State, out.Message = syncOK, locale.Pick("On: the notes of your projects are the same on all your machines.", "Включена: заметки ваших проектов одинаковы на всех ваших машинах.")
 	}

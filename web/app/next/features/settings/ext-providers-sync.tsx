@@ -1,6 +1,7 @@
-// The line above the providers «По API»: the accounts follow the person to all their machines, or not. It says what
+// The line of what follows the person to all their machines, or not: the accounts above the providers «По API», the
+// connections above their list, the memory in «Machines». It says what
 // the machine said (on, off, refused by the hub or by the machine, an older hub), when it was in step last, and folds
-// out the accounts that did not travel with the reason for each. A machine without a hub's safe has no such line.
+// out the ones that did not travel with the reason for each. A machine without a hub's safe has no such line.
 import { useState } from 'react';
 import type { IExtSync, IExtSyncLeft } from '@/next/features/settings/ext-providers-api';
 import { FormError, Row, SetButton } from '@/next/features/settings/rows';
@@ -12,6 +13,8 @@ import Switch from '@/next/ui/switch';
 const BUSY = { turn: 'turn', now: 'now' } as const;
 
 interface IExtSyncLineProps {
+  /** What follows; the accounts when nothing else is said. */
+  title?: string;
   sync: IExtSync;
   /** Turns the sync on or off; the words of why not, or null. */
   onSync: (on: boolean) => Promise<string | null>;
@@ -26,7 +29,12 @@ const Left = ({ left }: { left: IExtSyncLeft }) => (
   </li>
 );
 
-const ExtSyncLine = ({ sync, onSync, onSyncNow }: IExtSyncLineProps) => {
+const ExtSyncLine = ({
+  title = t('next.extProviders.sync.title'),
+  sync,
+  onSync,
+  onSyncNow,
+}: IExtSyncLineProps) => {
   const [busy, setBusy] = useState<(typeof BUSY)[keyof typeof BUSY] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
@@ -43,12 +51,12 @@ const ExtSyncLine = ({ sync, onSync, onSyncNow }: IExtSyncLineProps) => {
     <div className="hx-set__card hx-extp-sync" data-state={sync.state}>
       <Row
         type="switch"
-        label={t('next.extProviders.sync.title')}
+        label={title}
         hint={at === null ? sync.message : `${sync.message} ${t('next.extProviders.sync.at', { when: at })}`}
         busy={busy === BUSY.turn}
       >
         <Switch
-          label={t('next.extProviders.sync.title')}
+          label={title}
           checked={sync.on}
           disabled={sync.pinned || busy !== null}
           onChange={(on) => void run(BUSY.turn, () => onSync(on))}

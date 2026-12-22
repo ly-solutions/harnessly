@@ -1,0 +1,12 @@
+{
+  "date": "2026-12-21",
+  "icon": "server",
+  "ru": {
+    "title": "Новая машина сразу знает ваши подключения",
+    "text": "API-аккаунты, подключения к трекерам, вики и хостингам кода и память Claude о проектах сами приходят на все ваши машины. Что пришло, а что осталось и почему — в «Настройки → Машины»; там же каждую синхронизацию можно выключить. Входы Claude остаются на своей машине."
+  },
+  "en": {
+    "title": "A new machine knows your connections at once",
+    "text": "API accounts, connections to trackers, wikis and code hosts, and Claude's memory of your projects come to all your machines by themselves. Settings → Machines shows what came, what stayed and why, and leads to the switch of each. Claude sign-ins stay on their machine."
+  }
+}

@@ -504,6 +504,26 @@ func (s *Service) Marked(id string) (taken, private bool) {
 	return err == nil && slices.Contains(f.Taken, id), err == nil && slices.Contains(f.Private, id)
 }
 
+// SharedIDs are the connections the person's other machines have too: a removal here takes them there as well.
+func (s *Service) SharedIDs() []string {
+	if !s.Following() {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f, err := s.readAll()
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, c := range f.Connections {
+		if slices.Contains(f.Shared, c.ID) {
+			out = append(out, c.ID)
+		}
+	}
+	return out
+}
+
 // fresh says whether this machine has no list of its own yet.
 func (s *Service) fresh() bool {
 	_, err := os.Stat(s.file)

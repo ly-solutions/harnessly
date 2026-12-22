@@ -7,6 +7,7 @@ import InterfacePage from '@/next/features/settings/interface-page';
 import { HostDetailPage, HostsListPage } from '@/next/features/settings/hosts-page';
 import MorePage from '@/next/features/settings/more-page';
 import VoiceLiveSettings from '@/next/features/voice-live/settings';
+import PersonSync from '@/next/bindings/settings-person-sync';
 import { PeersPage } from '@/next/bindings/settings-peers';
 import { DesignPage } from '@/next/bindings/settings-design';
 import { useMachineInstall } from '@/next/bindings/use-machine-install';
@@ -733,9 +734,15 @@ export const HostsSettingsPage = ({
       hubUrl={hubUrl}
       addOpenDefault={item === 'add'}
       thisComputer={
-        <ThisComputerCard
-          machines={(rows ?? []).filter((row) => row.online).map((row) => ({ id: row.id, name: row.name }))}
-        />
+        <>
+          <ThisComputerCard
+            machines={(rows ?? []).filter((row) => row.online).map((row) => ({ id: row.id, name: row.name }))}
+          />
+          <PersonSync
+            machine={machine}
+            name={machines?.find((m) => m.machine.id === machine)?.machine.name ?? ''}
+          />
+        </>
       }
       peers={<PeersPage machine={machine} now={now} pending={pending} />}
       below={(row) => <MachineMoveCard machine={row.id} name={row.name} online={row.online} />}
