@@ -148,5 +148,7 @@ func (a *Agent) docRelayRoute(w http.ResponseWriter, r *http.Request) {
 		visibility = "private"
 	}
 	ev := evDocPublish{Event: "doc.publish", RequestID: id, Title: *title, Format: format, Content: content, Slug: str(obj, "slug", 128), Visibility: visibility, Note: str(obj, "note", 200), Source: obj["source"]}
-	reply(w, 200, a.askDocs(id, ev, docRelayTO))
+	res := a.askDocs(id, ev, docRelayTO)
+	a.notePublished(*title, res, time.Now())
+	reply(w, 200, res)
 }

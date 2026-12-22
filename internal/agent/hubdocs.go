@@ -1,8 +1,11 @@
 package agent
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
+	"path/filepath"
 
 	"github.com/ly-solutions/harnessly/internal/hubproto"
 )
@@ -87,4 +90,27 @@ func (h *hub) opDocs(op string, req map[string]json.RawMessage) (any, func(), er
 		return nil, nil, hubproto.Errf(hubproto.CodeFailed, "%s", err.Error())
 	}
 	return res, nil, nil
+}
+
+// keepHubDocs keeps what the hub said of its documents with its `hello` (hubproto.HubDocs) in the link's folder, where the
+// runtime reads it: whether documents can be published from here, and where they are read. The file goes when the hub
+// does not say (an older one), or when this machine's documents are not the hub's.
+func (h *hub) keepHubDocs(req map[string]json.RawMessage) {
+	path := filepath.Join(h.dir, hubproto.HubDocsFile)
+	told, _ := field[*hubproto.HubDocs](req, "docs")
+	var err error
+	if told == nil || !h.docsServed() {
+		if err = os.Remove(path); errors.Is(err, os.ErrNotExist) {
+			err = nil
+		}
+	} else {
+		raw, _ := json.Marshal(told)
+		if had, rerr := os.ReadFile(path); rerr == nil && bytes.Equal(had, raw) {
+			return
+		}
+		err = writeFileAtomic(path, raw)
+	}
+	if err != nil {
+		Log("warn", "what the hub says of its documents was not kept", F{"error", err.Error()})
+	}
 }

@@ -168,3 +168,54 @@ func waitFor(t *testing.T, ok func() bool) {
 	}
 	t.Fatal("timed out")
 }
+
+// What the hub says of its documents with its hello is kept for the runtime; it goes when the hub does not say, and an
+// observe link whose documents are not the hub's keeps none of it.
+func TestTheHubsWordOnDocumentsIsKept(t *testing.T) {
+	t.Setenv(docsOptIn, "")
+	told := map[string]any{"docs": hubproto.HubDocs{Reader: "https://hub.example.com/agents/docs/", OldHosts: []string{"docs.example.net"}}}
+	r := startHubAgent(t, rigOptions{})
+	c := r.connect()
+	path := filepath.Join(r.agent.hub.dir, hubproto.HubDocsFile)
+	c.mustCall(hubproto.OpHello, told)
+	if raw, err := os.ReadFile(path); err != nil || string(raw) != `{"reader":"https://hub.example.com/agents/docs/","oldHosts":["docs.example.net"]}` {
+		t.Fatalf("kept %s (%v)", raw, err)
+	}
+	c.mustCall(hubproto.OpHello, map[string]any{"docs": hubproto.HubDocs{}})
+	if raw, _ := os.ReadFile(path); string(raw) != `{"reader":""}` {
+		t.Fatalf("a hub without documents: %s", raw)
+	}
+	c.mustCall(hubproto.OpHello, nil)
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("an older hub says nothing, the file stays: %v", err)
+	}
+
+	o := startHubAgent(t, rigOptions{observe: true})
+	o.connect().mustCall(hubproto.OpHello, told)
+	if _, err := os.Stat(filepath.Join(o.agent.hub.dir, hubproto.HubDocsFile)); !os.IsNotExist(err) {
+		t.Fatalf("an observe link without the opt-in kept the hub's word: %v", err)
+	}
+}
+
+func TestPublishedDocumentsAreNoted(t *testing.T) {
+	a := &Agent{cfg: Config{DataDir: t.TempDir()}}
+	at := time.UnixMilli(1000)
+	a.notePublished("План", DocResult{Status: 200, Body: json.RawMessage(`{"slug":"plan-x1","version":1,"url":"https://hub.example.com/agents/docs/plan-x1"}`)}, at)
+	a.notePublished("План 2", DocResult{Status: 200, Body: json.RawMessage(`{"slug":"plan-x1","version":2,"url":"https://hub.example.com/agents/docs/plan-x1"}`)}, at)
+	a.notePublished("Нет", DocResult{Status: 503, Body: json.RawMessage(`{"slug":"refused"}`)}, at)
+	d, ok := Published(a.cfg.DataDir, "plan-x1")
+	if !ok || d.Title != "План 2" || d.URL != "https://hub.example.com/agents/docs/plan-x1" || len(readPublished(a.cfg.DataDir)) != 1 {
+		t.Fatalf("%+v %v", d, ok)
+	}
+	for _, slug := range []string{"refused", "", "other"} {
+		if _, ok := Published(a.cfg.DataDir, slug); ok {
+			t.Errorf("%q was not published", slug)
+		}
+	}
+	for i := range publishedMax + 5 {
+		a.notePublished("x", DocResult{Status: 200, Body: json.RawMessage(fmt.Sprintf(`{"slug":"d-%d"}`, i))}, at)
+	}
+	if n := len(readPublished(a.cfg.DataDir)); n != publishedMax {
+		t.Errorf("%d kept", n)
+	}
+}

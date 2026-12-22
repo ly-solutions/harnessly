@@ -294,6 +294,7 @@ func (h *hub) handle(l *link, req map[string]json.RawMessage) (any, func(), erro
 		h.audit.Record(op, err == nil, nil)
 		return empty(), nil, err
 	case hubproto.OpHello:
+		h.keepHubDocs(req)
 		return h.hello(), nil, nil
 	case hubproto.OpLinkSubscribe:
 		events, _ := field[[]string](req, "events")
