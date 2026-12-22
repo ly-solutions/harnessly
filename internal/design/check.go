@@ -240,6 +240,7 @@ func (l *Library) launchBrowser(bin string) (*browser, error) {
 		_ = os.RemoveAll(profile)
 		return nil, err
 	}
+	noCoreDump(cmd.Process.Pid)
 	_ = toChrome.Close()
 	_ = fromChrome.Close()
 	b := &browser{cmd: cmd, profile: profile, exited: make(chan struct{}), cdp: newCDPPipe(ours, theirs)}
