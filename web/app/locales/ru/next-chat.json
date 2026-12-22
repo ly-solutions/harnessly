@@ -691,6 +691,8 @@
   "next.transfer.leftSeconds": "ещё {n} с",
   "next.transfer.leftMinutes": "ещё {n} мин",
   "next.transfer.leftHours": "ещё {h} ч {m} мин",
+  "next.notice.hookFailed": "Хук {hook} не сработал",
+  "next.notice.hookFailedStep": "Агент продолжил без него. Команда хука — в настройках Claude Code: наберите /hooks в терминале чата, чтобы увидеть её.",
   "next.error.login": "Вход агента истёк",
   "next.error.guard": "Защитный фильтр отклонил запрос",
   "next.error.blocked": "Защита сети не пропустила запрос к модели",

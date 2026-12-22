@@ -47,6 +47,23 @@ with «already answered». The other pages then close the card and say how it en
 | The connection to Codex's app-server dropped | the card stays: Codex still asks in its terminal, and the answer is typed there |
 | The agent did not take the answer | the choices and the words stay, with «Retry», or with «Open the terminal» when the terminal shows something else |
 
+## Whether the chat agrees with the agent
+
+The runtime keeps one state per chat (at work, waits for an answer, done, stopped) and corrects it by what the CLI
+does, not by what the page last saw. A page that comes back asks for all of it again.
+
+| | Claude Code | Codex | Codex with its app-server | Antigravity |
+| --- | --- | --- | --- | --- |
+| Where the state comes from | hooks, the transcript, the screen | hooks, the transcript, the screen | the server, then the same as Codex | the bridge and the transcript |
+| The runtime restarted while the agent worked | read again from the transcript and the screen | the same | the same, until your next message connects the server again | read again when the bridge connects |
+| The runtime restarted while a question stood | the chat waits for its answer | the same | the same, answered in Codex's dialog | the same, answered by the next message |
+| The connection to the agent dropped | there is none to drop: the terminal is read | the same | messages are typed in the terminal, an open question stays | messages are typed in the bridge's terminal until it connects again |
+| A message written over an open question | waits in the queue: nothing is typed into the dialog | the same | the same | is the answer, and closes the card |
+| Answered or stopped in the terminal | seen in the transcript | the same | the same | the same |
+
+After a restart Codex's server is not joined again at once: a second client would get the same questions the terminal
+shows, and the terminal answers them already.
+
 ## What went wrong, and the next step
 
 The page names a problem only when the machine knows it; a cause it cannot tell is «the agent did not start», not a guess.
@@ -78,6 +95,16 @@ Each CLI words the same trouble its own way. One reading turns the words into a 
 | The model is overloaded or answers 5xx | yes | yes | yes | wait a minute, «Retry turn» |
 | The conversation does not fit | yes | yes | yes | `/compact` or a new chat |
 | The model is not there for the account | yes | yes | yes | choose another one |
+
+### An agent that works, but not all of it
+
+| | Claude Code | Codex | Antigravity | What the chat says |
+| --- | --- | --- | --- | --- |
+| A hook of yours failed | yes, once per hook in a turn | no: Codex does not write it down | no: it has no hooks | which hook, what it printed, and that the agent went on without it. harnessly's own hooks are left out: they catch up by themselves |
+| A call to an MCP server failed | yes | yes | yes | the call's card, with the reason |
+| An MCP server did not start | no: the terminal shows only a number, for a moment | no: neither the transcript nor, in new versions, the screen has it | no: it is not told | nothing; `/mcp` in the chat's terminal lists them. Asking the CLI from outside would start every server again |
+| Its process is gone | yes | yes | yes | the turn ends with «the agent exited», and the next message starts it again |
+| It hangs | no | no | no | nothing: a silent agent may be thinking or waiting for a long command, and from outside the two look the same. The time of the turn is on the screen, and «Stop» works |
 
 ### What the machine checks
 

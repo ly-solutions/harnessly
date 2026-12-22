@@ -677,6 +677,8 @@
   "next.transfer.leftSeconds": "{n} s left",
   "next.transfer.leftMinutes": "{n} min left",
   "next.transfer.leftHours": "{h} h {m} min left",
+  "next.notice.hookFailed": "The hook {hook} failed",
+  "next.notice.hookFailedStep": "The agent went on without it. Its command is in the settings of Claude Code: type /hooks in the chat's terminal to see it.",
   "next.error.login": "The agent's sign-in has expired",
   "next.error.guard": "A security filter refused the request",
   "next.error.blocked": "A network shield blocked the request to the model",

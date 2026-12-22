@@ -195,6 +195,33 @@ func systemNotice(raw *jsvalue.Object) []any {
 	return nil
 }
 
+// ownHookRE is a command of the runtime's own hooks (internal/agents/claude/hook.go, internal/hooksetup). One that
+// fails while the runtime starts again is caught up with later, and is nothing for the person to fix.
+var ownHookRE = regexp.MustCompile(`(?:status|budget|permission)-hook\.sh|\bhook (?:status|app-context|voice-guard|design-\w+)\b|\bhl_in=`)
+
+// hookFailure is the line Claude Code writes for a hook of the person's that failed without stopping anything
+// («PreToolUse:Bash hook failed» in its terminal): the agent went on, and what the hook was there for did not happen.
+func hookFailure(att any, ts float64) *jsvalue.Object {
+	if !isStr(opt(att, "type"), "hook_non_blocking_error") {
+		return nil
+	}
+	command, _ := opt(att, "command").(string)
+	name, _ := opt(att, "hookName").(string)
+	if ownHookRE.MatchString(command) || name == "" {
+		return nil
+	}
+	message := ""
+	for _, key := range []string{"stderr", "stdout"} {
+		if s, ok := opt(att, key).(string); ok && message == "" {
+			message = jscompat.Trim(s)
+		}
+	}
+	if code, ok := opt(att, "exitCode").(float64); ok && message == "" {
+		message = fmt.Sprintf("exit %d", int(code))
+	}
+	return obj("id", unsetID, "type", "error-notice", "timestamp", ts, "severity", "warning", "message", message, "hook", name)
+}
+
 func apiErrorNotice(raw any, ts float64) *jsvalue.Object {
 	if get(raw, "isApiErrorMessage") != true {
 		return nil

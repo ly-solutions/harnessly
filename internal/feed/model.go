@@ -264,6 +264,11 @@ func (b *builder) add(o *jsvalue.Object, offset int64) step {
 			b.push(&s, wire.Entry{ID: id, At: at, Rev: 1, T: wire.EntryThink, Text: text}, offset)
 		}
 	case "error-notice":
+		if hook := str(o, "hook"); hook != "" {
+			b.hookFailed(&s, wire.Entry{ID: id, At: at, Rev: 1, T: wire.EntryNotice, Level: wire.NoticeWarn, Code: hookFailedCode,
+				Detail: sptr(strings.TrimSpace(hook + "\n" + str(o, "message")))}, offset)
+			return s
+		}
 		level := wire.NoticeInfo
 		switch str(o, "severity") {
 		case "error":

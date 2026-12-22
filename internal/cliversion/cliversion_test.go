@@ -145,3 +145,15 @@ func TestNoteTellsOncePerVersion(t *testing.T) {
 		t.Fatalf("seen %+v", got)
 	}
 }
+
+func TestOutsideTellsTheSide(t *testing.T) {
+	table := []Range{{Provider: Claude, From: "2.1.10", To: "2.1.20"}, {Provider: Claude, From: "2.1.30", To: "2.1.40"}}
+	for version, want := range map[string]Side{"2.1.9": Older, "2.1.10": "", "2.1.25": "", "2.1.40": "", "2.1.41": Newer, "3.0.0": Newer, "next": ""} {
+		if from, to, side := outsideIn(table, Claude, version); side != want || side != "" && (from != "2.1.10" || to != "2.1.40") {
+			t.Errorf("%s: %q (%s..%s), want %q", version, side, from, to, want)
+		}
+	}
+	if _, _, side := outsideIn(table, Codex, "0.1.0"); side != "" {
+		t.Errorf("a provider without a table has no side: %q", side)
+	}
+}

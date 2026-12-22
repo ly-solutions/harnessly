@@ -664,10 +664,7 @@ func (f *Feed) ErrorEnd(id string) (string, bool) {
 		return "", false
 	}
 	t := f.b.turns[i]
-	if len(t.entries) == 0 {
-		return "", false
-	}
-	e, ok := f.Entry(t.entries[len(t.entries)-1])
+	e, ok := f.lastSaid(t)
 	if !ok || e.T != wire.EntryNotice || e.Code != "agent-notice" || e.Level != wire.NoticeError || e.Detail == nil {
 		return "", false
 	}

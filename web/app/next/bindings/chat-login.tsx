@@ -1,5 +1,6 @@
 // The login card of a chat whose last turn failed because the agent's sign-in ran out: the login runs on the chat's
 // machine for the chat's agent; once it went through, the card sends the turn's message again.
+import { HOOK_FAILED } from '@/next/features/chat/hook-notice';
 import { t } from '@/next/i18n';
 import { LOGIN_COMMANDS } from '@/next/features/composer/agents';
 import { useCallback, useEffect, useState } from 'react';
@@ -18,7 +19,7 @@ export const loginLostTurn = (items: readonly FeedItem[] | null): TurnItem | nul
   if (last?.kind !== 'turn' || last.turn.status === 'live') return null;
   if (isLoginLost(last.turn.failure?.detail)) return last;
   // The agent's own error notice as the turn's last step: «Login expired · Please run /login».
-  const end = last.steps?.at(-1);
+  const end = last.steps?.filter((step) => !(step.t === 'notice' && step.code === HOOK_FAILED)).at(-1);
   return end?.t === 'notice' && end.level === 'error' && isLoginLost(end.detail) ? last : null;
 };
 

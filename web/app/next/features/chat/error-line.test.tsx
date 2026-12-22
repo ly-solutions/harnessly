@@ -95,6 +95,23 @@ describe('the places that show an error', () => {
     expect(container.querySelector('.hx-err')).toBeNull();
   });
 
+  it('says which hook failed and that the agent went on, and never takes its words for the model’s', () => {
+    const notice = {
+      ...base,
+      id: 'h1',
+      t: 'notice',
+      level: 'warn',
+      code: 'hook-failed',
+      detail: 'PreToolUse:Bash\nconnect ECONNREFUSED 127.0.0.1:9',
+    };
+    const { container } = render(<Steps steps={[notice as unknown as Entry]} live={false} />);
+    expect(container.querySelector('.hx-err__text')?.textContent).toBe(
+      'The hook PreToolUse:Bash failed: connect ECONNREFUSED 127.0.0.1:9',
+    );
+    expect(container.querySelector('.hx-err__step')?.textContent).toContain('The agent went on without it');
+    expect(container.textContent).not.toContain('No connection to the model');
+  });
+
   it('shows the reason of a failed MCP tool in its card, and a failed command’s output as output', () => {
     const tool = (id: string, name: string, text: string) =>
       ({

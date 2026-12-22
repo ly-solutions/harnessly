@@ -738,6 +738,12 @@ func parseClaude(content string, at textAt) claudeResult {
 				i++
 				continue
 			}
+			if e := hookFailure(att, b.stamp()); e != nil && !b.isSidechain {
+				p.name(cur, e)
+				p.push(e, offset)
+				i++
+				continue
+			}
 			if s, ok := opt(att, "planFilePath").(string); ok && isStr(opt(att, "type"), "plan_mode") {
 				planFilePath = s
 			}
