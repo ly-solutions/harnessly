@@ -101,6 +101,7 @@ var Flags = []Flag{
 	{Name: "HUB_EDITION", Owner: "core"},
 	{Name: "HUB_FEATURES_DEFAULT", Owner: "core"},
 	{Name: "HUB_FEATURES_FORCE", Owner: "core"},
+	{Name: "HUB_INSTALLATION", Owner: "core"},
 	{Name: "HUB_LISTEN", Owner: "core"},
 	{Name: "HUB_PUBLIC_URL", Owner: "core"},
 	{Name: "HUB_SECRET_KEY", Owner: "core"},

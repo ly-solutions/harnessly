@@ -351,7 +351,9 @@ func List(ctx context.Context, c *config.Config, g Gates, orgID string, canChang
 			if d.viaEnv != "" && slices.Contains(c.EnvFeatures, d.id) {
 				it.Enabled, it.Forced, it.SetBy = true, true, d.viaEnv
 			} else if it.Forced {
-				it.SetBy = "HUB_FEATURES_FORCE"
+				if it.SetBy = c.Features.ForcedBy[d.id]; it.SetBy == "" {
+					it.SetBy = "HUB_FEATURES_FORCE"
+				}
 			}
 			it.CanToggle = canChange && !it.Forced
 		case Rollout:

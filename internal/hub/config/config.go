@@ -21,6 +21,7 @@ import (
 	"golang.org/x/net/publicsuffix"
 
 	"github.com/ly-solutions/harnessly/internal/apptoken"
+	"github.com/ly-solutions/harnessly/internal/hub/installation"
 	"github.com/ly-solutions/harnessly/internal/resetnews"
 	"github.com/ly-solutions/harnessly/internal/secrets/vaultkv"
 	"github.com/ly-solutions/harnessly/internal/workspaceui"
@@ -135,8 +136,14 @@ type Config struct {
 	// AgentSecure is whether the agent URL is https.
 	AgentSecure bool
 
-	// Features (HUB_FEATURES_FORCE, HUB_FEATURES_DEFAULT) are the instance's say over the organizations' flags.
+	// Features (HUB_FEATURES_FORCE, HUB_FEATURES_DEFAULT, then the installation document) are the instance's say over the
+	// organizations' flags.
 	Features Features
+	// Installation (HUB_INSTALLATION, or the file HUB_INSTALLATION_FILE) is the installation document
+	// (docs/hub/installation.md); nil without one. InstallationWarnings are what its text alone gives to say.
+	Installation         *installation.Document
+	InstallationWarnings []installation.Problem
+	hubFacts             installation.Hub
 
 	DatabaseURL string
 	// DBSchema (HUB_DB_SCHEMA) is the Postgres schema for the hub's tables; empty: the connection's search_path.
@@ -500,6 +507,8 @@ var DefaultFeatures = []string{"org.events", "machine.seats"}
 type Features struct {
 	Force   map[string]bool
 	Default map[string]bool
+	// ForcedBy says what forces each name of Force: HUB_FEATURES_FORCE or SetByInstallation.
+	ForcedBy map[string]string
 }
 
 // SitesS3 is an S3-compatible bucket for the sites' files (MinIO, Selectel). Endpoint empty: a folder.
@@ -861,16 +870,8 @@ func Load(lookup func(string) (string, bool)) (*Config, error) {
 			c.AgentURL, c.AgentHost, c.AgentSecure = raw, strings.ToLower(u.Host), u.Scheme == "https"
 		}
 	}
-	c.Features.Force = featureList(get("HUB_FEATURES_FORCE"), "HUB_FEATURES_FORCE", bad)
-	// What the instance puts on for an organization that has not chosen: the built-in list, then HUB_FEATURES_DEFAULT on
-	// top of it (`name` adds, `-name` takes one of the built-in ones away).
-	c.Features.Default = map[string]bool{}
-	for _, n := range DefaultFeatures {
-		c.Features.Default[n] = true
-	}
-	for n, on := range featureList(get("HUB_FEATURES_DEFAULT"), "HUB_FEATURES_DEFAULT", bad) {
-		c.Features.Default[n] = on
-	}
+	c.loadFeatures(get, bad)
+	documentProblems := c.loadInstallation(lookup)
 
 	if c.Edition != EditionSelfHosted && c.Edition != EditionCloud {
 		bad("HUB_EDITION must be self-hosted or cloud, got %q", c.Edition)
@@ -1643,8 +1644,8 @@ func Load(lookup func(string) (string, bool)) (*Config, error) {
 		bad("HUB_AUTH_EMAIL=off leaves no way to sign in: set an OpenID Connect provider (HUB_OIDC_*), GitHub, Yandex or the gateway sign-in (HUB_PROXY_JWT_*)")
 	}
 
-	if len(problems) > 0 {
-		return nil, errors.New("configuration: " + strings.Join(problems, "; "))
+	if len(problems) > 0 || len(documentProblems) > 0 {
+		return nil, &LoadError{Problems: problems, Installation: documentProblems}
 	}
 	return c, nil
 }

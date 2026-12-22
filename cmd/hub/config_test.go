@@ -1,0 +1,151 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/ly-solutions/harnessly/internal/hub/store"
+)
+
+func document(t *testing.T, text string) string {
+	t.Helper()
+	file := filepath.Join(t.TempDir(), "installation.yaml")
+	if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return file
+}
+
+func hubRun(vars map[string]string, args ...string) (int, string, string) {
+	var out, errOut bytes.Buffer
+	code := run(context.Background(), args, env(vars), &out, &errOut)
+	return code, out.String(), errOut.String()
+}
+
+func TestConfigCheckNeedsOnlyTheFile(t *testing.T) {
+	good := document(t, "schemaVersion: 1\nmachines: {messages: on}\n")
+	code, out, errOut := hubRun(nil, "config", "check", "--file", good)
+	if code != 0 || !strings.Contains(out, "installation.yaml is valid, hash ") || !strings.Contains(out, "was not checked") || errOut != "" {
+		t.Errorf("a valid document: %d\n%s%s", code, out, errOut)
+	}
+	bad := document(t, "schemaVersion: 1\nmachines:\n  mesages: on\n  safe: x\n")
+	code, _, errOut = hubRun(nil, "config", "check", "--file", bad)
+	if code != 2 {
+		t.Errorf("a bad document: %d", code)
+	}
+	for _, want := range []string{"HUB-C010  installation.yaml:3: machines.mesages: unknown field", `what to do: did you mean "messages"?`, "installation.yaml:4: machines.safe", "docs/hub/doctor.md#hub-c010"} {
+		if !strings.Contains(errOut, want) {
+			t.Errorf("no %q in\n%s", want, errOut)
+		}
+	}
+	code, out, _ = hubRun(nil, "config", "check", "--json", "--file="+"x")
+	if code != 2 || out != "" {
+		t.Errorf("an unknown form of an argument: %d %s", code, out)
+	}
+	code, out, _ = hubRun(nil, "config", "check", "--json", "--file", bad)
+	var res struct {
+		Valid    bool
+		Problems []struct {
+			Code, Path string
+			Line       int
+		}
+	}
+	if err := json.Unmarshal([]byte(out), &res); err != nil || code != 2 || res.Valid || len(res.Problems) != 2 || res.Problems[0].Line != 3 || res.Problems[0].Path != "machines.mesages" {
+		t.Errorf("--json: %d %v %s", code, err, out)
+	}
+	if code, _, errOut := hubRun(nil, "config", "check"); code != 2 || !strings.Contains(errOut, "HUB_INSTALLATION_FILE") {
+		t.Errorf("nothing to check: %d %s", code, errOut)
+	}
+}
+
+func TestConfigCheckWarnsOfTheHub(t *testing.T) {
+	vars := map[string]string{"HUB_PUBLIC_URL": "http://127.0.0.1:1", "HUB_SWITCHES": `[{"enabled":true}]`,
+		"HUB_INSTALLATION_FILE": document(t, "schemaVersion: 1\nmachines: {messages: on, memory: on}\n"), "HUB_MEMORY_SYNC": "on"}
+	code, out, errOut := hubRun(vars, "config", "check")
+	if code != 0 || !strings.Contains(out, "HUB-C012  warning: installation.yaml:2: machines.messages: on cannot be served: the hub carries no messages: set HUB_PEERS=on") ||
+		!strings.Contains(out, "HUB_SWITCHES: not used: row 0") || strings.Contains(out, "machines.memory") {
+		t.Errorf("%d\n%s%s", code, out, errOut)
+	}
+	code, out, _ = hubRun(vars, "check-config")
+	if code != 0 || !strings.Contains(out, "installation   installation.yaml, hash ") || !strings.Contains(out, "set HUB_PEERS=on") {
+		t.Errorf("check-config: %d\n%s", code, out)
+	}
+	delete(vars, "HUB_INSTALLATION_FILE")
+	if code, out, _ = hubRun(vars, "check-config"); code != 0 || !strings.Contains(out, "installation   none") {
+		t.Errorf("check-config without a document: %d\n%s", code, out)
+	}
+}
+
+func TestTheHubDoesNotStartOnABadDocument(t *testing.T) {
+	for _, cmd := range []string{"serve", "check-config", "doctor"} {
+		code, _, errOut := hubRun(map[string]string{"HUB_INSTALLATION": "schemaVersion: 1\nmachines: {safe: x}\n"}, cmd)
+		if code != 2 || !strings.Contains(errOut, "HUB_PUBLIC_URL is required") || !strings.Contains(errOut, "HUB-C010  HUB_INSTALLATION:2: machines.safe") {
+			t.Errorf("%s: %d\n%s", cmd, code, errOut)
+		}
+	}
+}
+
+func TestConfigExplain(t *testing.T) {
+	dir := t.TempDir()
+	vars := map[string]string{"HUB_PUBLIC_URL": "http://127.0.0.1:1", "HUB_DATA_DIR": dir,
+		"HUB_INSTALLATION_FILE": document(t, "schemaVersion: 1\nfeatures: {catalog: on}\nswitches: {hub-search: on}\n")}
+	code, out, errOut := hubRun(vars, "config", "explain", "features.catalog")
+	if code != 0 || !strings.Contains(out, "features.catalog = on\n  from:      installation document (installation.yaml:2)\n  beneath:   built-in: off\n") {
+		t.Errorf("%d\n%s%s", code, out, errOut)
+	}
+	if code, _, errOut := hubRun(vars, "config", "explain", "features.catalgo"); code != 2 || !strings.Contains(errOut, "features.catalog") {
+		t.Errorf("a misspelt key: %d %s", code, errOut)
+	}
+	if code, _, _ := hubRun(vars, "config", "explain", "--org", "acme"); code != 1 {
+		t.Errorf("no database yet: %d", code)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "hub.db")); err == nil {
+		t.Error("explain made a database")
+	}
+
+	ctx := context.Background()
+	db, err := store.Open(ctx, "sqlite://"+filepath.Join(dir, "hub.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	if err := db.S().CreateOrg(ctx, &store.Org{ID: "o1", Slug: "acme", Name: "Acme", CreatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.S().SetOrgFeature(ctx, "o1", "catalog", false, "", now); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.S().SetSwitch(ctx, store.Switch{Feature: "hub-search", Enabled: false, UpdatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	code, out, errOut = hubRun(vars, "config", "explain", "--org", "acme", "--json")
+	var res struct {
+		Values []struct {
+			Key, Value string
+			Layers     []struct{ From, Value string }
+		}
+	}
+	if err := json.Unmarshal([]byte(out), &res); err != nil || code != 0 {
+		t.Fatalf("%d %v %s", code, err, errOut)
+	}
+	got := map[string]string{}
+	for _, v := range res.Values {
+		got[v.Key] = v.Value + " " + v.Layers[0].From
+	}
+	if got["features.catalog"] != "off organization acme" || got["switches.hub-search"] != "off a row of the hub for everyone" || got["machines.profile"] != "off built-in" {
+		t.Errorf("%v", got)
+	}
+	if code, _, _ := hubRun(vars, "config", "explain", "--org", "nobody"); code != 1 {
+		t.Errorf("an unknown organization: %d", code)
+	}
+	if code, out, _ := hubRun(nil, "config", "schema"); code != 0 || !json.Valid([]byte(out)) || !strings.Contains(out, "json-schema.org") {
+		t.Errorf("schema: %d", code)
+	}
+}
