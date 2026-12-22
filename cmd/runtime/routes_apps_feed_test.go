@@ -40,11 +40,14 @@ func TestAppFeedRoute(t *testing.T) {
 
 	call, _ := appRig(t)
 	// The connectors' events go to the same app: they wait for one that is installed, never for one that is not.
-	ingest := func(when, wantToken string, wantOK bool) {
+	ingest := func(when, wantToken string, wantInstalled bool) {
 		t.Helper()
 		u, token, ok := inboxIngest(rigDeps)
-		if ok != wantOK || token != wantToken || wantToken != "" && u != remote.URL+"/api/ingest" {
+		if ok != (wantToken != "") || token != wantToken || ok && u != remote.URL+"/api/ingest" {
 			t.Errorf("%s: the inbox is %q %q %t", when, u, token, ok)
+		}
+		if got := inboxInstalled(rigDeps); got != wantInstalled {
+			t.Errorf("%s: installed is %t", when, got)
 		}
 	}
 	ingest("nothing installed", "", false)

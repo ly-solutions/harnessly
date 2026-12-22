@@ -14,7 +14,7 @@ import (
 // the connection warns of no loss.
 func TestNothingWaitsForAnInboxThatIsNotInstalled(t *testing.T) {
 	reset()
-	var installed atomic.Bool
+	var installed, ready atomic.Bool
 	var got atomic.Int32
 	inbox := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		_, _ = io.Copy(io.Discard, r.Body)
@@ -27,10 +27,8 @@ func TestNothingWaitsForAnInboxThatIsNotInstalled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer func() { cancel(); s.WaitStopped() }()
 	installed.Store(true)
-	var token atomic.Value
-	token.Store("")
-	s.Start(ctx, Hub(hub.send), Inbox(func() (string, string, bool) {
-		return inbox.URL, token.Load().(string), installed.Load()
+	s.Start(ctx, Hub(hub.send), Inbox(installed.Load, func() (string, string, bool) {
+		return inbox.URL, "tok", ready.Load()
 	}, inbox.Client()))
 	c, err := s.Connect(context.Background(), "test-ack", "", map[string]string{"host": "example.com", "password": "right"})
 	if err != nil {
@@ -61,7 +59,7 @@ func TestNothingWaitsForAnInboxThatIsNotInstalled(t *testing.T) {
 		t.Fatal("an event went to an inbox that is not there")
 	}
 	installed.Store(true)
-	token.Store("tok")
+	ready.Store(true)
 	queue(Event{Type: "mail.received", ID: "m3", Title: "Three"})
 	waitFor(t, "the inbox to take m3", func() bool { return got.Load() == 1 })
 }
