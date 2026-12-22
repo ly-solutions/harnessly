@@ -154,6 +154,9 @@ func accountLeftMessage(reason string) string {
 		return locale.Pick("Its key is not in the hub's safe.", "Его ключа нет в сейфе хаба.")
 	case extproviders.ReasonTooMany:
 		return locale.Pick("There are too many accounts here already. Remove one you do not use.", "Здесь уже слишком много аккаунтов. Удалите ненужный.")
+	case extproviders.WaitName:
+		return locale.Pick("This machine has another secret under the name of its key, and uses its own. Choose one of the two in Settings → Machines.",
+			"На этой машине под именем его ключа лежит другой секрет, и машина пользуется своим. Выберите один из двух в «Настройки → Машины».")
 	case extproviders.WaitBad:
 		return locale.Pick("This version of harnessly does not understand its entry in the list.", "Эта версия harnessly не понимает его запись в списке.")
 	}

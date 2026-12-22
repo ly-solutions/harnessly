@@ -321,7 +321,8 @@ installation has `HUB_FEATURES_DEFAULT=ui.hx` from `compose.hub.yaml`.
 Without a document the flags and switches are what they were. The built-in `auto` values are taken only by machines
 registered for the first time by a version that knows them (`"hubDefaults": true` in the machine's `machine.json`). Without
 the sections `providers` and `providerPresets` the list of providers and the form are the ones of the release, and without
-`checks` the page of a machine is. A machine registered before keeps its behaviour until the document says `applyTo: all`, or until somebody adds a line on the machine. A
+`checks` the page of a machine is. A machine registered before keeps its behaviour until the document says `applyTo: all`, or until somebody adds a line on the machine. Its safe the
+person can move without either, in Settings → Machines ([the move](../safe.md#moving-a-machine-to-the-hubs-safe)). A
 machine moved to another hub counts as new; `--re-register` on the same hub does not.
 
 The hub does not start on a document written for a newer version, so upgrade the hub first and add the new fields after.

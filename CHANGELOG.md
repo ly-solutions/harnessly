@@ -80,6 +80,13 @@ All notable changes to this project are documented here. The format follows
   version pauses the sign-ins that are shared already, and says so, until it is updated. An address or a file of one
   machine is refused (`stays-here`) for a service that is on the others too.
 - `POST /agent/secrets` has the operations `lease`, `swap` and `release` (docs/safe.md «One machine at a time»).
+- A machine registered before the hub had a safe moves to it by a press, without a line in its environment and without a
+  restart (docs/safe.md «Moving a machine to the hub's safe»): Settings → Machines says what does not reach the person's
+  other machines and has «Move to the hub's safe», `harnessly settings set safe.place hub` proposes the same from a chat.
+  Secrets are copied under their names with their limits and the file stays; a name with two values is written over in
+  neither place and waits for the person's choice; a cut-short move goes on with the next press; the way back loses
+  nothing. Sign-ins of Claude, connectors and MCP servers stay, and so does what was on a handed-over machine.
+  `RUNTIME_SECRETS_MODE` still decides where it is set.
 - `POST /agent/memory/projects`: the projects a machine's person has notes of, with their count and last change.
 - The hub's rollout switch `providers-shared`, and with it `connections-shared`, is on when no row speaks. A row with
   `enabled = false` keeps its machines apart, as before.

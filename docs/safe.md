@@ -176,7 +176,7 @@ The hub does not store the values itself: the hub's safe needs a Vault-compatibl
 hub can reach. So a machine of the compose install (`compose.hub.yaml`) keeps its safe in its own sealed file
 (`RUNTIME_SECRETS_MODE=local`, the default) until an administrator gives the hub a server (`HUB_SECRETS_VAULT_*`), turns
 on `secrets.vault` for the organisation. A machine registered by this version then uses the hub's safe by itself; one
-registered before keeps its file until it is set to `hub` below, or the
+registered before keeps its file until its person [moves it](#moving-a-machine-to-the-hubs-safe), it is set to `hub` below, or the
 [installation document](hub/installation.md) says `machines.safe` with `applyTo: all`. The Safe page says which of the two it is.
 A line on the machine always decides.
 
@@ -279,6 +279,47 @@ path "secret/metadata/harnessly/users/*" { capabilities = ["list", "read", "dele
 path "secret/data/shared/ci/*"           { capabilities = ["read"] }   # references
 ```
 
+### Moving a machine to the hub's safe
+
+A machine registered before the hub had a safe goes on with its own file, so what is added on it does not reach the
+person's other machines. Settings → Machines says so and has the button «Move to the hub's safe»; no line in the
+environment and no restart is needed. An agent proposes the same with the setting `safe.place`, and the person confirms it
+on a card:
+
+```sh
+harnessly settings get safe.place                       # where the safe is, what stayed and why
+harnessly settings set safe.place hub --why "…"         # the move; again, when it was cut short
+harnessly settings set safe.place here:NAME --why "…"   # a name with two values: this machine's goes to the hub
+harnessly settings set safe.place hub:NAME --why "…"    # or the hub's is used here
+harnessly settings set safe.place local --why "…"       # the way back
+```
+
+- **It copies.** Each secret of the file goes to the person's folder on the hub under its own name, its projects and
+  sites in the same write. The file keeps its copy, which only stands by: the hub's secret is the one listed and used, and
+  one removed on the hub does not work here from the copy. A hub too old to keep limits does not get a secret that has some.
+- **Nothing is written over.** A name the hub has with another value, or for other projects or sites, stays as it is in
+  both places. This machine goes on using its own value, also over a restart, and Settings → Machines lists the name with
+  both choices. A new value put here for such a name stays here too.
+- **It may stop at any step.** Until everything is copied the machine works from its file. The next press compares what is
+  there and goes on. One press works for up to 30 seconds.
+- **What stays on the machine**: a sign-in of a Claude subscription, wherever it is written; the sign-ins of connectors and
+  MCP servers; the credentials of the built-in integrations. The keys of the API accounts and the credentials of
+  [connections](connections.md#on-every-machine-of-the-person) go with their own lists, which begin to sync after the move.
+  An app's secrets go as the others do; `vault:` references are not secrets of the file and stay references.
+- **A machine that was somebody else's** sends only what was put after it became this person's. The rest is listed and
+  works here as before; the hub's value of the same name may be taken instead.
+- **The way back** brings into the file what the hub has and the file lacks, with its limits, and what changed since the
+  move; a value of the file that was never on the hub is the one in use here, and so is a copy of a secret that was removed
+  on the hub since. The hub keeps everything. While the hub
+  does not answer the way back waits; `local:anyway` goes back at once, without what only the hub has.
+
+The choice lies in `v2/safe-place` of the data folder, the names that stay and why in `secrets/hub-move.json` (names and
+times, no value). `RUNTIME_SECRETS_MODE` on the machine is over the choice, and so is a locked `machines.safe` that reaches
+the machine; the page then says which line decides. There is no button when the hub keeps no safe for the machine
+(`secrets.vault` is off, or the hub is too old to say), when `RUNTIME_HUB_DEFAULTS` refuses the safe, on a machine run by
+its own cluster without `AGENT_HUB_SAFE=on`, and while the hub does not answer. The kill switch and the policy file of the
+machine stop the move as they stop the lists.
+
 ## Any other store
 
 A store harnessly does not speak (a cloud's secret manager, 1Password, `pass`, a company service) plugs in through a
@@ -342,7 +383,8 @@ Removing a secret is immediate; a file already handed out lives until its time i
 
 - Per-person tokens the hub issues for the `jwt` login, so a person's machine logs in to the server as the person
   without a Vault account of their own; folders a space shares in the hub's safe.
-- Moving the file's secrets to the server in one go (today a secret moves when it gets a new value).
+- Moving the file's secrets to a server of the machine's own (`vault`, `exec`) in one go, as
+  [the move to the hub's safe](#moving-a-machine-to-the-hubs-safe) does: today a secret moves there when it gets a new value.
 - Telegram notification of a waiting ask (the shared bot) when the page is closed.
 - The runtime under its own user with the key readable only by it (stage 5). Project scopes and access cards are
   implemented locally; they do not isolate agents that can read the same Unix files.

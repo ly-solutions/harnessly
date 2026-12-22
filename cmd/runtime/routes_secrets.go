@@ -43,6 +43,8 @@ const (
 // safe is the safe of a runtime: where it keeps the values (safe_backend.go), the open asks and the short-lived files.
 type safe struct {
 	store *secrets.Safe
+	// dir is the safe's folder.
+	dir string
 	// place is where the store keeps the values, as at() reads it; placeMu guards it against follow.
 	placeMu sync.RWMutex
 	place   safeStore
@@ -101,12 +103,14 @@ func newSafe(d deps) *safe {
 	}
 	store, where := first(mode)
 	store.LocalWhenAway = build != nil && where.Mode == safeModeHub
+	store.SetPlaces(loadSafeMove(dir).places())
 	if where.Error != "" {
 		agent.Log("warn", "safe: the server safe cannot be used: "+where.Error)
 	}
 	go shareAppSecrets(store.Local)
 	return &safe{
 		store: store,
+		dir:   dir,
 		place: where,
 		build: build,
 		asks:  secrets.NewAsks(),
@@ -115,16 +119,16 @@ func newSafe(d deps) *safe {
 	}
 }
 
-// wantedSafe is the mode of a machine without a line of its own: the installation's, else local.
+// wantedSafe is the mode of a machine without a line of its own: the person's choice, the installation's, else local.
 func wantedSafe() string {
-	if machineDefaults.Load().took(hubproto.DefaultSafe) {
+	if s := machineDefaults.Load().setting(hubproto.DefaultSafe); (s.Applied || s.From == fromPerson) && s.Value == hubproto.ValueHub {
 		return safeModeHub
 	}
 	return safeModeLocal
 }
 
-// keepAppsApart: the hub's safe came to this machine by the installation's word, so what its apps kept here before is not
-// sent there (secrets.Store.KeepApart).
+// keepAppsApart: the hub's safe came to this machine without a line of its operator, so what its apps kept here before is
+// not sent there by itself (secrets.Store.KeepApart). The person's move (safe_move.go) has sent what may go.
 func keepAppsApart(local *secrets.Store, now bool) {
 	if err := local.KeepApart(now); err != nil {
 		agent.Log("warn", "safe: the names of the apps' own secrets were not kept", agent.F{K: "error", V: err.Error()})
@@ -138,9 +142,9 @@ func (sf *safe) at() safeStore {
 	return sf.place
 }
 
-// follow moves the safe to where the installation wants it, when no line of the machine says where; it says whether it
-// moved. The switch itself copies nothing; the accounts and the connections that follow the person go up with their next sync. An outage of the hub is not a reason to move, only
-// another word of the installation is.
+// follow moves the safe to where the person or the installation wants it, when no line of the machine says where; it says
+// whether it moved. The switch itself copies nothing; the accounts and the connections that follow the person go up with
+// their next sync. An outage of the hub is not a reason to move, only another word of theirs is.
 func (sf *safe) follow(mode string) bool {
 	if sf.build == nil || sf.at().Mode == mode {
 		return false
@@ -152,15 +156,17 @@ func (sf *safe) follow(mode string) bool {
 		local.SetShared(nil)
 	}
 	next, where := sf.build(mode)
+	sf.store.SetPlaces(loadSafeMove(sf.dir).places())
 	sf.store.Use(next.Primary, next.Refs, next.Where, mode == safeModeHub)
 	sf.placeMu.Lock()
 	sf.place = where
 	sf.placeMu.Unlock()
-	agent.Log("info", "safe: where new secrets go changed with the installation's defaults", agent.F{K: "mode", V: mode})
+	agent.Log("info", "safe: where new secrets go has changed", agent.F{K: "mode", V: mode})
 	return true
 }
 
-// followSafes moves the safes of the process to the installation's mode, and the shared lists of the connections and the MCP services with them.
+// followSafes moves the safes of the process to the wanted mode, and the shared lists of the connections and the MCP
+// services with them.
 func followSafes() {
 	mode := wantedSafe()
 	safesMu.Lock()

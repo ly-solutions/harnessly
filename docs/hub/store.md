@@ -354,7 +354,7 @@ and why.
 
 ### API accounts
 
-On machines whose safe is the hub's (`RUNTIME_SECRETS_MODE=hub`) the model providers a person connected with a key
+On machines whose safe is the hub's ([the move](../safe.md#moving-a-machine-to-the-hubs-safe)) the model providers a person connected with a key
 (Settings → Providers) follow them by themselves: an account added, changed or removed on one machine is the same on
 their others, and a new machine has them soon after it is linked. The list is the record `sys/providers` of the
 person's folder in the safe, beside `sys/connections`. It holds names, addresses, models and the names of the keys;

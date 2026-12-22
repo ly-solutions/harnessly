@@ -598,6 +598,7 @@ func build(cfg gate.Config) (*runtimeGate, error) {
 	f.Add(builderRoutes(d)...)
 	f.Add(memoryRoutes(d)...)
 	f.Add(personSyncRoutes(d)...)
+	f.Add(safeMoveRoutes(d)...)
 	f.Add(routinesRoutes(d)...)
 	f.Add(devicesRoutes(d)...)
 	f.Add(ref.c.desktopModeRoute(d))

@@ -22,7 +22,7 @@ import (
 // values with the environment list, the agent keeps them in environment.json of its link folder, and this runtime decides:
 //
 //  1. a line of its own environment is the machine operator's word and always wins;
-//  2. the person's choice in the settings is next (the profile has one);
+//  2. the person's choice in the settings is next (the profile has one, and so has the safe: safe_move.go);
 //  3. the installation's value, on a machine registered for the first time by a version that knows them (hubDefaults of
 //     machine.json), or on any machine when the document says applyTo: all;
 //  4. what the runtime does without any of them.
@@ -88,7 +88,8 @@ type machineSetting struct {
 	Line     bool   `json:"line"`
 	// Deviation: the installation locks the value and the machine's operator wrote another one.
 	Deviation bool `json:"deviation,omitempty"`
-	// NeedsLine is the line of the agent's environment an observe link lacks.
+	// NeedsLine is the line of the agent's environment an observe link lacks (for the safe also while something else keeps
+	// it off: the person cannot choose what the operator has not let through).
 	NeedsLine string `json:"needsLine,omitempty"`
 }
 
@@ -168,6 +169,9 @@ func (f defaultsFacts) decide(key string) machineSetting {
 		return out
 	}
 	refused := slices.Contains(f.Refuses, key)
+	if need := observeLines[key]; key == hubproto.DefaultSafe && f.Observe && !f.Opted[key] {
+		out.NeedsLine = need
+	}
 	v, chose := f.Person[key]
 	if chose = chose && !(reaches && def.Locked && !refused); chose {
 		out.Value, out.From = v, fromPerson
@@ -378,6 +382,9 @@ func (h *hubDefaults) apply() bool {
 	f.Lines, f.Refuses, f.Opted, f.Mark, f.Person = h.lines, h.refuses, h.opted, h.mark, map[string]string{}
 	if v, ok := personProfile(h.dataDir); ok {
 		f.Person[hubproto.DefaultProfile] = v
+	}
+	if v, ok := personSafe(h.dataDir); ok {
+		f.Person[hubproto.DefaultSafe] = v
 	}
 	next := &defaultsState{Linked: h.linked, New: h.mark, Refuses: h.refuses}
 	if f.Block != nil {

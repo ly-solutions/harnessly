@@ -60,7 +60,8 @@ created on that very instance.
 
 ## On every machine of the person
 
-With [the hub's safe](safe.md) (`RUNTIME_SECRETS_MODE=hub`) a connection made on one machine is on every machine of the
+With [the hub's safe](safe.md) (a machine that keeps its own file [moves to it](safe.md#moving-a-machine-to-the-hubs-safe) in
+Settings → Machines) a connection made on one machine is on every machine of the
 person, credentials included: a machine they enroll has them without connecting again and without anybody opening its
 page. MCP services do the same in their own way: [MCP servers as connections](mcp-connections.md#on-every-machine-of-the-person).
 
