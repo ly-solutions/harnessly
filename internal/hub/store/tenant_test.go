@@ -36,7 +36,7 @@ var noSpace = map[string]string{
 	"dot_questions":         "person: Metis's questions to them and their answers",
 	"dot_knowledge":         "person: what Metis knows from their answers",
 	"dot_thread_chats":      "person: their Dot message or section",
-	"env_person_group":      "person", "env_person_off": "person", "role_grants": "person",
+	"env_person_group":      "person", "env_person_off": "person", "env_builtin_person_off": "person: the hub's own items they switched off, in every space", "role_grants": "person",
 	"entry_tickets":             "person",
 	"bus_event_content":         "event: its row is bus_events by seq, which carries the space; a deleted space takes it with the events",
 	"bus_subscriptions":         "person: their subscriptions to the journal; owner '' is the hub's own",

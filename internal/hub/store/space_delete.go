@@ -207,7 +207,8 @@ var SpaceCascade = []SpaceCascadeStep{
 
 // keptOnSpaceDelete lists the tables a space's deletion leaves alone, each with why.
 var keptOnSpaceDelete = map[string]string{
-	"automation_operators": "the person's right, not the space's",
+	"automation_operators":   "the person's right, not the space's",
+	"env_builtin_person_off": "person: the hub's own items they switched off, in every space",
 	// A row of the space stays too: an emptied list would make an upgraded installation look new (SafeRefTenant).
 	"safe_ref_tenants":  "installation",
 	"schema_migrations": "installation", "instance_defaults": "installation", "currency_rates": "installation", "prices": "installation",

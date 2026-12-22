@@ -135,7 +135,7 @@ var DataKinds = []DataKind{
 		Keep:         "no term; the lines of the audit journal for HUB_AUDIT_DAYS when it is set (it is not by default)",
 		OwnerDeletes: "a person who leaves a space loses the membership, roles, limits and access rows of that space; the audit trail stays"},
 	{Name: "environment and catalog", Owner: OwnerHub,
-		Tables: []string{"catalog_items", "env_entries", "env_groups", "env_presets", "env_person_group", "env_person_off", "env_proposals"},
+		Tables: []string{"catalog_items", "env_entries", "env_groups", "env_presets", "env_person_group", "env_person_off", "env_builtin_person_off", "env_proposals"},
 		Keep:   "no term; a proposal of an agent that nobody decided is dropped after its term", OwnerDeletes: "deleting an item, a group or a preset deletes its row"},
 	{Name: "machine identities", Owner: OwnerHub, Tables: []string{"tbot_joins"},
 		Keep:         "no term: a request stays as the record of who approved which key; the token itself lives in the cluster",
