@@ -21,5 +21,8 @@
   "next.settings.delegation.delivery.step": "At once",
   "next.settings.delegation.delivery.turn": "After the turn",
   "next.delegation.made": "Made: {count}",
-  "next.delegation.waitingBelow": "Waits for you in «{title}»"
+  "next.delegation.waitingBelow": "Waits for you in «{title}»",
+  "next.delegation.standing": "Subagents of this chat run on: {model}",
+  "next.delegation.standingReset": "Reset",
+  "next.delegation.standingAbove": "set in the chat above"
 }

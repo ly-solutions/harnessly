@@ -53,7 +53,7 @@ import GateCard from '@/next/features/questions/gate-card';
 import type { PermissionScope } from '@/next/features/questions/types';
 import { hub, useConversationChannel } from '@/next/core/realtime/hub';
 import AppBackground from '@/next/features/app-views/background';
-import type { ConvId, Conversation, MachineId, TurnOutput } from '@/next/protocol/v2';
+import type { ConvId, Conversation, MachineAgent, MachineId, TurnOutput } from '@/next/protocol/v2';
 import { sameItems, useAll } from '@/next/core/store';
 import { useFeedKinds } from '@/next/stores/feed-kinds';
 import { downloadUrl, viewUrl } from '@/next/features/pane/delivered';
@@ -73,6 +73,7 @@ import { convOfRef, parsePeer, PeerActions, type IPeerActions } from '@/next/fea
 import { AskSource, type IAskSource } from '@/next/features/asks/parse';
 import { AppViewHost, type IAppViewHost } from '@/next/features/app-views/host';
 import PostedCards from '@/next/features/app-views/posted';
+import SubagentModel from '@/next/bindings/subagent-model';
 import { AutomationWidget } from '@/next/bindings/automation-chat';
 import { RoutineResultCard, RoutineStartCard } from '@/next/features/app-views/routines-app/cards';
 import { useIsRunChat } from '@/next/features/app-views/routines-app/store';
@@ -133,6 +134,7 @@ interface IGateOfProps {
 
 /** How finely the subchats' activity asks again for what they made. */
 const MOVED_STEP_MS = 10_000;
+const NO_AGENTS: readonly MachineAgent[] = [];
 
 /** A permission's card in the steps of its turn: the answer it was given stays on it as the person's choice. */
 const GateOf = ({ machine, conv, permissionId, onOpenTerminal }: IGateOfProps) => {
@@ -642,6 +644,13 @@ const ChatView = ({
                                             key={`requests:${machine}/${conv}`}
                                             machine={machine}
                                             conversation={conv}
+                                          />
+                                          <SubagentModel
+                                            key={`subagents:${machine}/${conv}`}
+                                            machine={machine}
+                                            conv={conv}
+                                            agents={agents ?? NO_AGENTS}
+                                            beat={agentState?.k ?? ''}
                                           />
                                           <ChatDock
                                             conv={conv}

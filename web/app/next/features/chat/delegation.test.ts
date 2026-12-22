@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { CHILD_STATE, childState, startedIn, waitingBelow } from '@/next/features/chat/delegation';
-import type { Conversation } from '@/next/protocol/v2';
+import { CHILD_STATE, childState, runsOn, startedIn, waitingBelow } from '@/next/features/chat/delegation';
+import type { Conversation, MachineAgent } from '@/next/protocol/v2';
 
 const chat = (id: string, createdAt: number, state: Conversation['state'], bgAgents = 0): Conversation =>
   ({ id, createdAt, state, bgAgents }) as unknown as Conversation;
@@ -28,6 +28,38 @@ describe('childState', () => {
     expect(childState(chat('a', 0, { k: 'waiting-question' } as Conversation['state']))).toBe(
       CHILD_STATE.waiting,
     );
+  });
+});
+
+describe('runsOn', () => {
+  const agents = [
+    {
+      provider: 'claude',
+      status: 'ready',
+      models: [{ id: 'opus', label: 'Opus', efforts: [] }],
+      profiles: [
+        {
+          id: 'x-corp',
+          label: 'Acme Proxy',
+          vendor: 'custom',
+          configured: true,
+          models: [{ id: 'corp--qwen3.8-max', label: 'Qwen3.8 Max', efforts: [] }],
+        },
+      ],
+    },
+  ] as unknown as MachineAgent[];
+  it('names the model as the picker does, and whose it is', () => {
+    expect(runsOn(agents, { provider: 'claude', model: 'opus', effort: 'high' })).toBe(
+      'Opus · high · Claude Code',
+    );
+    expect(runsOn(agents, { provider: 'claude', profile: 'x-corp', model: 'corp--qwen3.8-max' })).toBe(
+      'Qwen3.8 Max · Acme Proxy',
+    );
+  });
+  it('keeps the ids when the profile is gone or signed out, and the agent alone without a model', () => {
+    expect(runsOn(agents, { provider: 'claude', profile: 'x-old', model: 'old-1' })).toBe('old-1 · x-old');
+    expect(runsOn([], { provider: 'codex' })).toBe('Codex');
+    expect(runsOn(agents, { provider: 'claude' })).toBe('Claude Code');
   });
 });
 

@@ -21,5 +21,8 @@
   "next.settings.delegation.delivery.step": "Сразу",
   "next.settings.delegation.delivery.turn": "После хода",
   "next.delegation.made": "Сделано: {count}",
-  "next.delegation.waitingBelow": "Ждёт ответа в «{title}»"
+  "next.delegation.waitingBelow": "Ждёт ответа в «{title}»",
+  "next.delegation.standing": "Субагенты этого чата работают на: {model}",
+  "next.delegation.standingReset": "Сбросить",
+  "next.delegation.standingAbove": "задано в чате выше"
 }
