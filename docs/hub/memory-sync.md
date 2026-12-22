@@ -65,7 +65,9 @@ newer note and keeps it.
 
 On a conflict the local note stays as it is. The other version is written beside it as
 `<name>.conflict-<version>.md`, and the report names the machine it came from. Merge them into the note and delete the
-copy; the next sync pushes the merged note. Conflict copies never sync. Any failure (the hub offline, a refusal, a full
+copy; the next sync pushes the merged note. Conflict copies never sync. A note that is there but cannot sync (over
+256 KiB, unreadable, not a regular file) is not a deleted one: it stays as it is on every machine and in the hub, and the
+report names it until it can sync again. Any failure (the hub offline, a refusal, a full
 disk) is reported, and the local notes it touched stay as they were.
 
 ## Another way to the hub

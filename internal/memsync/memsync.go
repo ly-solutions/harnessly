@@ -274,27 +274,40 @@ func writeFile(path string, data []byte) error {
 	return os.Rename(tmp.Name(), path)
 }
 
-// localNotes are the notes of a memory folder, by name, with their text.
-func localNotes(dir string) (map[string]string, error) {
+var errNotRegular = errors.New("not a regular file, not synced")
+
+// localNotes are the notes of a memory folder, by name, with their text. held are the ones that are there but cannot
+// sync now, and why: they are not deleted notes.
+func localNotes(dir string) (notes map[string]string, held map[string]error, err error) {
+	notes, held = map[string]string{}, map[string]error{}
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) {
-		return map[string]string{}, nil
+		return notes, held, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	out := map[string]string{}
 	for _, e := range entries {
-		if !e.Type().IsRegular() || !hubproto.MemoryNameOK(e.Name()) || IsConflictCopy(e.Name()) {
+		name := e.Name()
+		if !hubproto.MemoryNameOK(name) || IsConflictCopy(name) {
 			continue
 		}
-		raw, err := os.ReadFile(filepath.Join(dir, e.Name()))
-		if err != nil || len(raw) > hubproto.MemoryMaxNote {
+		if !e.Type().IsRegular() {
+			held[name] = errNotRegular
 			continue
 		}
-		out[e.Name()] = string(raw)
+		raw, err := os.ReadFile(filepath.Join(dir, name))
+		switch {
+		case errors.Is(err, os.ErrNotExist): // deleted meanwhile
+		case err != nil:
+			held[name] = err
+		case len(raw) > hubproto.MemoryMaxNote:
+			held[name] = fmt.Errorf("bigger than %d KiB, not synced", hubproto.MemoryMaxNote>>10)
+		default:
+			notes[name] = string(raw)
+		}
 	}
-	return out, nil
+	return notes, held, nil
 }
 
 // conflictName is the file the other version of name goes to.
@@ -374,7 +387,7 @@ func (s *Syncer) syncDir(ctx context.Context, p Project, remote map[string]hubpr
 		fail("", err)
 		return
 	}
-	local, err := localNotes(p.Dir)
+	local, held, err := localNotes(p.Dir)
 	if err != nil {
 		fail("", err)
 		return
@@ -393,6 +406,9 @@ func (s *Syncer) syncDir(ctx context.Context, p Project, remote map[string]hubpr
 		if !IsConflictCopy(n) {
 			names[n] = true
 		}
+	}
+	for n := range held {
+		names[n] = true
 	}
 	sorted := make([]string, 0, len(names))
 	for n := range names {
@@ -445,6 +461,13 @@ func (s *Syncer) syncDir(ctx context.Context, p Project, remote map[string]hubpr
 		if ctx.Err() != nil {
 			fail(name, ctx.Err())
 			break
+		}
+		if err := held[name]; err != nil {
+			// Neither deleted here nor replaced by the other version: it stays until it can sync again.
+			if _, known := remote[name]; known || !errors.Is(err, errNotRegular) {
+				fail(name, err)
+			}
+			continue
 		}
 		body, here := local[name]
 		h := ""

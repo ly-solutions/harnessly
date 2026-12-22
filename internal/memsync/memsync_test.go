@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"testing"
 
 	"github.com/ly-solutions/harnessly/internal/hubproto"
@@ -304,5 +305,41 @@ func TestAutoMemoryDirAndResolve(t *testing.T) {
 	}
 	if got := ResolveMemoryDir(claudeDir, home, cwd); got != wantFallback {
 		t.Fatalf("resolve relative = %q, want %q", got, wantFallback)
+	}
+}
+
+// A note that grew over the limit, or cannot be read, is there: it is neither deleted in the hub nor replaced.
+func TestNoteThatCannotSyncIsNotADeletedOne(t *testing.T) {
+	ctx := context.Background()
+	hub := newHub()
+	a, b := &Syncer{Client: machine{hub, "a"}}, &Syncer{Client: machine{hub, "b"}}
+	da, db := t.TempDir(), t.TempDir()
+	write(t, da, "log.md", "start\n")
+	a.Sync(ctx, []Project{{project, da}})
+	b.Sync(ctx, []Project{{project, db}})
+
+	big := strings.Repeat("x", hubproto.MemoryMaxNote+1)
+	write(t, da, "log.md", big)
+	rep := a.Sync(ctx, []Project{{project, da}})
+	if len(rep.Deleted) != 0 || len(rep.Errors) != 1 {
+		t.Fatalf("a note over the limit: %+v", rep)
+	}
+	b.Sync(ctx, []Project{{project, db}})
+	if got := read(t, db, "log.md"); got != "start\n" {
+		t.Fatalf("the other machine has %q", got)
+	}
+
+	write(t, db, "log.md", "edit b\n")
+	b.Sync(ctx, []Project{{project, db}})
+	a.Sync(ctx, []Project{{project, da}})
+	if read(t, da, "log.md") != big {
+		t.Fatal("the big note was replaced by the other version")
+	}
+
+	// Under the limit again, it is an edit of a stale version: a conflict that keeps both.
+	write(t, da, "log.md", "short a\n")
+	rep = a.Sync(ctx, []Project{{project, da}})
+	if len(rep.Conflicts) != 1 || len(rep.Errors) != 0 || read(t, da, "log.md") != "short a\n" || read(t, da, rep.Conflicts[0].Copy) != "edit b\n" {
+		t.Fatalf("after it shrank: %+v", rep)
 	}
 }
