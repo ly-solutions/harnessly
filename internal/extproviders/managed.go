@@ -394,7 +394,6 @@ func (s *Service) ApplyManaged(origin, name string, src ManagedSource) (bool, []
 			}
 			want.CreatedAt, want.UpdatedAt = now, now
 			body.Providers = append(body.Providers, want)
-			i = len(body.Providers) - 1
 		} else {
 			have := body.Providers[i]
 			if sameManagedConnection(have, want) {
