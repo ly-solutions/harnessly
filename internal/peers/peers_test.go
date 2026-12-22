@@ -539,3 +539,26 @@ func TestSeveralEnvelopesInOneMessage(t *testing.T) {
 		}
 	}
 }
+
+// The way to the other machines may come while the service works, and the settings' start may differ; a saved file wins.
+func TestRelayAndSettingsMayComeLater(t *testing.T) {
+	var relay Relay
+	path := filepath.Join(t.TempDir(), "peers.json")
+	approve := ApproveNone
+	st := &Store{Path: path, Initial: func() Settings { s := Defaults(); s.Approve = approve; return s }}
+	s := &Service{Settings: st, RelayNow: func() Relay { return relay }}
+	if s.Connected() || st.Get().Approve != ApproveNone {
+		t.Fatal("nothing came yet")
+	}
+	relay, approve = &HTTPRelay{}, ApproveOthers
+	if !s.Connected() || st.Get().Approve != ApproveOthers {
+		t.Fatal("the change is not seen")
+	}
+	next := Defaults()
+	if _, err := st.Put(next); err != nil {
+		t.Fatal(err)
+	}
+	if st.Get().Approve != ApproveNone {
+		t.Fatal("the start is over what the person saved")
+	}
+}

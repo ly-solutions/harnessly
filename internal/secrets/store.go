@@ -127,6 +127,8 @@ type Store struct {
 	// shared mirrors the app's secrets (app.go); nil keeps them here alone.
 	shared     AppShared
 	sharedMiss map[string]time.Time
+	// apart are the app's secrets that stay out of the shared safe (KeepApart).
+	apart map[string]bool
 }
 
 // Open is the safe in dir (created on the first write) with its key in keyFile.

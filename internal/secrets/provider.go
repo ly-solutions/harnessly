@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 )
 
 // More reasons, of a safe whose values live on a server.
@@ -132,6 +133,44 @@ type Safe struct {
 	Refs RefReader
 	// Where names Primary for View.Where (WhereVault).
 	Where string
+	// LocalWhenAway keeps the secrets only the file has in use while Primary does not answer. It is for a machine that was
+	// given a server after it had secrets of its own: they are neither moved nor copied, and an outage of the server must
+	// not take them away. New secrets still go to Primary alone, and a name Primary is known to keep is never answered from
+	// the file.
+	LocalWhenAway bool
+
+	// mu guards the four fields above against Use; a Safe nobody calls Use on needs no lock to fill them in.
+	mu sync.RWMutex
+}
+
+// Use changes where the secrets are kept while the safe is in use: whoever holds the Safe sees the new place at the next
+// call, and a call that runs ends where it began. Nothing is moved between the places. A nil primary is the file alone.
+func (s *Safe) Use(primary Provider, refs RefReader, where string, localWhenAway bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.Primary, s.Refs, s.Where, s.LocalWhenAway = primary, refs, where, localWhenAway
+}
+
+// Server is Primary as it is now; nil for the file alone.
+func (s *Safe) Server() Provider { return s.at().Primary }
+
+// at is the safe as it is now, for the length of one call.
+func (s *Safe) at() *Safe {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return &Safe{Local: s.Local, Primary: s.Primary, Refs: s.Refs, Where: s.Where, LocalWhenAway: s.LocalWhenAway}
+}
+
+// knower is a Primary that remembers the names it keeps, for when it does not answer.
+type knower interface{ Known(name string) bool }
+
+// ownNow says whether a name is used from the file although Primary did not answer.
+func (s *Safe) ownNow(name string, err error) bool {
+	if !s.LocalWhenAway || ReasonOf(err) != ReasonUnavailable || !s.Local.Has(name) {
+		return false
+	}
+	k, ok := s.Primary.(knower)
+	return ok && !k.Known(name)
 }
 
 func (s *Safe) primary() Provider {
@@ -146,16 +185,28 @@ func (s *Safe) split() bool { return s.Primary != nil }
 // List is the secrets of Primary and then those of the file it does not shadow, each with where it lives. With the
 // file alone, the list is the file's, without where.
 func (s *Safe) List() ([]View, error) {
+	views, _, err := s.ListAway()
+	return views, err
+}
+
+// ListAway is List that also says why the server's secrets are missing from it (LocalWhenAway); away is nil when they are
+// not.
+func (s *Safe) ListAway() (views []View, away, err error) {
+	s = s.at()
 	if !s.split() {
-		return s.Local.List()
+		views, err = s.Local.List()
+		return views, nil, err
 	}
 	remote, err := s.Primary.List()
 	if err != nil {
-		return nil, err
+		if !s.LocalWhenAway || ReasonOf(err) != ReasonUnavailable {
+			return nil, nil, err
+		}
+		remote, away = nil, err
 	}
 	local, err := s.Local.List()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	seen := make(map[string]bool, len(remote))
 	out := make([]View, 0, len(remote)+len(local))
@@ -172,11 +223,12 @@ func (s *Safe) List() ([]View, error) {
 		out = append(out, v)
 	}
 	sort.SliceStable(out, func(i, j int) bool { return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name) })
-	return out, nil
+	return out, away, nil
 }
 
 // Has says whether a name can be used now; a vault: reference is not looked up (it is read when it is used).
 func (s *Safe) Has(name string) bool {
+	s = s.at()
 	ref, ok := ParseRef(name)
 	switch {
 	case !ok:
@@ -195,6 +247,7 @@ func (s *Safe) Has(name string) bool {
 // Put keeps a value in Primary. Only plain names are put: a reference is changed where it lives. A secret of the file
 // given a new value moves to Primary: its old copy leaves the file, so no stale value stays behind it.
 func (s *Safe) Put(name, value string) (View, bool, error) {
+	s = s.at()
 	if !ValidName(name) {
 		if ValidRef(name) {
 			return View{}, false, refuse(ReasonReadOnly, nil)
@@ -232,6 +285,7 @@ func (s *Safe) Put(name, value string) (View, bool, error) {
 // Remove forgets a secret in Primary, or, when Primary has none of that name, in the file (local:<name> says the
 // file outright).
 func (s *Safe) Remove(name string) error {
+	s = s.at()
 	ref, ok := ParseRef(name)
 	switch {
 	case !ok:
@@ -258,6 +312,7 @@ func (s *Safe) holder(name string) Provider {
 
 // Lookup is what a project's chat may know of a secret: its public view, or not-found for a foreign one.
 func (s *Safe) Lookup(name, project string) (View, error) {
+	s = s.at()
 	v, err := s.holder(name).Lookup(name, project)
 	if err == nil && s.split() {
 		v.Where = s.whereOf(name)
@@ -274,22 +329,23 @@ func (s *Safe) whereOf(name string) string {
 
 // Metadata changes the limits of a secret where it lives.
 func (s *Safe) Metadata(name string, origins, projects []string) (View, error) {
-	return s.holder(name).Metadata(name, origins, projects)
+	return s.at().holder(name).Metadata(name, origins, projects)
 }
 
 // Grant lets a project (and a site) use a secret, after a person answered its card.
 func (s *Safe) Grant(name, project, origin string) error {
-	return s.holder(name).Grant(name, project, origin)
+	return s.at().holder(name).Grant(name, project, origin)
 }
 
 // GrantOrigin lets a secret be typed into one more site.
 func (s *Safe) GrantOrigin(name, project, origin string) error {
-	return s.holder(name).GrantOrigin(name, project, origin)
+	return s.at().holder(name).GrantOrigin(name, project, origin)
 }
 
 // PutAsked keeps a value a card asked for. With a server, it goes there, as Put; a copy in the file that belongs to
 // another project is not overwritten, and the limits of one this project may use go with its value.
 func (s *Safe) PutAsked(a Ask, value string) (View, bool, error) {
+	s = s.at()
 	if !s.split() {
 		return s.Local.PutAsked(a, value)
 	}
@@ -327,6 +383,7 @@ func union(a, b []string) []string {
 // references from the server. Nothing is returned when one of them cannot be opened. The values are keyed by the
 // names as asked.
 func (s *Safe) Reveal(names []string, use Use) (map[string]string, error) {
+	s = s.at()
 	out := make(map[string]string, len(names))
 	var local, plain []string
 	for _, name := range names {
@@ -354,7 +411,7 @@ func (s *Safe) Reveal(names []string, use Use) (map[string]string, error) {
 	}
 	for _, name := range plain {
 		values, err := s.Primary.Reveal([]string{name}, use)
-		if ReasonOf(err) == ReasonNotFound && s.Local.Has(name) {
+		if ReasonOf(err) == ReasonNotFound && s.Local.Has(name) || err != nil && s.ownNow(name, err) {
 			local = appendOnce(local, name)
 			continue
 		}

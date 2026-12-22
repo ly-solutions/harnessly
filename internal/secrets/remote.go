@@ -46,6 +46,8 @@ type Remote struct {
 	// names is the last list, with when it was taken.
 	names   map[string]bool
 	namesAt time.Time
+	// seen is the last list whatever its age (Known).
+	seen map[string]bool
 }
 
 // NewRemote is a server safe under prefix, its ledger in dir.
@@ -131,7 +133,7 @@ func (r *Remote) listNames(fresh bool) (map[string]bool, error) {
 		}
 	}
 	r.mu.Lock()
-	r.names, r.namesAt = names, r.Now()
+	r.names, r.namesAt, r.seen = names, r.Now(), names
 	r.mu.Unlock()
 	return names, nil
 }
@@ -169,6 +171,14 @@ func (r *Remote) List() ([]View, error) {
 func (r *Remote) Has(name string) bool {
 	names, err := r.listNames(false)
 	return err == nil && names[name]
+}
+
+// Known says whether the server is known to keep a secret of that name without asking it: by the last list, however old,
+// and by the ledger of what this machine put there or used.
+func (r *Remote) Known(name string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.seen[name] || r.readLedger().Secrets[name] != nil
 }
 
 // Put writes the value to the server.
