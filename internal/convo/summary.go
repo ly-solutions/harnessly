@@ -8,6 +8,20 @@ import (
 	"github.com/ly-solutions/harnessly/internal/wire"
 )
 
+// SummaryAsk is what a turn's summary is made from: texts of the chat, which are data for whoever makes it.
+type SummaryAsk struct {
+	// Provider and Picked are the ones the setting names (SummaryModel); with nothing picked Provider is the chat's and
+	// Picked is "", the cheap model of it.
+	Provider wire.Provider
+	Picked   string
+	// Model is the chat's when nothing is picked: a chat on a backend profile is summed up on that profile, never on
+	// another account.
+	Model *wire.Model
+	// Message is the person's, Replies what the agent said to it.
+	Message string
+	Replies []string
+}
+
 // summarize asks the cheap model, once a turn, for a few lines on what the agent did in the conversation's last turn
 // The answer is accepted at once; the lines come later on the record as its recap, as Claude's own «while you
 // were away» does, and stand like it until the person writes again. A recap Claude wrote after the turn ended is kept:
@@ -36,12 +50,12 @@ func (c *conv) summarize(turnID string, now time.Time) wire.CmdResult {
 		return wire.Refused(wire.RefuseBadRequest) // the turn said nothing to sum up
 	}
 	c.summarized = turnID
-	summarizer, provider, model := c.d.Summarizer, c.rec.Provider, ""
+	summarizer, ask := c.d.Summarizer, SummaryAsk{Provider: c.rec.Provider, Model: c.rec.Model, Message: message, Replies: replies}
 	if pick := c.summaryPick(); !pick.Auto() {
-		provider, model = wire.Provider(pick.Provider), pick.Model
+		ask.Provider, ask.Picked, ask.Model = wire.Provider(pick.Provider), pick.Model, nil
 	}
 	c.spawn(func() any {
-		text, err := summarizer(provider, model, message, replies)
+		text, err := summarizer(ask)
 		if err != nil {
 			return err
 		}

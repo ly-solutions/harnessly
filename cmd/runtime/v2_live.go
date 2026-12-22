@@ -249,13 +249,13 @@ func newV2Live(d deps, c *core) *v2Live {
 	}
 	moveStore := openMoveStore(d)
 	titler := newV2Titler(os.Getenv("RUNTIME_SIDE_CHAT_CONFIG"), agentEnvDir(d.DataDir))
-	summarizer := newV2Summarizer(titler, filepath.Join(d.DataDir, "v2", "turn-summaries"))
-	summarizer.models = v.machine.modelsOf
 	plan := &v2ComputerPlan{dataDir: d.DataDir, home: d.Home, runtimeFile: os.Getenv("RUNTIME_SIDE_CHAT_CONFIG"), envDir: agentEnvDir(d.DataDir)}
 	if c.agents != nil && c.agents.codexArgs.Profiles != nil {
 		plan.profiles = c.agents.codexArgs.Profiles
 	}
 	small := newV2Small(plan, v.machine.modelsOf)
+	summarizer := newV2Summarizer(titler, small, filepath.Join(d.DataDir, "v2", "turn-summaries"))
+	summarizer.models = v.machine.modelsOf
 	var noticesRT atomic.Pointer[convo.Runtime]
 	notices := newChatNotices(c, &noticesRT)
 	var projects atomic.Pointer[projectsFeed]

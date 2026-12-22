@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -47,5 +48,30 @@ func TestHistoryDraftSnapshotsWithoutAnAgentSessionOrNoteWriter(t *testing.T) {
 	}
 	if writes != 0 {
 		t.Fatalf("history called the note writer %d times", writes)
+	}
+}
+
+// Antigravity cannot write a note on a fork of its session: the draft is refused, and Claude is not asked in its place.
+func TestANoteOfAnotherAgentIsNotAskedOfClaude(t *testing.T) {
+	artifacts, err := handoff.NewArtifactStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt := convo.NewInline(convo.Deps{MachineID: "m1", Handoffs: artifacts, Publisher: &handoffTestPublisher{}})
+	const session = "0199a213-81c0-7800-8aa1-bbab2a035a53"
+	asked := []wire.Provider{}
+	h := &v2Handoff{rt: rt, write: func(_ context.Context, run handoff.NoteRun) (string, error) {
+		asked = append(asked, run.Provider)
+		return "note", nil
+	}}
+	for id, p := range map[string]wire.Provider{"tab-agy_1": wire.ProviderAntigravity, "tab-cla_1": wire.ProviderClaude} {
+		rt.Import([]convo.ImportTab{{ID: id, Provider: p, Cwd: "/w", TranscriptPath: filepath.Join(t.TempDir(), session+".jsonl")}}, nil)
+		_, err := h.Draft(context.Background(), id, wire.HandoffDraftRequest{Mode: wire.DraftNote})
+		if refused := errors.Is(err, wire.ErrDraftUnsupported); refused != (p == wire.ProviderAntigravity) {
+			t.Errorf("%s: %v", p, err)
+		}
+	}
+	if len(asked) != 1 || asked[0] != wire.ProviderClaude {
+		t.Errorf("asked %v", asked)
 	}
 }

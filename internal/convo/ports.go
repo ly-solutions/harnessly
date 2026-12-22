@@ -345,9 +345,7 @@ type Deps struct {
 	Secret func(text string) bool
 	// Summarizer writes a few lines on what the agent did in a turn, from the person's message and the agent's replies
 	// (never the tools' input or output); nil writes none, and the notification keeps the start of the answer.
-	// provider and model are the ones SummaryModel picked, else the chat's provider and ""; the implementation takes its
-	// cheap model for "".
-	Summarizer func(p wire.Provider, model, message string, replies []string) (string, error)
+	Summarizer func(ask SummaryAsk) (string, error)
 	// SummaryModel is the setting of the summaries' model; nil is «Авто».
 	SummaryModel func() *wire.NoticeSummaryModel
 	// Worktree makes a git worktree for a conversation and returns its folder; nil: a git worktree off the HEAD of the

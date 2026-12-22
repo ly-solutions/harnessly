@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/bgmodel"
+	"github.com/ly-solutions/harnessly/internal/convo"
 	"github.com/ly-solutions/harnessly/internal/wire"
 )
 
@@ -115,17 +116,17 @@ func (n noticeSummary) Takes(v string) bool {
 const turnSummaryProviderWait = 25 * time.Second
 
 // turnSummarizer writes the summary of a turn with the connected provider's model when one is picked, and with the
-// agent's CLI otherwise or when the provider failed (the failure is on the feature's record).
-func turnSummarizer(dataDir string, cli func(p wire.Provider, model, message string, replies []string) (string, error)) func(p wire.Provider, model, message string, replies []string) (string, error) {
-	return func(p wire.Provider, model, message string, replies []string) (string, error) {
+// agent's CLI (v2_summary.go) otherwise or when the provider failed (the failure is on the feature's record).
+func turnSummarizer(dataDir string, own func(convo.SummaryAsk) (string, error)) func(convo.SummaryAsk) (string, error) {
+	return func(ask convo.SummaryAsk) (string, error) {
 		if r := bgRunnerOf(dataDir); r.Picked(bgmodel.FeatureNotifySummary) {
 			ctx, cancel := context.WithTimeout(context.Background(), turnSummaryProviderWait)
-			text, _, err := r.TurnSummary(ctx, summaryPrompt(message, replies))
+			text, _, err := r.TurnSummary(ctx, summaryPrompt(ask.Message, ask.Replies))
 			cancel()
 			if text = cleanSummary(text); err == nil && text != "" {
 				return redactSummary(text), nil
 			}
 		}
-		return cli(p, model, message, replies)
+		return own(ask)
 	}
 }

@@ -47,6 +47,9 @@ func WriteNote(ctx context.Context, run NoteRun) (string, error) {
 	if run.Provider == wire.ProviderCodex {
 		return codexNote(ctx, run)
 	}
+	if run.Provider != wire.ProviderClaude {
+		return "", errors.New("this agent writes no note")
+	}
 	ask := run.askClaude
 	if ask == nil {
 		ask = sidechat.Ask

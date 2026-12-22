@@ -130,6 +130,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- The summary of a finished turn is written by the chat's own agent, on the chat's own account, as its title is: a chat of
+  Antigravity or one on a backend profile was summed up by the machine's Claude, which the person may not have. The note
+  of a handoff is likewise not asked of Claude for a chat of Antigravity, which cannot write one.
 - An app of the environment that is off for everybody, by the installation document or by the organization, is no longer
   downloaded by machines that do not have it. Turned on, it is installed by the next setup; a machine that has it keeps it.
 - An export of a Sinopia deck no longer stands on a slide for good. A board that shows a dialog (`alert`, `confirm`) or
