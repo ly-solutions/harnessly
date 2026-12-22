@@ -663,6 +663,10 @@ export interface LoginFlow {
   startedAt: number;
   expiresAt: number;
   reason: LoginReason | null;
+  /** The agent is not on the machine and is being put there; the flow is `starting` until its link is out. */
+  installing?: boolean;
+  /** Why that install failed (reason `not-installed`), in the machine's words for the person. */
+  detail?: string;
 }
 /** Answer of the sign-in routes under /api/v2/agents/{provider}/login: null when none was started. */
 export interface LoginStatus {
@@ -1444,9 +1448,15 @@ export interface FileRefusal {
   code: RefuseCode;
   message: string;
 }
-/** What a recording said (POST /api/v2/voice); empty for silence. */
+/** Why the ChatGPT plan did not recognize a recording: the machine has no sign-in for it, the sign-in was refused, the
+ *  plan's limit, OpenAI does not let this account or machine, no answer. */
+export const VOICE_REASONS = ['no-login', 'login', 'limit', 'closed', 'lost'] as const;
+export type VoiceReason = (typeof VOICE_REASONS)[number];
+/** What a recording said (POST /api/v2/voice); empty for silence. `here`: the machine's own model recognized it in place
+ *  of the ChatGPT plan, and why. */
 export interface Transcript {
   text: string;
+  here?: VoiceReason;
 }
 /** A folder offered for a new project; branch is the checked out one of a git folder, null for any other. */
 export interface Dir {
@@ -2653,18 +2663,21 @@ const profileTest: Decoder<ProfileTest> = object({
   status: nullable(int),
   ms: int,
 });
-const loginFlow: Decoder<LoginFlow> = object({
-  id: str,
-  provider,
-  mode: oneOf(LOGIN_MODES),
-  state: oneOf(LOGIN_STATES),
-  input: oneOf(LOGIN_INPUTS),
-  url: nullable(str),
-  userCode: nullable(str),
-  startedAt: ms,
-  expiresAt: ms,
-  reason: nullable(oneOf(LOGIN_REASONS)),
-});
+const loginFlow: Decoder<LoginFlow> = object(
+  {
+    id: str,
+    provider,
+    mode: oneOf(LOGIN_MODES),
+    state: oneOf(LOGIN_STATES),
+    input: oneOf(LOGIN_INPUTS),
+    url: nullable(str),
+    userCode: nullable(str),
+    startedAt: ms,
+    expiresAt: ms,
+    reason: nullable(oneOf(LOGIN_REASONS)),
+  },
+  { installing: bool, detail: str },
+);
 const loginStatus: Decoder<LoginStatus> = object({ flow: nullable(loginFlow) });
 const loginOK: Decoder<LoginOK> = object({ ok: bool });
 const machineLoad: Decoder<MachineLoad> = object({
@@ -3950,7 +3963,7 @@ export const parsePage = {
   sessions: (v: unknown): AgentSession[] => array(agentSession)(v, '$'),
   terminals: (v: unknown): Terminal[] => array(terminal)(v, '$'),
   terminal: (v: unknown): Terminal => terminal(v, '$'),
-  voice: (v: unknown): Transcript => object({ text: str })(v, '$'),
+  voice: (v: unknown): Transcript => object({ text: str }, { here: oneOf(VOICE_REASONS) })(v, '$'),
   designlyCreate: (v: unknown): DesignlyCreated => object({ id, title: id, conv: convId })(v, '$'),
   designlyLibrary: (v: unknown): DesignLibrary =>
     object({ port: int, root: id, artifacts: array(designArtifact) })(v, '$'),

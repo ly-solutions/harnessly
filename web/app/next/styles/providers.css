@@ -287,3 +287,43 @@
 .hx-gpt__retry {
   margin-top: 8px;
 }
+
+/* The sign-in the voice asks for (features/accounts/voice-login.tsx), in a box over the page. */
+.hx-voicelogin {
+  width: min(460px, 100%);
+}
+.hx-voicelogin .hx-modal__body {
+  gap: 14px;
+  padding-bottom: 22px;
+}
+.hx-voicelogin__plain {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--hx-bg-hover);
+  color: var(--hx-fg-2);
+  font-size: var(--hx-text-xs);
+  line-height: 1.5;
+}
+.hx-voicelogin__done {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.hx-voicelogin__done > span {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.hx-voicelogin__done > span > span {
+  color: var(--hx-fg-2);
+  font-size: var(--hx-text-sm);
+  line-height: 1.5;
+}
+.hx-voicelogin__done .is-ok {
+  color: var(--hx-success);
+}
+.hx-voicelogin__done .is-warn {
+  color: var(--hx-warning);
+}
