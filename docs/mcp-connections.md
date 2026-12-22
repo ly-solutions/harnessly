@@ -103,6 +103,9 @@ their list does not follow the person there any more.
   that is still good goes on until it runs out or the runtime restarts.
 - **Keys and tokens nothing spends** are copied into the file and work without the hub, also of a service that was never
   used here. When the hub does not answer during the way back they come when it does.
+- **A service whose key is a secret named by the person** follows the file's secret only while that is the one the hub had
+  at the way back. One that was another here, also after a way back without the hub, or that is put here later, is not sent
+  to the service: the copy that came with the credentials is.
 - **What is given here afterwards**, a key, a sign-in or an address, is this machine's alone. The next move asks which of
   the two to keep.
 - **A machine that leaves the hub for good** cannot reach the shared sign-ins: the service asks to sign in again, and that

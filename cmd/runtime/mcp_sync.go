@@ -123,7 +123,7 @@ func (m mcpRecord) Read(name string) (string, error) {
 }
 
 // Common: a machine with the hub's safe uses the hub's secret of the name; one that went back has a copy of it in its
-// file, unless the file's is written down as another one.
+// file, as long as nobody puts another one there.
 func (m mcpRecord) Common(name string) bool {
 	switch ref, ok := secrets.ParseRef(name); {
 	case !ok || ref.Kind == secrets.WhereLocal:
@@ -131,8 +131,7 @@ func (m mcpRecord) Common(name string) bool {
 	case ref.Kind == secrets.WhereVault:
 		return true
 	case m.back != "":
-		_, differs := loadSafeMove(filepath.Join(m.back, "secrets")).Held[name]
-		return m.safe.Local.Has(name) && !differs
+		return loadSafeMove(filepath.Join(m.back, "secrets")).common(m.safe.Local, name)
 	}
 	return !m.safe.Mine(name) && m.remote.Has(name)
 }

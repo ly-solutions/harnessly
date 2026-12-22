@@ -461,6 +461,57 @@ func TestAServiceThatNamesASecretOfThisMachineStays(t *testing.T) {
 	signs(t, mcpFor(d2), mcpID, "here-deploy")
 }
 
+// Back without the hub, this machine's own secret of a name goes on being another one than the person's others have: it
+// does not go to the address of a service that names theirs, neither while the hub is away nor after.
+func TestTheWayBackWithoutTheHubKeepsNamesApart(t *testing.T) {
+	h := newMoveHub()
+	from := oldMachine(t, h)
+	putSecret(t, from, "deploy", "hub-deploy")
+	mcpBefore(t, from, mcpDemo(mcpID), `{"header":"Bearer hub-deploy","headerSafe":"deploy"}`)
+	moved(t, from)
+	synced(t, mcpFor(from))
+
+	// one goes back without the hub and says what stays another one afterwards.
+	one := func(t *testing.T, d deps, left string) deps {
+		t.Helper()
+		h.set(func() { h.away = false })
+		synced(t, mcpFor(d))
+		signs(t, mcpFor(d), mcpID, "hub-deploy")
+		h.set(func() { h.away = true })
+		if got := leftOf(back(t, d, `{"to":"local","anyway":true}`))["deploy"]; got != left {
+			t.Fatalf("said of the name: %q", got)
+		}
+		d = restarted(t, d)
+		signs(t, mcpFor(d), mcpID, "hub-deploy")
+		h.set(func() { h.away = false })
+		if err := mcpFor(d).Tend(); err != nil {
+			t.Fatal(err)
+		}
+		signs(t, mcpFor(d), mcpID, "hub-deploy")
+		return d
+	}
+	t.Run("nobody chose", func(t *testing.T) {
+		d := oldMachine(t, h)
+		putSecret(t, d, "deploy", "unrelated")
+		moved(t, d)
+		one(t, d, "differs ")
+	})
+	t.Run("the hub's was chosen", func(t *testing.T) {
+		d := oldMachine(t, h)
+		putSecret(t, d, "deploy", "unrelated")
+		moved(t, d)
+		chosen(t, d, "deploy", useHub)
+		one(t, d, "differs ")
+	})
+	t.Run("put after the way back", func(t *testing.T) {
+		d := oldMachine(t, h)
+		moved(t, d)
+		d = one(t, d, "")
+		putSecret(t, d, "deploy", "unrelated")
+		signs(t, mcpFor(d), mcpID, "hub-deploy")
+	})
+}
+
 // On a machine that was somebody else's a service's credentials are told of in the list of the services, by its name and
 // with what helps, and not as a secret with a raw name.
 func TestAHandedOverMachineShowsNoRawNamesOfServices(t *testing.T) {

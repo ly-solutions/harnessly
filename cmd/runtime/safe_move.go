@@ -102,6 +102,9 @@ func (h heldSecret) choices() []string {
 	return []string{}
 }
 
+// differs: nobody chose between the two values.
+func (h heldSecret) differs() bool { return h.Reason == heldClash || h.Reason == heldPrivate }
+
 // The steps a move stands at.
 const (
 	stepMoving   = "moving"
@@ -122,6 +125,9 @@ type safeMove struct {
 	// a name and the file kept its own.
 	Same  map[string]int64 `json:"same,omitempty"`
 	Taken map[string]int64 `json:"taken,omitempty"`
+	// Common, after the way back, are the names whose value in the file was the hub's, and when: every other name is a
+	// secret of this machine alone, whatever the hub has under it.
+	Common map[string]int64 `json:"common,omitempty"`
 }
 
 func safeMoveFile(dir string) string { return filepath.Join(dir, "hub-move.json") }
@@ -163,6 +169,23 @@ func (m *safeMove) places(local *secrets.Store) (mine, copies []string) {
 		}
 	}
 	return slices.Collect(maps.Keys(m.Held)), copies
+}
+
+// common says whether the file's value of a name is still the one the person's other machines had at the way back.
+func (m *safeMove) common(local *secrets.Store, name string) bool {
+	at, ok := m.Common[name]
+	return ok && local.Has(name) && putTimes(local)[name] <= at
+}
+
+// apart are the names the hub had another value of when it was last seen, which the file's stands for again.
+func (m *safeMove) apart(local *secrets.Store) []string {
+	names := slices.Collect(maps.Keys(m.Taken))
+	for name, h := range m.Held {
+		if h.differs() && h.OnHub {
+			names = append(names, name)
+		}
+	}
+	return slices.DeleteFunc(names, func(name string) bool { return !local.Has(name) })
 }
 
 // putTimes is when each secret of the file got its value.
@@ -892,7 +915,7 @@ func (m *safeMover) toHub() error {
 		j = &safeMove{Version: 1, Handed: handed || j.Person != "", Held: map[string]heldSecret{}, Same: map[string]int64{}, Taken: map[string]int64{}}
 	} else if j.Step == stepReturned {
 		// A new move compares everything anew.
-		j.Held, j.Same, j.Taken = map[string]heldSecret{}, map[string]int64{}, map[string]int64{}
+		j.Held, j.Same, j.Taken, j.Common = map[string]heldSecret{}, map[string]int64{}, map[string]int64{}, nil
 	}
 	j.Person, j.Handed = owner.Person, handed || j.Handed
 	onHub := v.State == safeOnHub
@@ -1066,8 +1089,13 @@ func (m *safeMover) toLocal(anyway bool) error {
 		logUnsaved(m.settle(sf, j))
 		return moveWords(err)
 	}
-	if err := pullSafe(sf, hub, j, mine, differ, 0, until); err != nil && !anyway {
-		return stay(err)
+	if err := pullSafe(sf, hub, j, mine, differ, 0, until); err != nil {
+		if !anyway {
+			return stay(err)
+		}
+		for _, name := range j.apart(sf.store.Local) {
+			differ[name] = true
+		}
 	}
 	if err := m.choose(sf, safeModeLocal); err != nil {
 		return stay(err)
@@ -1087,6 +1115,8 @@ func (m *safeMover) toLocal(anyway bool) error {
 	for name := range differ {
 		j.hold(name, heldDiffers, true)
 	}
+	j.Common = maps.Clone(j.Same)
+	maps.DeleteFunc(j.Common, func(name string, _ int64) bool { return differ[name] })
 	j.Step, j.Same, j.Taken = stepReturned, map[string]int64{}, map[string]int64{}
 	sf.store.SetPlaces(nil, nil)
 	agent.Log("info", "safe: back in this machine's file", agent.F{K: "differ", V: len(j.Held)})
@@ -1109,7 +1139,7 @@ func pullSafe(sf *safe, hub *secrets.Remote, j *safeMove, mine map[string]bool, 
 	local := sf.store.Local
 	for _, name := range slices.Sorted(maps.Keys(names)) {
 		if h, held := j.Held[name]; (held || differ[name]) && local.Has(name) {
-			if h.Reason == heldClash || h.Reason == heldPrivate {
+			if h.differs() {
 				differ[name] = true // nobody chose: it goes on being another one than the hub's
 			}
 			continue

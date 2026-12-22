@@ -326,7 +326,8 @@ harnessly settings set safe.place local --why "…"       # the way back
   so is a copy of a secret that was removed on the hub since. The hub keeps everything. A sign-in of an MCP service that
   the person's other machines have too is not copied: it goes on being used and renewed from the hub, one machine at a time
   ([mcp-connections.md](mcp-connections.md#after-the-way-back)). A machine that leaves the hub for good signs in again. While the hub does not answer the
-  way back waits; `local:anyway` goes back at once, without what only the hub has.
+  way back waits; `local:anyway` goes back at once, without what only the hub has. A name nobody chose for stays listed as
+  another one than the hub's then too.
 
 ### A Claude sign-in never leaves its machine
 
