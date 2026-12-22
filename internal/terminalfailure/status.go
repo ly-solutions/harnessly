@@ -51,8 +51,12 @@ var (
 	// «Retrying in 5 seconds… (attempt 1/10)».
 	retryLineRE = regexp.MustCompile(`(?i)\bretrying\s+in\b|\battempt\s+\d+\s*/\s*\d+`)
 	// retryStatusRE is the status of the failed call on that notice: «API Error (403 …)», «API Error: 401 …», or the
-	// bare status the spinner line starts with («✻ 403 Forbidden · Retrying in …»).
-	retryStatusRE = regexp.MustCompile(`(?i)(?:\bapi\s*error\s*[:(]?\s*|^[^\p{L}\d]*)([1-5]\d\d)\b`)
+	// bare status the spinner line starts with («✻ 403 Forbidden · Retrying in …»). A number any other line starts
+	// with is a line number, a tool's answer, a log.
+	retryStatusRE = regexp.MustCompile(`(?i)^\s*(?:(?:⎿\s*|[` + noticeMarks + `]\s*(?:[^\d].*?)?)?\bapi\s*error\s*[:(]?\s*|[` + noticeMarks + `]\s*)([1-5]\d\d)\b`)
+	// retryFormRE is the whole form of that notice, the wait and the count of attempts: «Retrying in 5s · attempt 1/10»,
+	// «retrying… · attempt 3/10». A line of code about a retry has one or the other.
+	retryFormRE = regexp.MustCompile(`(?i)\bretrying\b.{0,60}\battempt\s+\d+\s*/\s*\d+`)
 	// cloudflareBlockRE matches a transient Cloudflare edge block page: a 403 from Cloudflare is a
 	// network/edge hiccup, not an invalid key or revoked model access, so the CLI should keep retrying.
 	cloudflareBlockRE = regexp.MustCompile(`(?i)\bcloudflare\b|attention\s+required!`)
@@ -65,13 +69,14 @@ func IsCloudflareBlock(text string) bool {
 
 // retryNotice reads a CLI's retry notice: notice is false for any other line; ok says the gateway refused the call,
 // which the CLI would retry for minutes without a chance. A notice of a retryable status (429, 5xx, no answer) is the
-// latest word of the CLI: what failed before it has been retried past.
-func retryNotice(record string) (f Failure, notice, ok bool) {
+// latest word of the CLI: what failed before it has been retried past. own: the CLI itself may have written the line
+// (cliNotice); of a line that is not, nothing is refused.
+func retryNotice(record string, own bool) (f Failure, notice, ok bool) {
 	if !retryLineRE.MatchString(record) {
 		return Failure{}, false, false
 	}
 	m := retryStatusRE.FindStringSubmatch(record)
-	if m == nil {
+	if m == nil || !own || !retryFormRE.MatchString(record) {
 		return Failure{}, true, false
 	}
 	status, _ := strconv.Atoi(m[1])

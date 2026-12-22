@@ -1,6 +1,9 @@
 package terminalfailure
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func boolp(v bool) *bool { return &v }
 
@@ -116,6 +119,79 @@ func TestUsageLimitDetailKeepsTheResetTime(t *testing.T) {
 		got, ok := detect(tc.screen)
 		if !ok || got.Detail != tc.want {
 			t.Fatalf("%q: %v %q", tc.screen, ok, got.Detail)
+		}
+	}
+}
+
+// What the agent works on may speak of statuses, retries and limits: a diff, a file, a command's output, a wrapped
+// answer. None of it is the CLI's own notice, whether it comes as a capture of the pane or as the terminal's bytes.
+func TestDetectorLeavesTheWorkOnTheScreenAlone(t *testing.T) {
+	for _, text := range []string{
+		"● Update(retry.go)\n  ⎿  Added 1 line\n      412 +   log.Printf(\"retrying in %s\", d)\n",
+		"412 +   log.Printf(\"retrying in %s\", d)\n",
+		"● Read(retry.go)\n     401  // attempt 1/3\n",
+		"401  // attempt 1/3\n",
+		"● Bash(curl -s localhost)\n  ⎿  404 Not Found, retrying in 5s\n",
+		"  ⎿  404 Not Found, retrying in 5s\n",
+		"● Bash(./wait.sh)\n  ⎿  404 Not Found, retrying in 5s (attempt 1/3)\n     404 Not Found, retrying in 5s (attempt 2/3)\n",
+		"● When the plan runs out the CLI says that\n  you've hit your limit and it resets 3pm, so wait for it.\n",
+		"you've hit your limit and it resets 3pm\n",
+		"● The notice reads so:\n\n  You've hit your 5-hour limit · resets 3pm (UTC)\n",
+		"● The notice reads so:\n\n  ✻ 403 Forbidden · Retrying in 5s · attempt 1/10\n",
+		"● Bash(cat session.log)\n  ⎿  You've hit your 5-hour limit · resets 3pm (UTC)\n",
+		"● Bash(tail -n 40 \\\n      session.log)\n  ⎿  API Error (401 no access) · Retrying in 1 seconds… (attempt 1/10)\n",
+		"● Bash(cat session.log)\n  ⎿  start\n     API Error: 401 no access · Retrying in 1 seconds… (attempt 1/10)\n",
+		"● Bash(cat session.log)\n  ⎿  API Error: 429 {\"error\":{\"type\":\"insufficient_quota\"}}\n",
+		"● Update(detector_test.go)\n  ⎿  Added 1 line\n      52 +  \"API Error: 429 {\\\"error\\\":{\\\"type\\\":\\\"insufficient_quota\\\"}}\",\n",
+	} {
+		if got, ok := NewDetector().Write([]byte(strings.ReplaceAll(text, "\n", "\r\n"))); ok {
+			t.Errorf("bytes %q: %+v", text, got)
+		}
+		d := NewDetector()
+		d.PrimeScreen("❯ ")
+		if got, ok := d.ObserveScreen(text); ok {
+			t.Errorf("screen %q: %+v", text, got)
+		}
+	}
+}
+
+// The same work drawn by moving the cursor, as a terminal client gets it: the indents are moves, not spaces.
+func TestDetectorKeepsTheIndentOfAMovedCursor(t *testing.T) {
+	for _, text := range []string{
+		"\x1b[4;1H● The notice reads so:\x1b[5;3H✻ 403 Forbidden · Retrying in 5s · attempt 1/10",
+		"● The notice reads so:\r\n\x1b[2CYou've hit your 5-hour limit · resets 3pm (UTC)",
+		"● The notice reads so:\r\n\x1b[3GYou've hit your 5-hour limit · resets 3pm (UTC)",
+	} {
+		if got, ok := NewDetector().Write([]byte(text)); ok {
+			t.Errorf("%q: %+v", text, got)
+		}
+	}
+	got, ok := NewDetector().Write([]byte("\x1b[4;1H❯ go on\x1b[5;1H✻ 403 Forbidden\x1b[1C· Retrying in 5s · attempt 1/10"))
+	if !ok || got.Kind != Rejected || got.Status != 403 {
+		t.Fatalf("a notice drawn at the edge: %+v %v", got, ok)
+	}
+}
+
+// The CLI's own notices stay found among the agent's work.
+func TestDetectorFindsTheNoticeUnderTheWork(t *testing.T) {
+	const work = "● Bash(go test ./...)\n  ⎿  412 passed\n     retrying in 5s\n\n"
+	for _, tc := range []struct {
+		notice string
+		kind   Kind
+	}{
+		{"✻ 403 Forbidden · Retrying in 5s · attempt 1/10", Rejected},
+		{"✽ 401 Unauthorized · retrying… · attempt 3/10", Rejected},
+		{"  ⎿  API Error (401 no access) · Retrying in 1 seconds… (attempt 1/10)", Rejected},
+		{"  ⎿  You've hit your 5-hour limit · resets 3pm (UTC)", QuotaExhausted},
+		{"You’ve hit your weekly limit · resets Nov 3, 10:30am (UTC)", QuotaExhausted},
+		{"✻ 429 You've reached your 5-hour usage limit. Your quota will reset when the current\n  window ends. · Retrying in 23s · attempt 9/10", QuotaExhausted},
+		{"  ⎿  API Error: 429 {\"error\":{\"message\":\"You've reached your 5-hour usage limit. Your quota will reset soon\"}}", QuotaExhausted},
+		{"  ⎿  API Error: 429 {\"error\":{\"type\":\"insufficient_quota\"}}", QuotaExhausted},
+	} {
+		d := NewDetector()
+		d.PrimeScreen(work)
+		if got, ok := d.ObserveScreen(work + tc.notice + "\n\n❯ \n"); !ok || got.Kind != tc.kind {
+			t.Errorf("%q: %+v %v", tc.notice, got, ok)
 		}
 	}
 }
