@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ly-solutions/harnessly/internal/docsreader"
 	"github.com/ly-solutions/harnessly/internal/jscompat"
 	"github.com/ly-solutions/harnessly/internal/jsvalue"
 	"github.com/ly-solutions/harnessly/internal/locale"
@@ -50,6 +51,9 @@ type Targets struct {
 	// from separate servers; PortalHost is the one host that serves both.
 	ArtifactsHost, BoardsHost string
 	ReaderPath                string
+	// HubReader is where the machine's hub shows its documents (internal/docsreader), asked each time: the hub may name it
+	// while the runtime runs. nil, or the zero Reader: no hub, or one that keeps no documents.
+	HubReader func() docsreader.Reader
 	// GitLabHosts are the GitLab servers whose merge requests and commits a tab shows; the first is named in hints.
 	GitLabHosts []string
 	// GitHubHost is the GitHub whose pull requests, commits and issues the same tab shows ("" is github.com).
@@ -117,6 +121,13 @@ func ParseConnTarget(target string) (conn, kind, key string, ok bool) {
 
 // DocTarget is the target of the artifacts tab for a document or a board of the provider, by its local name.
 func (t Targets) DocTarget(slug string) string { return t.readerPath() + slug }
+
+func (t Targets) hubReader() docsreader.Reader {
+	if t.HubReader == nil {
+		return docsreader.Reader{}
+	}
+	return t.HubReader()
+}
 
 func (t Targets) resolved(ctx context.Context, text string) Link {
 	if t.Resolve == nil || !clean(text) {
@@ -365,6 +376,9 @@ func (t Targets) boardFrameURL(raw string) string {
 
 func (t Targets) isPaneDocTarget(s string) bool {
 	rest, ok := strings.CutPrefix(s, t.readerPath())
+	if hub := t.hubReader(); !ok && hub.Set() {
+		rest, ok = strings.CutPrefix(s, hub.Path())
+	}
 	return (ok && slugRe.MatchString(rest)) || (t.boardFrameURL(s) != "" && t.boardFrameURL(s) == s)
 }
 
@@ -379,10 +393,29 @@ func (t Targets) docTarget(text string) string {
 	if b := t.boardFrameURL(u); b != "" {
 		return b
 	}
+	// A document of the hub is read at the hub's own path, by whichever of its addresses it was named: one target, one tab.
+	// The machine's own path (/m/<id>/docs/) is another page.
+	hub := t.hubReader()
+	if slug := hub.Slug(u); slug != "" {
+		return hub.Path() + slug
+	}
 	if slug := t.docSlug(u); slug != "" {
+		if hub.Told() && isDocAddress(u) {
+			return hub.Path() + slug
+		}
 		return t.readerPath() + slug
 	}
 	return ""
+}
+
+// isDocAddress tells a document's address on the portal, /a/<slug>, from a board's.
+func isDocAddress(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	m := portalPath.FindStringSubmatch(u.Path)
+	return m != nil && m[1] == "a"
 }
 
 var (
@@ -473,6 +506,9 @@ func (t Targets) hint(tab string, k targetKind) string {
 		return locale.Pick("open browser: opens a port of this machine (4400, localhost:4400/path) or a feature stand https://<slug>"+t.StandDomain+"; the agent does not open other external addresses",
 			"open browser: открывается порт этой машины (4400, localhost:4400/путь) или фича-стенд https://<slug>"+t.StandDomain+"; другие внешние адреса агент не открывает")
 	case doc:
+		if hub := t.hubReader(); hub.Set() || (t.PortalHost == "" && t.ArtifactsHost == "" && t.BoardsHost == "") {
+			return t.docHint(hub)
+		}
 		if t.PortalHost == "" {
 			where := strings.Join(nonEmpty(t.ArtifactsHost, t.BoardsHost), " or ")
 			return locale.Pick("open artifacts: a link to a document or a board of "+where+" is required (…/a/<slug> or …/b/<slug>?k=<key>)",
@@ -503,6 +539,30 @@ func (t Targets) hint(tab string, k targetKind) string {
 			"open app: такого приложения с видом для панели нет; нужен его id или <id>/<вид> (harnessly app list)")
 	}
 	return locale.Pick("open "+tab+": a path without \"..\" and control characters is required", "open "+tab+": нужен путь без «..» и управляющих символов")
+}
+
+// docHint names every address of a document or a board this machine opens, or says that it has none.
+func (t Targets) docHint(hub docsreader.Reader) string {
+	var where []string
+	if hub.Set() {
+		where = append(where, strings.TrimSuffix(hub.URL("x"), "x")+"<slug>")
+	}
+	if t.ReaderHost != "" {
+		where = append(where, "https://"+t.ReaderHost+t.readerPath()+"<slug>")
+	}
+	if h := nonEmpty(t.PortalHost, t.ArtifactsHost); len(h) > 0 {
+		where = append(where, "https://"+h[0]+"/a/<slug>")
+	}
+	if h := nonEmpty(t.PortalHost, t.BoardsHost); len(h) > 0 {
+		where = append(where, "https://"+h[0]+"/b/<slug>?k=<key>")
+	}
+	if len(where) == 0 {
+		return locale.Pick("open artifacts: this machine knows no documents or boards service, so it opens none; a file opens by its path",
+			"open artifacts: эта машина не знает сервиса документов или досок и не открывает их; файл открывается по пути")
+	}
+	list := strings.Join(where, ", ")
+	return locale.Pick("open artifacts: this is not the address of a document or a board of this workspace; what opens: "+list,
+		"open artifacts: это не адрес документа или доски этого пространства; открываются: "+list)
 }
 
 // resolvedFor is the target of the tab for an address a connection or the documents provider reads (open task <url>,
@@ -708,7 +768,8 @@ func RateDecision(stamps []int64, now int64, limit int, windowMs int64) (bool, [
 
 // The kinds of addresses (docs/pane-opening.md), each by its exact pattern:
 //
-//	document       https://<PortalHost|ArtifactsHost>/a/<slug>, https://<ReaderHost><ReaderPath><slug>  artifacts
+//	document       https://<PortalHost|ArtifactsHost>/a/<slug>, https://<ReaderHost><ReaderPath><slug>,
+//	               the hub's https://<hub>/agents/docs/<slug> and its old hosts' /a/<slug> (HubReader)    artifacts
 //	board          https://<PortalHost|BoardsHost>/b/<slug>[?k=<key>]                                   artifacts
 //	stand          https://<one label><StandDomain>/…, no port; ai-… and auth are not stands            browser
 //	dev server     http(s)://localhost:<port> (127.0.0.1, 0.0.0.0), a bare port                          browser

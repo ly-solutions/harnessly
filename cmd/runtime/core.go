@@ -100,7 +100,9 @@ func (r reconciler) RemoveWorkspaceTabs(wsID string) {
 }
 
 type core struct {
-	cfg        coreConfig
+	cfg coreConfig
+	// promptsMu guards cfg.WorkspacePrompts, which the hub's word on its documents may change (renewWorkspacePrompts).
+	promptsMu  sync.Mutex
 	store      *state.Store
 	layoutTabs *layoutTabsCache
 	statusHub  *sockets.Hub
@@ -200,12 +202,27 @@ func (p layoutPrompts) WriteWorkspacePrompts(ws *jsvalue.Object) {
 	p.c.writeWorkspacePrompts(ws.String("id"))
 }
 
+// renewWorkspacePrompts writes the prompts of every workspace anew after what they tell of changed (hub_links.go).
+func (c *core) renewWorkspacePrompts() {
+	c.promptsMu.Lock()
+	c.cfg.WorkspacePrompts = workspacePrompts()
+	c.promptsMu.Unlock()
+	var ids []string
+	for _, ws := range (coreLayouts{store: c.store}).Workspaces() {
+		ids = append(ids, ws.ID)
+	}
+	c.writeWorkspacePrompts(ids...)
+}
+
 func (c *core) writeWorkspacePrompts(ids ...string) {
-	if c.cfg.WorkspacePrompts == nil {
+	c.promptsMu.Lock()
+	texts := c.cfg.WorkspacePrompts
+	c.promptsMu.Unlock()
+	if texts == nil {
 		return
 	}
 	for _, id := range ids {
-		if err := c.cfg.WorkspacePrompts.Write(c.cfg.DataDir, id); err != nil {
+		if err := texts.Write(c.cfg.DataDir, id); err != nil {
 			agent.Log("warn", "core: workspace prompts not written", agent.F{K: "workspace", V: id}, agent.F{K: "err", V: err.Error()})
 		}
 	}

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/agent"
+	"github.com/ly-solutions/harnessly/internal/docsreader"
 	"github.com/ly-solutions/harnessly/internal/hubproto"
 )
 
@@ -32,7 +33,8 @@ const hubLinksEvery = 5 * time.Second
 
 // linkEnvNames are the variables the organization's links stand for.
 var linkEnvNames = []string{"RUNTIME_STAND_DOMAIN", "RUNTIME_LINK_TRACKER_URL", "RUNTIME_TRACKER_ISSUE_URL",
-	"RUNTIME_LINK_GITLAB_HOSTS", "RUNTIME_ARTIFACTS_URL", "RUNTIME_BOARDS_URL", "RUNTIME_DOCS_HOST"}
+	"RUNTIME_LINK_GITLAB_HOSTS", "RUNTIME_ARTIFACTS_URL", "RUNTIME_BOARDS_URL", "RUNTIME_DOCS_HOST",
+	docsreader.EnvReader, docsreader.EnvOldHosts}
 
 // orgMark is the organization's logo (LinkSettings.MarkURL), nil for none: the page shows it in place of the machine's own
 // mark (appMark). Not in the environment like the links: every process the runtime starts would carry the picture.
@@ -48,6 +50,10 @@ func appMark() string {
 
 type hubLinks struct {
 	files []string
+	// docs are the agent's files of what the hub said of its documents (hubproto.HubDocsFile).
+	docs []string
+	// changed is told after the links changed while the runtime runs; nil for nobody.
+	changed func()
 
 	mu sync.Mutex
 	// own is the machine's environment before any of the organization's word, by name ("" for unset).
@@ -60,6 +66,7 @@ func newHubLinks(linkDirs []string) *hubLinks {
 	h := &hubLinks{own: map[string]string{}, set: map[string]bool{}}
 	for _, d := range linkDirs {
 		h.files = append(h.files, filepath.Join(d, "environment.json"))
+		h.docs = append(h.docs, filepath.Join(d, hubproto.HubDocsFile))
 	}
 	for _, name := range linkEnvNames {
 		v, ok := os.LookupEnv(name)
@@ -83,6 +90,32 @@ func (h *hubLinks) read() *hubproto.LinkSettings {
 		}
 	}
 	return nil
+}
+
+// readDocs is what the hub said of its documents; nil while it did not say.
+func (h *hubLinks) readDocs() *hubproto.HubDocs {
+	for _, f := range h.docs {
+		raw, err := os.ReadFile(f)
+		if err != nil {
+			continue
+		}
+		var d hubproto.HubDocs
+		if json.Unmarshal(raw, &d) == nil {
+			return &d
+		}
+	}
+	return nil
+}
+
+// docsEnv puts the hub's word on its documents over the machine's: where they are read, or that there are none.
+func docsEnv(out map[string]string, d *hubproto.HubDocs) {
+	switch {
+	case d == nil:
+	case docsreader.Of(d.Reader).Set():
+		out[docsreader.EnvReader], out[docsreader.EnvOldHosts] = d.Reader, strings.Join(d.OldHosts, ",")
+	default:
+		out[docsreader.EnvReader], out[docsreader.EnvOldHosts] = docsreader.None, ""
+	}
 }
 
 // linkEnv is the environment the links make: the organization's value of each variable it names, the machine's own
@@ -175,6 +208,7 @@ func (h *hubLinks) apply() bool {
 		orgMark.Store(nil)
 	}
 	want := h.linkEnv(links)
+	docsEnv(want, h.readDocs())
 	raw, _ := json.Marshal(want)
 	if string(raw) == h.last {
 		return false
@@ -203,6 +237,9 @@ func (h *hubLinks) watch(ctx context.Context, every time.Duration) {
 			if h.apply() {
 				agent.Log("info", "links: the organization's links were applied")
 				resetServiceHandlers()
+				if h.changed != nil {
+					h.changed()
+				}
 			}
 		}
 	}

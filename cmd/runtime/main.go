@@ -27,6 +27,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/delegation"
 	"github.com/ly-solutions/harnessly/internal/design"
 	"github.com/ly-solutions/harnessly/internal/designrec"
+	"github.com/ly-solutions/harnessly/internal/docsreader"
 	"github.com/ly-solutions/harnessly/internal/envsetup"
 	"github.com/ly-solutions/harnessly/internal/extproviders"
 	"github.com/ly-solutions/harnessly/internal/filestore"
@@ -200,6 +201,10 @@ func build(cfg gate.Config) (*runtimeGate, error) {
 		// The documents host, so `harnessly docs publish` prints the document's address (a card in the chat, a tab).
 		if host := os.Getenv("RUNTIME_DOCS_HOST"); host != "" {
 			env = append(env, "RUNTIME_DOCS_HOST="+host)
+		}
+		// Where the hub's documents are read, for a hub too old to answer a publish with the address.
+		if reader := os.Getenv(docsreader.EnvReader); reader != "" {
+			env = append(env, docsreader.EnvReader+"="+reader)
 		}
 		if integ.Enabled() {
 			env = append(env, integ.AgentEnv(conversation)...)
@@ -778,6 +783,9 @@ func run(ctx context.Context, cfg gate.Config) error {
 		}
 		defer machineListener.Close()
 	}
+	// The hub's word goes over the environment first (hub_links.go): the agents' skills, written next, and the routes read it.
+	links := newHubLinks(hubLinkDirs(cfg.DataDir, os.Getenv("AGENT_HUB_OBSERVE_FILE")))
+	links.apply()
 	var alone *standalone
 	standaloneSlots = nil
 	if cfg.Standalone() {
@@ -803,10 +811,6 @@ func run(ctx context.Context, cfg gate.Config) error {
 	}
 	startProductTelemetry(ctx, cfg.DataDir, journal.Default(), telemetryMode)
 	startObservability(ctx, journal.Default())
-	// The organization's links go over the environment before the routes read it (hub_links.go).
-	links := newHubLinks(hubLinkDirs(cfg.DataDir, os.Getenv("AGENT_HUB_OBSERVE_FILE")))
-	links.apply()
-	go links.watch(ctx, hubLinksEvery)
 	// What the installation declared for its machines (hub_defaults.go), also before the routes are built.
 	startHubDefaults(ctx, cfg.DataDir)
 	webHubOn := webFromHubOn()
@@ -817,6 +821,14 @@ func run(ctx context.Context, cfg gate.Config) error {
 		standaloneSlots.close()
 		return err
 	}
+	// A word of the hub that comes later reaches the agents too: the next chat reads the prompts and skills written anew.
+	if cfg.Standalone() {
+		links.changed = func() {
+			provisionAgentSkills(cfg.DataDir)
+			f.core.c.renewWorkspacePrompts()
+		}
+	}
+	go links.watch(ctx, hubLinksEvery)
 	defer watchTmux(ctx, f.tmux).Stop()
 	defer f.agentBrowser.Close()
 	defer f.core.c.v2d.BrowserTools.Close()

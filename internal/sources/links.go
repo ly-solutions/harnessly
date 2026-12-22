@@ -11,6 +11,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/ly-solutions/harnessly/internal/docsreader"
 	"github.com/ly-solutions/harnessly/internal/jscompat"
 	"github.com/ly-solutions/harnessly/internal/jsvalue"
 	"github.com/ly-solutions/harnessly/internal/preview/weburl"
@@ -28,6 +29,15 @@ type Links struct {
 	// DocsHost serves published documents (/a/<slug>) and boards (/b/<slug>); ReaderHost and ReaderPath are where the
 	// platform reads a document (<ReaderPath><slug>).
 	DocsHost, ReaderHost, ReaderPath string
+	// HubReader is where the machine's hub shows its documents (internal/docsreader), asked each time; nil for none.
+	HubReader func() docsreader.Reader
+}
+
+func (c *Links) hubReader() docsreader.Reader {
+	if c.HubReader == nil {
+		return docsreader.Reader{}
+	}
+	return c.HubReader()
 }
 
 // Link is one link of the conversation, as the previous runtime listed it.
@@ -109,6 +119,8 @@ func (c *Links) present(href string, u *weburl.URL) presented {
 			return presented{kind: "mr", project: m[1], iid: jscompat.Number(iid)}
 		}
 		return presented{kind: "gitlab"}
+	case c.hubReader().Slug(href) != "":
+		return presented{kind: "artifact"}
 	case c.DocsHost != "" && host == c.DocsHost:
 		if isBoardPath(path) || artifactPath.MatchString(path) {
 			return presented{kind: "artifact"}
@@ -126,6 +138,9 @@ func (c *Links) present(href string, u *weburl.URL) presented {
 
 // docSlug is the slug of a document or a board, from its portal address or the platform reader's; "" for none.
 func (c *Links) docSlug(raw string) string {
+	if slug := c.hubReader().Slug(raw); slug != "" {
+		return slug
+	}
 	u, ok := weburl.Parse(raw)
 	if !ok || u.Scheme != "https" {
 		return ""

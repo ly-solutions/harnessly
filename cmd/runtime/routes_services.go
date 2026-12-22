@@ -61,6 +61,7 @@ func serviceConfig(d deps) services.Config {
 		PortalOrigins:     portalOrigins(),
 		ReaderHost:        os.Getenv("RUNTIME_PLATFORM_HOST"),
 		ReaderPath:        env("RUNTIME_DOCS_READER_PATH", "/agents/docs/"),
+		HubReader:         hubReader,
 		AvatarPath:        platformAPI + "/link-meta/avatar",
 		ForgeAvatarPath:   forgeAvatarPath,
 		IconAgent:         os.Getenv("RUNTIME_ICON_USER_AGENT"),

@@ -40,6 +40,7 @@ func sourceLinks() *sources.Links {
 		DocsHost:     os.Getenv("RUNTIME_DOCS_HOST"),
 		ReaderHost:   os.Getenv("RUNTIME_PLATFORM_HOST"),
 		ReaderPath:   env("RUNTIME_DOCS_READER_PATH", "/agents/docs/"),
+		HubReader:    hubReader,
 	}
 }
 
