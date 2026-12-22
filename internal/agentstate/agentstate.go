@@ -190,6 +190,9 @@ var Rules = []Rule{
 
 	{In: QuestionAsked, From: kinds(wire.StateWorking, wire.StateUnknown), To: wire.StateWaitingQuestion,
 		Effects: []EffectKind{AskQuestion}},
+	// Antigravity ends the turn that asks and writes the question to its transcript a moment later.
+	{In: QuestionAsked, From: runningIdle, Guard: turnEnded, To: wire.StateWaitingQuestion,
+		Effects: []EffectKind{AskQuestion}},
 	// A background agent asks after the chat's turn ended: the chat waits for the answer all the same.
 	{In: PermissionPrompt, From: kinds(wire.StateWorking, wire.StateUnknown, wire.StateIdle, wire.StateReady),
 		To: wire.StateWaitingPermission, Effects: []EffectKind{RequestPermission}},

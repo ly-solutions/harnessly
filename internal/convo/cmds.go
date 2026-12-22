@@ -532,6 +532,9 @@ func (c *conv) answer(device string, m wire.AnswerCmd, now time.Time) wire.CmdRe
 				cid = g.id()
 			}
 			if res := c.send(wire.SendCmd{OpID: m.OpID, ClientID: cid, Text: text, Mode: wire.ModeQueue, Kind: wire.KindPrompt}, now); res.R == wire.ResultRefused {
+				// Not taken: the question stands as it did.
+				c.setGateState(g, wire.GateState{K: wire.GateStateOpen}, now)
+				c.resumeGates(now)
 				return res
 			}
 		}

@@ -840,21 +840,24 @@ func (b *builder) result(s *step, o *jsvalue.Object, id string, at wire.Ms, offs
 		}
 		resolved.Answered, resolved.Expired = len(pairs) > 0, len(pairs) == 0 && truthy(o, "expired")
 	}
-	s.signals = append(s.signals, resolved)
+	answer := ""
 	if b.provider == wire.ProviderAntigravity && wire.ValidQuestionID(gate) {
-		if answer := antigravityAnswerText(str(o, "text")); answer != "" {
-			// Antigravity records the user's answer to ask_question as a GENERIC step instead of USER_INPUT.
-			// Close the previous turn so the agent's question stays visible and open a new turn for the reply.
-			b.endTurn(s, at, wire.TurnDone)
-			b.late = nil
-			b.openTurn(s, id, at)
-			b.open.sure = true
-			b.push(s, wire.Entry{ID: id, At: at, Rev: 1, T: wire.EntryUser, Text: answer}, offset)
-			s.signals = append(s.signals,
-				Signal{K: SignalTurnOpened, EntryID: id, TurnID: id, Offset: offset, At: at},
-				Signal{K: SignalUser, EntryID: id, TurnID: id, Offset: offset, At: at},
-			)
-		}
+		answer = antigravityAnswerText(str(o, "text"))
+		resolved.Answered = resolved.Answered || answer != ""
+	}
+	s.signals = append(s.signals, resolved)
+	if answer != "" {
+		// Antigravity records the user's answer to ask_question as a GENERIC step instead of USER_INPUT.
+		// Close the previous turn so the agent's question stays visible and open a new turn for the reply.
+		b.endTurn(s, at, wire.TurnDone)
+		b.late = nil
+		b.openTurn(s, id, at)
+		b.open.sure = true
+		b.push(s, wire.Entry{ID: id, At: at, Rev: 1, T: wire.EntryUser, Text: answer}, offset)
+		s.signals = append(s.signals,
+			Signal{K: SignalTurnOpened, EntryID: id, TurnID: id, Offset: offset, At: at},
+			Signal{K: SignalUser, EntryID: id, TurnID: id, Offset: offset, At: at},
+		)
 	}
 }
 

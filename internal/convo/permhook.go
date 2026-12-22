@@ -128,6 +128,7 @@ func (c *conv) askPermission(ask PermissionAsk, reply chan PermissionReply, now 
 			g.p.PlanMD = &md
 		}
 		c.setGateState(g, wire.GateState{K: wire.GateStateOpen}, now)
+		c.resumeGates(now)
 		return
 	}
 	p := wire.Permission{ID: c.screenGateID(), ConversationID: c.rec.ID, Kind: wire.PermTool, AskedAt: ms(now),
@@ -281,7 +282,7 @@ func (c *conv) resumeGates(now time.Time) {
 	for _, id := range c.order {
 		g := c.gates[id]
 		if c.questionStands(g) {
-			c.input(agentstate.Input{K: agentstate.QuestionAsked, GateID: id}, now)
+			c.questionAsked(id, now)
 			return
 		}
 		if g == nil || g.reply == nil || g.p == nil || g.state().K != wire.GateStateOpen {
@@ -296,12 +297,17 @@ func (c *conv) resumeGates(now time.Time) {
 	}
 }
 
-// questionStands: a question of the turn that runs, or one a channel still holds, has no answer yet.
+// questionStands: a question of the turn that runs (of the last turn where the agent asks between turns), or one a
+// channel still holds, has no answer yet.
 func (c *conv) questionStands(g *gate) bool {
 	if g == nil || g.q == nil || g.state().K != wire.GateStateOpen {
 		return false
 	}
-	return g.replyQ != nil || g.q.TurnID != "" && g.q.TurnID == c.fd.OpenTurn()
+	turn := c.fd.OpenTurn()
+	if last := c.fd.LastTurn(); turn == "" && last != nil && c.asksBetweenTurns() {
+		turn = last.ID
+	}
+	return g.replyQ != nil || turn != "" && g.q.TurnID == turn
 }
 
 // hookGone: the hook stopped waiting (the agent cancelled it or ended). If its dialog is still up, the card answers

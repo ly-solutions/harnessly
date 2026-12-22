@@ -27,6 +27,11 @@ own words are a note to its row «None of the above». The runtime therefore rea
 one on the card, or somebody is writing in its field, no key goes in: the card opens again and says to answer in the
 terminal. «Chat about it» is Codex's Esc, which stops the turn, because Codex has no other way to leave a question.
 
+Antigravity has no dialog: it ends its turn with the question, and the next message is the answer. The card therefore
+sends its answer as a message, several questions as one line each, and a message written past the card answers it too.
+The Agent Client Protocol also has forms for questions (`elicitation/create`); the bridge does not offer them, so
+Antigravity always asks this way.
+
 ### How a question ends
 
 A question is one card for all pages and devices: the runtime keeps it, takes the first answer and refuses a second

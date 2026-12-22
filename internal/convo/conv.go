@@ -865,6 +865,28 @@ func (c *conv) moveOn(id string, now time.Time) {
 	c.setGateState(g, wire.GateState{K: wire.GateStateClosed, At: ms(now), Reason: wire.ClosedAgentMovedOn}, now)
 }
 
+// asksBetweenTurns: Antigravity ends its turn with the question, and the next message is the answer.
+func (c *conv) asksBetweenTurns() bool { return c.rec.Provider == wire.ProviderAntigravity }
+
+func (c *conv) questionAsked(id string, now time.Time) {
+	c.input(agentstate.Input{K: agentstate.QuestionAsked, GateID: id, TurnEnded: c.asksBetweenTurns()}, now)
+}
+
+// answeredByTurn: a turn began while a question of Antigravity's stood. Its message is the answer: one of the chat's, or
+// one written in the terminal.
+func (c *conv) answeredByTurn(turnID string, now time.Time) {
+	g := c.openGate(c.rec.State.QuestionID)
+	if g == nil || !c.asksBetweenTurns() || g.q.TurnID == turnID {
+		return
+	}
+	reason := wire.ClosedInTerminal
+	if e, ok := c.fd.Entry(turnID); ok && e.ClientID != nil {
+		reason = wire.ClosedChatAbout
+	}
+	c.setGateState(g, wire.GateState{K: wire.GateStateClosed, At: ms(now), Reason: reason}, now)
+	c.input(agentstate.Input{K: agentstate.GateResolved}, now)
+}
+
 // endedWithoutUs: the transcript says how a question nobody answered on a page went. The channel may have closed the card
 // a moment earlier, knowing only that the agent went on.
 func (c *conv) endedWithoutUs(id string, expired bool, now time.Time) {
@@ -1153,11 +1175,12 @@ func (c *conv) signal(s feed.Signal, now time.Time) {
 	}
 	switch s.K {
 	case feed.SignalTurnOpened:
+		c.answeredByTurn(s.TurnID, now)
 		c.input(agentstate.Input{K: agentstate.TurnOpened, TurnID: s.TurnID, At: s.At}, now)
 	case feed.SignalQuestion:
 		q := *s.Question
 		if c.addGate(&gate{q: &q}) {
-			c.input(agentstate.Input{K: agentstate.QuestionAsked, GateID: q.ID}, now)
+			c.questionAsked(q.ID, now)
 		}
 	case feed.SignalPlan:
 		p := *s.Permission
@@ -1186,6 +1209,10 @@ func (c *conv) signal(s feed.Signal, now time.Time) {
 			c.moveOn(s.GateID, now)
 		}
 	case feed.SignalTurnEnded:
+		if g := c.openGate(c.rec.State.QuestionID); g != nil && c.asksBetweenTurns() && g.q.TurnID == s.TurnID {
+			// The turn is over and its question is not: the message that opens the next one answers it.
+			return
+		}
 		c.input(c.stopInput(s.TurnID), now)
 		c.armTitle(now)
 	case feed.SignalInterrupt:
@@ -1853,7 +1880,7 @@ func (c *conv) questionOnScreen(now time.Time) {
 	c.startupMenus = false
 	for i := len(c.order) - 1; i >= 0; i-- {
 		if g := c.openGate(c.order[i]); g != nil && g.q != nil && g.state().K == wire.GateStateOpen {
-			c.input(agentstate.Input{K: agentstate.QuestionAsked, GateID: g.id()}, now)
+			c.questionAsked(g.id(), now)
 			return
 		}
 	}
@@ -2231,6 +2258,11 @@ func (c *conv) sendStructured(job *outbox.Job, pane typist.Pane) {
 			c.inputTurns = true
 			c.change(c.box.Typed(job.ClientID, typist.Result{Outcome: typist.Sent, Typed: true}, now), now)
 			c.change(c.box.Delivered(job.ClientID, c.rec.State.TurnID, now), now)
+			if g := c.openGate(c.rec.State.QuestionID); g != nil && c.asksBetweenTurns() {
+				// Antigravity reads the next message as the answer to what it asked.
+				c.setGateState(g, wire.GateState{K: wire.GateStateClosed, At: ms(now), Reason: wire.ClosedChatAbout}, now)
+				c.input(agentstate.Input{K: agentstate.GateResolved}, now)
+			}
 		case failed && errors.Is(err, ErrInputUncertain):
 			c.d.Log.Warn("structured input did not confirm the message; waiting for the transcript", "conv", c.rec.ID, "clientId", job.ClientID)
 			c.change(c.box.Typed(job.ClientID, typist.Result{Outcome: typist.Sent, Typed: true}, now), now)

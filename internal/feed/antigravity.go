@@ -143,11 +143,12 @@ func (b *builder) antigravityResult(s *step, o *jsvalue.Object, id string, at wi
 				e.Rev++
 				b.entries[i] = e
 				s.updated = append(s.updated, i)
+				answer := antigravityAnswerText(stdout)
 				if gid, has := b.gates[e.ToolUseID]; has {
 					delete(b.gates, e.ToolUseID)
-					s.signals = append(s.signals, Signal{K: SignalGateResolved, EntryID: e.ID, GateID: gid, Offset: offset, At: at})
+					s.signals = append(s.signals, Signal{K: SignalGateResolved, EntryID: e.ID, GateID: gid, Offset: offset, At: at, Answered: answer != ""})
 				}
-				if answer := antigravityAnswerText(stdout); answer != "" {
+				if answer != "" {
 					// Antigravity records the user's answer to ask_question as a GENERIC step instead of USER_INPUT.
 					// Close the previous turn so the agent's question stays visible and open a new turn for the reply.
 					b.endTurn(s, at, wire.TurnDone)
