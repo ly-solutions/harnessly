@@ -336,6 +336,13 @@ type Deps struct {
 	// Spare says whether the plan the conversation runs on has room for a call nobody asked for: false near its limit.
 	// nil is always.
 	Spare func(c wire.Conversation) bool
+	// NextPrompt is the setting of the hint of the next message; nil is off.
+	NextPrompt func() wire.NextPromptMode
+	// Suggester asks a small model of the chat's own provider for that hint, "" when it has none; nil leaves the hints
+	// to the agent's own CLI.
+	Suggester func(ask SuggestAsk) (string, error)
+	// Secret says whether a text holds what looks like a secret: such a hint is not shown. nil finds none.
+	Secret func(text string) bool
 	// Summarizer writes a few lines on what the agent did in a turn, from the person's message and the agent's replies
 	// (never the tools' input or output); nil writes none, and the notification keeps the start of the answer.
 	// provider and model are the ones SummaryModel picked, else the chat's provider and ""; the implementation takes its

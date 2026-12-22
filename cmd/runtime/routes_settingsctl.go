@@ -167,6 +167,7 @@ func runtimeSettingValues(s wire.RuntimeSettings) map[string]string {
 		"runtime.limitContinue":          onOff(s.LimitContinue),
 		"runtime.restartContinue":        onOff(s.RestartContinue),
 		"runtime.autoTitles":             onOff(s.AutoTitles),
+		"runtime.nextPrompt":             string(s.NextPrompt),
 		"runtime.delegation.maxChildren": strconv.Itoa(del.MaxChildren),
 		"runtime.delegation.anyChat":     boolOnOff(del.AnyChat),
 		"runtime.delegation.delivery":    string(deliveryOf(del)),
@@ -260,6 +261,20 @@ func settingsItems(d deps) []settingsctl.Item {
 			Description: locale.Pick("After its first exchange a chat gets a short title, the agent's own where it makes one, else from a small call on the chat's own provider; a new one only when the subject clearly changes. A title you wrote is never replaced, and turning this on renames no old chat.", "После первого обмена чат получает короткое название: своё от агента, если он его даёт, иначе от небольшого запроса к провайдеру этого же чата; новое — только когда тема явно сменилась. Название, которое вы дали сами, не меняется, а старые чаты при включении не переименовываются."),
 			Get:         runtimeValue("runtime.autoTitles"),
 			Set:         func(v string) error { return change(func(s *wire.RuntimeSettings) { s.AutoTitles = toOnOff(v) }) }},
+		{Key: "runtime.nextPrompt", Section: chats, Kind: settingsctl.KindEnum,
+			Title:       locale.Pick("Hint of the next message", "Подсказка следующего сообщения"),
+			Description: locale.Pick("What you may want to write next, half transparent in the empty field when the agent has finished; Tab takes it, nothing is sent by itself. «native» shows only what the agent's own CLI suggests (Claude Code); «everywhere» also asks a small model of the chat's own provider where the CLI suggests nothing.", "Что вы, возможно, напишете дальше: полупрозрачно в пустом поле, когда агент закончил; Tab подставляет, само ничего не отправляется. «native» показывает только то, что предлагает сам CLI агента (Claude Code); «everywhere» ещё и спрашивает небольшую модель провайдера этого же чата там, где CLI ничего не предложил."),
+			Options: func() []settingsctl.Option {
+				return []settingsctl.Option{
+					{Value: string(wire.NextPromptOff), Label: locale.Pick("off", "выключена")},
+					{Value: string(wire.NextPromptNative), Label: locale.Pick("only the agent's own", "только от самого агента")},
+					{Value: string(wire.NextPromptEverywhere), Label: locale.Pick("everywhere", "везде")},
+				}
+			},
+			Get: runtimeValue("runtime.nextPrompt"),
+			Set: func(v string) error {
+				return change(func(s *wire.RuntimeSettings) { s.NextPrompt = wire.NextPromptMode(v) })
+			}},
 		{Key: "runtime.delegation.maxChildren", Section: delegation, Kind: settingsctl.KindNumber, Min: 0, Max: wire.DelegationMaxChildren,
 			Title:       locale.Pick("Chats one agent may delegate", "Сколько чатов может поручить один агент"),
 			Description: locale.Pick("The most chats one conversation's agent may start for its subtasks; 0 turns delegation off.", "Сколько чатов агент одного разговора может завести под свои подзадачи; 0 выключает делегирование."),

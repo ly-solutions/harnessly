@@ -245,8 +245,32 @@ chat delegated. A chat keeps its title when it is forked, handed to another agen
 
 **Settings → Machines → «Name chats by themselves»** (`runtime.autoTitles`, `autoTitles` in `runtime-settings.json`; on by
 default) turns it off for the machine: chats then keep the words of their first message until somebody names them, and
-«Name anew» in a chat's menu still works. Turning it on renames nothing by itself: a chat is named when its next turn
+«Update title» in a chat's menu still works. Turning it on renames nothing by itself: a chat is named when its next turn
 ends.
+
+### The hint of the next message
+
+When the agent has finished and the field is empty, the page may show in it, half transparent, what the person might
+want to write next. Tab takes it into the field (a tap on a phone), typing or Esc hides it, and nothing is ever sent by
+itself. Where it comes from:
+
+1. Claude Code's own [prompt suggestion](https://code.claude.com/docs/en/interactive-mode#prompt-suggestions), read off
+   its input box. harnessly does not turn that feature on or off: `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION` and `/config`
+   stay the person's.
+2. else, twelve seconds after the page asked, one small call on the CLI, the account and the backend profile the chat
+   runs on, as for a title: the person's last message (800 characters), the end of the answer (3000) and up to three
+   earlier messages of the person's (200 each). They go to no other provider. Codex and Antigravity suggest nothing in
+   their CLIs, so their hints are always made this way.
+
+A call is made only for a page that shows the chat with an empty field, once a turn, for a turn that ended done at most
+30 minutes ago, with no question, permission, queue or background work open; at most one a minute in a chat and 30 an
+hour on the machine; never past 70% of the plan's window. After three hints in a row that the person wrote something
+else over, only every fourth turn asks. For Claude the answer is limited to 1024 tokens, and any answer is cut off at
+400 characters. A hint that adds nothing («continue», «yes», the last message again), speaks as the agent, or holds a
+link, a destructive command or what looks like a secret is dropped. Delegated and test chats get none.
+
+**Settings → Machines → «Hint of the next message»** (`runtime.nextPrompt`, `nextPrompt` in `runtime-settings.json`):
+`off`; `native`, only what the CLI itself suggests, with no call of harnessly's; `everywhere` (default).
 
 ### Folders and files
 

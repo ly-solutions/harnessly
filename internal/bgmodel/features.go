@@ -22,8 +22,6 @@ const (
 	FeatureNotifySummary = "notify-summary"
 	// FeatureChatNow: «what is going on now» in a chat.
 	FeatureChatNow = "chat-now"
-	// FeatureNextStep: the hints of the next step.
-	FeatureNextStep = "next-step"
 	// FeatureMemory: the background memory.
 	FeatureMemory = "memory"
 	// FeatureSearchAnswer: the answer the search gives to a question in words.
@@ -50,7 +48,9 @@ type Feature struct {
 	Live bool `json:"live"`
 }
 
-// Features are the background features, in the order Settings lists them.
+// Features are the background features, in the order Settings lists them. The title of a chat and the hint of the next
+// message are not among them: they are made of the chat's own words, which go to no provider but the chat's
+// (cmd/runtime/v2_small.go).
 func Features() []Feature {
 	return []Feature{
 		{ID: FeatureNotifySummary, Live: true,
@@ -59,9 +59,6 @@ func Features() []Feature {
 		{ID: FeatureChatNow,
 			Title:       locale.Pick("What is going on now", "Что сейчас происходит"),
 			Description: locale.Pick("The line above a working chat that says what the agent is busy with.", "Строка над работающим чатом: чем сейчас занят агент.")},
-		{ID: FeatureNextStep,
-			Title:       locale.Pick("Next-step hints", "Подсказки следующего шага"),
-			Description: locale.Pick("What to ask the agent next, offered under its answer.", "Что попросить у агента дальше: варианты под его ответом.")},
 		{ID: FeatureMemory,
 			Title:       locale.Pick("Background memory", "Фоновая память"),
 			Description: locale.Pick("What is worth remembering from a chat, picked out after it.", "Что стоит запомнить из чата: выбирается после разговора.")},

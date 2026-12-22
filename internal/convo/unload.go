@@ -49,6 +49,8 @@ func (c *conv) notAtRest(now time.Time) string {
 		return "timer"
 	case c.deletedAt == 0 && !c.titleDueAt.IsZero():
 		return "title due"
+	case !c.hint.until.IsZero():
+		return "hint due"
 	case c.rec.BgAgents > 0 || c.bgWake > ms(timescale.At(now)) || c.bgCrons > 0:
 		return "background"
 	case c.fd != nil && !c.fd.Released():

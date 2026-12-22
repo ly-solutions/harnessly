@@ -56,6 +56,8 @@ type Screen struct {
 	OnlyPictures bool
 	// Queued: Claude shows messages waiting in its own queue (a steered message not handed over yet).
 	Queued bool
+	// Ghost: the next prompt Claude suggests in its empty box.
+	Ghost string
 	// Word: the reply Claude is writing, off the screen, while it works (empty: none shown).
 	Word string
 	// styled is the capture the screen was read from, colours and all.
@@ -126,6 +128,9 @@ func Read(styled string, provider wire.Provider) Screen {
 			s.Box = inputBoxText(st.Plain)
 		}
 		s.Pictures, s.OnlyPictures = CountImageRefs(s.Box), imageTokensOnly.MatchString(s.Box)
+	}
+	if provider == wire.ProviderClaude && s.PromptReady() && s.Input == "" {
+		s.Ghost = screen.ReadGhost(styled)
 	}
 	if provider != wire.ProviderCodex {
 		s.Queued = screen.QueueInPromptBox(styled)

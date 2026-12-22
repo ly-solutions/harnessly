@@ -103,6 +103,9 @@ func (c *conv) lookEvery() time.Duration {
 		if c.lateUntil.After(c.d.Clock.Now()) && c.fd != nil && c.fd.Late() {
 			return LookLate
 		}
+		if c.hint.until.After(c.d.Clock.Now()) {
+			return LookHint
+		}
 		if c.resting() {
 			return LookResting
 		}
@@ -144,6 +147,7 @@ type conv struct {
 	// promptHash is the prompt the prompt-submit hook being applied names, "" outside one or when it named none.
 	promptHash string
 	fd         *feed.Feed
+	hint       hintMemo // suggest.go
 	// lateUntil is how long the transcript is read at LookLate for the last lines of a turn its hook ended (endTurn).
 	lateUntil time.Time
 	// transcriptFindAt bounds searches for an agent session while its recorded transcript path is gone.
@@ -534,6 +538,7 @@ func (c *conv) flush(now time.Time, force bool) {
 		c.recDirty, c.stateDirty = false, false
 		return
 	}
+	c.dropHint()
 	if c.recDirty {
 		c.emitConvs(wire.ConversationUpsertEv{Conv: c.rec})
 	} else {
@@ -957,6 +962,9 @@ func (c *conv) promptsOf(u feed.Update) {
 	for _, st := range u.Steps {
 		if st.Entry.T == wire.EntryUser {
 			c.promptedAt(st.Entry.At)
+			if st.Entry.At > c.lastWroteAt {
+				c.hintAnswered(st.Entry.Text)
+			}
 			c.personWroteAt(st.Entry.At)
 		}
 	}
@@ -1472,6 +1480,7 @@ func (c *conv) seeing(s seen, now time.Time) {
 	}
 	if look.PromptReady() && look.Menu == typist.NoMenu {
 		c.limitOnScreen(look.Plain, now)
+		c.ghostOnScreen(look.Ghost, now)
 	}
 	c.promptUnseen(look, now)
 	c.closeStaleCodexCards(look, now)
@@ -2496,6 +2505,7 @@ func (c *conv) tick(now time.Time) {
 	c.watchPictures(now)
 	c.watchName(now)
 	c.watchTitle(now)
+	c.watchHint(now)
 	c.releaseQuietFeed(now)
 	c.flush(now, false)
 }
@@ -2561,6 +2571,7 @@ func (c *conv) wake(now time.Time) time.Time {
 	if c.recDirty || c.stateDirty {
 		consider(c.flushedAt.Add(StateCoalesce))
 	}
+	consider(c.hint.until)
 	if !c.titling && c.deletedAt == 0 {
 		// watchTitle names no deleted chat, and its due time stays: past, it would be due at every turn.
 		consider(c.titleDueAt)
