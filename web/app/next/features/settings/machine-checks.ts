@@ -36,6 +36,7 @@ export const KNOWN_CHECKS = [
   'voice_download',
   'disk',
   'apps_boundary',
+  'apps_boundary_kernel',
   'preview_dns',
   'launch_env_reserved',
   'pane_shell',

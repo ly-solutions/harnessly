@@ -335,7 +335,7 @@ const iconForCheck = (c: IMachineCheck): string => {
   if (id === 'voice_engine') return 'mic';
   if (id === 'voice_download') return 'audio-lines';
   if (id === 'disk') return 'hard-drive';
-  if (id === 'apps_boundary') return c.ok ? 'shield-check' : 'shield-x';
+  if (id === 'apps_boundary' || id === 'apps_boundary_kernel') return c.ok ? 'shield-check' : 'shield-x';
   if (id === 'preview_dns') return 'globe';
   if (id === 'agent_cli') return 'cpu';
   if (id.includes('browser') || id.includes('chrome')) return 'agent-browser';
@@ -386,7 +386,7 @@ const checkTitle = (c: IMachineCheck): string => {
   if (c.id === 'cli') return 'CLI';
   if (c.id === 'ffmpeg') return 'ffmpeg';
   if (c.id === 'voice_engine') return 'Голос';
-  if (c.id === 'apps_boundary') return 'Изоляция';
+  if (c.id === 'apps_boundary' || c.id === 'apps_boundary_kernel') return 'Изоляция';
   if (c.id === 'preview_dns') return 'Превью DNS';
   if (c.id === 'git_identity') return 'Git-подпись';
   if (c.id === 'local_bin_path') return 'PATH ~/.local/bin';
@@ -415,11 +415,7 @@ export const HostDetailPage = ({
   onCopyCommand,
 }: IHostDetailPageProps) => {
   const [envFilter, setEnvFilter] = useState<'all' | 'ok' | 'missing'>('all');
-  const total = Math.max(1, checks.length + agents.length);
   const issues = checks.filter((c) => !c.ok);
-  const missingAgents = agents.filter((a) => a.status !== 'ready');
-  const ready = Math.max(0, total - issues.length - missingAgents.length);
-  const pct = Math.round((ready / total) * 100);
   const fixableCount = issues.filter((c) => c.fixable).length;
 
   const cpuPct = load ? Math.min(100, Math.max(0, Math.round(load.cpu * 100))) : null;
@@ -512,6 +508,11 @@ export const HostDetailPage = ({
   const shownAgents = envAgents.filter((a) => filterMatch(a.st));
   const shownTools = envTools.filter((tool) => filterMatch(tool.st));
   const envTotal = envAgents.length + envTools.length;
+  // The ring counts what the list under it shows, and a failed check the list leaves out.
+  const hiddenIssues = issues.filter(isInternalProbeCheck).length;
+  const total = Math.max(1, envTotal + hiddenIssues);
+  const ready = [...envAgents, ...envTools].filter((x) => x.st === 'ok').length;
+  const pct = Math.round((ready / total) * 100);
 
   return (
     <>

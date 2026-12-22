@@ -491,6 +491,8 @@
   "next.settings.checks.disk.hint": "Models and updates will not fit. Free and needed:",
   "next.settings.checks.apps_boundary": "The agent of a chat with apps is not walled off from their files",
   "next.settings.checks.apps_boundary.hint": "Without bubblewrap only the chat's rules keep the agent of a chat with apps out: a script or python can write into the apps' folder. Install or allow it:",
+  "next.settings.checks.apps_boundary_kernel": "The machine's kernel is too old for full app isolation",
+  "next.settings.checks.apps_boundary_kernel.hint": "The isolation works: the apps' files are closed. The agent can still signal or connect to a process outside it, which Linux 6.12 and newer closes. Update the kernel when convenient; no command here changes that.",
   "next.settings.checks.preview_dns": "The preview names do not resolve",
   "next.settings.checks.preview_dns.hint": "The panel cannot open a view over https although the preview listens here. Add them to DNS (a wildcard record to this machine or its reverse proxy), then check:",
   "next.settings.checks.launch_env_reserved": "The reserved launch variables are not set",

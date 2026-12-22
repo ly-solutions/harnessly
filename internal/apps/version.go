@@ -95,9 +95,10 @@ func parseVersion(s string) ([3]int, int, error) {
 	return v, len(parts), nil
 }
 
-// Allows says whether the host version is in the range. A host built from source ("dev") is in every range.
+// Allows says whether the host version is in the range. A host built from source ("dev", or
+// "dev-<commit>" as a hub names its builds between releases) is in every range.
 func (r Range) Allows(version string) bool {
-	if version == "dev" || version == "" {
+	if version == "dev" || version == "" || strings.HasPrefix(version, "dev-") {
 		return true
 	}
 	v, _, err := parseVersion(version)

@@ -236,3 +236,24 @@ func TestWebPageIsServedOnlyWhenTheHubHasOne(t *testing.T) {
 		t.Fatalf("web.tar.gz: %d %q %v", res.StatusCode, body, res.Header)
 	}
 }
+
+func TestInstallerGetsTheHubsPlatformPrefix(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "install.sh"), []byte("#!/bin/sh\nmain() { :; }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for prefix, want := range map[string]string{
+		"/api/acme":     "#!/bin/sh\nHARNESSLY_HUB_URL='https://hub.example.com'\nHARNESSLY_PLATFORM_API='/api/acme'\nmain() { :; }\n",
+		"/api/platform": "#!/bin/sh\nHARNESSLY_HUB_URL='https://hub.example.com'\nmain() { :; }\n",
+	} {
+		h := New(dir, "https://hub.example.com", "1", "")
+		h.PlatformAPI = prefix
+		mux := http.NewServeMux()
+		h.Mount(mux)
+		srv := httptest.NewServer(mux)
+		if _, body := get(t, srv.URL+"/install"); body != want {
+			t.Errorf("%s:\n%s", prefix, body)
+		}
+		srv.Close()
+	}
+}

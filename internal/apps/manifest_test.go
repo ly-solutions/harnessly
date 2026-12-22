@@ -161,6 +161,8 @@ func TestRange(t *testing.T) {
 		{"0.16 || >=0.18", "0.18.2", true},
 		{"*", "3.0.0", true},
 		{">=9", "dev", true},
+		{">=0.16.320", "dev-4627ddab", true},
+		{">=9", "devel", false},
 	}
 	for _, c := range cases {
 		r, err := ParseRange(c.r)

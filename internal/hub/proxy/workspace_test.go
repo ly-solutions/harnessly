@@ -198,6 +198,26 @@ func TestWorkspaceAPIGoesToTheNamedMachineOrTheHomeOne(t *testing.T) {
 	}
 }
 
+// The page calls every machine with the home machine's prefix; another machine gets the call under its own.
+func TestWorkspaceAPIUsesTheMachinesOwnPlatformPrefix(t *testing.T) {
+	w := setupWorkspace(t, fleetOn)
+	if r := w.owner.Do("GET", "/agents/", nil, navigate...); r.Code != 200 {
+		t.Fatalf("the page: %s", r)
+	}
+	home, other := "/api/"+strings.ToLower(w.homeName), "/api/"+strings.ToLower(w.otherName)
+	for _, tc := range []struct{ ask, want string }{
+		{"/agents" + home + "/notices?machine=" + w.other + "&rev=1", w.otherName + " /agents" + other + "/notices?rev=1"},
+		{"/agents" + home + "/notices", w.homeName + " /agents" + home + "/notices"},
+		{"/agents" + other + "/notices?machine=" + w.other, w.otherName + " /agents" + other + "/notices"},
+		{"/agents/api/platform/notices?machine=" + w.other, w.otherName + " /agents/api/platform/notices"},
+		{"/agents/api/status?machine=" + w.other, w.otherName + " /agents/api/status"},
+	} {
+		if r := w.owner.Do("GET", tc.ask, nil); r.Code != 200 || string(r.Body) != tc.want {
+			t.Errorf("%s: want %q, got %s", tc.ask, tc.want, r)
+		}
+	}
+}
+
 func TestWorkspaceAsksAStrangerToSignIn(t *testing.T) {
 	w := setupWorkspace(t, fleetOn)
 	anon := w.s.Browser()
