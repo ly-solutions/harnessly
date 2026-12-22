@@ -203,7 +203,9 @@ type Result struct {
 // ErrBlocked: the plan has incompatible extensions.
 var ErrBlocked = errors.New("the release does not speak the protocol of a registered extension")
 
-const bakSuffix = ".prev"
+// PrevSuffix ends the name of the program an upgrade set aside. Together these files are what the last upgrade replaced,
+// and nothing older: Rollback puts all of them back.
+const PrevSuffix = ".prev"
 
 // Apply downloads and checks every file first, then replaces them one after another, restarts, verifies, and puts the
 // old files back when anything fails. A failure before the first replacement leaves the machine as it was.
@@ -242,6 +244,13 @@ func Apply(ctx context.Context, p *Plan, o Options) (*Result, error) {
 		}
 		news[i] = n
 		logf("downloaded " + it.key)
+	}
+	// A program this release leaves alone may still have the .prev of an earlier upgrade: put back together with this
+	// one's, it would be a mix of versions that never ran together.
+	for _, it := range p.Items {
+		if it.Action != "update" && it.Action != "install" {
+			_ = os.Remove(it.Path + PrevSuffix)
+		}
 	}
 	// Replace: the old file is renamed to <path>.prev (a running program is not cut), the new one takes its place.
 	done := 0
@@ -295,11 +304,11 @@ func replace(newPath string, it Item) error {
 	_, err := os.Stat(it.Path)
 	switch {
 	case err == nil:
-		if err := os.Rename(it.Path, it.Path+bakSuffix); err != nil {
+		if err := os.Rename(it.Path, it.Path+PrevSuffix); err != nil {
 			return err
 		}
 	case errors.Is(err, os.ErrNotExist):
-		_ = os.Remove(it.Path + bakSuffix) // nothing to go back to: a rollback removes the new file
+		_ = os.Remove(it.Path + PrevSuffix) // nothing to go back to: a rollback removes the new file
 	default:
 		return err
 	}
@@ -312,8 +321,8 @@ func replace(newPath string, it Item) error {
 
 // putBack restores <path>.prev, or removes the file when there was no previous one.
 func putBack(path string) {
-	if _, err := os.Stat(path + bakSuffix); err == nil {
-		_ = os.Rename(path+bakSuffix, path)
+	if _, err := os.Stat(path + PrevSuffix); err == nil {
+		_ = os.Rename(path+PrevSuffix, path)
 		return
 	}
 	_ = os.Remove(path)
@@ -358,16 +367,16 @@ func download(ctx context.Context, o Options, it Item) (string, error) {
 func Rollback(targets []Target) ([]string, error) {
 	var back []string
 	for _, t := range targets {
-		if _, err := os.Stat(t.Path + bakSuffix); err != nil {
+		if _, err := os.Stat(t.Path + PrevSuffix); err != nil {
 			continue
 		}
-		if err := os.Rename(t.Path+bakSuffix, t.Path); err != nil {
+		if err := os.Rename(t.Path+PrevSuffix, t.Path); err != nil {
 			return back, err
 		}
 		back = append(back, t.Path)
 	}
 	if len(back) == 0 {
-		return nil, errors.New("nothing to roll back: no " + bakSuffix + " files")
+		return nil, errors.New("nothing to roll back: no " + PrevSuffix + " files")
 	}
 	return back, nil
 }
