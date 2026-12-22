@@ -35,7 +35,7 @@ harnessly fleet status   --root /opt/harnessly [--json]
   `RUNTIME_FLEET_HEALTH_URL` answers 200 with `{"version":"<this release>"}`. If a step fails the previous release is
   put back, the services are restarted again and the command exits 1. A second rollout on the same machine is refused
   while one runs (a lock in `<root>`).
-- **rollback** puts back the release `deployed.json` names as the previous one.
+- **rollback** puts back the release `deployed.json` names as the previous one, with the units the spec makes for it.
 
 ### Several services on one machine
 

@@ -628,7 +628,18 @@ func (f *Fleet) Rollback(ctx context.Context) error {
 		return err
 	}
 	r, _ := ReadRelease(rec.Previous)
+	if f.UnitsErr != nil {
+		// Activate refuses here; going back to a release that worked is not held up by it.
+		f.say("the units spec is unusable, the units stay as they are: %v", f.UnitsErr)
+	} else if _, err := f.units(ctx, r.Version, rec.Previous); err != nil {
+		// Nothing was restarted: only current goes back.
+		if rec.Release != "" {
+			_ = f.pointCurrent(rec.Release)
+		}
+		return fmt.Errorf("the units of release %s were not written, nothing changed: %w", r.Version, err)
+	}
 	if _, err := f.cycle(ctx, r.Version, nil, false); err != nil {
+		// deployed.json is left as it was, so another rollback goes to the same release and not forward again.
 		return err
 	}
 	out, _ := json.Marshal(map[string]string{"version": r.Version, "release": rec.Previous, "previous": rec.Release,

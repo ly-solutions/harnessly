@@ -181,6 +181,41 @@ func TestFleetFailedCheckPutsTheUnitsBack(t *testing.T) {
 	}
 }
 
+// The services run what their units name: a rollback writes the units of the release it goes back to before it restarts.
+func TestFleetRollbackWritesTheUnitsOfThePreviousRelease(t *testing.T) {
+	f, _, serving := newFleet(t)
+	spec := unitsSpec()
+	f.Units, f.Host, f.UnitDir = &spec, "box", t.TempDir()
+	f.Systemctl = func(context.Context, ...string) error { return nil }
+	unit := func() string {
+		b, _ := os.ReadFile(filepath.Join(f.UnitDir, "example-gate-anna.service"))
+		return string(b)
+	}
+	f.Restart = func(context.Context) error {
+		_, rest, _ := strings.Cut(unit(), "ExecStart=")
+		dir, _, _ := strings.Cut(rest, "/bin/runtime")
+		r, err := ReadRelease(dir)
+		*serving = r.Version
+		return err
+	}
+	tar1, sha1 := tgz(t, "r1.tgz", release(commitA, "one"))
+	_, _ = f.Stage(StageInput{Version: "1.0.0", Tarball: tar1, SHA256: sha1})
+	tar2, sha2 := tgz(t, "r2.tgz", release(commitB, "two"))
+	_, _ = f.Stage(StageInput{Version: "1.1.0", Tarball: tar2, SHA256: sha2})
+	if err := f.Activate(context.Background(), "1.0.0", sha1); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Activate(context.Background(), "1.1.0", sha2); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Rollback(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if *serving != "1.0.0" || !strings.Contains(unit(), "AGENT_VERSION=1.0.0") || f.Status().Version != "1.0.0" {
+		t.Fatalf("after the rollback: serves %s, status %+v, unit %s", *serving, f.Status(), unit())
+	}
+}
+
 func TestFleetBadUnitsSpecStopsTheActivation(t *testing.T) {
 	f, _, _ := newFleet(t)
 	f.UnitsErr = os.ErrInvalid
