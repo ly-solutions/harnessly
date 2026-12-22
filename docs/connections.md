@@ -143,7 +143,7 @@ connections stays page-only).
 | --- | --- |
 | `GET <platform>/connections` | `{connections: Conn[], kinds: Kind[], sync?, shared?}`: with the hub's safe, how the list follows the person (`{on, pinned, state, message, at?, here[], waiting[]}`) and the ids their other machines have too |
 | `PUT <platform>/connections/sync` `{on}`, `POST` | `{sync}`: the switch; one round now. 409 `pinned` where the environment sets it, `no-hub` without a hub's safe |
-| `GET <platform>/sync` | `{accounts?, connections?, mcp?, memory?}`: the same shape for everything that follows the person (Settings → Machines) |
+| `GET <platform>/sync` | `{accounts?, connections?, mcp?, memory?, settings?}`: the same shape for everything that follows the person (Settings → Machines) |
 | `POST <platform>/connections/detect` `{url}` | `{detection}` |
 | `POST <platform>/connections` `{detection, method, credentials, name?}` | `{connection}` after the credentials are checked |
 | `POST <platform>/connections/<id>/check` | `{connection}` with the new state |

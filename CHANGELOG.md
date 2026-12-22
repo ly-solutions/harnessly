@@ -85,8 +85,10 @@ All notable changes to this project are documented here. The format follows
   other machines and has «Move to the hub's safe», `harnessly settings set safe.place hub` proposes the same from a chat.
   Secrets are copied under their names with their limits and the file stays; a name with two values is written over in
   neither place and waits for the person's choice, which says what it changes on the other machines; a cut-short move goes
-  on with the next press; the way back brings this machine's own values into use again, an app's too. Sign-ins of Claude,
-  connectors and MCP servers stay, and so does what was on a handed-over machine, each with the new values put in its place.
+  on with the next press; the way back brings this machine's own values into use again, an app's too. Sign-ins of Claude
+  and of connectors stay, and so does what was on a handed-over machine, each with the new values put in its place. MCP
+  services go with their own list, sign-ins included; after the way back a sign-in the machines share goes on being used and
+  renewed from the hub, and a service with another sign-in or address here than elsewhere waits for the person's choice.
   A moved machine that changes hands goes by its new owner's safe.
   `RUNTIME_SECRETS_MODE` still decides where it is set.
 - The sign-in of a Claude subscription stays on its machine also under a name the hub keeps another secret under: the hub's

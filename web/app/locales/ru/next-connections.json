@@ -158,6 +158,7 @@
   "next.connections.mcp.problem.refused": "Сервис не принял ключи",
   "next.connections.mcp.problem.silent": "Сервер не ответил: проверьте ключи и попробуйте ещё раз",
   "next.connections.mcp.problem.paused": "Хаб или агент этой машины старой версии и не продлевает входы, общие для ваших машин. После обновления сервис заработает сам.",
+  "next.connections.mcp.problem.two": "На этой машине и на других ваших машинах разные входы в этот сервис. Выберите один в разделе «Настройки → Машины» или войдите заново.",
   "next.connections.svc.back": "Все подключения",
   "next.connections.svc.unknown": "Такого сервиса нет ни в каталоге, ни среди ваших серверов.",
   "next.connections.svc.connected": "Подключено",

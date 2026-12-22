@@ -32,9 +32,10 @@ redirect URI; a client secret, when a service hands one out, is in the safe too.
 
 ## On every machine of the person
 
-With [the hub's safe](safe.md) (`RUNTIME_SECRETS_MODE=hub`) a service connected on one machine is on every machine of the
+With [the hub's safe](safe.md), whether the installation gave it (`RUNTIME_SECRETS_MODE=hub`) or the person
+[moved the machine to it by a press](safe.md#moving-a-machine-to-the-hubs-safe), a service connected on one machine is on every machine of the
 person with its sign-in: catalog services, OAuth sign-ins (mail, calendars), typed keys, the person's own APIs and MCP
-servers. The code is `internal/mcpconn/shared.go`, `sharedplan.go` and `renew.go`, and `cmd/runtime/mcp_sync.go`.
+servers. The code is `internal/mcpconn/shared.go`, `sharedplan.go`, `renew.go` and `apart.go`, and `cmd/runtime/mcp_sync.go`.
 
 - **The list** is the record `sys/mcp` of the person's folder in the safe: names, addresses and settings of the services
   as `mcp-connections.json` holds them (without states, which each machine finds out for itself), when each removed
@@ -53,7 +54,8 @@ servers. The code is `internal/mcpconn/shared.go`, `sharedplan.go` and `renew.go
   back only a connection that this card made and nobody has signed in to.
 - **Editing** a service of one's own writes its credentials only when the edit gives new ones, and over what the safe has
   at that moment: a new name or description leaves the sign-in alone, also while another machine renews it. A new address
-  does not get the sign-in of the old one: sign in again, on any machine.
+  does not get the sign-in of the old one: sign in again, on any machine. The credentials of such a service say which
+  address they were given for, and a machine that has another address for it does not send them.
 
 ### What stays on its machine
 
@@ -63,6 +65,8 @@ servers. The code is `internal/mcpconn/shared.go`, `sharedplan.go` and `renew.go
 | a server at a loopback address (`localhost`, `127.0.0.1`), or with a file of the machine in its settings | the address and the file mean something else elsewhere |
 | servers of an agent's own config | they are the agent's; connected in Settings → Connections they travel |
 | anything that signs in with a Claude account, or has such a token in its address or settings | Claude sign-ins never leave their machine |
+| a service whose key is a secret of the safe named by the person, when that name is another secret on the other machines or none | another machine would send its own secret of the name to the service. Settings names the secret; once it is one everywhere the service goes. A machine that takes a service looks too, and uses the copy that came with it where the name is a secret of its own |
+| a service with another sign-in or address here than on the others | see «Two sign-ins for one service» |
 | a service nobody is signed in to | there is nothing to share yet |
 | what was there before the machine became this person's | it may be the previous owner's; connecting it again makes it the new owner's. A renewed sign-in that had not reached the previous owner's safe is dropped |
 
@@ -72,6 +76,39 @@ Connect it here a second time, as a separate service or another account; that on
 
 A catalog service that runs as a local package (`npx`, `uvx`) does travel. Where the program is missing, the machine says
 which one. The other machines show, by name and with the reason, what a machine keeps to itself.
+
+### Two sign-ins for one service
+
+A machine that was on its own for a while (its safe went back to its file, or `sync.mcp` is off) may have got another key,
+sign-in or address for a service the others have too. Then neither is written over and nothing of the two is mixed: this
+machine goes on with its key at its address, the others with theirs at theirs. Settings → Machines lists the service by
+its name with both choices, and so does `harnessly settings get safe.place`:
+
+- **Put this machine's on all machines** writes its credentials into the safe under the lease, then its address into the
+  record.
+- **Use the hub's here** takes theirs, address and all. This machine's own are removed.
+
+A sign-in found in the file of which nobody can say whether the hub's followed it is not renewed before the choice: sending
+a refresh token that was spent already may end the sign-in everywhere. The service says so, and signing in to it anew on
+this machine helps too.
+
+### After the way back
+
+When the safe of a machine [goes back to its file](safe.md#moving-a-machine-to-the-hubs-safe), the services stay on it, and
+their list does not follow the person there any more.
+
+- **A sign-in with a refresh token is not copied.** It stays in the hub's safe and is read and renewed there under the
+  lease, as on every other machine, so neither machine spends the other's token. A renewal the hub has not got yet, also
+  one that was going on during the press, is used here and handed to the hub when it answers. While the hub is away a token
+  that is still good goes on until it runs out or the runtime restarts.
+- **Keys and tokens nothing spends** are copied into the file and work without the hub, also of a service that was never
+  used here. When the hub does not answer during the way back they come when it does.
+- **What is given here afterwards**, a key, a sign-in or an address, is this machine's alone. The next move asks which of
+  the two to keep.
+- **A machine that leaves the hub for good** cannot reach the shared sign-ins: the service asks to sign in again, and that
+  sign-in is the machine's own. The others keep theirs. A renewal the hub never got stays with the machine, as it is the
+  only one that works.
+- **A machine that is somebody else's by then** uses nothing of the former owner's sign-ins from the hub.
 
 ### One sign-in on several machines
 
@@ -119,7 +156,7 @@ they run where they were made. The copy of a service that a machine published fo
 **The switch.** On from the start. Settings → Machines has it in the group of what follows the person, with the last sync,
 «Sync now» and what did not travel; `sync.mcp` is the setting and `RUNTIME_MCP_SYNC=on|off` sets it for the machine and
 locks it. Off, the machine neither reads nor writes the record, and a removal is of its own copy only; the sign-ins it
-already shares are still renewed by lease. The hub keeps the record behind the rollout switch `mcp-shared`
+already shares are still renewed by lease, and a changed address is this machine's alone. The hub keeps the record behind the rollout switch `mcp-shared`
 ([rollout-switches.md](hub/rollout-switches.md)), on unless a row says otherwise. `GET <platform>/sync` has the state as
 `mcp`; `PUT <platform>/sync/mcp {on}` switches it and `POST` makes a round now.
 

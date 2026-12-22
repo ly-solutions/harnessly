@@ -43,6 +43,9 @@ export const mcpProblemText = (problem: string): string => {
     'the hub or the machine agent is of an earlier version and does not renew shared sign-ins': t(
       'next.connections.mcp.problem.paused',
     ),
+    "this machine and the person's others have two different sign-ins for the service": t(
+      'next.connections.mcp.problem.two',
+    ),
   };
   return known[problem.trim()] ?? problem;
 };

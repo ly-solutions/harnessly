@@ -156,6 +156,7 @@
   "next.connections.mcp.problem.refused": "The service refused the keys",
   "next.connections.mcp.problem.silent": "The server did not answer: check the keys and try again",
   "next.connections.mcp.problem.paused": "The hub or this machine's agent is of an earlier version and does not renew sign-ins your machines share. The service goes on by itself after the update.",
+  "next.connections.mcp.problem.two": "This machine and your others have different sign-ins for this service. Choose one in Settings → Machines, or sign in again.",
   "next.connections.svc.back": "All connections",
   "next.connections.svc.unknown": "There is no such service in the catalog and among your servers.",
   "next.connections.svc.connected": "Connected",

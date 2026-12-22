@@ -309,9 +309,12 @@ harnessly settings set safe.place local --why "…"       # the way back
   there and goes on. One press works for up to 30 seconds. When the hub's safe comes to the machine by another way after a
   move that was cut short, a value put here since is the one in use, and the name waits for the choice.
 - **What stays on the machine**: a sign-in of a Claude subscription, wherever it is written and under whatever name
-  ([below](#a-claude-sign-in-never-leaves-its-machine)); the sign-ins of connectors and MCP servers; the credentials of the built-in integrations. The keys of the API accounts and
-  the credentials of [connections](connections.md#on-every-machine-of-the-person) go with their own lists, which begin to
-  sync after the move. An app's secrets go as the others do; `vault:` references are not secrets of the file and stay
+  ([below](#a-claude-sign-in-never-leaves-its-machine)); the sign-ins of connectors; the keys of the servers in the
+  agents' own settings; the credentials of the built-in integrations. The keys of the API accounts, the credentials of
+  [connections](connections.md#on-every-machine-of-the-person) and those of
+  [MCP services](mcp-connections.md#on-every-machine-of-the-person) go with their own lists, which begin to sync after the
+  move and say what of theirs stays. An MCP service with another sign-in or address on the hub is listed by its name with
+  both choices; with «Use the hub's here» this machine's own is removed. An app's secrets go as the others do; `vault:` references are not secrets of the file and stay
   references.
 - **A machine that was somebody else's** sends only what was put after it became this person's. The rest is listed and
   works here as before; the hub's value of the same name may be taken instead. A new value an app puts for one of them
@@ -320,7 +323,9 @@ harnessly settings set safe.place local --why "…"       # the way back
   choices end, the names the new owner's safe has are the hub's from then on, and the rest is held as above.
 - **The way back** brings into the file what the hub has and the file lacks, with its limits, and what changed since the
   move; a value of the file that was never on the hub, or that the hub's was taken instead of, is the one in use here, and
-  so is a copy of a secret that was removed on the hub since. The hub keeps everything. While the hub does not answer the
+  so is a copy of a secret that was removed on the hub since. The hub keeps everything. A sign-in of an MCP service that
+  the person's other machines have too is not copied: it goes on being used and renewed from the hub, one machine at a time
+  ([mcp-connections.md](mcp-connections.md#after-the-way-back)). A machine that leaves the hub for good signs in again. While the hub does not answer the
   way back waits; `local:anyway` goes back at once, without what only the hub has.
 
 ### A Claude sign-in never leaves its machine

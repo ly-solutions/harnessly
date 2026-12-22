@@ -40,7 +40,7 @@ export interface ISafePlace {
   handed: boolean;
   /** The secrets that stay on the machine, each with the reason. */
   left: ISafeLeft[];
-  /** How many sign-ins of connectors and MCP servers stay on the machine. */
+  /** How many sign-ins of connectors and keys of the agents' own servers stay on the machine. */
   stays: number;
 }
 

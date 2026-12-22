@@ -83,12 +83,15 @@ describe('the safe of a machine, in Settings → Machines', () => {
     expect(
       screen.getByText(/copied to your folder on the hub and appear on your other machines/),
     ).toBeTruthy();
+    // The MCP services go with the move, sign-ins and all.
+    expect(screen.getByText(/MCP services go too/)).toBeTruthy();
     await press("Move to the hub's safe");
     expect(calls).toEqual(['{"to":"hub"}']);
     expect(onMoved).toHaveBeenCalledTimes(1);
     expect(button("Move to the hub's safe")).toBeNull();
     expect(screen.getByText('Two values.')).toBeTruthy();
-    expect(screen.getByText(/Sign-ins of connectors and MCP servers stay on this machine/)).toBeTruthy();
+    expect(screen.getByText(/Sign-ins of connectors .* stay on this machine/)).toBeTruthy();
+    expect(screen.queryByText(/MCP servers stay on this machine/)).toBeNull();
   });
 
   it('lets the person choose one of two values', async () => {
