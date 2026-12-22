@@ -125,8 +125,9 @@ type marks struct {
 }
 
 func (f stored) marks(id string) marks {
+	own, _, _ := strings.Cut(f.Own[id], ":")
 	return marks{person: f.Person, shared: slices.Contains(f.Shared, id), taken: slices.Contains(f.Taken, id),
-		private: slices.Contains(f.Private, id) || f.Own[id] != "", own: f.Own[id]}
+		private: slices.Contains(f.Private, id) || own != "", own: own}
 }
 
 func (s *Service) marksOf(id string) marks {
@@ -312,6 +313,7 @@ func (s *Service) Sync() error {
 	s.syncMu.Lock()
 	defer s.syncMu.Unlock()
 	var out mergedLists
+	cerr := s.finishChoices(k)
 	var err error
 	for range 3 {
 		if out, err = s.round(k); !errors.Is(err, errStale) {
@@ -320,7 +322,10 @@ func (s *Service) Sync() error {
 	}
 	if errors.Is(err, errStale) {
 		// Somebody is editing: the edit asks for the next round.
-		return nil
+		return cerr
+	}
+	if err == nil {
+		err = cerr
 	}
 	s.nextMu.Lock()
 	was := s.state.Err
@@ -391,6 +396,11 @@ func (s *Service) round(k Keeper) (mergedLists, error) {
 		return mergedLists{}, err
 	}
 	f.become(owner, rec, kept)
+	if f.Person != was.Person {
+		if err := s.forfeit(k, was); err != nil {
+			return mergedLists{}, err
+		}
+	}
 	if f.Machine == "" {
 		f.Machine = randomString(9)
 	}
@@ -544,6 +554,8 @@ func (s *Service) raise(k Keeper, f *stored, rec sharedRecord, kept map[string]b
 		}
 		if slices.Contains(f.Private, x.ID) {
 			why = StayPrivate
+		} else if f.marks(x.ID).own == ownGoing {
+			why = StayTwo // finishChoices could not end it
 		} else if two, drop, err := s.twoValues(k, f, x, rec, kept); err != nil {
 			return mergedLists{}, nil, err
 		} else if two {

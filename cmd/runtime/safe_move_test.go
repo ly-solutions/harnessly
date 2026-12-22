@@ -40,6 +40,8 @@ type moveHub struct {
 	writes   int    // of a new or changed secret, harnessly's own records aside
 	// stop, when not zero, is the write from which on the hub is away.
 	stop int
+	// lost: the next write under a lease arrives, its answer does not, and the hub is away from then on.
+	lost bool
 	// before runs before each write, outside the lock.
 	before func(name string)
 	// reading says whether a read of a name is answered.
@@ -103,6 +105,12 @@ func (h *moveHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		default:
 			err = h.kv.Release(r.Context(), path, req.Holder)
 		}
+		h.mu.Lock()
+		if h.lost && req.Op == hubproto.SecretsSwap && err == nil {
+			h.lost, h.away = false, true
+			err = &secrets.Refusal{Reason: secrets.ReasonUnavailable, Err: errors.New("cut")}
+		}
+		h.mu.Unlock()
 		if err != nil {
 			refuse(secrets.ReasonOf(err), "")
 			return

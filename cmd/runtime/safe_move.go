@@ -542,6 +542,10 @@ func servicesLeft(ms *mcpconn.Service, person string, onHub bool) []safeLeft {
 			wait = locale.Pick(" Until then its sign-in is not renewed here: the other one may have followed it. If it did, only the other one works: take that one when in doubt.", " До этого вход здесь не продлевается: другой мог быть получен уже после него. Тогда работает только тот, другой: если сомневаетесь, выберите его.")
 		}
 		switch {
+		case t.Going:
+			l.Choices = []string{}
+			l.Message = locale.Pick("You chose this machine's sign-in and address for all your machines, and the hub has not confirmed them yet. It is finished by itself when the hub answers; until then the sign-in is not renewed here.",
+				"Вы выбрали вход и адрес этой машины для всех ваших машин, а хаб их ещё не подтвердил. Это закончится само, когда хаб ответит; до этого вход здесь не продлевается.")
 		case onHub:
 			l.Message = locale.Pick("Your other machines have another sign-in or address for this service. Neither is changed: each goes on with its own until you choose. This machine's would replace theirs on all your machines; theirs would be used here, and this machine's own would be removed.",
 				"На других ваших машинах у этого сервиса другой вход или адрес. Ни один не изменён: пока вы не выберете, каждая пользуется своим. Вход этой машины заменит их на всех ваших машинах; их вход заменит здешний, а здешний удалится.") + wait
@@ -1067,9 +1071,10 @@ func (m *safeMover) choose(sf *safe, place string) error {
 }
 
 // toLocal is the way back: what this machine uses from the hub and its file lacks comes into the file, and the file is
-// the safe again. The hub keeps everything but the credentials of an MCP service no other machine has. anyway goes back although the hub does not answer: what only it has stays
-// there, out of this machine's reach. The sign-ins of the MCP services the person's other machines have too are not
-// copied: a refresh token that is good once would be spent twice (mcpconn.SetLeased).
+// the safe again. The hub keeps everything but the credentials of an MCP service no other machine has. anyway goes back
+// although the hub does not answer: what only it has stays there, out of this machine's reach. The sign-ins of the MCP
+// services the person's other machines have too are not copied: a refresh token that is good once would be spent twice
+// (mcpconn.SetLeased).
 func (m *safeMover) toLocal(anyway bool) error {
 	end, err := m.begin()
 	if err != nil {
@@ -1341,9 +1346,15 @@ func chooseWords(err error) error {
 	case errors.Is(err, mcpconn.ErrOlderHub):
 		_, words := mcpSyncWords(err)
 		return stopMove("older-hub", words)
+	case errors.Is(err, mcpconn.ErrChooseAgain):
+		return stopMove("not-held", locale.Pick("Your other machines got another sign-in or address for the service meanwhile, so this was not done. Open the page again and choose.",
+			"На других ваших машинах тем временем появился другой вход или адрес этого сервиса, поэтому ничего не сделано. Откройте страницу заново и выберите."))
 	case errors.Is(err, mcpconn.ErrRecord), errors.Is(err, mcpconn.ErrRecordNewer), errors.Is(err, mcpconn.ErrRecordFull), errors.Is(err, mcpconn.ErrUnreadable):
 		_, words := mcpSyncWords(err)
 		return stopMove("failed", words)
+	case errors.Is(err, mcpconn.ErrChoiceWaits):
+		return stopMove("unfinished", locale.Pick("The hub stopped answering while this machine's sign-in was on its way, so it may be there already. It is finished by itself when the hub answers; until then the sign-in is not renewed here.",
+			"Хаб перестал отвечать, пока вход этой машины был в пути, поэтому он мог уже дойти. Это закончится само, когда хаб ответит; до этого вход здесь не продлевается."))
 	}
 	return moveWords(err)
 }

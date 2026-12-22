@@ -287,6 +287,9 @@ func (s *Service) freshCred(k Keeper, id string) (cred, error) {
 // whatever a renewal is bringing; those of a server that stays on this machine, and all while the list does not follow
 // the person, stay in its file.
 func (s *Service) writeCred(id string, c cred) error {
+	if err := s.choiceWaits(id); err != nil {
+		return err
+	}
 	srv, missing := s.GetExact(id)
 	if missing == nil {
 		c = c.boundTo(srv)

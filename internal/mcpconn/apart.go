@@ -1,7 +1,6 @@
 package mcpconn
 
 import (
-	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -26,6 +25,9 @@ const (
 	// ownFound: the file has other credentials than the safe, and nothing says how that came. A refresh token among them
 	// may be spent, so it is not used before the person chose.
 	ownFound = "found"
+	// ownGoing: the person chose this machine's for all machines, and it may be in the safe already (choice.go). A colon and
+	// the hash of what the safe had before follow it in the list.
+	ownGoing = "going"
 )
 
 // problemTwo is what the page says of a service whose sign-in waits for the person's choice (errTwo).
@@ -60,7 +62,7 @@ func (s *Service) isLeased() bool {
 // HasShared says whether the person's safe may have credentials of this machine's services.
 func (s *Service) HasShared() bool {
 	f, _, err := s.snapshot()
-	return err == nil && len(f.Shared) > 0
+	return err == nil && (len(f.Shared) > 0 || len(f.going()) > 0)
 }
 
 // Alone are the servers whose credentials no other machine of the person has a use for.
@@ -69,7 +71,9 @@ func (s *Service) Alone() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(serverIDs(f.Servers), func(id string) bool { return slices.Contains(f.Shared, id) }), nil
+	return slices.DeleteFunc(serverIDs(f.Servers), func(id string) bool {
+		return slices.Contains(f.Shared, id) || slices.Contains(f.going(), id)
+	}), nil
 }
 
 // AloneBeside is Alone against the record of the person's list as well: what it names, or says was removed, is or was on
@@ -207,7 +211,11 @@ func (s *Service) valueOf(id, name string) (value string, ok bool) {
 // putApart keeps credentials the person gave for a shared service on this machine alone. A renewal the safe has not got
 // yet still goes there: the others wait for it.
 func (s *Service) putApart(k Keeper, id string, c cred) error {
+	if err := s.choiceWaits(id); err != nil {
+		return err
+	}
 	name := secretName(id)
+	c.Choice = ""
 	if sameJSON(c, cred{}) {
 		if err := k.DropFile(name); err != nil {
 			return err
@@ -275,6 +283,9 @@ func (s *Service) twoValues(k Keeper, f *stored, x Server, rec sharedRecord, kep
 			theirs, _ = parseCred(raw)
 		}
 	}
+	if own == "" && known && mine.leftBy(theirs) {
+		return false, true, nil
+	}
 	none := sameJSON(theirs, cred{})
 	same := sameCred(mine, theirs) && (own == "" || !known || x.Custom == nil || x.URL == r.URL || none || mine.For == x.URL)
 	switch {
@@ -325,7 +336,7 @@ func (s *Service) dropCopy(k Keeper, id string) error {
 	}
 	mine, _ := parseCred(raw)
 	theirs, _ := parseCred(now)
-	if !sameCred(mine, theirs) {
+	if !sameCred(mine, theirs) && !mine.leftBy(theirs) {
 		return s.mark(id, ownFound)
 	}
 	return k.DropFile(name)
@@ -339,8 +350,11 @@ func (s *Service) Differ(ids []string) error {
 			continue
 		}
 		own := ownApart
-		if was := s.marksOf(id).own; was == "" || was == ownFound {
+		switch s.marksOf(id).own {
+		case "", ownFound:
 			own = ownFound
+		case ownGoing:
+			continue // chosen already
 		}
 		if err := s.mark(id, own); err != nil {
 			return err
@@ -360,7 +374,7 @@ func (s *Service) Joined(person string, ids []string) error {
 	for _, id := range ids {
 		s.mu.Lock()
 		f, err := s.readAll()
-		if _, ok := serverByID(f.Servers, id); err != nil || !ok || f.Person != "" && f.Person != person {
+		if _, ok := serverByID(f.Servers, id); err != nil || !ok || f.Person != "" && f.Person != person || f.marks(id).own == ownGoing {
 			s.mu.Unlock()
 			failed = errors.Join(failed, err)
 			continue
@@ -382,8 +396,9 @@ func (s *Service) Joined(person string, ids []string) error {
 // Two is a service with other credentials (or another address) here than on the person's other machines.
 type Two struct {
 	ID, Name string
-	// Here says whether this machine's may go to the others; Found that its sign-in is not renewed before the choice.
-	Here, Found bool
+	// Here says whether this machine's may go to the others; Found that its sign-in is not renewed before the choice; Going
+	// that it was chosen and the hub has not said that it is there.
+	Here, Found, Going bool
 }
 
 // Twos are the services that wait for a choice of person.
@@ -395,7 +410,7 @@ func (s *Service) Twos(person string) []Two {
 	k := s.keeper()
 	var out []Two
 	for _, x := range f.Servers {
-		own := f.Own[x.ID]
+		own := f.marks(x.ID).own
 		if own == "" || own == ownCopy || slices.Contains(f.Private, x.ID) {
 			continue
 		}
@@ -405,7 +420,7 @@ func (s *Service) Twos(person string) []Two {
 				c, _ = parseCred(raw)
 			}
 		}
-		out = append(out, Two{ID: x.ID, Name: x.Name, Here: boundHere(x, c) == "", Found: own == ownFound && c.OAuth != nil})
+		out = append(out, Two{ID: x.ID, Name: x.Name, Here: boundHere(x, c) == "", Found: own == ownFound && c.OAuth != nil, Going: own == ownGoing})
 	}
 	return out
 }
@@ -423,170 +438,6 @@ func (s *Service) InSafe() []Server {
 		m := f.marks(x.ID)
 		return !m.shared || m.private || x.Auth == AuthNone
 	})
-}
-
-// Choose ends the difference between a service here and on the person's other machines: here puts this machine's address
-// and credentials in the place of theirs, else theirs take the place of this machine's.
-func (s *Service) Choose(id string, here bool) error {
-	k := s.keeper()
-	if k == nil || s.isLeased() {
-		return ErrNoChoice
-	}
-	defer s.Still()()
-	owner, err := k.Who()
-	if err != nil {
-		return err
-	}
-	raw, err := k.ReadIndex(owner.Person)
-	if err != nil {
-		return err
-	}
-	rec, err := parseShared(raw)
-	if err != nil {
-		return err
-	}
-	kept, err := k.Kept()
-	if err != nil {
-		return err
-	}
-	f, _, err := s.snapshot()
-	if err != nil {
-		return errors.Join(ErrUnreadable, err)
-	}
-	if f.Person != "" && f.Person != owner.Person || f.Person == "" && owner.Handed {
-		return ErrNoChoice // the round sorts what a former owner left first
-	}
-	x, ok := serverByID(f.Servers, id)
-	if !ok || f.Own[id] == "" || slices.Contains(f.Private, id) {
-		return ErrNoChoice
-	}
-	r, known := serverByID(rec.Servers, id)
-	if here {
-		x, err = s.chooseHere(k, owner.Person, rec, x, r)
-	} else {
-		if !known || r.Auth != AuthNone && !kept[secretName(id)] {
-			return ErrNotFound
-		}
-		// A renewal of theirs that waits on this machine goes there first.
-		lock := s.refreshLock(id)
-		lock.Lock()
-		err = s.settleHeld(k, owner.Person, id)
-		lock.Unlock()
-		if err == nil {
-			x, err = chooseTheirs(f, x, r)
-		}
-	}
-	if err != nil {
-		return err
-	}
-
-	s.mu.Lock()
-	last, err := s.readAll()
-	if err == nil {
-		if i := slices.IndexFunc(last.Servers, func(y Server) bool { return y.ID == id }); i >= 0 {
-			last.Servers[i] = x
-		}
-		last.Person, last.Own = owner.Person, withOwn(last.Own, id, "")
-		if !slices.Contains(last.Shared, id) {
-			last.Shared = append(last.Shared, id)
-		}
-		err = s.writeFile(last)
-	}
-	s.mu.Unlock()
-	if err != nil {
-		return err
-	}
-	lock := s.refreshLock(id)
-	lock.Lock()
-	err = k.DropFile(secretName(id))
-	s.forgetSignIn(id)
-	lock.Unlock()
-	s.dropFlows(id)
-	runner.drop(id)
-	s.nextMu.Lock()
-	s.state.Here = slices.DeleteFunc(slices.Clone(s.state.Here), func(l Left) bool { return l.ID == id && l.Reason == StayTwo })
-	if !here && !slices.Contains(s.arrived, id) {
-		s.arrived = append(s.arrived, id)
-	}
-	s.nextMu.Unlock()
-	s.Soon()
-	return err
-}
-
-// chooseHere puts this machine's service into the person's safe: the credentials under their lease, then the record. Cut
-// short between the two, the others have credentials that name another address than theirs and do not use them (fits).
-func (s *Service) chooseHere(k Keeper, person string, rec sharedRecord, x, r Server) (Server, error) {
-	lock := s.refreshLock(x.ID)
-	lock.Lock()
-	defer lock.Unlock()
-	name := secretName(x.ID)
-	var c cred
-	if k.InFile(name) {
-		raw, err := k.ReadFile(name)
-		if err != nil {
-			return x, err
-		}
-		if c, err = parseCred(raw); err != nil {
-			return x, err
-		}
-	}
-	if why := boundHere(x, c); why != "" {
-		return x, fmt.Errorf("%w: %s", ErrStaysHere, why)
-	}
-	if n, err := uncommon(k, c); err != nil {
-		return x, err
-	} else if n != "" {
-		return x, fmt.Errorf("%w: the secret %s is another one on the person's other machines", ErrStaysHere, n)
-	}
-	if x.Custom != nil && !sameJSON(c, cred{}) {
-		c.For = x.URL
-	}
-	if err := s.replaceShared(k, person, x.ID, true, func() (string, error) {
-		if sameJSON(c, cred{}) {
-			return "", k.Forget(name)
-		}
-		raw, err := json.Marshal(c)
-		return string(raw), err
-	}); err != nil {
-		return x, err
-	}
-	// What the safe has now is read back: only then may the file's copy go.
-	got := cred{}
-	switch raw, err := k.Fresh(name); {
-	case err == nil:
-		got, _ = parseCred(raw)
-	case !errors.Is(err, ErrNotFound):
-		return x, err
-	}
-	if !sameJSON(got, c) {
-		return x, ErrLeaseLost
-	}
-	x.UpdatedAt = after(s.now().UTC(), r.changed())
-	removed := maps.Clone(rec.Removed)
-	if at, ok := removed[x.ID]; ok {
-		x.UpdatedAt = after(x.UpdatedAt, at)
-		delete(removed, x.ID)
-	}
-	next := rec
-	next.Removed = orNil(removed)
-	next.Servers = append(slices.DeleteFunc(slices.Clone(rec.Servers), func(y Server) bool { return y.ID == x.ID }), portable(x))
-	value, err := json.Marshal(next)
-	if err != nil {
-		return x, err
-	}
-	return x, k.WriteIndex(person, string(value))
-}
-
-// chooseTheirs is the server as the person's other machines have it.
-func chooseTheirs(f stored, x, r Server) (Server, error) {
-	next, bad := r.settledHere()
-	if bad != "" {
-		return x, fmt.Errorf("%w: %s", ErrHeld, bad)
-	}
-	next.Agent = x.Agent
-	next.Slug = uniqueSlug(cmp.Or(next.Slug, x.Slug, slugBase(next)), f.Servers, x.ID)
-	next.State, next.Tools = StateUnreachable, x.Tools
-	return next, nil
 }
 
 // adopt takes a renewal that no safe can get any more into this machine's own file: the machine left its hub, whose copy
@@ -610,7 +461,7 @@ func (s *Service) adopt(k Keeper, id string) error {
 	return nil
 }
 
-// Tend does what no round does for the shared sign-ins while the list does not follow the person: a renewal the safe has
+// Tend finishes the choices that were cut short, and does what no round does for the shared sign-ins while the list does not follow the person: a renewal the safe has
 // not got goes there, a machine that is somebody else's by now drops what is not theirs, and on a machine that went back
 // to its own safe the credentials nothing spends come into its file.
 func (s *Service) Tend() error {
@@ -620,16 +471,21 @@ func (s *Service) Tend() error {
 
 // TendStill is Tend for who holds the rounds still (Still).
 func (s *Service) TendStill() error {
-	k, leased := s.keeper(), s.isLeased()
+	k := s.keeper()
 	if k == nil || s.Following() {
 		return nil
 	}
+	return errors.Join(s.finishChoices(k), s.tend(k))
+}
+
+func (s *Service) tend(k Keeper) error {
+	leased := s.isLeased()
 	f, file, err := s.snapshot()
 	if err != nil {
 		return err
 	}
 	waits := slices.ContainsFunc(f.Shared, func(id string) bool { return s.heldOf(id) != nil })
-	if len(f.Shared) == 0 || !leased && !waits {
+	if len(f.Shared) == 0 && len(f.going()) == 0 || !leased && !waits {
 		return nil
 	}
 	owner, err := k.Who()
@@ -645,7 +501,11 @@ func (s *Service) TendStill() error {
 		if !leased {
 			return nil // the next round sorts the list
 		}
+		was := f
 		f.become(owner, sharedRecord{}, nil)
+		if err := s.forfeit(k, was); err != nil {
+			return err
+		}
 		if err := s.swap(file, f); err != nil {
 			return err
 		}

@@ -425,6 +425,47 @@ func TestASignInWithTwoValuesIsNotSpent(t *testing.T) {
 	as.alive(t, 2)
 }
 
+// The answer to the write of the choice was lost: the person is told that it goes on by itself, it does, and the refresh
+// token is spent by one machine, whether the list follows the person or not.
+func TestAChoiceForAnMCPServiceCutShort(t *testing.T) {
+	for _, sync := range []string{"on", "off"} {
+		t.Run(sync, func(t *testing.T) {
+			h, as := newMoveHub(), newOneTimeAS(t)
+			d, other := sharedSignIn(t, h, as)
+			back(t, d, `{"to":"local"}`)
+			as.mu.Lock()
+			as.n = 2 // the person signed in anew
+			as.mu.Unlock()
+			putSecret(t, d, mcpName, as.cred(2, time.Hour))
+			if v := moved(t, d); leftOf(v)[mcpName] != "clash here,hub" {
+				t.Fatalf("left %v", leftOf(v))
+			}
+			t.Setenv(mcpSyncEnv, sync)
+			h.set(func() { h.lost = true })
+			code, out, _ := placeCall(t, d, "POST", `{"name":"`+mcpName+`","use":"here"}`)
+			if said, _ := out["message"].(string); code != http.StatusConflict || out["error"] != "unfinished" || strings.Contains(said, "Nothing here has changed") {
+				t.Fatalf("%d %v", code, out)
+			}
+			d = restarted(t, d)
+			_, _, v := placeCall(t, d, "GET", "")
+			if leftOf(v)[mcpName] != "clash " || !strings.Contains(leftSays(v, mcpName), "by itself") {
+				t.Fatalf("the page: %+v", v.Left)
+			}
+			if _, err := mcpFor(d).Reauthorize(context.Background(), mcpID); mcpconn.Reason(err) != "unreachable" {
+				t.Fatalf("renewed while the hub may have it: %v", err)
+			}
+			as.alive(t, 1)
+			h.set(func() { h.away = false })
+			renews(t, mcpFor(d), mcpID, "at-3")
+			renews(t, other, mcpID, "at-3")
+			as.alive(t, 2)
+			if _, _, v := placeCall(t, d, "GET", ""); len(v.Left) != 0 || safeFor(d).store.Local.Has(mcpName) {
+				t.Fatalf("not finished: %v", leftOf(v))
+			}
+		})
+	}
+}
+
 // A service only this machine ever had: what lies of it on the hub is what the machine left there itself. It is no second
 // sign-in to choose, also while the list does not follow the person, and the one in use goes on being renewed.
 func TestAServiceOfThisMachineAloneIsNoChoice(t *testing.T) {

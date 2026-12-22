@@ -184,6 +184,7 @@ func (s *Service) SetEnv(ctx context.Context, id string, in map[string]string) (
 }
 
 func (s *Service) setEnv(ctx context.Context, id string, in, safeRefs map[string]string) (Server, error) {
+	s.endChoices()
 	srv, err := s.Get(id)
 	if err != nil {
 		return Server{}, err

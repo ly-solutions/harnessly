@@ -566,6 +566,7 @@ func (s *Service) StartSignInWithOptions(ctx context.Context, id, redirectURI st
 // answered even with an error. An unknown, reused or expired state is ErrBadRequest; a refusal at the service is
 // ErrDenied (access_denied) or ErrOAuthFailed.
 func (s *Service) FinishSignIn(ctx context.Context, state, code, errParam string) (Server, error) {
+	s.endChoices()
 	fl, ok := s.takeFlow(state)
 	if state == "" || !ok {
 		return Server{}, fmt.Errorf("%w: unknown or expired sign-in", ErrBadRequest)
@@ -642,6 +643,7 @@ func (s *Service) SetHeader(ctx context.Context, id, name, value string) (Server
 }
 
 func (s *Service) setHeader(ctx context.Context, id, name, value, safeName string) (Server, error) {
+	s.endChoices()
 	srv, err := s.Get(id)
 	if err != nil {
 		return Server{}, err
@@ -855,7 +857,11 @@ func (s *Service) Remove(id string) error {
 	if _, err := s.Get(id); err != nil {
 		return err
 	}
+	s.endChoices()
 	m := s.marksOf(id)
+	if m.own == ownGoing && !s.Following() {
+		return s.choiceWaits(id) // forgotten here alone, it would leave the others with a key for an address they do not have
+	}
 	lock := s.refreshLock(id)
 	lock.Lock()
 	var old cred

@@ -36,7 +36,10 @@ const (
 type cred struct {
 	// For is the address the credentials were given for, of a service of the person's own ("": not known). They are never
 	// sent to another one (Service.fits).
-	For    string `json:"for,omitempty"`
+	For string `json:"for,omitempty"`
+	// Choice is a random word of the person's choice that put these credentials into the safe (choice.go). A renewal keeps
+	// it, so the machine that chose knows its own again.
+	Choice string `json:"choice,omitempty"`
 	Header string `json:"header,omitempty"`
 	// HeaderSafe optionally names a user safe secret (shared across multiple MCP connections) whose latest value
 	// authorizes Header at call time; Header stays as fallback.
@@ -362,6 +365,12 @@ func (s *Service) expiry(in int64) time.Time {
 // set. Refreshes of one server run one at a time, on all the person's machines when they share it (renew.go); a refused
 // grant turns the server to "signin".
 func (s *Service) accessToken(ctx context.Context, id string, force bool) (string, error) {
+	if s.marksOf(id).own == ownGoing {
+		// Before the lock: the choice is finished under the rounds' one, which comes first.
+		if token, err := s.goingToken(id, force); token != "" || err != nil {
+			return token, err
+		}
+	}
 	lock := s.refreshLock(id)
 	lock.Lock()
 	defer lock.Unlock()
@@ -399,7 +408,14 @@ func (s *Service) accessToken(ctx context.Context, id string, force bool) (strin
 		s.setState(id, StateSignIn)
 		return "", ErrSignInExpired
 	}
-	if k != nil && m.own == ownFound {
+	switch {
+	case m.own == ownGoing:
+		return "", safeAway(ErrChoiceWaits)
+	case k != nil && m.own == ownFound:
+		if _, err := k.Who(); errors.Is(err, ErrLeft) {
+			s.setState(id, StateSignIn) // there is nothing to choose from any more
+			return "", ErrSignInExpired
+		}
 		return "", errTwo
 	}
 	if err := ctx.Err(); err != nil {

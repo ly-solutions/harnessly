@@ -35,7 +35,8 @@ redirect URI; a client secret, when a service hands one out, is in the safe too.
 With [the hub's safe](safe.md), whether the installation gave it (`RUNTIME_SECRETS_MODE=hub`) or the person
 [moved the machine to it by a press](safe.md#moving-a-machine-to-the-hubs-safe), a service connected on one machine is on every machine of the
 person with its sign-in: catalog services, OAuth sign-ins (mail, calendars), typed keys, the person's own APIs and MCP
-servers. The code is `internal/mcpconn/shared.go`, `sharedplan.go`, `renew.go` and `apart.go`, and `cmd/runtime/mcp_sync.go`.
+servers. The code is `internal/mcpconn/shared.go`, `sharedplan.go`, `renew.go`, `apart.go` and
+`choice.go`, and `cmd/runtime/mcp_sync.go`.
 
 - **The list** is the record `sys/mcp` of the person's folder in the safe: names, addresses and settings of the services
   as `mcp-connections.json` holds them (without states, which each machine finds out for itself), when each removed
@@ -85,7 +86,10 @@ machine goes on with its key at its address, the others with theirs at theirs. S
 its name with both choices, and so does `harnessly settings get safe.place`:
 
 - **Put this machine's on all machines** writes its credentials into the safe under the lease, then its address into the
-  record.
+  record. The machine notes the choice before the first write. When the hub stops answering in between, or the runtime
+  stops, the credentials may be in the safe already, so the machine renews nothing from its file: a token that is still good
+  goes on, and the choice is finished without the person as soon as the hub answers, with `sync.mcp` off too. Another key
+  for the service is refused until then. If the others got another sign-in meanwhile, the person is asked again.
 - **Use the hub's here** takes theirs, address and all. This machine's own are removed.
 
 A sign-in found in the file of which nobody can say whether the hub's followed it is not renewed before the choice: sending

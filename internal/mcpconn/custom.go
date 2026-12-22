@@ -614,6 +614,7 @@ func (p CustomPlan) pairs() []Pair {
 // SaveCustom keeps the service the plan describes: the card's yes. typed holds the keys the person typed, the safe
 // secrets the keys name are copied in. A new MCP server with OAuth is kept waiting for the person's sign-in.
 func (s *Service) SaveCustom(ctx context.Context, in CustomInput, typed map[string]string) (Server, *AuthStart, error) {
+	s.endChoices()
 	plan, err := s.PlanCustom(ctx, in, typed)
 	if err != nil {
 		return Server{}, nil, err
