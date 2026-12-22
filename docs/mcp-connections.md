@@ -106,6 +106,8 @@ their list does not follow the person there any more.
 - **A service whose key is a secret named by the person** follows the file's secret only while that is the one the hub had
   at the way back. One that was another here, also after a way back without the hub, or that is put here later, is not sent
   to the service: the copy that came with the credentials is.
+- **A service only this machine has** is its own again, and its credentials leave the hub's safe once the file has them. When
+  that did not work (the hub was away), the next move drops them: they are no second sign-in to choose.
 - **What is given here afterwards**, a key, a sign-in or an address, is this machine's alone. The next move asks which of
   the two to keep.
 - **A machine that leaves the hub for good** cannot reach the shared sign-ins: the service asks to sign in again, and that

@@ -72,6 +72,31 @@ func (s *Service) Alone() ([]string, error) {
 	return slices.DeleteFunc(serverIDs(f.Servers), func(id string) bool { return slices.Contains(f.Shared, id) }), nil
 }
 
+// AloneBeside is Alone against the record of the person's list as well: what it names, or says was removed, is or was on
+// their other machines, whatever this one remembers. Nothing is certain of a record that cannot be read.
+func (s *Service) AloneBeside(record string) ([]string, error) {
+	rec, err := parseShared(record)
+	if err != nil {
+		return nil, nil
+	}
+	ids, err := s.Alone()
+	return slices.DeleteFunc(ids, func(id string) bool {
+		_, named := serverByID(rec.Servers, id)
+		_, removed := rec.Removed[id]
+		return named || removed
+	}), err
+}
+
+// Lone says before a move to the person's safe that these servers' credentials are in this machine's file alone.
+func (s *Service) Lone(ids []string) error {
+	for _, id := range ids {
+		if err := s.mark(id, ""); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // Still waits for the round that is going on and lets none begin until the answer is called.
 func (s *Service) Still() func() {
 	s.syncMu.Lock()

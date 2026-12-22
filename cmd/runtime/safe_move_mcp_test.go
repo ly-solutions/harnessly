@@ -425,6 +425,53 @@ func TestASignInWithTwoValuesIsNotSpent(t *testing.T) {
 	as.alive(t, 2)
 }
 
+// A service only this machine ever had: what lies of it on the hub is what the machine left there itself. It is no second
+// sign-in to choose, also while the list does not follow the person, and the one in use goes on being renewed.
+func TestAServiceOfThisMachineAloneIsNoChoice(t *testing.T) {
+	for _, c := range []struct {
+		name          string
+		off, noLeases bool
+		away          bool // the hub, during the way back
+	}{{name: "followed"}, {name: "sync off", off: true}, {name: "older hub", noLeases: true}, {name: "sync off, back without the hub", off: true, away: true},
+		{name: "older hub, back without the hub", noLeases: true, away: true}} {
+		t.Run(c.name, func(t *testing.T) {
+			h, as := newMoveHub(), newOneTimeAS(t)
+			h.noLeases = c.noLeases
+			if c.off {
+				t.Setenv(mcpSyncEnv, "off")
+			}
+			d := oldMachine(t, h)
+			mcpBefore(t, d, mcpOAuth(), as.cred(1, time.Hour))
+			moved(t, d)
+			if err := safeFor(d).store.Local.Remove(mcpName); err != nil {
+				t.Fatal(err)
+			}
+			d = restarted(t, d)
+			h.put(mcpName, as.cred(1, time.Hour)) // signed in after the move
+			if c.away {
+				// The file has a copy of it, as the way back makes one before the hub stops answering.
+				if _, _, err := safeFor(d).store.Local.Put(mcpName, as.cred(1, time.Hour)); err != nil {
+					t.Fatal(err)
+				}
+				h.set(func() { h.away = true })
+			}
+			back(t, d, `{"to":"local","anyway":true}`)
+			h.set(func() { h.away = false })
+			if !c.away && h.has(mcpName) != "" {
+				t.Fatal("the hub keeps a sign-in that is spent with the next renewal")
+			}
+			renews(t, mcpFor(d), mcpID, "at-2")
+			if v := moved(t, d); len(v.Left) != 0 {
+				t.Fatalf("a choice: %v", leftOf(v))
+			}
+			renews(t, mcpFor(d), mcpID, "at-3")
+			d = restarted(t, d)
+			renews(t, mcpFor(d), mcpID, "at-4")
+			as.alive(t, 3)
+		})
+	}
+}
+
 // The key a service names in the safe is another secret on the person's other machines: neither gets the other's.
 func TestAServiceThatNamesASecretOfThisMachineStays(t *testing.T) {
 	h := newMoveHub()

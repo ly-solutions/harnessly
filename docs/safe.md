@@ -323,7 +323,8 @@ harnessly settings set safe.place local --why "…"       # the way back
   choices end, the names the new owner's safe has are the hub's from then on, and the rest is held as above.
 - **The way back** brings into the file what the hub has and the file lacks, with its limits, and what changed since the
   move; a value of the file that was never on the hub, or that the hub's was taken instead of, is the one in use here, and
-  so is a copy of a secret that was removed on the hub since. The hub keeps everything. A sign-in of an MCP service that
+  so is a copy of a secret that was removed on the hub since. The hub keeps everything, but for the credentials of an MCP
+  service no other machine has: they move into the file, or the hub's would be spent by the first renewal here. A sign-in of an MCP service that
   the person's other machines have too is not copied: it goes on being used and renewed from the hub, one machine at a time
   ([mcp-connections.md](mcp-connections.md#after-the-way-back)). A machine that leaves the hub for good signs in again. While the hub does not answer the
   way back waits; `local:anyway` goes back at once, without what only the hub has. A name nobody chose for stays listed as

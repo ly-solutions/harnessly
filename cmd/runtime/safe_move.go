@@ -659,8 +659,10 @@ type passing struct {
 	// end of the look (settle): one that was cut short leaves no word on the apps' secrets behind.
 	join map[string]string
 	part []string
-	// two are the MCP services the hub has other credentials of.
-	two []string
+	// two are the MCP services the hub has other credentials of. alone are those no other machine of the person has, lone the
+	// ones whose credentials on the hub were a leftover of this machine and went.
+	two, lone []string
+	alone     map[string]bool
 }
 
 // ours says whether a secret was put since the machine is this person's.
@@ -704,14 +706,25 @@ func (p *passing) same(name string) {
 }
 
 // service looks at the credentials of an MCP service: they go with the list of the services, so here they are only
-// compared with what the hub has under the name already.
+// compared with what the hub has under the name already. What it has of a service no other machine knows is what this one
+// left there before it went back to its file: that is spent or will be, and the file's, which are in use, are the ones.
 func (p *passing) service(name, id string) error {
 	value, v, err := p.local.Peek(name)
 	if err != nil && secrets.ReasonOf(err) == secrets.ReasonNotFound {
 		return nil
 	}
+	_, inUse := p.j.Held[name]
 	p.j.hold(name, heldMachine, p.names[name])
 	if err != nil || !p.names[name] || !p.ours(v) {
+		return nil
+	}
+	if p.alone[id] && (inUse || !p.onHub) {
+		if err := p.hub.Remove(name); err != nil && secrets.ReasonOf(err) != secrets.ReasonNotFound {
+			return err
+		}
+		delete(p.names, name)
+		p.j.hold(name, heldMachine, false)
+		p.lone = append(p.lone, id)
 		return nil
 	}
 	switch theirs, _, err := p.hub.Peek(name); {
@@ -933,6 +946,9 @@ func (m *safeMover) toHub() error {
 	p := &passing{j: j, local: sf.store.Local, hub: hub, owner: owner, handed: j.Handed, account: account, onHub: onHub, until: began.Add(safeMoveBudget),
 		join: map[string]string{}}
 	ms := mcpFor(m.d)
+	if p.alone, err = aloneServices(ms, hub, owner.Person); err != nil {
+		return moveWords(err)
+	}
 	seen := map[string]int64{}
 	pass := func() error {
 		names, err := hub.Names()
@@ -962,8 +978,8 @@ func (m *safeMover) toHub() error {
 			err = errors.Join(err, p.settle())
 		}
 		if err == nil {
-			err = ms.Differ(p.two)
-			p.two = nil
+			err = errors.Join(ms.Differ(p.two), ms.Lone(p.lone))
+			p.two, p.lone = nil, nil
 		}
 		if p.onHub {
 			err = errors.Join(err, joinServices(ms, j, sf.store.Local))
@@ -995,6 +1011,21 @@ func (m *safeMover) toHub() error {
 	}
 	agent.Log("info", "safe: moved to the hub", agent.F{K: "same", V: len(j.Same)}, agent.F{K: "held", V: len(j.Held)})
 	return m.settle(sf, j)
+}
+
+// aloneServices are the MCP services of this machine that no other one of the person has.
+func aloneServices(ms *mcpconn.Service, hub *secrets.Remote, person string) (map[string]bool, error) {
+	record, err := hub.ReadSys(person, secrets.SysMCP)
+	if err != nil && secrets.ReasonOf(err) == secrets.ReasonUnavailable {
+		return nil, err
+	}
+	// A hub that keeps no list, or refuses it, has none of this machine's services on it.
+	ids, err := ms.AloneBeside(record)
+	out := map[string]bool{}
+	for _, id := range ids {
+		out[id] = true
+	}
+	return out, err
 }
 
 // joinServices makes the MCP services whose credentials the hub has the same of one with the hub's: the file's copy goes,
@@ -1036,7 +1067,7 @@ func (m *safeMover) choose(sf *safe, place string) error {
 }
 
 // toLocal is the way back: what this machine uses from the hub and its file lacks comes into the file, and the file is
-// the safe again. The hub keeps everything. anyway goes back although the hub does not answer: what only it has stays
+// the safe again. The hub keeps everything but the credentials of an MCP service no other machine has. anyway goes back although the hub does not answer: what only it has stays
 // there, out of this machine's reach. The sign-ins of the MCP services the person's other machines have too are not
 // copied: a refresh token that is good once would be spent twice (mcpconn.SetLeased).
 func (m *safeMover) toLocal(anyway bool) error {
@@ -1109,6 +1140,21 @@ func (m *safeMover) toLocal(anyway bool) error {
 	if !anyway {
 		if err := pullSafe(sf, hub, j, mine, differ, began, until); err != nil {
 			agent.Log("warn", "safe: the last look after the way back failed", agent.F{K: "error", V: err.Error()})
+		}
+	}
+	// The credentials of a service no other machine has are in the file by now. The hub's would be spent with the first
+	// renewal here, and lie in wait for the next time its safe is this machine's.
+	lone, lerr := aloneServices(ms, hub, j.Person)
+	if lerr != nil {
+		agent.Log("warn", "safe: the services no other machine has were not looked at", agent.F{K: "error", V: lerr.Error()})
+	}
+	for id := range lone {
+		name := "mcp-" + id
+		if j.Same[name] == 0 || differ[name] || !sf.store.Local.Has(name) {
+			continue
+		}
+		if err := hub.Remove(name); err != nil && secrets.ReasonOf(err) != secrets.ReasonNotFound {
+			agent.Log("warn", "safe: the credentials of a service stayed on the hub as well", agent.F{K: "error", V: err.Error()})
 		}
 	}
 	j.Held = map[string]heldSecret{}
