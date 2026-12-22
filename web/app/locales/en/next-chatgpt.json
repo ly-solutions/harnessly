@@ -118,6 +118,7 @@
   "next.chatgpt.voice.effortHint": "What a call starts with. By voice: “think harder” / “faster”",
   "next.chatgpt.voice.ended": "Conversation ended",
   "next.chatgpt.voice.fail.broken": "The connection broke.",
+  "next.chatgpt.voice.fail.login": "ChatGPT did not accept this machine's sign-in of Codex. Sign in once more.",
   "next.chatgpt.voice.fail.mic": "No access to the microphone.",
   "next.chatgpt.voice.fail.noLogin": "Voice needs the sign-in of Codex on this machine. The one of the ChatGPT chat does not do.",
   "next.chatgpt.voice.fail.noRoute": "OpenAI's voice server gave no address for the sound — try calling again.",

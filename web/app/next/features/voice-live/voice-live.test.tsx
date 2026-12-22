@@ -2,9 +2,10 @@
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { IVoiceState } from '@/next/features/voice-live/api';
+import { RuntimeError } from '@/next/core/net/runtime-json';
 import { flush } from '@/next/core/store';
 import type { MachineId } from '@/next/protocol/v2';
-import { noteVoiceLogin, useVoiceLoginAsk } from '@/next/stores/voice-login';
+import { closeVoiceLogin, noteVoiceLogin, useVoiceLoginAsk } from '@/next/stores/voice-login';
 
 vi.mock('@/next/i18n', () => ({ t: (key: string) => key }));
 const toasts = vi.hoisted(() => ({
@@ -19,8 +20,10 @@ vi.mock('@/next/ui/toast', () => ({
   },
 }));
 const state = vi.hoisted(() => ({ current: null as IVoiceState | null, failures: 0 }));
+const startCall = vi.hoisted(() => vi.fn());
 vi.mock('@/next/features/voice-live/api', async (orig) => ({
   ...(await orig<typeof import('@/next/features/voice-live/api')>()),
+  startCall,
   loadVoiceState: () => {
     if (state.failures > 0) {
       state.failures -= 1;
@@ -111,6 +114,69 @@ describe('VoiceLive', () => {
       flush();
     });
     expect(screen.getByRole('button', { name: 'next.chatgpt.voice.button' })).toBeTruthy();
+  });
+});
+
+describe('a call OpenAI refuses', () => {
+  const press = (name: string) => act(async () => void fireEvent.click(screen.getByRole('button', { name })));
+  const called = async (body: unknown) => {
+    const node = { connect: () => undefined };
+    class Audio {
+      createAnalyser = () => ({ getFloatTimeDomainData: () => undefined });
+      createMediaStreamSource = () => node;
+      close = () => Promise.resolve();
+    }
+    class Peer {
+      iceGatheringState = 'complete';
+      localDescription = { sdp: 'v=0' };
+      addTrack() {}
+      createDataChannel = () => ({ addEventListener: () => undefined });
+      addEventListener() {}
+      setLocalDescription = () => Promise.resolve();
+      close() {}
+    }
+    vi.stubGlobal('AudioContext', Audio);
+    vi.stubGlobal('RTCPeerConnection', Peer);
+    vi.stubGlobal('navigator', {
+      ...navigator,
+      mediaDevices: { getUserMedia: () => Promise.resolve({ getTracks: () => [] }) },
+    });
+    startCall.mockRejectedValue(new RuntimeError('refused', body));
+    state.current = base;
+    toasts.list.length = 0;
+    await mount();
+    await press('next.chatgpt.voice.button');
+    await act(async () => {});
+  };
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    closeVoiceLogin();
+  });
+
+  it('for its sign-in leads to a new one, and the field is ready to start again', async () => {
+    await called({ error: 'voice_refused', reason: 'login' });
+    expect(startCall).toHaveBeenCalledOnce();
+    expect(toasts.list).toEqual([
+      { text: 'next.chatgpt.voice.fail.login', action: 'next.chatgpt.voice.signIn' },
+    ]);
+    act(() => {
+      toasts.run?.();
+      flush();
+    });
+    expect(renderHook(() => useVoiceLoginAsk()).result.current).toEqual({ machine: 'm1', why: 'refused' });
+    // The next press makes a call: the old refusal is not told again before it.
+    startCall.mockReturnValue(new Promise(() => undefined));
+    await press('next.chatgpt.voice.button');
+    expect(startCall).toHaveBeenCalledTimes(2);
+    expect(toasts.list).toHaveLength(1);
+  });
+
+  it('for anything else, or by an older runtime, offers to start again', async () => {
+    startCall.mockReset();
+    await called({ error: 'voice_refused' });
+    expect(toasts.list).toEqual([
+      { text: 'next.chatgpt.voice.fail.refused', action: 'next.chatgpt.voice.again' },
+    ]);
   });
 });
 

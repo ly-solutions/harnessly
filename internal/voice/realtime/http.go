@@ -181,7 +181,11 @@ func readJSON(w http.ResponseWriter, r *http.Request, out any) bool {
 
 func answerErr(w http.ResponseWriter, err error) {
 	if e, ok := ErrorOf(err); ok {
-		writeJSON(w, e.Status, map[string]string{"error": e.Code, "detail": e.Detail})
+		body := map[string]string{"error": e.Code, "detail": e.Detail}
+		if e.Reason != "" {
+			body["reason"] = e.Reason
+		}
+		writeJSON(w, e.Status, body)
 		return
 	}
 	writeJSON(w, http.StatusInternalServerError, map[string]string{"error": CodeUnreached})

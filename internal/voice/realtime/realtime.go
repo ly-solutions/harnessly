@@ -145,11 +145,17 @@ const (
 	CodeStore      = "voice_store_failed" // the settings could not be written
 )
 
+// ReasonLogin says that OpenAI did not take the machine's Codex sign-in: a new one is the way on. It goes beside
+// CodeRefused, which a page that knows no reasons still understands.
+const ReasonLogin = "login"
+
 // Error carries a code for the page and the HTTP status it goes with.
 type Error struct {
 	Code   string
 	Status int
 	Detail string
+	// Reason is why, where the person can do something about it (ReasonLogin); else empty.
+	Reason string
 }
 
 func (e *Error) Error() string { return e.Code + ": " + e.Detail }
@@ -488,7 +494,12 @@ func (s *Service) Start(ctx context.Context, in CallInput) (*Started, error) {
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, maxSDP*2))
 	if resp.StatusCode/100 != 2 {
-		return nil, &Error{Code: CodeRefused, Status: http.StatusBadGateway,
+		reason := ""
+		// On the key route a 401 is about the key, and no sign-in helps.
+		if r == RouteSubscription && resp.StatusCode == http.StatusUnauthorized {
+			reason = ReasonLogin
+		}
+		return nil, &Error{Code: CodeRefused, Status: http.StatusBadGateway, Reason: reason,
 			Detail: fmt.Sprintf("call: %d %s", resp.StatusCode, scrub(short(string(raw))))}
 	}
 	id := callID(resp.Header.Get("Location"))

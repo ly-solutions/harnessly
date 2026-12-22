@@ -33,7 +33,7 @@ import {
 } from '@/next/features/voice-live/use-voice-call';
 import type { ConvId, MachineId } from '@/next/protocol/v2';
 import { useVoiceMascot } from '@/next/stores/me';
-import { openVoiceLogin } from '@/next/stores/voice-login';
+import { openVoiceLogin, VOICE_LOGIN } from '@/next/stores/voice-login';
 import { goTo, ROUTE } from '@/next/routes/routes';
 import VoiceQuick, { QUICK_KIND } from '@/next/features/voice-quick/voice-quick';
 import { RoundButton } from '@/next/ui/button';
@@ -265,6 +265,20 @@ const VoiceLive = ({
   // A refusal says its reason once, with the way out.
   useEffect(() => {
     if (!on || call !== CALL.failed || !fail) return;
+    if (fail === VOICE_FAIL.login) {
+      // Starting again would only be refused again: the way on is the sign-in, and the field is free for a new call.
+      toast(t(failKey(fail)), {
+        tone: 'warning',
+        action: {
+          label: t('next.chatgpt.voice.signIn'),
+          onClick: () => {
+            end();
+            openVoiceLogin(machine, VOICE_LOGIN.refused);
+          },
+        },
+      });
+      return;
+    }
     toast(t(failKey(fail)), {
       tone: 'error',
       action: { label: t('next.chatgpt.voice.again'), onClick: () => void begin() },

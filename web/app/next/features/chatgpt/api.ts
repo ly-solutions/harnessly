@@ -28,6 +28,13 @@ export const refusalCode = (failure: unknown): string => {
   return typeof body === 'object' && body !== null && 'error' in body ? String(body.error) : '';
 };
 
+/** Why the machine refused, where it says (`login`: a new sign-in is the way on); '' when it does not. */
+export const refusalReason = (failure: unknown): string => {
+  if (!(failure instanceof RuntimeError)) return '';
+  const body = failure.body;
+  return typeof body === 'object' && body !== null && 'reason' in body ? String(body.reason) : '';
+};
+
 export const loadState = (m: MachineId) => runtimeJson<IGptState>(m, path());
 
 export const startLogin = (m: MachineId, account?: string) =>
