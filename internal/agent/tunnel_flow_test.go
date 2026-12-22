@@ -327,3 +327,39 @@ func TestStalledTunnelDoesNotHoldTheLink(t *testing.T) {
 		t.Fatal("a frame for a given-up tunnel waited")
 	}
 }
+
+// The opener goes away in the middle of an answer with the window used up (a closed page, a seek in a video): the
+// socket to the runtime ends too, not with the link.
+func TestClosedTunnelOutOfCreditLetsItsSocketGo(t *testing.T) {
+	defer func(d time.Duration) { tunnelLinger = d }(tunnelLinger)
+	tunnelLinger = 50 * time.Millisecond
+	port, _ := byteSource(t, 1<<20)
+	tun := newTunnels(port, 0)
+	l := bareLink()
+	id := strings.Repeat("ab", 16)
+	start, err := tun.Open(l, TunnelOpen{TunnelID: id, Target: "runtime", Window: 1024})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tun.mu.Lock()
+	tn := tun.open[id]
+	tun.mu.Unlock()
+	start()
+	for deadline := time.Now().Add(3 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		tn.mu.Lock()
+		left := tn.credit
+		tn.mu.Unlock()
+		if left == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the window was not used up: %d left", left)
+		}
+	}
+	tun.Frame(EncodeFrame(FrameClose, id, nil))
+	select {
+	case <-tn.done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("the socket is still held after the opener closed the tunnel")
+	}
+}
