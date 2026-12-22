@@ -299,10 +299,34 @@ func TestAWaitNamesTheLimitAndTheFailure(t *testing.T) {
 	if text := ResultText(Result{Conv: rec, Outcome: Limited}); !strings.Contains(text, "outcome: limited") || !strings.Contains(text, "2027-01-15") {
 		t.Fatal(text)
 	}
+	if text := ResultText(Result{Conv: rec, Outcome: Limited}); !strings.Contains(text, "does not go on by itself") {
+		t.Fatal(text)
+	}
+	rec.Limited.ContinueAt = &reset
+	if text := ResultText(Result{Conv: rec, Outcome: Limited}); !strings.Contains(text, "goes on by itself then") {
+		t.Fatal(text)
+	}
 	detail := "402 insufficient balance"
 	snap := wire.ConvSnapshot{Turns: []wire.Turn{{Status: wire.TurnFailed, Failure: &wire.TurnFailure{Code: "api-error", Detail: &detail}}}}
 	if f := failureOf(snap); f != "api-error — 402 insufficient balance" {
 		t.Fatalf("failure %q", f)
+	}
+}
+
+// The parent hears when another model answered than the chat was started on, but not of the old model's answer right
+// after the person changed the model.
+func TestAnAnswerOfAnotherModelIsSaid(t *testing.T) {
+	r := newTestRig(t)
+	r.svc.AnsweredBy = func(context.Context, string) string { return "claude-haiku-5-5" }
+	child := r.delegated(map[string]any{"agent_model": "opus"})
+	r.convs.finish(child, "Done.\n\n"+MarkDone)
+	rec := mustRecord(t, r.convs, child)
+	if text := ResultText(r.svc.result(context.Background(), rec, Done)); !strings.Contains(text, "claude-haiku-5-5, not from opus") {
+		t.Fatal(text)
+	}
+	rec.ModelLog = []wire.ModelSwitch{{At: rec.LastTurn.StartedAt + 1, To: *rec.Model}}
+	if text := ResultText(r.svc.result(context.Background(), rec, Done)); strings.Contains(text, "haiku") {
+		t.Fatal(text)
 	}
 }
 

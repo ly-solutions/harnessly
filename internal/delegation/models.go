@@ -479,7 +479,7 @@ func (s *Service) limitNote(c Choice) string {
 	if !at.After(s.now()) {
 		return ""
 	}
-	return fmt.Sprintf("the usage limit of %s's own account is used up until %s, so the chat may stand still until then and go on by itself; "+
+	return fmt.Sprintf("the usage limit of %s's own account is used up until %s, so the chat may stand still until then; "+
 		"tell the person, and move the work to another model only when they say so", c.Provider, at.UTC().Format("2006-01-02 15:04 UTC"))
 }
 

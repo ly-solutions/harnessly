@@ -15,6 +15,26 @@ take it over.
 | Next task | (automatic) | a chat that finishes empty-handed gets the next free task |
 | Plan first | `plan_first` of `delegate_task`, `submit_plan`, `approve_plan` | no edits until the parent approves the plan |
 | Coordinator | `coordinate_mode` | the chat hands work out; its own edits and test runs are refused |
+| Models | `list_models`, `subagent_model` | what a chat can run on here; one model for every subagent of the chat |
+
+## Which model a delegated chat runs on
+
+The person says it in their own words, and the agent passes the words on as `agent_model` (and `profile` for a
+provider): "Opus 5.6", "опус", "k3", "qwen max on the company proxy". A name is matched to the ids and the names of the
+models of each CLI's own account and of the profiles of Settings → Providers. One that fits one model is that model; one
+that fits several (the same model of a subscription and of a proxy, which are paid for differently) or none is refused
+with the close ones. `profile/model` names one exactly, `profile: "own"` keeps to the CLI's own account. `provider` is
+needed only when neither says the CLI.
+
+"All subagents of this chat on X" is `subagent_model`: it holds for every later `delegate_task` that names no model, in
+the chats delegated from there too, and survives a restart. The person sees it above the message box and resets it there,
+or tells the agent to. A model named in one call is an exception for that call.
+
+Nothing is replaced in silence. A CLI that is not installed or signed out, a profile without a key or switched off, and a
+provider that does not answer (a request for its list of models, no message is sent) refuse the task with the reason. A
+used-up limit of the CLI's own account does not: the chat is started, the answer says until when it may stand still, and
+moving the work is the person's decision. When the agent's transcript names another model than the chat was started on,
+`wait_conversation` and the wake-up say so.
 
 ## A lean start
 

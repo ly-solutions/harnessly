@@ -402,7 +402,7 @@ func (s *Service) DelegateNoted(ctx context.Context, callerID string, t Task) (w
 	}
 	res := s.Convs.Do(ctx, Device, cmd)
 	if res.R != wire.ResultAccepted || res.ID == nil {
-		return wire.Conversation{}, nil, refuse(string(res.Code), "the chat was not started")
+		return wire.Conversation{}, nil, refuse(string(res.Code), "the machine did not start a chat on %s", choice)
 	}
 	id := *res.ID
 	s.Book.Update(id, func(p *Page) {
@@ -725,7 +725,7 @@ func (s *Service) result(ctx context.Context, rec wire.Conversation, o Outcome) 
 		r.Answer = lastAnswer(snap)
 		r.Failure = failureOf(snap)
 	}
-	if s.AnsweredBy != nil && rec.Model != nil {
+	if s.AnsweredBy != nil && rec.Model != nil && !switchedSince(rec) {
 		if by := s.AnsweredBy(ctx, rec.ID); by != "" && !sameModel(rec.Model.ID, by) {
 			r.AnsweredBy = by
 		}

@@ -259,8 +259,8 @@ func ResultText(r Result) string {
 	case NeedsPerson:
 		b.WriteString("outcome: needs-person — the agent waits for the person (a question, a permission or a paused queue); tell the person, or wait again\n")
 	case Limited:
-		b.WriteString("outcome: limited — the chat hit its plan's usage limit" + untilReset(r.Conv) + " and goes on by itself then; " +
-			"tell the person, and move the work to another model only when they say so\n")
+		b.WriteString("outcome: limited — the chat hit its plan's usage limit" + untilReset(r.Conv) + "; tell the person, and move the " +
+			"work to another model only when they say so\n")
 	case Ended:
 		if r.Conv.State.K == wire.StateLaunchFailed {
 			b.WriteString("outcome: ended — the agent did not start (" + r.Conv.State.Reason + "); tell the person\n")
@@ -277,12 +277,31 @@ func ResultText(r Result) string {
 	return b.String()
 }
 
-// untilReset is when the chat's limit resets, in words; "" when it is not known.
+// untilReset is when the chat's limit resets and whether the chat goes on by itself then: one on a vendor's plan does
+// not, nor one whose person turned that off.
 func untilReset(c wire.Conversation) string {
-	if c.Limited == nil || c.Limited.ResetsAt == nil {
+	if c.Limited == nil {
 		return ""
 	}
-	return ", which resets at " + time.UnixMilli(int64(*c.Limited.ResetsAt)).UTC().Format("2006-01-02 15:04 UTC") + ","
+	out := ""
+	if at := c.Limited.ResetsAt; at != nil {
+		out = ", which resets at " + time.UnixMilli(int64(*at)).UTC().Format("2006-01-02 15:04 UTC")
+	}
+	if c.Limited.ContinueAt != nil {
+		return out + ", and goes on by itself then"
+	}
+	return out + "; it does not go on by itself, send_to_conversation starts it again after the reset"
+}
+
+// switchedSince says whether the chat's model was changed after its last turn began: the last answer is then the old
+// model's, and rightly so.
+func switchedSince(c wire.Conversation) bool {
+	for _, sw := range c.ModelLog {
+		if sw.Refused == nil && (c.LastTurn == nil || sw.At >= c.LastTurn.StartedAt) {
+			return true
+		}
+	}
+	return false
 }
 
 // modelNews is what went wrong with the chat's model, a line each: its last turn failed, or another model answered.

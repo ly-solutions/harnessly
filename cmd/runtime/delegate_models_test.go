@@ -4,11 +4,14 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/ly-solutions/harnessly/internal/agents"
 	"github.com/ly-solutions/harnessly/internal/delegation"
 	"github.com/ly-solutions/harnessly/internal/extproviders"
 	"github.com/ly-solutions/harnessly/internal/providers"
@@ -156,5 +159,46 @@ func TestTheStandingModelIsShownAndResetFromThePage(t *testing.T) {
 	}
 	if code, _ := ask("POST", "yes"); code != 405 {
 		t.Fatalf("POST: %d", code)
+	}
+}
+
+// A provider's model named loosely is what Claude Code is started on: the model on its launch line, the provider's
+// address in the settings file of that line.
+func TestTheNamedModelReachesTheLaunchLine(t *testing.T) {
+	data := t.TempDir()
+	store := &providers.Store{Dir: filepath.Join(data, "providers")}
+	pr, ok := extProfile(extproviders.Provider{ID: "corp", Name: "Acme Proxy", BaseURL: "http://127.0.0.1:11434", API: extproviders.APIAnthropic,
+		Preset: extproviders.PresetLocal, Models: []extproviders.Model{{ID: "qwen3.8-max"}, {ID: "deepseek-v4"}}})
+	if !ok {
+		t.Fatal("no profile")
+	}
+	providers.SetCustom([]providers.Preset{pr})
+	t.Cleanup(func() { providers.SetCustom(nil) })
+	s := &delegation.Service{Convs: oneChat{}, Book: &delegation.Book{Path: filepath.Join(data, "delegations.json")}, Profiles: delegationProfiles(store)}
+	c, _, err := s.SetStanding("tab-a", delegation.Task{Model: "дипсик", Profile: "acme"})
+	if err != nil || c.Profile != "x-corp" || c.Model != "deepseek-v4" {
+		t.Fatalf("%+v %v", c, err)
+	}
+	cfg := filepath.Join(data, "config.json")
+	for file, body := range map[string]string{cfg: `{}`, filepath.Join(data, "hooks.json"): `{"hooks":{}}`} {
+		if err := os.WriteFile(file, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a := newCoreAgents(coreAgentsConfig{DataDir: data, Home: t.TempDir(), ConfigFile: cfg})
+	line, err := a.LaunchLine(agents.Claude, "ws", &agents.Launch{Model: &c.Model, Profile: c.Profile})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(line, "deepseek-v4") || !strings.Contains(line, "--model") {
+		t.Fatalf("the model is not on the line: %s", line)
+	}
+	m := regexp.MustCompile(`--settings [\\']*([^ \\']+)`).FindStringSubmatch(line)
+	if m == nil {
+		t.Fatalf("no settings: %s", line)
+	}
+	raw, err := os.ReadFile(m[1])
+	if err != nil || !strings.Contains(string(raw), "http://127.0.0.1:11434") || !strings.Contains(string(raw), "deepseek-v4") {
+		t.Fatalf("%s: %s %v", m[1], raw, err)
 	}
 }
