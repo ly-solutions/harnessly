@@ -581,15 +581,16 @@ func oneLine(s string) string {
 	return s
 }
 
-// redactErr strips the query of a URL in a transport error, where a token could hide.
+// redactErr leaves only the scheme and the host of a URL in a transport error: a token could hide in its path (a
+// Telegram bot's) or its query.
 func redactErr(err error) error {
 	var ue *url.Error
 	if errors.As(err, &ue) {
+		where := ""
 		if u, perr := url.Parse(ue.URL); perr == nil {
-			u.RawQuery = ""
-			u.User = nil
-			return &url.Error{Op: ue.Op, URL: u.String(), Err: ue.Err}
+			where = (&url.URL{Scheme: u.Scheme, Host: u.Host}).String()
 		}
+		return &url.Error{Op: ue.Op, URL: where, Err: ue.Err}
 	}
 	return err
 }
