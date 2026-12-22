@@ -105,6 +105,49 @@ func TestTokenEndpointOutageIsNotASignIn(t *testing.T) {
 	}
 }
 
+// Not every service says invalid_grant for a refresh token it revoked; a limit or an outage it may say in the same shape.
+func TestRefusedRefreshAsksToSignIn(t *testing.T) {
+	for _, c := range []struct {
+		status int
+		body   string
+		want   State
+	}{
+		{400, `{"error":"invalid_request"}`, StateSignIn},
+		{403, `{}`, StateSignIn},
+		{503, `{"error":"temporarily_unavailable"}`, StateUnreachable},
+		{500, `{"error":"internal"}`, StateUnreachable},
+		{400, `{"error":"server_error"}`, StateUnreachable},
+		{429, `{}`, StateUnreachable},
+	} {
+		as := newAS(t)
+		ts := oauthServer(t, as)
+		s, _ := newService(t)
+		srv := signIn(t, s, as, ts)
+		as.mu.Lock()
+		clear(as.access)
+		as.mu.Unlock()
+		inner := s.http.Client.Transport
+		if inner == nil {
+			inner = http.DefaultTransport
+		}
+		s.http.Client = &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+			if r.URL.Path != "/token" {
+				return inner.RoundTrip(r)
+			}
+			rec := httptest.NewRecorder()
+			rec.Header().Set("Content-Type", "application/json")
+			rec.WriteHeader(c.status)
+			_, _ = rec.WriteString(c.body)
+			res := rec.Result()
+			res.Request = r
+			return res, nil
+		})}
+		if got, err := s.Check(ctx(t), srv.ID); err != nil || got.State != c.want {
+			t.Errorf("a refresh answered %d %s: %v %s, want %s", c.status, c.body, err, got.State, c.want)
+		}
+	}
+}
+
 func TestAPIWriteRenewsARefusedToken(t *testing.T) {
 	_, _, ep := newFakeGoogle(t)
 	var refuse atomic.Bool

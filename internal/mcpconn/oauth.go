@@ -322,10 +322,10 @@ func (s *Service) token(ctx context.Context, endpoint string, c client, form url
 		return tokenAnswer{}, errInvalidGrant
 	case out.Error == "invalid_client" || (res.Status == http.StatusUnauthorized && out.Error == ""):
 		return tokenAnswer{}, errInvalidClient
+	case res.Status >= 500 || res.Status == http.StatusTooManyRequests || out.Error == "temporarily_unavailable" || out.Error == "server_error":
+		return tokenAnswer{}, fmt.Errorf("%w: token endpoint status %d %s", ErrUnreachable, res.Status, safeWord(out.Error))
 	case out.Error != "":
 		return tokenAnswer{}, fmt.Errorf("%w: token endpoint said %s", ErrOAuthFailed, safeWord(out.Error))
-	case res.Status >= 500:
-		return tokenAnswer{}, fmt.Errorf("%w: token endpoint status %d", ErrUnreachable, res.Status)
 	case res.Status < 200 || res.Status > 299:
 		return tokenAnswer{}, fmt.Errorf("%w: token endpoint status %d", ErrOAuthFailed, res.Status)
 	case out.AccessToken == "":
@@ -400,7 +400,10 @@ func (s *Service) accessToken(ctx context.Context, id string, force bool) (strin
 	if errors.Is(err, errInvalidClient) {
 		s.forgetClient(o.AuthServer, o.ClientID)
 	}
-	if errors.Is(err, errInvalidGrant) || errors.Is(err, errInvalidClient) {
+	// The service refused the token and its token endpoint the refresh, in whatever words: only a sign-in helps. An
+	// endpoint that is away (ErrUnreachable) says nothing about the sign-in.
+	refused := force && errors.Is(err, ErrOAuthFailed)
+	if refused || errors.Is(err, errInvalidGrant) || errors.Is(err, errInvalidClient) {
 		s.setState(id, StateSignIn)
 		return "", ErrSignInExpired
 	}
