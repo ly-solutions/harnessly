@@ -1,0 +1,121 @@
+# Every browser test (web/e2e) and the hub's journey (web/e2e-hub) in headless Chrome, against the real programs.
+#
+# ci.yml checks each change; this takes much longer, so it runs every night, by hand, and on a branch called e2e/**.
+# The tests need no secret: each part starts its own runtime, hub and machine under a temporary home, with stand-ins for
+# the agents' command lines.
+name: browser e2e
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 1 * * *"
+  push:
+    branches: ["e2e/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browser-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GOFLAGS: -mod=readonly
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - name: Pages
+        working-directory: web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+      - name: Programs
+        run: |
+          mkdir -p bin
+          CGO_ENABLED=0 go build -tags webui -o bin/runtime ./cmd/runtime
+          CGO_ENABLED=0 go build -o bin/harnessly ./cmd/harnessly
+      - uses: actions/upload-artifact@v4
+        with:
+          name: built
+          path: |
+            bin
+            web/dist
+            web/dist-hub
+          retention-days: 1
+
+  pages:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps: &steps
+      - uses: actions/checkout@v7
+      # Some tests build a program of their own.
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - uses: actions/download-artifact@v4
+        with:
+          name: built
+      - name: Install tools
+        run: |
+          chmod +x bin/*
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends tmux git jq ffmpeg ripgrep >/dev/null
+          cd web && pnpm install --frozen-lockfile
+      - name: Tests
+        working-directory: web
+        env:
+          RUNTIME_BIN: ${{ github.workspace }}/bin/runtime
+          HARNESSLY_BIN: ${{ github.workspace }}/bin/harnessly
+          E2E_CELL: ${{ matrix.cell }}
+          PART: ${{ matrix.part }}
+        run: |
+          if [ -n "$E2E_CELL" ]; then
+            pnpm exec playwright test -c playwright.hub.config.ts e2e-hub/journey.spec.ts
+          else
+            pnpm exec playwright test --shard="$PART/8"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: failed-${{ matrix.cell || matrix.part }}
+          path: |
+            web/test-results
+            web/e2e-hub-results
+          retention-days: 3
+
+  hub:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        cell: [cloud, selfhosted, installer, dev]
+    steps: *steps
