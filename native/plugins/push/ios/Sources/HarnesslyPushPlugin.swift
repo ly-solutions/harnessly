@@ -12,7 +12,7 @@
 // the delegate it replaced.
 
 import ObjectiveC
-import SwiftRS
+import SwiftRs
 import Tauri
 import UIKit
 import UserNotifications
