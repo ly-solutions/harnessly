@@ -165,7 +165,7 @@ func (c *conv) askPermission(ask PermissionAsk, reply chan PermissionReply, now 
 	if c.rec.State.PermissionID == p.ID {
 		return
 	}
-	// Another card stands (this one takes over when that ends, resumeHookGates), or the chat cannot wait from where it
+	// Another card stands (this one takes over when that ends, resumeGates), or the chat cannot wait from where it
 	// is: the person still gets the card.
 	if plan {
 		c.emit(wire.PlanProposedEv{Permission: p})
@@ -269,16 +269,21 @@ func (c *conv) answerHook(g *gate, m wire.DecideCmd, device string, now time.Tim
 	if c.rec.State.PermissionID == g.id() {
 		c.input(agentstate.Input{K: agentstate.GateResolved}, now)
 	}
-	c.resumeHookGates(now)
+	c.resumeGates(now)
 }
 
-// resumeHookGates: another hook still waits on the person, and the chat waits with it.
-func (c *conv) resumeHookGates(now time.Time) {
-	if c.rec.State.PermissionID != "" {
+// resumeGates: something else still waits on the person, and the chat waits with it: another hook, a second question, or
+// a question that stood while the runtime was away (its card is kept, the state is read anew).
+func (c *conv) resumeGates(now time.Time) {
+	if c.rec.State.PermissionID != "" || c.rec.State.QuestionID != "" {
 		return
 	}
 	for _, id := range c.order {
 		g := c.gates[id]
+		if c.questionStands(g) {
+			c.input(agentstate.Input{K: agentstate.QuestionAsked, GateID: id}, now)
+			return
+		}
 		if g == nil || g.reply == nil || g.p == nil || g.state().K != wire.GateStateOpen {
 			continue
 		}
@@ -289,6 +294,14 @@ func (c *conv) resumeHookGates(now time.Time) {
 		c.input(agentstate.Input{K: in, GateID: id}, now)
 		return
 	}
+}
+
+// questionStands: a question of the turn that runs, or one a channel still holds, has no answer yet.
+func (c *conv) questionStands(g *gate) bool {
+	if g == nil || g.q == nil || g.state().K != wire.GateStateOpen {
+		return false
+	}
+	return g.replyQ != nil || g.q.TurnID != "" && g.q.TurnID == c.fd.OpenTurn()
 }
 
 // hookGone: the hook stopped waiting (the agent cancelled it or ended). If its dialog is still up, the card answers

@@ -732,7 +732,7 @@ func (c *conv) effects(effects []agentstate.Effect, before wire.AgentState, now 
 		case agentstate.CloseGate:
 			if g := c.openGate(e.ID); c.foreignGate(g) && e.Reason == wire.ClosedTurnEnded {
 				// The main agent's turn ended; the subagent's question did not. The chat leaves its wait, the card
-				// stays, and the chat waits again for it (resumeHookGates, the next look).
+				// stays, and the chat waits again for it (resumeGates, the next look).
 				c.setGate(nil)
 				continue
 			}
@@ -1505,7 +1505,7 @@ func (c *conv) seeing(s seen, now time.Time) {
 	}
 	c.promptUnseen(look, now)
 	c.closeStaleCodexCards(look, now)
-	c.resumeHookGates(now)
+	c.resumeGates(now)
 	c.updateNow(now)
 }
 

@@ -171,3 +171,46 @@ func TestAClaudeQuestionExpires(t *testing.T) {
 		t.Fatalf("the card is %+v", st)
 	}
 }
+
+// The question stands while the runtime is away: the card is read again from the transcript, once, and closes if it was
+// answered in the terminal meanwhile.
+func TestACodexQuestionOutlivesTheRuntime(t *testing.T) {
+	r := codexRig(t, nil)
+	r.codexTurn("start")
+	r.pane.screen = codexAsk
+	r.codexAsks()
+	id := r.question().ID
+	r.restart()
+	r.open()
+	r.settle(wire.StateWaitingQuestion)
+	if qs := r.snap().Questions; len(qs) != 1 || qs[0].ID != id || qs[0].State.K != wire.GateStateOpen {
+		t.Fatalf("after the restart: %+v", qs)
+	}
+	r.pane.screen = "• Working (3s • esc to interrupt)\n\n› \n"
+	r.codexAnswered(`{"answers":{"go":{"answers":["Yes, go on"]}}}`)
+	if st := r.question().State; st.K != wire.GateStateClosed || st.Reason != wire.ClosedInTerminal {
+		t.Fatalf("the card is %+v", st)
+	}
+}
+
+// Two questions stand at once (an agent and its subagent): the answer of one leaves the chat waiting on the other.
+func TestTheSecondQuestionKeepsTheChatWaiting(t *testing.T) {
+	r := newRig(t)
+	r.open()
+	r.settle(wire.StateReady)
+	r.user("start")
+	r.tick(time.Second)
+	r.ask("toolu_q1")
+	r.ask("toolu_q2")
+	r.tick(time.Second)
+	r.result("toolu_q1", "answered")
+	r.tick(time.Second)
+	if st := r.state(); st.K != wire.StateWaitingQuestion || st.QuestionID != "q:toolu_q2" {
+		t.Fatalf("state %+v", st)
+	}
+	r.result("toolu_q2", "answered")
+	r.tick(time.Second)
+	if st := r.state(); st.K != wire.StateWorking {
+		t.Fatalf("state %+v", st)
+	}
+}
