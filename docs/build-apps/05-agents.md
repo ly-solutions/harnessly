@@ -39,7 +39,7 @@ The MCP server is called `harnessly` by default; a deployment can rename it with
 | `deliver_file` | Handing a file to the person |
 | `generate_images`, `wait_images` | Pictures |
 | `file_selection`, `file_show` | The file beside the chat |
-| `delegate_task`, `read_conversation`, `send_to_conversation`, `wait_conversation`, `list_children` | Another agent. Not in a chat with apps |
+| `delegate_task`, `read_conversation`, `send_to_conversation`, `wait_conversation`, `list_children`, `answer_gate` | Another agent. Not in a chat with apps |
 | `sinopia_view_*`, `sinopia_frame`, `sinopia_check`, `sinopia_video_render` | Only in a chat working in a video project |
 
 ## When the app is on

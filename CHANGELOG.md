@@ -22,6 +22,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- A delegated chat that stops on a permission card or a question can be answered by the chat that delegated it
+  (docs/agents/orchestration.md): the MCP tool `answer_gate` and `harnessly chat answer` allow that one call, refuse it
+  with a reason the agent reads, or pick an answer. The person decides with `runtime.delegation.answers`: `person` (the
+  default, as before) or `parent`. Only a chat above the one that asks may answer, and only the gate it was shown; a chat that
+  must ask itself cannot allow; plans, sign-in, secrets, payments, consents and an agent's own rules stay with the person.
+  The feed of the asking chat says which chat allowed or refused what.
 - «Что нового» as slides: one card per feature, leafed to the right by a swipe, the arrows or the arrow keys,
   the untold ones first and marked «Новое», a few told ones after them. Every entry is a file of its own in
   `web/app/next/features/whats-new/entries/` with both languages side by side, so two branches that each add one merge
@@ -64,6 +70,10 @@ All notable changes to this project are documented here. The format follows
   from what can be; an incoming webhook on a machine without a hub is listed with the reason, not offered.
 - `harnessly connect`, `harnessly desktop list` and the `device_not_found` refusal say that Harnessly Connect and the
   desktop app are paired separately, and what to do next.
+- The news that a delegated chat stands still says what it asks — the tool, the whole command or question, the reason, the
+  options, the time limit — and no longer advises to answer with `send_to_conversation`, which only queued a message behind
+  the card. An unanswered card is told once more before the agent's CLI stops waiting, when that moment is known.
+- A structured question of Codex or Antigravity carries the turn it was asked in; without one the page dropped the event.
 - Beside a design or an app's space the agent's `open` no longer brings the shut right pane out over the screen the
   person is on: the tab waits behind with a dot.
 - An agent asked to write to a teammate's agent looks in `harnessly peers`: the harnessly MCP server's
