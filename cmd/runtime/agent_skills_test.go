@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/ly-solutions/harnessly/internal/agentskills"
+	"github.com/ly-solutions/harnessly/internal/docsreader"
 	"github.com/ly-solutions/harnessly/internal/hooksetup"
 )
 
@@ -192,4 +193,38 @@ func TestHeavyLaunchersOn(t *testing.T) {
 			t.Errorf("RUNTIME_HEAVY_LAUNCHERS=%q: %v", v, got)
 		}
 	}
+}
+
+func TestThePromptsFollowWhereDocumentsGo(t *testing.T) {
+	clearServices(t)
+	noDocs(t)
+	prompts := func(check func(provider, text string)) {
+		p := workspacePrompts()
+		for _, provider := range []string{"claude", "codex", "antigravity"} {
+			text, _ := p.Text(provider, "ws-1")
+			if strings.Contains(text, "./report.md") {
+				t.Errorf("%s is shown how to open a local report", provider)
+			}
+			check(provider, text)
+		}
+	}
+	prompts(func(provider, text string) {
+		if strings.Contains(text, "docs publish") || strings.Contains(text, "artifacts publish") || strings.Contains(text, "## Documents") {
+			t.Errorf("%s is told to publish where nothing keeps documents", provider)
+		}
+	})
+	// The hub alone is enough: no address of the documents service on the machine.
+	t.Setenv(docsreader.EnvReader, "https://hub.example.com/agents/docs/")
+	prompts(func(provider, text string) {
+		if strings.Count(text, "## Documents\n") != 1 || !strings.Contains(text, "harnessly docs publish report.md") || strings.Contains(text, "artifacts publish") {
+			t.Errorf("%s has no rule on documents through the hub", provider)
+		}
+	})
+	t.Setenv(docsreader.EnvReader, docsreader.None)
+	t.Setenv("RUNTIME_ARTIFACTS_URL", "https://docs.example.com")
+	prompts(func(provider, text string) {
+		if !strings.Contains(text, "artifacts publish --file report.md") || strings.Contains(text, "docs publish") {
+			t.Errorf("%s has no rule on documents of the catalog", provider)
+		}
+	})
 }
