@@ -606,7 +606,7 @@ keys = true              # API keys and secrets delivered from the hub
 env = true               # environment variables delivered from the hub
 install = true           # installing Claude Code and Codex
 runtime_session = true   # the hub opening this machine's page for a person
-setup = true             # the hub's environment list setting the machine up: logins, clones, scripts
+setup = true             # the hub's environment list setting the machine up: logins, clones, scripts, machine checks
 # Messages between the agents of this machine and those of the hub's other machines: false refuses them both ways. This is
 # one of two gates, the other is the hub's (HUB_PEERS); who may write to this machine is in its settings.
 peers = true

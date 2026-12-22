@@ -1,7 +1,8 @@
 # The installation document
 
 One YAML file in which whoever runs the hub says what the installation does by default: the flags of the organizations,
-the rollout switches, what a machine does without a line in its own environment, and the model providers every machine has.
+the rollout switches, what a machine does without a line in its own environment, the model providers every machine has, and
+checks of your own on the machine's page.
 It lives in git beside the rest of the deployment, is checked before it is used, and `explain` says where every value came
 from. Русская версия:
 [docs/ru/hub/installation.md](../ru/hub/installation.md).
@@ -14,6 +15,7 @@ document locks it.
 - [Machines](#machines)
 - [Model providers](#model-providers)
 - [Templates of the add form](#templates-of-the-add-form)
+- [Checks of your own](#checks-of-your-own)
 - [Flags](#flags)
 - [Switches](#switches)
 - [Who wins](#who-wins)
@@ -71,6 +73,11 @@ providers:
 
 providerPresets:
   - { id: openrouter, hidden: true }
+
+checks:
+  - id: vpn
+    title: { en: Company VPN, ru: VPN компании }
+    check: curl -fsS --max-time 5 https://git.example.com/healthz >/dev/null
 ```
 
 Every section and every key may be left out. A setting has a short form, the value alone, and a full one:
@@ -86,8 +93,8 @@ Every section and every key may be left out. A setting has a short form, the val
 except for a switch, where it is a warning. YAML anchors may be used, and a key written twice is an error.
 
 **No secret belongs here.** A value that looks like a key or a token is refused and not shown
-([HUB-C011](doctor.md#hub-c011)): the document is kept in git. The name of the section `checks` is taken and is not supported
-by this version yet.
+([HUB-C011](doctor.md#hub-c011)): the document is kept in git. In a script only a key of a known vendor or a private key is
+refused; a long word there may be a checksum and is a warning.
 
 ## Machines
 
@@ -189,6 +196,85 @@ their safes.
 A template is not an account: when it is hidden or leaves the document, the accounts people made from it stay and keep
 working. A machine follows a changed list within seconds of getting it, without a restart.
 
+## Checks of your own
+
+`checks` adds checks to the page of a machine («Machine check»), each with your text, and a button that runs your script. The
+same section changes the words of the built-in checks.
+
+```yaml
+checks:
+  - id: vpn
+    title: { en: Company VPN, ru: VPN компании }
+    description: { en: Without it the internal Git does not answer, ru: Без него не отвечает внутренний Git }
+    check: |
+      curl -fsS --max-time 5 https://git.example.com/healthz >/dev/null || {
+        echo "git.example.com does not answer"; exit 1; }
+    fix:
+      button: { en: Connect, ru: Подключить }
+      script: |
+        "$HOME/bin/company-vpn" up
+  - id: ffmpeg
+    description: { en: Install it from the company store, ru: Поставьте из каталога компании }
+```
+
+> **These scripts run on people's machines, as the person whose machine it is.** They can do whatever that person can:
+> read their files, use their logins. Review a change of this section like a change of a program you install everywhere. A
+> machine runs them only when its own [policy.toml](machine.md#the-local-policy) says `setup = true`; the hub cannot change that
+> file.
+
+| Field | Values | Meaning |
+| --- | --- | --- |
+| `id` | `[a-z0-9][a-z0-9-]{0,31}`, or a built-in id | a new id is a check of your own, a built-in one changes that check |
+| `title` | up to 60 characters | required for your own |
+| `description` | up to 300 characters | the line under the title |
+| `order` | 0 to 100000 | a lower one comes first. Without it your own stand before the built-in ones, in the order they are written |
+| `platforms` | `linux`, `darwin` | left out: both. A check is sent only to machines it is for |
+| `check` | a script, up to 16 KiB | required for your own. It only looks |
+| `timeoutSeconds` | 1 to 30, 10 when left out | how long it may take |
+| `secrets` | up to 16 names | what both scripts get as variables: `vpn-token` as `VPN_TOKEN`. A name of a secret in the person's safe, or `vault:<path>#<key>` |
+| `fix.button` | up to 48 characters | the words on the button |
+| `fix.script` | a script, up to 16 KiB | what the button does |
+| `fix.timeoutSeconds` | 1 to 600, 120 when left out | |
+| `hidden` | `true` | your own is sent to no machine; a built-in one is not shown |
+
+There may be 32 of them. **What a check says is its exit code:**
+
+| Exit code | The page |
+| --- | --- |
+| 0 | in order |
+| 3 | nothing: the check is not for this machine |
+| anything else, or no end in time | not in order; the last line it printed is shown, up to 300 characters |
+
+**When it runs.** A check runs when the list with it arrives, and again when somebody opens the page and the last result is
+older than a minute; four at once at most. The page does not wait for a slow one longer than 12 seconds: it appears the next
+time. A check should be quick and change nothing.
+
+**A fix runs only when a person presses its button.** Opening the page does not run it, and «Fix all» leaves it out. After it
+the check runs again. Of a fix that failed the person sees the last line it printed. One fix runs at a time, and none during a
+run of the machine's setup. A program the fix leaves running should not hold its output: `company-vpn up >/dev/null 2>&1 &`.
+
+**What a script gets.** `/bin/bash -c` in the person's home, without root, with `HOME`, `USER`, `PATH`, `LANG`, `SHELL` and the
+secrets it names. Nothing of harnessly's own environment is there. The values of its secrets are masked in what the page and
+the log show. When the time is over the script and everything it started is stopped. A secret the safe does not have makes
+the check fail with its name; only a pressed fix asks the person for it. `brew` is refused in a check that is for Linux too.
+
+**Trying it by hand**, as the person, with an environment as bare as the real one:
+
+```sh
+env -i HOME="$HOME" USER="$USER" PATH="$PATH" LANG=C.UTF-8 /bin/bash -c "$(cat check.sh)"; echo "exit $?"
+```
+
+**The built-in checks.** With a built-in id only `title`, `description`, `button`, `order` and `hidden` can be written; what is
+checked and what the button does stay. The ids: `tmux`, `git`, `agent_cli`, `agent_cli_version_claude`,
+`agent_cli_version_codex`, `git_identity`, `local_bin_path`, `cli`, `linger`, `ffmpeg`, `voice_engine`, `voice_download`,
+`agent_browser`, `disk`, `preview_dns`, `pane_shell`, `pane_program`, `pane_keys`, `screen_reading`, `cli_version`; and the ones
+that cannot be hidden, `apps_boundary`, `apps_boundary_kernel`, `launch_env_reserved`, `installation_peers_off`,
+`installation_setup_off`, `installation_deviation`. A text written in one of the two languages is used for that language, and
+the other keeps the built-in words.
+
+**A machine that does not allow setup** gets no script and none of these words. If its policy file does not mention `setup`
+at all, its page has a check with the line to add; `setup = false` is an answer, and nothing is said.
+
 ## Flags
 
 `features` are the flags of the organizations ([api.md](api.md#feature-flags) has the list). `on` is what an organization
@@ -220,8 +306,8 @@ installation has `HUB_FEATURES_DEFAULT=ui.hx` from `compose.hub.yaml`.
 
 Without a document the flags and switches are what they were. The built-in `auto` values are taken only by machines
 registered for the first time by a version that knows them (`"hubDefaults": true` in the machine's `machine.json`). Without
-the sections `providers` and `providerPresets` the list of providers and the form are the ones of the release. A machine
-registered before keeps its behaviour until the document says `applyTo: all`, or until somebody adds a line on the machine. A
+the sections `providers` and `providerPresets` the list of providers and the form are the ones of the release, and without
+`checks` the page of a machine is. A machine registered before keeps its behaviour until the document says `applyTo: all`, or until somebody adds a line on the machine. A
 machine moved to another hub counts as new; `--re-register` on the same hub does not.
 
 The hub does not start on a document written for a newer version, so upgrade the hub first and add the new fields after.
@@ -255,10 +341,12 @@ On a machine:
 ```sh
 harnessly doctor config [KEY] [--json]           # what is in force here, where from, and what keeps a value out
 harnessly doctor config providers                # each provider of the installation on this machine
+harnessly doctor config checks                   # what each check of the installation said last, and how long ago
 ```
 
 A provider is `applied`; or waiting for a secret, which is named; or switched off by its person; or kept out by a policy that
-does not allow `setup`; or not there because the agent is too old.
+does not allow `setup`; or not there because the agent is too old. `checks` runs none of them: one that has not ended yet is
+«not finished yet». On the hub `hub config explain checks.vpn` prints the check as machines get it.
 
 ## Kept in git
 

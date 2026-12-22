@@ -78,6 +78,12 @@ All notable changes to this project are documented here. The format follows
   the hub, `harnessly doctor config providers` says what keeps one out on a machine, and an organization's own provider may
   describe its models the same way (`modelInfo`, `defaultModel`, `texts`). `RUNTIME_ENV_SETUP=off` and a `policy.toml`
   without `setup = true` keep them out.
+- Your own checks on the page of a machine: the section `checks` of the installation document. Each has a title, a line of
+  text and a button in English and Russian, a script that looks and a script the button runs; the built-in checks take
+  other words, another place, or are hidden. The scripts run as the person, only on a machine whose `policy.toml` says
+  `setup = true`, and a fix only when its button is pressed: «Fix all» leaves it out. `harnessly doctor config checks` says
+  what each said last. A machine whose policy file does not mention `setup` shows which line is missing, when the document has
+  checks or providers for it.
 - «Что нового» as slides: one card per feature, leafed to the right by a swipe, the arrows or the arrow keys,
   the untold ones first and marked «Новое», a few told ones after them. Every entry is a file of its own in
   `web/app/next/features/whats-new/entries/` with both languages side by side, so two branches that each add one merge

@@ -38,7 +38,8 @@ same before the restart, without any other setting. `hub config schema` prints t
 ## HUB-C011
 Something in the installation document looks like a key or a token. The document is kept in git, so it holds only the names
 of secrets: put the value into the safe ([../safe.md](../safe.md)) and write its name, or `vault:<path>#<key>`. The value is not
-shown in the message. If the file was committed already, replace the key at its vendor.
+shown in the message. If the file was committed already, replace the key at its vendor. A script of `checks` names the secret
+in `secrets` and uses its variable. As a warning the same code points at a long word of a script, which may be a checksum.
 
 ## HUB-C012
 A warning: the document is valid and the hub runs, and one of these keeps a value from working as written.
