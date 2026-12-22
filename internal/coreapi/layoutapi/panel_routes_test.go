@@ -308,3 +308,30 @@ func TestCLIPanelOpensTheSameAddressOnce(t *testing.T) {
 		t.Fatalf("intents: %d, want 2", n)
 	}
 }
+
+// The word on publishing goes with a file the agent named by its path alone, and only when there is one.
+func TestCLIPanelDocHint(t *testing.T) {
+	for name, c := range map[string]struct {
+		body string
+		want bool
+	}{
+		"a bare report":  {`"hint":true,"command":{"kind":"open","tab":"files","target":"/w/report.md"}`, true},
+		"another file":   {`"hint":true,"command":{"kind":"open","tab":"files","target":"/w/README.md"}`, false},
+		"a file by kind": {`"command":{"kind":"open","tab":"files","target":"/w/report.md"}`, false},
+		"another tab":    {`"hint":true,"command":{"kind":"open","tab":"changes","target":"/w/report.md"}`, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := panelRig(t)
+			r.deps.DocHint = func(path string) string {
+				if path == "/w/report.md" {
+					return "publish it"
+				}
+				return ""
+			}
+			a := r.ask(`{"session":"` + agentSession + `",` + c.body + `}`)
+			if a.status != 200 || strings.Contains(a.body, `"hint":"publish it"`) != c.want {
+				t.Error(a.body)
+			}
+		})
+	}
+}

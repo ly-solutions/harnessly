@@ -598,6 +598,14 @@ func (a *api) cliPanel(c *call) {
 		return
 	}
 	k := command.Kind
+	opened := func(o *jsvalue.Object) {
+		if want, _ := c.field("hint"); want == true && a.d.DocHint != nil && command.Tab == "files" {
+			if hint := a.d.DocHint(command.Target); hint != "" {
+				o.Set("hint", hint)
+			}
+		}
+		c.reply(200, o)
+	}
 	switch k {
 	case "open", "show":
 		if !a.d.Panel.RateAllowed(tabID) {
@@ -610,7 +618,7 @@ func (a *api) cliPanel(c *call) {
 			if command.Target != "" {
 				what += " (" + command.Target + ")"
 			}
-			c.reply(200, jsvalue.NewObject("ok", true, "id", id, "applied", false, "repeat", true, "message",
+			opened(jsvalue.NewObject("ok", true, "id", id, "applied", false, "repeat", true, "message",
 				what+locale.Pick(": already asked for a moment ago, not opened again", ": уже открывалась только что, повторно не открываю")))
 			return
 		}
@@ -630,7 +638,7 @@ func (a *api) cliPanel(c *call) {
 		} else if command.Tab == panel.NativeBrowserTab {
 			msg = command.Target + locale.Pick(": recorded for the conversation in Harnessly for Mac", ": записано за разговором в Harnessly для Mac")
 		}
-		c.reply(200, jsvalue.NewObject("ok", true, "id", intent.String("id"), "applied", applied, "message", msg))
+		opened(jsvalue.NewObject("ok", true, "id", intent.String("id"), "applied", applied, "message", msg))
 	case "status":
 		intents := a.d.Intents.List(tabID)
 		live := a.d.Panel.Dispatch(tabID, command, a.d.PanelWait)

@@ -186,6 +186,9 @@ type Deps struct {
 	Panel   *panel.Bridge
 	Vault   *vault.Bridge
 	Targets panel.Targets
+	// DocHint is the word the agent gets with a file it opened that reads like a document for the person ("" for none);
+	// nil: no file has one.
+	DocHint func(path string) string
 	// Deliver reads a file the agent hands over (the rules of the files the pane opens); nil: the machine delivers nothing.
 	Deliver func(path, title string) (delivery.Info, *delivery.Refusal)
 	// Session: the request carries a page session; CLIToken: it carries the runtime's cli-token (the first token
