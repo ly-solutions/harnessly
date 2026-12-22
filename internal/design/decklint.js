@@ -142,7 +142,7 @@
     if (inMock(t.el) || NUMBER.test(t.text)) continue;
     const y = t.rects[0].top / H;
     const strip = y > 0.9 || y < 0.08;
-    const limit = strip ? 18 : 24;
+    const limit = strip ? 22 : 28;
     if (t.size < limit - 0.5) add('small-text', t.el, t.text, t.size, limit);
   }
 
@@ -207,6 +207,51 @@
     if (points && covered / points >= 0.12) add('covered', g.holder, g.text, (covered / points) * 100);
   }
 
+  // ---- a caption on a line of a drawing: neither on the shape nor clear of it
+
+  const shapes = [...document.querySelectorAll('svg :is(path,line,polyline,polygon,rect,circle,ellipse)')]
+    .filter((el) => !el.closest('defs,clipPath,mask,pattern,symbol,marker,[data-mock]') && shown(el) && getComputedStyle(el).stroke !== 'none' && el.getScreenCTM())
+    .slice(0, 400)
+    .map((el) => {
+      const s = getComputedStyle(el);
+      const wide = parseFloat(s.strokeWidth) * scaleOf(el);
+      return { el, wide, r: el.getBoundingClientRect(), to: el.getScreenCTM().inverse(), faint: Number(s.strokeOpacity) < 0.15 };
+    })
+    .filter((s) => s.wide > 0.4 && !s.faint);
+  for (const g of groups) {
+    if (inMock(g.holder) || g.holder.closest('[aria-hidden="true"]:not(svg)')) continue;
+    for (const s of shapes) {
+      const b = g.box;
+      if (s.r.right + s.wide < b.left || s.r.left - s.wide > b.right || s.r.bottom + s.wide < b.top || s.r.top - s.wide > b.bottom) continue;
+      if (s.wide * unit > g.size * 0.8) continue; // a thick line or a dot is a ground
+      let hit = 0;
+      let all = 0;
+      let middle = 0;
+      let across = 0;
+      for (const r of g.rects) {
+        const cols = Math.min(60, Math.max(4, Math.ceil(r.width / Math.max(2, s.wide * 0.8))));
+        for (const k of [0.24, 0.34, 0.42, 0.5, 0.58, 0.66, 0.74]) {
+          for (let i = 0; i <= cols; i++) {
+            const x = r.left + (r.width * i) / cols;
+            const y = r.top + r.height * k;
+            all++;
+            if (k === 0.5) across++;
+            if (!s.el.isPointInStroke(new DOMPoint(x, y).matrixTransform(s.to))) continue;
+            // Under a box of its own the text does not meet the line.
+            const stack = document.elementsFromPoint(x, y);
+            const at = stack.indexOf(s.el);
+            if (at < 0 || stack.slice(0, at).some((e) => !(e instanceof SVGElement) && solid(e))) continue;
+            hit++;
+            if (k === 0.5) middle++;
+          }
+        }
+      }
+      // A line as long as the text and through all of it crosses it out on purpose.
+      const struck = middle / across >= 0.8 && s.r.width < b.width * 1.4;
+      if (hit && hit / all < 0.5 && !struck) add('touch', g.holder, g.text, (hit / all) * 100);
+    }
+  }
+
   // ---- contrast, where the ground under the letters is a plain colour
 
   for (const t of texts) {
@@ -252,7 +297,7 @@
     let fade = 1;
     for (let p = t.el; p; p = p.parentElement) fade *= Number(getComputedStyle(p).opacity);
     ink = over({ ...ink, a: ink.a * fade }, ground);
-    const big = t.size >= 40 || (t.size >= 32 && Number(t.style.fontWeight) >= 600);
+    const big = t.size >= 32;
     const limit = big ? 3 : 4.5;
     const got = ratio(ink, ground);
     if (got < limit - 0.05) add('contrast', t.el, t.text, got, limit);
@@ -285,9 +330,10 @@
 
   // One size for everything: nothing says what to read first.
   if (free.length > 2 && biggest) {
-    const rest = free.filter((g) => g !== biggest).map((g) => g.size).sort((a, b) => a - b);
-    const mid = rest[Math.floor(rest.length / 2)];
-    if (biggest.size / mid < 1.6) add('flat', biggest.holder, biggest.text, biggest.size / mid, 1.6);
+    // Names of one large size are one thing: the rest is what is smaller.
+    const rest = free.map((g) => g.size).filter((s) => s < biggest.size * 0.95).sort((a, b) => a - b);
+    const mid = rest.length ? rest[Math.floor(rest.length / 2)] : biggest.size;
+    if (biggest.size / mid < 1.45) add('flat', biggest.holder, biggest.text, biggest.size / mid, 1.45);
   }
 
   // The little label over a title.
@@ -350,6 +396,18 @@
       }
     }
   };
+  // How much of the slide under its title is boxes: the frame of a deck whose boxes are cut differently on every slide.
+  let boxed = 0;
+  if (title) {
+    let all = 0;
+    for (let y = Math.max(title.box.bottom, H * 0.2) + 8; y < H * 0.92; y += H / 40) {
+      for (let x = W * 0.07; x < W * 0.94; x += W / 40) {
+        all++;
+        if (cards.some((c) => x >= c.r.left && x <= c.r.right && y >= c.r.top && y <= c.r.bottom)) boxed++;
+      }
+    }
+    boxed = all ? Math.round((boxed / all) * 100) : 0;
+  }
   for (const c of cards) mark(c.r, 'c');
   for (const el of document.querySelectorAll('img,video,canvas,svg,[data-image-slot],[data-mock]')) {
     const r = el.getBoundingClientRect();
@@ -373,6 +431,7 @@
       kicker,
       tinted,
       cards: grid,
+      boxed,
       pills: pills.length,
       cells: cells.join(''),
     },

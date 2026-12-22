@@ -58,6 +58,8 @@ type slideFacts struct {
 	// Cards is the size of the largest set of boxes alike.
 	Cards int `json:"cards"`
 	Pills int `json:"pills"`
+	// Boxed is the share of the slide under its title that boxes cover, in percent.
+	Boxed int `json:"boxed"`
 	// Cells is the composition: a 12 × 7 grid of T (title), t (text), p (picture), c (box) and . (empty).
 	Cells string `json:"cells"`
 }
@@ -131,6 +133,7 @@ var slideRules = map[string]slideRule{
 	"cut-off":   {SlideError, "the text is cut off by %[1]v px by its block: shorten it or make the block larger", "текст обрезан своим блоком на %[1]v px: сократи его или увеличь блок"},
 	"spill":     {SlideError, "the text sticks %[1]v px out of its box: shorten it or let the box grow with it", "текст вылез из своей плашки на %[1]v px: сократи его или дай плашке расти по тексту"},
 	"covered":   {SlideError, "a picture or a box covers %[1]v%% of the text: move one of them", "картинка или плашка закрывает %[1]v%% текста: разведи их"},
+	"touch":     {SlideError, "a line of the drawing runs into the text: move the text clear of it, or give it a ground of its own", "линия рисунка заходит на текст: отведи текст от неё или дай ему свой фон"},
 	"overlap":   {SlideError, "two texts lie on each other: move or shorten one", "два текста лежат друг на друге: разведи или сократи"},
 	"small-text": {SlideError, "%[1]v px on a 1920 px slide cannot be read from a seat, at least %[2]v: cut words until the larger size fits, do not shrink the type",
 		"%[1]v px на слайде 1920 px не прочесть с места, нужно от %[2]v: убирай слова, пока крупный кегль не поместится, а не уменьшай его"},
@@ -150,7 +153,7 @@ var slideRules = map[string]slideRule{
 }
 
 // smallTextError is the size, on a slide 1920 px wide, under which small type fails the check.
-const smallTextError = 20
+const smallTextError = 23.5
 
 // number is a reading for a sentence: whole when it is whole.
 func number(f float64) string {
@@ -241,6 +244,10 @@ func deckFindings(slides []factSlide) []SlideFinding {
 		add("same-layout", SlideError, names, fmt.Sprintf("%d of %d slides are one composition: give each its own layout (`design layouts deck`), chosen by what the slide says", len(names), n),
 			fmt.Sprintf("%d из %d слайдов — одна и та же композиция: дай каждому свой макет (`design layouts deck`) по тому, что он говорит", len(names), n))
 	}
+	if names := framedAlike(slides); len(names) >= deckLintMin && len(names)*2 > n {
+		add("same-frame", SlideError, names, fmt.Sprintf("%d of %d slides are one frame, a title in the same place and everything under it filled with boxes or words: on at least every other slide let one thing (a picture, a number, a chart, a sentence) take the slide, and move the rest to the notes", len(names), n),
+			fmt.Sprintf("%d из %d слайдов — один и тот же каркас: заголовок на том же месте, а всё под ним забито плашками или словами. Хотя бы на каждом втором слайде отдай место чему-то одному (картинке, числу, графику, фразе), остальное убери в заметки", len(names), n))
+	}
 	if names := pick(func(f slideFacts) bool { return f.Cards >= 3 }); often(names, 2) {
 		add("card-grid", SlideError, names, fmt.Sprintf("rows of equal boxes on %d of %d slides: keep one at most, turn the others into a list with rules, a table, a chart, steps on a line or one large statement", len(names), n),
 			fmt.Sprintf("ряды одинаковых плашек на %d из %d слайдов: оставь не больше одного, остальные преврати в список с линейками, таблицу, график, шаги на линии или одну крупную мысль", len(names), n))
@@ -261,6 +268,51 @@ func deckFindings(slides []factSlide) []SlideFinding {
 	return out
 }
 
+const (
+	// A slide is filled when boxes take this share of it under the title, or it holds this many words.
+	filledBoxes = 40
+	filledWords = 60
+)
+
+// framedAlike are the slides whose title stands in the deck's usual place at the top and whose rest is filled up. The boxes
+// may be cut differently on every slide (largestAlike does not see them as one), and to the eye it is still one slide.
+func framedAlike(slides []factSlide) []string {
+	top := topTitles(slides)
+	if len(top) == 0 {
+		return nil
+	}
+	at := func(of func(slideFacts) int) int {
+		values := make([]int, len(top))
+		for i, s := range top {
+			values[i] = of(s.Facts)
+		}
+		sort.Ints(values)
+		return values[len(values)/2]
+	}
+	x, y := at(func(f slideFacts) int { return f.TitleX }), at(func(f slideFacts) int { return f.TitleY })
+	near := func(a, b, slack int) bool { return a-b <= slack && b-a <= slack }
+	var names []string
+	for _, s := range top {
+		f := s.Facts
+		if near(f.TitleX, x, 24) && near(f.TitleY, y, 40) && (f.Boxed >= filledBoxes || f.Words > filledWords) {
+			names = append(names, s.Title)
+		}
+	}
+	return names
+}
+
+// topTitles are the slides with a title at the top left. A cover, a statement and a number put their large text elsewhere.
+func topTitles(slides []factSlide) []factSlide {
+	var top []factSlide
+	for _, s := range slides {
+		f := s.Facts
+		if f.TitleY >= 0 && f.TitleY < 260 && f.TitleX < 400 && f.TitleSize < 120 && !f.TitleCentered {
+			top = append(top, s)
+		}
+	}
+	return top
+}
+
 // largestAlike is the largest set of slides that share one slide's composition, in the deck's order.
 func largestAlike(slides []factSlide) []string {
 	var best []string
@@ -279,15 +331,9 @@ func largestAlike(slides []factSlide) []string {
 }
 
 // titleFindings: the titles at the top of the slides start at one left edge and have one size, or they jump as the
-// slides turn. A cover, a statement and a number put their large text elsewhere and are not counted.
+// slides turn.
 func titleFindings(slides []factSlide) []SlideFinding {
-	var top []factSlide
-	for _, s := range slides {
-		f := s.Facts
-		if f.TitleY >= 0 && f.TitleY < 260 && f.TitleX < 400 && f.TitleSize < 120 && !f.TitleCentered {
-			top = append(top, s)
-		}
-	}
+	top := topTitles(slides)
 	if len(top) < 3 {
 		return nil
 	}

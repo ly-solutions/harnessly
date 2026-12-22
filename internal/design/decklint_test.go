@@ -50,6 +50,21 @@ func TestDeckFindingsCompareSlides(t *testing.T) {
 	}
 }
 
+func TestDeckFindingsSeeOneFrame(t *testing.T) {
+	// The title in one place, the rest boxes cut differently on every slide, as real decks have it.
+	at := func(boxed, words int) slideFacts {
+		return slideFacts{TitleX: 106, TitleY: 130, TitleSize: 53, Boxed: boxed, Words: words}
+	}
+	got := deckRules(deckFindings(deckOf(slideFacts{TitleX: 106, TitleY: 280, TitleSize: 82}, at(80, 145), at(65, 90), at(22, 108), at(10, 40), at(62, 50), at(76, 115))))
+	if names := got["same-frame"]; len(names) != 5 {
+		t.Errorf("a filled deck: %v", names)
+	}
+	// One place for the title is a deck's order, not a defect, while the slides breathe.
+	if got := deckRules(deckFindings(deckOf(at(0, 30), at(50, 44), at(35, 16), at(0, 36), at(51, 25), at(0, 21)))); got["same-frame"] != nil {
+		t.Errorf("a deck with room: %v", got["same-frame"])
+	}
+}
+
 func TestEveryRuleHasWords(t *testing.T) {
 	for rule, r := range slideRules {
 		if r.en == "" || r.ru == "" || (r.level != SlideError && r.level != SlideWarning) || !strings.Contains(deckLintJS, "'"+rule+"'") {
@@ -62,7 +77,7 @@ func TestEveryRuleHasWords(t *testing.T) {
 	if out := wordSlideFindings([]rawFinding{{Rule: "edge"}, {Rule: "nope"}, {Rule: "emoji", Text: "x"}}); len(out) != 2 || out[0].Rule != "emoji" {
 		t.Errorf("errors first, unknown rules dropped: %+v", out)
 	}
-	if out := wordSlideFindings([]rawFinding{{Rule: "small-text", N: 15.7, Limit: 24}, {Rule: "small-text", N: 23.4, Limit: 24}}); out[0].Level != SlideError || out[1].Level != SlideWarning {
+	if out := wordSlideFindings([]rawFinding{{Rule: "small-text", N: 15.7, Limit: 28}, {Rule: "small-text", N: 26, Limit: 28}}); out[0].Level != SlideError || out[1].Level != SlideWarning {
 		t.Errorf("type a little under the size fails the check: %+v", out)
 	}
 }
