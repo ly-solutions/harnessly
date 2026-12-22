@@ -4,10 +4,27 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
-// FeatureEnvInstallation is in `hello` when the agent keeps EnvSet.Installation and hands it to its runtime.
-const FeatureEnvInstallation = "environment.installation"
+const (
+	// FeatureEnvInstallation is in `hello` when the agent keeps EnvSet.Installation and hands it to its runtime.
+	FeatureEnvInstallation = "environment.installation"
+	// FeatureEnvInstallPresets: it keeps the providers' parts of the block too (ProviderPresets and Providers).
+	FeatureEnvInstallPresets = "environment.installation.presets"
+)
+
+// InstallationItemPrefix starts the id of an item made of the installation document, not of a catalog; the rest is the
+// entry's id in the document. InstallationEntryPrefix is the same for its entry.
+const (
+	InstallationItemPrefix  = BuiltInEnvItemPrefix + "installation-"
+	InstallationEntryPrefix = "builtin-entry-installation-"
+)
+
+// IsInstallationItem says whether an item is made of the installation document.
+func IsInstallationItem(id string) bool { return strings.HasPrefix(id, InstallationItemPrefix) }
 
 // The parts of a machine the installation has a default for (InstallationBlock.Defaults).
 const (
@@ -49,6 +66,101 @@ type InstallationBlock struct {
 	DocumentHash string `json:"documentHash,omitempty"`
 	// Defaults are what a machine without a word of its own does, by the keys of MachineDefaultKeys.
 	Defaults map[string]MachineDefault `json:"defaults,omitempty"`
+	// ProviderPresets change the templates of the «add a provider» form: new ones, and built-in ones renamed, moved or
+	// hidden (FeatureEnvInstallPresets).
+	ProviderPresets []InstallationPreset `json:"providerPresets,omitempty"`
+	// Providers say what became of the installation's model providers for this machine: the ones that are sent come as
+	// items of the set, the rest are named here so that the machine can say why it has not got them
+	// (FeatureEnvInstallPresets).
+	Providers []InstallationProvider `json:"providers,omitempty"`
+}
+
+// Text is what a person reads, in the two languages of the product.
+type Text struct {
+	En string `json:"en,omitempty"`
+	Ru string `json:"ru,omitempty"`
+}
+
+// In is the text in a language ("ru", anything else is English); a missing one falls back to the other.
+func (t Text) In(lang string) string {
+	if lang == "ru" && t.Ru != "" || t.En == "" {
+		return t.Ru
+	}
+	return t.En
+}
+
+// Empty says there is no text in either language.
+func (t Text) Empty() bool { return t.En == "" && t.Ru == "" }
+
+// Fits says whether both texts are one line of at most max characters, without control characters.
+func (t Text) Fits(max int) bool {
+	for _, s := range []string{t.En, t.Ru} {
+		if !utf8.ValidString(s) || utf8.RuneCountInString(s) > max || strings.TrimSpace(s) != s ||
+			strings.ContainsFunc(s, func(r rune) bool { return unicode.IsControl(r) || r == '\u2028' || r == '\u2029' }) {
+			return false
+		}
+	}
+	return true
+}
+
+// Limits of the texts, in characters, and of the lists.
+const (
+	MaxTitle                 = 60
+	MaxDescription           = 300
+	MaxInstallationPresets   = 32
+	MaxInstallationProviders = 16
+	MaxDescribedModels       = 64
+)
+
+// ModelInfo is what is said about a model beyond its id. An empty field is not said: the provider's own answer stands.
+type ModelInfo struct {
+	ID    string `json:"id"`
+	Label string `json:"label,omitempty"`
+	// Window is the context window in tokens.
+	Window  int      `json:"window,omitempty"`
+	Efforts []string `json:"efforts,omitempty"`
+	// EffortKnown: Efforts are said, also when there are none of them.
+	EffortKnown   bool    `json:"effortKnown,omitempty"`
+	DefaultEffort string  `json:"defaultEffort,omitempty"`
+	InPrice       float64 `json:"inPrice,omitempty"`
+	OutPrice      float64 `json:"outPrice,omitempty"`
+}
+
+// Equal says whether two descriptions are the same.
+func (m ModelInfo) Equal(o ModelInfo) bool {
+	return m.ID == o.ID && m.Label == o.Label && m.Window == o.Window && slices.Equal(m.Efforts, o.Efforts) && m.EffortKnown == o.EffortKnown &&
+		m.DefaultEffort == o.DefaultEffort && m.InPrice == o.InPrice && m.OutPrice == o.OutPrice
+}
+
+// InstallationPreset is a template of the «add a provider» form as the document has it. One with the id of a built-in
+// template changes only its title, description, order and whether it is there.
+type InstallationPreset struct {
+	ID          string `json:"id"`
+	Hidden      bool   `json:"hidden,omitempty"`
+	Title       Text   `json:"title,omitzero"`
+	Description Text   `json:"description,omitzero"`
+	// Order: a lower one comes first; nil keeps the place the entry has without it.
+	Order        *int        `json:"order,omitempty"`
+	API          string      `json:"api,omitempty"`
+	BaseURL      string      `json:"baseUrl,omitempty"`
+	KeyURL       string      `json:"keyUrl,omitempty"`
+	DefaultModel string      `json:"defaultModel,omitempty"`
+	Models       []ModelInfo `json:"models,omitempty"`
+}
+
+// What became of a provider of the installation for a machine (InstallationProvider.State).
+const (
+	ProviderSent    = "sent"    // it is an item of this set
+	ProviderOff     = "off"     // the machine's owner switched it off
+	ProviderNotSent = "notSent" // the machine does not take providers: its policy or its version
+)
+
+// InstallationProvider is one of the installation's model providers and what became of it for the machine.
+type InstallationProvider struct {
+	ID     string `json:"id"`
+	Title  Text   `json:"title,omitzero"`
+	Locked bool   `json:"locked,omitempty"`
+	State  string `json:"state"`
 }
 
 // MachineDefault is one of the installation's defaults for the machines.
@@ -63,7 +175,12 @@ type MachineDefault struct {
 }
 
 // Empty says there is nothing for a machine in the block.
-func (b *InstallationBlock) Empty() bool { return b == nil || len(b.Defaults) == 0 }
+func (b *InstallationBlock) Empty() bool {
+	return b == nil || len(b.Defaults) == 0 && len(b.ProviderPresets) == 0 && len(b.Providers) == 0
+}
+
+// InstallationID is an id of the document: a preset's or a provider's.
+var InstallationID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
 
 var (
 	installSource = regexp.MustCompile(`^[^\x00-\x1f\x7f]{0,200}$`)
@@ -101,6 +218,39 @@ func (b *InstallationBlock) Validate() error {
 		case key == DefaultProfile && d.Locked && d.Value == ValueOn:
 			return fmt.Errorf("installation: profile: on cannot be locked")
 		}
+	}
+	return b.validateProviders()
+}
+
+// validateProviders looks at the shape alone: whether an address or a model is one is the runtime's to say
+// (internal/extproviders), which keeps the templates it had when it refuses the new ones.
+func (b *InstallationBlock) validateProviders() error {
+	if len(b.ProviderPresets) > MaxInstallationPresets || len(b.Providers) > MaxInstallationProviders {
+		return fmt.Errorf("installation: too many presets or providers")
+	}
+	seen := map[string]bool{}
+	for _, p := range b.ProviderPresets {
+		switch {
+		case !InstallationID.MatchString(p.ID) || seen[p.ID]:
+			return fmt.Errorf("installation: preset %.40q: the id is not one or is there twice", p.ID)
+		case !p.Title.Fits(MaxTitle) || !p.Description.Fits(MaxDescription):
+			return fmt.Errorf("installation: preset %s: a text is too long or not one line", p.ID)
+		case len(p.Models) > MaxDescribedModels:
+			return fmt.Errorf("installation: preset %s: too many models", p.ID)
+		}
+		seen[p.ID] = true
+	}
+	seen = map[string]bool{}
+	for _, p := range b.Providers {
+		switch {
+		case !InstallationID.MatchString(p.ID) || seen[p.ID]:
+			return fmt.Errorf("installation: provider %.40q: the id is not one or is there twice", p.ID)
+		case !p.Title.Fits(MaxTitle):
+			return fmt.Errorf("installation: provider %s: the title is too long or not one line", p.ID)
+		case p.State != ProviderSent && p.State != ProviderOff && p.State != ProviderNotSent:
+			return fmt.Errorf("installation: provider %s: unknown state", p.ID)
+		}
+		seen[p.ID] = true
 	}
 	return nil
 }

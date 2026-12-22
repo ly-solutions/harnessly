@@ -45,6 +45,9 @@ const (
 	// FeatureEnvProviders is in `hello` when the machine's runtime keeps the provider kind in its registry of model
 	// providers; the hub sends it only to such a machine.
 	FeatureEnvProviders = "environment.providers"
+	// FeatureEnvProvidersV2: it also reads what a provider's source says beyond the first version: the models' labels,
+	// windows, efforts and prices, the default model and the texts. Another machine gets the source without them.
+	FeatureEnvProvidersV2 = "environment.providers.v2"
 
 	// FeatureEnvSetup is in `hello` when the agent hands the setup kinds to its runtime and serves env.run. The hub sends
 	// script and access items, and the order of the list, only to such a machine: an older agent would refuse a list
