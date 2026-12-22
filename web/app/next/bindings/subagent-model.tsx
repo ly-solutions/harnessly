@@ -1,5 +1,6 @@
-// The standing model of a chat's subagents («всех субагентов в этом чате на X»): the agent sets it by the person's word
-// (subagent_model), and a line above the message box shows it for as long as it holds, with a button that resets it.
+// What a chat's subagents run on («всех субагентов в этом чате на X», or a short mix with the person's words per model):
+// the agent sets it by the person's word (subagent_model), and a line above the message box shows it for as long as it
+// holds, with a button that resets it.
 import { useCallback, useEffect, useState } from 'react';
 import { platformPath } from '@/next/core/net/machine';
 import { runtimeJson } from '@/next/core/net/runtime-json';
@@ -9,10 +10,13 @@ import type { ConvId, MachineAgent, MachineId } from '@/next/protocol/v2';
 import Icon from '@/next/ui/icon';
 import '@/next/styles/delegation.css';
 
+/** A model of the mix and what the person wants it for; the first one is the default. */
+type TEntry = IRunsOn & { for?: string };
+
 interface IAnswer {
-  standing: IRunsOn | null;
-  /** Set in this chat; otherwise it comes from the chat that delegated this one, and is reset there. */
-  here?: boolean;
+  mix: readonly TEntry[] | null;
+  /** Whose it is: this chat's, of the chat that delegated this one (reset there), or the person's default. */
+  from?: 'chat' | 'above' | 'default';
 }
 
 const pathOf = (conv: ConvId): `/${string}` =>
@@ -37,7 +41,7 @@ const SubagentModel = ({ machine, conv, agents, beat }: ISubagentModelProps) => 
         setAnswer(got);
         setFailure('');
       },
-      // A machine from before the route has no standing model to show.
+      // A machine from before the route has no such choice to show.
       () => undefined,
     );
     return () => ctl.abort();
@@ -49,14 +53,18 @@ const SubagentModel = ({ machine, conv, agents, beat }: ISubagentModelProps) => 
       ),
     [machine, conv],
   );
-  if (!answer?.standing) return null;
+  if (!answer?.mix?.length) return null;
+  const model = answer.mix
+    .map((e) => (e.for ? `${runsOn(agents, e)} — ${e.for}` : runsOn(agents, e)))
+    .join('; ');
   return (
     <div className="hx-subagent-model" role="status">
       <Icon name="workflow" size="sm" />
-      <span className="hx-subagent-model__text">
-        {t('next.delegation.standing', { model: runsOn(agents, answer.standing) })}
-      </span>
-      {answer.here ? (
+      <span className="hx-subagent-model__text">{t('next.delegation.standing', { model })}</span>
+      {answer.from === 'default' && (
+        <span className="hx-subagent-model__from">{t('next.delegation.standingDefault')}</span>
+      )}
+      {answer.from !== 'above' ? (
         <button type="button" className="hx-subagent-model__reset" onClick={() => void reset()}>
           {t('next.delegation.standingReset')}
         </button>
