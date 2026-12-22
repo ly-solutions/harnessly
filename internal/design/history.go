@@ -764,7 +764,7 @@ func (l *Library) restoreBoard(project, file, at string, actor restoreActor, now
 	if pre.kind == SnapshotBusy {
 		return restoreResult{}, historyErr(locale.Pick("The history is busy with another save: try again in a few seconds", "История сейчас занята другим сохранением: повторите через несколько секунд"))
 	}
-	if _, err := l.gitOK(repo, "restore", "--source="+revision, "--worktree", "--", target); err != nil {
+	if _, err := l.gitOK(repo, "restore", "--source="+revision, "--worktree", "--", ":(literal)"+target); err != nil {
 		return restoreResult{}, err
 	}
 	snap, err := l.snapshotNow(actor.runtime, editors, locale.Pick("Restored \""+board+"\" to version ", "Вернул «"+board+"» к версии ")+revision[:min(7, len(revision))], now)
