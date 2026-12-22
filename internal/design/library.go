@@ -127,14 +127,17 @@ type Library struct {
 	briefed    sync.Map
 	pageBuilds pageBuildState
 	// revs is the store's history when the library syncs with one (revisions.go); nil keeps the git history.
-	revs      atomic.Pointer[revisionsBox]
-	pusher    atomic.Pointer[storePusherBox]
-	pinMu     sync.Mutex
-	lastPin   string
-	lastPinAt time.Time
-	access    accessState
-	now       func() time.Time           // tests; nil is time.Now
-	emitFn    func(kind, project string) // tests; nil sends to the agent
+	revs   atomic.Pointer[revisionsBox]
+	pusher atomic.Pointer[storePusherBox]
+	// storeSteps are the store's revisions (project/id) the restores of whole projects made and went over, each a point
+	// of its own in the list of versions; a restart forgets them, as the editor's page forgets its steps.
+	storeSteps sync.Map
+	pinMu      sync.Mutex
+	lastPin    string
+	lastPinAt  time.Time
+	access     accessState
+	now        func() time.Time           // tests; nil is time.Now
+	emitFn     func(kind, project string) // tests; nil sends to the agent
 	// accessWrite orders snapshot posts so the file on disk is the snapshot in memory.
 	accessWrite sync.Mutex
 	// The board leases of the design center (lease_center.go): the backend, made on first use, and what each chat held.

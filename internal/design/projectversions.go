@@ -203,17 +203,11 @@ func (l *Library) SaveProjectVersion(project, name, who string) (NamedVersion, e
 	if !ok || clean == "" {
 		return NamedVersion{}, historyErr(locale.Pick("Name the version", "Назовите версию"))
 	}
-	l.hist.chain.Lock()
-	defer l.hist.chain.Unlock()
-	now := l.clock()
-	repo, err := l.ensureRepo()
-	if err != nil {
-		return NamedVersion{}, err
-	}
 	r := l.revisions()
 	var rev string
 	if r != nil {
-		// The names stay beside the git repository; the point is a revision of the store.
+		// The names stay beside the git repository; the point is a revision of the store, asked for before the lock: a
+		// slow hub does not hold the edits of other projects.
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
 		head, _, err := l.storeNow(ctx, r, project)
@@ -221,8 +215,18 @@ func (l *Library) SaveProjectVersion(project, name, who string) (NamedVersion, e
 			return NamedVersion{}, err
 		}
 		rev = StoreRevID(head)
-	} else if rev, err = l.snapshotProject(who, locale.Pick("Version \""+clean+"\"", "Версия «"+clean+"»"), now); err != nil {
+	}
+	l.hist.chain.Lock()
+	defer l.hist.chain.Unlock()
+	now := l.clock()
+	repo, err := l.ensureRepo()
+	if err != nil {
 		return NamedVersion{}, err
+	}
+	if r == nil {
+		if rev, err = l.snapshotProject(who, locale.Pick("Version \""+clean+"\"", "Версия «"+clean+"»"), now); err != nil {
+			return NamedVersion{}, err
+		}
 	}
 	v := NamedVersion{ID: rev, Name: clean, At: now.UnixMilli(), Who: who}
 	if pin, ok := l.KitPinOf(project); ok {
@@ -329,13 +333,13 @@ func (l *Library) DiffProject(project, rev string) (ProjectDiff, error) {
 	if l.ReadArtifact(project) == nil {
 		return ProjectDiff{}, historyErr(locale.Pick("No such project", "Нет такого проекта"))
 	}
-	l.hist.chain.Lock()
-	defer l.hist.chain.Unlock()
 	if r := l.revisions(); r != nil {
 		if at, ok := storeRevOf(rev); ok {
 			return l.storeDiffProject(r, project, at)
 		}
 	}
+	l.hist.chain.Lock()
+	defer l.hist.chain.Unlock()
 	repo, err := l.ensureRepo()
 	if err != nil {
 		return ProjectDiff{}, err

@@ -16,6 +16,15 @@ type syncedFolder struct {
 	root string
 	now  *time.Time
 	off  bool
+	// onRead is called before a file of a version is given.
+	onRead func()
+}
+
+func (s *syncedFolder) Read(ctx context.Context, sha string) ([]byte, error) {
+	if s.onRead != nil {
+		s.onRead()
+	}
+	return s.fakeRevisions.Read(ctx, sha)
 }
 
 func (s *syncedFolder) PushProject(ctx context.Context, project string) error {
@@ -42,8 +51,9 @@ func (s *syncedFolder) PushProject(ctx context.Context, project string) error {
 		delete(known, rel)
 		return nil
 	})
+	// As the sync sends it: a deletion does not say who made it.
 	for rel := range known {
-		s.revs = append(s.revs, Revision{Rev: int64(len(s.revs) + 1), Path: rel, Machine: "vm", Author: "Mate", At: s.now.UnixMilli(), Deleted: true})
+		s.revs = append(s.revs, Revision{Rev: int64(len(s.revs) + 1), Path: rel, Machine: "vm", At: s.now.UnixMilli(), Deleted: true})
 	}
 	return err
 }
@@ -175,5 +185,57 @@ func TestStoreRestoreLosesNothing(t *testing.T) {
 	}
 	if readFile(t, main) != "v1" || readFile(t, comment) != "{}" {
 		t.Fatalf("after the restore: %q, comment %q", readFile(t, main), readFile(t, comment))
+	}
+}
+
+// Steps made in a row within seconds are points of their own: the editor finds where it stands in the list.
+func TestStoreStepsInARowStayApart(t *testing.T) {
+	l, _, now := syncedLibrary(t)
+	dir := filepath.Join(l.Root(), "proj", "project")
+	main, extra := filepath.Join(dir, "Main.dc.html"), filepath.Join(dir, "Extra.dc.html")
+	writeFile(t, main, "v1")
+	first := historyIDs(t, l, "proj")[0]
+	*now = now.Add(time.Hour)
+	writeFile(t, main, "v2")
+	writeFile(t, extra, "new")
+	edited := historyIDs(t, l, "proj")[0]
+	*now = now.Add(2 * time.Second)
+	back, err := l.RestoreProjectVersion("proj", first, "Anna")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := l.ProjectHistory("proj", 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(h.Points) != 3 || h.Points[0].ID != back.Revision || h.Points[1].ID != edited || h.Points[2].ID != first {
+		t.Fatalf("after a step back: %+v", h.Points)
+	}
+	if h.Points[0].Auto || h.Points[0].Who != "Mate · vm" {
+		t.Fatalf("a step that took a board away is nobody's: %+v", h.Points[0])
+	}
+	*now = now.Add(2 * time.Second)
+	forward, err := l.RestoreProjectVersion("proj", back.Before, "Anna")
+	if err != nil {
+		t.Fatal(err)
+	}
+	*now = now.Add(2 * time.Second)
+	writeFile(t, main, "v3")
+	if ids := historyIDs(t, l, "proj"); len(ids) != 5 || ids[1] != forward.Revision || ids[2] != back.Revision || ids[3] != edited {
+		t.Fatalf("after a step forward and an edit: %v", ids)
+	}
+}
+
+// What an agent writes while the version's files are on their way is not written over.
+func TestStoreRestoreStopsAtAnEditMadeMeanwhile(t *testing.T) {
+	l, s, now := syncedLibrary(t)
+	main := filepath.Join(l.Root(), "proj", "project", "Main.dc.html")
+	writeFile(t, main, "v1")
+	at := historyIDs(t, l, "proj")[0]
+	*now = now.Add(time.Hour)
+	writeFile(t, main, "v2")
+	s.onRead = func() { writeFile(t, main, "written meanwhile") }
+	if _, err := l.RestoreProjectVersion("proj", at, "Anna"); !IsHistoryRefusal(err) || readFile(t, main) != "written meanwhile" {
+		t.Fatalf("%v, the board is %q", err, readFile(t, main))
 	}
 }

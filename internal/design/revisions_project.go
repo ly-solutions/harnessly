@@ -60,7 +60,9 @@ func (l *Library) pushProject(ctx context.Context, project string) error {
 }
 
 // storePoints are the project's points, newest first: a run of revisions of one person on one machine, each within
-// the quiet time of the next, is one point named by its newest revision. A revision the person named is always one.
+// the quiet time of the next, is one point named by its newest revision. A revision the person named is always one, and
+// so is what a restore made and what it went over (storeSteps): the editor steps back and forth by them. The sync sends
+// a deletion without its author, so one goes with the changes beside it.
 func (l *Library) storePoints(ctx context.Context, r Revisions, project string, limit float64, names map[string]string) ([]ProjectPoint, error) {
 	revs, err := r.HistoryUnder(ctx, project+"/", storeScan)
 	if err != nil {
@@ -75,18 +77,31 @@ func (l *Library) storePoints(ctx context.Context, r Revisions, project string, 
 			continue
 		}
 		id := StoreRevID(e.Rev)
-		same := len(out) > 0 && e.Author == last.Author && e.Machine == last.Machine && last.At-e.At <= historyQuiet.Milliseconds()
-		last = e
-		if same && names[id] == "" {
+		same := len(out) > 0 && e.Machine == last.Machine && last.At-e.At <= historyQuiet.Milliseconds() &&
+			(e.Author == last.Author || e.Author == "" || last.Author == "")
+		if _, step := l.storeSteps.Load(project + "/" + id); step || names[id] != "" {
+			same = false
+		}
+		if same {
+			if last.Author == "" && e.Author != "" {
+				p := &out[len(out)-1]
+				p.Who, p.Auto = whoOfRevision(e), false
+			} else if e.Author == "" {
+				e.Author = last.Author
+			}
+			last = e
 			continue
 		}
+		last = e
 		if len(out) == n {
 			break
 		}
-		out = append(out, ProjectPoint{ID: id, At: e.At, Who: strings.Trim(e.Author+" · "+e.Machine, " ·"), Subject: rel, Name: names[id], Auto: e.Author == ""})
+		out = append(out, ProjectPoint{ID: id, At: e.At, Who: whoOfRevision(e), Subject: rel, Name: names[id], Auto: e.Author == ""})
 	}
 	return out, nil
 }
+
+func whoOfRevision(e Revision) string { return strings.Trim(e.Author+" · "+e.Machine, " ·") }
 
 // storeFiles are the project's files at a revision, by path under the project.
 func storeFiles(ctx context.Context, r Revisions, project string, at int64) (map[string]Revision, error) {
@@ -230,6 +245,10 @@ func plainPath(root, rel string, mk bool) bool {
 	return true
 }
 
+func errStillSaving() error {
+	return historyErr(locale.Pick("The last changes are still being saved: try again in a few seconds", "Последние изменения ещё сохраняются: повторите через несколько секунд"))
+}
+
 // storeRestoreProject is RestoreProjectVersion over the store's revisions: the version's files are written over the
 // folder and the sync's push makes them new revisions. Nothing is written until every file of the version is here and
 // every file it goes over is known to be in the store.
@@ -250,6 +269,8 @@ func (l *Library) storeRestoreProject(r Revisions, project string, at int64) (Re
 	}
 	defer os.RemoveAll(stage)
 	changed := changedPaths(then, now)
+	// What lies here now, "" for no file: the project is written over only as long as it is that.
+	here := make(map[string]string, len(changed))
 	for _, rel := range changed {
 		if !plainPath(dir, rel, false) {
 			return Restored{}, historyErr(locale.Pick("The project folder is not a plain folder: a version cannot be restored", "Папка проекта не обычная папка: вернуть версию нельзя"))
@@ -259,8 +280,11 @@ func (l *Library) storeRestoreProject(r Revisions, project string, at int64) (Re
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return Restored{}, err
 		}
-		if err == nil && sha256Hex(cur) != want && sha256Hex(cur) != now[rel].Sha {
-			return Restored{}, historyErr(locale.Pick("The last changes are still being saved: try again in a few seconds", "Последние изменения ещё сохраняются: повторите через несколько секунд"))
+		if err == nil {
+			here[rel] = sha256Hex(cur)
+			if here[rel] != want && here[rel] != now[rel].Sha {
+				return Restored{}, errStillSaving()
+			}
 		}
 		if want == "" {
 			continue
@@ -277,7 +301,21 @@ func (l *Library) storeRestoreProject(r Revisions, project string, at int64) (Re
 	if len(changed) == 0 {
 		return done, nil
 	}
+	// Bringing the version's files takes time, and an agent may have written meanwhile.
+	for _, rel := range changed {
+		cur, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(rel)))
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return Restored{}, err
+		}
+		if err == nil && sha256Hex(cur) != here[rel] || err != nil && here[rel] != "" {
+			return Restored{}, errStillSaving()
+		}
+	}
 	defer l.listing.invalidatePath(project)
+	defer func() {
+		l.storeSteps.Store(project+"/"+done.Before, true)
+		l.storeSteps.Store(project+"/"+done.Revision, true)
+	}()
 	for _, rel := range changed {
 		file := filepath.Join(dir, filepath.FromSlash(rel))
 		t, had := then[rel]
