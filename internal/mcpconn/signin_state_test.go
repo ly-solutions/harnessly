@@ -148,6 +148,30 @@ func TestRefusedRefreshAsksToSignIn(t *testing.T) {
 	}
 }
 
+// Two chats renew the token at once and the service ends the first one's: its refusal says nothing about the sign-in.
+func TestRefusedTokenOfAnotherChatKeepsTheConnection(t *testing.T) {
+	as := newAS(t)
+	ts := oauthServer(t, as)
+	s, _ := newService(t)
+	srv := signIn(t, s, as, ts)
+	first, err := s.Reauthorize(ctx(t), srv.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := s.Reauthorize(ctx(t), srv.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Refused(srv, first)
+	if got, _ := s.Get(srv.ID); got.State != StateOK {
+		t.Fatalf("an old token refused: %s", got.State)
+	}
+	s.Refused(srv, second)
+	if got, _ := s.Get(srv.ID); got.State != StateSignIn {
+		t.Fatalf("the current token refused: %s", got.State)
+	}
+}
+
 func TestAPIWriteRenewsARefusedToken(t *testing.T) {
 	_, _, ep := newFakeGoogle(t)
 	var refuse atomic.Bool

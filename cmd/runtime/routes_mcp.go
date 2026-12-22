@@ -841,7 +841,7 @@ func (p *mcpProxy) serve(w http.ResponseWriter, r *http.Request, rest string) {
 		// the agent's CLI would take for its own sign-in to start.
 		_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 64<<10))
 		if srv.Auth != mcpconn.AuthNone {
-			p.ms.Refused(srv)
+			p.ms.Refused(srv, auth)
 		}
 		p.refuse(w, http.StatusConflict, "signin-required")
 		return

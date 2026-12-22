@@ -685,8 +685,12 @@ func (s *Service) applyCheck(srv *Server, tools []Tool, err error) {
 }
 
 // Refused records that srv's server refused its credentials even afresh, as the caller saw it: the page then asks for a
-// new token or a sign-in. A sign-in made since srv was read is not touched.
-func (s *Service) Refused(srv Server) {
+// new token or a sign-in. sent are the headers it refused. A sign-in made since srv was read is not touched, nor one
+// whose token another chat renewed meanwhile: some services end the previous token at once.
+func (s *Service) Refused(srv Server, sent http.Header) {
+	if cr, err := s.readCred(srv.ID); err == nil && cr.OAuth != nil && !strings.HasSuffix(sent.Get("Authorization"), " "+cr.OAuth.AccessToken) {
+		return
+	}
 	_, _ = s.update(srv.ID, func(x *Server) error {
 		if x.AuthRevision == srv.AuthRevision {
 			s.applyCheck(x, nil, ErrDenied)
