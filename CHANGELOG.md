@@ -101,6 +101,18 @@ All notable changes to this project are documented here. The format follows
 - A chat on a second ChatGPT sign-in of Codex waits for its usage limit's reset and goes on by itself.
 - A fork starts on its chat's model and effort even when the CLI's list no longer has them.
 - A change of model or effort made while Plan, Fast or Ultracode waits for the agent no longer takes them back.
+- Metis answers when it could not answer: a message whose run failed or ended without words gets a line under it that
+  says why and whether Metis tries again by itself. Before, the question stayed with nothing under it.
+- A watcher whose machine does not answer for a moment waits and tries again (15 seconds to 5 minutes apart) and shows as
+  broken only after an hour, healing by itself. Before, the first lost call marked it broken and started a repair.
+- `harnessly dot report` names every problem of a report at once, each with the form it needs and an example.
+- A Metis run gets the cases that matter to its event, at most 8, and how many were left out. Before, alarms long overdue
+  filled all 25 lines. A run on another machine is told that the event's connection is not there.
+- The read-only step of Metis lets harmless reads through (`harnessly dot --help`, `dot case get`, `git log`, quoted text)
+  and refuses more ways round it: the command line is read as a shell reads it.
+- The Metis feed counts its real sources, shows the next step of a card as a button and its area, and says when it is
+  loading, offline or failed instead of «nothing here». A message that was not sent stays in the field, on the voice
+  assistant's screen too.
 - Beside a design or an app's space the agent's `open` no longer brings the shut right pane out over the screen the
   person is on: the tab waits behind with a dot.
 - Moving a chat between machines: when the old machine does not confirm the last step, the moved copy is kept instead of
