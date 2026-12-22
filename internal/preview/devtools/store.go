@@ -356,11 +356,15 @@ func eqPtr(a, b *string) bool {
 }
 
 // RecordConsole adds a console entry; one identical to the last folds into it, as in Chrome.
-func (s *Store) RecordConsole(slot string, e ConsoleEntry) {
+func (s *Store) RecordConsole(slot string, e ConsoleEntry) { s.recordConsole(slot, e, false) }
+
+func (s *Store) recordConsole(slot string, e ConsoleEntry, quiet bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	r := s.recordOf(slot)
-	r.lastSeen = s.nowMs()
+	if !quiet {
+		r.lastSeen = s.nowMs()
+	}
 	e.Text = clipText(e.Text, maxText)
 	e.Stack = clipOptional(e.Stack, maxStack)
 	e.URL = clipOptional(e.URL, maxURL)
@@ -378,7 +382,7 @@ func (s *Store) RecordConsole(slot string, e ConsoleEntry) {
 	r.seq++
 	e.ID, e.Count = r.seq, 1
 	r.console = pushRing(r.console, e, ConsoleLimit)
-	if s.OnError != nil && e.Level == "error" {
+	if s.OnError != nil && e.Level == "error" && !quiet {
 		s.OnError(slot, e)
 	}
 }

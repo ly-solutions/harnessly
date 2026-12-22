@@ -1,6 +1,7 @@
 package main
 
 import (
+	"io"
 	"net/http"
 	"strconv"
 	"sync"
@@ -9,12 +10,16 @@ import (
 	"github.com/ly-solutions/harnessly/internal/agent"
 	"github.com/ly-solutions/harnessly/internal/apps"
 	"github.com/ly-solutions/harnessly/internal/gate"
+	"github.com/ly-solutions/harnessly/internal/jsvalue"
+	"github.com/ly-solutions/harnessly/internal/preview/devtools"
 	"github.com/ly-solutions/harnessly/internal/sameorigin"
 )
 
 // The errors of the apps' views (internal/apps viewlog.go):
 //
 //	POST <platform>/apps/view-log   the page: {id, view, lines: [{at, level, text}]} — what a view it runs reported
+//	POST <platform>/apps/view-console   the page: {slot, events} — the console of the view shown in that preview slot, for
+//	     the preview tools (preview_console): the view's policy lets it send nothing itself
 //	GET  /api/cli/apps/logs?id=&limit=&since=   harnessly app logs <id>: the last lines (written at or after since), oldest first
 //
 // Every line kept goes to the runtime's own log too, a few a minute for each app, so a view that throws in a loop does
@@ -90,6 +95,47 @@ func appViewLogRoutes(d deps, reg *apps.Registry) []gate.Route {
 		secretJSON(w, http.StatusOK, map[string]any{"kept": len(kept)})
 	}
 
+	console := func(w http.ResponseWriter, r *http.Request) {
+		if sameorigin.Refuse(w, r) {
+			return
+		}
+		if !d.SessionOK(r) {
+			secretJSON(w, http.StatusUnauthorized, map[string]string{"error": "Unauthorized"})
+			return
+		}
+		if r.Method != http.MethodPost {
+			secretJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
+			return
+		}
+		raw, err := io.ReadAll(io.LimitReader(r.Body, devtools.MaxReportBytes+1))
+		if err != nil || len(raw) > devtools.MaxReportBytes {
+			secretJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "too-large"})
+			return
+		}
+		body, err := jsvalue.Parse(raw)
+		obj, isObject := body.(*jsvalue.Object)
+		if err != nil || !isObject {
+			secretJSON(w, http.StatusBadRequest, map[string]string{"error": "bad-request"})
+			return
+		}
+		named, _ := obj.Get("slot")
+		slot, _ := named.(string)
+		store := previewOf(d).store
+		// Only a slot that shows the views now: the page speaks for a view, never for another site's page.
+		target := store.TargetOf(slot)
+		if port := appViewPort.Load(); port == 0 || target == nil || target.Kind != "port" || int64(target.Port) != port {
+			secretJSON(w, http.StatusNotFound, map[string]string{"error": "not-found"})
+			return
+		}
+		found := devtools.ParseReport(body, slot, target, store.Now().UnixMilli())
+		if found == nil {
+			secretJSON(w, http.StatusBadRequest, map[string]string{"error": "bad-request"})
+			return
+		}
+		store.Record(slot, found, true)
+		secretJSON(w, http.StatusOK, map[string]any{"ok": true})
+	}
+
 	logs := func(w http.ResponseWriter, r *http.Request) {
 		if d.CLI == nil || !d.CLI.OK(r) {
 			secretJSON(w, http.StatusForbidden, map[string]string{"error": "Forbidden"})
@@ -127,6 +173,8 @@ func appViewLogRoutes(d deps, reg *apps.Registry) []gate.Route {
 	return []gate.Route{
 		{Match: is(platformAPI + "/apps/view-log"), Handler: http.HandlerFunc(report)},
 		{Match: is("/agents" + platformAPI + "/apps/view-log"), Handler: http.HandlerFunc(report)},
+		{Match: is(platformAPI + "/apps/view-console"), Handler: http.HandlerFunc(console)},
+		{Match: is("/agents" + platformAPI + "/apps/view-console"), Handler: http.HandlerFunc(console)},
 		{Match: is("/api/cli/apps/logs"), Handler: http.HandlerFunc(logs)},
 	}
 }

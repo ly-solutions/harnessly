@@ -66,7 +66,7 @@ func journalQuiet(r *http.Request) bool {
 	p := strings.TrimPrefix(r.URL.Path, "/agents")
 	switch {
 	case strings.HasSuffix(p, "/journal"), p == "/api/cli/logs", p == "/api/v2/web-vitals",
-		strings.HasSuffix(p, "/apps/view-log"), strings.HasSuffix(p, "/apps/session/renew"),
+		strings.HasSuffix(p, "/apps/view-log"), strings.HasSuffix(p, "/apps/view-console"), strings.HasSuffix(p, "/apps/session/renew"),
 		strings.Contains(p, "/mcp"), strings.HasPrefix(p, "/api/cli/preview/report"),
 		strings.Contains(p, "/statusline"), strings.Contains(p, "/hooks/"), strings.Contains(p, "/drafts"),
 		strings.Contains(p, "/presence"), strings.Contains(p, "/heartbeat"), strings.Contains(p, "/devtools"),

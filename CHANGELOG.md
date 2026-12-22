@@ -70,6 +70,8 @@ All notable changes to this project are documented here. The format follows
 - A greeting or a hint the login shell prints (Ubuntu's note about sudo in a new home) is no longer taken for a part of
   the PATH, which made installed agents look missing.
 - The iOS app builds again: the push plugin imports the Swift bridge by its real name.
+- An agent's `preview_console` shows the console and the errors of an app's window; the window's sandbox and policy are
+  as they were (docs/build-apps/06-debugging.md).
 - Marks drawn over a board and not sent stayed on it with no way to remove them outside the drawing mode: while they are
   there and nothing is drawn, a strip above the board names them and has «Убрать пометки».
 - The hub wrote a chat's whole history, its usage sums and an audit line again every time a machine repeated itself, and

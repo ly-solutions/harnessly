@@ -243,6 +243,10 @@ export const reportViewLog = (
   lines: readonly IViewLogLine[],
 ): Promise<unknown> => runtimeJson(m, platformPath('/apps/view-log'), postJson({ id, view, lines }));
 
+/** The console of the view shown in a preview slot, for the preview's DevTools (an agent's preview_console). */
+export const reportViewConsole = (m: MachineId, slot: string, events: readonly unknown[]): Promise<unknown> =>
+  runtimeJson(m, platformPath('/apps/view-console'), postJson({ slot, events }));
+
 /** The switch of an app: off, it starts nowhere and its views' calls are refused at once. */
 export const switchApp = (m: MachineId, id: string, on: boolean): Promise<unknown> =>
   runtimeJson(m, platformPath('/apps/switch'), postJson({ id, on }));

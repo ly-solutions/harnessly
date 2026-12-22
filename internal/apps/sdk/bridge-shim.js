@@ -32,21 +32,95 @@ function installBridge(expectedOrigin) {
       // a host that cannot be told stays untold
     }
   };
+  // The view's console for the preview's DevTools (preview_console): what it logs and what breaks in it, gathered for a
+  // moment and told to the host's page, which hands it to the machine. The view's own policy lets no request out, so it
+  // cannot report by itself. Only for the views the view server serves: a site of its own keeps its console to itself.
+  var LINES_MAX = 50;
+  var lines = [];
+  var dropped = 0;
+  var linesTimer = 0;
+  var writing = false;
+  var tellLines = function () {
+    clearTimeout(linesTimer);
+    linesTimer = 0;
+    if (dropped > 0) lines.push({ kind: 'console', level: 'warn', source: 'console', text: dropped + ' more lines', at: Date.now() });
+    dropped = 0;
+    var events = lines;
+    lines = [];
+    try {
+      if (events.length > 0) realParent.postMessage({ hlViewConsole: events }, '*');
+    } catch (e) {
+      // a host that cannot be told stays untold
+    }
+  };
+  var note = function (level, source, text, stack) {
+    if (expectedOrigin) return;
+    if (lines.length >= LINES_MAX) {
+      dropped += 1;
+      return;
+    }
+    var line = { kind: 'console', level: level, source: source, text: String(text).slice(0, 4000), at: Date.now() };
+    if (stack) line.stack = String(stack).slice(0, 4000);
+    lines.push(line);
+    if (!linesTimer) linesTimer = setTimeout(tellLines, 1000);
+  };
+  var wordOf = function (v) {
+    if (typeof v === 'string') return v;
+    if (v instanceof Error) return v.stack && v.stack.indexOf(v.message) >= 0 ? v.stack : v.name + ': ' + v.message;
+    if (v === null || typeof v !== 'object') return String(v);
+    try {
+      return JSON.stringify(v, function (key, value) {
+        return Array.isArray(value) && value.length > 100 ? value.slice(0, 100) : value;
+      });
+    } catch (e) {
+      return String(v);
+    }
+  };
+  if (!expectedOrigin) {
+    ['log', 'info', 'warn', 'error'].forEach(function (level) {
+      var own = console[level];
+      console[level] = function () {
+        if (!writing) {
+          // A value whose toJSON logs must not log for ever.
+          writing = true;
+          try {
+            // Past the limit the words are not even made.
+            note(level, 'console', lines.length < LINES_MAX ? Array.prototype.map.call(arguments, wordOf).join(' ') : '');
+          } catch (e) {
+            // a value that cannot be read
+          }
+          writing = false;
+        }
+        return own.apply(console, arguments);
+      };
+    });
+    window.addEventListener('pagehide', tellLines);
+  }
   window.addEventListener(
     'error',
     function (e) {
       var t = e.target;
-      if (t && t !== window && (t.src || t.href)) tell('resource', 'did not load', t.src || t.href);
-      else tell('error', (e.message || 'error') + (e.filename ? ' (' + e.filename + ':' + e.lineno + ')' : ''), e.filename);
+      if (t && t !== window && (t.src || t.href)) {
+        tell('resource', 'did not load', t.src || t.href);
+        note('error', 'network', 'Failed to load ' + String(t.tagName).toLowerCase() + ': ' + (t.src || t.href));
+        return;
+      }
+      tell('error', (e.message || 'error') + (e.filename ? ' (' + e.filename + ':' + e.lineno + ')' : ''), e.filename);
+      // The browser hides what broke in a script loaded without CORS from a page with an opaque origin.
+      var hidden = e.message === 'Script error.' ? ' Put crossorigin on the <script> of the view to see what and where.' : '';
+      note('error', 'exception', (e.message || 'error') + hidden, (e.error && e.error.stack) || (e.filename ? 'at ' + e.filename + ':' + e.lineno + ':' + e.colno : ''));
     },
     true,
   );
   window.addEventListener('unhandledrejection', function (e) {
     var r = e.reason;
     tell('error', 'unhandled: ' + (r && r.message ? r.message : String(r)));
+    note('error', 'rejection', 'Uncaught (in promise) ' + (r && r.message ? r.message : String(r)), r && r.stack);
   });
   window.addEventListener('securitypolicyviolation', function (e) {
-    tell('csp', 'CSP blocked ' + (e.blockedURI || 'inline') + ' by ' + e.violatedDirective, e.blockedURI);
+    var why = 'CSP blocked ' + (e.blockedURI || 'inline') + ' by ' + e.violatedDirective;
+    tell('csp', why, e.blockedURI);
+    note('error', 'network', why);
   });
 
   var meta = document.querySelector('meta[name="hl-nonce"]');

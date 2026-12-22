@@ -438,3 +438,17 @@ func TestViewFilesAnswerCORSExceptThePage(t *testing.T) {
 		t.Errorf("the page itself is not readable cross-origin: %q", rec.Header().Get("Access-Control-Allow-Origin"))
 	}
 }
+
+// The shim that tells the host of the view's console needs no room in the view's policy: nothing leaves a view with no
+// network of its own, not even to its own slot.
+func TestViewPolicyIsClosedToTheSlotItself(t *testing.T) {
+	csp := (&Manifest{}).ViewCSP()
+	for _, want := range []string{"sandbox allow-scripts allow-forms allow-popups;", "default-src 'none'", "script-src 'self';", "connect-src 'none'"} {
+		if !strings.Contains(csp, want) {
+			t.Errorf("the policy lost %q: %s", want, csp)
+		}
+	}
+	if strings.Contains(csp, "allow-same-origin") {
+		t.Errorf("the view has an origin: %s", csp)
+	}
+}

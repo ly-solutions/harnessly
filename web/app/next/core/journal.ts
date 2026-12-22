@@ -198,7 +198,7 @@ const textOf = (v: unknown): string => {
 };
 
 const isJournalUrl = (url: string): boolean =>
-  /\/journal(\?|$)/.test(url) || /\/apps\/view-log(\?|$)/.test(url);
+  /\/journal(\?|$)/.test(url) || /\/apps\/view-(log|console)(\?|$)/.test(url);
 
 /** Same origin as the page: a request a header may be added to without a preflight of its own. */
 const sameOrigin = (url: string): boolean => {
