@@ -1,11 +1,16 @@
 package agentskills
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+)
 
 // The ways a document is published on this machine (Options.Documents).
 const (
 	// DocumentsHub: `harnessly docs publish`, through the machine's hub.
 	DocumentsHub = "hub"
+	// DocumentsUnknown: the same command, on a machine whose hub did not say whether it keeps documents (an older one).
+	DocumentsUnknown = "unknown"
 	// DocumentsCatalog: `artifacts publish`, straight to the documents service; a machine without a hub.
 	DocumentsCatalog = "catalog"
 )
@@ -24,7 +29,7 @@ func documentEdits(via string) []edit {
 	const rule = "A text the person is to read (a report, a summary, an analysis, a plan, a specification) is a document, and a .md is only\n" +
 		"its source: publish it with %s, `harnessly open` the address it prints and give that\n" +
 		"address in the answer. Never finish with the path of a .md or by opening the local file. Repository files, drafts and\n" +
-		"what the person wants kept local stay files. A team skill that names its own publishing command wins.\n\n" +
+		"what the person wants kept local stay files. A team skill that names its own publishing command wins.%s\n\n" +
 		"A diagram is made with the `boards` skill where it is installed; it prints a link to open too. Every document you\n" +
 		"publish records this conversation, so the pane can list the documents of the conversation.\n"
 	edits := []edit{
@@ -34,15 +39,20 @@ func documentEdits(via string) []edit {
 			"(for example \"answer with the findings, the worst first\")"},
 		{"`tab result` to read the screen, or read\n  the file you asked it to write.", "`tab result` to read the screen."},
 	}
+	said := ""
 	switch via {
-	case DocumentsHub:
+	case DocumentsHub, DocumentsUnknown:
+		if via == DocumentsUnknown {
+			said = " If the command says that no documents are kept here, give the text in your answer."
+		}
 		return append(edits,
 			edit{opened, "harnessly open https://hub.example.com/agents/docs/release-plan-k3x9q2   # a document you published\n"},
 			edit{printed, "- Use the address exactly as `harnessly docs publish` or the `boards` command printed it."},
-			edit{section, strings.Replace(rule, "%s", "`harnessly docs publish report.md --title \"…\"`", 1)})
+			edit{section, fmt.Sprintf(rule, "`harnessly docs publish report.md --title \"…\"`", said)})
 	case DocumentsCatalog:
 		return append(edits,
-			edit{section, strings.Replace(rule, "%s", "`artifacts publish --file report.md --title \"…\"`", 1)})
+			edit{section, fmt.Sprintf(rule, "`artifacts publish --file report.md --title \"…\"`",
+				" Everyone who can sign in to the\ncatalog can read it: ask the person before you publish something sensitive.")})
 	}
 	return append(edits,
 		edit{opened, ""},

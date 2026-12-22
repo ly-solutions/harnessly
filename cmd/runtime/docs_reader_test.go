@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ly-solutions/harnessly/internal/agent"
 	"github.com/ly-solutions/harnessly/internal/docsreader"
 	"github.com/ly-solutions/harnessly/internal/jsvalue"
 	"github.com/ly-solutions/harnessly/internal/outputs"
@@ -16,7 +17,7 @@ import (
 // noDocs is a machine whose environment names no documents service at all.
 func noDocs(t *testing.T) {
 	t.Helper()
-	for _, k := range []string{"RUNTIME_HUB_URL", docsreader.EnvReader, docsreader.EnvOldHosts, "RUNTIME_ARTIFACTS_URL", "RUNTIME_BOARDS_URL",
+	for _, k := range []string{"RUNTIME_HUB_URL", docsreader.EnvReader, docsreader.EnvOldHosts, docsreader.EnvLinked, "RUNTIME_ARTIFACTS_URL", "RUNTIME_BOARDS_URL",
 		"RUNTIME_DOCS_HOST", "RUNTIME_PLATFORM_HOST", "RUNTIME_DOCS_READER_PATH"} {
 		t.Setenv(k, "")
 	}
@@ -67,7 +68,11 @@ func TestDocsVia(t *testing.T) {
 		"the hub says it does not":        {map[string]string{docsreader.EnvReader: docsreader.None}, docsNone},
 		"… and there is a catalog":        {map[string]string{docsreader.EnvReader: docsreader.None, "RUNTIME_ARTIFACTS_URL": "https://docs.example.com"}, docsCatalog},
 		"a catalog without a hub":         {map[string]string{"RUNTIME_ARTIFACTS_URL": "https://docs.example.com"}, docsCatalog},
-		"an older hub":                    {map[string]string{"RUNTIME_HUB_URL": "https://hub.example.com"}, docsNone},
+		"an older hub":                    {map[string]string{"RUNTIME_HUB_URL": "https://hub.example.com"}, docsUnknown},
+		"an older hub, by its link":       {map[string]string{docsreader.EnvLinked: "https://hub.example.com"}, docsUnknown},
+		"a hub that only observes":        {map[string]string{docsreader.EnvLinked: docsreader.Elsewhere}, docsUnknown},
+		"… and there is a catalog too":    {map[string]string{docsreader.EnvLinked: docsreader.Elsewhere, "RUNTIME_ARTIFACTS_URL": "https://docs.example.com"}, docsHub},
+		"the hub's no over its link":      {map[string]string{docsreader.EnvReader: docsreader.None, docsreader.EnvLinked: "https://hub.example.com"}, docsNone},
 		"an older hub and its documents":  {map[string]string{"RUNTIME_DOCS_HOST": "docs.example.com"}, docsHub},
 		"the hub's word over the machine": {map[string]string{docsreader.EnvReader: docsreader.None, "RUNTIME_DOCS_HOST": "docs.example.com"}, docsNone},
 	} {
@@ -115,5 +120,33 @@ func TestHubLinksCarryTheHubsWordOnDocuments(t *testing.T) {
 	}
 	if _, set := os.LookupEnv(docsreader.EnvReader); set {
 		t.Error("the word stays after its file went")
+	}
+}
+
+// A hub too old to say where its documents are read: the runtime takes the hub of the machine's link, so it opens what the
+// command prints; a hub that only observes the machine never got the document, and is named by neither.
+func TestTheReaderOfAnOlderHubIsItsLink(t *testing.T) {
+	noDocs(t)
+	os.Unsetenv(docsreader.EnvLinked)
+	dir := t.TempDir()
+	h := newHubLinks([]string{dir, filepath.Join(dir, "hub")})
+	link := func(at string, s agent.LinkState) {
+		t.Helper()
+		if err := agent.WriteLinkState(agent.LinkStatePath(at), s); err != nil {
+			t.Fatal(err)
+		}
+		h.apply()
+	}
+	open := func() string {
+		cmd, _ := panelTargets().Parse(jsvalue.NewObject("kind", "open", "tab", "artifacts", "target", "https://hub.example.com/agents/docs/plan-x1"))
+		return cmd.Target
+	}
+	link(filepath.Join(dir, "hub"), agent.LinkState{HubURL: "https://hub.example.com"})
+	if at := docsreader.SlugAddress(os.Getenv, "plan-x1"); at != "" || open() != "" {
+		t.Errorf("an observer: %q %q", at, open())
+	}
+	link(filepath.Join(dir, "hub"), agent.LinkState{HubURL: "https://hub.example.com", Docs: true})
+	if at := docsreader.SlugAddress(os.Getenv, "plan-x1"); at != "https://hub.example.com/agents/docs/plan-x1" || open() != "/agents/docs/plan-x1" {
+		t.Errorf("an observer that keeps the documents: %q %q", at, open())
 	}
 }

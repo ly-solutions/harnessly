@@ -47,7 +47,7 @@ type Options struct {
 	Heavy bool
 	// Boards and Artifacts say whether those servers are configured.
 	Boards, Artifacts bool
-	// Documents is how an agent publishes a document here: DocumentsHub, DocumentsCatalog, "" for a workspace without them.
+	// Documents is how an agent publishes a document here: DocumentsHub, DocumentsUnknown, DocumentsCatalog, "" for a workspace without them.
 	Documents string
 	// MCPServer is the name the runtime's MCP server has for the agents (RUNTIME_MCP_SERVER); "" is harnessly. The
 	// browser-operator subagent lists the browser tools by it.

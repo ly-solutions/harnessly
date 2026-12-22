@@ -17,8 +17,9 @@ import (
 // comment on it, the Documents app does not list it. The file opens as it was asked, and the agent gets one line on how to
 // publish it. Nothing is published by itself: a draft stays the person's.
 
-// projectFileRe are files a project or an agent keeps under a name of its own; they are nobody's report.
-var projectFileRe = regexp.MustCompile(`(?i)^(readme|changelog|contributing|licen[cs]e|agents|claude|gemini|skill|memory|security|code_of_conduct|index)\b`)
+// projectFileRe are files a project or an agent keeps under a name of its own, with a language or a variant after a dot
+// (README.ru.md, CLAUDE.local.md); they are nobody's report. It is the whole name: security-review.md is a report.
+var projectFileRe = regexp.MustCompile(`(?i)^(readme|changelog|contributing|licen[cs]e|agents|claude|gemini|skill|memory|security|code_of_conduct|index)([_-][a-z]{2})?(\.[a-z-]+)*\.(md|markdown|html?)$`)
 
 // projectDirs are folders whose files belong to the work, not to the person's reading.
 var projectDirs = map[string]bool{"docs": true, "doc": true, "node_modules": true, "dist": true, "build": true, "out": true,
@@ -27,7 +28,7 @@ var projectDirs = map[string]bool{"docs": true, "doc": true, "node_modules": tru
 // docHint is the line for a file that reads like a document for the person, "" for any other and on a machine that
 // publishes no documents through its hub.
 func docHint(path string) string {
-	if docsVia() != docsHub || !looksLikeReport(path) {
+	if via := docsVia(); (via != docsHub && via != docsUnknown) || !looksLikeReport(path) {
 		return ""
 	}
 	return locale.Pick("If this is a report for the person, publish it and open the printed address: harnessly docs publish "+shellWord(path)+" --title \"…\" (a draft or a project file stays a file)",

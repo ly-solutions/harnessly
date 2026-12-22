@@ -35,17 +35,25 @@ func TestDocHint(t *testing.T) {
 	tracked := write(filepath.Join(repo, "notes.md"))
 	git("add", "notes.md")
 	for path, want := range map[string]bool{
-		write(filepath.Join(out, "it's a report.md")):       true,
-		write(filepath.Join(out, "summary.html")):           true,
-		write(filepath.Join(repo, "review.md")):             true,
-		tracked:                                             false,
-		write(filepath.Join(repo, "README.md")):             false,
-		write(filepath.Join(repo, "docs", "new-page.md")):   false,
-		write(filepath.Join(repo, "dist", "page.html")):     false,
-		write(filepath.Join(out, "table.csv")):              false,
-		write(filepath.Join(out, "CLAUDE.md")):              false,
-		filepath.Join(out, "none.md"):                       false,
-		filepath.Dir(write(filepath.Join(out, "d", "a.b"))): false,
+		write(filepath.Join(out, "it's a report.md")):        true,
+		write(filepath.Join(out, "summary.html")):            true,
+		write(filepath.Join(repo, "review.md")):              true,
+		write(filepath.Join(out, "security-review.md")):      true,
+		write(filepath.Join(out, "memory-leak-analysis.md")): true,
+		write(filepath.Join(out, "claude-vs-codex.md")):      true,
+		write(filepath.Join(out, "agents comparison.md")):    true,
+		write(filepath.Join(out, "README.ru.md")):            false,
+		write(filepath.Join(out, "README_ru.md")):            false,
+		write(filepath.Join(out, "CLAUDE.local.md")):         false,
+		write(filepath.Join(out, "index.html")):              false,
+		tracked:                                              false,
+		write(filepath.Join(repo, "README.md")):              false,
+		write(filepath.Join(repo, "docs", "new-page.md")):    false,
+		write(filepath.Join(repo, "dist", "page.html")):      false,
+		write(filepath.Join(out, "table.csv")):               false,
+		write(filepath.Join(out, "CLAUDE.md")):               false,
+		filepath.Join(out, "none.md"):                        false,
+		filepath.Dir(write(filepath.Join(out, "d", "a.b"))):  false,
 	} {
 		hint := docHint(path)
 		if (hint != "") != want {

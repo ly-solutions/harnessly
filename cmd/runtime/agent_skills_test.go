@@ -208,22 +208,36 @@ func TestThePromptsFollowWhereDocumentsGo(t *testing.T) {
 			check(provider, text)
 		}
 	}
+	const never = "never publish secrets, private drafts"
 	prompts(func(provider, text string) {
+		if strings.Count(text, never) != 1 {
+			t.Errorf("%s: a board and a page are published where there are no documents too, and nothing forbids secrets", provider)
+		}
 		if strings.Contains(text, "docs publish") || strings.Contains(text, "artifacts publish") || strings.Contains(text, "## Documents") {
 			t.Errorf("%s is told to publish where nothing keeps documents", provider)
 		}
 	})
+	// A hub that did not say: the rule stands, and the command has the last word.
+	t.Setenv("RUNTIME_HUB_URL", "https://hub.example.com")
+	prompts(func(provider, text string) {
+		if strings.Count(text, "## Documents\n") != 1 || !strings.Contains(text, "harnessly docs publish report.md") || !strings.Contains(text, "Nobody said yet") {
+			t.Errorf("%s: an older hub is taken for one without documents", provider)
+		}
+	})
+	t.Setenv("RUNTIME_HUB_URL", "")
 	// The hub alone is enough: no address of the documents service on the machine.
 	t.Setenv(docsreader.EnvReader, "https://hub.example.com/agents/docs/")
 	prompts(func(provider, text string) {
-		if strings.Count(text, "## Documents\n") != 1 || !strings.Contains(text, "harnessly docs publish report.md") || strings.Contains(text, "artifacts publish") {
+		if strings.Count(text, "## Documents\n") != 1 || !strings.Contains(text, "harnessly docs publish report.md") || strings.Contains(text, "artifacts publish") ||
+			!strings.Contains(text, "A document is private until") || strings.Count(text, never) != 1 {
 			t.Errorf("%s has no rule on documents through the hub", provider)
 		}
 	})
 	t.Setenv(docsreader.EnvReader, docsreader.None)
 	t.Setenv("RUNTIME_ARTIFACTS_URL", "https://docs.example.com")
 	prompts(func(provider, text string) {
-		if !strings.Contains(text, "artifacts publish --file report.md") || strings.Contains(text, "docs publish") {
+		if !strings.Contains(text, "artifacts publish --file report.md") || strings.Contains(text, "docs publish") ||
+			strings.Contains(text, "is private until") || !strings.Contains(text, "Everyone who can sign in to the catalog can find and read it") {
 			t.Errorf("%s has no rule on documents of the catalog", provider)
 		}
 	})

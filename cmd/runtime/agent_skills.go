@@ -111,7 +111,7 @@ func workspacePromptText(agentName string, integ integrations.Config) string {
 	var b strings.Builder
 	via := docsVia()
 	publishLine := ""
-	if via == docsHub {
+	if via == docsHub || via == docsUnknown {
 		publishLine = "harnessly docs publish report.md --title \"Title\"   # a report for the person becomes a document: prints its address\n"
 	}
 	b.WriteString("# harnessly workspace\n\n")
