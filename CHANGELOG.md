@@ -67,6 +67,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Files in the right pane say in plain words why they did not open (the link is down, the file is gone, no right to it)
+  and open by themselves once they can; an upload the link broke goes on by itself, and an edit of a document is not lost.
+- Several files handed over by one command each get their card; archives made on Windows show their names, and a resumed
+  download never joins two versions of a file.
+- The page stays quick: a PDF's text is laid out off the page, its place is kept when the size changes, what the agent
+  opens appears as its step ends, and an agent at work no longer keeps the browser busy.
 - A greeting or a hint the login shell prints (Ubuntu's note about sudo in a new home) is no longer taken for a part of
   the PATH, which made installed agents look missing.
 - The iOS build: the push plugin imports the Swift bridge by its real name, and the calls of a computer's window (the pane
