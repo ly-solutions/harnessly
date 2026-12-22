@@ -290,7 +290,8 @@ gets until it chooses; with `mode: locked` it cannot choose, and the screen show
 
 `env.app.boards` and `env.app.docs` are the platform's apps ([environment.md](environment.md#built-in-apps)), on by
 themselves while the hub has the address of their service. `off` turns the app off for everybody: it is not shown and gives
-the agents no tools. The machines still hold its package; `HUB_ENV_APPS=off` keeps both apps off the machines altogether.
+the agents no tools. A machine that has no package of it does not download one; a machine that has keeps it, for the day it is
+turned on again. `HUB_ENV_APPS=off` takes both apps off the machines altogether.
 
 ## Switches
 

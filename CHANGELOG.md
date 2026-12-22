@@ -130,6 +130,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- An app of the environment that is off for everybody, by the installation document or by the organization, is no longer
+  downloaded by machines that do not have it. Turned on, it is installed by the next setup; a machine that has it keeps it.
 - An export of a Sinopia deck no longer stands on a slide for good. A board that shows a dialog (`alert`, `confirm`) or
   crashes its page left the export waiting for an answer that never came: a dialog is answered now, a crash is known at
   once. A slide that gives no answer is tried once more in a fresh browser, and in about a minute the export ends and

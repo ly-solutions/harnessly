@@ -360,7 +360,9 @@ version from the same files is «уже стоит». A trusted app is never ins
 - **Off for the organization**: `source.off: true` (the item's form, «В организации» → «Выключено у всех») turns the
   app off for everybody, pinned or not. The machines get the change with the list, at once and without a setup run;
   the app stays installed with its settings and data, and is not listed: no item in «Приложения», no tools for the
-  agent, no views. Turned on again, it is back as it was. The service's own data and links to it are not touched.
+  agent, no views. A machine that does not hold it yet does not download it, and one that does looks for no new versions.
+  Turned on again, it is back as it was, or installed by the run that follows (a runtime of an earlier version downloads
+  the package either way). The service's own data and links to it are not touched.
 - **In the menu**: an app of the environment whose manifest targets `app` stands in the sidebar's «Приложения» for
   everybody, without turning it on in a chat; a person who turned it off for themselves does not see it there.
 
@@ -402,7 +404,8 @@ Like «Рекомендованное», the items and their entries (`builtin-e
   «Окружение», the item's card). It is the one thing an organization changes in the item: a name, a hint or an archive
   in the request answers 409 `built_in`. The choice is kept as a row of `org_features` (`env.app.boards`,
   `env.app.docs`; no row means what the installation says, else on), which is not one of the hub's flags and is not listed among them. The machines get
-  the item with `source.off`, so the app stays installed with its data and is not there for anybody.
+  the item with `source.off`, so the app is not there for anybody: it stays with its data where it was installed, and is not
+  downloaded where it was not.
 - **The installation** says it for all organizations with the same names under `features` of the
   [installation document](installation.md#flags) (or in `HUB_FEATURES_DEFAULT` and `HUB_FEATURES_FORCE`): `env.app.boards:
   off` is for an organization that has not chosen, `mode: locked` is for every one, and the organization's request to change

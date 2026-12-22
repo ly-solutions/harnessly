@@ -55,6 +55,9 @@ func (r *Runner) headsMoved(ctx context.Context, st *hubproto.EnvSetupState, all
 		}
 		switch {
 		case appFromURL(it, src):
+			if src.Off {
+				continue // its new versions are of nobody until it is turned on
+			}
 			every = min(every, appHeadsEvery)
 		case repoURLScript(it, src), packFromURL(it, src):
 		default:

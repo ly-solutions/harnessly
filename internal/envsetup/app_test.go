@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/ly-solutions/harnessly/internal/hubproto"
 )
@@ -122,5 +123,63 @@ func TestAnAppGetsTheInstallationsValues(t *testing.T) {
 	}
 	if s := f.step(run, "b2"); s.Status != hubproto.EnvSkipped || s.Message != "не настроено: у хаба нет адреса сервиса (boardsUrl)" {
 		t.Fatalf("b2: %+v", s)
+	}
+}
+
+// An app off for the whole organization is not downloaded; turned on it comes, turned off again it stays and is not
+// updated.
+func TestAnAppOffForEverybodyIsNotDownloaded(t *testing.T) {
+	head, lsExit, ls := "aaa", 0, 0
+	f, clock := headsFixture(t, &head, &lsExit, &ls)
+	apps := &fakeApps{installed: map[string]string{}, locked: map[string]bool{}}
+	f.r.Apps = apps
+	clones := 0
+	git := f.handle
+	f.handle = func(c Cmd) reply {
+		if c.Name == "git" && c.Args[0] == "clone" {
+			clones++
+			dir := c.Args[len(c.Args)-1]
+			_ = os.MkdirAll(filepath.Join(dir, "harnessly-app", "harnessly"), 0o755)
+			_ = os.WriteFile(filepath.Join(dir, "harnessly-app", "harnessly", "app.json"), []byte("{}"), 0o644)
+		}
+		return git(c)
+	}
+	list := func(off string) {
+		f.setList(hubproto.EnvItem{ItemID: "builtin-app-boards", Kind: hubproto.EnvKindApp, Name: "Доски", Layer: "org",
+			Source: json.RawMessage(`{"from":"repo","repoUrl":"https://git.example.org/boards","branch":"main","path":"harnessly-app"` + off + `}`)})
+	}
+	tick := func() hubproto.EnvApplied {
+		t.Helper()
+		f.r.Tick(context.Background())
+		st := f.r.readState()
+		if len(st.Items) != 1 || st.Items[0].Status != hubproto.EnvOK {
+			t.Fatalf("state: %+v", st.Items)
+		}
+		return st.Items[0]
+	}
+
+	list(`,"off":true`)
+	if it := tick(); clones != 0 || len(apps.installed) != 0 || it.Message != "выключено у всех: на машину не загружается" {
+		t.Fatalf("off: %d clones, installed %v, %+v", clones, apps.installed, it)
+	}
+	*clock = clock.Add(31 * time.Minute)
+	if tick(); clones != 0 || ls != 0 {
+		t.Fatalf("off, later: %d clones, %d looks at the branch", clones, ls)
+	}
+
+	list("")
+	if tick(); clones != 1 || !apps.Has("builtin-app-boards") {
+		t.Fatalf("on: %d clones, installed %v", clones, apps.installed)
+	}
+
+	list(`,"off":true`)
+	if it := tick(); it.Message != "выключено у всех: остаётся на машине, но не показывается" {
+		t.Fatalf("off again: %+v", it)
+	}
+	head = "bbb"
+	*clock = clock.Add(31 * time.Minute)
+	tick()
+	if last := apps.pruned[len(apps.pruned)-1]; clones != 1 || ls != 0 || !apps.Has("builtin-app-boards") || len(last) != 1 {
+		t.Fatalf("off again: %d clones, %d looks, installed %v, kept %v", clones, ls, apps.installed, last)
 	}
 }
