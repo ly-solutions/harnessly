@@ -89,6 +89,18 @@ All notable changes to this project are documented here. The format follows
   gets the reason. Local Yandex servers start with a renewed token.
 - Without an inbox app, events of mail, calendars and feeds no longer wait three days for it and warn of a loss.
 - A Linear link opens only on the connection of its own workspace.
+- A working agent is no longer stopped with «Ключ доступа к модели недействителен (401)» or a used-up limit because a
+  diff, a file or a command's output on its screen names a status and a retry, or an answer speaks of a limit: only the
+  CLI's own notice counts.
+- «Auto · GLM + Kimi»: a passing throttle rests a subscription for 20 seconds instead of 15 minutes, and when every one
+  rests the first to come back is asked and its own answer shown, instead of 503. After a restart the router still knows
+  which vendors answered in a chat.
+- Claude Code chats on an OpenAI-compatible provider keep working after harnessly restarts with GPT off or signed out:
+  their local proxy comes up again.
+- A stopped chat whose model the provider retired comes back on the model picked instead.
+- A chat on a second ChatGPT sign-in of Codex waits for its usage limit's reset and goes on by itself.
+- A fork starts on its chat's model and effort even when the CLI's list no longer has them.
+- A change of model or effort made while Plan, Fast or Ultracode waits for the agent no longer takes them back.
 - Beside a design or an app's space the agent's `open` no longer brings the shut right pane out over the screen the
   person is on: the tab waits behind with a dot.
 - An agent asked to write to a teammate's agent looks in `harnessly peers`: the harnessly MCP server's
