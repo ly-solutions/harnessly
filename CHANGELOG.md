@@ -234,7 +234,8 @@ All notable changes to this project are documented here. The format follows
 - The agent browser's panel no longer keeps the page at its old size, with an empty strip under it, when the size changed
   while a page was opening: Chrome sent no picture of the new size, so the panel asks for one.
 - The hidden card «Machine setup» stays hidden while the machine installs its tools; it came back with each one that got
-  ready.
+  ready. It is hidden on its own machine only, and comes back when an installed tool breaks.
+- «Browser settings…» of the agent browser opens the settings at the browser's part, not at the top of «Environment».
 - Opening a machine's address without `/agents` keeps the query of the link.
 - Exports of a Sinopia deck keep what the slides show. A PDF of a deck of seven slides and more no longer loses pages under
   the word "done"; a PowerPoint embeds whole fonts of the slides' weights (digits, % and quotes were missing) and shows a
