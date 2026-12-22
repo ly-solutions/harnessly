@@ -17,11 +17,17 @@ import { type Runtime, startRuntime } from './runtime';
 //
 // E2E_DISK_ROOT puts the runtime's home on a disk (the cache of a tmpfs cannot be let go); RESTART_TABS and RESTART_MB
 // change the size. The times are printed (restart-load: …) for the record.
+//
+// What is measured is waiting, and the page takes its own time to start: over two seconds on a slow machine with a trace
+// being written, though it waits for nothing. So that time is measured first, by the same browser with every machine up;
+// 2 s is the limit where the page is quick, and where it is not, a machine that is away may add no more than ADDED_MS.
 
 const PASSWORD = 'correct horse';
 const TABS = Number(process.env.RESTART_TABS ?? 120);
 const MB = Number(process.env.RESTART_MB ?? 3);
 const LIMIT_MS = 2000;
+// Less than the page's shortest wait for a machine (BOOT_WAIT_MS of app/lib/boot-start.ts, 1.5 s), so none can hide in it.
+const ADDED_MS = 1250;
 // How long a measured load is waited for (a runtime before the fix took minutes; its time is printed all the same).
 const WAIT_MS = Number(process.env.RESTART_WAIT_MS ?? 30_000);
 const title = (i: number) => `Restart chat ${String(i).padStart(3, '0')}`;
@@ -133,6 +139,22 @@ async function listShown(page: Page, url: string, pattern: RegExp, limitMs: numb
   return loaded;
 }
 
+/** The page's own time from the address to the list with nothing to wait for: the middle one of three loads. `next`
+ * gives the page of each. */
+async function ownTime(url: string, next: () => Promise<Page>): Promise<number> {
+  const times: number[] = [];
+  for (let i = 0; i < 3; i++) {
+    const page = await next();
+    const from = Date.now();
+    await listShown(page, url, /Restart chat \d+/, WAIT_MS);
+    times.push(Date.now() - from);
+  }
+  return times.sort((a, b) => a - b)[1]!;
+}
+
+/** The most a load may take on this machine (see the head of the file). */
+const limitFor = (own: number) => Math.max(LIMIT_MS, own + ADDED_MS);
+
 /** A browser that keeps nothing but the session. */
 const freshContext = (browser: Browser) =>
   browser.newContext({ storageState: { cookies: session, origins: [] } });
@@ -181,14 +203,15 @@ test('a runtime with 100+ tabs restarts: the first screen and the chat list with
 }) => {
   test.setTimeout(10 * 60_000);
   const { context, page } = await prepare(browser);
+  const own = await ownTime(rt.url, async () => page);
   // The page keeps the list it had (IndexedDB); the runtime is stopped with its tmux server, as a reboot does.
   const spawned = await rt.restart(() => dropCache(rt.home));
   const loaded = await listShown(page, rt.url, /Restart chat \d+/, WAIT_MS);
   const listMs = Date.now() - spawned;
   console.log(
-    `restart-load: ${TABS} tabs × ${MB} MB, list shown ${listMs} ms after the start (the page loaded at ${loaded - spawned} ms)`,
+    `restart-load: ${TABS} tabs × ${MB} MB, list shown ${listMs} ms after the start (the page loaded at ${loaded - spawned} ms; ${own} ms with the runtime up)`,
   );
-  expect(listMs).toBeLessThan(LIMIT_MS);
+  expect(listMs).toBeLessThan(limitFor(own));
   await context.close();
   expect(files.length).toBe(TABS);
 });
@@ -224,8 +247,16 @@ test('one of two machines is off and the cluster has not noticed: the first scre
     .slice(0, 5)
     .map((c, i) => ({ ...c, id: `tab-off${i}`, title: `Off machine chat ${i}`, machineId: 'machine-off' }));
 
-  const context = await freshContext(browser);
   await seedContext.close();
+  const up: BrowserContext[] = [];
+  const own = await ownTime(rt.url, async () => {
+    await up.at(-1)?.close();
+    up.push(await freshContext(browser));
+    return up.at(-1)!.newPage();
+  });
+  await up.at(-1)?.close();
+
+  const context = await freshContext(browser);
   const page = await context.newPage();
   // The person's machines: the home one first, switched off (nothing behind it answers), then this runtime.
   await page.route(/\/api\/v2\/machines(\?|$)/, async (route) => {
@@ -273,8 +304,10 @@ test('one of two machines is off and the cluster has not noticed: the first scre
   const liveMs = Date.now() - started;
   await expect(page.locator('.hx-sidebar').getByText('Off machine chat 0')).toBeVisible({ timeout: WAIT_MS });
   const offMs = Date.now() - started;
-  console.log(`restart-load: home machine off, live chats ${liveMs} ms, the off machine's chats ${offMs} ms`);
-  expect(liveMs).toBeLessThan(LIMIT_MS);
-  expect(offMs).toBeLessThan(LIMIT_MS);
+  console.log(
+    `restart-load: home machine off, live chats ${liveMs} ms, the off machine's chats ${offMs} ms (${own} ms with every machine up)`,
+  );
+  expect(liveMs).toBeLessThan(limitFor(own));
+  expect(offMs).toBeLessThan(limitFor(own));
   await context.close();
 });
