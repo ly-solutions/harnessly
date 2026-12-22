@@ -38,6 +38,10 @@ plain page that answers 200. The context path is found by cutting the link befor
 (`https://h/jira/browse/X-1` → `https://h/jira`). Anonymous requests are shared between products and capped at 12 s per
 link; addresses of cloud metadata services (169.254.0.0/16) are refused.
 
+A Linear link belongs to the connection of its own workspace (`linear.app/<workspace>/…`): workspaces repeat each
+other's keys, so another workspace's connection does not open it. The workspace comes from the account that signed in, at
+connecting and at every check.
+
 The answer names the sign-in methods in the order the page offers them (an API token with an email for Atlassian
 Cloud, a personal access token, a login and password for old Server versions, …), with the address where the token is
 created on that very instance.
@@ -46,6 +50,7 @@ created on that very instance.
 
 - `connections.json` in the runtime's data folder: product, address, version, sign-in method, the non-secret login, who
   the credentials signed in as, the state of the last check, which connection is primary. No credential.
+  A spent rate limit (GitHub also says it with a 403) is `unreachable`, never `denied`: the token is good.
 - The credentials: in [the safe](safe.md) as the secret `conn-<id>`, encrypted with the machine's key. Each read is
   recorded in the safe as a use by «connection <name>».
 - A command gets no value of them: `harnessly secret run` and `secret file` refuse the credentials of connections,

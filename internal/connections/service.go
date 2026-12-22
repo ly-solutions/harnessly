@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -291,10 +292,12 @@ func (s *Service) Connect(ctx context.Context, in ConnectInput) (Conn, error) {
 			c.Name = u.Host
 		}
 	}
-	me, err := p.Open(c, cred, s.http).Me(ctx)
+	cl := p.Open(c, cred, s.http)
+	me, err := cl.Me(ctx)
 	if err != nil {
 		return Conn{}, err
 	}
+	c.Extra = withFacts(ctx, cl, c.Extra)
 	c.Me, c.State, c.CheckedAt, c.UpdatedAt = me, "ok", now, now
 	if me != nil {
 		c.AccountID = me.ID
@@ -570,6 +573,30 @@ func (s *Service) Open(c Conn) (Client, error) {
 	return p.Open(c, cred, s.http), nil
 }
 
+// factsSource is a client that learns the connection's product facts (Conn.Extra) from the signed-in account, where the
+// pasted address says nothing or something else.
+type factsSource interface {
+	Facts(ctx context.Context) (map[string]string, error)
+}
+
+// withFacts is extra with what the account says; extra itself when it says nothing.
+func withFacts(ctx context.Context, cl Client, extra map[string]string) map[string]string {
+	f, ok := cl.(factsSource)
+	if !ok {
+		return extra
+	}
+	facts, err := f.Facts(ctx)
+	if err != nil || len(facts) == 0 {
+		return extra
+	}
+	out := maps.Clone(extra)
+	if out == nil {
+		out = map[string]string{}
+	}
+	maps.Copy(out, facts)
+	return out
+}
+
 // Check signs in again and keeps the result.
 func (s *Service) Check(ctx context.Context, id string) (Conn, error) {
 	c, err := s.Get(id)
@@ -588,15 +615,19 @@ func (s *Service) Check(ctx context.Context, id string) (Conn, error) {
 			state = "unreachable"
 		}
 	}
+	extra := c.Extra
+	if state == "ok" {
+		extra = withFacts(ctx, cl, extra)
+	}
 	if c.Env {
-		c.State, c.CheckedAt = state, s.now().UTC()
+		c.Extra, c.State, c.CheckedAt = extra, state, s.now().UTC()
 		if me != nil {
 			c.Me = me
 		}
 		return c, nil
 	}
 	return s.update(id, false, func(x *Conn) error {
-		x.State, x.CheckedAt = state, s.now().UTC()
+		x.Extra, x.State, x.CheckedAt = extra, state, s.now().UTC()
 		if me != nil {
 			x.Me = me
 		}

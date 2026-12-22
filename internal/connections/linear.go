@@ -69,12 +69,16 @@ func (linearProvider) Open(conn Conn, cred Credentials, h *HTTP) Client {
 	return &linearClient{conn: conn, token: strings.TrimSpace(cred[FieldToken]), h: h, api: api}
 }
 
-// Link implements Provider: linear.app/<workspace>/issue/ABC-12[/slug].
-func (linearProvider) Link(_ Conn, u *url.URL) (LinkTarget, bool) {
+// Link implements Provider: linear.app/<workspace>/issue/ABC-12[/slug]. Workspaces share the host and repeat each other's
+// keys, so the link of another workspace is not the connection's; one that knows no workspace takes any.
+func (linearProvider) Link(conn Conn, u *url.URL) (LinkTarget, bool) {
 	if !strings.EqualFold(u.Hostname(), "linear.app") {
 		return LinkTarget{}, false
 	}
 	segs := strings.Split(strings.Trim(u.Path, "/"), "/")
+	if ws := conn.Extra["workspace"]; ws != "" && !strings.EqualFold(ws, segs[0]) {
+		return LinkTarget{}, false
+	}
 	if len(segs) >= 3 && segs[1] == "issue" && linearKeyRe.MatchString(segs[2]) {
 		return LinkTarget{Kind: "issue", Key: strings.ToUpper(segs[2])}, true
 	}
@@ -224,6 +228,19 @@ func (c *linearClient) Me(ctx context.Context) (*Person, error) {
 		return nil, err
 	}
 	return out.Viewer.person(), nil
+}
+
+// Facts implements factsSource: the workspace the key belongs to, whatever address the person pasted.
+func (c *linearClient) Facts(ctx context.Context) (map[string]string, error) {
+	var out struct {
+		Organization struct {
+			URLKey string `json:"urlKey"`
+		} `json:"organization"`
+	}
+	if err := c.gql(ctx, "query { organization { urlKey } }", nil, &out); err != nil || out.Organization.URLKey == "" {
+		return nil, err
+	}
+	return map[string]string{"workspace": out.Organization.URLKey}, nil
 }
 
 // Projects implements IssueSource: Linear's teams.
