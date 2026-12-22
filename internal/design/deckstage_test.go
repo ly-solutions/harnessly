@@ -278,6 +278,93 @@ func TestCancelRoutes(t *testing.T) {
 	}
 }
 
+func TestCancelLeavesTheExportToThoseWhoStillWait(t *testing.T) {
+	l := testDeckLibrary(t)
+	fakeExporter(t, DeckExportHTML, DeckExporter{Ext: "html", Run: func(ctx context.Context, run DeckExportRun) error {
+		<-ctx.Done()
+		return ctx.Err()
+	}})
+	a := &API{L: l, Session: func(*http.Request) bool { return true }, CLIToken: func(*http.Request) bool { return true },
+		Person:     func(r *http.Request) string { return r.Header.Get("Test-Person") },
+		APIRefusal: func(*http.Request) (int, any, http.Header, bool) { return 0, nil, nil, false }}
+	page := func(person, fields string) DeckExportJob {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/x", strings.NewReader(`{"artifact":"demo",`+fields+`}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Test-Person", person)
+		var j DeckExportJob
+		raw, _ := a.DeckExport(req).Body.(json.RawMessage)
+		if err := json.Unmarshal(raw, &j); err != nil || j.ID == "" {
+			t.Fatalf("%s: %v", raw, err)
+		}
+		return j
+	}
+	command := func(fields string) DeckExportJob {
+		t.Helper()
+		var got struct{ Job DeckExportJob }
+		req := httptest.NewRequest(http.MethodPost, "/x", strings.NewReader(`{"project":"demo",`+fields+`}`))
+		req.Header.Set("Content-Type", "application/json")
+		raw, _ := a.CLIExport(req).Body.(json.RawMessage)
+		if err := json.Unmarshal(raw, &got); err != nil || got.Job.ID == "" {
+			t.Fatalf("%s: %v", raw, err)
+		}
+		return got.Job
+	}
+	board := l.ReadArtifact("demo").Boards[0]
+	ref := board.ID
+	if ref == "" {
+		ref = board.Path
+	}
+	start, startCLI := `"format":"html","board":"`+ref+`"`, `"format":"html","page":"One","waiter":"w1"`
+	stop := func(j DeckExportJob) string { return `"cancel":true,"job":"` + j.ID + `"` }
+
+	// Two people and a command wait for one job: it stops when the last of them needs it no more.
+	first, second, third := page("a@x.io", start), page("b@x.io", start), command(startCLI)
+	page("a@x.io", start) // a second page of the same person is the same person
+	if second.ID != first.ID || third.ID != first.ID {
+		t.Fatalf("jobs %s, %s, %s", first.ID, second.ID, third.ID)
+	}
+	if j := page("b@x.io", stop(first)); j.Canceled || j.State == DeckJobFailed {
+		t.Fatalf("one of them stopped it for all: %+v", j)
+	}
+	if j := command(stop(first) + `,"waiter":"w1"`); j.Canceled {
+		t.Fatalf("the command stopped it for the page: %+v", j)
+	}
+	if j := page("a@x.io", stop(first)); !j.Canceled || j.State != DeckJobFailed {
+		t.Fatalf("the last one did not stop it: %+v", j)
+	}
+
+	// Whoever closed the page without a word is not waited for, one that still asks is.
+	left := page("a@x.io", start)
+	page("b@x.io", start)
+	s := l.deckJobs()
+	longAgo := func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		j := s.jobs[jobKey("demo", left.ID)]
+		for who := range j.waiters {
+			j.waiters[who] = time.Now().Add(-2 * deckWaiterGone)
+		}
+	}
+	longAgo()
+	ask := httptest.NewRequest(http.MethodGet, "/x?artifact=demo&job="+left.ID, nil)
+	ask.Header.Set("Test-Person", "a@x.io")
+	a.DeckExport(ask)
+	if j := page("b@x.io", stop(left)); j.Canceled {
+		t.Fatalf("stopped under one who asks about it: %+v", j)
+	}
+	page("b@x.io", start)
+	longAgo()
+	if j := page("b@x.io", stop(left)); !j.Canceled {
+		t.Fatalf("it runs for one who is gone: %+v", j)
+	}
+
+	// A command told to stop an export by its name stops it, whoever waits.
+	if j := command(stop(page("a@x.io", start))); !j.Canceled {
+		t.Fatalf("--cancel did not stop it: %+v", j)
+	}
+}
+
 func TestStoppedFFmpegIsGoneAtOnce(t *testing.T) {
 	sleep, err := exec.LookPath("sleep")
 	if err != nil {

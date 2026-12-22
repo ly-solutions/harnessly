@@ -1662,7 +1662,7 @@ func (q renderQueue) Works() bool { return q.s.Works() }
 
 func (q renderQueue) RunWork(ctx context.Context, kind string, j designaccess.RenderJob) (designaccess.Work, error) {
 	wk, err := q.s.Run(ctx, designrender.Job{SpaceID: j.SpaceID, MachineID: j.MachineID, OwnerID: j.OwnerID, Prefix: j.Prefix,
-		Project: j.Project, Board: j.Board, Kind: kind, Rev: j.Rev})
+		Project: j.Project, Board: j.Board, Kind: kind, Rev: j.Rev, Who: j.Who})
 	return accessWork(wk), err
 }
 
@@ -1676,8 +1676,13 @@ func (q renderQueue) WorkOf(ctx context.Context, spaceID, project, kind, id stri
 	return accessWork(wk), ok, err
 }
 
-func (q renderQueue) CancelWork(ctx context.Context, spaceID, project, kind, id string) (designaccess.Work, bool, error) {
-	wk, ok, err := q.s.Cancel(ctx, spaceID, project, kind, id)
+func (q renderQueue) FollowWork(ctx context.Context, spaceID, project, kind, id, who string) (designaccess.Work, bool, error) {
+	wk, ok, err := q.s.Follow(ctx, spaceID, project, kind, id, who)
+	return accessWork(wk), ok, err
+}
+
+func (q renderQueue) CancelWork(ctx context.Context, spaceID, project, kind, id, who string) (designaccess.Work, bool, error) {
+	wk, ok, err := q.s.Cancel(ctx, spaceID, project, kind, id, who)
 	return accessWork(wk), ok, err
 }
 

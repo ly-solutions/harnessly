@@ -30,7 +30,8 @@ All notable changes to this project are documented here. The format follows
 
 - An export of a Sinopia deck says which slide of how many it is at and has «Cancel»: the job, its browser and ffmpeg stop
   at once, no half file is left and the next export starts. `harnessly design export` prints the slide, stops the export
-  on Ctrl-C, and `--cancel <export>` stops one started elsewhere. Every format shows the note of what its file goes
+  on Ctrl-C, and `--cancel <export>` stops one started elsewhere. An export two people wait for goes on until neither needs
+  it. Every format shows the note of what its file goes
   without; a deck's PPTX, HTML and archives finished without it.
   The same holds for an export the hub's render worker runs while the project's machine is off.
 - Presentations of Sinopia start from slide layouts chosen by what a slide says, with type sizes, real fonts and a palette

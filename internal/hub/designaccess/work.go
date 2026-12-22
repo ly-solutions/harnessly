@@ -44,7 +44,10 @@ type WorkQueue interface {
 	RunWork(ctx context.Context, kind string, j RenderJob) (Work, error)
 	LastWork(ctx context.Context, spaceID, project, kind string) (Work, bool, error)
 	WorkOf(ctx context.Context, spaceID, project, kind, id string) (Work, bool, error)
-	CancelWork(ctx context.Context, spaceID, project, kind, id string) (Work, bool, error)
+	// FollowWork is WorkOf for a person who waits for the work (RenderJob.Who); CancelWork is such a person leaving it:
+	// it stops when nobody else waits for it.
+	FollowWork(ctx context.Context, spaceID, project, kind, id, who string) (Work, bool, error)
+	CancelWork(ctx context.Context, spaceID, project, kind, id, who string) (Work, bool, error)
 	OpenResult(ctx context.Context, spaceID, sha string) (io.ReadCloser, error)
 }
 
@@ -145,7 +148,7 @@ func (s *Service) serveWork(w http.ResponseWriter, r *http.Request, u store.User
 		return true
 	}
 	w.Header().Set("X-Harnessly-From", "store")
-	j := RenderJob{SpaceID: m.SpaceID, MachineID: m.ID, OwnerID: m.CreatedBy, Prefix: prefix, Project: project}
+	j := RenderJob{SpaceID: m.SpaceID, MachineID: m.ID, OwnerID: m.CreatedBy, Prefix: prefix, Project: project, Who: u.ID}
 	switch route {
 	case "library/check":
 		if post {
@@ -374,12 +377,12 @@ func exportValue(wk Work) map[string]any {
 }
 
 func (s *Service) cancelExport(w http.ResponseWriter, r *http.Request, q WorkQueue, j RenderJob, id string) {
-	wk, ok, err := q.CancelWork(r.Context(), j.SpaceID, j.Project, WorkExport, id)
+	wk, ok, err := q.CancelWork(r.Context(), j.SpaceID, j.Project, WorkExport, id, j.Who)
 	s.answerExport(w, wk, ok, err)
 }
 
 func (s *Service) exportJob(w http.ResponseWriter, r *http.Request, q WorkQueue, j RenderJob, id string) {
-	wk, ok, err := q.WorkOf(r.Context(), j.SpaceID, j.Project, WorkExport, id)
+	wk, ok, err := q.FollowWork(r.Context(), j.SpaceID, j.Project, WorkExport, id, j.Who)
 	s.answerExport(w, wk, ok, err)
 }
 

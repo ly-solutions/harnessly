@@ -2,6 +2,7 @@ package hlcli
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -45,7 +46,7 @@ func (c *cli) designExport(args []string) error {
 		if len(f.pos) != 1 || len(on) > 0 {
 			return usageErr("design export <project> --cancel <export>")
 		}
-		job, err := c.cancelExport(f.pos[0], id)
+		job, err := c.cancelExport(f.pos[0], id, "")
 		if err != nil {
 			return err
 		}
@@ -65,7 +66,9 @@ func (c *cli) designExport(args []string) error {
 	if len(f.pos) < 1 || len(f.pos) > 2 || (format == "html") != (len(f.pos) == 2) {
 		return usageErr("design export <project> <page> | design export <project> --zip|--all [--no-deliver] | design export <project> --cancel <export>")
 	}
-	body := map[string]any{"project": f.pos[0], "format": format}
+	// The export may be one the person's page waits for too: the command leaves it under a name of its own.
+	waiter := rand.Text()
+	body := map[string]any{"project": f.pos[0], "format": format, "waiter": waiter}
 	if len(f.pos) == 2 {
 		body["page"] = f.pos[1]
 	}
@@ -82,7 +85,7 @@ func (c *cli) designExport(args []string) error {
 	if out.Path == "" && (out.Job.State == "queued" || out.Job.State == "running") {
 		say("export %s has started; Ctrl-C or \"design export %s --cancel %s\" stops it\n", out.Job.ID, f.pos[0], out.Job.ID)
 	}
-	// Whoever stops the command stops the export: nobody is left to take its file.
+	// Whoever stops the command stops the export, unless somebody else waits for its file.
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	deadline, slide := time.Now().Add(exportWait), 0
@@ -104,16 +107,18 @@ func (c *cli) designExport(args []string) error {
 			say("slide %d of %d\n", slide, out.Job.Slides)
 		}
 		if time.Now().After(deadline) {
-			_, _ = c.cancelExport(f.pos[0], out.Job.ID)
+			_, _ = c.cancelExport(f.pos[0], out.Job.ID, waiter)
 			return usageErr("the export did not finish in %s", exportWait)
 		}
 		select {
 		case <-time.After(exportPoll):
 		case <-ctx.Done():
-			_, _ = c.cancelExport(f.pos[0], out.Job.ID)
+			if left, err := c.cancelExport(f.pos[0], out.Job.ID, waiter); err == nil && (left.Job.State == "queued" || left.Job.State == "running") {
+				return usageErr("the export goes on: somebody else waits for it")
+			}
 			return usageErr("the export is stopped")
 		}
-		raw, err = c.request(http.MethodGet, designExportPath, url.Values{"project": {f.pos[0]}, "job": {out.Job.ID}}, nil)
+		raw, err = c.request(http.MethodGet, designExportPath, url.Values{"project": {f.pos[0]}, "job": {out.Job.ID}, "waiter": {waiter}}, nil)
 		if err != nil {
 			return err
 		}
@@ -132,9 +137,13 @@ func (c *cli) designExport(args []string) error {
 	return c.deliver([]string{out.Path})
 }
 
-// cancelExport stops an export and answers it as it is then.
-func (c *cli) cancelExport(project, id string) (out exportAnswer, err error) {
-	raw, err := c.request(http.MethodPost, designExportPath, nil, map[string]any{"project": project, "job": id, "cancel": true})
+// cancelExport stops an export and answers it as it is then; a waiter stops it only when nobody else waits for it.
+func (c *cli) cancelExport(project, id, waiter string) (out exportAnswer, err error) {
+	body := map[string]any{"project": project, "job": id, "cancel": true}
+	if waiter != "" {
+		body["waiter"] = waiter
+	}
+	raw, err := c.request(http.MethodPost, designExportPath, nil, body)
 	if err == nil {
 		err = json.Unmarshal(raw, &out)
 	}

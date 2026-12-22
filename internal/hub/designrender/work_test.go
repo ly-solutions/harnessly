@@ -177,10 +177,10 @@ func TestExportSaysItsSlideAndIsStopped(t *testing.T) {
 	if got, _, _ := s.WorkOf(ctx, "sp", "p1", KindExport, j.ID); got.Slide != 4 || got.Slides != 35 {
 		t.Fatalf("at: %+v", got)
 	}
-	if _, ok, _ := s.Cancel(ctx, "other", "p1", KindExport, j.ID); ok {
+	if _, ok, _ := s.Cancel(ctx, "other", "p1", KindExport, j.ID, "u1"); ok {
 		t.Fatal("another space stopped the export")
 	}
-	stopped, ok, err := s.Cancel(ctx, "sp", "p1", KindExport, j.ID)
+	stopped, ok, err := s.Cancel(ctx, "sp", "p1", KindExport, j.ID, "u1")
 	if err != nil || !ok || stopped.State != "failed" || !stopped.Canceled {
 		t.Fatalf("cancel: %+v %v %v", stopped, ok, err)
 	}
@@ -202,8 +202,66 @@ func TestExportSaysItsSlideAndIsStopped(t *testing.T) {
 		t.Fatalf("done: %d %s", rec.Code, rec.Body)
 	}
 	// One that is done stays done, and is not stopped any more.
-	if done, _, _ := s.Cancel(ctx, "sp", "p1", KindExport, again.ID); done.State != "done" || done.Canceled || done.Slides != 0 {
+	if done, _, _ := s.Cancel(ctx, "sp", "p1", KindExport, again.ID, "u1"); done.State != "done" || done.Canceled || done.Slides != 0 {
 		t.Fatalf("cancel of a done export: %+v", done)
+	}
+}
+
+// Two people who ask for the same export wait for one job: it is stopped when neither needs it.
+func TestExportIsStoppedByTheLastWhoWaitsForIt(t *testing.T) {
+	s, _, _ := workSetup(t)
+	ctx := context.Background()
+	now := time.UnixMilli(1_764_000_000_000)
+	s.now = func() time.Time { return now }
+	ask := func(who string) Work {
+		t.Helper()
+		j := workJob(KindExport, "pptx\n\n")
+		j.Who = who
+		wk, err := s.Run(ctx, j)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return wk
+	}
+	leave := func(id, who string) Work {
+		t.Helper()
+		wk, ok, err := s.Cancel(ctx, "sp", "p1", KindExport, id, who)
+		if err != nil || !ok {
+			t.Fatalf("cancel: %v %v", ok, err)
+		}
+		return wk
+	}
+	first := ask("ann")
+	if second := ask("bob"); second.ID != first.ID {
+		t.Fatalf("two jobs: %s, %s", first.ID, second.ID)
+	}
+	if wk := leave(first.ID, "bob"); wk.Canceled || wk.State != "queued" {
+		t.Fatalf("bob stopped it for ann: %+v", wk)
+	}
+	if wk := leave(first.ID, "ann"); !wk.Canceled || wk.State != "failed" {
+		t.Fatalf("nobody waits: %+v", wk)
+	}
+	// Whoever is silent for long is gone, whoever asks about the export is there.
+	next := ask("ann")
+	if next.ID == first.ID || next.State != "queued" {
+		t.Fatalf("a new one: %+v", next)
+	}
+	now = now.Add(waiterGone - time.Second)
+	if _, ok, err := s.Follow(ctx, "sp", "p1", KindExport, next.ID, "ann"); !ok || err != nil {
+		t.Fatalf("follow: %v %v", ok, err)
+	}
+	ask("bob")
+	now = now.Add(waiterHeard)
+	if wk := leave(next.ID, "bob"); wk.Canceled {
+		t.Fatalf("stopped under ann: %+v", wk)
+	}
+	if _, _, err := s.Follow(ctx, "sp", "p1", KindExport, next.ID, "bob"); err != nil {
+		t.Fatal(err)
+	}
+	ask("bob")
+	now = now.Add(waiterGone - time.Second)
+	if wk := leave(next.ID, "bob"); !wk.Canceled {
+		t.Fatalf("it runs for one who is gone: %+v", wk)
 	}
 }
 

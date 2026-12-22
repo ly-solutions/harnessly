@@ -88,6 +88,8 @@ type Job struct {
 	// Path is the address the worker opens on the hub, relative to it: the board in the store under a key of the
 	// project's owner, minted when the job is claimed.
 	Path string `json:"path"`
+	// Who is the person that waits for a check or an export (Cancel).
+	Who string `json:"-"`
 }
 
 // Locate is the hub's address of a job's board under a live key of its owner, relative to the hub; "" when it cannot

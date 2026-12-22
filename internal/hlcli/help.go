@@ -318,7 +318,8 @@ DESIGN PROJECTS
   harnessly design export <project> --zip|--all [--no-deliver]
                                     the project as a zip (--zip: project/, --all: with meta/), handed to the person
   harnessly design export <project> --cancel <export>
-                                    stop an export that is still being made (its id is printed when it starts); Ctrl-C does the same
+                                    stop an export that is still being made (its id is printed when it starts), for all who wait for it;
+                                    Ctrl-C stops the export of this command unless somebody else waits for it
   harnessly design kit install ID VERSION TARBALL|URL    install a UI kit version for boards ("help design kit")
   harnessly design kit list                              the installed kits
   harnessly design kit init FOLDER --id ID --namespace NS  start a kit that already passes the check

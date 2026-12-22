@@ -81,8 +81,10 @@ export ends and names the slide. A browser that does not start at all is said as
 `harnessly doctor render` shows why.
 
 While an export runs the page says which slide it is at, and «Cancel» stops it at once: its browser and ffmpeg go, no
-half file stays, and the next export starts. In a terminal Ctrl-C stops the export of `harnessly design export`, and
-`harnessly design export <project> --cancel <export>` stops one started elsewhere.
+half file stays, and the next export starts. In a terminal Ctrl-C stops the export of `harnessly design export`. People who
+ask for the same file at once wait for one export: «Cancel» and Ctrl-C leave it running while somebody else waits for it
+(a page closed two minutes ago does not count). `harnessly design export <project> --cancel <export>` stops an export
+started elsewhere for everybody; a page that still waits says that it was stopped.
 
 ## For a team
 

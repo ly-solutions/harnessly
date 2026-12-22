@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -24,6 +25,7 @@ type workQueue struct {
 	jobs    []Work
 	kinds   []string
 	asked   []RenderJob
+	who     []string // who followed and who canceled
 	results map[string][]byte
 }
 
@@ -66,8 +68,16 @@ func (q *workQueue) WorkOf(_ context.Context, _, _ string, kind, id string) (Wor
 	return Work{}, false, nil
 }
 
-func (q *workQueue) CancelWork(ctx context.Context, spaceID, project, kind, id string) (Work, bool, error) {
+func (q *workQueue) FollowWork(ctx context.Context, spaceID, project, kind, id, who string) (Work, bool, error) {
 	q.mu.Lock()
+	q.who = append(q.who, "follow "+who)
+	q.mu.Unlock()
+	return q.WorkOf(ctx, spaceID, project, kind, id)
+}
+
+func (q *workQueue) CancelWork(ctx context.Context, spaceID, project, kind, id, who string) (Work, bool, error) {
+	q.mu.Lock()
+	q.who = append(q.who, "cancel "+who)
 	for i := range q.jobs {
 		if q.kinds[i] == kind && q.jobs[i].ID == id && (q.jobs[i].State == "queued" || q.jobs[i].State == "claimed") {
 			q.jobs[i].State, q.jobs[i].Error, q.jobs[i].Canceled = "failed", "canceled", true
@@ -260,6 +270,10 @@ func TestExportOnTheWorkerIsFollowedAndStopped(t *testing.T) {
 	w, ok := post("?job="+id, `{"artifact":"plan","job":"`+id+`","cancel":true}`)
 	if !ok || w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"canceled":true`) || !strings.Contains(w.Body.String(), `"state":"failed"`) {
 		t.Fatalf("cancel: %d %s", w.Code, w.Body)
+	}
+	// The person who asked is the one who follows and leaves the export: others may wait for it too.
+	if me := r.strangeU.ID; me == "" || q.asked[0].Who != me || !slices.Equal(q.who, []string{"follow " + me, "cancel " + me}) {
+		t.Fatalf("asked by %q, then %q", q.asked[0].Who, q.who)
 	}
 	// What the finished file goes without is told as the machine tells it.
 	q.jobs[0].State, q.jobs[0].Canceled, q.jobs[0].Note = "done", false, "«Цены» без шрифта"

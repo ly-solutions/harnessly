@@ -30,6 +30,9 @@ const (
 	deckJobTTL     = 24 * time.Hour
 	deckJobTimeout = 40 * time.Minute
 	deckJobKeep    = 200
+	// deckWaiterGone is how long a waiter may be silent: a page asks about its export every second, one in the background
+	// once a minute.
+	deckWaiterGone = 2 * time.Minute
 )
 
 // deckJob is a job as kept: the answer's shape plus what the runner needs.
@@ -45,6 +48,8 @@ type deckJob struct {
 	made     time.Time
 	// stop ends the job: its browser, its ffmpeg and its place in the line go.
 	stop context.CancelCauseFunc
+	// waiters are those who asked for the job and may leave it, by when each was last heard.
+	waiters map[string]time.Time
 	// What the note is made of.
 	lacks []deckLacks
 	notes []string
@@ -153,10 +158,11 @@ func (l *Library) StartDeckExport(artifact string, format DeckExportFormat, rec 
 
 // StartBoardExport is StartDeckExport of one board ("" for every board).
 func (l *Library) StartBoardExport(artifact string, format DeckExportFormat, rec, board string, publish bool) (DeckExportJob, error) {
-	return l.startExport(artifact, format, rec, board, nil, publish)
+	return l.startExport(artifact, format, rec, board, nil, publish, "")
 }
 
-func (l *Library) startExport(artifact string, format DeckExportFormat, rec, board string, view *BoardView, publish bool) (DeckExportJob, error) {
+// startExport also counts who as one that waits for the job (LeaveDeckExport); "" is nobody.
+func (l *Library) startExport(artifact string, format DeckExportFormat, rec, board string, view *BoardView, publish bool, who string) (DeckExportJob, error) {
 	exp, ok := DeckExporterOf(format)
 	if !ok {
 		return DeckExportJob{}, fmt.Errorf("%s: %s", locale.Pick("This format is not built yet", "Этот формат ещё не готов"), format)
@@ -167,6 +173,7 @@ func (l *Library) startExport(artifact string, format DeckExportFormat, rec, boa
 	for _, j := range s.jobs {
 		if view == nil && j.view == nil && j.artifact == artifact && j.Format == format && j.rec == rec && j.board == board && (j.State == DeckJobQueued || j.State == DeckJobRunning) {
 			j.publish = j.publish || publish
+			j.awaited(who)
 			snap := j.snapshot()
 			s.mu.Unlock()
 			return snap, nil
@@ -176,7 +183,9 @@ func (l *Library) startExport(artifact string, format DeckExportFormat, rec, boa
 	j := &deckJob{
 		DeckExportJob: DeckExportJob{ID: id, Format: format, Board: board, State: DeckJobQueued, At: time.Now().UTC().Format(time.RFC3339)},
 		artifact:      artifact, rec: rec, board: board, view: view, publish: publish, ext: exp.Ext, made: time.Now(),
+		waiters: map[string]time.Time{},
 	}
+	j.awaited(who)
 	for _, need := range exp.Needs {
 		if err := l.deckBinary(need); err != nil {
 			msg := err.Error()
@@ -217,6 +226,45 @@ func (l *Library) DeckExportJobOf(artifact, id string) (DeckExportJob, string, b
 	return j.snapshot(), j.path, true
 }
 
+// awaited counts who among those who wait for the job; the lock is held.
+func (j *deckJob) awaited(who string) {
+	if who != "" {
+		j.waiters[who] = time.Now()
+	}
+}
+
+// deckExportHeard notes that a waiter of a job still asks about it.
+func (l *Library) deckExportHeard(artifact, id, who string) {
+	s := l.deckJobs()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if j := s.jobs[jobKey(artifact, id)]; j != nil {
+		if _, waits := j.waiters[who]; waits {
+			j.awaited(who)
+		}
+	}
+}
+
+// LeaveDeckExport is a waiter that needs a job no more: the job stops, unless somebody else waits for it. It gives the
+// job as it is then; false when the machine does not know it.
+func (l *Library) LeaveDeckExport(artifact, id, who string) (DeckExportJob, bool) {
+	s := l.deckJobs()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	j := s.jobs[jobKey(artifact, id)]
+	if j == nil {
+		return DeckExportJob{}, false
+	}
+	delete(j.waiters, who)
+	for _, heard := range j.waiters {
+		if time.Since(heard) < deckWaiterGone {
+			return j.snapshot(), true
+		}
+	}
+	j.cancel()
+	return j.snapshot(), true
+}
+
 // CancelDeckExport stops a job that waits or runs, for everybody who waits for it, and gives the job as it is then: a
 // finished one stays as it finished. false when the machine does not know it.
 func (l *Library) CancelDeckExport(artifact, id string) (DeckExportJob, bool) {
@@ -227,11 +275,16 @@ func (l *Library) CancelDeckExport(artifact, id string) (DeckExportJob, bool) {
 	if j == nil {
 		return DeckExportJob{}, false
 	}
+	j.cancel()
+	return j.snapshot(), true
+}
+
+// cancel stops a job that waits or runs; the lock is held.
+func (j *deckJob) cancel() {
 	if j.State == DeckJobQueued || j.State == DeckJobRunning {
 		j.end(errDeckCanceled)
 		j.stop(errDeckCanceled)
 	}
-	return j.snapshot(), true
 }
 
 // end marks a job as failed with why; the lock is held. The first end stays.
@@ -464,8 +517,14 @@ func strOrNull(s *string) any {
 	return *s
 }
 
+// exportWaiter is who waits for an export of a page: the person, whatever page of theirs asks.
+func (a *API) exportWaiter(r *http.Request) string {
+	who, _ := a.L.IdentityOf(a.PersonOf(r))
+	return "person " + who.PersonID
+}
+
 // DeckExport is POST {artifact, format, rec?, publish?} (view; publish needs edit): the new DeckExportJob; POST
-// {artifact, job, cancel: true} (view): the job, stopped; and GET ?artifact=&job= (view): the job.
+// {artifact, job, cancel: true} (view): the job, stopped unless somebody else waits for it; and GET ?artifact=&job= (view): the job.
 func (a *API) DeckExport(r *http.Request) Answer {
 	body, refused := a.guardLimit(r, boardViewBodyMax, http.MethodGet, http.MethodPost)
 	if refused != nil {
@@ -487,6 +546,7 @@ func (a *API) DeckExport(r *http.Request) Answer {
 		return *no
 	}
 	if r.Method == http.MethodGet {
+		a.L.deckExportHeard(artifact, QueryString(r, "job"), a.exportWaiter(r))
 		j, _, ok := a.L.DeckExportJobOf(artifact, QueryString(r, "job"))
 		if !ok {
 			return bad(http.StatusNotFound, locale.Pick("No such export: it may be older than a day", "Такого экспорта нет: возможно, он старше суток"))
@@ -495,7 +555,7 @@ func (a *API) DeckExport(r *http.Request) Answer {
 	}
 	if Field(body, "cancel") == true {
 		id, _ := Field(body, "job").(string)
-		j, ok := a.L.CancelDeckExport(artifact, id)
+		j, ok := a.L.LeaveDeckExport(artifact, id, a.exportWaiter(r))
 		if !ok {
 			return bad(http.StatusNotFound, locale.Pick("No such export: it may be older than a day", "Такого экспорта нет: возможно, он старше суток"))
 		}
@@ -544,7 +604,7 @@ func (a *API) DeckExport(r *http.Request) Answer {
 		// The markup is opened in the machine's browser: it is taken only from those who may write the board itself.
 		view = readBoardView(Field(body, "view"), a.gate(r, artifact, RoleEdit) == nil)
 	}
-	j, err := a.L.startExport(artifact, format, rec, board, view, publish)
+	j, err := a.L.startExport(artifact, format, rec, board, view, publish, a.exportWaiter(r))
 	if err != nil {
 		status := http.StatusInternalServerError
 		if _, ok := DeckExporterOf(format); !ok {

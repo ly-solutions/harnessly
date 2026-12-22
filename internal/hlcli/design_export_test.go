@@ -4,8 +4,11 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/signal"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -42,10 +45,11 @@ func TestDesignExportSaysWhatTheFileGoesWithout(t *testing.T) {
 	}
 }
 
-// A runtime whose export is at its fourth slide until it is stopped.
-func exportingServer(t *testing.T) (env map[string]string, canceled *atomic.Int32) {
+// A runtime whose export is at its fourth slide until it is stopped; a shared one goes on for somebody else.
+func exportingServer(t *testing.T, shared bool) (env map[string]string, canceled *atomic.Int32) {
 	t.Helper()
 	canceled = &atomic.Int32{}
+	var started atomic.Value
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&body)
@@ -54,8 +58,22 @@ func exportingServer(t *testing.T) (env map[string]string, canceled *atomic.Int3
 				t.Errorf("cancel: %s %v", r.URL.Path, body)
 			}
 			canceled.Add(1)
+			if waiter, _ := body["waiter"].(string); waiter != "" {
+				if waiter != started.Load() {
+					t.Errorf("left as %q, waited as %q", waiter, started.Load())
+				}
+				if shared {
+					_, _ = w.Write([]byte(`{"job":{"id":"j1","state":"running"}}`))
+					return
+				}
+			}
 			_, _ = w.Write([]byte(`{"job":{"id":"j1","state":"failed","error":"stopped","canceled":true}}`))
 			return
+		}
+		if waiter, _ := body["waiter"].(string); r.Method == http.MethodPost {
+			started.Store(waiter)
+		} else if got := r.URL.Query().Get("waiter"); got == "" || got != started.Load() {
+			t.Errorf("asked as %q, waits as %q", got, started.Load())
 		}
 		_, _ = w.Write([]byte(`{"job":{"id":"j1","state":"running","slide":4,"slides":35}}`))
 	}))
@@ -64,7 +82,7 @@ func exportingServer(t *testing.T) (env map[string]string, canceled *atomic.Int3
 }
 
 func TestDesignExportCancels(t *testing.T) {
-	env, canceled := exportingServer(t)
+	env, canceled := exportingServer(t, false)
 	r := runWith(t, t.TempDir(), env, "", "design", "export", "shop", "--cancel", "j1")
 	if r.code != 0 || !strings.Contains(r.out, "export j1 is stopped") || canceled.Load() != 1 {
 		t.Fatalf("%+v, %d canceled", r, canceled.Load())
@@ -82,5 +100,37 @@ func TestDesignExportCancels(t *testing.T) {
 	done := previewServer(t, `{"job":{"id":"j1","state":"done"}}`, &last)
 	if r = runWith(t, t.TempDir(), done, "", "design", "export", "shop", "--cancel", "j1"); r.code == 0 {
 		t.Fatalf("%+v", r)
+	}
+}
+
+func TestDesignExportLeavesASharedExport(t *testing.T) {
+	poll := exportPoll
+	exportPoll = 5 * time.Millisecond
+	t.Cleanup(func() { exportPoll = poll })
+	// Its own handler first, so that a signal that comes early does not end the test.
+	keep := make(chan os.Signal, 1)
+	signal.Notify(keep, syscall.SIGTERM)
+	t.Cleanup(func() { signal.Stop(keep) })
+	for shared, want := range map[bool]string{true: "goes on", false: "is stopped"} {
+		env, canceled := exportingServer(t, shared)
+		done := make(chan struct{})
+		pressed := make(chan struct{})
+		go func() {
+			defer close(pressed)
+			for {
+				select {
+				case <-done:
+					return
+				case <-time.After(50 * time.Millisecond):
+					_ = syscall.Kill(os.Getpid(), syscall.SIGTERM)
+				}
+			}
+		}()
+		r := runWith(t, t.TempDir(), env, "", "design", "export", "shop", "Home", "--no-deliver")
+		close(done)
+		<-pressed
+		if r.code == 0 || canceled.Load() != 1 || !strings.Contains(r.errs, want) {
+			t.Errorf("shared %v: %+v, %d canceled", shared, r, canceled.Load())
+		}
 	}
 }

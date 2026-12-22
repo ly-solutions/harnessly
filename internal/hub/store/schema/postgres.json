@@ -3313,6 +3313,10 @@
         {
           "name": "note",
           "type": "text"
+        },
+        {
+          "name": "waiters",
+          "type": "text"
         }
       ],
       "primaryKey": [

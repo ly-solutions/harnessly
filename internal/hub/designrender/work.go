@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -86,19 +87,78 @@ type Work struct {
 	Rev         int64
 	Created     int64 // unix ms
 	Updated     int64 // unix ms
+
+	// waiters are the people who asked for the job and may leave it, by when each was last heard (unix ms).
+	waiters map[string]int64
 }
 
-const workColumns = `id, kind, board, state, error, result, disposition, note, slide, slides, canceled, rev, created_ms, updated_ms`
+// waiterGone is how long a waiter may be silent: a page asks about its export every second, one in the background once a
+// minute. waiterHeard is how often it is written down.
+const (
+	waiterGone  = 2 * time.Minute
+	waiterHeard = 20 * time.Second
+)
+
+const workColumns = `id, kind, board, state, error, result, disposition, note, slide, slides, canceled, waiters, rev, created_ms, updated_ms`
 
 func scanWork(row interface{ Scan(...any) error }) (Work, error) {
 	var w Work
-	var result, disposition, note sql.NullString
+	var result, disposition, note, waiters sql.NullString
 	var slide, slides, canceled sql.NullInt64
-	err := row.Scan(&w.ID, &w.Kind, &w.Board, &w.State, &w.Error, &result, &disposition, &note, &slide, &slides, &canceled, &w.Rev, &w.Created, &w.Updated)
+	err := row.Scan(&w.ID, &w.Kind, &w.Board, &w.State, &w.Error, &result, &disposition, &note, &slide, &slides, &canceled, &waiters, &w.Rev, &w.Created, &w.Updated)
 	w.Result, w.Disposition, w.Note, w.Canceled = result.String, disposition.String, note.String, canceled.Int64 != 0
 	w.Slide, w.Slides = int(slide.Int64), int(slides.Int64)
+	if waiters.String != "" {
+		_ = json.Unmarshal([]byte(waiters.String), &w.waiters)
+	}
 	return w, err
 }
+
+func (w Work) active() bool { return w.State == "queued" || w.State == "claimed" }
+
+// waitersText is how the waiters are kept; the same people at the same times are the same text.
+func waitersText(waiters map[string]int64) string {
+	if len(waiters) == 0 {
+		return ""
+	}
+	raw, _ := json.Marshal(waiters)
+	return string(raw)
+}
+
+// await counts who among those who wait for a job that has not ended, as heard now.
+func (s *Service) await(ctx context.Context, w Work, who string) error {
+	for range 5 {
+		if who == "" || !w.active() {
+			return nil
+		}
+		was := waitersText(w.waiters)
+		next := map[string]int64{who: s.now().UnixMilli()}
+		for other, heard := range w.waiters {
+			if other != who {
+				next[other] = heard
+			}
+		}
+		res, err := s.db.Exec(ctx, `UPDATE design_render_jobs SET waiters = ? WHERE id = ? AND COALESCE(waiters, '') = ?`, waitersText(next), w.ID, was)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n > 0 {
+			return nil
+		}
+		// Somebody else came or left meanwhile.
+		w, err = scanWork(s.db.QueryRow(ctx, `SELECT `+workColumns+` FROM design_render_jobs WHERE id = ?`, w.ID))
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return errBusy
+}
+
+// errBusy: a job's waiters came and went faster than they could be written down.
+var errBusy = errors.New("designrender: the job is busy")
 
 // Run queues a check or an export (j.Kind, its arguments in j.Board) of a project at a revision and returns its job: the
 // one already queued, running or done with the same arguments at the same revision, or a failed one queued again. One
@@ -114,7 +174,7 @@ func (s *Service) Run(ctx context.Context, j Job) (Work, error) {
 		return Work{}, err
 	}
 	res, err := s.db.Exec(ctx, `UPDATE design_render_jobs SET id = CASE WHEN canceled = 1 THEN ? ELSE id END, state = 'queued',
-		attempts = 0, error = '', result = NULL, disposition = NULL, note = NULL, slide = 0, slides = 0, canceled = 0, lease_ms = 0,
+		attempts = 0, error = '', result = NULL, disposition = NULL, note = NULL, slide = 0, slides = 0, canceled = 0, waiters = NULL, lease_ms = 0,
 		updated_ms = ? WHERE space_id = ? AND project_id = ? AND board = ? AND kind = ?
 		AND rev = ? AND state = 'failed'`, newID(), s.now().UnixMilli(), j.SpaceID, j.Project, j.Board, j.Kind, j.Rev)
 	if err != nil {
@@ -128,7 +188,10 @@ func (s *Service) Run(ctx context.Context, j Job) (Work, error) {
 	if errors.Is(err, sql.ErrNoRows) {
 		return Work{}, errors.New("designrender: the job was dropped as it was queued")
 	}
-	return w, err
+	if err != nil {
+		return Work{}, err
+	}
+	return w, s.await(ctx, w, j.Who)
 }
 
 // Last is the newest check or export of a project; false when there is none (none was asked for in a day).
@@ -157,18 +220,47 @@ func (s *Service) WorkOf(ctx context.Context, spaceID, project, kind, id string)
 	return w, err == nil, err
 }
 
-// Cancel stops a check or an export that waits or runs and gives it as it is then: one that ended stays as it ended.
-// false when there is none. Its worker learns it at its next word about the slide it is at (ServeProgress).
-func (s *Service) Cancel(ctx context.Context, spaceID, project, kind, id string) (Work, bool, error) {
-	if s == nil || id == "" {
-		return Work{}, false, nil
+// Follow is WorkOf for one who waits for the job: who is known to be still there (Cancel).
+func (s *Service) Follow(ctx context.Context, spaceID, project, kind, id, who string) (Work, bool, error) {
+	w, ok, err := s.WorkOf(ctx, spaceID, project, kind, id)
+	if heard, waits := w.waiters[who]; ok && waits && s.now().UnixMilli()-heard >= waiterHeard.Milliseconds() {
+		if err := s.await(ctx, w, who); err != nil {
+			s.log.Warn("designrender: a waiter of a job was not written down", "error", err)
+		}
 	}
-	if _, err := s.db.Exec(ctx, `UPDATE design_render_jobs SET state = 'failed', canceled = 1, error = 'canceled', lease_ms = 0,
-		updated_ms = ? WHERE id = ? AND space_id = ? AND project_id = ? AND kind = ? AND state IN ('queued', 'claimed')`,
-		s.now().UnixMilli(), id, spaceID, project, kind); err != nil {
-		return Work{}, false, err
+	return w, ok, err
+}
+
+// Cancel is one who waits for a check or an export and needs it no more: a job that waits or runs is stopped, unless
+// somebody else waits for it. It gives the job as it is then, one that ended as it ended; false when there is none. Its
+// worker learns of a stop at its next word about the slide it is at (ServeProgress).
+func (s *Service) Cancel(ctx context.Context, spaceID, project, kind, id, who string) (Work, bool, error) {
+	for range 5 {
+		w, ok, err := s.WorkOf(ctx, spaceID, project, kind, id)
+		if err != nil || !ok || !w.active() {
+			return w, ok, err
+		}
+		now := s.now().UnixMilli()
+		was, next := waitersText(w.waiters), map[string]int64{}
+		for other, heard := range w.waiters {
+			if other != who && now-heard < waiterGone.Milliseconds() {
+				next[other] = heard
+			}
+		}
+		set, args := `state = 'failed', canceled = 1, error = 'canceled', lease_ms = 0, updated_ms = ?`, []any{now}
+		if len(next) > 0 {
+			set, args = `waiters = ?`, []any{waitersText(next)}
+		}
+		res, err := s.db.Exec(ctx, `UPDATE design_render_jobs SET `+set+` WHERE id = ? AND state IN ('queued', 'claimed')
+			AND COALESCE(waiters, '') = ?`, append(args, id, was)...)
+		if err != nil {
+			return Work{}, false, err
+		}
+		if n, _ := res.RowsAffected(); n > 0 {
+			return s.WorkOf(ctx, spaceID, project, kind, id)
+		}
 	}
-	return s.WorkOf(ctx, spaceID, project, kind, id)
+	return Work{}, false, errBusy
 }
 
 // ServeProgress is POST ProgressPath?id=<job>[&slide=<n>&slides=<of>]: a claimed job is at that slide; 409 when the job

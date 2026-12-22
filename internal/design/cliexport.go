@@ -44,8 +44,9 @@ func (l *Library) boardOf(project, ref string) (Board, bool) {
 	return Board{}, false
 }
 
-// CLIExport is POST {project, page?, format} (start; answers the job), POST {project, job, cancel: true} (stop it) and
-// GET ?project=&job= (the job; when it is done, the path of the file with its human name).
+// CLIExport is POST {project, page?, format, waiter?} (start; answers the job), POST {project, job, cancel: true, waiter?}
+// (stop it; with a waiter, unless somebody else waits for it) and GET ?project=&job=&waiter= (the job; when it is done,
+// the path of the file with its human name). waiter is an id the command makes up for itself.
 func (a *API) CLIExport(r *http.Request) Answer {
 	raw, no := a.CLIGuard(r)
 	if no != nil {
@@ -58,6 +59,7 @@ func (a *API) CLIExport(r *http.Request) Answer {
 		if no := a.gate(r, project, RoleView); no != nil {
 			return *no
 		}
+		a.L.deckExportHeard(project, QueryString(r, "job"), cliWaiter(QueryString(r, "waiter")))
 		j, file, ok := a.L.DeckExportJobOf(project, QueryString(r, "job"))
 		if !ok {
 			return bad(http.StatusNotFound, locale.Pick("No such export: it may be older than a day", "Такого экспорта нет: возможно, он старше суток"))
@@ -81,12 +83,18 @@ func (a *API) CLIExport(r *http.Request) Answer {
 	}
 	body := Fields(raw)
 	project, _ := strField(body, "project")
+	waiter, _ := strField(body, "waiter")
+	waiter = cliWaiter(waiter)
 	if Field(body, "cancel") == true {
 		if no := a.gate(r, project, RoleView); no != nil {
 			return *no
 		}
 		id, _ := strField(body, "job")
-		j, ok := a.L.CancelDeckExport(project, id)
+		stop := a.L.CancelDeckExport
+		if waiter != "" {
+			stop = func(project, id string) (DeckExportJob, bool) { return a.L.LeaveDeckExport(project, id, waiter) }
+		}
+		j, ok := stop(project, id)
 		if !ok {
 			return bad(http.StatusNotFound, locale.Pick("No such export: it may be older than a day", "Такого экспорта нет: возможно, он старше суток"))
 		}
@@ -123,13 +131,21 @@ func (a *API) CLIExport(r *http.Request) Answer {
 		}
 	}
 	a.L.SweepDeckExports(project)
-	j, err := a.L.StartBoardExport(project, format, "", board, false)
+	j, err := a.L.startExport(project, format, "", board, nil, false, waiter)
 	if err != nil {
 		return bad(http.StatusInternalServerError, err.Error())
 	}
 	return JSON(r, http.StatusAccepted, struct {
 		Job DeckExportJob `json:"job"`
 	}{j}, h)
+}
+
+// cliWaiter is a command that waits for an export; "" when it did not name itself.
+func cliWaiter(id string) string {
+	if !deckIDRe.MatchString(id) {
+		return ""
+	}
+	return "cli " + id
 }
 
 // namedExport copies a finished export to <PackDir>/export-<job>/<name>: the page's title or the project's, with the

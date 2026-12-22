@@ -74,8 +74,9 @@ worker too. The hub (`designaccess.serveWork`) answers the machine's own routes 
 - While an export runs the worker says the slide it is at to `POST /agent/render/progress?id=<job>&slide=<n>&slides=<of>`,
   at each slide and every 2 seconds; the page shows it. «Cancel» of the page (`deck/export` with `{job, cancel: true}`,
   the job also as `?job=` in the address, so that the hub answers it with the machine back on) fails the job as
-  `canceled`. The worker then gets 409 to its next word, stops the export with its browser and ffmpeg, and sends nothing.
-  Asked again, a stopped export is a new job under a new id. A worker or a hub without the route works as before: the
+  `canceled`, unless another person who asked for the same export still waits for it (`waiters`: a page is heard by its
+  polls, and is gone after two minutes of silence). The worker then gets 409 to its next word, stops the export with its
+  browser and ffmpeg, and sends nothing. Asked again, a stopped export is a new job under a new id. A worker or a hub without the route works as before: the
   slide is not shown, and a stopped export runs to its end with its result refused.
 - While a check or an export runs the worker claims with `?pictures=1`, so thumbs and snapshots do not wait.
 - An export file whose job id is the hub's (24 hex) is served by the hub even after the machine came back.
