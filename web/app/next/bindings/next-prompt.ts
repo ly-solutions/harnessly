@@ -2,7 +2,7 @@
 // suggestion, or one a small model of the chat's provider made because this page asked. The page asks once a turn, only
 // for the chat on the screen, with an empty field and nothing that asks or waits; the machine decides whether a hint is
 // worth a call (its setting, the plan's limit, the pace) and may give none.
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { suggestPrompt } from '@/next/commands';
 import { machineNow } from '@/next/core/clock';
 import { createKeyedStore, useKey } from '@/next/core/store';
@@ -17,6 +17,9 @@ export const ASK_AFTER_MS = 1500;
 
 /** The turns this page asked about, and the ones whose hint was taken or put away: neither comes back. */
 const asked = new Set<string>();
+/** The turns a machine refused to hint while background work went on: a runtime from before it was no hindrance. Each is
+ *  asked about once more when that work ends. */
+const heldBack = new Set<string>();
 const doneStore = createKeyedStore<string, true>();
 
 /** A machine that makes no hints for an agent (its setting, or a runtime from before them) is not asked for this long. */
@@ -40,7 +43,7 @@ export const hintTurnOf = (c: Conversation | undefined): string | null => {
 };
 
 /** What of the record a hint depends on (useConversationOn). */
-export const hintView = (c: Conversation) => [hintTurnOf(c), c.nextPrompt];
+export const hintView = (c: Conversation) => [hintTurnOf(c), c.nextPrompt, (c.bgAgents ?? 0) > 0];
 
 /**
  * The hint to show in the chat's field, null when there is none. `free`: the field is empty and nothing of the page's
@@ -62,9 +65,13 @@ export const useNextPrompt = (
   const mute = record ? muteKey(record) : '';
   const turnId = record?.lastTurn?.id ?? null;
   const endedAt = record?.lastTurn?.endedAt ?? null;
+  const background = (record?.bgAgents ?? 0) > 0;
+  /** Asks held back so far: the answer may come after the background work has ended. */
+  const [held, setHeld] = useState(0);
   const wanted = free && mayAsk && !done && text === null && key !== null;
   useEffect(() => {
     if (!wanted || key === null || !machine || !conv || !turnId || endedAt === null) return undefined;
+    if (!background && heldBack.delete(key)) asked.delete(key);
     if (asked.has(key)) return undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     // A page nobody looks at asks for nothing until it is looked at.
@@ -85,6 +92,10 @@ export const useNextPrompt = (
           if (never) muted.set(mute, Date.now() + MUTE_MS);
           // The connection broke off (a phone put away): the turn is asked about again once the page is back.
           else if (failure.r !== 'refused') asked.delete(key);
+          else if (background && failure.code === 'conflict') {
+            heldBack.add(key);
+            setHeld((n) => n + 1);
+          }
         });
       }, ASK_AFTER_MS);
     };
@@ -94,7 +105,7 @@ export const useNextPrompt = (
       clearTimeout(timer);
       document.removeEventListener('visibilitychange', arm);
     };
-  }, [wanted, key, machine, conv, turnId, endedAt, mute]);
+  }, [wanted, key, machine, conv, turnId, endedAt, mute, background, held]);
 
   return useMemo(
     () =>
@@ -108,6 +119,7 @@ export const useNextPrompt = (
 /** For tests: this page has asked and put away nothing. */
 export const forgetHints = () => {
   asked.clear();
+  heldBack.clear();
   muted.clear();
   for (const key of [...doneStore.keys()]) doneStore.delete(key);
 };

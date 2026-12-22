@@ -178,6 +178,28 @@ describe('the hint of a chat', () => {
     expect(shown()).toBe(TEXT);
   });
 
+  it('is asked for again once the background work ends, of a runtime that refuses while it goes on', async () => {
+    let working = 2;
+    rt.handlers.set('conversation.suggest', () =>
+      working > 0 ? { r: 'refused', code: 'conflict' } : { r: 'accepted', ch: 'convs', seq: 1 },
+    );
+    put(chat({ bgAgents: 2 }));
+    render(<ChatDock conv={CONV} machine={machine} />);
+    await pass(60_000);
+    expect(asks()).toHaveLength(1);
+    put(chat({ bgAgents: 1 }));
+    await pass(60_000);
+    expect(asks()).toHaveLength(1);
+    working = 0;
+    put(chat({ bgAgents: 0 }));
+    await pass(ASK_AFTER_MS + 100);
+    expect(asks()).toHaveLength(2);
+    put(chat({ bgAgents: 1 }));
+    put(chat({ bgAgents: 0 }));
+    await pass(60_000);
+    expect(asks()).toHaveLength(2);
+  });
+
   it.each<[string, number, number]>([
     ['is asked for by a person who comes back the next morning', 11 * 60 * 60_000, 1],
     ['is not asked for a turn that ended long ago', FRESH_MS + 60_000, 0],
