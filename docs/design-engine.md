@@ -79,6 +79,10 @@ An export of a deck draws one slide after another in a browser of its own. A sli
 minute (a script that never ends, a crash of the page) is tried once more in a fresh browser; when it is silent again the
 export ends and names the slide.
 
+While an export runs the page says which slide it is at, and «Cancel» stops it at once: its browser and ffmpeg go, no
+half file stays, and the next export starts. In a terminal Ctrl-C stops the export of `harnessly design export`, and
+`harnessly design export <project> --cancel <export>` stops one started elsewhere.
+
 ## For a team
 
 A team that wants every machine on the same releases can keep one mirror of releases (a folder with `releases.json`

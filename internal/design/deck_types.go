@@ -489,6 +489,11 @@ type DeckExportJob struct {
 	Progress float64          `json:"progress"`
 	File     *string          `json:"file"`
 	Error    *string          `json:"error"`
+	// Slide of Slides is the slide a running job is at, from 1; 0 while it is at none.
+	Slide  int `json:"slide,omitempty"`
+	Slides int `json:"slides,omitempty"`
+	// Canceled is set on a failed job that a person stopped.
+	Canceled bool `json:"canceled,omitempty"`
 	// Note is what a finished file went without (a picture that did not load), worded for the person; "" for nothing.
 	Note string `json:"note,omitempty"`
 	At   string `json:"at"`

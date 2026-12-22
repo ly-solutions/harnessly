@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { downloadPdf } from './download-pdf';
-import { pdfProgress } from './pdf-progress';
+import { exportProgress } from './export-progress';
 
 const { start, save, toast } = vi.hoisted(() => ({ start: vi.fn(), save: vi.fn(), toast: vi.fn() }));
 vi.mock('./api', () => ({
@@ -29,9 +29,11 @@ describe('saving the generated PDF', () => {
     const get = vi.fn().mockResolvedValue(file(pdf));
     vi.stubGlobal('fetch', get);
     const first = downloadPdf('m1', 'project', 'Page.html');
-    expect(Object.values(pdfProgress.get())).toEqual([{ name: 'Page.html', progress: 0 }]);
+    expect(Object.values(exportProgress.get())).toMatchObject([
+      { name: 'Page.html', format: 'pdf', progress: 0 },
+    ]);
     await Promise.all([first, downloadPdf('m1', 'project', 'Page.html')]);
-    expect(pdfProgress.get()).toEqual({});
+    expect(exportProgress.get()).toEqual({});
     expect(start).toHaveBeenCalledTimes(1);
     expect(start).toHaveBeenCalledWith('m1', 'project', 'pdf', undefined, undefined, 'Page.html');
     expect(get).toHaveBeenCalledTimes(1);

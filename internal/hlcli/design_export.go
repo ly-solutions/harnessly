@@ -1,10 +1,13 @@
 package hlcli
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
+	"os/signal"
+	"syscall"
 	"time"
 )
 
@@ -21,19 +24,36 @@ var (
 
 type exportAnswer struct {
 	Job struct {
-		ID    string  `json:"id"`
-		State string  `json:"state"`
-		Error *string `json:"error"`
-		Note  string  `json:"note"`
+		ID       string  `json:"id"`
+		State    string  `json:"state"`
+		Error    *string `json:"error"`
+		Note     string  `json:"note"`
+		Slide    int     `json:"slide"`
+		Slides   int     `json:"slides"`
+		Canceled bool    `json:"canceled"`
 	} `json:"job"`
 	Path string `json:"path"`
 }
 
 func (c *cli) designExport(args []string) error {
 	args, on := switches(args, "zip", "all", "no-deliver")
-	f, err := parseFlags(args, nil)
+	f, err := parseFlags(args, map[string]string{"cancel": "cancel"})
 	if err != nil {
 		return err
+	}
+	if id := f.values["cancel"]; id != "" {
+		if len(f.pos) != 1 || len(on) > 0 {
+			return usageErr("design export <project> --cancel <export>")
+		}
+		job, err := c.cancelExport(f.pos[0], id)
+		if err != nil {
+			return err
+		}
+		if !job.Job.Canceled {
+			return usageErr("export %s had already ended (%s)", id, job.Job.State)
+		}
+		c.out("export %s is stopped\n", id)
+		return nil
 	}
 	format := "html"
 	switch {
@@ -43,7 +63,7 @@ func (c *cli) designExport(args []string) error {
 		format = "zip"
 	}
 	if len(f.pos) < 1 || len(f.pos) > 2 || (format == "html") != (len(f.pos) == 2) {
-		return usageErr("design export <project> <page> | design export <project> --zip|--all [--no-deliver]")
+		return usageErr("design export <project> <page> | design export <project> --zip|--all [--no-deliver] | design export <project> --cancel <export>")
 	}
 	body := map[string]any{"project": f.pos[0], "format": format}
 	if len(f.pos) == 2 {
@@ -57,7 +77,15 @@ func (c *cli) designExport(args []string) error {
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return err
 	}
-	deadline := time.Now().Add(exportWait)
+	// Beside the path, not in it: a script reads only the path.
+	say := func(format string, a ...any) { _, _ = fmt.Fprintf(c.errOut(), format, a...) }
+	if out.Path == "" && (out.Job.State == "queued" || out.Job.State == "running") {
+		say("export %s has started; Ctrl-C or \"design export %s --cancel %s\" stops it\n", out.Job.ID, f.pos[0], out.Job.ID)
+	}
+	// Whoever stops the command stops the export: nobody is left to take its file.
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	deadline, slide := time.Now().Add(exportWait), 0
 	for out.Path == "" {
 		switch out.Job.State {
 		case "failed":
@@ -71,10 +99,20 @@ func (c *cli) designExport(args []string) error {
 				return usageErr("the export is done but its file is gone")
 			}
 		}
+		if out.Job.Slide != slide && out.Job.Slides > 0 {
+			slide = out.Job.Slide
+			say("slide %d of %d\n", slide, out.Job.Slides)
+		}
 		if time.Now().After(deadline) {
+			_, _ = c.cancelExport(f.pos[0], out.Job.ID)
 			return usageErr("the export did not finish in %s", exportWait)
 		}
-		time.Sleep(exportPoll)
+		select {
+		case <-time.After(exportPoll):
+		case <-ctx.Done():
+			_, _ = c.cancelExport(f.pos[0], out.Job.ID)
+			return usageErr("the export is stopped")
+		}
 		raw, err = c.request(http.MethodGet, designExportPath, url.Values{"project": {f.pos[0]}, "job": {out.Job.ID}}, nil)
 		if err != nil {
 			return err
@@ -85,12 +123,20 @@ func (c *cli) designExport(args []string) error {
 		}
 	}
 	if out.Job.Note != "" {
-		// Beside the path, not in it: a script reads only the path.
-		_, _ = fmt.Fprintf(c.errOut(), "note: %s\n", out.Job.Note)
+		say("note: %s\n", out.Job.Note)
 	}
 	if on["no-deliver"] || c.session() == "" {
 		c.out("%s\n", out.Path)
 		return nil
 	}
 	return c.deliver([]string{out.Path})
+}
+
+// cancelExport stops an export and answers it as it is then.
+func (c *cli) cancelExport(project, id string) (out exportAnswer, err error) {
+	raw, err := c.request(http.MethodPost, designExportPath, nil, map[string]any{"project": project, "job": id, "cancel": true})
+	if err == nil {
+		err = json.Unmarshal(raw, &out)
+	}
+	return out, err
 }

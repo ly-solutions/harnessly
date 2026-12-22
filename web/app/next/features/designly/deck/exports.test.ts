@@ -5,6 +5,7 @@ import type { IDeckExportJob } from '@/next/features/designly/deck/types';
 const api = vi.hoisted(() => ({
   startDeckExport: vi.fn(),
   fetchDeckExport: vi.fn(),
+  cancelDeckExport: vi.fn(),
   deckExportHref: vi.fn((_m: string, artifact: string, job: string) => `/dl?artifact=${artifact}&job=${job}`),
 }));
 const toast = vi.hoisted(() => vi.fn());
@@ -13,6 +14,7 @@ vi.mock('@/next/ui/toast', () => ({ toast }));
 vi.mock('@/next/features/designly/sdk/toast', () => ({ toast }));
 vi.mock('@/next/i18n', () => ({ t: (key: string) => key }));
 
+import { exportProgress } from '@/next/features/designly/deck/export-progress';
 import { DECK_EXPORT_POLL_MS, followDeckExport, runDeckExport } from '@/next/features/designly/deck/exports';
 
 const job = (over: Partial<IDeckExportJob>): IDeckExportJob => ({
@@ -41,17 +43,20 @@ describe('runDeckExport', () => {
     vi.clearAllMocks();
   });
 
-  it('says it began, follows the job and downloads the file', async () => {
+  it('follows the job with the slide it is at and downloads the file', async () => {
     api.startDeckExport.mockResolvedValue(job({ state: 'queued' }));
     api.fetchDeckExport
-      .mockResolvedValueOnce(job({ state: 'running', progress: 0.4 }))
+      .mockResolvedValueOnce(job({ state: 'running', progress: 0.4, slide: { at: 4, of: 35 } }))
       .mockResolvedValueOnce(job({ state: 'done', progress: 1, file: 'j1.pdf' }));
     const seen: number[] = [];
-    const run = runDeckExport('m1', 'demo', 'pdf', { onProgress: (p) => seen.push(p) });
+    const run = runDeckExport('m1', 'demo', 'pdf', { onJob: (j) => seen.push(j.progress) });
+    expect(Object.values(exportProgress.get())).toMatchObject([{ name: 'demo', format: 'pdf', progress: 0 }]);
+    await vi.advanceTimersByTimeAsync(DECK_EXPORT_POLL_MS);
+    expect(Object.values(exportProgress.get())[0].slide).toEqual({ at: 4, of: 35 });
     await vi.advanceTimersByTimeAsync(DECK_EXPORT_POLL_MS * 3);
     const done = await run;
     expect(done.state).toBe('done');
-    expect(toast).toHaveBeenCalledWith('next.deck.menu.pdfToast');
+    expect(exportProgress.get()).toEqual({});
     expect(seen).toEqual([0, 0.4, 1]);
     expect(clicked).toEqual(['/dl?artifact=demo&job=j1']);
   });
@@ -61,7 +66,7 @@ describe('runDeckExport', () => {
     await runDeckExport('m1', 'demo', 'pptx');
     expect(toast).toHaveBeenLastCalledWith('next.deck.menu.exportNote', { description: 'no a.png' });
     await runDeckExport('m1', 'demo', 'pptx', { quiet: true });
-    expect(toast).toHaveBeenCalledTimes(2);
+    expect(toast).toHaveBeenCalledTimes(1);
   });
 
   it('asks for the guests copy of a PDF and for a recording of a video', async () => {
@@ -71,9 +76,10 @@ describe('runDeckExport', () => {
     api.startDeckExport.mockResolvedValue(job({ format: 'mp4', state: 'done', progress: 1 }));
     await runDeckExport('m1', 'demo', 'mp4', { rec: 'r1' });
     expect(api.startDeckExport).toHaveBeenLastCalledWith('m1', 'demo', 'mp4', 'r1', undefined, undefined);
-    expect(toast).toHaveBeenLastCalledWith('next.deck.toast.videoBuilding');
-    // A video is picked up from the montage, not downloaded here.
+    // A video is picked up from the montage, not downloaded here, unless it is asked for.
     expect(clicked).toHaveLength(1);
+    await runDeckExport('m1', 'demo', 'mp4', { rec: 'r1', download: true });
+    expect(clicked).toHaveLength(2);
   });
 
   it('asks for the HTML of one board, by its path', async () => {
@@ -87,7 +93,6 @@ describe('runDeckExport', () => {
       undefined,
       'Главная.dc.html',
     );
-    expect(toast).toHaveBeenLastCalledWith('next.deck.menu.htmlToast');
   });
 
   it('says why a job failed, in the runtime words', async () => {
@@ -121,6 +126,37 @@ describe('runDeckExport', () => {
     ctl.abort();
     await vi.advanceTimersByTimeAsync(10);
     expect(await caught).toBeDefined();
-    expect(toast).toHaveBeenCalledTimes(1);
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it('stops the job itself on «Отмена», also when it is pressed before the job has an id', async () => {
+    const press = () => Object.values(exportProgress.get())[0].cancel();
+    api.cancelDeckExport.mockResolvedValue(job({ state: 'failed', canceled: true }));
+    api.startDeckExport.mockResolvedValue(job({ state: 'running' }));
+    const caught = runDeckExport('m1', 'demo', 'pptx').catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(10);
+    press();
+    expect(api.cancelDeckExport).toHaveBeenCalledWith('m1', 'demo', 'j1');
+    expect(exportProgress.get()).toEqual({});
+    await caught;
+
+    const early = runDeckExport('m1', 'demo', 'pptx').catch((e: unknown) => e);
+    press();
+    expect(api.cancelDeckExport).toHaveBeenCalledTimes(1);
+    await early;
+    expect(api.cancelDeckExport).toHaveBeenCalledTimes(2);
+    expect(toast).not.toHaveBeenCalled();
+    expect(clicked).toEqual([]);
+
+    // An older runtime does not know how: the person is told that the export goes on.
+    api.cancelDeckExport.mockRejectedValue(new Error('Unknown format'));
+    const old = runDeckExport('m1', 'demo', 'pptx').catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(10);
+    press();
+    await old;
+    expect(toast).toHaveBeenLastCalledWith('next.deck.menu.cancelFailed', {
+      tone: 'error',
+      description: 'Unknown format',
+    });
   });
 });

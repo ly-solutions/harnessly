@@ -2,8 +2,11 @@ package design
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -92,6 +95,145 @@ addEventListener('load',()=>setTimeout(()=>{alert('hello');if(confirm('sure?'))d
 	})
 	if err == nil || tries != 2 || !strings.Contains(err.Error(), "slide 4 of 35 «Heavy» crashes") {
 		t.Errorf("after %d tries: %v", tries, err)
+	}
+}
+
+// chromesOf counts the browsers a library has running: each has a profile folder of its own.
+func chromesOf(t *testing.T, tmp string) []string {
+	t.Helper()
+	left, err := filepath.Glob(filepath.Join(tmp, "test-design-check-*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return left
+}
+
+func TestCanceledExportTakesItsBrowserAlong(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	l := readyLibrary(t, map[string]string{"A.dc.html": goodBoard, "B.dc.html": strings.Replace(readyPic, "%PIC%", "pic.png", 1)},
+		map[string]time.Duration{"pic.png": time.Minute})
+	j, err := l.StartDeckExport("demo", DeckExportPNG, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var at DeckExportJob
+	for deadline := time.Now().Add(30 * time.Second); at.Slide != 2 && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		at, _, _ = l.DeckExportJobOf("demo", j.ID)
+	}
+	if at.Slide != 2 || at.Slides != 2 || len(chromesOf(t, tmp)) != 1 {
+		t.Fatalf("job = %+v, browsers %v", at, chromesOf(t, tmp))
+	}
+	began := time.Now()
+	stopped, ok := l.CancelDeckExport("demo", j.ID)
+	if !ok || stopped.State != DeckJobFailed || !stopped.Canceled || stopped.Error == nil {
+		t.Fatalf("stopped = %+v", stopped)
+	}
+	// The next one is of the same format: it is a new export, not the stopped one, and does not wait.
+	next, err := l.StartBoardExport("demo", DeckExportPNG, "", "A.dc.html", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if done, _ := finished(t, l, next.ID); done.State != DeckJobDone || time.Since(began) > 20*time.Second {
+		t.Errorf("after %s: %+v", time.Since(began), done)
+	}
+	waitDeckJobs(l)
+	if left := chromesOf(t, tmp); len(left) != 0 {
+		t.Errorf("browsers left: %v", left)
+	}
+	if files, _ := filepath.Glob(filepath.Join(l.ArtifactDir("demo"), DeckExportsDir, j.ID+"*")); len(files) != 0 {
+		t.Errorf("the stopped export left %v", files)
+	}
+}
+
+func TestCanceledExportsLeaveTheLine(t *testing.T) {
+	l := testDeckLibrary(t)
+	began := make(chan string, 4)
+	fakeExporter(t, DeckExportMP4, DeckExporter{Ext: "mp4", Run: func(ctx context.Context, run DeckExportRun) error {
+		if err := os.WriteFile(run.Out, []byte("half"), 0o644); err != nil {
+			return err
+		}
+		began <- run.Rec
+		if run.Rec == "last" {
+			return nil
+		}
+		<-ctx.Done()
+		if run.Rec == "late" {
+			// The export was over the moment it was stopped: its file goes too.
+			return nil
+		}
+		return ctx.Err()
+	}})
+	start := func(rec string) string {
+		j, err := l.StartDeckExport("demo", DeckExportMP4, rec, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return j.ID
+	}
+	first := start("first")
+	if rec := <-began; rec != "first" {
+		t.Fatal(rec)
+	}
+	waiting, late, last := start("waiting"), start("late"), start("last")
+	for _, id := range []string{waiting, first} {
+		if j, ok := l.CancelDeckExport("demo", id); !ok || !j.Canceled {
+			t.Fatalf("job = %+v", j)
+		}
+	}
+	if rec := <-began; rec != "late" {
+		t.Fatalf("%s ran after the first", rec)
+	}
+	l.CancelDeckExport("demo", late)
+	if j := waitJob(t, l, "demo", last, DeckJobDone); j.Canceled {
+		t.Errorf("job = %+v", j)
+	}
+	waitDeckJobs(l)
+	if j, _ := l.CancelDeckExport("demo", last); j.State != DeckJobDone || j.Canceled {
+		t.Errorf("a finished export was stopped: %+v", j)
+	}
+	files, _ := filepath.Glob(filepath.Join(l.ArtifactDir("demo"), DeckExportsDir, "*"))
+	if len(files) != 1 || !strings.HasSuffix(files[0], last+".mp4") {
+		t.Errorf("files = %v", files)
+	}
+	if _, ok := l.CancelDeckExport("demo", "nope"); ok {
+		t.Error("an unknown export was stopped")
+	}
+}
+
+func TestCancelRoutes(t *testing.T) {
+	l := testDeckLibrary(t)
+	fakeExporter(t, DeckExportHTML, DeckExporter{Ext: "html", Run: func(ctx context.Context, run DeckExportRun) error {
+		run.at(4, 35)
+		<-ctx.Done()
+		return ctx.Err()
+	}})
+	a := &API{L: l, Session: func(*http.Request) bool { return true }, CLIToken: func(*http.Request) bool { return true },
+		APIRefusal: func(*http.Request) (int, any, http.Header, bool) { return 0, nil, nil, false }}
+	post := func(h func(*http.Request) Answer, body string) (int, string) {
+		req := httptest.NewRequest(http.MethodPost, "/x", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		ans := h(req)
+		raw, _ := ans.Body.(json.RawMessage)
+		return ans.Status, string(raw)
+	}
+	for name, h := range map[string]func(*http.Request) Answer{"page": a.DeckExport, "cli": a.CLIExport} {
+		j, err := l.StartBoardExport("demo", DeckExportHTML, "", "One.dc.html", false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+			if now, _, _ := l.DeckExportJobOf("demo", j.ID); now.Slides == 35 && now.Slide == 4 {
+				break
+			}
+		}
+		code, body := post(h, `{"artifact":"demo","project":"demo","job":"`+j.ID+`","cancel":true}`)
+		if code != http.StatusOK || !strings.Contains(body, `"canceled":true`) || !strings.Contains(body, `"state":"failed"`) {
+			t.Errorf("%s: %d %s", name, code, body)
+		}
+		if code, _ := post(h, `{"artifact":"demo","project":"demo","job":"nope","cancel":true}`); code != http.StatusNotFound {
+			t.Errorf("%s: an unknown export: %d", name, code)
+		}
 	}
 }
 

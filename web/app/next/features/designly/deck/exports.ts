@@ -1,5 +1,5 @@
 // A deck's export, start to finish: ask the runtime for the file, follow the job until it is done, hand the file to
-// the browser's download, and say so in a notice. The menu (deck-menu) and the share popover (a PDF for guests) call it.
+// the browser's download. The panel of exports (export-progress) shows it meanwhile, with the slide it is at and «Отмена».
 import { deckExportHref, fetchDeckExport, startDeckExport } from '@/next/features/designly/deck/api';
 import {
   DECK_EXPORT,
@@ -9,6 +9,7 @@ import {
 } from '@/next/features/designly/deck/types';
 import { RuntimeError } from '@/next/core/net/runtime-json';
 import type { IPageView } from '@/next/features/designly/page-view';
+import { trackExport } from '@/next/features/designly/deck/export-progress';
 import { t } from '@/next/i18n';
 import type { MachineId } from '@/next/protocol/v2';
 import { toast } from '@/next/features/designly/sdk/toast';
@@ -19,15 +20,6 @@ export const DECK_EXPORT_GIVE_UP_MS = 45 * 60 * 1000;
 /** Polls that may fail in a row (a network blip) before the export is called lost. */
 const POLL_FAILURES = 3;
 
-const STARTED_TEXT = {
-  [DECK_EXPORT.pdf]: 'next.deck.menu.pdfToast',
-  [DECK_EXPORT.pptx]: 'next.deck.menu.pptxToast',
-  [DECK_EXPORT.mp4]: 'next.deck.toast.videoBuilding',
-  [DECK_EXPORT.png]: 'next.deck.menu.pngToast',
-  [DECK_EXPORT.html]: 'next.deck.menu.htmlToast',
-  [DECK_EXPORT.bundle]: 'next.deck.menu.bundleToast',
-} as const satisfies Record<TDeckExport, string>;
-
 export interface IDeckExportOptions {
   /** The recording to render (mp4). */
   rec?: string;
@@ -37,11 +29,11 @@ export interface IDeckExportOptions {
   board?: string;
   /** A PNG or a PDF of the board as it stands on the person's screen. */
   view?: IPageView;
-  /** Called with 0..1 as the job moves. */
-  onProgress?: (progress: number) => void;
+  /** Called with the job as it moves. */
+  onJob?: (job: IDeckExportJob) => void;
   /** A guest-facing or background export says nothing and downloads nothing. */
   quiet?: boolean;
-  /** An mp4 is not downloaded when it finishes: the person gets a notification and picks it up in the montage. */
+  /** An mp4 is not downloaded when it finishes unless this is true: the person picks it up in the montage. */
   download?: boolean;
   signal?: AbortSignal;
 }
@@ -79,13 +71,14 @@ export const followDeckExport = async (
   m: MachineId,
   artifact: string,
   first: IDeckExportJob,
-  opts: Pick<IDeckExportOptions, 'onProgress' | 'signal'> = {},
+  opts: Pick<IDeckExportOptions, 'onJob' | 'signal'> = {},
 ): Promise<IDeckExportJob> => {
   const started = Date.now();
   let job = first;
   let failures = 0;
   for (;;) {
-    opts.onProgress?.(job.progress);
+    opts.onJob?.(job);
+    if (opts.signal?.aborted) throw opts.signal.reason ?? new DOMException('Aborted', 'AbortError');
     if (job.state === DECK_JOB.done) return job;
     if (job.state === DECK_JOB.failed) throw new RuntimeError(job.error ?? t('next.deck.menu.failed'));
     if (Date.now() - started > DECK_EXPORT_GIVE_UP_MS) throw new RuntimeError(t('next.deck.menu.failed'));
@@ -102,8 +95,8 @@ export const followDeckExport = async (
 };
 
 /**
- * Builds one export and downloads it. A notice says it began («PDF собирается»); a failure says why in the runtime's
- * words. Resolves with the finished job; rejects when it failed or was aborted (and has already said so).
+ * Builds one export and downloads it. The panel shows it from the press to the end; a failure says why in the runtime's
+ * words. Resolves with the finished job; rejects when it failed or was stopped (and has already said so).
  */
 export const runDeckExport = async (
   m: MachineId,
@@ -111,6 +104,8 @@ export const runDeckExport = async (
   format: TDeckExport,
   opts: IDeckExportOptions = {},
 ): Promise<IDeckExportJob> => {
+  const track = opts.quiet ? null : trackExport(m, artifact, format, opts.board);
+  const signal = opts.signal ?? track?.signal;
   try {
     const first = await startDeckExport(
       m,
@@ -121,20 +116,27 @@ export const runDeckExport = async (
       opts.board,
       ...(opts.view ? [opts.view] : []),
     );
-    if (!opts.quiet) toast(t(STARTED_TEXT[format]));
-    const done = await followDeckExport(m, artifact, first, opts);
-    if (opts.download !== false && format !== DECK_EXPORT.mp4 && !opts.quiet) {
+    const done = await followDeckExport(m, artifact, first, {
+      signal,
+      onJob: (job) => {
+        track?.job(job);
+        opts.onJob?.(job);
+      },
+    });
+    if ((opts.download ?? format !== DECK_EXPORT.mp4) && !opts.quiet) {
       downloadDeckFile(deckExportHref(m, artifact, done.id));
     }
     if (done.note && !opts.quiet) toast(t('next.deck.menu.exportNote'), { description: done.note });
     return done;
   } catch (error) {
-    if (!opts.signal?.aborted && !opts.quiet) {
+    if (!signal?.aborted && !opts.quiet) {
       toast(t('next.deck.menu.failed'), {
         tone: 'error',
         description: error instanceof Error ? error.message : undefined,
       });
     }
     throw error;
+  } finally {
+    track?.end();
   }
 };

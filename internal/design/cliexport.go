@@ -44,8 +44,8 @@ func (l *Library) boardOf(project, ref string) (Board, bool) {
 	return Board{}, false
 }
 
-// CLIExport is POST {project, page?, format} (start; answers the job) and GET ?project=&job= (the job; when it is
-// done, the path of the file with its human name).
+// CLIExport is POST {project, page?, format} (start; answers the job), POST {project, job, cancel: true} (stop it) and
+// GET ?project=&job= (the job; when it is done, the path of the file with its human name).
 func (a *API) CLIExport(r *http.Request) Answer {
 	raw, no := a.CLIGuard(r)
 	if no != nil {
@@ -81,6 +81,19 @@ func (a *API) CLIExport(r *http.Request) Answer {
 	}
 	body := Fields(raw)
 	project, _ := strField(body, "project")
+	if Field(body, "cancel") == true {
+		if no := a.gate(r, project, RoleView); no != nil {
+			return *no
+		}
+		id, _ := strField(body, "job")
+		j, ok := a.L.CancelDeckExport(project, id)
+		if !ok {
+			return bad(http.StatusNotFound, locale.Pick("No such export: it may be older than a day", "Такого экспорта нет: возможно, он старше суток"))
+		}
+		return JSON(r, http.StatusOK, struct {
+			Job DeckExportJob `json:"job"`
+		}{j}, h)
+	}
 	page, _ := strField(body, "page")
 	name, _ := strField(body, "format")
 	format, known := CLIExportFormats[name]

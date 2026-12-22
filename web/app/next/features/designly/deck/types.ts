@@ -247,12 +247,26 @@ export const DECK_ARCHIVES: ReadonlySet<TDeckExport> = new Set([DECK_EXPORT.bund
 export const DECK_JOB = { queued: 'queued', running: 'running', done: 'done', failed: 'failed' } as const;
 export type TDeckJobState = (typeof DECK_JOB)[keyof typeof DECK_JOB];
 
+/** What an export is said to be doing while it is built. */
+export const EXPORT_TEXT = {
+  [DECK_EXPORT.pdf]: 'next.deck.menu.pdfToast',
+  [DECK_EXPORT.pptx]: 'next.deck.menu.pptxToast',
+  [DECK_EXPORT.mp4]: 'next.deck.toast.videoBuilding',
+  [DECK_EXPORT.png]: 'next.deck.menu.pngToast',
+  [DECK_EXPORT.html]: 'next.deck.menu.htmlToast',
+  [DECK_EXPORT.bundle]: 'next.deck.menu.bundleToast',
+} as const satisfies Record<TDeckExport, string>;
+
 export interface IDeckExportJob {
   id: string;
   format: TDeckExport;
   state: TDeckJobState;
   /** 0..1. */
   progress: number;
+  /** The slide a running job is at (from 1), of how many. */
+  slide?: { at: number; of: number };
+  /** Stopped by a person (its state is failed). */
+  canceled?: boolean;
   file: string | null;
   /** Worded for the person. */
   error: string | null;

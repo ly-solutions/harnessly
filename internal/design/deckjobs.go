@@ -43,6 +43,8 @@ type deckJob struct {
 	path     string
 	ext      string
 	made     time.Time
+	// stop ends the job: its browser, its ffmpeg and its place in the line go.
+	stop context.CancelCauseFunc
 	// What the note is made of.
 	lacks []deckLacks
 	notes []string
@@ -86,6 +88,20 @@ func deckTurnDone() {
 	deckTurnWait = deckTurnWait[1:]
 	close(next)
 }
+
+// deckTurnLeave gives up a place in the line; false when the turn has already come (it is then to be given on).
+func deckTurnLeave(ch chan struct{}) bool {
+	deckTurnMu.Lock()
+	defer deckTurnMu.Unlock()
+	at := slices.Index(deckTurnWait, ch)
+	if at >= 0 {
+		deckTurnWait = slices.Delete(deckTurnWait, at, at+1)
+	}
+	return at >= 0
+}
+
+// errDeckCanceled is why a job ended that a person stopped.
+var errDeckCanceled = errors.New("the export was canceled")
 
 func (l *Library) deckJobs() *deckJobs {
 	if s, ok := deckJobStates.Load(l); ok {
@@ -180,10 +196,12 @@ func (l *Library) startExport(artifact string, format DeckExportFormat, rec, boa
 		j.ext = "png"
 	}
 	j.path = filepath.Join(dir, id+"."+j.ext)
+	ctx, stop := context.WithCancelCause(context.Background())
+	j.stop = stop
 	s.jobs[jobKey(artifact, id)] = j
 	snap := j.snapshot()
 	s.mu.Unlock()
-	go l.runDeckJob(j, exp, deckTurn())
+	go l.runDeckJob(ctx, j, exp, deckTurn())
 	return snap, nil
 }
 
@@ -199,24 +217,71 @@ func (l *Library) DeckExportJobOf(artifact, id string) (DeckExportJob, string, b
 	return j.snapshot(), j.path, true
 }
 
-func (l *Library) runDeckJob(j *deckJob, exp DeckExporter, turn chan struct{}) {
+// CancelDeckExport stops a job that waits or runs, for everybody who waits for it, and gives the job as it is then: a
+// finished one stays as it finished. false when the machine does not know it.
+func (l *Library) CancelDeckExport(artifact, id string) (DeckExportJob, bool) {
 	s := l.deckJobs()
-	<-turn
-	defer deckTurnDone()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	j := s.jobs[jobKey(artifact, id)]
+	if j == nil {
+		return DeckExportJob{}, false
+	}
+	if j.State == DeckJobQueued || j.State == DeckJobRunning {
+		j.end(errDeckCanceled)
+		j.stop(errDeckCanceled)
+	}
+	return j.snapshot(), true
+}
+
+// end marks a job as failed with why; the lock is held. The first end stays.
+func (j *deckJob) end(why error) {
+	if j.State == DeckJobFailed {
+		return
+	}
+	msg := line(deckFailure(why))
+	if errors.Is(why, errDeckCanceled) {
+		j.Canceled = true
+		msg = locale.Pick("The export was stopped", "Экспорт остановлен")
+	}
+	j.State, j.Error, j.Slide, j.Slides = DeckJobFailed, &msg, 0, 0
+}
+
+func (l *Library) runDeckJob(ctx context.Context, j *deckJob, exp DeckExporter, turn chan struct{}) {
+	s := l.deckJobs()
 	set := func(fn func()) {
 		s.mu.Lock()
 		fn()
 		s.mu.Unlock()
 	}
-	set(func() { j.State = DeckJobRunning })
+	defer func() {
+		j.stop(nil)
+		// The markup of a view is megabytes: it does not stay with the finished job.
+		set(func() { j.view = nil })
+		time.AfterFunc(deckJobTTL, func() { s.drop(j) })
+	}()
+	select {
+	case <-turn:
+	case <-ctx.Done():
+		if deckTurnLeave(turn) {
+			return
+		}
+	}
+	defer deckTurnDone()
+	set(func() {
+		if j.State == DeckJobQueued {
+			j.State = DeckJobRunning
+		}
+	})
+	if ctx.Err() != nil {
+		return
+	}
 	// What the export reads is the deck as of now: a published PDF carries this time, so a change made while it was
 	// built leaves it behind the deck (deckpdfauto.go).
 	began := time.Now()
-	ctx, cancel := context.WithTimeout(context.Background(), deckJobTimeout)
+	ctx, cancel := context.WithTimeout(ctx, deckJobTimeout)
 	defer cancel()
 	tmp := j.path + ".part"
-	// The markup of a view is megabytes: it does not stay with the finished job.
-	defer set(func() { j.view = nil })
 	err := func() (err error) {
 		defer func() {
 			if r := recover(); r != nil {
@@ -238,6 +303,16 @@ func (l *Library) runDeckJob(j *deckJob, exp DeckExporter, turn chan struct{}) {
 					}
 				})
 			},
+			At: func(slide, of int) {
+				if of < 2 {
+					slide, of = 0, 0
+				}
+				set(func() {
+					if j.State == DeckJobRunning {
+						j.Slide, j.Slides = slide, of
+					}
+				})
+			},
 			Note: func(note string) {
 				set(func() {
 					if !slices.Contains(j.notes, note) {
@@ -255,6 +330,10 @@ func (l *Library) runDeckJob(j *deckJob, exp DeckExporter, turn chan struct{}) {
 		})
 	}()
 	if err == nil {
+		// What finished at the moment it was stopped is stopped.
+		err = context.Cause(ctx)
+	}
+	if err == nil {
 		err = os.Rename(tmp, j.path)
 	}
 	if err == nil && j.publish && j.Format == DeckExportPDF {
@@ -264,19 +343,21 @@ func (l *Library) runDeckJob(j *deckJob, exp DeckExporter, turn chan struct{}) {
 			err = os.Chtimes(pub, began, began)
 		}
 	}
-	if err != nil {
+	if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		err = errors.New(locale.Pick("The export took too long and was stopped", "Экспорт шёл слишком долго и был остановлен"))
+	}
+	set(func() {
+		if err == nil && j.State == DeckJobRunning {
+			name := filepath.Base(j.path)
+			j.State, j.Progress, j.File, j.Slide, j.Slides = DeckJobDone, 1, &name, 0, 0
+			return
+		}
 		_ = os.Remove(tmp)
 		_ = os.Remove(j.path)
-		msg := line(deckFailure(err))
-		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			msg = locale.Pick("The export took too long and was stopped", "Экспорт шёл слишком долго и был остановлен")
+		if err != nil {
+			j.end(err)
 		}
-		set(func() { j.State, j.Error = DeckJobFailed, &msg })
-	} else {
-		name := filepath.Base(j.path)
-		set(func() { j.State, j.Progress, j.File = DeckJobDone, 1, &name })
-	}
-	time.AfterFunc(deckJobTTL, func() { s.drop(j) })
+	})
 }
 
 // publishDeckFile copies a finished export to the folder guests read from, whole or not at all.
@@ -363,6 +444,13 @@ func (l *Library) SweepDeckExports(artifact string) {
 func deckJobValue(j DeckExportJob) *jsvalue.Object {
 	o := jsvalue.NewObject("id", j.ID, "format", string(j.Format), "state", string(j.State), "progress", j.Progress,
 		"file", strOrNull(j.File), "error", strOrNull(j.Error), "at", j.At)
+	if j.Slides > 0 {
+		o.Set("slide", j.Slide)
+		o.Set("slides", j.Slides)
+	}
+	if j.Canceled {
+		o.Set("canceled", true)
+	}
 	if j.Note != "" {
 		o.Set("note", j.Note)
 	}
@@ -376,8 +464,8 @@ func strOrNull(s *string) any {
 	return *s
 }
 
-// DeckExport is POST {artifact, format, rec?, publish?} (view; publish needs edit): the new DeckExportJob; and GET
-// ?artifact=&job= (view): the job.
+// DeckExport is POST {artifact, format, rec?, publish?} (view; publish needs edit): the new DeckExportJob; POST
+// {artifact, job, cancel: true} (view): the job, stopped; and GET ?artifact=&job= (view): the job.
 func (a *API) DeckExport(r *http.Request) Answer {
 	body, refused := a.guardLimit(r, boardViewBodyMax, http.MethodGet, http.MethodPost)
 	if refused != nil {
@@ -400,6 +488,14 @@ func (a *API) DeckExport(r *http.Request) Answer {
 	}
 	if r.Method == http.MethodGet {
 		j, _, ok := a.L.DeckExportJobOf(artifact, QueryString(r, "job"))
+		if !ok {
+			return bad(http.StatusNotFound, locale.Pick("No such export: it may be older than a day", "Такого экспорта нет: возможно, он старше суток"))
+		}
+		return JSON(r, http.StatusOK, deckJobValue(j), h)
+	}
+	if Field(body, "cancel") == true {
+		id, _ := Field(body, "job").(string)
+		j, ok := a.L.CancelDeckExport(artifact, id)
 		if !ok {
 			return bad(http.StatusNotFound, locale.Pick("No such export: it may be older than a day", "Такого экспорта нет: возможно, он старше суток"))
 		}
