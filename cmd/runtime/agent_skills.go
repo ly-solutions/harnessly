@@ -276,6 +276,9 @@ const designPromptText = "## Sinopia Studio\n\n" +
 	"`harnessly design page create <project> --title …`); it prints the board's file and the rules of the format: read them, " +
 	"write the screen into that file (markup in `<x-dc>`, logic in a `DCLogic` class of `<script type=\"text/x-dc\" data-dc-script>`, " +
 	"steps and states as `data-props` switches), then `harnessly design panel <project> show --board <file>`. " +
+	"A presentation (\"сделай презентацию\", \"питч\", \"слайды\", a deck) is made with `harnessly design new \"<title>\" --slides`, not as a page: " +
+	"the command makes the deck with its cover, prints how to make the rest (`harnessly design guide slides`) and asks for no UI kit. " +
+	"A PowerPoint file is exported from it. " +
 	"A screen or a page by a screenshot or a mockup on a UI kit installed on the machine is a board too: find the kit with " +
 	"`kit_list`, `kit_index`, `kit_search`, `kit_component` and `kit_tokens`, start with `harnessly design new \"<title>\" --kit <id>`, " +
 	"build it of the kit's real components (`<x-import component-from-global-scope=…>`, as `kit_component` gives them). " +

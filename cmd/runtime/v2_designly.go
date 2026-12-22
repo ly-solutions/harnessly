@@ -217,22 +217,25 @@ func (d *v2Designly) Create(ctx context.Context, c wire.DesignlyCreate) (wire.De
 	if err := d.change(func(st *designlyState) { st.Kinds[project.ID] = c.Kind }); err != nil {
 		return wire.DesignlyCreated{}, notStarted(err.Error())
 	}
-	art, file, instructions, err := lib.PrepareDialog(project.ID)
-	if err != nil {
-		return wire.DesignlyCreated{}, notStarted(err.Error())
-	}
 	// The settings are the deck's file before the agent starts: the page reads them, the agent is told them.
 	// Every deck has the file (the guest side tells a deck by it); a page that sends no settings gets the defaults.
 	// A video is a deck folder with its own settings beside the deck's.
-	if c.Kind == wire.DesignSlides || c.Kind == wire.DesignVideo {
-		if err := lib.InitDeck(project.ID, deckInitOf(c)); err != nil {
+	if c.Kind == wire.DesignSlides {
+		if err := lib.InitSlides(project.ID, deckInitOf(c)); err != nil {
 			return wire.DesignlyCreated{}, notStarted(err.Error())
 		}
 	}
 	if c.Kind == wire.DesignVideo {
+		if err := lib.InitDeck(project.ID, deckInitOf(c)); err != nil {
+			return wire.DesignlyCreated{}, notStarted(err.Error())
+		}
 		if err := lib.InitVideo(project.ID, videoInitOf(c)); err != nil {
 			return wire.DesignlyCreated{}, notStarted(err.Error())
 		}
+	}
+	art, file, instructions, err := lib.PrepareDialog(project.ID)
+	if err != nil {
+		return wire.DesignlyCreated{}, notStarted(err.Error())
 	}
 	// The chat shows the brief as the person typed it; the rest goes in the design's block the page folds.
 	task := createTask(lib, project.ID, project.Title, design.WordsAbove(), c, systemLine)
@@ -267,7 +270,11 @@ func createTask(lib *design.Library, id, title, brief string, c wire.DesignlyCre
 		// A 3D scene is made in a blender-lab project, not in boards: the brief and what to do with the finished .blend.
 		return scene3dTask(lib.Config().Texts.CLI, id, title, brief)
 	}
-	task := lib.NewProjectPrompt(title, brief) + "\n\n" + lib.PagesHint(id) + "\n\n" + kindLine(c.Kind)
+	start := lib.NewProjectPrompt(title, brief)
+	if c.Kind == wire.DesignSlides {
+		start = lib.NewDeckPrompt(title, brief)
+	}
+	task := start + "\n\n" + lib.PagesHint(id) + "\n\n" + kindLine(c.Kind, lib.Config().Texts.CLI, id)
 	if c.Deck != nil {
 		task += "\n" + deckLine(c.Deck, lib.Config().Texts.CLI, id)
 	}
@@ -277,8 +284,8 @@ func createTask(lib *design.Library, id, title, brief string, c wire.DesignlyCre
 	if systemLine != "" {
 		task += "\n" + systemLine
 		if c.Kind == wire.DesignSlides {
-			task += " " + locale.Pick("Use it for the slides: take its colours, type and components, and carry them into the --deck-* variables of the deck's theme.",
-				"Используй её для слайдов: бери её цвета, шрифты и компоненты и перенеси их в переменные --deck-* темы презентации.")
+			task += " " + locale.Pick("Use it for the slides: take its colours, type and components, and carry them into the --deck-* variables of the deck's theme (`"+lib.Config().Texts.CLI+" design deck "+id+" --colors …`).",
+				"Используй её для слайдов: бери её цвета, шрифты и компоненты и перенеси их в переменные --deck-* темы презентации (`"+lib.Config().Texts.CLI+" design deck "+id+" --colors …`).")
 		}
 	}
 	return task
@@ -290,25 +297,22 @@ func randomToken() string {
 	return hex.EncodeToString(b[:])
 }
 
-func kindLine(k wire.DesignKind) string {
+func kindLine(k wire.DesignKind, cli, id string) string {
 	switch k {
 	case wire.DesignSlides:
-		return locale.Pick("The project is a slide deck: every board is one 16:9 slide. Colour and type come from the --deck-* CSS "+
-			"variables of project/deck-theme.css (link it in every board's head; the runtime writes it from the deck's theme and "+
-			"font, never edit it) and from var(--deck-font): use the variables, no hard-coded colours or fonts, so a theme change "+
-			"restyles every slide. Name the blocks of a slide with data-block=\"<Name>\" (Title, Body, Diagram: the person points "+
-			"at them) and mark what appears on a click with data-step=\"1\", \"2\" and so on. A block the person has moved or "+
-			"retyped by hand (a translate: in its style, or a \"Manual edit\" entry in the history) is changed only when asked. "+
-			"Leave a picture you have no image for as an empty place: a block with data-image-slot and data-image-prompt=\"<what to draw>\", "+
-			"which the person draws on the slide — or generate bespoke art/photography yourself with generate_images (default to subscription Nano Banana / GPT Image; use Higgsfield for hero cinematic visuals) to maximize visual quality.",
-			"Проект — презентация: каждая доска — один слайд 16:9. Цвета и шрифт берутся из CSS-переменных --deck-* файла "+
-				"project/deck-theme.css (подключи его в head каждой доски; рантайм пишет его из темы и шрифта презентации, руками "+
-				"не правь) и из var(--deck-font): используй переменные, не вписывай цвета и шрифты, чтобы смена темы перекрашивала "+
-				"все слайды. Блоки слайда называй data-block=\"<Имя>\" (Заголовок, Текст, Схема: человек указывает на них), а то, что "+
-				"появляется по клику, помечай data-step=\"1\", \"2\" и так далее. Блок, который человек подвинул или переписал "+
-				"руками (translate: в его style или «Правка вручную» в истории), меняй только по просьбе. Для сильного визуала "+
-				"можешь сам генерировать иллюстрации, фото и арт через generate_images (по умолчанию подписочные Nano Banana или GPT Image; "+
-				"Higgsfield — для особо кинематографичных кадров) и подключать их прямо в слайд, а если картинку должен нарисовать человек — оставь блок с data-image-slot и data-image-prompt=\"<что нарисовать>\".")
+		return locale.Pick("The project is a slide deck: every board is one 16:9 slide. Its colours and font are the --deck-* variables of "+
+			"project/deck-theme.css, which the runtime writes: change them with `"+cli+" design deck "+id+"`, not by hand, and write no colour or font "+
+			"into a slide, so a change of theme restyles them all. Name the blocks of a slide with data-block=\"<Name>\" (the person points "+
+			"at them) and mark what appears on a click with data-step=\"1\", \"2\" and so on. A block the person has moved or retyped by hand "+
+			"(a translate: in its style, or a \"Manual edit\" entry in the history) is changed only when asked. A place for a picture is a block "+
+			"with data-image-slot and data-image-prompt=\"<what to draw>\": put the picture in yourself with generate_images (the subscription "+
+			"models by default), or leave it when the person wants to draw it.",
+			"Проект — презентация: каждая доска — один слайд 16:9. Цвета и шрифт — это переменные --deck-* файла project/deck-theme.css, "+
+				"его пишет рантайм: меняй их командой `"+cli+" design deck "+id+"`, а не руками, и не вписывай цвета и шрифты в слайд, чтобы смена "+
+				"темы перекрашивала все. Блоки слайда называй data-block=\"<Имя>\" (человек указывает на них), а то, что появляется по клику, "+
+				"помечай data-step=\"1\", \"2\" и так далее. Блок, который человек подвинул или переписал руками (translate: в его style или "+
+				"«Правка вручную» в истории), меняй только по просьбе. Место для картинки — блок с data-image-slot и data-image-prompt=\"<что "+
+				"нарисовать>\": вставь картинку сам через generate_images (по умолчанию модели по подписке) или оставь место, если рисовать хочет человек.")
 	case wire.DesignVideo:
 		return videoKindLine()
 	case wire.DesignScene3D:

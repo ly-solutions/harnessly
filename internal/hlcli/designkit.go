@@ -547,7 +547,7 @@ func (c *cli) kitImport(o kitOptions, pos []string) error {
 	return nil
 }
 
-// designLayouts is "design layouts [kit] [--dir DIR]": the slide layouts of the installed kits, with the
+// designLayouts is "design layouts [deck|kit] [--dir DIR]": the built-in slide layouts and those of the installed kits, with the
 // address `design page create ... --layout` takes. It reads the kits folder itself.
 func (c *cli) designLayouts(args []string) error {
 	o, pos, err := c.kitFlags(args)
@@ -561,15 +561,26 @@ func (c *cli) designLayouts(args []string) error {
 	if len(pos) == 1 {
 		kit = pos[0]
 	}
-	list := designkit.Layouts(o.dir, kit)
+	var own []design.DeckLayout
+	if kit == "" || kit == "deck" {
+		own = design.DeckLayouts()
+	}
+	list := []designkit.Layout{}
+	if kit != "deck" {
+		list = designkit.Layouts(o.dir, kit)
+	}
 	if c.json {
 		raw, _ := json.Marshal(struct {
-			Layouts []designkit.Layout `json:"layouts"`
-		}{list})
+			Deck    []design.DeckLayout `json:"deck,omitempty"`
+			Layouts []designkit.Layout  `json:"layouts"`
+		}{own, list})
 		c.out("%s\n", raw)
 		return nil
 	}
-	if len(list) == 0 {
+	for _, l := range own {
+		c.out("%s\t%s\t%s\n", l.Address(), l.Name, l.Use)
+	}
+	if len(list) == 0 && own == nil {
 		c.out("no layouts in the kits installed in %s\n", o.dir)
 		return nil
 	}

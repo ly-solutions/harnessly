@@ -94,7 +94,7 @@ func (l *Library) ContinueInstructions(a *Artifact) string {
 			"- Larger reworks go on a new board next to the original.",
 			"- After an edit, say briefly what you changed and on which board." + l.kitLine(a.ID) + l.kitBriefLine(a.ID),
 			"",
-			l.workBrief(),
+			l.workBrief(a.ID),
 		}, "\n")
 	}
 	return strings.Join([]string{
@@ -111,17 +111,21 @@ func (l *Library) ContinueInstructions(a *Artifact) string {
 		"- Крупные переделки — новой доской рядом с исходной. Тексты по-русски, «мероприятие», а не «событие».",
 		"- После правки коротко напиши, что поменял и на какой доске." + l.kitLine(a.ID) + l.kitBriefLine(a.ID),
 		"",
-		l.workBrief(),
+		l.workBrief(a.ID),
 	}, "\n")
 }
 
-// workBrief is the order of the work on a board (workguide.go).
-func (l *Library) workBrief() string {
+// workBrief is the order of the work on a board of the project (workguide.go): a deck has its own.
+func (l *Library) workBrief(project string) string {
 	cli := l.cfg.Texts.CLI
 	if cli == "" {
 		cli = GuardCLI()
 	}
-	text, _ := WorkGuide("brief", cli)
+	topic := "brief"
+	if l.IsSlides(project) {
+		topic = "slides"
+	}
+	text, _ := WorkGuide(topic, cli)
 	return text
 }
 

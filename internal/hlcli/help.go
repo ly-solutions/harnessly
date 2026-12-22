@@ -286,7 +286,7 @@ THIS MACHINE'S DATA IN THE HUB
 DESIGN PROJECTS
   harnessly design list|state|logs|panel|check|claim|release|who|history|restore   the shared library ("help design")
   harnessly doctor render [--json]            draw a real picture and a 2 s video here and read them back ("help doctor")
-  harnessly design guide [brief|format|mobile|settings|check]   how to work on a board and accept it before you answer
+  harnessly design guide [brief|format|mobile|settings|check|slides]   how to work on a board and accept it before you answer
   harnessly design check <project> [--strict] [--board FILE]   check a design: --strict reads it against its kit (only the kit's
                                     components, props and tokens; the fix with each finding), else draws its boards in Chrome
   harnessly design code <project> --to <repo> [--dry-run]   turn the page modules into the application's code by its
@@ -294,10 +294,15 @@ DESIGN PROJECTS
   harnessly design new "<title>" [--page "<page>"] [--kit ID[@VERSION][/THEME]]   a new Sinopia Studio project with
                                     its first board, from any chat (a mockup, a prototype, a screen by a screenshot);
                                     --kit pins a UI kit installed on the machine; opens the board in the pane
+  harnessly design new "<title>" --slides [--count N]   a new presentation with its cover slide, and how to make the rest
+  harnessly design deck <project> [--colors bg=#…,ink=#…,acc=#… | --theme ID] [--font inter|golos|serif] [--force]
+                                    the look of a presentation: a palette from three colours, or a theme, for every slide
+  harnessly design layouts [deck|KIT]         the slide layouts "page create --layout" takes: the built-in ones (deck/<id>)
+                                    and those of the installed kits
   harnessly design page list <project>        the pages of a design project: id, title, board file
   harnessly design page build <project> [page]  build the boards of page modules (pages/<name>.tsx)
   harnessly design page check <project>       is every page module's board current (fails when not)
-  harnessly design page create <project> --title TITLE [--file NAME.dc.html] [--route /path] [--variant-of PAGE | --layout KIT/THEME/LAYOUT]
+  harnessly design page create <project> --title TITLE [--file NAME.dc.html] [--route /path] [--variant-of PAGE | --layout deck/LAYOUT|KIT/THEME/LAYOUT]
                                     a new page: a permanent id and a board file made from the project's board template
   harnessly design page rename <project> <page> [--title TITLE] [--file NAME.dc.html]
                                     a new title (and file name); the id, and the page's claims, stay
