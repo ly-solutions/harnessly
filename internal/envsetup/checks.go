@@ -345,6 +345,10 @@ func cut(s string) string {
 // one of the block in force. The error is one of the above, or says what the script said last.
 func (c *Checks) Fix(id string) error {
 	c.mu.Lock()
+	if !c.allowed() {
+		c.mu.Unlock()
+		return ErrChecksDenied // without the word the list is empty as well, and this is the reason
+	}
 	i := slices.IndexFunc(c.list, func(e *checkEntry) bool { return e.check.ID == id })
 	if i < 0 {
 		c.mu.Unlock()
