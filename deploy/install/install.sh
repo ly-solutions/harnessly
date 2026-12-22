@@ -101,6 +101,7 @@ parse_args() {
 	WAIT=60
 	IMAGE=${HARNESSLY_IMAGE:-}
 	HUB_URL=${HARNESSLY_HUB_URL:-}
+	PLATFORM_API=${HARNESSLY_PLATFORM_API:-}
 	CHECK=0
 	BROWSER=${HARNESSLY_OPEN_BROWSER:-1}
 	CA_FILE=${HARNESSLY_CA_FILE:-}
@@ -616,6 +617,8 @@ runtime_env() {
 	printf 'RUNTIME_GATE_UPSTREAM=\n'
 	printf 'RUNTIME_APP_BASE_PATH=%s\n' "$BASE_PATH"
 	printf 'RUNTIME_HUB_URL=%s\n' "$HUB_URL"
+	# The prefix the hub calls its machines' own routes with; the runtime answers the default one as well.
+	if [ -n "${PLATFORM_API:-}" ]; then printf 'RUNTIME_PLATFORM_API=%s\n' "$PLATFORM_API"; fi
 	printf 'RUNTIME_PREVIEW_MODE=path\n'
 	printf 'RUNTIME_WORKSPACE_DIR=%s\n' "$WORK_DIR"
 	printf 'AGENT_DATA_DIR=%s\n' "$DATA_DIR"

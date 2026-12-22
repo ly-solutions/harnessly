@@ -232,6 +232,7 @@ func (s *Service) workspaceAPI(w http.ResponseWriter, r *http.Request, p *auth.P
 		s.logout(w, r, "")
 		return
 	}
+	own := s.ownPlatformPath(r, p.User, m, rest)
 	// The design access API is the hub's (designaccess): it reads the path as the runtime's platform API, /api/<name>/….
 	if s.design != nil {
 		asked := r.Clone(r.Context())
@@ -240,7 +241,7 @@ func (s *Service) workspaceAPI(w http.ResponseWriter, r *http.Request, p *auth.P
 		asked.RequestURI = ""
 		home := func(ctx context.Context, w http.ResponseWriter) {
 			to := r.Clone(ctx)
-			u := url.URL{Path: workspaceBase + rest, RawQuery: q.Encode()}
+			u := url.URL{Path: workspaceBase + own, RawQuery: q.Encode()}
 			to.URL = &u
 			to.RequestURI = ""
 			s.forward(w, to, p.User, m)
@@ -254,7 +255,7 @@ func (s *Service) workspaceAPI(w http.ResponseWriter, r *http.Request, p *auth.P
 	}
 	// The runtime knows every route of its API in the /agents/api/… form (cmd/runtime apiAlias), whatever its base.
 	clone := r.Clone(r.Context())
-	u := url.URL{Path: workspaceBase + rest, RawQuery: q.Encode()}
+	u := url.URL{Path: workspaceBase + own, RawQuery: q.Encode()}
 	clone.URL = &u
 	clone.RequestURI = ""
 	if s.serveChatShares(w, clone, p.User, m, rest) {
@@ -273,6 +274,32 @@ func (s *Service) workspaceAPI(w http.ResponseWriter, r *http.Request, p *auth.P
 		return
 	}
 	s.forward(w, clone, p.User, m)
+}
+
+// ownPlatformPath is a path of the platform API under the prefix the machine itself answers (RUNTIME_PLATFORM_API). The
+// page has one prefix, the home machine's, and calls every machine of the fleet with it: a machine set up with another
+// one (a fresh install has the default) answered 404 to all of them, limits, notices and secret asks included.
+func (s *Service) ownPlatformPath(r *http.Request, u store.User, m store.Machine, rest string) string {
+	prefix := platformOf(rest)
+	// Every runtime answers the default prefix, whatever its own (cmd/runtime platformAlias).
+	if prefix == "/api/platform" || !platformPrefix.MatchString(prefix) {
+		return rest
+	}
+	home := s.home(r.Context(), u.ID, true)
+	if home == m.ID {
+		return rest
+	}
+	s.mu.Lock()
+	page := s.pages[home].platformAPI
+	s.mu.Unlock()
+	if prefix != page && prefix != s.cfg.DesignPlatformAPI {
+		return rest
+	}
+	got, ok := s.machineSettings(r, u, m)
+	if !ok || got.platformAPI == "" || got.platformAPI == prefix {
+		return rest
+	}
+	return got.platformAPI + strings.TrimPrefix(rest, prefix)
 }
 
 // workspaceEmpty is why there is no home machine: the fleet is off, or none of the person's machines is there.

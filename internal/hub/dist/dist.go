@@ -35,6 +35,9 @@ type Handler struct {
 	Version string
 	// Image is the machine image of the container profile (HUB_CONTAINER_IMAGE); empty when the hub has none.
 	Image string
+	// PlatformAPI is the prefix the hub calls its machines' platform routes with (HUB_DESIGN_PLATFORM_API); the
+	// installer writes one that is not the default into the machine's settings.
+	PlatformAPI string
 	// WebDir holds the machines' page the hub hands out (internal/hub/webpkg, HUB_WEB_PACKAGE_URL); empty: none.
 	WebDir string
 
@@ -132,6 +135,9 @@ func (h *Handler) install(w http.ResponseWriter, r *http.Request) error {
 	assign := "HARNESSLY_HUB_URL=" + shellQuote(h.HubURL) + "\n"
 	if h.Image != "" {
 		assign += "HARNESSLY_IMAGE=" + shellQuote(h.Image) + "\n"
+	}
+	if h.PlatformAPI != "" && h.PlatformAPI != "/api/platform" {
+		assign += "HARNESSLY_PLATFORM_API=" + shellQuote(h.PlatformAPI) + "\n"
 	}
 	if strings.HasPrefix(script, "#!") {
 		line, rest, _ := strings.Cut(script, "\n")

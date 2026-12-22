@@ -361,6 +361,10 @@ func (p machineProbe) run(ctx context.Context) []machineCheck {
 			if err != nil {
 				wall.Detail, wall.FixCommand = err.Error(), p.boundaryFix(err)
 			}
+			if errors.Is(err, apps.ErrKernelGap) {
+				// bwrap works here: the words about installing it would send the person after the wrong thing.
+				wall.ID, wall.Title = "apps_boundary_kernel", "kernel (Landlock)"
+			}
 			add(wall)
 		}
 	}
@@ -432,6 +436,9 @@ func (p machineProbe) boundaryFix(err error) string {
 	}
 	if errors.Is(err, apps.ErrSelfSSH) {
 		return apps.SelfSSHFix
+	}
+	if errors.Is(err, apps.ErrKernelGap) {
+		return ""
 	}
 	sysctl := func(name string) string {
 		if p.ReadFile == nil {

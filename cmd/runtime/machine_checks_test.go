@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -306,6 +307,16 @@ func TestMachineCheckAppsBoundary(t *testing.T) {
 		if c.OK || c.Detail != tc.err.Error() || c.FixCommand != tc.want {
 			t.Fatalf("%v: %+v", tc.err, c)
 		}
+	}
+	// The wall is up and only the kernel is short of something: AppArmor's command would change nothing.
+	wallErr = fmt.Errorf("%w: its Landlock is version 4", apps.ErrKernelGap)
+	sysctls = map[string]string{"/proc/sys/kernel/apparmor_restrict_unprivileged_userns": "1"}
+	got := checksByID(p.run(context.Background()))
+	if _, ok := got["apps_boundary"]; ok {
+		t.Fatal("a kernel gap is not a missing wall")
+	}
+	if c := got["apps_boundary_kernel"]; c.OK || c.FixCommand != "" || c.Detail != wallErr.Error() {
+		t.Fatalf("%+v", c)
 	}
 }
 
