@@ -87,8 +87,10 @@ const STARTUP_KEYS: Readonly<Record<string, string>> = {
   'The agent asks to sign in before it starts.': 'next.gate.startupSignIn',
 };
 
-const dialogText = (request: string): string =>
-  Object.hasOwn(STARTUP_KEYS, request) ? t(STARTUP_KEYS[request]) : request;
+const isStartup = (request: string | null): boolean =>
+  request !== null && Object.hasOwn(STARTUP_KEYS, request);
+
+const dialogText = (request: string): string => (isStartup(request) ? t(STARTUP_KEYS[request]) : request);
 
 type TPlanMode = 'plan-ask' | 'plan-auto';
 
@@ -249,7 +251,10 @@ const GateCard = ({ permission, device, decided, onDecide, onOpenTerminal = null
       {refused && (
         <div className="hx-gate__refused" role="status">
           <Icon name="square-terminal" size="sm" />
-          <span className="hx-gate__refused-txt">{t('next.gate.refused')}</span>
+          {/* The words above already say what stands on a startup screen and to go there. */}
+          <span className="hx-gate__refused-txt">
+            {isStartup(permission.planMd) ? '' : t('next.gate.refused')}
+          </span>
           {onOpenTerminal && (
             <button type="button" className="hx-gate__btn" data-variant="ghost" onClick={onOpenTerminal}>
               <span className="hx-gate__btxt">{t('next.gate.openTerminal')}</span>

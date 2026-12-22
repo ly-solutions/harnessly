@@ -1160,6 +1160,16 @@ button.hx-composer__next .hx-composer__nexttext {
   color: var(--hx-fg-3);
   white-space: nowrap;
 }
+.hx-queue__main:has(.hx-queue__note[data-whole]) {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  padding: 4px 0;
+}
+.hx-queue__note[data-whole] {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .hx-queue__row:is([data-st='paused'], [data-st='limit'], [data-st='sending']) .hx-queue__text {
   color: var(--hx-fg-2);
 }
@@ -1425,6 +1435,10 @@ button.hx-composer__next .hx-composer__nexttext {
   }
   .hx-queue__main:has(.hx-queue__note) {
     flex-basis: 8rem;
+  }
+  /* A cause read whole takes the line, its buttons the next one. */
+  .hx-queue__main:has(.hx-queue__note[data-whole]) {
+    flex-basis: calc(100% - 40px);
   }
   .hx-queue__note {
     overflow: hidden;

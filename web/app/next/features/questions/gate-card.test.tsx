@@ -87,6 +87,8 @@ describe('GateCard', () => {
     expect(screen.getByText(/shows a screen harnessly does not know/)).toBeTruthy();
     rerender(card('The agent asks to sign in before it starts.'));
     expect(screen.getByText(/The agent is not signed in/)).toBeTruthy();
+    expect(screen.queryByText(/Could not match the request/)).toBeNull();
+    expect(screen.getByText('Open the terminal')).toBeTruthy();
     rerender(card('Switch the model for this chat?'));
     expect(screen.getByText('Switch the model for this chat?')).toBeTruthy();
     expect(screen.getByText('Open the terminal')).toBeTruthy();

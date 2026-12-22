@@ -60,7 +60,7 @@ const ManagedChatLogin = ({ machine, provider, onRetry }: IChatLoginProps) => {
 
 /** Antigravity signs in only by its own command on the machine: the card gives it to copy, in the frame of the others. */
 const CommandChatLogin = ({ onRetry }: IChatLoginProps) => (
-  <div className="hx-terminalfailure" role="alert">
+  <div className="hx-terminalfailure" data-acts="below" role="alert">
     <Icon name="log-in" size="sm" className="hx-terminalfailure__ic" />
     <span className="hx-terminalfailure__body">
       <strong className="hx-terminalfailure__title">

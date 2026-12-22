@@ -92,12 +92,15 @@ const LAUNCH_KEYS: Partial<Record<LaunchFailure, string>> = {
   'no-prompt-box': 'next.queue.pausedNoPrompt',
 };
 
+const launchCause = (pause: QueuePause | null, failure: LaunchFailure | null): string | undefined =>
+  pause?.reason === 'launch-failed' && failure ? LAUNCH_KEYS[failure] : undefined;
+
 const pauseNote = (
   pause: QueuePause | null,
   launchFailure: LaunchFailure | null,
   provider: Provider | null,
 ): string => {
-  const cause = pause?.reason === 'launch-failed' && launchFailure ? LAUNCH_KEYS[launchFailure] : undefined;
+  const cause = launchCause(pause, launchFailure);
   if (cause)
     return t(cause, {
       agent: provider ? t(`next.settings.accounts.name.${provider}`) : t('next.queue.agent'),
@@ -190,6 +193,9 @@ const Row = ({
   const { onEdit, onSendNow, onInstall } = props;
   let note = '';
   if (state === 'paused') note = pauseNote(props.paused, props.launchFailure ?? null, props.provider ?? null);
+  // The cause of a failed start names what to do: it is read whole, not cut at the row's edge.
+  const whole =
+    state === 'paused' && first && launchCause(props.paused, props.launchFailure ?? null) !== undefined;
   if (state === 'limit') note = t('next.queue.limit');
   // A message handed into the agent's turn says nothing more: it is in the turn.
   if (state === 'sending') note = row.handed ? '' : t('next.queue.sending');
@@ -262,7 +268,11 @@ const Row = ({
           <NoteLine notes={notes} />
           <RefLine refs={placed.refs} />
         </span>
-        {note && <span className="hx-queue__note">{note}</span>}
+        {note && (
+          <span className="hx-queue__note" data-whole={whole || undefined}>
+            {note}
+          </span>
+        )}
       </span>
       {row.attachments.length > 0 && (
         <span className="hx-queue__files">

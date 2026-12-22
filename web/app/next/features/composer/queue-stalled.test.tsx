@@ -56,6 +56,35 @@ describe('Queue row of a message the agent did not take', () => {
   });
 });
 
+describe('Why an agent did not start', () => {
+  it('is marked to be read whole, unlike a pause that names no step', () => {
+    const launch = (failure: LaunchFailure) => (
+      <Queue
+        rows={[
+          {
+            clientId: 'c1',
+            text: 'go',
+            attachments: [],
+            state: { k: 'queued', position: 1, reason: 'paused' },
+          },
+        ]}
+        paused={{ reason: 'launch-failed', at: 1 }}
+        launchFailure={failure}
+        provider="antigravity"
+        waitingLimit={false}
+        onEdit={vi.fn()}
+        onRemove={vi.fn()}
+        onResume={vi.fn()}
+        onRetry={vi.fn()}
+      />
+    );
+    const { rerender } = render(launch('login-required'));
+    expect(document.querySelector('.hx-queue__note[data-whole]')?.textContent).toContain('agy acp --login');
+    rerender(launch('no-session'));
+    expect(document.querySelector('.hx-queue__note[data-whole]')).toBeNull();
+  });
+});
+
 describe('Queue row of a message another agent sent', () => {
   it('says who wrote and shows the words, not the envelope, and cannot be taken into the field', () => {
     show([
