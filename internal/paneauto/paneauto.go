@@ -256,12 +256,15 @@ func Repeated(intents *paneintents.Store, tabID string, c panel.Command, now tim
 		if cmd == nil || isReload(cmd) {
 			continue
 		}
-		// An automatic tab never fulfills a foreground request. Returning to A
-		// after B must also work inside the repeat window.
-		if c.Tab == "design" && !c.Auto {
+		// An automatic tab never fulfills a foreground request: publishing leaves the document behind with a dot, and the
+		// `open` of its address brings that same tab forward. Returning to a design A after B must also work inside the
+		// repeat window.
+		if (c.Tab == "design" || c.Tab == "artifacts") && !c.Auto {
 			if auto, _ := cmd.Get("auto"); auto == true {
 				continue
 			}
+		}
+		if c.Tab == "design" && !c.Auto {
 			if !sameThing(cmd, Found{Tab: c.Tab, Target: c.Target}) || cmd.String("place") != c.Place {
 				return ""
 			}
