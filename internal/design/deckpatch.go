@@ -45,7 +45,9 @@ var (
 	importSelfCloseRe = regexp.MustCompile(`(?i)<(x-import|dc-import)((?:[^>"']|"[^"]*"|'[^']*')*)/>`)
 	helmetOpenRe      = regexp.MustCompile(`(?i)<helmet(` + jsSpace + `|>)`)
 	helmetCloseRe     = regexp.MustCompile(`(?i)</helmet` + jsSpace + `*>`)
+	startTagRe        = regexp.MustCompile(`(?i)<[a-z](?:[^>"']|"[^"]*"|'[^']*')*>`)
 	camelAttrRe       = regexp.MustCompile(`(` + jsSpace + `)([a-z]+[A-Z][A-Za-z0-9]*)(` + jsSpace + `*=)`)
+	quotedOrCamelRe   = regexp.MustCompile(`"[^"]*"|'[^']*'|` + camelAttrRe.String())
 	rawWrapRe         = regexp.MustCompile(`(?i)(</?)(select|table|tbody|thead|tfoot|tr|td|th|caption)(` + jsSpace + `|>)`)
 	upperRe           = regexp.MustCompile(`[A-Z]`)
 )
@@ -79,14 +81,24 @@ func dcEncode(s string) string {
 	s = importSelfCloseRe.ReplaceAllString(s, "<$1$2></$1>")
 	s = helmetOpenRe.ReplaceAllString(s, "<sc-helmet$1")
 	s = helmetCloseRe.ReplaceAllString(s, "</sc-helmet>")
-	s = camelAttrRe.ReplaceAllStringFunc(s, func(m string) string {
-		g := camelAttrRe.FindStringSubmatch(m)
-		return g[1] + "sc-camel-" + upperRe.ReplaceAllStringFunc(g[2], func(c string) string { return "-" + strings.ToLower(c) }) + g[3]
+	s = startTagRe.ReplaceAllStringFunc(s, func(tag string) string {
+		return quotedOrCamelRe.ReplaceAllStringFunc(tag, func(m string) string {
+			if m[0] == '"' || m[0] == '\'' {
+				return m
+			}
+			return kebabAttr(m)
+		})
 	})
 	return rawWrapRe.ReplaceAllStringFunc(s, func(m string) string {
 		g := rawWrapRe.FindStringSubmatch(m)
 		return g[1] + dcRawWrap[strings.ToLower(g[2])] + g[3]
 	})
+}
+
+// kebabAttr is a match of camelAttrRe as the engine names it: fooBar= is sc-camel-foo-bar=.
+func kebabAttr(m string) string {
+	g := camelAttrRe.FindStringSubmatch(m)
+	return g[1] + "sc-camel-" + upperRe.ReplaceAllStringFunc(g[2], func(c string) string { return "-" + strings.ToLower(c) }) + g[3]
 }
 
 // dcTok is any token of the source, for finding an element's end tag.
@@ -725,6 +737,16 @@ func applyDeckPatch(src string, req DeckPatchRequest, w int) (string, error) {
 // from the engine's annotated template (client.js deckFingerprint), so a style, move or reset lands on the element
 // the person saw or on nothing.
 func deckFingerprint(n *html.Node) string {
+	return deckFingerprintOver(n, func(text string) string { return text })
+}
+
+// deckFingerprintIs: was is the element's fingerprint. An engine from before renamed a camelCase word before an equals
+// sign in the words too, and a project keeps the engine it was made with: its board describes the element that way.
+func deckFingerprintIs(n *html.Node, was string) bool {
+	return deckFingerprint(n) == was || deckFingerprintOver(n, func(text string) string { return camelAttrRe.ReplaceAllStringFunc(text, kebabAttr) }) == was
+}
+
+func deckFingerprintOver(n *html.Node, words func(string) string) string {
 	style := ""
 	for _, a := range n.Attr {
 		if a.Key == "style" && a.Namespace == "" {
@@ -751,7 +773,7 @@ func deckFingerprint(n *html.Node) string {
 			walk(c)
 		}
 	}
-	s := style + "\n" + strings.Trim(collapseSpace(text.String()), jsTrimSet)
+	s := style + "\n" + strings.Trim(collapseSpace(words(text.String())), jsTrimSet)
 	h := int32(5381)
 	for _, u := range utf16.Encode([]rune(s)) {
 		h = h<<5 + h + int32(u)
@@ -765,13 +787,13 @@ var jsTrimSet = "\t\n\v\f\r " + string([]rune{0xa0, 0x1680, 0x2000, 0x2001, 0x20
 // byFingerprint is the element numbered tpl when it is still the one the board described; else the one element with
 // that fingerprint (the numbers moved); nil when there is none or more than one.
 func (b *dcBoard) byFingerprint(tpl int, was string) *dcElem {
-	if e := b.elem(tpl); e != nil && deckFingerprint(e.node) == was {
+	if e := b.elem(tpl); e != nil && deckFingerprintIs(e.node, was) {
 		return e
 	}
 	var found *dcElem
 	for i := range b.elems {
 		e := &b.elems[i]
-		if e.tag < 0 || deckFingerprint(e.node) != was {
+		if e.tag < 0 || !deckFingerprintIs(e.node, was) {
 			continue
 		}
 		if found != nil {
