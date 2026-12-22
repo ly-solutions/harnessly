@@ -76,7 +76,8 @@ Nothing is stored with a secret in it: every event is cut with the rules of the 
 
 `history_conversations` (a chat per machine: its record, revision, the cursor of its walk), `history_turns`,
 `history_entries` (the wire's turns and entries as JSON) and `history_cursors` (a channel's last seq per machine). Both
-SQLite and Postgres; migration `0028_history.sql`.
+SQLite and Postgres; migration `0028_history.sql`. The pictures of a message are inline in its entry, or in the hub's
+bucket with `HUB_DB_BLOBS=s3` ([db-blobs.md](db-blobs.md)).
 
 ## What the workspace reads
 

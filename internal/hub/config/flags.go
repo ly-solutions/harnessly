@@ -110,6 +110,7 @@ var Flags = []Flag{
 	{Name: "HUB_WEB_PACKAGE_TOKEN", Owner: "core"},
 	{Name: "HUB_WEB_PACKAGE_URL", Owner: "core"},
 	{Name: "HUB_DATABASE_URL", Owner: "db"},
+	{Name: "HUB_DB_BLOBS", Owner: "db"},
 	{Name: "HUB_DB_CHECK", Owner: "db"},
 	{Name: "HUB_DB_MIGRATE_URL", Owner: "db"},
 	{Name: "HUB_DB_POOLER", Owner: "db"},

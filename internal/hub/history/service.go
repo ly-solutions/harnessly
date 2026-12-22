@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ly-solutions/harnessly/internal/hub/dbblobs"
 	"github.com/ly-solutions/harnessly/internal/hub/repl"
 	"github.com/ly-solutions/harnessly/internal/hub/store"
 	"github.com/ly-solutions/harnessly/internal/hubproto"
@@ -30,6 +31,8 @@ type Deps struct {
 	// Now is the clock; nil means time.Now.
 	Now          func() time.Time
 	OnChatChange func(ownerID string)
+	// Blobs keeps the messages' pictures in the hub's bucket (pictures.go); nil keeps them in the database.
+	Blobs *dbblobs.Blobs
 }
 
 // Service takes the machines' chats: on connect it tells the agent where the copy stands (history.start), and it
@@ -41,6 +44,7 @@ type Service struct {
 	log          *slog.Logger
 	now          func() time.Time
 	onChatChange func(ownerID string)
+	blobs        *dbblobs.Blobs
 	// apply stores a frame of live events (ApplyFrame).
 	apply func(ctx context.Context, db *store.DB, o Owner, f hubproto.HistoryEvents, now time.Time) (FrameResult, error)
 
@@ -55,7 +59,10 @@ const lagWarn = 5
 
 // New builds the service.
 func New(d Deps) *Service {
-	s := &Service{db: d.DB, reg: d.Reg, log: d.Log, now: d.Now, onChatChange: d.OnChatChange, apply: ApplyFrame, unstored: map[string]int{}}
+	s := &Service{db: d.DB, reg: d.Reg, log: d.Log, now: d.Now, onChatChange: d.OnChatChange, blobs: d.Blobs, unstored: map[string]int{}}
+	s.apply = func(ctx context.Context, db *store.DB, o Owner, f hubproto.HistoryEvents, now time.Time) (FrameResult, error) {
+		return applyFrame(ctx, db, s.blobs, o, f, now)
+	}
 	if s.log == nil {
 		s.log = slog.Default()
 	}
@@ -173,7 +180,7 @@ func (s *Service) BackfillBatch(ctx context.Context, m store.Machine, raw json.R
 	if json.Unmarshal(raw, &f) != nil {
 		return fmt.Errorf("history.backfill: %w", repl.ErrBad)
 	}
-	err := ApplyBackfill(ctx, s.db, owner(m), f, s.now())
+	err := applyBackfill(ctx, s.db, s.blobs, owner(m), f, s.now())
 	if errors.Is(err, ErrBadFrame) {
 		return fmt.Errorf("%w: %w", repl.ErrBad, err)
 	}

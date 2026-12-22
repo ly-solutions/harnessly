@@ -211,6 +211,7 @@ var keptOnSpaceDelete = map[string]string{
 	// A row of the space stays too: an emptied list would make an upgraded installation look new (SafeRefTenant).
 	"safe_ref_tenants":  "installation",
 	"schema_migrations": "installation", "instance_defaults": "installation", "currency_rates": "installation", "prices": "installation",
+	"db_blobs":        "installation: the row names an object of the hub's bucket; dbblobs.Sweep removes both once the space's chats and recordings are gone",
 	"job_leases":      "installation: which replica does a background job",
 	"auth_challenges": "installation", "auth_events": "installation: the record of the deletion itself is here",
 	"users": "person", "identities": "person", "passkeys": "person", "person_settings": "person", "api_tokens": "person", "devices": "person", "device_links": "person", "admin_notification_reads": "person: only opaque read markers", "notice_items": "person", "notice_settings": "person",

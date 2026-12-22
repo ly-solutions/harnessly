@@ -13,10 +13,54 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ly-solutions/harnessly/internal/hub/api"
 	"github.com/ly-solutions/harnessly/internal/hub/hubtest"
 	"github.com/ly-solutions/harnessly/internal/hub/proxy"
 	"github.com/ly-solutions/harnessly/internal/hubproto"
+	"github.com/ly-solutions/harnessly/internal/sites"
 )
+
+// HUB_DB_BLOBS=s3: a message's picture leaves the database and the workspace gets the page as the machine sent it.
+func TestThePicturesOfAChatComeBackFromTheBucket(t *testing.T) {
+	bucket, err := sites.NewFolderBlobs(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := hubtest.New(t, withWorkspace, fleetOn, func(_ map[string]string, o *api.Options) { o.DBBucket = bucket })
+	owner := s.SignIn("owner@example.com")
+	space, _ := owner.NewSpace("Команда")
+	a := s.NewAgent(pageRuntime("Acme"))
+	a.Hello.Features = append(slices.Clone(a.Hello.Features), hubproto.FeatureHistory)
+	if r := a.Register(owner.NewCode(space, "dir"), hubproto.ProfileDir, hubproto.ViaCommand); r.Code != http.StatusCreated {
+		t.Fatalf("register: %s", r)
+	}
+	a.Connect()
+	waitFor(t, func() bool { return len(a.Calls(hubproto.OpHistoryStart)) == 1 })
+	picture := "data:image/png;base64," + strings.Repeat("QUJD", 20_000)
+	a.Emit(map[string]any{"event": hubproto.EventHistoryBackfill, "ch": "convs", "events": []json.RawMessage{json.RawMessage(
+		`{"type":"conversation_upsert","conv":{"id":"tab-a","rev":1,"title":"Отчёт","lastPromptAt":5}}`)}})
+	a.Emit(map[string]any{"event": hubproto.EventHistoryBackfill, "ch": "conv:tab-a", "events": []json.RawMessage{json.RawMessage(
+		`{"type":"feed_reset","turns":[{"id":"t1","startedAt":1,"endedAt":2,"status":"done"}],"entries":[{"id":"t1","turnId":"t1","at":1,"t":"user","text":"привет",` +
+			`"attachments":[{"id":"` + picture + `","name":"image-1.png","kind":"image","mime":"image/png"}]}],"beforeTurnId":null,"history":{"from":""}}`)}})
+	for _, path := range []string{"tab-a?limit=33", "tab-a/turns/t1/entries"} {
+		var page struct {
+			Entries []struct {
+				Attachments []struct{ ID, Name string }
+			}
+		}
+		waitFor(t, func() bool {
+			r := owner.Do("GET", "/agents/api/acme/history/conversations/"+path, nil)
+			return r.Code == 200 && json.Unmarshal(r.Body, &page) == nil && len(page.Entries) == 1
+		})
+		if f := page.Entries[0].Attachments; len(f) != 1 || f[0].ID != picture || f[0].Name != "image-1.png" {
+			t.Errorf("%s: %d attachments, not as the machine sent them", path, len(f))
+		}
+	}
+	var size int
+	if err := s.DB.QueryRow(context.Background(), `SELECT length(body) FROM history_entries`).Scan(&size); err != nil || size > 1000 {
+		t.Errorf("the row holds %d characters (%v)", size, err)
+	}
+}
 
 // a machine whose agent offers the chats is told where the hub's copy stands and subscribed to them; what it
 // sends is stored under the person who added it, and the workspace reads the list and a chat from the hub — with the

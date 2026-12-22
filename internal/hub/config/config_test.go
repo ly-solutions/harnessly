@@ -957,6 +957,30 @@ func TestAuditKeep(t *testing.T) {
 	}
 }
 
+// The database's big values go to a bucket only when asked, and only when there is one.
+func TestDBBlobs(t *testing.T) {
+	bucket := func(prefix string) map[string]string {
+		return map[string]string{prefix + "ENDPOINT": "https://s3.example.com", prefix + "BUCKET": "b", prefix + "ACCESS_KEY": "a", prefix + "SECRET_KEY": "s"}
+	}
+	hubs, stores := bucket("HUB_S3_"), bucket("HUB_STORE_S3_")
+	hubs["HUB_STORAGE"] = "s3"
+	for _, c := range []struct {
+		name, value string
+		with        map[string]string
+		on, bad     bool
+	}{{"not set", "", hubs, false, false}, {"db", "db", nil, false, false}, {"the hub's bucket", "s3", hubs, true, false},
+		{"the store's bucket", "s3", stores, true, false}, {"no bucket", "s3", nil, false, true}, {"a typo", "on", hubs, false, true}} {
+		vars := map[string]string{"HUB_PUBLIC_URL": "https://hub.example.com", "HUB_SMTP_URL": "smtp://mail.example.com", "HUB_DB_BLOBS": c.value}
+		for k, v := range c.with {
+			vars[k] = v
+		}
+		got, err := Load(env(vars))
+		if (err != nil) != c.bad || (err == nil && got.DBBlobs != c.on) {
+			t.Errorf("%s: %v", c.name, err)
+		}
+	}
+}
+
 func TestLoadServicePublicURLs(t *testing.T) {
 	c, err := Load(env(map[string]string{"HUB_PUBLIC_URL": "http://h",
 		"HUB_BOARDS_URL": "http://boards:8080/", "HUB_ARTIFACTS_URL": "http://artifacts:8080",

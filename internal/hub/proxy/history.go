@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -245,6 +246,7 @@ func (s *Service) serveHistory(w http.ResponseWriter, r *http.Request, p *auth.P
 			s.fail(w, r, err)
 			return
 		}
+		page.Entries = s.pictures(ctx, page.MachineID, parts[0], page.Entries)
 		httpx.WriteJSONFor(w, r, http.StatusOK, map[string]any{
 			"machine": state[page.MachineID], "machineId": page.MachineID,
 			"conversation": withMachine(page.Conversation, page.MachineID),
@@ -273,7 +275,7 @@ func (s *Service) serveHistory(w http.ResponseWriter, r *http.Request, p *auth.P
 		}
 		httpx.WriteJSONFor(w, r, http.StatusOK, map[string]any{"conversationId": parts[0], "machines": used, "entries": entries})
 	case len(parts) == 4 && parts[1] == "turns" && parts[3] == "entries" && turnID.MatchString(parts[2]):
-		_, entries, err := history.TurnEntries(ctx, s.db, p.User.ID, parts[0], parts[2], reachable)
+		machine, entries, err := history.TurnEntries(ctx, s.db, p.User.ID, parts[0], parts[2], reachable)
 		if errors.Is(err, history.ErrNotFound) {
 			httpx.WriteError(w, r, httpx.ErrNotFound)
 			return
@@ -282,6 +284,7 @@ func (s *Service) serveHistory(w http.ResponseWriter, r *http.Request, p *auth.P
 			s.fail(w, r, err)
 			return
 		}
+		entries = s.pictures(ctx, machine, parts[0], entries)
 		httpx.WriteJSONFor(w, r, http.StatusOK, map[string]any{"turnId": parts[2], "entries": entries})
 	case len(parts) == 4 && parts[1] == "entries" && parts[3] == "output" && turnID.MatchString(parts[2]):
 		page, err := history.EntryOutput(ctx, s.db, p.User.ID, parts[0], parts[2], reachable)
@@ -309,10 +312,19 @@ func (s *Service) serveHistory(w http.ResponseWriter, r *http.Request, p *auth.P
 			s.fail(w, r, err)
 			return
 		}
+		page.Entries = s.pictures(ctx, page.MachineID, parts[0], page.Entries)
 		httpx.WriteJSONFor(w, r, http.StatusOK, map[string]any{"turns": history.TurnsFor(page.Turns, wire.CapsOf(r).Links), "entries": page.Entries, "beforeTurnId": nil})
 	default:
 		httpx.WriteError(w, r, httpx.ErrNotFound)
 	}
+}
+
+// pictures gives the entries of a page the pictures the hub keeps in its bucket.
+func (s *Service) pictures(ctx context.Context, machine, conv string, entries []json.RawMessage) []json.RawMessage {
+	if s.fillPictures == nil {
+		return entries
+	}
+	return s.fillPictures(ctx, machine, conv, entries)
 }
 
 // serveSidebar is the person's sidebar document: one for every machine of theirs, kept with the copy, as the

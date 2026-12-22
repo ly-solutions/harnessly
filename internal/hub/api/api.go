@@ -31,6 +31,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/hub/automations"
 	"github.com/ly-solutions/harnessly/internal/hub/buildinfo"
 	"github.com/ly-solutions/harnessly/internal/hub/config"
+	"github.com/ly-solutions/harnessly/internal/hub/dbblobs"
 	"github.com/ly-solutions/harnessly/internal/hub/designaccess"
 	"github.com/ly-solutions/harnessly/internal/hub/designrender"
 	"github.com/ly-solutions/harnessly/internal/hub/devices"
@@ -117,6 +118,8 @@ type Options struct {
 	SSHOnlineWait time.Duration
 	// SiteBlobs replaces the store of the sites' files (tests); nil: the configured folder or bucket.
 	SiteBlobs sites.Blobs
+	// DBBucket stands for the hub's bucket with HUB_DB_BLOBS=s3 (tests); nil: what the settings say.
+	DBBucket sites.Blobs
 	// AgentTimeout shortens every wait for an agent's answer in the owner endpoints (tests).
 	AgentTimeout time.Duration
 	// EnvFeatures says which parts of the environment section are on for an organization; nil: the ones HUB_ENV_FEATURES
@@ -172,6 +175,8 @@ type Hub struct {
 	History *history.Service
 	// historySweep removes the copies of chats deleted on their machines after their term; nil: nothing is removed.
 	historySweep *history.Sweeper
+	// blobs is the part of the database kept in the hub's bucket (HUB_DB_BLOBS); nil without a bucket.
+	blobs *dbblobs.Blobs
 	// Limits sends the machines their limit lists; nil while HUB_LIMITS_ENFORCE=off.
 	Limits *limits.Pusher
 	// EnvPush sends the machines their environment lists; nil without a feature on.
@@ -574,9 +579,14 @@ func New(o Options) (*Hub, error) {
 			}})
 		h.Sources.UseRouter(h.OrgTriggers)
 	}
+	if o.DBBucket != nil {
+		h.blobs = dbblobs.New(db, o.DBBucket, true, log, o.Now)
+	} else if h.blobs, err = dbblobs.FromConfig(cfg, db, log, o.Now); err != nil {
+		return nil, fmt.Errorf("HUB_DB_BLOBS: %w", err)
+	}
 	var historySink machines.HistorySink
 	if cfg.History {
-		h.History = history.New(history.Deps{DB: db, Reg: h.Registry, Log: log, Now: o.Now,
+		h.History = history.New(history.Deps{DB: db, Blobs: h.blobs, Reg: h.Registry, Log: log, Now: o.Now,
 			OnChatChange: func(userID string) {
 				if h.Devices != nil {
 					h.Devices.ChatsChanged(userID)
@@ -650,7 +660,7 @@ func New(o Options) (*Hub, error) {
 		deliver = h.Notices.Relay(send)
 	}
 	webAssets := newWebAssetsFallback(cfg, log)
-	px = proxy.New(proxy.Deps{Config: cfg, DB: db, Auth: h.Auth, Spaces: h.Spaces, Reg: h.Registry, Tickets: h.Tickets, Log: log, Now: o.Now, Design: noticehub.Chain{h.Notices, h.Design}, Features: h.Features, Workspace: o.Workspace, WebAssets: webAssets, History: cfg.History, VoiceTakes: cfg.VoiceTakes, Fleet: h.Fleet, Switches: h.Switches, SlotKey: slotKey, Rollout: h.Rollout.ServeState})
+	px = proxy.New(proxy.Deps{Config: cfg, DB: db, Auth: h.Auth, Spaces: h.Spaces, Reg: h.Registry, Tickets: h.Tickets, Log: log, Now: o.Now, Design: noticehub.Chain{h.Notices, h.Design}, Features: h.Features, Workspace: o.Workspace, WebAssets: webAssets, History: cfg.History, VoiceTakes: cfg.VoiceTakes, Blobs: h.blobs, Pictures: h.History.FillPictures, Fleet: h.Fleet, Switches: h.Switches, SlotKey: slotKey, Rollout: h.Rollout.ServeState})
 	// a comment to the agent kept while the machine was off goes on as its author once the machine is back.
 	h.Design.UseForward(px.ForwardAs)
 	// A person whose sessions were all ended at once holds nothing open: neither the live streams of their spaces nor
@@ -1197,6 +1207,14 @@ func (h *Hub) Run(ctx context.Context) {
 	if h.historySweep != nil {
 		// the copies of chats deleted on their machines, removed after their term (HUB_HISTORY_DELETED_DAYS)
 		safego.Go("history sweep", func() { h.lead.Lead(ctx, "history sweep", h.historySweep.Run) })
+	}
+	if h.blobs != nil {
+		// objects of removed chats and recordings, and the values that leave the database (HUB_DB_BLOBS)
+		var movers []dbblobs.Mover
+		if h.History != nil {
+			movers = append(movers, h.History.MovePictures)
+		}
+		safego.Go("db blobs", func() { h.lead.Lead(ctx, "db blobs", func(ctx context.Context) { h.blobs.Run(ctx, movers...) }) })
 	}
 	if h.cfg.AuditKeep > 0 {
 		// lines of the audit journal past their term (HUB_AUDIT_DAYS; without it they are kept for good)

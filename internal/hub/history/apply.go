@@ -18,6 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ly-solutions/harnessly/internal/hub/dbblobs"
 	"github.com/ly-solutions/harnessly/internal/hub/store"
 	"github.com/ly-solutions/harnessly/internal/hubproto"
 )
@@ -105,11 +106,15 @@ func object(raw json.RawMessage) (obj, bool) {
 // cut to what comes after it, and a frame that starts later than the cursor is not applied at all (Gap) — the agent
 // resends from AckSeq+1. A new epoch (the runtime restarted) starts a new count; Reset is a new baseline.
 func ApplyFrame(ctx context.Context, db *store.DB, o Owner, f hubproto.HistoryEvents, now time.Time) (FrameResult, error) {
+	return applyFrame(ctx, db, nil, o, f, now)
+}
+
+func applyFrame(ctx context.Context, db *store.DB, blobs *dbblobs.Blobs, o Owner, f hubproto.HistoryEvents, now time.Time) (FrameResult, error) {
 	if !replicated(f.Ch) || f.Epoch == "" || f.FromSeq < 1 || len(f.Events) > hubproto.HistoryFrameMax {
 		return FrameResult{}, ErrBadFrame
 	}
 	// Nothing is stored with a secret in it: the gateway's rules, before the transaction (redact.go).
-	f.Events = redactEvents(f.Events)
+	f.Events = moveEventPictures(ctx, blobs, o, f.Ch, redactEvents(f.Events))
 	var res FrameResult
 	// Two links of one machine (the old one ending, the new one started) may bring frames of one channel at once: the
 	// cursor moves only from what this transaction read, and the one that lost runs again from its read.
@@ -163,10 +168,14 @@ func ApplyFrame(ctx context.Context, db *store.DB, o Owner, f hubproto.HistoryEv
 
 // ApplyBackfill applies events made from what the machine holds now; they carry no seq and change no channel cursor.
 func ApplyBackfill(ctx context.Context, db *store.DB, o Owner, f hubproto.HistoryBackfill, now time.Time) error {
+	return applyBackfill(ctx, db, nil, o, f, now)
+}
+
+func applyBackfill(ctx context.Context, db *store.DB, blobs *dbblobs.Blobs, o Owner, f hubproto.HistoryBackfill, now time.Time) error {
 	if !replicated(f.Ch) || len(f.Events) > hubproto.HistoryFrameMax {
 		return ErrBadFrame
 	}
-	f.Events = redactEvents(f.Events)
+	f.Events = moveEventPictures(ctx, blobs, o, f.Ch, redactEvents(f.Events))
 	return db.Tx(ctx, func(s store.Store) error {
 		for _, ev := range f.Events {
 			if err := applyEvent(ctx, s.Q(), o, f.Ch, ev, 0, now); err != nil {

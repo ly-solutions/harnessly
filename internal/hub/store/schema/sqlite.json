@@ -2443,6 +2443,63 @@
         "day"
       ]
     },
+    "db_blobs": {
+      "columns": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "kind",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "scope",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "item",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "sha256",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "size",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "created_at",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "orphan_since",
+          "type": "BIGINT"
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "indexes": [
+        {
+          "name": "db_blobs_item",
+          "columns": [
+            "kind",
+            "scope",
+            "item",
+            "sha256"
+          ]
+        }
+      ]
+    },
     "design_access_log": {
       "columns": [
         {
@@ -14248,6 +14305,10 @@
           "name": "changed_at",
           "type": "BIGINT",
           "notNull": true
+        },
+        {
+          "name": "audio_blob",
+          "type": "TEXT"
         }
       ],
       "primaryKey": [

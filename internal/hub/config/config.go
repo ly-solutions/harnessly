@@ -364,6 +364,9 @@ type Config struct {
 	// HistoryDeletedKeep (HUB_HISTORY_DELETED_DAYS, 30 by default) is how long the hub keeps its copy of a chat after
 	// the chat was deleted on its machine; then the copy is removed with its turns. 0 keeps the copies for good.
 	HistoryDeletedKeep time.Duration
+	// DBBlobs (HUB_DB_BLOBS=s3) moves the pictures of the chats and the audio of the dictation recordings out of the
+	// database into the hub's bucket (docs/hub/db-blobs.md). Off, the default, they stay in their rows.
+	DBBlobs bool
 	// AuditKeep (HUB_AUDIT_DAYS) is how long a line of the audit journal is kept; 0, the default, keeps them for good.
 	AuditKeep time.Duration
 	// AnalyticsCache (HUB_ANALYTICS_CACHE, 20s by default; 0 turns it off) is how long an answer of a heavy analytics
@@ -1148,6 +1151,13 @@ func Load(lookup func(string) (string, bool)) (*Config, error) {
 			c.HistoryDeletedKeep = time.Duration(days) * 24 * time.Hour
 		}
 	}
+	switch strings.ToLower(def("HUB_DB_BLOBS", "db")) {
+	case "db":
+	case "s3":
+		c.DBBlobs = true
+	default:
+		bad("HUB_DB_BLOBS must be db or s3")
+	}
 	if v := def("HUB_AUDIT_DAYS", ""); v != "" {
 		days, err := strconv.Atoi(v)
 		if err != nil || days < 0 || days > 36500 || (days > 0 && days < minAuditDays) {
@@ -1926,6 +1936,9 @@ func (c *Config) loadSites(get func(string) string, def func(string, string) str
 		c.SitesS3.Prefix = c.S3.Prefix + "sites/"
 	}
 	c.loadStore(get, def, bad)
+	if c.DBBlobs && !c.StorageS3() && c.Store.S3.Endpoint == "" {
+		bad("HUB_DB_BLOBS=s3 needs a bucket: HUB_STORAGE=s3 with HUB_S3_*, or HUB_STORE_S3_*")
+	}
 	c.loadDesignImport(get, bad)
 	c.loadDesignAccess(get, bad)
 	c.loadAppToken(get, def, bad)
