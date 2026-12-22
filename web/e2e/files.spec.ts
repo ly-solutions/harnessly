@@ -440,3 +440,31 @@ test('a shape or a passage on a slide goes with its slide, and the agent can poi
   await expect(pane().locator('.hx-slides__count')).toHaveText('1 / 2');
   await expect(slideWord(0)).toHaveText('First slide');
 });
+
+test('a file the agent is still writing says why it did not open, and opens by itself once written', async () => {
+  for (const [name, whole] of [
+    ['half.docx', WORD(PARAGRAPHS)],
+    ['half.pdf', PDF()],
+  ] as const) {
+    writeFileSync(join(project(), name), 'half of it');
+    await show(name);
+    const failed = pane().getByRole('alert');
+    await expect(failed).toBeVisible();
+    await expect(failed.getByRole('button', { name: /retry/i })).toBeVisible();
+    await expect(failed).not.toContainText(/invalid|HTTP|fetch/i);
+    writeFileSync(join(project(), name), whole);
+    await expect(failed).toBeHidden({ timeout: 15_000 });
+  }
+});
+
+test('a file out of reach opens when the link is back, with no press', async () => {
+  const files = /file-preview|\/download\?|file-bytes/;
+  writeFileSync(join(project(), 'later.pdf'), PDF());
+  await page.route(files, (route) => route.abort('internetdisconnected'));
+  await show('later.pdf');
+  await expect(pane().getByRole('alert')).toContainText('No connection to the machine');
+  await page.unroute(files);
+  await expect(pane().locator('.hx-pdf__text')).toContainText('A clause of the contract', {
+    timeout: 15_000,
+  });
+});
