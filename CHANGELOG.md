@@ -231,6 +231,11 @@ All notable changes to this project are documented here. The format follows
 - On a hub with organizations off a signed-in person can sign out: the page that says so has «Выйти» in its head.
 - In the model's popover machines of several organizations are named with their organization in the list of accounts, so
   two machines of one name can be told apart.
+- The agent browser's panel no longer keeps the page at its old size, with an empty strip under it, when the size changed
+  while a page was opening: Chrome sent no picture of the new size, so the panel asks for one.
+- The hidden card «Machine setup» stays hidden while the machine installs its tools; it came back with each one that got
+  ready.
+- Opening a machine's address without `/agents` keeps the query of the link.
 - Exports of a Sinopia deck keep what the slides show. A PDF of a deck of seven slides and more no longer loses pages under
   the word "done"; a PowerPoint embeds whole fonts of the slides' weights (digits, % and quotes were missing) and shows a
   slide at rest; an HTML keeps web fonts, videos, inner frames and links; an export says what the file goes without.
