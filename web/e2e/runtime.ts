@@ -107,6 +107,9 @@ export async function startRuntime(
     PATH: `${bin}:/usr/local/bin:/usr/bin:/bin`,
     RUNTIME_GATE_LISTEN: `127.0.0.1:${port}`,
     RUNTIME_GATE_UPSTREAM: '',
+    // The preview's slots take any free ports. The eight after the gate's own may be another program's: then every
+    // board goes by path, in a sandboxed frame of another process, where Playwright misses in a scaled slide.
+    RUNTIME_PREVIEW_LISTEN: '127.0.0.1:0',
     AGENT_DATA_DIR: data,
     RUNTIME_TMUX_SOCKET: socket,
     RUNTIME_WORKSPACE_DIR: project,
