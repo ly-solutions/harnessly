@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
 import { execFileSync, spawn } from 'node:child_process';
 import { createServer, type Server } from 'node:http';
-import { mkdirSync, readFileSync, readdirSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { freePort, startRuntime, type Runtime } from './runtime';
@@ -570,6 +570,13 @@ test('profile switching, Browser settings and an access ask outside the browser 
       }),
     );
   });
+  // Some skills at the top of the page «Environment»: the browser's part then starts below the window.
+  for (let i = 0; i < 6; i++) {
+    const name = `browser-test-skill-${i}`;
+    const dir = join(rt.home, '.claude', 'skills', name);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'SKILL.md'), `---\nname: ${name}\ndescription: A skill of the test\n---\n`);
+  }
   await chat(page, 'Profile access test', false);
   const picker = page.getByRole('button', { name: 'Browser profile', exact: true });
   await expect(picker).toContainText('Work account');
@@ -592,11 +599,20 @@ test('profile switching, Browser settings and an access ask outside the browser 
   expect(actions[0]).toMatchObject({ action: 'use', id: 'other' });
   await picker.click();
   await page.getByRole('menuitem', { name: 'Browser settings…', exact: true }).click();
-  // The browser's settings are a part of the page «Environment».
+  // The browser's settings are a part of the page «Environment», below Skills and Safe: the page opens at them.
   await expect(page.locator('.hx-set__title')).toHaveText('Environment');
-  await expect(page.locator('.hx-set').getByRole('heading', { name: 'Browser', exact: true })).toBeVisible();
+  await expect(
+    page.locator('.hx-set').getByRole('heading', { name: 'Browser', exact: true }),
+  ).toBeInViewport();
   await expect(page.getByTitle('/data/browser/work', { exact: true })).toHaveText('64 MB');
   await expect(page.getByTitle('/data/browser/private', { exact: true })).toHaveText('—');
+  // The parts above it are read by now, and the page still stands at the browser's part.
+  await expect(
+    page.locator('.hx-set').getByRole('switch', { name: 'browser-test-skill-0', exact: true }),
+  ).toBeAttached();
+  await expect(
+    page.locator('.hx-set').getByRole('heading', { name: 'Browser', exact: true }),
+  ).toBeInViewport();
   await expect(page.getByText('/data/browser/work', { exact: true })).toHaveCount(0);
   const workRow = page
     .locator('article')
@@ -824,6 +840,19 @@ test('manual login opens across chats, protects Chrome until Done and supports C
   }
 });
 
+// Open, for the design's owner to decide. The requirement came with the panel (740b5c01) and was never met: the address
+// has the monospace font of every address in the pane. Decided for this font: give the panel's address the interface's
+// font and take test.fail away; decided for monospace: delete the test.
+test('the address is not monospace', async ({ page }) => {
+  await chat(page, 'Address font');
+  const family = await page
+    .locator('.hx-agent-browser input.hx-tbrowser__url')
+    .evaluate((input) => getComputedStyle(input).fontFamily);
+  // Only the font may fail: a failure before this line is a real one.
+  test.fail(true, 'the address is monospace, open for a decision');
+  expect(family).not.toMatch(/mono/i);
+});
+
 test('scripted page warns before takeover on desktop and phone and a fresh manual login has no warning', async ({
   page,
 }) => {
@@ -893,18 +922,11 @@ test('scripted page warns before takeover on desktop and phone and a fresh manua
     expect(result.isError ?? false).toBe(false);
     await expect(warning).toBeVisible();
     await expect(pane.getByRole('button', { name: 'Take control', exact: true })).toBeVisible();
-    // The address stands as in the pane's other browsers: small with a mouse, in the design's font for addresses.
-    const addressStyle = await pane.locator('input.hx-tbrowser__url').evaluate((input) => {
-      const style = getComputedStyle(input);
-      const sample = document.createElement('span');
-      sample.style.fontFamily = 'var(--hx-font-mono)';
-      input.parentElement!.append(sample);
-      const design = getComputedStyle(sample).fontFamily;
-      sample.remove();
-      return { size: parseFloat(style.fontSize), family: style.fontFamily, design };
-    });
-    expect(addressStyle.size).toBeLessThanOrEqual(14);
-    expect(addressStyle.family).toBe(addressStyle.design);
+    // Its font is in the test «the address is not monospace».
+    const addressSize = await pane
+      .locator('input.hx-tbrowser__url')
+      .evaluate((input) => parseFloat(getComputedStyle(input).fontSize));
+    expect(addressSize).toBeLessThanOrEqual(14);
     await shot(page, 'scripted-warning-agent');
     await page.setViewportSize({ width: 390, height: 844 });
     await touch.send('Emulation.setTouchEmulationEnabled', { enabled: true });
