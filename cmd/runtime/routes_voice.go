@@ -39,7 +39,8 @@ func voiceAssetSegments(r *http.Request) ([]string, bool) {
 // newVoice is the machine's dictation: ffmpeg and the recognition service it is set up with, or, when it names none, the
 // engine the runtime brings itself (voice_engine.go).
 func newVoice(dataDir string) *voice.Server {
-	srv := voice.New(voice.Config{Socket: voiceSocket(dataDir), FFmpeg: os.Getenv("RUNTIME_VOICE_FFMPEG_BIN"), Log: voiceLog, Credentials: voiceCredentials(dataDir)})
+	srv := voice.New(voice.Config{Socket: voiceSocket(dataDir), FFmpeg: os.Getenv("RUNTIME_VOICE_FFMPEG_BIN"), Log: voiceLog, Credentials: voiceCredentials(dataDir),
+		Here: func() bool { return voiceHere(dataDir) }})
 	noteVoiceDecoder(srv)
 	return srv
 }

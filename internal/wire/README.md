@@ -339,6 +339,12 @@ event (`prompt_state`, `message_upsert`); the page never decides that a message 
     Legacy page's dictation socket. An empty body or an unknown `lang` is bad-request, a recording over 20 MB
     attachment-too-large, a machine that cannot recognize now unsupported, a recording that failed to decode or
     recognize internal, one that took over 2 minutes timeout. The text is for the composer's field; nothing is sent.
+    A failure the person can act on has words for them in `message`. Where the ChatGPT plan is what could not recognize,
+    no sign-in or a refused one is a 409 `conflict`, its limit a 429 `rate-limited`; a page that names the cap
+    (`?caps=voicereason`) is also told `reason`: `no-login` (the machine's Codex has no sign-in by a plan), `login` (it was
+    refused), `limit`, `closed` (OpenAI does not let this account or machine), `lost` (no answer). When the runtime's own
+    engine is in place it recognizes such a recording instead, on the machine, and `{text}` has `here` with the same
+    reason; no other cloud, key or server is ever put in place of the picked model.
 41. **Other origins.** The socket (`/api/v2/socket`), the terminal socket, `POST /api/v2/voice` and the writes to
     `.../terminals`, `PATCH /api/v2/me/settings` and `PATCH /api/v2/agent-settings/<provider>` (item 48) are refused 403
     `forbidden` when a page of another origin asks: the browser sends the session cookie

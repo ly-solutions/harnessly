@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/base64"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -90,7 +91,7 @@ func TestVoiceChatGPTLogin(t *testing.T) {
 	home, data := t.TempDir(), t.TempDir()
 	t.Setenv("CODEX_HOME", home)
 	auth := filepath.Join(home, "auth.json")
-	if voiceChatGPTReady(data) {
+	if voiceChatGPTAccount(data) != nil {
 		t.Fatal("ready without a sign-in")
 	}
 	if key, _, err := voiceCredentials(data)("chatgpt"); err == nil || key != "" {
@@ -99,16 +100,28 @@ func TestVoiceChatGPTLogin(t *testing.T) {
 	if err := os.WriteFile(auth, []byte(`{"auth_mode":"apikey","OPENAI_API_KEY":"sk-x"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if voiceChatGPTReady(data) {
+	if voiceChatGPTAccount(data) != nil {
 		t.Fatal("ready on an API key")
 	}
 	if err := os.WriteFile(auth, []byte(`{"auth_mode":"chatgpt","tokens":{"access_token":"tok","refresh_token":"r","account_id":"acc"}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if !voiceChatGPTReady(data) {
-		t.Fatal("not ready on a plan's sign-in")
+	if a := voiceChatGPTAccount(data); a == nil || a.Email != "" || a.Plan != "" {
+		t.Fatalf("a plan's sign-in that names nobody: %+v", a)
 	}
 	if key, account, err := voiceCredentials(data)("chatgpt"); err != nil || key != "tok" || account != "acc" {
 		t.Fatalf("sign-in: %q, %q, %v", key, account, err)
+	}
+	// The page is told whose sign-in it is and of which plan; no token goes with it.
+	claims := base64.RawURLEncoding.EncodeToString([]byte(`{"email":"person@example.org","https://api.openai.com/auth":{"chatgpt_plan_type":"free"}}`))
+	if err := os.WriteFile(auth, []byte(`{"auth_mode":"chatgpt","tokens":{"id_token":"h.`+claims+`.s","access_token":"tok","refresh_token":"r","account_id":"acc"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	routes := voiceKeysRoutes(deps{DataDir: data, SessionOK: func(*http.Request) bool { return true }}, nil)
+	w := httptest.NewRecorder()
+	routes[0].Handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, platformAPI+"/voice/keys", nil))
+	if body := w.Body.String(); !strings.Contains(body, `"chatgpt":true`) || !strings.Contains(body, `"chatgptAccount":{"email":"person@example.org","plan":"free"}`) ||
+		strings.Contains(body, claims) || strings.Contains(body, "tok\"") {
+		t.Fatalf("%s", body)
 	}
 }

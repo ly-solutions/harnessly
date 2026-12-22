@@ -27,23 +27,26 @@ type Options struct {
 
 // Events are what a recognition reports. Ready is called once, when the provider accepted the session and audio may
 // flow; Partial carries the whole text so far; Final the whole text, once, after the audio ended (the last call);
-// Fail ends the recognition with a message in the person's words (the last call, instead of Final). Notice says that the
-// words stopped coming while the recording goes on, and why (a Notice code and a message in the person's words); it may
-// be nil.
+// Fail ends the recognition with a message in the person's words (the last call, instead of Final) and, where the page
+// can offer a way on, why (a Notice code, else ""). Notice says that the words stopped coming while the recording goes on,
+// and why (a Notice code and a message in the person's words); it may be nil. Here says that the machine's own model
+// recognizes the recording in place of the picked one, and why; only internal/voice calls it.
 type Events struct {
 	Ready   func()
 	Partial func(text string)
 	Final   func(text string)
-	Fail    func(message string)
+	Fail    func(why, message string)
 	Notice  func(code, message string)
+	Here    func(why string)
 }
 
-// Why the words stopped coming while the person speaks (Events.Notice).
+// Why the words stopped coming while the person speaks (Events.Notice), or why there is no text (Events.Fail).
 const (
-	NoticeLimit  = "limit"  // the plan's limit is reached
-	NoticeLogin  = "login"  // the sign-in was refused
-	NoticeClosed = "closed" // the provider refuses this way of recognizing
-	NoticeLost   = "lost"   // no connection to the provider, or it fails
+	NoticeLimit  = "limit"    // the plan's limit is reached
+	NoticeLogin  = "login"    // the sign-in was refused
+	NoticeNone   = "no-login" // there is no sign-in on the machine
+	NoticeClosed = "closed"   // the provider refuses this way of recognizing
+	NoticeLost   = "lost"     // no connection to the provider, or it fails
 )
 
 // Func recognizes the PCM (mono, 16 kHz, 16-bit little-endian) that comes on pcm until it is closed, and returns when

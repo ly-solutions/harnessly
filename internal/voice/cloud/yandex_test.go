@@ -103,7 +103,7 @@ func (r *result) events() Events {
 		Ready:   func() { r.mu.Lock(); r.ready = true; r.mu.Unlock() },
 		Partial: func(s string) { r.mu.Lock(); r.partials = append(r.partials, s); r.mu.Unlock() },
 		Final:   func(s string) { r.mu.Lock(); r.finals = append(r.finals, s); r.mu.Unlock() },
-		Fail:    func(s string) { r.mu.Lock(); r.fails = append(r.fails, s); r.mu.Unlock() },
+		Fail:    func(_, s string) { r.mu.Lock(); r.fails = append(r.fails, s); r.mu.Unlock() },
 	}
 }
 

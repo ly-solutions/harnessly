@@ -57,9 +57,9 @@ func v2Fake(d deps) (*wire.Server, func(http.Handler) http.Handler) {
 	srv.HandoffDraft = svc.HandoffDraft
 	srv.Files = svc.Files()
 	srv.Tasks = svc.Tasks
-	srv.Voice = func(_ context.Context, audio io.Reader, _, _ string) (string, error) {
+	srv.Voice = func(_ context.Context, audio io.Reader, _, _ string) (wire.Transcript, error) {
 		_, err := io.Copy(io.Discard, audio)
-		return v2FakeTranscript, err
+		return wire.Transcript{Text: v2FakeTranscript}, err
 	}
 	srv.Sessions = func(context.Context) ([]wire.AgentSession, error) { return svc.Sessions(), nil }
 	control := svc.Control(machine)

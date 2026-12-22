@@ -159,6 +159,14 @@ func usedBuiltin(dataDir string) *voiceBuiltin {
 	return b
 }
 
+// voiceHere says this machine recognizes by itself and is ready to: the runtime's own engine with its model in place. A
+// server of the person's own is another place the audio would go to, and what stands behind an operator's socket the
+// runtime cannot tell, so neither makes up for the picked model.
+func voiceHere(dataDir string) bool {
+	b := usedBuiltin(dataDir)
+	return b != nil && !b.eng.UsesRemote() && b.eng.InPlace()
+}
+
 func ffmpegInstall() string {
 	if runtime.GOOS == "darwin" {
 		return "brew install ffmpeg"

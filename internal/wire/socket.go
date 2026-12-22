@@ -71,7 +71,7 @@ type Server struct {
 	Terminals TerminalSource
 	// Voice recognizes a recording (lang is ru, en or auto) and returns its text; nil: POST /api/v2/voice is a 404.
 	// ErrVoiceUnavailable: this machine cannot recognize.
-	Voice func(ctx context.Context, audio io.Reader, lang, engine string) (string, error)
+	Voice func(ctx context.Context, audio io.Reader, lang, engine string) (Transcript, error)
 	// SideChat answers a question about a conversation with a stream of server-sent frames (delta, done, error) written
 	// to w, and the refusals of its own (unsupported, no-session, busy); it returns nil once it has written anything.
 	// convo.ErrNotFound: the conversation is not here. nil: POST /api/v2/conversations/{id}/side-chat is a 404.

@@ -24,7 +24,7 @@ func chatGPTRun(t *testing.T, ctx context.Context, opts Options, pcm [][]byte, h
 		Ready:   func() { ready = true },
 		Partial: func(string) { t.Error("a partial text from an engine without a stream") },
 		Final:   func(s string) { final = &s },
-		Fail:    func(m string) { failure = m },
+		Fail:    func(_, m string) { failure = m },
 	})
 	return ready, final, failure
 }
@@ -88,7 +88,7 @@ func TestChatGPTAutoLanguage(t *testing.T) {
 func TestChatGPTRefusals(t *testing.T) {
 	t.Setenv("RUNTIME_LOCALE", "ru")
 	for status, want := range map[int]string{
-		http.StatusUnauthorized:        "codex login",
+		http.StatusUnauthorized:        "Войдите заново",
 		http.StatusForbidden:           "другую модель",
 		http.StatusTooManyRequests:     "Лимит",
 		http.StatusInternalServerError: "500",
@@ -118,7 +118,7 @@ func TestChatGPTAnswerWithoutText(t *testing.T) {
 // Without a sign-in nothing is asked; an empty recording is not sent; a cancelled recognition reports nothing.
 func TestChatGPTSendsNothing(t *testing.T) {
 	never := func(http.ResponseWriter, *http.Request) { t.Error("a request") }
-	if ready, final, failure := chatGPTRun(t, context.Background(), Options{}, [][]byte{{1, 2}}, never); ready || final != nil || !strings.Contains(failure, "codex login") {
+	if ready, final, failure := chatGPTRun(t, context.Background(), Options{}, [][]byte{{1, 2}}, never); ready || final != nil || failure != MsgNoLogin.String() {
 		t.Fatalf("no sign-in: %v %v %q", ready, final, failure)
 	}
 	if _, final, failure := chatGPTRun(t, context.Background(), Options{Key: "tok"}, nil, never); final == nil || *final != "" || failure != "" {

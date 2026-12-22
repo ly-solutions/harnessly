@@ -40,10 +40,10 @@ func newSharedMachine(t *testing.T, legacy string) *sharedMachine {
 	f.machine = f.alice.Machine(space, underItsAddress(&wire.Server{
 		Me:              f.me,
 		RuntimeSettings: &wire.FileRuntimeSettings{Path: filepath.Join(dir, "runtime-settings.json")},
-		Voice: func(_ context.Context, r io.Reader, _, engine string) (string, error) {
+		Voice: func(_ context.Context, r io.Reader, _, engine string) (wire.Transcript, error) {
 			_, _ = io.ReadAll(r)
 			f.engine = engine
-			return "открой синопия", nil
+			return wire.Transcript{Text: "открой синопия"}, nil
 		},
 	}))
 	return f

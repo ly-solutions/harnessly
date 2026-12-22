@@ -36,7 +36,7 @@ func TestTranscribeAWholeRecording(t *testing.T) {
 	defer cancel()
 
 	for _, lang := range []string{"ru", "en", "auto"} {
-		text, err := s.Transcribe(ctx, bytes.NewReader(audio), lang, "")
+		text, _, err := s.Transcribe(ctx, bytes.NewReader(audio), lang, "")
 		if err != nil {
 			t.Fatalf("%s: %v", lang, err)
 		}
@@ -48,14 +48,14 @@ func TestTranscribeAWholeRecording(t *testing.T) {
 	svc.mu.Lock()
 	svc.mode = "no-text"
 	svc.mu.Unlock()
-	if text, err := s.Transcribe(ctx, bytes.NewReader(audio), "ru", ""); err != nil || text != "" {
+	if text, _, err := s.Transcribe(ctx, bytes.NewReader(audio), "ru", ""); err != nil || text != "" {
 		t.Errorf("silence: %q, %v", text, err)
 	}
 
 	svc.mu.Lock()
 	svc.mode = "error-before-ready"
 	svc.mu.Unlock()
-	_, err = s.Transcribe(ctx, bytes.NewReader(audio), "ru", "")
+	_, _, err = s.Transcribe(ctx, bytes.NewReader(audio), "ru", "")
 	var verr *Error
 	if !errors.As(err, &verr) || verr.Message == "" {
 		t.Errorf("a service that reports an error: %v", err)
@@ -65,7 +65,7 @@ func TestTranscribeAWholeRecording(t *testing.T) {
 	svc.mode = ""
 	svc.mu.Unlock()
 	// Bytes that are no audio decode to nothing: the dictation hears silence, as it does on the page.
-	if text, err := s.Transcribe(ctx, bytes.NewReader([]byte("this is not audio at all")), "ru", ""); err == nil && strings.HasPrefix(text, "pcm") && !strings.HasPrefix(text, "pcm 0 ") {
+	if text, _, err := s.Transcribe(ctx, bytes.NewReader([]byte("this is not audio at all")), "ru", ""); err == nil && strings.HasPrefix(text, "pcm") && !strings.HasPrefix(text, "pcm 0 ") {
 		t.Errorf("garbage was recognized: %q", text)
 	}
 }
@@ -86,7 +86,7 @@ func TestTranscribeOnAMachineWithoutDictation(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	_, err = none.Transcribe(ctx, bytes.NewReader([]byte("x")), "ru", "")
+	_, _, err = none.Transcribe(ctx, bytes.NewReader([]byte("x")), "ru", "")
 	var verr *Error
 	if !errors.As(err, &verr) || !verr.Unavailable {
 		t.Errorf("without ffmpeg: %v", err)
@@ -118,7 +118,7 @@ func TestTranscribeALongRecordingInPieces(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 
-	text, err := s.Transcribe(ctx, bytes.NewReader(audio), "ru", "")
+	text, _, err := s.Transcribe(ctx, bytes.NewReader(audio), "ru", "")
 	if err != nil {
 		t.Fatal(err)
 	}

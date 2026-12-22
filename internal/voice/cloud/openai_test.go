@@ -31,7 +31,7 @@ func (r *oaiResult) events() Events {
 		Ready:   func() { r.mu.Lock(); r.ready++; r.mu.Unlock() },
 		Partial: func(t string) { r.mu.Lock(); r.partials = append(r.partials, t); r.mu.Unlock() },
 		Final:   func(t string) { r.mu.Lock(); r.finals = append(r.finals, t); r.mu.Unlock() },
-		Fail:    func(m string) { r.mu.Lock(); r.fails = append(r.fails, m); r.mu.Unlock() },
+		Fail:    func(_, m string) { r.mu.Lock(); r.fails = append(r.fails, m); r.mu.Unlock() },
 	}
 }
 

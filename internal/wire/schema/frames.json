@@ -1415,7 +1415,8 @@
       "required": ["text"],
       "additionalProperties": false,
       "properties": {
-        "text": {"type": "string"}
+        "text": {"type": "string"},
+        "here": {"enum": ["no-login", "login", "limit", "closed", "lost"]}
       }
     },
     "AgentSession": {

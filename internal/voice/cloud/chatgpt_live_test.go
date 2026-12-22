@@ -100,6 +100,7 @@ type liveRun struct {
 	partials []string
 	notices  []string
 	final    *string
+	why      string
 	failure  string
 }
 
@@ -128,7 +129,7 @@ func startLive(t *testing.T, h http.Handler, opts Options, pace livePace) *liveR
 			Ready:   func() {},
 			Partial: func(s string) { keep(func() { r.partials = append(r.partials, s) }) },
 			Final:   func(s string) { keep(func() { r.final = &s }) },
-			Fail:    func(m string) { keep(func() { r.failure = m }) },
+			Fail:    func(why, m string) { keep(func() { r.why, r.failure = why, m }) },
 			Notice:  func(code, m string) { keep(func() { r.notices = append(r.notices, code) }) },
 		}, pace)
 	}()
@@ -490,7 +491,7 @@ func TestLiveSignIn(t *testing.T) {
 	r.feed(say(1))
 	r.until("the notice", func() bool { r.mu.Lock(); defer r.mu.Unlock(); return len(r.notices) == 1 })
 	r.stop()
-	if r.final != nil || !strings.Contains(r.failure, "codex login") || strings.Contains(r.failure, "secret") || r.notices[0] != NoticeLogin {
+	if r.final != nil || r.why != NoticeLogin || !strings.Contains(r.failure, "Sign in again") || strings.Contains(r.failure, "secret") || r.notices[0] != NoticeLogin {
 		t.Fatalf("final %v, failure %q, notices %q", r.final, r.failure, r.notices)
 	}
 }

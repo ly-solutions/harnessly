@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ly-solutions/harnessly/internal/voice/cloud"
 	"github.com/ly-solutions/harnessly/internal/voice/pcm"
 )
 
@@ -20,6 +22,8 @@ import (
 type Error struct {
 	Unavailable bool
 	Message     string
+	// Why is a cloud.Notice… code when the picked ChatGPT plan could not recognize and the page has a way on, else "".
+	Why string
 }
 
 func (e *Error) Error() string { return e.Message }
@@ -53,22 +57,32 @@ const planSegmentMax = time.Minute
 // ChatGPT plan) at its quietest moments,
 // and every piece is recognized as a dictation of its own, with the engine the person picked ("" or "local" is the
 // machine's service), as the live dictation does; lang is "ru", "en" or "auto" ("" is "ru"). Nothing is written to disk.
-func (s *Server) Transcribe(ctx context.Context, audio io.Reader, lang, engine string) (string, error) {
+// here is why the machine's own model recognized it, or the rest of it, in place of the ChatGPT plan (a cloud.Notice…
+// code), "" when the picked engine did.
+func (s *Server) Transcribe(ctx context.Context, audio io.Reader, lang, engine string) (text, here string, err error) {
 	bin := s.ffmpeg()
 	if bin == "" {
-		return "", &Error{Unavailable: true, Message: msgNoFfmpeg.String()}
+		return "", "", &Error{Unavailable: true, Message: msgNoFfmpeg.String()}
 	}
 	// A body that broke off (or is over the limit) is the request's error, as it came.
 	raw, err := io.ReadAll(audio)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	pcm, err := decodeAll(ctx, bin, raw)
 	if err != nil {
 		if ctx.Err() != nil {
-			return "", ctx.Err()
+			return "", "", ctx.Err()
 		}
-		return "", &Error{Message: msgCannotDecode.String() + err.Error()}
+		return "", "", &Error{Message: msgCannotDecode.String() + err.Error()}
+	}
+	return s.recognize(ctx, pcm, lang, engine)
+}
+
+// recognize is Transcribe for decoded sound (mono 16 kHz PCM16LE).
+func (s *Server) recognize(ctx context.Context, pcm []byte, lang, engine string) (text, here string, err error) {
+	if engine == engineChatGPT && s.here() && !s.signedIn(engine) {
+		engine, here = "", cloud.NoticeNone // told before the long pieces of the plan are cut: the own model takes short ones
 	}
 	longest := segmentMax
 	if engine == engineChatGPT {
@@ -76,15 +90,28 @@ func (s *Server) Transcribe(ctx context.Context, audio io.Reader, lang, engine s
 	}
 	var said []string
 	for _, piece := range splitPCM(pcm, int(longest/time.Second)*sampleRate) {
-		text, err := s.transcribeOne(ctx, bytes.NewReader(wavOf(piece)), lang, engine)
+		var text, why string
+		if here != "" && longest > segmentMax {
+			text, _, err = s.recognize(ctx, piece, lang, "") // the plan gave up on a piece before: it is not asked again
+		} else {
+			text, why, err = s.transcribeOne(ctx, bytes.NewReader(wavOf(piece)), lang, engine)
+		}
 		if err != nil {
-			return "", err
+			var verr *Error
+			if here == cloud.NoticeNone && errors.As(err, &verr) {
+				// Nor could the own model: what the person can do is sign in.
+				err = &Error{Message: cloud.MsgNoLogin.String(), Why: here}
+			}
+			return "", "", err
+		}
+		if why != "" {
+			here = why
 		}
 		if text != "" {
 			said = append(said, text)
 		}
 	}
-	return strings.Join(said, " "), nil
+	return strings.Join(said, " "), here, nil
 }
 
 // decodeAll turns a recording into mono 16 kHz PCM16LE with ffmpeg.
@@ -125,8 +152,8 @@ func wavOf(samples []byte) []byte { return pcm.WAV(samples, sampleRate) }
 const transcribeChunk = 32 << 10
 
 // transcribeOne recognizes one piece of a recording (whatever container ffmpeg reads) in one pass: the same decoder and
-// the same recognition service as the dictation socket, with the piece as one start, the audio and a stop.
-func (s *Server) transcribeOne(ctx context.Context, audio io.Reader, lang, engine string) (string, error) {
+// the same recognition service as the dictation socket, with the piece as one start, the audio and a stop. here is as in Transcribe.
+func (s *Server) transcribeOne(ctx context.Context, audio io.Reader, lang, engine string) (text, here string, err error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	ss := &session{s: s, events: make(chan event, 256), out: make(chan []byte, 256), ctx: ctx}
@@ -157,7 +184,7 @@ func (s *Server) transcribeOne(ctx context.Context, audio io.Reader, lang, engin
 			break
 		}
 		if err != nil {
-			return "", &Error{Message: msgCannotDecode.String() + err.Error()}
+			return "", "", &Error{Message: msgCannotDecode.String() + err.Error()}
 		}
 	}
 	ss.deliver(ctx, event{kind: "client", data: []byte(`{"type":"stop"}`)})
@@ -166,13 +193,14 @@ func (s *Server) transcribeOne(ctx context.Context, audio io.Reader, lang, engin
 		select {
 		case raw, ok := <-ss.out:
 			if !ok {
-				return "", &Error{Message: msgRestarted.String()}
+				return "", "", &Error{Message: msgRestarted.String()}
 			}
 			var msg struct {
 				Type    string          `json:"type"`
 				Text    *string         `json:"text"`
 				Message json.RawMessage `json:"message"`
 				Code    string          `json:"code"`
+				Reason  string          `json:"reason"`
 			}
 			if json.Unmarshal(raw, &msg) != nil {
 				continue
@@ -180,19 +208,23 @@ func (s *Server) transcribeOne(ctx context.Context, audio io.Reader, lang, engin
 			switch msg.Type {
 			case "final":
 				if msg.Text == nil {
-					return "", nil
+					return "", here, nil
 				}
-				return strings.TrimSpace(*msg.Text), nil
+				return strings.TrimSpace(*msg.Text), here, nil
+			case "notice":
+				if msg.Code == noticeHere {
+					here = msg.Reason
+				}
 			case "error":
 				text := string(msg.Message)
 				var asString string
 				if json.Unmarshal(msg.Message, &asString) == nil {
 					text = asString
 				}
-				return "", &Error{Unavailable: msg.Code == "unavailable", Message: text}
+				return "", "", &Error{Unavailable: msg.Code == "unavailable", Message: text, Why: msg.Reason}
 			}
 		case <-ctx.Done():
-			return "", ctx.Err()
+			return "", "", ctx.Err()
 		}
 	}
 }

@@ -47,6 +47,10 @@ const (
 	// CapGateReasons: the page reads that a gate was answered in the terminal (ClosedInTerminal) and that its time ran
 	// out (ClosedExpired). Without it both are ClosedAgentMovedOn, as before (README 82).
 	CapGateReasons Cap = "gatereasons"
+	// CapVoiceReason: the page reads why a recording was not recognized (VoiceRefusal.Reason) and that the machine's own
+	// model recognized it in place of the picked one (Transcript.Here). Only POST /api/v2/voice looks for it (README 40),
+	// so it is no part of Caps: no event has a form for it.
+	CapVoiceReason Cap = "voicereason"
 )
 
 // Caps is what a page reads.
@@ -66,12 +70,18 @@ type Caps struct {
 	GateReasons    bool
 }
 
-// CapsOf reads the caps a page named in its request's address; an unknown one is ignored.
-func CapsOf(r *http.Request) Caps {
+// capNames are the caps a request's address names.
+func capNames(r *http.Request) []string {
 	var names []string
 	for _, v := range r.URL.Query()["caps"] {
 		names = append(names, strings.Split(v, ",")...)
 	}
+	return names
+}
+
+// CapsOf reads the caps a page named in its request's address; an unknown one is ignored.
+func CapsOf(r *http.Request) Caps {
+	names := capNames(r)
 	return Caps{Delegation: slices.Contains(names, string(CapDelegation)), Workflows: slices.Contains(names, string(CapWorkflows)),
 		Profiles: slices.Contains(names, string(CapProfiles)), MsgStatus: slices.Contains(names, string(CapMsgStatus)),
 		Links: slices.Contains(names, string(CapLinks)), AppsSync: slices.Contains(names, string(CapAppsSync)),

@@ -38,10 +38,14 @@ const (
 	maxRetryAfter = 24 * 60 * 60
 )
 
+// MsgNoLogin is said where the plan's model is picked and the machine's Codex is not signed in by a plan. The page has
+// words and a button of its own for it (NoticeNone); these are for a page that does not know the code.
+var MsgNoLogin = locale.T("Voice input by the ChatGPT plan needs a sign-in on this machine: Settings, Agents, Codex.",
+	"Для голосового ввода по подписке ChatGPT нужен вход на этой машине: «Настройки», «Агенты», Codex.")
+
 // What a refusal says to the person. The answer's body is not repeated: nothing of it is needed.
 var (
-	msgPlanNoLogin = locale.T("Codex is not signed in with a ChatGPT plan: sign in with codex login.",
-		"Нет входа в Codex по подписке ChatGPT: войдите командой codex login.")
+	msgPlanNoLogin = MsgNoLogin
 	msgPlanTooLong = locale.T("The recording is longer than 30 minutes: the ChatGPT plan will not take it.",
 		"Запись длиннее 30 минут: распознавание по подписке её не примет.")
 	msgPlanNotSent = locale.T("The recording could not be sent to ChatGPT.", "Не удалось отправить запись на распознавание.")
@@ -49,8 +53,8 @@ var (
 	msgPlanNoNet   = locale.T("ChatGPT cannot be reached: check the network.", "ChatGPT недоступен: проверьте сеть.")
 	msgPlanOdd     = locale.T("ChatGPT answered in an unexpected way: this way of recognizing may have changed.",
 		"ChatGPT ответил не так, как ожидалось: возможно, этот способ распознавания изменился.")
-	msgPlanLogin = locale.T("ChatGPT did not accept the Codex sign-in: sign in again with codex login.",
-		"ChatGPT не принял вход Codex: войдите заново командой codex login.")
+	msgPlanLogin = locale.T("ChatGPT did not accept this machine's sign-in. Sign in again: Settings, Agents, Codex.",
+		"ChatGPT не принял вход этой машины. Войдите заново: «Настройки», «Агенты», Codex.")
 	msgPlanLimit = locale.T("The ChatGPT plan's recognition limit is reached: try later or pick another model.",
 		"Лимит распознавания по подписке исчерпан: попробуйте позже или выберите другую модель.")
 	msgPlanClosed = locale.T("ChatGPT refused to recognize (%d): this way may be closed. Pick another model in Voice input.",
@@ -75,7 +79,7 @@ type planFailure struct {
 // go unused.
 func ChatGPT(ctx context.Context, opts Options, pcm <-chan []byte, ev Events) {
 	if opts.Key == "" {
-		ev.Fail(msgPlanNoLogin.String())
+		ev.Fail(NoticeNone, msgPlanNoLogin.String())
 		return
 	}
 	if opts.Live {
@@ -86,7 +90,7 @@ func ChatGPT(ctx context.Context, opts Options, pcm <-chan []byte, ev Events) {
 	var audio []byte
 	for b := range pcm {
 		if len(audio)+len(b) > chatGPTHoldMax {
-			ev.Fail(msgPlanTooLong.String())
+			ev.Fail("", msgPlanTooLong.String())
 			return
 		}
 		audio = append(audio, b...)
@@ -102,7 +106,7 @@ func ChatGPT(ctx context.Context, opts Options, pcm <-chan []byte, ev Events) {
 	switch {
 	case ctx.Err() != nil:
 	case failure != nil:
-		ev.Fail(failure.message)
+		ev.Fail(failure.code, failure.message)
 	default:
 		ev.Final(text)
 	}

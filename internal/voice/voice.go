@@ -5,7 +5,8 @@
 // The page sends {type: "start", lang}, binary audio, {type: "stop" | "abort"}; it gets {type: "ready" | "partial" |
 // "final" | "preparing" | "notice" | "error"}, an error carrying code "unavailable" when this machine cannot recognize at all (the
 // page then tries another engine) and "failed" otherwise. A notice says why the words stopped coming (cloud.Notice…) while
-// the recording goes on.
+// the recording goes on. Where the ChatGPT plan is picked and cannot recognize, an error and the notice "local" (the
+// machine's own model recognizes this recording instead, here.go) carry reason, a cloud.Notice… code.
 package voice
 
 import (
@@ -67,6 +68,9 @@ type Config struct {
 	// sign-in's token and ChatGPT account ("chatgpt"); an error says
 	// there is none. nil: no cloud engine is offered.
 	Credentials func(engine string) (key, folder string, err error)
+	// Here says that the machine recognizes by itself and is ready to: its own model, in place, which sends the audio
+	// nowhere. Such a machine recognizes what the ChatGPT plan could not. nil: it never does.
+	Here func() bool
 	// Cloud replaces the cloud recognizers (tests); nil is the real ones.
 	Cloud map[string]cloud.Func
 }
@@ -261,6 +265,7 @@ func (ss *session) onClient(raw []byte) {
 type failure struct {
 	message any // the service's own message may be any JSON value, or none (absent)
 	code    string
+	why     string // a cloud.Notice… code the page has a way on for, else ""
 }
 
 // absent is a value JSON.stringify leaves out with its key (undefined).
@@ -284,6 +289,9 @@ func (ss *session) finish(f *failure) {
 			o.Set("message", f.message)
 		}
 		o.Set("code", f.code)
+		if f.why != "" {
+			o.Set("reason", f.why)
+		}
 		ss.send(o)
 	}
 }
@@ -297,7 +305,7 @@ func (ss *session) start(lang, eng, words any, live bool) {
 	ss.started = true
 	bin := ss.s.ffmpeg()
 	if bin == "" {
-		ss.finish(&failure{msgNoFfmpeg.String(), "unavailable"})
+		ss.finish(&failure{message: msgNoFfmpeg.String(), code: "unavailable"})
 		return
 	}
 	resolved := "ru"
@@ -310,8 +318,13 @@ func (ss *session) start(lang, eng, words any, live bool) {
 	if engine != "" && engine != "local" {
 		var f *failure
 		if dial, f = ss.s.cloudDial(engine, ss.dict, resolved, live); f != nil {
-			ss.finish(f)
-			return
+			if f.why != cloud.NoticeNone || !ss.s.here() {
+				ss.finish(f)
+				return
+			}
+			// No sign-in to the picked plan: the machine's own model hears it, and the page says so.
+			ss.send(hereNotice(f.why))
+			dial = nil
 		}
 	}
 	ss.openedAt = time.Now()
@@ -335,7 +348,7 @@ func (ss *session) onInternal(ev event) {
 				ss.asr.stop()
 			}
 		} else if ev.exit != nil {
-			ss.finish(&failure{msgCannotDecode.String() + *ev.exit, "failed"})
+			ss.finish(&failure{message: msgCannotDecode.String() + *ev.exit, code: "failed"})
 		}
 	}
 }
@@ -489,7 +502,9 @@ func (a *asrConn) code() string {
 	return "unavailable"
 }
 
-func (a *asrConn) fail(ss *session, message any, code string) {
+func (a *asrConn) fail(ss *session, message any, code string) { a.failFor(ss, message, code, "") }
+
+func (a *asrConn) failFor(ss *session, message any, code, why string) {
 	if a.done {
 		return
 	}
@@ -497,7 +512,7 @@ func (a *asrConn) fail(ss *session, message any, code string) {
 	a.timer.Stop()
 	a.endWriting()
 	a.cancel()
-	ss.finish(&failure{message, code})
+	ss.finish(&failure{message: message, code: code, why: why})
 }
 
 func rawValue(raw json.RawMessage) any {
@@ -568,7 +583,10 @@ func (a *asrConn) handle(ss *session, ev event) {
 			for _, k := range []string{"code", "message"} {
 				o.Set(k, rawValue(ev.msg[k]))
 			}
-			ss.s.cfg.Log("warn", "voice session goes on without words: "+jscompat.String(rawValue(ev.msg["code"])))
+			if why, has := ev.msg["reason"]; has {
+				o.Set("reason", rawValue(why))
+			}
+			ss.s.cfg.Log("warn", "voice session: a notice for the page: "+jscompat.String(rawValue(ev.msg["code"])))
 			ss.send(o)
 		case "final":
 			a.done = true
@@ -594,7 +612,9 @@ func (a *asrConn) handle(ss *session, ev event) {
 			if json.Unmarshal(ev.msg["code"], &c) == nil && c == "failed" {
 				code = c // the service says the recognition itself failed, not that it is missing
 			}
-			a.fail(ss, m, code)
+			var why string
+			_ = json.Unmarshal(ev.msg["reason"], &why)
+			a.failFor(ss, m, code, why)
 		}
 	}
 }
