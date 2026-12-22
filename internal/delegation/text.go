@@ -37,7 +37,9 @@ func clip(s string, max int) string {
 func Head(c wire.Conversation) string {
 	model := "default model"
 	if c.Model != nil {
-		model = c.Model.ID
+		if model = c.Model.ID; c.Model.Profile != "" {
+			model = c.Model.Profile + "/" + model
+		}
 		if c.Model.Effort != nil {
 			model += " · " + string(*c.Model.Effort)
 		}
@@ -256,15 +258,68 @@ func ResultText(r Result) string {
 		}
 	case NeedsPerson:
 		b.WriteString("outcome: needs-person — the agent waits for the person (a question, a permission or a paused queue); tell the person, or wait again\n")
+	case Limited:
+		b.WriteString("outcome: limited — the chat hit its plan's usage limit" + untilReset(r.Conv) + " and goes on by itself then; " +
+			"tell the person, and move the work to another model only when they say so\n")
 	case Ended:
+		if r.Conv.State.K == wire.StateLaunchFailed {
+			b.WriteString("outcome: ended — the agent did not start (" + r.Conv.State.Reason + "); tell the person\n")
+			break
+		}
 		b.WriteString("outcome: ended — the agent is not running; send_to_conversation starts it again\n")
 	case Timeout:
 		b.WriteString("outcome: timeout — the agent still works; wait again, or read_conversation to see how far it got\n")
 	}
+	b.WriteString(modelNews(r))
 	if r.Answer != "" {
 		b.WriteString("\nlast answer:\n" + r.Answer + "\n")
 	}
 	return b.String()
+}
+
+// untilReset is when the chat's limit resets, in words; "" when it is not known.
+func untilReset(c wire.Conversation) string {
+	if c.Limited == nil || c.Limited.ResetsAt == nil {
+		return ""
+	}
+	return ", which resets at " + time.UnixMilli(int64(*c.Limited.ResetsAt)).UTC().Format("2006-01-02 15:04 UTC") + ","
+}
+
+// modelNews is what went wrong with the chat's model, a line each: its last turn failed, or another model answered.
+func modelNews(r Result) string {
+	news := ""
+	if r.Failure != "" {
+		news += "its last turn failed: " + r.Failure + "\n"
+	}
+	if r.AnsweredBy != "" {
+		news += "its last answer came from the model " + r.AnsweredBy + ", not from " + r.Conv.Model.ID + " it was started on; tell the person\n"
+	}
+	return news
+}
+
+// failureOf is why the chat's last turn failed, "" when it did not.
+func failureOf(snap wire.ConvSnapshot) string {
+	if len(snap.Turns) == 0 {
+		return ""
+	}
+	t := snap.Turns[len(snap.Turns)-1]
+	if t.Status != wire.TurnFailed || t.Failure == nil {
+		return ""
+	}
+	if t.Failure.Detail != nil && *t.Failure.Detail != "" {
+		return string(t.Failure.Code) + " — " + clip(*t.Failure.Detail, 300)
+	}
+	return string(t.Failure.Code)
+}
+
+// sameModel says whether the model an agent names in its transcript is the one a chat was started on: the CLIs and the
+// vendors name one model by an alias, by a full id with a date or without the profile's prefix.
+func sameModel(asked, said string) bool {
+	if strings.Contains(said, "synthetic") {
+		return true // no model's: Claude Code writes its own error lines so
+	}
+	a, b := words(strings.TrimSuffix(asked, "[1m]")), words(strings.TrimSuffix(said, "[1m]"))
+	return holds(a, b) || holds(b, a)
 }
 
 // wakeText is the message a finished chat wakes its parent with.
@@ -291,6 +346,9 @@ func wakeText(r Result) string {
 		b.WriteString(". Give the work to another chat (another model or profile) if it cannot wait.")
 	default:
 		b.WriteString("stopped running (" + string(r.Conv.State.K) + ").")
+	}
+	if news := modelNews(r); news != "" {
+		b.WriteString("\n\n" + strings.TrimSpace(news))
 	}
 	if r.Answer != "" {
 		b.WriteString("\n\nIts last answer:\n" + r.Answer)

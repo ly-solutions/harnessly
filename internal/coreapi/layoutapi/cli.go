@@ -207,6 +207,9 @@ func (a *api) cliDelegate(c *call, provider, panelType, workspaceID string, prom
 	out.Set("parentChatId", res.ParentID)
 	out.Set("model", res.Model)
 	out.Set("notify", notify == true)
+	if len(res.Notes) > 0 {
+		out.Set("modelNotes", res.Notes)
+	}
 	c.reply(201, out)
 	return true
 }

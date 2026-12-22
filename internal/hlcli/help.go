@@ -566,7 +566,10 @@ agent has the platform's hooks and workspace prompt, and you get its answer back
 chat with it when the agent finishes a turn; without it, read it with "tab result <id>" (the screen) or, over MCP,
 read_conversation / wait_conversation with the same id. --model and --effort pick the model (the machine's default
 otherwise); --profile P runs it on a backend profile of the machine (Kimi, GLM, …), --model then one of its models,
-and a --model of exactly one profile picks that profile by itself. --name titles the chat. The prompt is the whole briefing: the agent does not see your conversation.
+and a --model of exactly one profile picks that profile by itself. Both take a name the way the person says it ("opus 5.6",
+"k3", "corp/qwen max"): one that fits a single model is taken, else the refusal lists the close ones; nothing is ever run on
+another model instead. Without --model and --profile the chat's standing model for its subagents holds, when the person set
+one (MCP: list_models, subagent_model). --name titles the chat. The prompt is the whole briefing: the agent does not see your conversation.
 A delegated chat cannot delegate further, and the person's limit on the number of delegated chats applies; a refusal
 says so. Run outside a chat (a plain terminal tab) the command cannot nest the agent, starts a separate tab as before and
 prints the reason.
