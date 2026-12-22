@@ -589,7 +589,7 @@ func TestWatchParentEpicGroupingAndNoSelfClose(t *testing.T) {
 	if child.Notes != "Нужно уложиться в 3 минуты" {
 		t.Fatalf("expected parent directive stripped from notes, got %q", child.Notes)
 	}
-	tree := s.formatActiveWatchList("u1")
+	tree := s.formatActiveWatchList(WorkerRun{UserID: "u1"})
 	if !strings.Contains(tree, "ACME-100") || !strings.Contains(tree, "  └─ [") || !strings.Contains(tree, "ACME-101") {
 		t.Fatalf("expected tree formatting with epic -> child, got:\n%s", tree)
 	}
