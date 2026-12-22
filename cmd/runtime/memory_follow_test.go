@@ -35,6 +35,8 @@ type memoryHub struct {
 	hang   map[string]chan struct{}
 	pulls  []string
 	bodies []string
+	// person is whose memory it is, "" when it is not compared.
+	person string
 }
 
 func (h *memoryHub) calls() int { h.mu.Lock(); defer h.mu.Unlock(); return len(h.bodies) }
@@ -82,6 +84,10 @@ func (h *memoryHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.person != "" && in.Person != "" && in.Person != h.person {
+		peerJSON(w, 409, map[string]string{"error": hubproto.CodePersonChanged})
+		return
+	}
 	switch r.URL.Path {
 	case "/memory/projects":
 		by := map[string]hubproto.MemoryProject{}
@@ -492,6 +498,56 @@ func TestMemoryOfThePreviousOwnerStays(t *testing.T) {
 	}
 	if rep := m.byHand(ctx, app); len(rep.Pushed) != 1 || len(m.view().Here) != 0 {
 		t.Fatalf("by hand in the folder: %+v", rep)
+	}
+}
+
+// The hub's word on the owner is kept for a minute. A handover within it: what is sent for the owner before is refused,
+// and the next round asks whose the machine is instead of waiting the minute out.
+func TestMemoryRightAfterAHandover(t *testing.T) {
+	h := &memoryHub{person: "ann"}
+	_, m := memoryMachine(t, h)
+	app, id := memoryClone(t, "app")
+	m.registry([]wire.Project{{Path: app}})
+	owner := secrets.Owner{Person: "ann"}
+	m.owner = func(context.Context) (secrets.Owner, error) { return owner, nil }
+	writeMemory(t, m, app, "n.md", "ann's")
+	ctx := context.Background()
+	if err := m.round(ctx); err != nil || h.note(id, "n.md").Body != "ann's" {
+		t.Fatal(err)
+	}
+	h.mu.Lock()
+	h.notes, h.person = nil, "bob"
+	h.mu.Unlock()
+	owner = secrets.Owner{Person: "bob", Handed: true}
+	writeMemory(t, m, app, "n.md", "ann's, a later word")
+	if rep := m.byHand(ctx, app); rep.Err() == nil || h.note(id, "n.md").Body != "" {
+		t.Fatalf("ann's note went to bob: %+v", rep)
+	}
+	if err := m.round(ctx); err != nil || h.note(id, "n.md").Body != "" {
+		t.Fatalf("the next round: %v", err)
+	}
+	if v := m.view(); len(v.Here) != 1 || v.Here[0].Reason != "previous-owner" {
+		t.Fatalf("%+v", v)
+	}
+}
+
+// The upgrade of a machine that was transferred long ago: nothing on it says whose the notes are, and what its owner
+// synced already goes on.
+func TestMemoryOfATransferredMachineGoesOnAfterTheUpgrade(t *testing.T) {
+	h := &memoryHub{}
+	_, m := memoryMachine(t, h)
+	app, id := memoryClone(t, "app")
+	m.registry([]wire.Project{{Path: app}})
+	writeMemory(t, m, app, "n.md", "bob's")
+	ctx := context.Background()
+	if err := m.round(ctx); err != nil { // the runtime of before: nobody asks whose
+		t.Fatal(err)
+	}
+	m.owner = func(context.Context) (secrets.Owner, error) { return secrets.Owner{Person: "bob", Handed: true}, nil }
+	m.askAgain()
+	writeMemory(t, m, app, "n.md", "bob's, a later word")
+	if err := m.round(ctx); err != nil || len(m.view().Here) != 0 || h.note(id, "n.md").Body != "bob's, a later word" {
+		t.Fatalf("%v %+v", err, m.view())
 	}
 }
 

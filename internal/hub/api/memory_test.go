@@ -166,6 +166,36 @@ func TestMemoryRevokedAndReassigned(t *testing.T) {
 }
 
 // The list of projects names the machine owner's own, with what is there now and the last change, a removal included.
+// A machine that means the memory of its owner before (it asked whose it is a moment before the transfer) is refused.
+func TestMemoryMeantForThePersonBefore(t *testing.T) {
+	s := hubtest.New(t, hubtest.Env("HUB_MEMORY_SYNC", "on"))
+	ann, bob := s.SignIn("ann@example.com"), s.SignIn("bob@example.com")
+	space, _ := ann.NewSpace("Acme")
+	ann.Join(space, bob)
+	m := ann.Machine(space, nil)
+	calls := func(person string) map[string]any {
+		f := hubproto.MemoryFor{Person: hubproto.PersonTag(person)}
+		return map[string]any{
+			hubproto.MemoryPutPath:      hubproto.MemoryPut{Project: "git:example.com/a/b", Name: "n.md", Body: "x", MemoryFor: f},
+			hubproto.MemoryPullPath:     hubproto.MemoryPull{Projects: []string{}, MemoryFor: f},
+			hubproto.MemoryProjectsPath: f,
+		}
+	}
+	for path, body := range calls(ann.ID) {
+		if r := memoryPost(t, s, m, path, body); r.Code != http.StatusOK {
+			t.Errorf("%s for its owner: %s", path, r)
+		}
+	}
+	for path, body := range calls(bob.ID) {
+		if r := memoryPost(t, s, m, path, body); r.Code != http.StatusConflict || r.Err() != hubproto.CodePersonChanged {
+			t.Errorf("%s for somebody else: %s", path, r)
+		}
+	}
+	if list, err := s.DB.S().MemoryProjects(context.Background(), bob.ID, 10); err != nil || len(list) != 0 {
+		t.Errorf("written: %v %v", list, err)
+	}
+}
+
 func TestMemoryProjects(t *testing.T) {
 	s := hubtest.New(t, hubtest.Env("HUB_MEMORY_SYNC", "on"))
 	owner, other := s.SignIn("owner@example.com"), s.SignIn("other@example.com")

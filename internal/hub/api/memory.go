@@ -15,7 +15,8 @@ import (
 
 // A person's agent memory for all of the person's machines (docs/hub/memory-sync.md). The machine proves itself with
 // its key; whose memory it is the hub decides alone: the person who registered the machine, while they are still a
-// member of its space. Nothing in the request can name another person.
+// member of its space. Nothing in the request can name another person: a request that says whose memory it means
+// (hubproto.MemoryFor) is only refused when that is not the machine's person any more.
 
 const (
 	memoryPerMinute = 240
@@ -42,6 +43,14 @@ func (h *Hub) memoryOwner(r *http.Request) (store.Machine, string, error) {
 	return m, m.CreatedBy, nil
 }
 
+// memoryMeant refuses a request that was made for the machine's owner before this one.
+func memoryMeant(f hubproto.MemoryFor, person string) error {
+	if f.Person != "" && f.Person != hubproto.PersonTag(person) {
+		return errPersonChanged
+	}
+	return nil
+}
+
 func (h *Hub) memoryNoteOut(ctx context.Context, n store.MemoryNote) hubproto.MemoryNote {
 	out := hubproto.MemoryNote{Project: n.Project, Name: n.Name, Body: n.Body, Version: n.Version, Deleted: n.Deleted,
 		UpdatedAt: store.Ms(n.UpdatedAt)}
@@ -60,6 +69,9 @@ func (h *Hub) memoryPull(w http.ResponseWriter, r *http.Request) error {
 	var body hubproto.MemoryPull
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body); err != nil || len(body.Projects) > hubproto.MemoryMaxProjects {
 		return httpx.Invalid("projects", "Не список проектов")
+	}
+	if err := memoryMeant(body.MemoryFor, person); err != nil {
+		return err
 	}
 	for _, p := range body.Projects {
 		if !hubproto.MemoryProjectOK(p) {
@@ -97,6 +109,13 @@ func (h *Hub) memoryProjects(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	var body hubproto.MemoryFor
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body); err != nil {
+		return httpx.Invalid("body", "Некорректный запрос")
+	}
+	if err := memoryMeant(body, person); err != nil {
+		return err
+	}
 	list, err := h.db.S().MemoryProjects(r.Context(), person, hubproto.MemoryMaxListed)
 	if err != nil {
 		return err
@@ -120,6 +139,9 @@ func (h *Hub) memoryPut(w http.ResponseWriter, r *http.Request) error {
 	var body hubproto.MemoryPut
 	if err := json.NewDecoder(io.LimitReader(r.Body, memoryMaxBody)).Decode(&body); err != nil {
 		return httpx.Invalid("note", "Не заметка")
+	}
+	if err := memoryMeant(body.MemoryFor, person); err != nil {
+		return err
 	}
 	switch {
 	case !hubproto.MemoryProjectOK(body.Project):

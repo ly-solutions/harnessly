@@ -28,7 +28,7 @@ type machine struct {
 	name string
 }
 
-func (m machine) Pull(_ context.Context, projects []string) ([]hubproto.MemoryNote, error) {
+func (m machine) Pull(_ context.Context, _ string, projects []string) ([]hubproto.MemoryNote, error) {
 	if m.hub.down {
 		return nil, errors.New("offline")
 	}
@@ -270,17 +270,75 @@ func TestAnotherPersonsNotesWait(t *testing.T) {
 	}
 }
 
+// A folder synced before folders kept whose it is: when the hub has the notes in the person's memory it is theirs and goes
+// on syncing. One whose notes the person's memory does not have, or has only by name, waits as the previous owner's.
+func TestDisownKnowsWhatThePersonSyncedBefore(t *testing.T) {
+	bob, ctx, projects := newHub(), context.Background(), t.TempDir()
+	mine, anns, namesake := MemoryDir(projects, "/src/app"), MemoryDir(projects, "/src/lib"), MemoryDir(projects, "/src/web")
+	const libID, webID = "git:example.com/acme/lib", "git:example.com/acme/web"
+	write(t, mine, "n.md", "bob's")
+	write(t, mine, "m.md", "bob's too")
+	write(t, anns, "n.md", "ann's")
+	write(t, namesake, "MEMORY.md", "ann's list")
+	s := &Syncer{Client: machine{bob, "a"}}
+	s.Sync(ctx, []Project{{project, mine}})
+	before := &Syncer{Client: machine{newHub(), "a"}}
+	before.Sync(ctx, []Project{{libID, anns}, {webID, namesake}})
+	bob.notes[webID+"/MEMORY.md"] = hubproto.MemoryNote{Project: webID, Name: "MEMORY.md", Body: "bob's list", Version: hubproto.MemoryVersion("bob's list")}
+	// Changed on another machine since the last sync here.
+	bob.notes[project+"/m.md"] = hubproto.MemoryNote{Project: project, Name: "m.md", Body: "later", Version: hubproto.MemoryVersion("later")}
+
+	bob.down = true
+	if err := s.Disown(ctx, projects, "bob"); err == nil || Held(mine, "bob") || Held(anns, "bob") {
+		t.Fatalf("the hub is away: %v", err)
+	}
+	bob.down = false
+	if err := s.Disown(ctx, projects, "bob"); err != nil {
+		t.Fatal(err)
+	}
+	if Held(mine, "bob") || !Held(anns, "bob") || !Held(namesake, "bob") {
+		t.Fatalf("held: %v %v %v", Held(mine, "bob"), Held(anns, "bob"), Held(namesake, "bob"))
+	}
+	if rep := s.SyncFor(ctx, []Project{{project, mine}}, For{Person: "bob"}); len(rep.Held) != 0 || read(t, mine, "m.md") != "later" {
+		t.Fatalf("%+v", rep)
+	}
+}
+
+// The machine comes back to the person: a folder nobody touched meanwhile syncs again, a changed one waits.
+func TestNotesOfAMachineGivenBack(t *testing.T) {
+	ann, ctx, projects := newHub(), context.Background(), t.TempDir()
+	same, changed := MemoryDir(projects, "/src/app"), MemoryDir(projects, "/src/lib")
+	both := []Project{{project, same}, {"git:example.com/acme/lib", changed}}
+	write(t, same, "n.md", "ann's")
+	write(t, changed, "n.md", "ann's")
+	s := &Syncer{Client: machine{ann, "a"}}
+	s.SyncFor(ctx, both, For{Person: "ann"})
+	if err := (&Syncer{Client: machine{newHub(), "a"}}).Disown(ctx, projects, "bob"); err != nil {
+		t.Fatal(err)
+	}
+	if !Held(same, "bob") || !Held(changed, "bob") {
+		t.Fatal("not held from bob")
+	}
+	write(t, changed, "n.md", "bob wrote this")
+	if err := s.Disown(ctx, projects, "ann"); err != nil {
+		t.Fatal(err)
+	}
+	if rep := s.SyncFor(ctx, both, For{Person: "ann"}); len(rep.Held) != 1 || Held(same, "ann") || len(rep.Pushed) != 0 {
+		t.Fatalf("%+v", rep)
+	}
+}
+
 type slowClient struct {
 	machine
 	in, out chan struct{}
 }
 
-func (c slowClient) Pull(ctx context.Context, projects []string) ([]hubproto.MemoryNote, error) {
+func (c slowClient) Pull(ctx context.Context, person string, projects []string) ([]hubproto.MemoryNote, error) {
 	if projects[0] == project {
 		c.in <- struct{}{}
 		<-c.out
 	}
-	return c.machine.Pull(ctx, projects)
+	return c.machine.Pull(ctx, person, projects)
 }
 
 // A sync that hangs holds its own folder only, and nobody waits for that one longer than they said.
@@ -326,15 +384,15 @@ func TestRelayAnswers(t *testing.T) {
 		{http.StatusServiceUnavailable, `{"error":"off"}`, false, false},
 	} {
 		code, body = x.code, x.body
-		if _, err := c.Projects(ctx); err == nil || errors.Is(err, ErrNoList) != x.noList {
+		if _, err := c.Projects(ctx, ""); err == nil || errors.Is(err, ErrNoList) != x.noList {
 			t.Errorf("%d %s: projects: %v", x.code, x.body, err)
 		}
-		if _, err := c.Pull(ctx, []string{project}); err == nil || errors.Is(err, ErrNotKept) != x.none {
+		if _, err := c.Pull(ctx, "", []string{project}); err == nil || errors.Is(err, ErrNotKept) != x.none {
 			t.Errorf("%d %s: pull: %v", x.code, x.body, err)
 		}
 	}
 	code, body = http.StatusOK, `{"projects":[{"id":"git:example.com/acme/app","notes":2,"updatedAt":5}]}`
-	if got, err := c.Projects(ctx); err != nil || len(got) != 1 || got[0].Notes != 2 {
+	if got, err := c.Projects(ctx, ""); err != nil || len(got) != 1 || got[0].Notes != 2 {
 		t.Errorf("%+v %v", got, err)
 	}
 }

@@ -33,13 +33,14 @@ import (
 // Client is the way to the person's memory in the hub: the agent of this machine (HTTPClient), or any service that
 // speaks the same two calls (docs/hub/memory-sync.md).
 type Client interface {
-	Pull(ctx context.Context, projects []string) ([]hubproto.MemoryNote, error)
+	// Pull is for a person (For.Person, "" when nobody can say who): a machine that is another's by then is refused.
+	Pull(ctx context.Context, person string, projects []string) ([]hubproto.MemoryNote, error)
 	Put(ctx context.Context, put hubproto.MemoryPut) (hubproto.MemoryPutResult, error)
 }
 
 // Lister is a Client that also names the projects the hub keeps notes of. ErrNoList: this one, or its hub, cannot.
 type Lister interface {
-	Projects(ctx context.Context) ([]hubproto.MemoryProject, error)
+	Projects(ctx context.Context, person string) ([]hubproto.MemoryProject, error)
 }
 
 var (
@@ -111,18 +112,18 @@ func kept(err error) error {
 	return err
 }
 
-func (c *HTTPClient) Projects(ctx context.Context) ([]hubproto.MemoryProject, error) {
+func (c *HTTPClient) Projects(ctx context.Context, person string) ([]hubproto.MemoryProject, error) {
 	var out hubproto.MemoryProjects
-	err := c.do(ctx, "/projects", map[string]any{}, &out)
+	err := c.do(ctx, "/projects", hubproto.MemoryFor{Person: person}, &out)
 	if notServed(err) {
 		return nil, ErrNoList
 	}
 	return out.Projects, err
 }
 
-func (c *HTTPClient) Pull(ctx context.Context, projects []string) ([]hubproto.MemoryNote, error) {
+func (c *HTTPClient) Pull(ctx context.Context, person string, projects []string) ([]hubproto.MemoryNote, error) {
 	var out hubproto.MemoryNotes
-	err := c.do(ctx, "/pull", hubproto.MemoryPull{Projects: projects}, &out)
+	err := c.do(ctx, "/pull", hubproto.MemoryPull{Projects: projects, MemoryFor: hubproto.MemoryFor{Person: person}}, &out)
 	return out.Notes, kept(err)
 }
 
@@ -554,24 +555,30 @@ func (s *Syncer) SyncFor(ctx context.Context, projects []Project, who For) Repor
 	if rep.err != nil {
 		return rep
 	}
-	notes, err := s.Client.Pull(ctx, ids)
+	notes, err := s.Client.Pull(ctx, who.Person, ids)
 	if err != nil {
 		rep.fail("pull", err)
 		return rep
 	}
-	remote := map[string]map[string]hubproto.MemoryNote{}
-	for _, n := range notes {
-		if remote[n.Project] == nil {
-			remote[n.Project] = map[string]hubproto.MemoryNote{}
-		}
-		remote[n.Project][n.Name] = n
-	}
+	remote := byProject(notes)
 	for _, id := range ids {
 		for _, p := range byID[id] {
 			s.syncDir(ctx, p, who, remote[id], &rep)
 		}
 	}
 	return rep
+}
+
+// byProject are notes by their project and name.
+func byProject(notes []hubproto.MemoryNote) map[string]map[string]hubproto.MemoryNote {
+	out := map[string]map[string]hubproto.MemoryNote{}
+	for _, n := range notes {
+		if out[n.Project] == nil {
+			out[n.Project] = map[string]hubproto.MemoryNote{}
+		}
+		out[n.Project][n.Name] = n
+	}
+	return out
 }
 
 func (r *Report) fail(what string, err error) {
@@ -581,10 +588,35 @@ func (r *Report) fail(what string, err error) {
 	}
 }
 
-// Disown marks every memory folder under projectsDir that was not synced for person: the machine is theirs now, the
-// notes in it are the previous owner's.
+// Disown marks every memory folder under projectsDir that is not of person's memory: the machine is theirs now, the
+// notes in it are the previous owner's. Two kinds of folders are theirs: one that was synced with their memory before the
+// folders kept whose it is (the hub has what the folder saw last), and one that was theirs before the machine was
+// somebody else's, when nothing in it changed meanwhile.
 func (s *Syncer) Disown(ctx context.Context, projectsDir, person string) error {
 	dirs, _ := filepath.Glob(filepath.Join(projectsDir, "*", "memory"))
+	unsaid := map[string]bool{}
+	for _, dir := range dirs {
+		if st := readState(dir); st.unsaid() {
+			unsaid[st.Project] = true
+		}
+	}
+	ids := make([]string, 0, len(unsaid))
+	for id := range unsaid {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	remote := map[string]map[string]hubproto.MemoryNote{}
+	for len(ids) > 0 {
+		n := min(len(ids), hubproto.MemoryMaxProjects)
+		notes, err := s.Client.Pull(ctx, person, ids[:n])
+		if err != nil {
+			return err
+		}
+		for id, of := range byProject(notes) {
+			remote[id] = of
+		}
+		ids = ids[n:]
+	}
 	for _, dir := range dirs {
 		release, err := s.hold(ctx, dir)
 		if err != nil {
@@ -593,10 +625,20 @@ func (s *Syncer) Disown(ctx context.Context, projectsDir, person string) error {
 		err = func() error {
 			defer release()
 			st := readState(dir)
-			if notes, _ := Look(dir); st.Foreign || notes == 0 && st.Project == "" || st.Person != "" && st.Person == person {
+			notes, _ := Look(dir)
+			switch {
+			case st.Person != "" && st.Person == person:
+				if !st.Foreign || !st.untouched(dir) {
+					return nil
+				}
+				st.Foreign = false
+			case st.Foreign || notes == 0 && st.Project == "":
 				return nil
+			case st.unsaid() && st.keptIn(remote[st.Project]):
+				st.Person = person
+			default:
+				st.Foreign = true
 			}
-			st.Foreign = true
 			return writeState(dir, st)
 		}()
 		if err != nil {
@@ -604,6 +646,46 @@ func (s *Syncer) Disown(ctx context.Context, projectsDir, person string) error {
 		}
 	}
 	return nil
+}
+
+// unsaid: the folder was synced, and nothing says with whose memory.
+func (st state) unsaid() bool {
+	return !st.Foreign && st.Person == "" && st.Project != "" && len(st.Seen) > 0
+}
+
+// keptIn says whether a person's memory has what the folder saw last: every note by its name, and at least half of them
+// as they were then. Others may have changed on another machine since.
+func (st state) keptIn(remote map[string]hubproto.MemoryNote) bool {
+	same := 0
+	for name, version := range st.Seen {
+		n, ok := remote[name]
+		if !ok {
+			return false
+		}
+		if n.Version == version && !n.Deleted {
+			same++
+		}
+	}
+	return same > 0 && 2*same >= len(st.Seen)
+}
+
+// untouched says whether the folder has exactly the notes of its last sync.
+func (st state) untouched(dir string) bool {
+	local, odd, err := localNotes(dir)
+	if err != nil || len(odd) > 0 {
+		return false
+	}
+	for name, body := range local {
+		if st.Seen[name] != hubproto.MemoryVersion(body) {
+			return false
+		}
+	}
+	for name, version := range st.Seen {
+		if _, here := local[name]; !here && version != hubproto.MemoryTombstone {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *Syncer) syncDir(ctx context.Context, p Project, who For, remote map[string]hubproto.MemoryNote, rep *Report) {
@@ -685,7 +767,7 @@ func (s *Syncer) syncDir(ctx context.Context, p Project, who For, remote map[str
 				return
 			}
 		}
-		put.Project, put.Name = p.ID, name
+		put.Project, put.Name, put.Person = p.ID, name, who.Person
 		res, err := s.Client.Put(ctx, put)
 		switch {
 		case err != nil:

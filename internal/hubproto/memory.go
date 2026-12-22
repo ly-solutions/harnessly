@@ -52,6 +52,14 @@ type MemoryNote struct {
 // MemoryPull is the body of POST /agent/memory/pull: the projects whose notes the machine wants.
 type MemoryPull struct {
 	Projects []string `json:"projects"`
+	MemoryFor
+}
+
+// MemoryFor is in every request: Person is the tag (SecretsWho) of the person whose memory the machine means, "" when it
+// does not know. The hub refuses with CodePersonChanged when the machine is another person's by now; whose memory it is
+// the hub decides alone, as ever.
+type MemoryFor struct {
+	Person string `json:"for,omitempty"`
 }
 
 // MemoryNotes is the answer of a pull: every note of those projects, tombstones included.
@@ -67,8 +75,8 @@ type MemoryProject struct {
 	UpdatedAt int64  `json:"updatedAt"`
 }
 
-// MemoryProjects is the answer of POST /agent/memory/projects, the project changed last first. The request says nothing:
-// whose projects they are the hub knows.
+// MemoryProjects is the answer of POST /agent/memory/projects, the project changed last first. The request is a
+// MemoryFor.
 type MemoryProjects struct {
 	Projects []MemoryProject `json:"projects"`
 }
@@ -82,6 +90,7 @@ type MemoryPut struct {
 	Body    string `json:"body,omitempty"`
 	Delete  bool   `json:"delete,omitempty"`
 	Base    string `json:"base"`
+	MemoryFor
 }
 
 // MemoryPutResult is the answer of a put: the note as kept now, or the newer note that stopped the write.

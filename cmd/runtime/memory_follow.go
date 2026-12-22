@@ -179,7 +179,8 @@ func take(ctx context.Context, gate chan struct{}) (func(), error) {
 
 // whose is the hub's tag of the machine's owner. "" where nothing can say it — this machine keeps its secrets itself,
 // the hub has no safe or is of before — and then memory syncs as it did before the tag. When the machine became
-// somebody else's, the notes in it are marked as the previous owner's first.
+// somebody else's, the notes in it are marked as the previous owner's first. A minute may pass before a change of the
+// owner is seen here, so every request says whom it is for, and the hub refuses one that is for the owner before.
 func (m *memoryService) whose(ctx context.Context) (string, error) {
 	if m.owner == nil {
 		return "", nil
@@ -224,6 +225,14 @@ func (m *memoryService) whose(ctx context.Context) (string, error) {
 	return o.Person, nil
 }
 
+// askAgain drops the hub's word on the owner after a sync that failed: the hub may have refused it because the machine
+// is another's by now.
+func (m *memoryService) askAgain() {
+	m.mu.Lock()
+	m.asked = time.Time{}
+	m.mu.Unlock()
+}
+
 // oneFolder says whether Claude keeps the memory of all projects in one folder (autoMemoryDirectory): whose notes they
 // are cannot be told, so none sync by themselves.
 func (m *memoryService) oneFolder() bool { return memsync.AutoMemoryDir(m.claudeDir, m.home) != "" }
@@ -259,6 +268,9 @@ func (m *memoryService) byHand(ctx context.Context, cwd string) memsync.Report {
 		rep.Add(m.syncer.SyncFor(ctx, projects[:n], memsync.For{Person: person, Claim: cwd != ""}))
 		projects = projects[n:]
 	}
+	if rep.Err() != nil {
+		m.askAgain()
+	}
 	m.save(rep)
 	m.soon()
 	return rep
@@ -287,7 +299,9 @@ func (m *memoryService) syncFolder(ctx context.Context, cwd string, changed bool
 		return failedReport(err)
 	}
 	rep := m.syncer.SyncFor(ctx, []memsync.Project{p}, memsync.For{Person: person})
-	if rep.Err() == nil && len(rep.Held) == 0 {
+	if rep.Err() != nil {
+		m.askAgain()
+	} else if len(rep.Held) == 0 {
 		// What the hub changed meanwhile the next round sees by its time.
 		_, mark := memsync.Look(p.Dir)
 		m.mu.Lock()
@@ -353,6 +367,9 @@ func (m *memoryService) round(ctx context.Context) error {
 		return nil
 	}
 	missing, older, rep, err := m.walk(ctx)
+	if err != nil {
+		m.askAgain()
+	}
 	m.mu.Lock()
 	was := m.st.err
 	m.st.err = err
@@ -378,7 +395,7 @@ func (m *memoryService) walk(ctx context.Context) (missing []hubproto.MemoryProj
 	if err != nil {
 		return nil, false, rep, err
 	}
-	listed, err := m.lister.Projects(ctx)
+	listed, err := m.lister.Projects(ctx, person)
 	if older = errors.Is(err, memsync.ErrNoList); err != nil && !older {
 		return nil, false, rep, err
 	}
@@ -443,7 +460,7 @@ func (m *memoryService) walk(ctx context.Context) (missing []hubproto.MemoryProj
 	}
 	if older && !called && err == nil {
 		// Nothing was asked for, so nothing told a hub of before from one that keeps no memory.
-		if _, e := m.syncer.Client.Pull(ctx, []string{}); errors.Is(e, memsync.ErrNotKept) {
+		if _, e := m.syncer.Client.Pull(ctx, person, []string{}); errors.Is(e, memsync.ErrNotKept) {
 			err = e
 		}
 	}
