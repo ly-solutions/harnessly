@@ -401,8 +401,12 @@ Like «Рекомендованное», the items and their entries (`builtin-e
   `PATCH /api/orgs/{org}/catalog/builtin-app-boards` with `{"source": {"off": true}}` (an organization's admin; in
   «Окружение», the item's card). It is the one thing an organization changes in the item: a name, a hint or an archive
   in the request answers 409 `built_in`. The choice is kept as a row of `org_features` (`env.app.boards`,
-  `env.app.docs`; no row means on), which is not one of the hub's flags and is not listed among them. The machines get
+  `env.app.docs`; no row means what the installation says, else on), which is not one of the hub's flags and is not listed among them. The machines get
   the item with `source.off`, so the app stays installed with its data and is not there for anybody.
+- **The installation** says it for all organizations with the same names under `features` of the
+  [installation document](installation.md#flags) (or in `HUB_FEATURES_DEFAULT` and `HUB_FEATURES_FORCE`): `env.app.boards:
+  off` is for an organization that has not chosen, `mode: locked` is for every one, and the organization's request to change
+  it answers 409 `locked`. The machines get the item with `source.off` as above.
 - **The hub** leaves them out everywhere with `HUB_ENV_APPS=off`; an organization then puts the apps in with `app`
   items of its own.
 - **No doubles.** When the list of a person or a machine has an `app` item of the organization's own for the same

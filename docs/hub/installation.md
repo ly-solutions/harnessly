@@ -92,8 +92,9 @@ Every section and every key may be left out. A setting has a short form, the val
 `on` and `off` may also be written `true` and `false`. A name the hub does not know is an error with the nearest known one,
 except for a switch, where it is a warning. YAML anchors may be used, and a key written twice is an error.
 
-**No secret belongs here.** A value that looks like a key or a token is refused and not shown
-([HUB-C011](doctor.md#hub-c011)): the document is kept in git. In a script only a key of a known vendor or a private key is
+**No secret belongs here.** A value that looks like a key or a token, or that has one inside an address, a header or a note,
+is refused and not shown ([HUB-C011](doctor.md#hub-c011)), and so is an address with a password: the document is kept in
+git. In a script only a key of a known vendor or a private key is
 refused; a long word there may be a checksum and is a warning.
 
 ## Machines
@@ -286,6 +287,10 @@ at all, its page has a check with the line to add; `setup = false` is an answer,
 
 `features` are the flags of the organizations ([api.md](api.md#feature-flags) has the list). `on` is what an organization
 gets until it chooses; with `mode: locked` it cannot choose, and the screen shows the flag as fixed by the installation.
+
+`env.app.boards` and `env.app.docs` are the platform's apps ([environment.md](environment.md#built-in-apps)), on by
+themselves while the hub has the address of their service. `off` turns the app off for everybody: it is not shown and gives
+the agents no tools. The machines still hold its package; `HUB_ENV_APPS=off` keeps both apps off the machines altogether.
 
 ## Switches
 

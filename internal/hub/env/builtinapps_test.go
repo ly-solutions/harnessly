@@ -2,11 +2,13 @@ package env_test
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/hub/env"
+	"github.com/ly-solutions/harnessly/internal/hub/features/names"
 	"github.com/ly-solutions/harnessly/internal/hub/hubtest"
 	"github.com/ly-solutions/harnessly/internal/hubproto"
 )
@@ -190,6 +192,61 @@ func TestTheOrganizationTurnsABuiltInAppOffForEverybody(t *testing.T) {
 	set, _ = sendBuiltIn(t, a, apps, install, appsAgent)
 	if got := appsOf(set); len(got) != 1 || strings.Contains(string(got[0].Source), "off") || row().Off {
 		t.Fatalf("on again: %+v", got)
+	}
+}
+
+// The document's flags are checked by a list of names in a package of its own: it names every app of the platform.
+func TestEveryBuiltInAppHasItsFlag(t *testing.T) {
+	var flags []string
+	for _, a := range env.BuiltInApps(env.BuiltInAppSource{}, env.BuiltInAppSource{}) {
+		flags = append(flags, names.EnvAppPrefix+a.Key)
+	}
+	if !slices.Equal(flags, names.EnvApps) {
+		t.Errorf("names.EnvApps = %v, the apps are %v", names.EnvApps, flags)
+	}
+}
+
+// The installation's say over an app: its default is for an organization that has not chosen, `locked` is for every one.
+func TestTheInstallationTurnsABuiltInAppOff(t *testing.T) {
+	for _, c := range []struct {
+		name, flag, choice string
+		off                bool
+		code               int // of the organization's choice
+	}{
+		{"off by default", "off", "", true, 0},
+		{"the organization over the default", "off", "on", false, 200},
+		{"on, and the organization turns it off", "on", "off", true, 200},
+		{"locked off", "{value: off, mode: locked}", "on", true, 409},
+		{"locked on", "{value: on, mode: locked}", "off", false, 409},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			a := newAcme(t, hubtest.Env("HUB_BOARDS_URL", "https://boards.example"), hubtest.Env("HUB_BOARDS_TOKEN", "boards-token"),
+				hubtest.Env("HUB_INSTALLATION", "schemaVersion: 1\nfeatures: {env.app.boards: "+c.flag+"}\n"))
+			if c.choice != "" {
+				r := a.anna.Do("PATCH", a.url("/catalog/builtin-app-boards"), map[string]any{"source": map[string]any{"off": c.choice == "off"}})
+				if r.Code != c.code || (r.Code == 409 && r.Detail("reason") != "locked") {
+					t.Errorf("the organization's choice: %s", r)
+				}
+				// A choice made before the lock is in the table.
+				if err := a.s.DB.S().SetOrgFeature(context.Background(), a.org, "env.app.boards", c.choice == "on", a.anna.ID, a.s.Clock.Now()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, it := range layer(a.layers(t, a.anna, ""), "org", a.org).Items {
+				if it.ItemID == "builtin-app-boards" && it.Off != c.off {
+					t.Errorf("the row: %+v", it)
+				}
+			}
+			// The machines, with the environment and without it.
+			f := a.s.Cfg.Features
+			apps := env.WithFlags(env.BuiltInApps(env.BuiltInAppSource{}, env.BuiltInAppSource{}), f.Force, f.Default)
+			for _, on := range [][]string{{"env"}, nil} {
+				set, _ := sendBuiltInWith(t, a, apps, env.InstallValues("https://boards.example", ""), appsAgent, on)
+				if got := appsOf(set); len(got) != 1 || strings.Contains(string(got[0].Source), `"off":true`) != c.off {
+					t.Errorf("on a machine, features %v: %+v", on, got)
+				}
+			}
+		})
 	}
 }
 

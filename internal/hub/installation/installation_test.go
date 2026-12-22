@@ -126,12 +126,20 @@ func TestAnchorsAndTheirBounds(t *testing.T) {
 
 func TestAKeyIsRefusedAndNeverShown(t *testing.T) {
 	key := "sk-" + "ant-REDACTED-0123456789"
+	provider := "schemaVersion: 1\nproviders: [{id: gw, title: Gateway, api: openai, baseUrl: "
 	for _, text := range []string{
 		"schemaVersion: 1\nmachines: {safe: " + key + "}\n",
 		"schemaVersion: 1\nfeatures: {" + key + ": on}\n",
 		"schemaVersion: 1\n" + key + ": {a: b}\n",
 		"schemaVersion: 1\nproviders: [{key: " + key + "}]\n",
 		"schemaVersion: 1\nmachines: {safe: {value: auto, note: 'token " + key + "'}}\n",
+		// Inside a longer word.
+		provider + "'http://127.0.0.1:18952/" + key + "/v1'}]\n",
+		provider + "'https://llm.example.com', description: 'docs: https://wiki.example.com/?t=" + key + "'}]\n",
+		provider + "'https://llm.example.com', env: {CUSTOM_HEADERS: 'x-api-key:" + key + "'}}]\n",
+		provider + "'https://llm.example.com', env: {MY_URL: 'https://user:REDACTED@proxy'}}]\n",
+		"schemaVersion: 1\n'https://user:REDACTED.b@proxy.example.com': {a: b}\n",
+		"schemaVersion: 1\nfeatures: {'https://user:REDACTED.b@proxy.example.com': on}\n",
 	} {
 		_, ps := Parse([]byte(text), "installation.yaml")
 		raw, _ := json.Marshal(ps)
@@ -266,13 +274,17 @@ func TestCheckNamesWhatIsMissing(t *testing.T) {
 	if len(Errors(ps)) != 0 || !strings.Contains(texts(ps), `did you mean "hub-search"?`) {
 		t.Errorf("an unknown switch: %s", texts(ps))
 	}
+	_, ps = Parse([]byte("schemaVersion: 1\nfeatures: {env.app.board: off}\n"), "f")
+	if len(Errors(ps)) != 1 || !strings.Contains(texts(ps), `did you mean "env.app.boards"?`) {
+		t.Errorf("an unknown app: %s", texts(ps))
+	}
 	if ps := (*Document)(nil).Check(Hub{}); ps != nil {
 		t.Errorf("no document: %v", ps)
 	}
 }
 
 func TestExplainPrecedence(t *testing.T) {
-	d := parse(t, "schemaVersion: 1\nfeatures:\n  org.events: {value: off, mode: locked}\n  catalog: on\nmachines:\n  memory: {value: on, applyTo: all}\nswitches:\n  hub-search: on\n")
+	d := parse(t, "schemaVersion: 1\nfeatures:\n  org.events: {value: off, mode: locked}\n  catalog: on\n  env.app.boards: {value: off, mode: locked}\nmachines:\n  memory: {value: on, applyTo: all}\nswitches:\n  hub-search: on\n")
 	for _, c := range []struct {
 		name, key, value, from string
 		h                      Hub
@@ -283,10 +295,12 @@ func TestExplainPrecedence(t *testing.T) {
 		{"HUB_FEATURES_DEFAULT beats the document", "features.catalog", "off", "HUB_FEATURES_DEFAULT", Hub{FeaturesDefault: map[string]bool{"catalog": false}}},
 		{"the document beats the built-in", "features.catalog", "on", "installation.yaml:4", Hub{}},
 		{"the built-in", "features.machine.seats", "on", "built-in", Hub{FeaturesBuiltin: map[string]bool{"machine.seats": true}}},
-		{"a machine default", "machines.memory", "on", "installation.yaml:6", Hub{Memory: true}},
+		{"an app of the platform is on by itself", "features.env.app.docs", "on", "built-in", Hub{}},
+		{"an app the document locks", "features.env.app.boards", "off", "installation.yaml:5", Hub{Org: "acme", OrgFeatures: map[string]bool{"env.app.boards": true}}},
+		{"a machine default", "machines.memory", "on", "installation.yaml:7", Hub{Memory: true}},
 		{"auto unserved", "machines.messages", "off", "built-in", Hub{}},
 		{"a row beats a switch", "switches.hub-search", "off", "a row of the hub", Hub{SwitchRows: map[string]bool{"hub-search": false}}},
-		{"a switch", "switches.hub-search", "on", "installation.yaml:8", Hub{SwitchRows: map[string]bool{}}},
+		{"a switch", "switches.hub-search", "on", "installation.yaml:9", Hub{SwitchRows: map[string]bool{}}},
 	} {
 		es, err := d.Explain(c.h, c.key)
 		if err != nil || len(es) != 1 {

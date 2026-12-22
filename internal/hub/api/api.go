@@ -396,8 +396,8 @@ func New(o Options) (*Hub, error) {
 	installValues := env.InstallValues(cfg.BoardsPublicURL, cfg.ArtifactsPublicURL)
 	var builtInApps []env.BuiltInApp
 	if cfg.EnvApps {
-		builtInApps = env.BuiltInApps(env.BuiltInAppSource{RepoURL: cfg.BoardsAppRepo, Branch: cfg.BoardsAppBranch},
-			env.BuiltInAppSource{RepoURL: cfg.ArtifactsAppRepo, Branch: cfg.ArtifactsAppBranch})
+		builtInApps = env.WithFlags(env.BuiltInApps(env.BuiltInAppSource{RepoURL: cfg.BoardsAppRepo, Branch: cfg.BoardsAppBranch},
+			env.BuiltInAppSource{RepoURL: cfg.ArtifactsAppRepo, Branch: cfg.ArtifactsAppBranch}), cfg.Features.Force, cfg.Features.Default)
 	}
 	// The templates the document adds are known to this hub from here on: an organization's provider may name one.
 	if err := extproviders.SetConfigured(cfg.Installation.Presets()); err != nil {

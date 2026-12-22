@@ -26,7 +26,7 @@ func TestNamesAreTheConstants(t *testing.T) {
 			t.Errorf("names.Switches lacks %s", s)
 		}
 	}
-	if !names.KnownFeature("env.app.boards") || names.KnownFeature("env.app.") || names.KnownFeature("org.event") {
+	if !names.KnownFeature("env.app.boards") || names.KnownFeature("env.app.") || names.KnownFeature("env.app.board") || names.KnownFeature("org.event") {
 		t.Error("KnownFeature: the family of the apps, and nothing misspelt")
 	}
 }

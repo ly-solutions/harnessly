@@ -2,10 +2,7 @@
 // the configuration can check a name before anything that uses it is made.
 package names
 
-import (
-	"slices"
-	"strings"
-)
+import "slices"
 
 // Features are the organizations' flags (internal/hub/features has a constant with its meaning for each), in the order
 // they are shown.
@@ -15,9 +12,12 @@ var Features = []string{"ui.hx", "env", "catalog", "machine.resources", "org.eve
 // EnvAppPrefix begins the flags of the platform's apps, one per app (internal/hub/env/builtinapps.go).
 const EnvAppPrefix = "env.app."
 
+// EnvApps are the flags of the platform's apps. Unlike the others they are on where nobody said anything.
+var EnvApps = []string{EnvAppPrefix + "boards", EnvAppPrefix + "docs"}
+
 // KnownFeature says that name is a flag of the hub, or of one of the platform's apps.
 func KnownFeature(name string) bool {
-	return slices.Contains(Features, name) || len(name) > len(EnvAppPrefix) && strings.HasPrefix(name, EnvAppPrefix)
+	return slices.Contains(Features, name) || slices.Contains(EnvApps, name)
 }
 
 // Switches are the rollout switches the hub asks for (docs/hub/rollout-switches.md, «Known switches»). A row may name

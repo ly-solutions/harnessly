@@ -15,9 +15,11 @@ type Flag struct {
 	Locked bool `json:"locked,omitempty"`
 }
 
+var flagNames = slices.Concat(names.Features, names.EnvApps)
+
 var featuresSection = section{
 	name: "features",
-	field: &field{kind: kindMap, doc: "Flags of the organizations (docs/hub/api.md, «Feature flags»).", known: names.Features,
+	field: &field{kind: kindMap, doc: "Flags of the organizations (docs/hub/api.md, «Feature flags»).", known: flagNames,
 		key: func(name string) string {
 			if names.KnownFeature(name) {
 				return ""
@@ -59,16 +61,8 @@ var featuresSection = section{
 		return out
 	},
 	explain: func(d *Document, h Hub) []Entry {
-		list := slices.Clone(names.Features)
-		if d != nil {
-			for _, name := range slices.Sorted(maps.Keys(d.Features)) {
-				if !slices.Contains(list, name) {
-					list = append(list, name)
-				}
-			}
-		}
-		out := make([]Entry, 0, len(list))
-		for _, name := range list {
+		out := make([]Entry, 0, len(flagNames))
+		for _, name := range flagNames {
 			out = append(out, explainFeature(d, h, name))
 		}
 		return out
@@ -103,8 +97,12 @@ func explainFeature(d *Document, h Hub, name string) Entry {
 	if named && !f.Locked {
 		add(d.where("features."+name), f.On, true)
 	}
-	add("built-in", h.FeaturesBuiltin[name], true)
+	app := slices.Contains(names.EnvApps, name)
+	add("built-in", app || h.FeaturesBuiltin[name], true)
 	e.Value = e.Layers[0].Value
+	if app {
+		e.Notes = append(e.Notes, "an app of the platform: it needs the address of its service in the hub, and HUB_ENV_APPS=off keeps it off the machines")
+	}
 	if h.Org == "" && !e.Locked {
 		e.Notes = append(e.Notes, "for an organization that has not chosen; --org <slug> reads one's own choice")
 	}
