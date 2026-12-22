@@ -153,9 +153,14 @@ func (s *Service) Declare(list []Declared, whole, dry bool) error {
 				remove(i)
 				continue
 			}
+			// What an item of the environment says of its models and its texts is not a part of a person's account.
+			d.ModelInfo, d.DefaultModel, d.Texts = nil, "", Texts{}
 			src, err := d.ManagedSource.Clean()
 			if err != nil {
 				return err
+			}
+			if !KnownPreset(src.Preset) && (i < 0 || next[i].Preset != src.Preset) {
+				return refuse(ReasonBadAPI)
 			}
 			name, err := cleanName(d.Name)
 			if err != nil {

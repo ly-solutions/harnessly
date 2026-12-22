@@ -114,6 +114,10 @@ func extProviderMessage(reason string) string {
 		return locale.Pick("The key does not look like one: it is too long or has line breaks.", "Ключ не похож на ключ: он слишком длинный или с переносами строк.")
 	case extproviders.ReasonBadModel:
 		return locale.Pick("A model's name must be one word without spaces.", "Название модели — одно слово без пробелов.")
+	case extproviders.ReasonBadPreset:
+		return locale.Pick("There is no such template of a provider here.", "Такого шаблона провайдера здесь нет.")
+	case extproviders.ReasonBadText:
+		return locale.Pick("A title is one line of up to 60 characters, a description one line of up to 300.", "Название — одна строка до 60 символов, описание — одна строка до 300.")
 	case extproviders.ReasonManaged:
 		return locale.Pick("This provider comes from the team's environment. It is changed in the hub.", "Этот провайдер из окружения команды. Его меняют в хабе.")
 	case extproviders.ReasonSecretUnbound:

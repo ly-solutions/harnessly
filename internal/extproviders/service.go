@@ -67,10 +67,14 @@ func (s *Service) ViewOf(p Provider) View {
 	if models == nil {
 		models = []Model{}
 	}
-	return View{ID: p.ID, Name: p.Name, BaseURL: p.BaseURL, Host: p.Host(), API: p.API, Preset: p.Preset,
+	v := View{ID: p.ID, Name: p.Name, BaseURL: p.BaseURL, Host: p.Host(), API: p.API, Preset: p.Preset,
 		HasKey: s.holds(p.KeyRef), Models: models, ModelsAt: p.ModelsAt, ClaudeCLI: p.ClaudeCLI() || p.Proxied(), Proxied: p.Proxied(),
 		Group: p.Group(), Default: p.Default, Managed: p.Origin != "", Shared: p.SharedID != "" && s.following(), Env: s.envView(p.Env), Proxy: ShownProxy(p.Proxy),
 		CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt}
+	if !p.Texts.Empty() {
+		v.Texts, v.Description = &p.Texts, Localized(p.Texts.Description)
+	}
+	return v
 }
 
 // List is the providers as the page sees them.
@@ -127,7 +131,7 @@ func (s *Service) Create(in Input) (View, error) {
 	if !in.API.Valid() || in.Preset == PresetLocal && in.API == APIHiggsfield {
 		return View{}, refuse(ReasonBadAPI)
 	}
-	if !validPreset(in.Preset) {
+	if !KnownPreset(in.Preset) {
 		in.Preset = ""
 	}
 	key, err := cleanKeyFor(in.API, in.Key)
@@ -136,9 +140,7 @@ func (s *Service) Create(in Input) (View, error) {
 	}
 	if len(in.Models) == 0 {
 		// The template knows the models of a vendor whose address lists none.
-		if k := slices.IndexFunc(presets, func(p Preset) bool { return p.ID == in.Preset }); k >= 0 {
-			in.Models = slices.Clone(presets[k].Models)
-		}
+		in.Models = presetModels(in.Preset)
 	}
 	models, err := cleanModels(in.Models)
 	if err != nil {
@@ -487,6 +489,7 @@ func (s *Service) check(ctx context.Context, id string, interactive bool) (Check
 		if before.Origin != "" && len(before.ManagedModels) > 0 {
 			models = offeredModels(before.ManagedModels, got.Models)
 		}
+		models = before.described(models)
 		body.Providers[i].Models, body.Providers[i].ModelsAt = models, s.Store.now()
 		after = body.Providers[i]
 		return nil

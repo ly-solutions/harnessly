@@ -340,9 +340,7 @@ func (a Account) into(have Provider) Provider {
 	} else {
 		next.ModelsAt = 0
 	}
-	if k := slices.IndexFunc(presets, func(p Preset) bool { return p.ID == a.Preset }); k >= 0 {
-		known = append(slices.Clone(known), presets[k].Models...)
-	}
+	known = append(slices.Clone(known), presetModels(a.Preset)...)
 	plain := false
 	for i, m := range models {
 		if !plainModel(m) {
