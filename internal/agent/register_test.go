@@ -295,3 +295,42 @@ func TestRegisterNameReplacesTheHostName(t *testing.T) {
 		t.Errorf("the hub was asked after a refused name: %d", len(hub.got))
 	}
 }
+
+// Only a machine registered for the first time by this version takes the installation's defaults by itself.
+func TestTheMarkOfANewMachine(t *testing.T) {
+	one, two := newFakeRegistry(t), newFakeRegistry(t)
+	file := filepath.Join(t.TempDir(), "machine.json")
+	register := func(hub string) bool {
+		t.Helper()
+		if _, err := Register(context.Background(), RegisterOptions{Hub: hub, Code: "hx_1", Profile: hubproto.ProfileFull, MachineFile: file, Force: true}); err != nil {
+			t.Fatal(err)
+		}
+		m, err := LoadMachine(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m.HubDefaults
+	}
+	if !register(one.srv.URL) || !register(one.srv.URL+"/") {
+		t.Error("a new machine is marked, and stays so when it registers again")
+	}
+	// machine.json of a version before the mark.
+	m, _ := LoadMachine(file)
+	m.HubDefaults = false
+	if err := m.Save(file); err != nil {
+		t.Fatal(err)
+	}
+	if raw, _ := os.ReadFile(file); bytes.Contains(raw, []byte("hubDefaults")) {
+		t.Errorf("the file of an older machine: %s", raw)
+	}
+	if register(one.srv.URL) {
+		t.Error("an older machine that registers again with its hub is not a new one")
+	}
+	if !register(two.srv.URL) {
+		t.Error("with another hub it is")
+	}
+	writeFile(t, file, "{broken")
+	if register(one.srv.URL) {
+		t.Error("a machine whose file is damaged was here before")
+	}
+}

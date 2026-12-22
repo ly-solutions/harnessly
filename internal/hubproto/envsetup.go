@@ -107,7 +107,20 @@ type EnvRunnerBeat struct {
 type EnvAllow struct {
 	Setup bool  `json:"setup"`
 	At    int64 `json:"at"`
+	// Peers is whether the agent lets the chats of this machine exchange messages with those of other machines; nil from
+	// an agent before it.
+	Peers *bool `json:"peers,omitempty"`
+	// Unmentioned are the keys the policy file does not have and that are off for that reason (PolicyKeyPeers): the operator
+	// said nothing about them, which a file written before they existed cannot. PolicyFile is that file.
+	Unmentioned []string `json:"unmentioned,omitempty"`
+	PolicyFile  string   `json:"policyFile,omitempty"`
 }
+
+// The keys of the policy file whose absence means off.
+const (
+	PolicyKeySetup = "setup"
+	PolicyKeyPeers = "peers"
+)
 
 // EnvRunRequest is what the hub asks for. Items is only for a sandbox try of a list that is not saved (an editor's
 // draft); empty, the run takes the list the machine holds.

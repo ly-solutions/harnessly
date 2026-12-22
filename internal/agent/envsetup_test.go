@@ -382,3 +382,45 @@ func TestRunnerBeatFlapDoesNotCallTheHubAgain(t *testing.T) {
 	case <-time.After(envSetupPoll + time.Second):
 	}
 }
+
+// The agent tells the runtime whether messages are let through and, when they are not, whether the operator said so or
+// the policy file only does not know the key. What the hub sends changes neither the file nor the answer.
+func TestTheAllowFileSaysWhatThePolicyDoesNotMention(t *testing.T) {
+	r := startHubAgent(t, rigOptions{policy: "terminal = true\nsetup = true\n"})
+	policy := filepath.Join(r.rig.Home, "policy.toml")
+	before, err := os.ReadFile(policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(r.rig.Home, ".harnessly")
+	want := func(peers bool, unmentioned ...string) hubproto.EnvAllow {
+		t.Helper()
+		var a hubproto.EnvAllow
+		for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+			raw, err := os.ReadFile(filepath.Join(dir, hubproto.EnvAllowFile))
+			a = hubproto.EnvAllow{}
+			if err == nil && json.Unmarshal(raw, &a) == nil && a.Peers != nil && *a.Peers == peers && slices.Equal(a.Unmentioned, unmentioned) {
+				return a
+			}
+		}
+		t.Fatalf("never peers=%v unmentioned=%v; the last is %+v", peers, unmentioned, a)
+		return a
+	}
+	if a := want(false, "peers"); a.PolicyFile != policy || !a.Setup {
+		t.Errorf("%+v", a)
+	}
+	c := r.connect()
+	hello := decode[hubproto.Hello](t, c.mustCall("hello", nil))
+	if !slices.Contains(hello.Features, hubproto.FeatureEnvInstallation) || hello.Policy.Peers {
+		t.Errorf("hello: %+v", hello)
+	}
+	block := &hubproto.InstallationBlock{Source: "installation.yaml", DocumentHash: "0123456789abcdef", Defaults: map[string]hubproto.MachineDefault{
+		hubproto.DefaultMessages: {Value: hubproto.ValueOn, From: hubproto.FromInstallation, ApplyTo: hubproto.ApplyAll, Locked: true},
+	}}
+	c.mustCall(hubproto.OpEnvSet, map[string]any{"rev": 1, "hash": hubproto.EnvSetHashWith(hubproto.EnvHash(nil), "", nil, block), "items": []any{}, "installation": block})
+	if after, _ := os.ReadFile(policy); string(after) != string(before) || r.agent.hub.peersAllowed() {
+		t.Errorf("the hub's settings touched the policy: %s", after)
+	}
+	writeFile(t, policy, "terminal = true\nsetup = true\npeers = false\n")
+	want(false)
+}

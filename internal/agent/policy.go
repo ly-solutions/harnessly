@@ -343,6 +343,32 @@ func (s *PolicyStore) read(path string, sig fileSig) (p hubproto.Policy, valid b
 	return p, true
 }
 
+// Unmentioned are the keys the policy file in use does not have and that are off for that reason. None without a file
+// (everything is allowed then) and with one that is not understood (nothing is).
+func (s *PolicyStore) Unmentioned() []string {
+	s.mu.RLock()
+	sig := s.sig
+	s.mu.RUnlock()
+	var f policyFile
+	if !sig.exists || sig.err != "" {
+		return nil
+	}
+	if _, err := ParsePolicy(sig.content, sig.path); err != nil {
+		return nil
+	}
+	if _, err := toml.Decode(sig.content, &f); err != nil {
+		return nil
+	}
+	var out []string
+	if f.Setup == nil {
+		out = append(out, hubproto.PolicyKeySetup)
+	}
+	if f.Peers == nil {
+		out = append(out, hubproto.PolicyKeyPeers)
+	}
+	return out
+}
+
 func samePolicy(a, b hubproto.Policy) bool { return reflect.DeepEqual(a, b) }
 
 // meet is what both policies allow: a capability only when both do, and every route either denies.

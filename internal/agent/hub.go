@@ -98,9 +98,9 @@ type hub struct {
 
 	// runsSent is the time of each run file as it was last sent to the hub (env.run).
 	runsMu sync.Mutex
-	// allowWritten is the last decision written to environment-allow.json (allowKnown: there is one).
+	// allowWritten is what environment-allow.json was last written with, its time aside (allowKnown: there is one).
 	allowMu      sync.Mutex
-	allowWritten bool
+	allowWritten hubproto.EnvAllow
 	allowKnown   bool
 	runsSent     map[string]time.Time
 
@@ -518,7 +518,7 @@ func (h *hub) hello() hubproto.Hello {
 		features = append(features, hubproto.FeatureUsage)
 	}
 	// The organization's rule for apps rides on env.set; the runtime reads it from the list's file.
-	features = append(features, hubproto.FeatureEnvironment, hubproto.FeatureEnvAppsConsent, hubproto.FeatureEnvLinks, hubproto.FeatureEnvMark)
+	features = append(features, hubproto.FeatureEnvironment, hubproto.FeatureEnvAppsConsent, hubproto.FeatureEnvLinks, hubproto.FeatureEnvMark, hubproto.FeatureEnvInstallation)
 	// The runtime ships in the same release and does the setup; an own link takes it only under the policy's `setup`.
 	offered := h.setupOffered()
 	if offered {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -83,7 +84,8 @@ func (h *hub) setupAllowed() bool {
 	return h.policy.Current().Setup
 }
 
-// writeSetupAllow tells the runtime the decision, when it changed since the last time. It answers whether it did.
+// writeSetupAllow tells the runtime the decision, when it changed since the last time. It answers whether the setup's
+// permission changed.
 func (h *hub) writeSetupAllow() bool {
 	// Decided under the lock that writes it: two callers (a policy change, the watcher) cannot leave the older decision last.
 	h.allowMu.Lock()
@@ -92,15 +94,25 @@ func (h *hub) writeSetupAllow() bool {
 	if !allowed {
 		_ = os.Remove(filepath.Join(h.dir, managedGitAuthor))
 	}
-	if h.allowKnown && h.allowWritten == allowed {
+	peers := h.peersAllowed()
+	next := hubproto.EnvAllow{Setup: allowed, Peers: &peers}
+	if !h.observe { // the policy file does not speak about an observe link
+		if next.Unmentioned = h.policy.Unmentioned(); len(next.Unmentioned) > 0 {
+			next.PolicyFile = h.policy.Path()
+		}
+	}
+	if h.allowKnown && reflect.DeepEqual(h.allowWritten, next) {
 		return false
 	}
-	if err := writeFileAtomic(filepath.Join(h.dir, hubproto.EnvAllowFile), mustMarshal(hubproto.EnvAllow{Setup: allowed, At: time.Now().UnixMilli()})); err != nil {
+	setupSame := h.allowKnown && h.allowWritten.Setup == allowed
+	file := next
+	file.At = time.Now().UnixMilli()
+	if err := writeFileAtomic(filepath.Join(h.dir, hubproto.EnvAllowFile), mustMarshal(file)); err != nil {
 		Log("warn", "the setup permission was not written; the runtime sets nothing up until it is", F{"error", err.Error()})
 		return false
 	}
-	h.allowKnown, h.allowWritten = true, allowed
-	return true
+	h.allowKnown, h.allowWritten = true, next
+	return !setupSame
 }
 
 // setupChanged: whether the machine may be set up, or how the runtime did, changed. The items' outcomes are worked out
