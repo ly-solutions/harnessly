@@ -197,7 +197,7 @@ func systemNotice(raw *jsvalue.Object) []any {
 
 // ownHookRE is a command of the runtime's own hooks (internal/agents/claude/hook.go, internal/hooksetup). One that
 // fails while the runtime starts again is caught up with later, and is nothing for the person to fix.
-var ownHookRE = regexp.MustCompile(`(?:status|budget|permission)-hook\.sh|\bhook (?:status|app-context|voice-guard|design-\w+)\b|\bhl_in=`)
+var ownHookRE = regexp.MustCompile(`(?:status|budget|permission)-hook\.sh|\bhook (?:status|app-context|(?:app|read|role|voice)-guard|design-\w+)\b|\bhl_in=`)
 
 // hookFailure is the line Claude Code writes for a hook of the person's that failed without stopping anything
 // («PreToolUse:Bash hook failed» in its terminal): the agent went on, and what the hook was there for did not happen.

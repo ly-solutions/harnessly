@@ -61,7 +61,9 @@ func TestAFailedHookIsToldOnceATurn(t *testing.T) {
 func TestTheRuntimesOwnHooksAreNotTold(t *testing.T) {
 	f := hookTurn(t,
 		hookFailedLine("Stop", `[ ! -f "/home/agent/data/status-hook.sh" ] || sh "/home/agent/data/status-hook.sh" stop`, "refused"),
-		hookFailedLine("UserPromptSubmit", `'/home/agent/bin/tool' hook app-context --live`, "refused"))
+		hookFailedLine("UserPromptSubmit", `'/home/agent/bin/tool' hook app-context --live`, "refused"),
+		hookFailedLine("PreToolUse:Bash", `'/home/agent/bin/tool' hook app-guard`, "refused"),
+		hookFailedLine("PreToolUse:Read", `'/home/agent/bin/tool' hook read-guard`, "refused"))
 	if got := hookNotices(f); len(got) != 0 {
 		t.Fatalf("notices: %q", got)
 	}
