@@ -8,6 +8,7 @@ import (
 
 	"github.com/ly-solutions/harnessly/internal/convo"
 	"github.com/ly-solutions/harnessly/internal/peers"
+	"github.com/ly-solutions/harnessly/internal/terminalfailure"
 	"github.com/ly-solutions/harnessly/internal/wire"
 )
 
@@ -261,6 +262,9 @@ func ResultText(r Result) string {
 	case Limited:
 		b.WriteString("outcome: limited — the chat hit its plan's usage limit" + untilReset(r.Conv) + "; tell the person, and move the " +
 			"work to another model only when they say so\n")
+	case Failed:
+		b.WriteString("outcome: failed — asking again would fail the same way, so no reminder was sent; tell the person the reason, or give the work to " +
+			"another entry of the standing mix and say so\n")
 	case Ended:
 		if r.Conv.State.K == wire.StateLaunchFailed {
 			b.WriteString("outcome: ended — the agent did not start (" + r.Conv.State.Reason + "); tell the person\n")
@@ -331,6 +335,17 @@ func failureOf(snap wire.ConvSnapshot) string {
 	return string(t.Failure.Code)
 }
 
+// lastingFailure says whether the chat's last turn failed for a reason that asking again does not change. A used-up limit is
+// not one: while it holds, the chat is held on it (Conversation.Limited), and once it reset the work can go on.
+func lastingFailure(snap wire.ConvSnapshot) bool {
+	if len(snap.Turns) == 0 {
+		return false
+	}
+	t := snap.Turns[len(snap.Turns)-1]
+	return t.Status == wire.TurnFailed && t.Failure != nil && t.Failure.Code != wire.TurnFailedRateLimit && t.Failure.Detail != nil &&
+		terminalfailure.Lasting(*t.Failure.Detail)
+}
+
 // sameModel says whether the model an agent names in its transcript is the one a chat was started on: the CLIs and the
 // vendors name one model by an alias, by a full id with a date or without the profile's prefix.
 func sameModel(asked, said string) bool {
@@ -357,6 +372,8 @@ func wakeText(r Result) string {
 	case r.Outcome == NeedsPerson:
 		b.WriteString("stands still waiting for an answer (" + string(r.Conv.State.K) + "): a question, a permission or a paused queue in its chat. " +
 			"Answer it with send_to_conversation if you know the answer; otherwise tell the person it waits for them.")
+	case r.Outcome == Failed:
+		b.WriteString("cannot go on: its turn failed, and asking again would fail the same way, so it was not reminded.")
 	case r.Outcome == Limited:
 		b.WriteString("hit its plan's usage limit and stands still until it resets")
 		if l := r.Conv.Limited; l != nil && l.ResetsAt != nil {
@@ -387,6 +404,9 @@ func rootText(r Result, via wire.Conversation) string {
 			b.WriteString(" (" + time.UnixMilli(int64(*l.ResetsAt)).UTC().Format("2006-01-02 15:04 UTC") + ")")
 		}
 		b.WriteString(". Its parent was told and may give the work to another chat.")
+	} else if r.Outcome == Failed {
+		b.WriteString("cannot go on: its turn failed, and asking again would fail the same way: " + r.Failure + ". Its parent was told too. Tell the person: " +
+			"the key, the plan or the model of that chat is theirs to change.")
 	} else {
 		b.WriteString("stands still waiting for the person (" + string(r.Conv.State.K) + "): a question, a permission or a paused queue in its chat. " +
 			"Its parent was told too, but only the person can grant a permission. Tell the person in your answer that this chat waits for them " +

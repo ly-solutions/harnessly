@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -616,6 +617,9 @@ const (
 	Timeout Outcome = "timeout"
 	// Limited: the agent stands on its plan's usage limit until it resets.
 	Limited Outcome = "limited"
+	// Failed: the last turn failed for a reason that asking again does not change (a refused key, no such model, a plan
+	// that ran out): no reminder is sent, the parent hears the reason.
+	Failed Outcome = "failed"
 )
 
 // outcome is where the chat stands for the one waiting on it: "" while it works on what it was given at asked.
@@ -623,6 +627,9 @@ func outcome(rec wire.Conversation, asked int64) Outcome {
 	if rec.Limited != nil && rec.State.K != wire.StateWorking {
 		// Its queue is paused too, but nobody is asked anything: it goes on by itself at the reset.
 		return Limited
+	}
+	if f := rec.TerminalFailure; f != nil && f.NeedsTarget && rec.State.K != wire.StateWorking && rec.State.K != wire.StateStarting {
+		return Failed
 	}
 	switch rec.State.K {
 	case wire.StateWaitingQuestion, wire.StateWaitingPermission:
@@ -724,6 +731,12 @@ func (s *Service) result(ctx context.Context, rec wire.Conversation, o Outcome) 
 		r.Marker, _ = markerOf(fullAnswer(snap))
 		r.Answer = lastAnswer(snap)
 		r.Failure = failureOf(snap)
+		if o == Done && lastingFailure(snap) {
+			r.Outcome, r.Marker = Failed, "" // the marker is an earlier turn's
+		}
+	}
+	if f := rec.TerminalFailure; o == Failed && r.Failure == "" && f != nil {
+		r.Failure = clip(f.Detail, 300)
 	}
 	if s.AnsweredBy != nil && rec.Model != nil && !switchedSince(rec) {
 		if by := s.AnsweredBy(ctx, rec.ID); by != "" && !sameModel(rec.Model.ID, by) {
@@ -781,6 +794,11 @@ func (s *Service) Observe(rec wire.Conversation) {
 	// between can neither grant a permission nor reach the person itself.
 	if rec.Limited != nil {
 		s.tellRoot(rec, page, fmt.Sprintf("limit:%d", int64(rec.Limited.At)), Limited)
+	} else if o == Failed {
+		if s.now().UnixMilli()-rec.TerminalFailure.At < failSettle.Milliseconds() {
+			return
+		}
+		s.tellRoot(rec, page, failKey(rec), Failed)
 	} else if o == NeedsPerson {
 		s.tellRoot(rec, page, needKey(rec), NeedsPerson)
 	}
@@ -795,7 +813,7 @@ func (s *Service) Observe(rec wire.Conversation) {
 		return
 	}
 	// A chat that took part in its team's list and finished empty-handed gets the next free task and works on.
-	if o == Done && s.assignNext(rec) {
+	if o == Done && page.Failed != "turn:"+rec.LastTurn.ID && s.assignNext(rec) {
 		return
 	}
 	if !page.Notify {
@@ -813,6 +831,8 @@ func (s *Service) Observe(rec wire.Conversation) {
 		// A question, a permission or a paused queue: the chat stands still until someone answers, and its parent may
 		// know the answer or tell the person.
 		key = needKey(rec)
+	case Failed:
+		key = failKey(rec)
 	case Ended:
 		// A terminal stopped on purpose (by the person, or for standing idle) is no news; an agent that died, never
 		// started or stopped on its own (its terminal fell off) is, unless its last turn was already reported.
@@ -869,6 +889,14 @@ func (s *Service) rootOf(rec wire.Conversation) (root, via wire.Conversation, ok
 	return root, via, false
 }
 
+// failSettle is how long a failure that stopped a chat is left before anybody hears it: the runtime turns one that is the
+// plan's limit into a hold until the reset within a moment, and that is another piece of news.
+const failSettle = 3 * time.Second
+
+func failKey(rec wire.Conversation) string {
+	return "fail:" + strconv.FormatInt(rec.TerminalFailure.At, 10)
+}
+
 // tellRoot tells the root chat above a chat two or more levels down that it waits for the person (a question, a
 // permission, a paused queue) or stands on its usage limit, once for key and at most MaxWakes times.
 func (s *Service) tellRoot(rec wire.Conversation, page Page, key string, o Outcome) {
@@ -879,7 +907,7 @@ func (s *Service) tellRoot(rec wire.Conversation, page Page, key string, o Outco
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	r := Result{Conv: rec, Outcome: o}
-	if o == NeedsPerson {
+	if o == NeedsPerson || o == Failed {
 		r = s.result(ctx, rec, o)
 	}
 	if _, res := s.deliver(ctx, rec, root.ID, rootText(r, via), deliverStep); res.R == wire.ResultRefused {
@@ -954,6 +982,12 @@ func (s *Service) judge(rec wire.Conversation, page Page) (held, proceed bool) {
 	snap, err := s.Convs.Conversation(ctx, rec.ID)
 	if err != nil {
 		return false, false // the next sweep looks again
+	}
+	if lastingFailure(snap) {
+		// Another try would fail the same way: the parent hears the reason instead. An answer with a
+		// marker there may be is an earlier turn's.
+		s.Book.Update(rec.ID, func(p *Page) { p.Judged, p.Failed, p.HeldAt = key, key, 0 })
+		return false, true
 	}
 	if marker, _ := markerOf(fullAnswer(snap)); marker != "" {
 		s.Book.Update(rec.ID, func(p *Page) { p.Judged, p.HeldAt = key, 0 })

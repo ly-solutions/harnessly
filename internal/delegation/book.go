@@ -44,6 +44,8 @@ type Page struct {
 	Nudged string `json:"nudged,omitempty"`
 	Judged string `json:"judged,omitempty"`
 	GaveUp bool   `json:"gaveUp,omitempty"`
+	// Failed is the turn found to have failed for a lasting reason: the chat gets no further task by itself.
+	Failed string `json:"failed,omitempty"`
 	// HeldAt is when the chat's turn first ended with background work still running, Unix ms; EndedAt when it was
 	// first seen not running in the middle of a turn.
 	HeldAt  int64 `json:"heldAt,omitempty"`
