@@ -2,7 +2,8 @@
 // (re-exports once it is on this branch).
 import type { EntryId, Ms } from '@/next/features/chat/types';
 
-export type GateCloseReason = 'agent-moved-on' | 'chat-about' | 'turn-ended' | 'agent-gone';
+export type GateCloseReason =
+  'agent-moved-on' | 'chat-about' | 'turn-ended' | 'agent-gone' | 'answered-in-terminal' | 'expired';
 
 export type GateRefusal = 'menu-unmatched';
 

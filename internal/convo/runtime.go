@@ -741,7 +741,8 @@ func (r *Runtime) QuestionRequest(ctx context.Context, id, toolUseID string, ite
 	case ans, ok := <-reply:
 		return ans, ok
 	case <-ctx.Done():
-		_ = r.on(a, func(c *conv, now time.Time) { c.questionHookGone(reply, now) })
+		lost := !errors.Is(context.Cause(ctx), context.Canceled)
+		_ = r.on(a, func(c *conv, now time.Time) { c.questionHookGone(reply, lost, now) })
 		return nil, false
 	}
 }

@@ -71,6 +71,8 @@ type UserInputRequest struct {
 }
 
 // UserInputEvents is an optional extension of Events for answering item/tool/requestUserInput over the structured channel.
+// ctx ends when someone else answered; with the cause ErrClosed the connection is lost and the question still stands in
+// Codex's terminal.
 type UserInputEvents interface {
 	UserInput(ctx context.Context, req UserInputRequest) (map[string][]string, bool)
 }
@@ -113,14 +115,14 @@ type Session struct {
 	delivered map[string]bool
 	uncertain map[string]bool
 	files     map[string][]string
-	asks      map[string]context.CancelFunc
+	asks      map[string]context.CancelCauseFunc
 	closed    bool
 }
 
 // NewSession makes a session that is not connected yet. ev may be nil.
 func NewSession(dial Dialer, ev Events) *Session {
 	return &Session{dial: dial, ev: ev, delivered: map[string]bool{}, uncertain: map[string]bool{},
-		files: map[string][]string{}, asks: map[string]context.CancelFunc{}}
+		files: map[string][]string{}, asks: map[string]context.CancelCauseFunc{}}
 }
 
 // Send hands the message to Codex and returns nil once Codex has it: the server answered the request, or the thread
@@ -305,7 +307,7 @@ func (s *Session) dropped(c *conn) bool {
 	}
 	s.c, s.turn = nil, ""
 	for id, cancel := range s.asks {
-		cancel()
+		cancel(ErrClosed) // not answered: the asks stand in Codex's terminal
 		delete(s.asks, id)
 	}
 	return true
@@ -458,20 +460,20 @@ func (s *Session) handle(c *conn, id json.RawMessage, method string, params json
 		delete(s.asks, string(p.RequestID))
 		s.mu.Unlock()
 		if cancel != nil {
-			cancel()
+			cancel(nil)
 		}
 	case "item/commandExecution/requestApproval", "item/fileChange/requestApproval", "item/permissions/requestApproval":
 		if id == nil || s.ev == nil {
 			return
 		}
 		a := Approval{Command: deref(p.Command), Cwd: deref(p.Cwd), Reason: deref(p.Reason)}
-		ctx, cancel := context.WithCancel(context.Background())
+		ctx, cancel := context.WithCancelCause(context.Background())
 		s.mu.Lock()
 		a.Paths = s.files[p.ItemID]
 		s.asks[string(id)] = cancel
 		s.mu.Unlock()
 		safego.Go("codex app-server approval", func() {
-			defer cancel()
+			defer cancel(nil)
 			d, ok := s.ev.Approval(ctx, a)
 			s.mu.Lock()
 			_, open := s.asks[string(id)]
@@ -500,12 +502,12 @@ func (s *Session) handle(c *conn, id json.RawMessage, method string, params json
 			callID = qp.ItemID
 		}
 		req := UserInputRequest{CallID: callID, Questions: qp.Questions}
-		ctx, cancel := context.WithCancel(context.Background())
+		ctx, cancel := context.WithCancelCause(context.Background())
 		s.mu.Lock()
 		s.asks[string(id)] = cancel
 		s.mu.Unlock()
 		safego.Go("codex app-server user input", func() {
-			defer cancel()
+			defer cancel(nil)
 			answers, answered := ui.UserInput(ctx, req)
 			s.mu.Lock()
 			_, open := s.asks[string(id)]

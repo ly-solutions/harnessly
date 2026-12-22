@@ -290,7 +290,7 @@
     "PermissionKind": {"enum": ["tool", "plan", "dialog"]},
     "PermissionScope": {"enum": ["once", "always", "deny", "plan-auto", "plan-ask", "revise"]},
     "GateStateKind": {"enum": ["open", "answering", "answered", "closed"]},
-    "GateCloseReason": {"enum": ["agent-moved-on", "chat-about", "turn-ended", "agent-gone"]},
+    "GateCloseReason": {"enum": ["agent-moved-on", "chat-about", "turn-ended", "agent-gone", "answered-in-terminal", "expired"]},
     "GateRefusal": {"enum": ["menu-unmatched"]},
     "BackgroundKind": {"enum": ["subagent", "command", "workflow"]},
     "BackgroundStatus": {"enum": ["running", "done", "stopped", "failed", "idle"]},

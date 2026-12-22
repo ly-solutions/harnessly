@@ -195,7 +195,7 @@ func TestAppsAtGoesOnlyToAPageThatReadsIt(t *testing.T) {
 	}
 	// Every older form of the page that has the caps before this one is in the hub's list.
 	last := olderCaps[len(olderCaps)-1]
-	if !last.MachineInfo || !last.Antigravity || !last.RunsIn || !last.DesignKey || !last.ProjectRemoved || last.NextPrompt {
+	if !last.MachineInfo || !last.Antigravity || !last.RunsIn || !last.DesignKey || !last.ProjectRemoved || !last.NextPrompt || last.GateReasons {
 		t.Fatalf("the newest older form: %+v", last)
 	}
 	b, err := Marshal(EvFrame{Ch: ChannelMachine, Seq: 1, E: old})
@@ -324,5 +324,33 @@ func TestAPageWithoutProjectRemovedGetsAnEventItReads(t *testing.T) {
 	}
 	if _, changed := eventFor(ev, AllCaps); changed {
 		t.Fatal("a page that reads the event got another one")
+	}
+}
+
+// A page that does not read how a gate ended without it is told what it was told before: the agent went on.
+func TestGateReasonsCap(t *testing.T) {
+	older := olderCaps[len(olderCaps)-1]
+	for _, reason := range []GateCloseReason{ClosedInTerminal, ClosedExpired} {
+		ev := GateUpdatedEv{ID: "q:toolu_1", State: GateState{K: GateStateClosed, Reason: reason}}
+		old, changed := eventFor(ev, older)
+		if got := old.(GateUpdatedEv); !changed || got.State.Reason != ClosedAgentMovedOn || got.ID != ev.ID {
+			t.Fatalf("%s for an older page: %+v changed=%v", reason, old, changed)
+		}
+		if _, changed := eventFor(ev, AllCaps); changed {
+			t.Fatal("a page with the cap is given the event as it is")
+		}
+		cv := &ConvSnapshot{Questions: []Question{{ID: "q:toolu_1", State: ev.State}}, Permissions: []Permission{{ID: "p:toolu_2", State: ev.State}}}
+		snap := snapshotFor(SnapshotFrame{Conv: cv}, older)
+		if snap.Conv.Questions[0].State.Reason != ClosedAgentMovedOn || snap.Conv.Permissions[0].State.Reason != ClosedAgentMovedOn ||
+			cv.Questions[0].State.Reason != reason || cv.Permissions[0].State.Reason != reason {
+			t.Fatalf("%s in a snapshot for an older page: %+v", reason, snap.Conv)
+		}
+		if got := snapshotFor(SnapshotFrame{Conv: cv}, AllCaps); got.Conv != cv {
+			t.Fatal("a page with the cap gets the snapshot as it is")
+		}
+	}
+	turnEnded := GateUpdatedEv{ID: "q:toolu_1", State: GateState{K: GateStateClosed, Reason: ClosedTurnEnded}}
+	if _, changed := eventFor(turnEnded, older); changed {
+		t.Fatal("a reason the page reads was changed")
 	}
 }

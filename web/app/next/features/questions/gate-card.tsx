@@ -43,6 +43,8 @@ const CLOSE_KEYS: Record<GateCloseReason, string> = {
   'chat-about': 'next.gate.closedChat',
   'turn-ended': 'next.gate.closedTurnEnded',
   'agent-gone': 'next.gate.closedGone',
+  'answered-in-terminal': 'next.gate.closedTerminal',
+  expired: 'next.gate.closedExpired',
 };
 
 const DONE_VIEW: Record<PermissionScope, { icon: TIconName; tone: 'ok' | 'no'; key: string }> = {
@@ -112,7 +114,7 @@ const Done = ({ permission, device, decided }: Omit<IGateCardProps, 'onDecide' |
   return (
     <div className="hx-gate__done">
       <Icon name="laptop" size="sm" />
-      <span>{t('next.gate.doneElsewhere', { device: state.byDevice })}</span>
+      <span>{t('next.gate.doneElsewhere')}</span>
     </div>
   );
 };

@@ -134,6 +134,11 @@ export function openGates(g: GatesView): { questions: Question[]; permissions: P
   };
 }
 
+/** What the question card shows: the open question, else the one it showed last with how it ended, so the card can say
+ *  so while it leaves. */
+export const cardQuestion = (g: GatesView, last: string | null): Question | null =>
+  openGates(g).questions[0] ?? g.questions.find((q) => q.id === last) ?? null;
+
 /** A gate answered from another device: «Вы ответили с другого устройства». */
 export const answeredElsewhere = (s: GateState, device: string): boolean =>
   s.k === 'answered' && s.byDevice !== device;

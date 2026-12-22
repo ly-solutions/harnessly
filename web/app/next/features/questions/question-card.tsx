@@ -2,7 +2,7 @@
 // or several choices, a text preview beside the options, digits 1–9 to pick, and the person's own answer typed in the
 // field below. «Answer in chat» folds the card into a one-line bar (a morph of one card) and a click unfolds it.
 // Sending waits for the agent: the button turns busy, a failure keeps the choices and offers Retry. Answered on
-// another device, the card leaves and the page says so quietly.
+// another device or in the terminal, or left until its time ran out, the card leaves and the page says so quietly.
 import { useEffect, useRef, useState } from 'react';
 import type { AnswerItem, Question } from '@/next/features/questions/types';
 import useDigitKeys from '@/next/features/questions/use-digit-keys';
@@ -21,7 +21,7 @@ const AUTO_NEXT_MS = 260;
 const MORPH_MS = 560;
 
 interface IQuestionCardProps {
-  /** The open question; null once there is none (the card leaves). */
+  /** The open question, or the one the card showed with how it ended (the card leaves and says so); null for none. */
   question: Question | null;
   /** This device's id: an answer from another one is announced, not ours. */
   device: string;
@@ -34,6 +34,10 @@ interface IQuestionCardProps {
   onSendReady?: (send: (() => TCardSend) | null) => void;
   /** The card's button with own words that go as a reply in the chat: the parent sends the field as a message. */
   onWrite?: () => void;
+  /** The card took the field's words for a question without options and goes on to the next: the field is free. */
+  onTaken?: () => void;
+  /** Shows the agent's terminal, where a question the machine cannot answer waits; null where there is none. */
+  onOpenTerminal?: (() => void) | null;
 }
 
 /**
@@ -43,11 +47,35 @@ interface IQuestionCardProps {
 export type TCardSend = 'answered' | 'chat' | 'none';
 
 type TSelection = Readonly<Record<number, readonly number[]>>;
+type TWords = Readonly<Record<number, string>>;
+
+/** How a question ended without this page, in words; null for an end the person knows of. */
+const endOf = (state: Question['state'] | undefined, device: string): string | null => {
+  if (state?.k === 'answered' && state.byDevice !== device) return 'next.ask.answeredElsewhere';
+  if (state?.k !== 'closed') return null;
+  if (state.reason === 'answered-in-terminal') return 'next.ask.answeredInTerminal';
+  return state.reason === 'expired' ? 'next.ask.expired' : null;
+};
+
+/** The agent did not take the answer: the card was sending and asks again. */
+const useBounced = (id: string | null, k: string | null) => {
+  const [was, setWas] = useState({ id, k, bounced: false });
+  if (was.id !== id || was.k !== k)
+    setWas({ id, k, bounced: was.id === id && was.k === 'answering' && k === 'open' });
+  return was.bounced;
+};
 
 /** The card's own state: the step, the choices, folded or not. Reset when another question comes. */
 const useAskState = (id: string | null) => {
-  const [state, setState] = useState({ id, step: 0, prev: 0, sel: {} as TSelection, folded: false });
-  if (state.id !== id) setState({ id, step: 0, prev: 0, sel: {}, folded: false });
+  const [state, setState] = useState({
+    id,
+    step: 0,
+    prev: 0,
+    sel: {} as TSelection,
+    words: {} as TWords,
+    folded: false,
+  });
+  if (state.id !== id) setState({ id, step: 0, prev: 0, sel: {}, words: {}, folded: false });
   return [state, setState] as const;
 };
 
@@ -84,6 +112,8 @@ const QuestionCard = ({
   onFold,
   onSendReady,
   onWrite,
+  onTaken,
+  onOpenTerminal = null,
 }: IQuestionCardProps) => {
   const open = question !== null && (question.state.k === 'open' || question.state.k === 'answering');
   const { value: shown, state: presence } = usePresence(open ? question : null, ASK_EXIT_MS);
@@ -91,28 +121,27 @@ const QuestionCard = ({
   const send = usePending<'send'>();
   const rootRef = useRef<HTMLDivElement>(null);
   const autoNext = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const answeredAt = question?.state.k === 'answered' ? question.state.at : null;
-  const answeredBy = question?.state.k === 'answered' ? question.state.byDevice : null;
   const answeredByChat = question?.state.k === 'answered' ? question.state.byChat : undefined;
+  const end = endOf(question?.state, device);
+  const endedId = end === null ? null : (question?.id ?? null);
+  const bounced = useBounced(question?.id ?? null, question?.state.k ?? null);
 
   useEffect(() => () => clearTimeout(autoNext.current ?? undefined), []);
 
-  // Answered somewhere else: the card leaves by itself; a quiet notice says where. The draft in the field stays.
+  // Ended somewhere else: the card leaves by itself; a quiet notice says how. The draft in the field stays.
   useEffect(() => {
-    if (answeredAt === null || answeredBy === null || answeredBy === device) return;
-    toast(
-      answeredByChat
-        ? t('next.gate.doneByChat', { chat: answeredByChat })
-        : t('next.ask.answeredElsewhere', { device: answeredBy }),
-    );
-  }, [answeredAt, answeredBy, answeredByChat, device]);
+    if (end !== null && endedId !== null) toast(answeredByChat ? t('next.gate.doneByChat', { chat: answeredByChat }) : t(end));
+  }, [end, endedId, answeredByChat]);
 
   const items = shown?.items ?? [];
   const current = items[ask.step];
   const busy = isBusy(send.phase) || shown?.state.k === 'answering';
   const own = ownAnswer.trim();
-  const answered = (index: number) =>
-    (ask.sel[index]?.length ?? 0) > 0 || (index === ask.step && own.length > 0);
+  const chosen = (index: number) => (ask.sel[index]?.length ?? 0) > 0 || Boolean(ask.words[index]);
+  const answered = (index: number) => chosen(index) || (index === ask.step && own.length > 0);
+  // A question without options is answered in words and nothing else.
+  const inWords = current !== undefined && current.options.length === 0;
+  const refused = shown?.state.k === 'open' && shown.state.refused === 'menu-unmatched';
   const last = ask.step === items.length - 1;
   const allAnswered = items.every((_, index) => answered(index));
   const hasPreview = current?.options.some((option) => option.preview) ?? false;
@@ -120,25 +149,28 @@ const QuestionCard = ({
   // as a reply in the chat. They used to wander from step to step with «Дальше» and the last press did nothing.
   const ownToChat =
     own.length > 0 &&
-    (ask.folded || items.some((_, index) => index !== ask.step && (ask.sel[index]?.length ?? 0) === 0));
-  const needsButton = Boolean(current?.multi) || hasPreview || last || ownToChat;
+    (ask.folded || (!inWords && items.some((_, index) => index !== ask.step && !chosen(index))));
+  const needsButton = Boolean(current?.multi) || hasPreview || last || inWords || ownToChat;
 
   const go = (step: number) => setAsk((state) => ({ ...state, step, prev: state.step }));
 
-  const submit = () => {
+  // The choices come as arguments: a pick that sends at once is not in this render's state yet.
+  const submit = (sel: TSelection, words: TWords) => {
     if (!shown) return;
     const answers: AnswerItem[] = items.map((_, index) => {
-      const choices = [...(ask.sel[index] ?? [])];
-      if (index === ask.step && own && choices.length === 0) return { i: index, choices, text: own };
-      return { i: index, choices };
+      const choices = [...(sel[index] ?? [])];
+      const text = (index === ask.step && own) || words[index];
+      return text && choices.length === 0 ? { i: index, choices, text } : { i: index, choices };
     });
     send.run('send', () => onAnswer(shown.id, answers));
   };
 
-  const advance = (sel: TSelection) => {
-    const next = items.findIndex((_, index) => index > ask.step && (sel[index]?.length ?? 0) === 0);
-    if (next >= 0) go(next);
-    else if (items.every((_, index) => (sel[index]?.length ?? 0) > 0)) submit();
+  const advance = (sel: TSelection, words: TWords = ask.words) => {
+    const done = (index: number) => (sel[index]?.length ?? 0) > 0 || Boolean(words[index]);
+    const next = items.findIndex((_, index) => index > ask.step && !done(index));
+    const left = next >= 0 ? next : items.findIndex((_, index) => !done(index));
+    if (left >= 0) go(left);
+    else submit(sel, words);
   };
 
   const pick = (option: number) => {
@@ -163,8 +195,13 @@ const QuestionCard = ({
     if (busy) return 'none';
     if (ownToChat) return 'chat';
     if (!answered(ask.step)) return 'none';
-    if (last && allAnswered) submit();
-    else advance(ask.sel);
+    if (allAnswered) submit(ask.sel, ask.words);
+    else if (inWords && own) {
+      const words = { ...ask.words, [ask.step]: own };
+      setAsk((state) => ({ ...state, words }));
+      onTaken?.();
+      advance(ask.sel, words);
+    } else advance(ask.sel);
     return 'answered';
   };
   const clickButton = () => {
@@ -181,8 +218,11 @@ const QuestionCard = ({
   if (!shown || !current) return null;
 
   let hint = t('next.ask.ownHint');
-  if (own) hint = t('next.ask.ownAnswer', { text: own });
-  let nextLabel = last && allAnswered ? t('next.ask.send') : t('next.ask.next');
+  const words = own || ask.words[ask.step];
+  if (words) hint = t('next.ask.ownAnswer', { text: words });
+  // The options win over the words, which are not thrown away for it.
+  if (own && (ask.sel[ask.step]?.length ?? 0) > 0) hint = t('next.ask.ownKept');
+  let nextLabel = allAnswered ? t('next.ask.send') : t('next.ask.next');
   if (ownToChat) nextLabel = t('next.ask.sendToChat');
 
   return (
@@ -306,15 +346,31 @@ const QuestionCard = ({
                 })}
               </div>
               <div className="hx-ask__foot">
-                {send.phase === PENDING.failed ? (
+                {refused && (
+                  <span className="hx-ask__err" role="alert">
+                    <Icon name="square-terminal" size="sm" />
+                    {t('next.ask.refused')}
+                    {onOpenTerminal && (
+                      <button type="button" className="hx-msg-user__act" onClick={onOpenTerminal}>
+                        {t('next.gate.openTerminal')}
+                      </button>
+                    )}
+                  </span>
+                )}
+                {!refused && (send.phase === PENDING.failed || (bounced && !busy)) && (
                   <span className="hx-ask__err" role="alert">
                     <Icon name="circle-alert" size="sm" />
                     {t('next.ask.failed')}
-                    <button type="button" className="hx-msg-user__act" onClick={send.retry}>
+                    <button
+                      type="button"
+                      className="hx-msg-user__act"
+                      onClick={send.phase === PENDING.failed ? send.retry : () => submit(ask.sel, ask.words)}
+                    >
                       {t('next.ask.retry')}
                     </button>
                   </span>
-                ) : (
+                )}
+                {!refused && send.phase !== PENDING.failed && (!bounced || busy) && (
                   <span className="hx-ask__hint">
                     {send.phase === PENDING.slow ? t('next.ask.slow') : hint}
                   </span>

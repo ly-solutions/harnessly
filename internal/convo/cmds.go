@@ -490,7 +490,8 @@ func (c *conv) answer(device string, m wire.AnswerCmd, now time.Time) wire.CmdRe
 	if g.q == nil {
 		return wire.Refused(wire.RefuseGateClosed)
 	}
-	if g.replyQ != nil {
+	// Codex has no word on its channel for «not this way»: its dialog stays up until the terminal's Esc.
+	if g.replyQ != nil && !(m.ChatAbout && c.rec.Provider == wire.ProviderCodex) {
 		if m.ChatAbout {
 			ch := g.replyQ
 			g.replyQ = nil

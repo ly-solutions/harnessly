@@ -115,3 +115,59 @@ func TestACodexQuestionTakesOwnWords(t *testing.T) {
 		t.Fatalf("the card is %+v", st)
 	}
 }
+
+// Answered in the terminal, or left until its time ran out: the card closes and says which, and the answers are in the
+// feed as Claude's are.
+func TestACodexQuestionEndsInTheTerminal(t *testing.T) {
+	for name, c := range map[string]struct {
+		output string
+		reason wire.GateCloseReason
+		answer string
+	}{
+		"answered":  {`{"answers":{"go":{"answers":["No, stop"]}}}`, wire.ClosedInTerminal, "No, stop"},
+		"own words": {`{"answers":{"go":{"answers":["None of the above","user_note: later today"]}}}`, wire.ClosedInTerminal, "later today"},
+		"expired":   {`{"answers":{}}`, wire.ClosedExpired, ""},
+		"cancelled": {"request_user_input was cancelled before receiving a response", wire.ClosedAgentMovedOn, ""},
+	} {
+		r := codexRig(t, nil)
+		r.codexTurn("start")
+		r.pane.screen = codexAsk
+		r.codexAsks()
+		r.pane.screen = "• Working (3s • esc to interrupt)\n\n› \n"
+		r.codexAnswered(c.output)
+		if st := r.question().State; st.K != wire.GateStateClosed || st.Reason != c.reason {
+			t.Errorf("%s: the card is %+v", name, st)
+		}
+		if k := r.state().K; k != wire.StateWorking {
+			t.Errorf("%s: state %s", name, k)
+		}
+		got := ""
+		for _, e := range r.snap().Entries {
+			if e.T == wire.EntryAnswers {
+				got = e.Pairs[0].Q + " " + e.Pairs[0].A
+			}
+		}
+		if want := strings.TrimSpace("Go on? " + c.answer); c.answer != "" && got != want || c.answer == "" && got != "" {
+			t.Errorf("%s: the feed says %q", name, got)
+		}
+	}
+}
+
+// Claude's AskUserQuestion with askUserQuestionTimeout on goes on without an answer when the time is over.
+func TestAClaudeQuestionExpires(t *testing.T) {
+	r := newRig(t)
+	r.open()
+	r.settle(wire.StateReady)
+	r.user("start")
+	r.tick(time.Second)
+	r.ask("toolu_q1")
+	r.tick(time.Second)
+	if k := r.state().K; k != wire.StateWaitingQuestion {
+		t.Fatalf("state %s", k)
+	}
+	r.result("toolu_q1", "No response after 60s — the user may be away from keyboard. Proceed using your best judgment based on the context so far.")
+	r.tick(time.Second)
+	if st := r.question().State; st.K != wire.GateStateClosed || st.Reason != wire.ClosedExpired {
+		t.Fatalf("the card is %+v", st)
+	}
+}

@@ -22,7 +22,16 @@ import { useAgentLimits, useMachineLimits } from '@/next/bindings/use-limits';
 import { useProviderAccounts } from '@/next/bindings/use-provider-accounts';
 import { limitsOwnerOf } from '@/next/features/limits/model';
 import { useLimitAlerts } from '@/next/features/limits/alerts';
-import { Fragment, useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  Fragment,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import {
   answerQuestion,
   cancelMessage,
@@ -87,15 +96,24 @@ import { useDockStatus } from '@/next/bindings/use-dock-status';
 import Queue from '@/next/features/composer/queue';
 import { inQueueOrder } from '@/next/features/composer/queue-order';
 import type { ComposerMode, DockNotice, QueueRow } from '@/next/features/composer/types';
+import { ChatTerminalContext } from '@/next/features/terminal/chat-terminal';
 import QuestionCard, { type TCardSend } from '@/next/features/questions/question-card';
 import type { AttachmentRef, ConvId, Conversation, MachineId, PromoteTo } from '@/next/protocol/v2';
 import { reconnectNow, useConnection } from '@/next/stores/connection';
-import { openGates, useBackground, useFedClients, useGates, useQueue } from '@/next/stores/conversation';
+import {
+  cardQuestion,
+  openGates,
+  useBackground,
+  useFedClients,
+  useGates,
+  useQueue,
+} from '@/next/stores/conversation';
 import { useAgentState } from '@/next/stores/chat-state';
 import { useConversationOn } from '@/next/stores/conversations';
 import {
   addDraftRef,
   clearDraft,
+  draftText,
   editDraftAnnotation,
   removeDraftAnnotation,
   removeDraftRef,
@@ -297,6 +315,19 @@ const ChatDock = ({ conv, machine, extra = null, handoff = null }: IChatDockProp
   const carried = useCarriedNotes(conv);
   const open = useMemo(() => openGates(gates), [gates]);
   const question = open.questions[0] ?? null;
+  const [askedId, setAskedId] = useState<string | null>(null);
+  if (question && question.id !== askedId) setAskedId(question.id);
+  const asked = cardQuestion(gates, askedId);
+  const terminal = useContext(ChatTerminalContext);
+  // The words an answer took from the field: they leave it once the agent has them, and stay if it did not take them.
+  const sentWords = useRef<{ id: string; text: string } | null>(null);
+  const answeredId = asked?.state.k === 'answered' ? asked.id : null;
+  useEffect(() => {
+    const sent = sentWords.current;
+    if (!sent || sent.id !== answeredId) return;
+    sentWords.current = null;
+    if (draftText(conv).trim() === sent.text) clearDraft(conv);
+  }, [answeredId, conv]);
   // The answer typed for a question card: the text is read only while a card asks.
   const ownAnswer = useDraftText(question ? conv : null);
   const chatState = useAgentState(conv);
@@ -758,16 +789,25 @@ const ChatDock = ({ conv, machine, extra = null, handoff = null }: IChatDockProp
         onRetryNow={() => reconnectNow(machine)}
       />
       <QuestionCard
-        question={question}
+        question={asked}
         device={deviceId()}
         ownAnswer={ownAnswer}
         onSendReady={(send) => {
           cardSend.current = send;
         }}
         onWrite={() => sendRef.current?.()}
+        onTaken={() => clearDraft(conv)}
+        onOpenTerminal={
+          terminal
+            ? () => {
+                if (!terminal.open) terminal.onToggle();
+              }
+            : null
+        }
         onAnswer={async (id, answers) => {
+          const words = answers.find((a) => a.text !== undefined && a.text === ownAnswer.trim());
+          sentWords.current = words?.text === undefined ? null : { id, text: words.text };
           await settled(answerQuestion(machine, conv, id, answers));
-          clearDraft(conv);
         }}
       />
       <ConsentAsks machine={machine} conversation={conv} variant="dock" watch />

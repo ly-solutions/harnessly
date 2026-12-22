@@ -211,12 +211,16 @@ func (c *conv) askQuestion(toolUseID string, items []wire.QuestionItem, reply ch
 	c.emit(wire.QuestionAskedEv{Question: q})
 }
 
-func (c *conv) questionHookGone(reply chan []wire.QuestionAnswer, now time.Time) {
+func (c *conv) questionHookGone(reply chan []wire.QuestionAnswer, lost bool, now time.Time) {
 	for _, g := range c.gates {
 		if g.replyQ != reply {
 			continue
 		}
 		g.replyQ = nil
+		if lost {
+			// The agent still asks: in its terminal, where the answer goes now, or over the channel once it is back.
+			return
+		}
 		if g.state().K == wire.GateStateOpen {
 			c.closeGate(g.id(), wire.ClosedAgentMovedOn, now)
 			c.input(agentstate.Input{K: agentstate.GateResolved}, now)

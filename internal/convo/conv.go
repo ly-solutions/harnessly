@@ -839,6 +839,10 @@ func (c *conv) setGateState(g *gate, st wire.GateState, now time.Time) {
 			close(g.reply)
 			g.reply = nil
 		}
+		if g.replyQ != nil {
+			close(g.replyQ)
+			g.replyQ = nil
+		}
 		if c.rec.Gate != nil && c.rec.Gate.ID == g.id() {
 			c.setGate(nil)
 		}
@@ -859,6 +863,20 @@ func (c *conv) moveOn(id string, now time.Time) {
 		return
 	}
 	c.setGateState(g, wire.GateState{K: wire.GateStateClosed, At: ms(now), Reason: wire.ClosedAgentMovedOn}, now)
+}
+
+// endedWithoutUs: the transcript says how a question nobody answered on a page went. The channel may have closed the card
+// a moment earlier, knowing only that the agent went on.
+func (c *conv) endedWithoutUs(id string, expired bool, now time.Time) {
+	g := c.gates[id]
+	if g == nil || g.state().K != wire.GateStateOpen && (g.state().K != wire.GateStateClosed || g.state().Reason != wire.ClosedAgentMovedOn) {
+		return
+	}
+	reason := wire.ClosedInTerminal
+	if expired {
+		reason = wire.ClosedExpired
+	}
+	c.setGateState(g, wire.GateState{K: wire.GateStateClosed, At: ms(now), Reason: reason}, now)
 }
 
 func (c *conv) closeGate(id string, reason wire.GateCloseReason, now time.Time) {
@@ -1159,6 +1177,9 @@ func (c *conv) signal(s feed.Signal, now time.Time) {
 			c.input(agentstate.Input{K: agentstate.PermissionPrompt, GateID: p.ID}, now)
 		}
 	case feed.SignalGateResolved:
+		if s.Answered || s.Expired {
+			c.endedWithoutUs(s.GateID, s.Expired, now)
+		}
 		if c.rec.State.QuestionID == s.GateID || c.rec.State.PermissionID == s.GateID {
 			c.input(agentstate.Input{K: agentstate.GateResolved}, now)
 		} else {

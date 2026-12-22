@@ -3076,6 +3076,10 @@ const (
 	ClosedChatAbout    GateCloseReason = "chat-about"
 	ClosedTurnEnded    GateCloseReason = "turn-ended"
 	ClosedAgentGone    GateCloseReason = "agent-gone"
+	// ClosedInTerminal: somebody answered in the agent's own terminal. ClosedExpired: the agent waited its time and went
+	// on without an answer. Only a page that reads them gets them (CapGateReasons).
+	ClosedInTerminal GateCloseReason = "answered-in-terminal"
+	ClosedExpired    GateCloseReason = "expired"
 )
 
 // GateRefusal is why a decision taken on the page did not reach the agent's menu.
@@ -3090,7 +3094,7 @@ const (
 var GateRefusals = []GateRefusal{GateRefusedMenuUnmatched}
 
 // GateCloseReasons is every GateCloseReason, in the schema's order.
-var GateCloseReasons = []GateCloseReason{ClosedAgentMovedOn, ClosedChatAbout, ClosedTurnEnded, ClosedAgentGone}
+var GateCloseReasons = []GateCloseReason{ClosedAgentMovedOn, ClosedChatAbout, ClosedTurnEnded, ClosedAgentGone, ClosedInTerminal, ClosedExpired}
 
 // BackgroundKind is a subagent, a command or a dynamic workflow.
 type BackgroundKind string

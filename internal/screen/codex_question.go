@@ -169,11 +169,3 @@ func (q CodexQuestion) Asks(question string) bool {
 	drawn, want := noSpace(q.Text), noSpace(question)
 	return drawn != "" && (drawn == want || strings.HasPrefix(want, drawn))
 }
-
-// IsQuestionDialog: a question dialog of either CLI is on the plain screen.
-func IsQuestionDialog(plain string) bool {
-	if _, ok := ReadCodexQuestion(plain); ok {
-		return true
-	}
-	return IsQuestionOnScreen(plain)
-}

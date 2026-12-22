@@ -288,7 +288,14 @@ export const PERMISSION_SCOPES = ['once', 'always', 'deny', 'plan-auto', 'plan-a
 export type PermissionScope = (typeof PERMISSION_SCOPES)[number];
 export const GATE_STATE_KINDS = ['open', 'answering', 'answered', 'closed'] as const;
 export type GateStateKind = (typeof GATE_STATE_KINDS)[number];
-export const GATE_CLOSE_REASONS = ['agent-moved-on', 'chat-about', 'turn-ended', 'agent-gone'] as const;
+export const GATE_CLOSE_REASONS = [
+  'agent-moved-on',
+  'chat-about',
+  'turn-ended',
+  'agent-gone',
+  'answered-in-terminal',
+  'expired',
+] as const;
 export type GateCloseReason = (typeof GATE_CLOSE_REASONS)[number];
 /** Why a decision taken on the page did not reach the agent's menu: the person decides in the terminal. */
 export const GATE_REFUSALS = ['menu-unmatched'] as const;
@@ -324,6 +331,7 @@ export const CLIENT_CAPS = [
   'designkey',
   'projectremoved',
   'nextprompt',
+  'gatereasons',
 ] as const;
 /** CLIENT_CAPS as a query: `caps=…`. */
 export const CAPS_QUERY = `caps=${CLIENT_CAPS.join(',')}`;

@@ -878,3 +878,9 @@ event (`prompt_state`, `message_upsert`); the page never decides that a message 
     done. `RuntimeSettings.nextPrompt` (`off`, `native`: only the CLI's own, `everywhere`) and
     `RuntimeSettings.autoTitles` are its machine's settings. Only a page that names the cap (`?caps=nextprompt`) gets
     the three fields.
+82. **How a gate ended without the page.** `closed` names two more reasons to a page that asks for them
+    (`?caps=gatereasons` on the socket): `answered-in-terminal` — somebody answered in the agent's own terminal, and the
+    answers entry of the feed says what — and `expired` — the agent waited its time and went on by itself (Claude Code's
+    `askUserQuestionTimeout`, a Codex question that does not block). Any other page gets `agent-moved-on` for both, as
+    before. A gate answered over a channel that dropped before the answer stays open: the agent still asks in its
+    terminal, and the answer goes there.

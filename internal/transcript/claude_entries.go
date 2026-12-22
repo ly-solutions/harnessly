@@ -949,6 +949,9 @@ func (p *claudeParse) user(raw any, ts float64) []*jsvalue.Object {
 		if answers != nil {
 			e.Set("answers", answers)
 		}
+		if (answers == nil || answers.Len() == 0) && claudeAskExpired(get(raw, "toolUseResult"), resultText(get(item, "content"))) {
+			e.Set("expired", true)
+		}
 		if rep, ok := imagecard.ParseReport(contentText(get(item, "content"))); ok {
 			paths := make([]any, len(rep.Paths))
 			for i, p := range rep.Paths {
@@ -965,6 +968,17 @@ func (p *claudeParse) user(raw any, ts float64) []*jsvalue.Object {
 		entries = append(entries, e)
 	}
 	return entries
+}
+
+// claudeAskExpired: the result of an AskUserQuestion says its time ran out (askUserQuestionTimeout, off unless the person
+// turned it on): "No response after 60s — the user may be away from keyboard. Proceed using your best judgment …".
+func claudeAskExpired(res any, text string) bool {
+	if r, isObj := res.(*jsvalue.Object); isObj {
+		if ms, isNum := opt(r, "afkTimeoutMs").(float64); isNum && ms > 0 {
+			return true
+		}
+	}
+	return strings.HasPrefix(text, "No response after ") && strings.Contains(text, "away from keyboard")
 }
 
 // agentResult is what an Agent call's result says about the agent: its id, where it is (async_launched, completed, …)
