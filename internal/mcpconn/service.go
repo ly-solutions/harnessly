@@ -641,6 +641,8 @@ func (s *Service) Check(ctx context.Context, id string) (Server, error) {
 			tools, cerr = s.inspect(ctx, srv, header)
 		} else if errors.Is(err, ErrSignInRequired) {
 			return s.Get(id)
+		} else {
+			cerr = err // the sign-in's own server did not answer: a wait, not a new sign-in
 		}
 	}
 	return s.update(id, func(x *Server) error {
@@ -669,7 +671,7 @@ func (s *Service) applyCheck(srv *Server, tools []Tool, err error) {
 	srv.CheckedAt = s.now().UTC()
 	switch {
 	case err == nil:
-		srv.State = StateOK
+		srv.State, srv.Problem = StateOK, ""
 		srv.Tools = tools
 	case errors.Is(err, ErrSignInRequired):
 		srv.State = StateSignIn

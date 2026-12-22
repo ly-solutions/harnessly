@@ -604,13 +604,18 @@ func (s *Service) callAPI(ctx context.Context, id string, in APIRequest, lookup 
 		if err != nil {
 			return a, err
 		}
-		if a.Status == http.StatusUnauthorized && APIReads(srv.CatalogID, in.Method, in.Path) {
-			if tok2, rerr := s.accessToken(ctx, srv.ID, true); rerr == nil {
+		if a.Status == http.StatusUnauthorized {
+			// Refused before anything was done, a write too: with a renewed token the request goes once more.
+			tok2, rerr := s.accessToken(ctx, srv.ID, true)
+			switch {
+			case rerr == nil:
 				tok = tok2
 				a, err = s.doAPIWithBearer(ctx, srv, nil, tok, in)
 				if err != nil {
 					return a, err
 				}
+			case !errors.Is(rerr, ErrSignInRequired):
+				return APIAnswer{}, rerr // the token endpoint did not answer: the sign-in may be good
 			}
 		}
 		if a.Status == http.StatusUnauthorized && srv.State == StateOK {
