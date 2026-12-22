@@ -21,7 +21,7 @@ const check = (over: Partial<IMachineCheck>): IMachineCheck => ({
 // The runtime names a check, the page has the words: a new one without them would show its raw title.
 describe('the words of the installation checks', () => {
   afterEach(() => pinLocale('en'));
-  it.each(['installation_peers_off', 'installation_deviation'])('%s', (id) => {
+  it.each(['installation_peers_off', 'installation_setup_off', 'installation_deviation'])('%s', (id) => {
     expect(KNOWN_CHECKS).toContain(id);
     for (const key of [`next.settings.checks.${id}`, `next.settings.checks.${id}.hint`]) {
       pinLocale('en');
@@ -128,5 +128,24 @@ describe('readChecks', () => {
       readChecks({ checks: [{ id: 'git', ok: false, fix_command: 'x', fixable: true }, { id: 1 }] }),
     ).toEqual([{ id: 'git', ok: false, title: 'git', detail: '', fixCommand: 'x', fixable: true }]);
     expect(readChecks({})).toBeNull();
+  });
+
+  it('reads the words of the installation, and what is no text is none', () => {
+    const [got] =
+      readChecks({
+        checks: [
+          {
+            id: 'custom:vpn',
+            ok: true,
+            source: 'installation',
+            description: 'D',
+            button: 1,
+            texts: { title: { en: 'T', ru: 7 }, description: 'x', button: { en: '' } },
+          },
+        ],
+      }) ?? [];
+    expect(got).toMatchObject({ source: 'installation', description: 'D', texts: { title: { en: 'T' } } });
+    expect(got).not.toHaveProperty('button');
+    expect(Object.keys(got.texts ?? {})).toEqual(['title']);
   });
 });

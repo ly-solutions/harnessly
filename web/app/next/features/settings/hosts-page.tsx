@@ -5,6 +5,9 @@ import { useState, type ReactNode } from 'react';
 import { markOf, type TChangedMarks } from '@/next/features/settings/changed-mark';
 import FoldersGroup from '@/next/features/settings/folders-group';
 import {
+  configuredText,
+  CUSTOM_CHECK_PREFIX,
+  fixableTogether,
   installActionOfCheck,
   isKnownCheck,
   type IMachineCheck,
@@ -374,9 +377,12 @@ export interface IHostDetailPageProps {
   onCopyCommand?: (command: string) => void;
 }
 
+const isCustomCheck = (c: IMachineCheck): boolean => c.id.startsWith(CUSTOM_CHECK_PREFIX);
+
 // All icon names here MUST exist in web/app/next/styles/icons.css (missing icon renders as a solid square).
 const iconForCheck = (c: IMachineCheck): string => {
   const id = c.id.toLowerCase();
+  if (isCustomCheck(c)) return c.ok ? 'circle-check' : 'triangle-alert';
   if (id === 'tmux') return 'terminal';
   if (id === 'git') return 'git-branch';
   if (id === 'git_identity') return 'user';
@@ -403,10 +409,13 @@ const SKIP_ENV_CHECKS = new Set([
   'pane_keys',
   'launch_env_reserved',
   'installation_peers_off',
+  'installation_setup_off',
   'installation_deviation',
 ]);
 
 const isInternalProbeCheck = (c: IMachineCheck): boolean => {
+  // The installation's own checks may be called anything, and are there to be seen.
+  if (isCustomCheck(c)) return false;
   const id = c.id.toLowerCase();
   if (SKIP_ENV_CHECKS.has(id)) return true;
   if (
@@ -425,7 +434,9 @@ const isInternalProbeCheck = (c: IMachineCheck): boolean => {
 };
 
 const shortCheckSub = (c: IMachineCheck): string => {
-  if (!c.ok) return 'Требует настройки';
+  const said = configuredText(c, 'description');
+  if (!c.ok) return said || 'Требует настройки';
+  if (isCustomCheck(c)) return (c.detail.length <= 36 && c.detail) || said || 'Установлен';
   if (c.id.toLowerCase().includes('browser')) {
     const m = /Chrome\/([\d.]+)/i.exec(c.detail);
     return m ? `Chrome ${m[1].split('.')[0]}` : 'Установлен';
@@ -435,6 +446,8 @@ const shortCheckSub = (c: IMachineCheck): string => {
 };
 
 const checkTitle = (c: IMachineCheck): string => {
+  const said = configuredText(c, 'title');
+  if (said) return said;
   if (c.id === 'tmux') return 'tmux';
   if (c.id === 'git') return 'Git';
   if (c.id === 'cli') return 'CLI';
@@ -470,7 +483,7 @@ export const HostDetailPage = ({
 }: IHostDetailPageProps) => {
   const [envFilter, setEnvFilter] = useState<'all' | 'ok' | 'missing'>('all');
   const issues = checks.filter((c) => !c.ok);
-  const fixableCount = issues.filter((c) => c.fixable).length;
+  const fixableCount = fixableTogether(checks).length;
 
   const cpuPct = load ? Math.min(100, Math.max(0, Math.round(load.cpu * 100))) : null;
   const memPct =
@@ -507,6 +520,8 @@ export const HostDetailPage = ({
     st: 'ok' | 'missing';
     installId?: string;
     installKind?: 'install' | 'fix';
+    /** The installation's words for the button. */
+    button?: string;
     fixCommand?: string;
   }[] = [];
   if (designEngine) {
@@ -519,11 +534,16 @@ export const HostDetailPage = ({
       installId: designEngine.chrome ? undefined : 'install:chrome',
       installKind: 'install',
     });
+    // This row stands for the check of the same id, so it says what the installation says of it.
+    const ffmpeg = checks.find((c) => c.id === 'ffmpeg');
     envTools.push({
       id: 'ffmpeg',
       icon: 'film',
-      label: t('next.settings.design.ffmpeg'),
-      sub: t(designEngine.ffmpeg ? 'next.settings.design.installed' : 'next.settings.design.missing'),
+      label: (ffmpeg && configuredText(ffmpeg, 'title')) || t('next.settings.design.ffmpeg'),
+      sub:
+        (!designEngine.ffmpeg && ffmpeg && configuredText(ffmpeg, 'description')) ||
+        t(designEngine.ffmpeg ? 'next.settings.design.installed' : 'next.settings.design.missing'),
+      button: ffmpeg && configuredText(ffmpeg, 'button'),
       st: designEngine.ffmpeg ? 'ok' : 'missing',
       installId: designEngine.ffmpeg ? undefined : 'install:ffmpeg',
       installKind: 'install',
@@ -553,6 +573,7 @@ export const HostDetailPage = ({
       st: c.ok ? 'ok' : 'missing',
       installId: act?.id,
       installKind: act?.kind,
+      button: configuredText(c, 'button'),
       fixCommand: !c.ok && c.fixCommand ? c.fixCommand : undefined,
     });
   }
@@ -791,9 +812,12 @@ export const HostDetailPage = ({
                       >
                         {busy
                           ? t('next.settings.installing')
-                          : tool.installKind === 'fix'
-                            ? t('next.settings.checks.fix')
-                            : t('next.settings.install')}
+                          : tool.button ||
+                            t(
+                              tool.installKind === 'fix'
+                                ? 'next.settings.checks.fix'
+                                : 'next.settings.install',
+                            )}
                       </button>
                     )}
                     {canCopy && tool.fixCommand && (

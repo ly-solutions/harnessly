@@ -3,9 +3,11 @@
 // drawn while everything is in order, except a quiet word about an agent newer than the tested versions.
 import { Group, SetButton, Spin } from '@/next/features/settings/rows';
 import {
+  checkHint,
+  checkLabel,
+  configuredText,
   installActionOfCheck,
   isNoteCheck,
-  wordsOfCheck,
   type IMachineCheck,
 } from '@/next/features/settings/machine-checks';
 import { t } from '@/next/i18n';
@@ -20,15 +22,6 @@ export interface IChecksGroupProps {
   onInstall?: (id: string, fallbackCommand?: string) => void;
 }
 
-const label = (c: IMachineCheck) => {
-  const words = wordsOfCheck(c.id);
-  return words ? t(`next.settings.checks.${words.key}`, { agent: words.agent }) : c.title;
-};
-const hint = (c: IMachineCheck) => {
-  const words = wordsOfCheck(c.id);
-  return words ? t(`next.settings.checks.${words.key}.hint`, { agent: words.agent }) : null;
-};
-
 const CheckRow = ({
   check,
   fixing,
@@ -40,11 +33,12 @@ const CheckRow = ({
   const act = installActionOfCheck(check);
   const installId = act?.kind === 'install' ? act.id : null;
   const busy = fixing === check.id || Boolean(installId && installingIds?.has(installId));
-  const why = hint(check);
+  const why = checkHint(check);
+  const button = configuredText(check, 'button');
   return (
     <div className="hx-set__row hx-check" data-busy={busy || undefined} aria-busy={busy || undefined}>
       <div className="hx-set__row-text">
-        <span className="hx-set__row-label">{label(check)}</span>
+        <span className="hx-set__row-label">{checkLabel(check)}</span>
         {why && <span className="hx-set__row-hint">{why}</span>}
         {check.detail && <span className="hx-set__row-hint hx-check__seen">{check.detail}</span>}
         {check.fixCommand && <code className="hx-check__cmd">{check.fixCommand}</code>}
@@ -53,7 +47,7 @@ const CheckRow = ({
       <div className="hx-check__acts">
         {check.fixable && (
           <SetButton tone="primary" busy={busy} disabled={fixing !== null} onClick={() => onFix(check.id)}>
-            {t('next.settings.checks.fix')}
+            {button || t('next.settings.checks.fix')}
           </SetButton>
         )}
         {!check.fixable && installId && onInstall && (
@@ -64,7 +58,7 @@ const CheckRow = ({
             disabled={busy}
             onClick={() => onInstall(installId, check.fixCommand)}
           >
-            {busy ? t('next.settings.installing') : t('next.settings.install')}
+            {busy ? t('next.settings.installing') : button || t('next.settings.install')}
           </SetButton>
         )}
         {check.fixCommand && (
