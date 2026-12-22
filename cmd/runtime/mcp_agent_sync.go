@@ -58,11 +58,13 @@ func ownMCPConfigNames(path string) []string {
 }
 
 type agentSyncer struct {
-	d   deps
-	ms  *mcpconn.Service
-	cs  *connections.Service
-	ask func(mcpconn.AskKey)
-	env *agentEnv
+	// checks are the background checks still going; they write next to the connections, so tests wait for them.
+	checks sync.WaitGroup
+	d      deps
+	ms     *mcpconn.Service
+	cs     *connections.Service
+	ask    func(mcpconn.AskKey)
+	env    *agentEnv
 	// reach probes a loopback address; nil — mcpconn's probe.
 	reach func(ctx context.Context, url string) error
 	// now returns the current time; nil — time.Now.
@@ -424,7 +426,7 @@ func (s *agentSyncer) Run(ctx context.Context, force bool) (mcpconn.SyncReport, 
 		agent.Log("info", "mcp sync: servers taken from the agents", agent.F{K: "new", V: len(rep.New)})
 	}
 	if len(toCheck) > 0 {
-		go s.check(toCheck)
+		s.checks.Go(func() { s.check(toCheck) })
 	}
 	return rep, nil
 }
