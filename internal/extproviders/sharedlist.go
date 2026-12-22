@@ -59,6 +59,10 @@ const (
 	StayVault = "vault"
 	// StayKeyHere: a secret it names is in this machine's file only.
 	StayKeyHere = "key-here"
+	// StayKeyLost: a secret of it cannot be read here, or the safe does not take it.
+	StayKeyLost = "key-unreadable"
+	// StayProjects: a secret of it is limited to some projects, and an account is of none.
+	StayProjects = "secret-projects"
 	// StayPrivate: it was here before the machine was this person's.
 	StayPrivate = "private"
 	// StayCopy: it was imported from a machine that has not put its accounts into the list yet.
@@ -96,6 +100,17 @@ func (l List) find(id string) *Account {
 	for i := range l.Accounts {
 		if l.Accounts[i].ID == id {
 			return &l.Accounts[i]
+		}
+	}
+	return nil
+}
+
+// entryOf is the entry an account here had, by the ids it could have there and the moment it was made; nil for none.
+func (l List) entryOf(p Provider) *Account {
+	for i := range l.Accounts {
+		a := &l.Accounts[i]
+		if a.CreatedAt != 0 && a.CreatedAt == p.CreatedAt && (a.ID == p.ID || a.ID == p.SharedID || copyID(a.ID) == p.ID || a.ID == apartID(p)) {
+			return a
 		}
 	}
 	return nil

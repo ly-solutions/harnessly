@@ -102,11 +102,13 @@ func (s *Shared) remote() *secrets.Remote {
 // Following says whether the accounts follow the person now.
 func (s *Shared) Following() bool { return s.remote() != nil && s.On != nil && s.On() }
 
-// Named says whether an account of the list, as it was read last, names a secret.
-func (s *Shared) Named(ref string) bool {
+// Named says whether an account of the list, as it was read last, names a secret. known is false when the list was not
+// read since the start, or the last round failed, or the accounts do not follow it: another machine may have changed it.
+func (s *Shared) Named(ref string) (named, known bool) {
+	follows := s.Following()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.keys[ref]
+	return s.keys[ref], follows && s.keys != nil && s.state.Err == nil
 }
 
 // State is what the last round came to.
@@ -306,7 +308,7 @@ func (s *Shared) attempt(ctx context.Context, way direction) (here, waiting []Le
 	was := body
 	body.Providers = slices.Clone(body.Providers)
 	if owner.Person != "" {
-		body.become(owner)
+		body.become(owner, list)
 	}
 	names, err := hub.Names()
 	if err != nil {
@@ -403,16 +405,29 @@ func sameJSON(a, b any) bool {
 }
 
 // become makes the registry that of the hub's owner of this machine. The accounts that were here before the machine was
-// this person's are not theirs to publish: they stay, on this machine alone.
-func (b *fileBody) become(o secrets.Owner) {
+// this person's are not theirs to publish: they stay, on this machine alone. Two kinds are theirs: one their list has,
+// from when the machine was theirs before (the list says what it is now, whatever was done to it here meanwhile), and one
+// added since the machine is theirs.
+func (b *fileBody) become(o secrets.Owner, list List) {
 	if b.Person == o.Person {
 		return
 	}
 	if b.Person != "" || o.Handed {
+		back := map[string]bool{}
 		for i := range b.Providers {
-			if p := &b.Providers[i]; p.Origin == "" {
-				p.Private, p.SharedID, p.SharedName = true, "", ""
+			p := &b.Providers[i]
+			if p.Origin != "" {
+				continue
 			}
+			if a := list.entryOf(*p); a != nil && !back[a.ID] {
+				back[a.ID] = true
+				p.Private, p.SharedID, p.SharedName, p.Proxy, p.UpdatedAt = false, a.ID, "", "", 0
+				continue
+			}
+			if since := o.Since > 0 && p.CreatedAt > o.Since; since && !p.Private && p.SharedID == "" {
+				continue
+			}
+			p.Private, p.SharedID, p.SharedName = true, "", ""
 		}
 		b.Removed = nil
 	}
@@ -432,7 +447,8 @@ func (t *turn) usable(in []Account) []Account {
 }
 
 // prepare finds each account of this machine its place in the list and brings the keys of the ones that go there into
-// the hub's safe. The answer is the accounts that stay, with the reason.
+// the hub's safe. The answer is the accounts that stay, with the reason. An error is one that stops them all; a secret
+// that cannot be read or moved holds its own account.
 func (t *turn) prepare(body *fileBody, m *merging, force bool) ([]Left, error) {
 	var here []Left
 	used := map[string]bool{}
@@ -469,6 +485,10 @@ func (t *turn) prepare(body *fileBody, m *merging, force bool) ([]Left, error) {
 				if !same {
 					same, err = t.same(q, *r)
 				}
+				if secrets.OfOne(err) {
+					stay(heldBy(err))
+					continue
+				}
 				if err != nil {
 					return nil, err
 				}
@@ -480,6 +500,9 @@ func (t *turn) prepare(body *fileBody, m *merging, force bool) ([]Left, error) {
 			}
 		} else {
 			reason, sep, err := t.place(&q, m, body.Removed, used, force)
+			if secrets.OfOne(err) {
+				reason, err = heldBy(err), nil
+			}
 			if err != nil {
 				return nil, err
 			}
@@ -498,11 +521,17 @@ func (t *turn) prepare(body *fileBody, m *merging, force bool) ([]Left, error) {
 			continue
 		}
 		if p.SharedID == "" || apart || r == nil || q.UpdatedAt > r.UpdatedAt {
+			moved := len(t.raised)
 			lost, reason, err := t.carry(&q, apart)
+			if secrets.OfOne(err) {
+				reason, err = heldBy(err), nil
+			}
 			if err != nil {
 				return nil, err
 			}
 			if reason != "" {
+				// The account goes on naming the secrets of this machine's file, so they stay there.
+				t.raised = t.raised[:moved]
 				stay(reason)
 				continue
 			}
@@ -515,6 +544,14 @@ func (t *turn) prepare(body *fileBody, m *merging, force bool) ([]Left, error) {
 		*p, used[q.SharedID] = q, true
 	}
 	return here, nil
+}
+
+// heldBy is why an account stays when one of its secrets failed with err.
+func heldBy(err error) string {
+	if secrets.ReasonOf(err) == secrets.ReasonNotFound {
+		return ReasonNoSecret
+	}
+	return StayKeyLost
 }
 
 // place gives an account that is not in the list its id there. apart: its own id is another account's, so its keys go
@@ -623,6 +660,11 @@ func (t *turn) carry(p *Provider, apart bool) (lost bool, reason string, err err
 			if apart {
 				to = fitName("provider-" + p.SharedID + "-" + stem)
 			}
+			if _, v, err := t.s.Safe.Local.Peek(ref); err != nil {
+				return ref, false, "", err
+			} else if len(v.Projects) > 0 {
+				return ref, false, StayProjects, nil
+			}
 			err := t.s.Safe.Raise(t.person, ref, to, site, func(value string) error {
 				if agents.ClaudeSubscriptionToken(value) {
 					return refuse(ReasonSubscriptionToken)
@@ -659,12 +701,12 @@ func (t *turn) carry(p *Provider, apart bool) (lost bool, reason string, err err
 		if err != nil {
 			return ref, false, "", err
 		}
+		if len(t.views[ref].Projects) > 0 {
+			return ref, false, StayProjects, nil
+		}
 		if own && len(sites) == 0 {
-			v, err := t.hub.Lookup(ref, "")
+			v, err := t.hub.Metadata(ref, []string{site}, nil)
 			if err != nil {
-				return ref, false, "", err
-			}
-			if v, err = t.hub.Metadata(ref, []string{site}, v.Projects); err != nil {
 				return ref, false, "", err
 			}
 			t.views[ref] = v
@@ -716,12 +758,16 @@ func (t *turn) arriving(body fileBody, a Account) (Left, error) {
 			return left, nil
 		}
 		sites, err := t.sites(ref)
-		if secrets.ReasonOf(err) == secrets.ReasonNotFound && err != nil {
-			left.Reason, left.Secret = ReasonNoSecret, ref
+		if secrets.OfOne(err) {
+			left.Reason, left.Secret = heldBy(err), ref
 			return left, nil
 		}
 		if err != nil {
 			return left, err
+		}
+		if len(t.views[ref].Projects) > 0 {
+			left.Reason, left.Secret = StayProjects, ref
+			return left, nil
 		}
 		if !slices.Contains(sites, site) {
 			left.Reason, left.Secret, left.Site = ReasonSecretUnbound, ref, site
@@ -780,32 +826,37 @@ func (s *Shared) askModels(ids []string) {
 // an account still names stays. A failure is tried again with the next round: the registry keeps their names till then.
 func (s *Shared) clean(out merged) error {
 	var done []string
+	var failed error
 	for id, r := range out.body.Removed {
 		if len(r.Keys) == 0 {
 			continue
 		}
+		kept := false
 		for _, ref := range r.Keys {
 			if out.list.names(ref) || slices.ContainsFunc(out.body.Providers, func(p Provider) bool { return slices.Contains(p.secretRefs(), ref) }) {
 				continue
 			}
 			if err := s.remote().Remove(ref); err != nil && secrets.ReasonOf(err) != secrets.ReasonNotFound {
-				return err
+				failed, kept = err, true
+				continue
 			}
 			_ = s.Safe.Local.Remove(ref)
 		}
-		done = append(done, id)
+		if !kept {
+			done = append(done, id)
+		}
 	}
 	if len(done) == 0 {
-		return nil
+		return failed
 	}
-	return s.Svc.Store.change(func(body *fileBody) error {
+	return errors.Join(failed, s.Svc.Store.change(func(body *fileBody) error {
 		for _, id := range done {
 			if r, ok := body.Removed[id]; ok && r.At == out.body.Removed[id].At {
 				body.Removed[id] = Removal{At: r.At}
 			}
 		}
 		return nil
-	})
+	}))
 }
 
 // snapshot is the registry with the file it was read from.

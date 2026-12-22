@@ -32,8 +32,9 @@ type Service struct {
 	Unique func() bool
 	// Following: the accounts follow the person's list in the hub (shared.go), so a removal is told to the others.
 	Following func() bool
-	// Named says whether an account of the person's list names a secret.
-	Named func(ref string) bool
+	// Named says whether an account of the person's list names a secret; known is false when the list was not read, or
+	// may have changed since.
+	Named func(ref string) (named, known bool)
 	// OnEdit is told after the person, or an agent for them, changed an account.
 	OnEdit func()
 }

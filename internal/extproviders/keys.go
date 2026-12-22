@@ -67,8 +67,20 @@ func (s *Service) removeLocal(ref string) {
 
 func (s *Service) unique() bool    { return s.Unique != nil && s.Unique() }
 func (s *Service) following() bool { return s.Following != nil && s.Following() }
-func (s *Service) named(ref string) bool {
-	return s.Named != nil && s.Named(ref)
+
+// others says whether a secret this account made may be another account's too: the list names it, or the name is one
+// that a machine of before gave to every account called so and nobody can say whether the list has it. What is not known
+// is yes: a key left in the safe can be removed there, a deleted one is lost on every machine.
+func (s *Service) others(p Provider, ref string) bool {
+	named, known := false, true
+	if s.Named != nil {
+		named, known = s.Named(ref)
+	}
+	once := madeOnceRe.MatchString(ref)
+	if p.Private {
+		return named || !known || !once
+	}
+	return named || !known && !once
 }
 
 func (s *Service) edited() {
@@ -140,10 +152,10 @@ func fitName(name string) string {
 // secretName is the name a typed value goes under. have is the secret it replaces ("" for none): it keeps its name
 // while the server is the same (the machines that share it read the new value at once), and is left for a new one when
 // the server is another, or when the name may be another machine's (an account that is not in the person's list yet, in
-// a safe the machines share). stem is «key» or «env-<name>».
+// a safe the machines share) or is one the others go on reading while this machine does not follow the list. stem is «key» or «env-<name>».
 func (s *Service) secretName(p Provider, stem, have string, moved bool) string {
 	name := "provider-" + p.nameID() + "-" + stem
-	mayBeTaken := s.unique() && p.SharedID == ""
+	mayBeTaken := s.unique() && (p.SharedID == "" || !s.following())
 	if p.owns(have) && !moved && !mayBeTaken {
 		return have
 	}
@@ -165,8 +177,8 @@ func (s *Service) drop(p Provider, refs []string) {
 			_ = s.Secrets.Remove(ref)
 		case p.SharedID != "" && !s.following():
 			// This machine does not tell the others of its changes: they still use the key.
-		case p.SharedID == "" && (s.named(ref) || p.Private && !madeOnceRe.MatchString(ref)):
-			// The name is another account's in the person's list, or may be: only this machine's copy is this account's.
+		case p.SharedID == "" && s.others(p, ref):
+			// Only this machine's copy is this account's.
 			s.removeLocal(ref)
 		default:
 			_ = s.Secrets.Remove(ref)

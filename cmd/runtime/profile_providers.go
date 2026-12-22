@@ -136,6 +136,12 @@ func accountLeftMessage(reason string) string {
 		return locale.Pick("Its secret is a vault: reference.", "Его секрет задан ссылкой vault:.")
 	case extproviders.StayKeyHere:
 		return locale.Pick("The secret it names is in this machine's file only. Move it to the hub's safe.", "Названный в нём секрет лежит только в файле этой машины. Перенесите его в сейф хаба.")
+	case extproviders.StayKeyLost:
+		return locale.Pick("Its key cannot be read on this machine or does not fit the hub's safe. Type it again.",
+			"Его ключ не читается на этой машине или не помещается в сейф хаба. Введите его заново.")
+	case extproviders.StayProjects:
+		return locale.Pick("Its key is limited to some projects in the safe, and an account works in all of them. Lift the limit or type a key of its own.",
+			"Его ключ в сейфе разрешён только части проектов, а аккаунт работает во всех. Снимите ограничение или введите отдельный ключ.")
 	case extproviders.StayPrivate:
 		return locale.Pick("It was here before the machine became yours.", "Он был здесь до того, как машина стала вашей.")
 	case extproviders.StayCopy:
