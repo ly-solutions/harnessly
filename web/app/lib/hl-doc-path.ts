@@ -5,20 +5,31 @@ import { boardsOrigin, isArtifactsUrl, isBoardsUrl } from '@/lib/site';
 const DOC_PATH = /^\/a\/([\w-]+)\/?$/;
 const BOARD_SLUG_PATH = /^\/b\/(?!api\/?$)([\w-]+)\/?$/;
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-/** The page's own document route: `<base>/docs/<slug>`. */
-const readerPath = () => new RegExp(`^${escape(appConfig().basePath)}/docs/([\\w-]+)/?$`);
-const paneDocPath = () => new RegExp(`^${escape(appConfig().basePath)}/docs/[\\w-]+$`);
+/** The reader's address with a stand-in slug; null without a reader or with a malformed template. */
+const readerOf = (): URL | null => {
+  const reader = appConfig().readerUrl;
+  if (!reader) return null;
+  try {
+    return new URL(reader.replaceAll('{slug}', 'x').replaceAll('{version}', ''));
+  } catch {
+    return null;
+  }
+};
+/** Where a document's slug goes: the page's own route `<base>/docs/`, and the path of the reader. A machine's page
+ *  (`/m/<id>/`) opens the documents of its hub, which are read at the hub's `/agents/docs/`. */
+const readerPaths = (): string => {
+  const paths = [`${appConfig().basePath}/docs/`];
+  const reader = readerOf()?.pathname;
+  if (reader?.endsWith('/docs/x')) paths.push(reader.slice(0, -1));
+  return paths.map(escape).join('|');
+};
+const readerPath = () => new RegExp(`^(?:${readerPaths()})([\\w-]+)/?$`);
+const paneDocPath = () => new RegExp(`^(?:${readerPaths()})[\\w-]+$`);
 /** Where document links open: this page (its reader route) or the reader the documents service redirects to. */
 const readerHosts = (): string[] => {
   const hosts = typeof window === 'undefined' ? [] : [window.location.hostname];
-  const reader = appConfig().readerUrl;
-  if (reader) {
-    try {
-      hosts.push(new URL(reader.replaceAll('{slug}', 'x').replaceAll('{version}', '')).hostname);
-    } catch {
-      // a malformed reader template names no host
-    }
-  }
+  const reader = readerOf();
+  if (reader) hosts.push(reader.hostname);
   return hosts;
 };
 

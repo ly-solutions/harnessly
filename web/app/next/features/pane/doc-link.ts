@@ -30,12 +30,13 @@ const originOf = (address: string | null): string | null => {
   }
 };
 
-/** The document's slug of a reader's address of this page's origin (or a path), or of the portal's `/a/<slug>` of the
+/** The document's slug of a reader's address of this page's origin (or a path) or of the installation's reader (the
+ *  hub's, where this page is a machine's own), or of the portal's `/a/<slug>` of the
  *  installation's documents server; null for any other. */
 export const docSlugOf = (
   target: string,
   origin: string,
-  config: Pick<IAppConfig, 'artifactsUrl'> = appConfig(),
+  config: Pick<IAppConfig, 'artifactsUrl'> & Partial<Pick<IAppConfig, 'readerUrl'>> = appConfig(),
 ): string | null => {
   let url: URL;
   try {
@@ -46,7 +47,7 @@ export const docSlugOf = (
   if (READER_ONLY.some((key) => url.searchParams.has(key))) return null;
   const portal = originOf(config.artifactsUrl);
   const re =
-    url.origin === new URL(origin).origin
+    url.origin === new URL(origin).origin || url.origin === originOf(config.readerUrl ?? null)
       ? DOC_PATH_RE
       : portal !== null && url.origin === portal
         ? PORTAL_DOC_RE

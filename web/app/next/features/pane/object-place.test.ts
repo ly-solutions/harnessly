@@ -49,6 +49,13 @@ describe('objectPlaceOf: every address of a document opens the documents app', (
     expect(docSlugOf('https://a.example.com/a/plan', ORIGIN, { artifactsUrl: null })).toBeNull();
   });
 
+  it("a machine's own page opens the hub's reader address in the documents app", () => {
+    const cfg = { artifactsUrl: null, readerUrl: 'https://hub.example.com/agents/docs/{slug}' };
+    expect(docSlugOf('https://hub.example.com/agents/docs/plan', ORIGIN, cfg)).toBe('plan');
+    expect(docSlugOf('https://hub.example.com/agents/chats/plan', ORIGIN, cfg)).toBeNull();
+    expect(docSlugOf('https://other.example.com/agents/docs/plan', ORIGIN, cfg)).toBeNull();
+  });
+
   it('the portal and the reader name the same document: one tab, brought forward again', () => {
     const ctx = {
       busy: false,

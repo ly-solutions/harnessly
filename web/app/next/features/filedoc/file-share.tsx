@@ -13,6 +13,7 @@ import type { ConvId, MachineId } from '@/next/protocol/v2';
 import { Button } from '@/next/ui/button';
 import { toast } from '@/next/ui/toast';
 import { t } from '@/next/i18n';
+import { appConfig } from '@/platform/config';
 
 export interface IFileShareProps {
   machine: MachineId;
@@ -25,9 +26,12 @@ export interface IFileShareProps {
 
 const baseName = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
 
-/** Where a document is read: the signed-in page of the gateway, which asks for access when the person has none. */
-const docAddress = (slug: string): string =>
-  new URL(`/agents/docs/${encodeURIComponent(slug)}`, window.location.href).href;
+/** Where a document is read: the signed-in page of the gateway, which asks for access when the person has none. On a
+ *  machine's own page that is the hub's reader, not this address. */
+const docAddress = (slug: string): string => {
+  const reader = appConfig().readerUrl ?? '/agents/docs/{slug}';
+  return new URL(reader.replace('{slug}', encodeURIComponent(slug)), window.location.href).href;
+};
 
 interface IDialogProps extends IFileShareProps {
   doc: IFileDoc & { slug: string };
