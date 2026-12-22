@@ -137,13 +137,31 @@ func (m *Manifest) Authorize(method, target string, params map[string]any) error
 			return denied("%s on the space needs the permission storage.space.write", method)
 		}
 	}
-	// Opening a conversation (chat:<id>) shows the person's chats, which is what agents.read is for.
+	// Opening a conversation (chat:<id>) shows the person's chats, which is what agents.read is for; starting and
+	// stopping one is agents.manage.
 	if method == "harnessly/pane.open" {
-		if target, _ := params["target"].(string); strings.HasPrefix(target, "chat:") && !m.Allows("agents.read") {
-			return denied("%s of %s needs the permission agents.read", method, "chat:<id>")
+		target, _ := params["target"].(string)
+		if of, need := targetPermission(target); need != "" && !m.Allows(need) {
+			return denied("%s of %s needs the permission %s", method, of, need)
 		}
 	}
 	return nil
+}
+
+// targetPermission is the right a target of pane.open needs besides pane.open ("" for none), and how a refusal names the
+// target.
+func targetPermission(target string) (of, need string) {
+	kind, _, ok := strings.Cut(target, ":")
+	if !ok {
+		return "", ""
+	}
+	switch kind {
+	case "chat", "beside":
+		return kind + ":<id>", "agents.read"
+	case "resume", "new", "stop", "stop!":
+		return kind + ":…", "agents.manage"
+	}
+	return "", ""
 }
 
 // CanCallTool says whether a view may call a tool by its name "<server>.<tool>": only the servers of the app's own

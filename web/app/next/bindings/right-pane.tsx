@@ -1415,7 +1415,17 @@ export const useRightPane = (
       stop = native.on('browser.pane', (event) => {
         if (event.tab !== convId || typeof event.url !== 'string' || !/^https?:/.test(event.url)) return;
         chatPanes.update(paneKey, machineId, (pane) => {
-          if (pane.tabs.some((tab) => tab.kind === 'agent-browser')) return pane;
+          const existing = pane.tabs.find((tab) => tab.kind === 'agent-browser');
+          if (existing) {
+            // The agent of this chat works in its local browser only where the person sees it: the pane opens on it.
+            if (pane.open && pane.active === existing.id) return pane;
+            return {
+              ...pane,
+              open: true,
+              active: existing.id,
+              unread: pane.unread.filter((tab) => tab !== existing.id),
+            };
+          }
           const id = 'agent-browser';
           const busy = pane.open && pane.active !== '' && pane.active !== TOOLS_TAB;
           return {

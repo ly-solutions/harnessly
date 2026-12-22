@@ -113,11 +113,18 @@ func advertisedMCPTools(dev store.Device) []string {
 }
 
 func allowedMCPTool(g hubproto.DeviceGrants, name string) bool {
-	grant := hubproto.DeviceMCPGrant(name)
-	if grant == hubproto.GrantScreen {
-		return g.Screen && g.Apps && g.Clipboard
+	switch hubproto.DeviceMCPGrant(name) {
+	case hubproto.GrantScreen:
+		// Observing the apps of the computer (Harnessly Desktop's executor): the screen right.
+		return g.Screen
+	case hubproto.GrantInput:
+		// Acting in them: input, and the screen the action is checked against.
+		return g.Screen && g.Input
+	case "":
+		return false
+	default:
+		return g.Has(hubproto.DeviceMCPGrant(name))
 	}
-	return g.Has(grant)
 }
 
 func canAskPermission(dev store.Device, grant string) bool {
@@ -126,8 +133,7 @@ func canAskPermission(dev store.Device, grant string) bool {
 	}
 	var revoked []string
 	_ = json.Unmarshal([]byte(dev.RevokedGrants), &revoked)
-	return !slices.Contains(revoked, grant) && (grant != hubproto.GrantScreen ||
-		(!slices.Contains(revoked, hubproto.GrantApps) && !slices.Contains(revoked, hubproto.GrantClipboard)))
+	return !slices.Contains(revoked, grant) && (grant != hubproto.GrantInput || !slices.Contains(revoked, hubproto.GrantScreen))
 }
 
 func effectiveTools(dev store.Device, g hubproto.DeviceGrants) []string {
@@ -169,11 +175,18 @@ func (s *Service) callMCP(w http.ResponseWriter, r *http.Request, d store.Device
 	if args[0] != '{' {
 		return httpx.New(http.StatusBadRequest, hubproto.DeviceInvalidRequest, "Tool arguments must be an object")
 	}
+	approval := ""
+	if hubproto.AnyOSDeviceTool(in.Tool) {
+		args, approval = hubproto.ComputerApprovalID(args)
+		if approval != "" && !permissionID.MatchString(approval) {
+			return httpx.New(http.StatusBadRequest, hubproto.DeviceInvalidRequest, "approval_id is the requestId of needs_permission")
+		}
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), deadline.Sub(now))
 	defer cancel()
 	reply, err := mcpRequest(ctx, l, "tools/call", hubproto.DeviceMCPCall{
 		Name: in.Tool, Arguments: args,
-		Meta: hubproto.DeviceMCPMeta{DeadlineUnixMS: in.DeadlineUnixMS, IdempotencyKey: in.IdempotencyKey, Conversation: in.Conversation, MachineID: machineID},
+		Meta: hubproto.DeviceMCPMeta{DeadlineUnixMS: in.DeadlineUnixMS, IdempotencyKey: in.IdempotencyKey, Conversation: in.Conversation, MachineID: machineID, ApprovalID: approval},
 	})
 	if err != nil {
 		return httpx.New(http.StatusBadGateway, hubproto.DeviceOutcomeUnknown, "The device may have received this call. Check its state before issuing further input.")
@@ -205,11 +218,12 @@ func deviceMCPError(refusal *hubproto.DeviceMCPError) *httpx.Error {
 	}
 	status := http.StatusBadGateway
 	switch code {
-	case hubproto.DeviceNeedsPermission:
+	case hubproto.DeviceNeedsPermission, hubproto.DeviceProtected:
 		status = http.StatusForbidden
-	case hubproto.DeviceUIUnavailable:
+	case hubproto.DeviceUIUnavailable, hubproto.DeviceBackgroundUnavailable:
 		status = http.StatusServiceUnavailable
-	case hubproto.DeviceStaleDocument, hubproto.DeviceTargetClosed:
+	case hubproto.DeviceStaleDocument, hubproto.DeviceTargetClosed, hubproto.DeviceStaleTarget,
+		hubproto.DeviceIdempotencyConflict, hubproto.DeviceLeaseHeld, hubproto.DeviceHumanActive:
 		status = http.StatusConflict
 	case hubproto.DeviceInvalidRequest:
 		status = http.StatusBadRequest

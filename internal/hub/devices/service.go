@@ -39,6 +39,9 @@ const (
 	maxDevices = 20
 	// callsPerMinute is how many tool calls one machine may make in a minute.
 	callsPerMinute = 60
+	// computerCallsPerMinute is the same for the computer_* tools: a live session steps about once a second, and a
+	// machine keeps up to four of them.
+	computerCallsPerMinute = 480
 	// callTimeout is how long a tool may take on the device.
 	callTimeout = 60 * time.Second
 	maxBody     = 64 << 10
@@ -563,7 +566,11 @@ func (s *Service) agentCall(w http.ResponseWriter, r *http.Request) error {
 		return errUnknownTool
 	}
 	if s.d.Limiter != nil && !executor {
-		if ok, _ := s.d.Limiter.Allow("devices:"+m.ID, callsPerMinute, time.Minute); !ok {
+		key, limit := "devices:"+m.ID, callsPerMinute
+		if hubproto.AnyOSDeviceTool(in.Tool) {
+			key, limit = "devices-computer:"+m.ID, computerCallsPerMinute
+		}
+		if ok, _ := s.d.Limiter.Allow(key, limit, time.Minute); !ok {
 			return httpx.RateLimited(60)
 		}
 	}
@@ -584,7 +591,9 @@ func (s *Service) agentCall(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	if in.MacOnly {
-		ds = slices.DeleteFunc(ds, func(dev store.Device) bool { return dev.OS != "macos" })
+		ds = slices.DeleteFunc(ds, func(dev store.Device) bool {
+			return dev.OS != "macos" && !hubproto.AnyOSDeviceTool(in.Tool)
+		})
 	}
 	if in.MacOnly && mcpGrant != "" && len(ds) == 0 && in.Conversation != "" && len(in.Conversation) <= 128 &&
 		validDeviceCallKey(in.IdempotencyKey, in.DeadlineUnixMS) && s.d.Now().Before(time.UnixMilli(in.DeadlineUnixMS)) {

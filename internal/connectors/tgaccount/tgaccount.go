@@ -89,8 +89,8 @@ func (accountConn) Spec() connectors.Spec {
 	at := connectors.Arg{Name: "at", Summary: "send later: a time with its zone (2026-12-24T09:00:00+03:00) or a wait (+90m, +2h, +3d); Telegram keeps it in the chat's scheduled messages"}
 	format := connectors.Arg{Name: "format", Summary: "markdown (default): **bold**, __italic__, `code`, [text](https://…), ||spoiler||, lines starting \"> \" are a quote and \">> \" on its first line makes it open on a tap; html: Telegram HTML; plain: as written"}
 	file := connectors.Arg{Name: "file",
-		Summary: "the absolute path of a picture or a file on this machine, usually in the chat's folder: a JPEG, PNG or WebP picture up to 10 MB goes as a photo, anything else as a file (up to 200 MB); text is then its caption, at most 1024 characters"}
-	as := connectors.Arg{Name: "as", Summary: "\"file\": send a picture as a file, uncompressed; \"photo\" (the default for a picture)"}
+		Summary: "the absolute path of a picture, video or file on this machine, usually in the chat's folder: a JPEG, PNG or WebP picture up to 10 MB goes as a photo, MP4/MOV/WebM as a video, anything else as a file (up to 200 MB); text is then its caption, at most 1024 characters"}
+	as := connectors.Arg{Name: "as", Summary: "\"file\": send a picture or video as a document, uncompressed; \"photo\" (default for pictures); \"video\" (default for MP4/MOV/WebM)"}
 	return connectors.Spec{
 		ID:    ID,
 		Kind:  connectors.Chat,

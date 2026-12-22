@@ -399,6 +399,8 @@ func (s *Service) patch(w http.ResponseWriter, r *http.Request, tc *tenant.Ctx) 
 		// Links are the integrations for the chat's links: the whole object replaces the held one, an empty
 		// one clears it.
 		Links *hubproto.LinkSettings
+		// Mark is the organization's logo, a PNG as a data: address (cleanMark); "" takes it off.
+		Mark *string
 		// MemberMachines: may a member connect a machine of their own; on by default.
 		MemberMachines *bool
 		// DesignPolicy: where a new design project lives and which machines get copies; an empty field
@@ -457,7 +459,15 @@ func (s *Service) patch(w http.ResponseWriter, r *http.Request, tc *tenant.Ctx) 
 		if err != nil {
 			return err
 		}
+		links.MarkURL = o.Links.MarkURL // the logo is its own field: a page that saves the links does not touch it
 		next.Links = links
+	}
+	if req.Mark != nil {
+		mark, err := cleanMark(*req.Mark)
+		if err != nil {
+			return err
+		}
+		next.Links.MarkURL = mark
 	}
 	for _, f := range []struct {
 		key      string
@@ -475,7 +485,11 @@ func (s *Service) patch(w http.ResponseWriter, r *http.Request, tc *tenant.Ctx) 
 	}
 	linksChanged := !sameLinks(o.Links, next.Links)
 	if linksChanged {
-		before["links"], after["links"] = o.Links, next.Links
+		before["links"], after["links"] = orgView(o).Links, orgView(next).Links // without the logo's bytes
+	}
+	markChanged := o.Links.MarkURL != next.Links.MarkURL
+	if markChanged {
+		before["mark"], after["mark"] = o.Links.MarkURL != "", next.Links.MarkURL != ""
 	}
 	if len(after) > 0 {
 		err = s.db.Tx(ctx, func(st store.Store) error {
@@ -488,7 +502,7 @@ func (s *Service) patch(w http.ResponseWriter, r *http.Request, tc *tenant.Ctx) 
 		if err != nil {
 			return err
 		}
-		if (next.AppsConsent != o.AppsConsent || linksChanged) && s.onEnv != nil {
+		if (next.AppsConsent != o.AppsConsent || linksChanged || markChanged) && s.onEnv != nil {
 			s.onEnv() // the machines' lists carry the rule and the links: they get them now
 		}
 	}

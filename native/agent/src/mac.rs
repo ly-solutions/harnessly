@@ -412,20 +412,11 @@ extern "C" {
         deadline_ms: u64,
         generation: u64,
     ) -> *mut c_char;
-    fn hl_app_computer(input: *const c_char, deadline_ms: u64, generation: u64) -> *mut c_char;
     fn hl_app_free(output: *mut c_char);
 }
 
-pub fn invoke(
-    request: BrowserCall,
-    group: Group,
-    generation: u64,
-    machine_id: &str,
-) -> Option<Reply> {
-    let mut value = serde_json::to_value(&request).ok()?;
-    if group == Group::Computer && !machine_id.is_empty() {
-        value["machineId"] = json!(machine_id);
-    }
+pub fn invoke(request: BrowserCall, group: Group, generation: u64) -> Option<Reply> {
+    let value = serde_json::to_value(&request).ok()?;
     let input = CString::new(value.to_string()).ok()?;
     let workspace = CString::new(request.workspace_id).ok()?;
     // The Swift adapters copy the input and give ownership of the response to Rust.
@@ -437,10 +428,7 @@ pub fn invoke(
                 request.deadline_unix_ms,
                 generation,
             ),
-            Group::Computer => {
-                hl_app_computer(input.as_ptr(), request.deadline_unix_ms, generation)
-            }
-            Group::Files => return None,
+            Group::Computer | Group::Files => return None,
         }
     };
     if output.is_null() {

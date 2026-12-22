@@ -49,6 +49,13 @@ const deckFramesReady = `(async () => {
     if (!d) return;
     d.querySelectorAll('[data-tk-library-bar]').forEach((n) => n.remove());
     if (d.fonts && d.fonts.ready) await d.fonts.ready;
+    await Promise.all([...d.querySelectorAll('video')].map((v) => new Promise((ok) => {
+      if (v.readyState >= 2) return ok();
+      v.addEventListener('loadeddata', ok, {once: true});
+      v.addEventListener('error', ok, {once: true});
+      setTimeout(ok, 2500);
+      try { v.load(); } catch (_) {}
+    })));
   }));
   return frames.length;
 })()`

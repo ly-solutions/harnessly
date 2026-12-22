@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/design"
+	"github.com/ly-solutions/harnessly/internal/design/ownengine"
 )
 
 func TestDesignCheckPathSandbox(t *testing.T) {
@@ -35,6 +36,14 @@ func TestDesignCheckPathSandbox(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// A board on the engine: React and ReactDOM come from the library's /__vendor/, at root-absolute addresses the
+	// engine sets at run time. The checker's page has no bridge to put the slot's prefix before them.
+	if err := os.WriteFile(filepath.Join(project, design.EngineFile), []byte(ownengine.Script), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(project, "Engine.dc.html"), []byte(`<!doctype html><html><head><meta charset="utf-8"><script src="./support.js"></script></head><body><x-dc><div style="padding:40px;font-size:40px">Engine board</div></x-dc></body></html>`), 0644); err != nil {
+		t.Fatal(err)
+	}
 	if lib.StartCheck("demo", nil) == nil {
 		t.Fatal("check did not start")
 	}
@@ -46,7 +55,7 @@ func TestDesignCheckPathSandbox(t *testing.T) {
 		if r.Failure != nil {
 			t.Fatal(*r.Failure)
 		}
-		if len(r.Boards) != 2 {
+		if len(r.Boards) != 3 {
 			t.Fatal(r.Boards)
 		}
 		for _, b := range r.Boards {
@@ -54,7 +63,7 @@ func TestDesignCheckPathSandbox(t *testing.T) {
 				t.Fatal(b)
 			}
 			for _, s := range b.Shots {
-				if s.Screenshot == nil || (b.Title == "Storage") != strings.Contains(strings.Join(s.Errors, " "), "localStorage") || (b.Title == "Sandbox" && (len(s.Errors) != 0 || len(s.FailedRequests) != 0)) {
+				if s.Screenshot == nil || (b.Title == "Storage") != strings.Contains(strings.Join(s.Errors, " "), "localStorage") || (b.Title != "Storage" && (len(s.Errors) != 0 || len(s.FailedRequests) != 0 || s.Status != "ok")) {
 					t.Errorf("%s: %+v", b.Title, s)
 				}
 			}

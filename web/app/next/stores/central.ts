@@ -8,6 +8,7 @@ import { connectionStore } from '@/next/stores/connection';
 import { keepRead, keptRead, onReadsRestored } from '@/next/stores/kept-reads';
 import { convsCachedStore, convsLoadedStore } from '@/next/stores/conversations';
 import { FROM_CENTRAL, mergeConversation, veilConversation } from '@/next/stores/conversation-merge';
+import { showsTestChats } from '@/next/features/sidebar/test-chats';
 import {
   CAPS_QUERY,
   parseCentral,
@@ -81,7 +82,7 @@ const looksOffline = (c: Conversation): boolean =>
   c.gate === null;
 
 /** The list as the cluster last gave it, with its entity tag: an answer that nothing changed carries no body. */
-let held: { tag: string; value: CentralList } | null = null;
+let held: { tag: string; includeTests: boolean; value: CentralList } | null = null;
 
 /** The number of the last request for the list: only its answer is applied. */
 let asked = 0;
@@ -112,11 +113,12 @@ export async function refreshCentral(remerge = false): Promise<void> {
   asked += 1;
   const mine = asked;
   if (remerge) remergeOwed = true;
+  const includeTests = showsTestChats();
   const res = await getPageIfChanged(
-    gatewayPath('/history/conversations'),
+    gatewayPath(includeTests ? '/history/conversations?tests=1' : '/history/conversations'),
     parseCentral.list,
     TIMEOUT_MS,
-    held?.tag ?? null,
+    held && held.includeTests === includeTests ? held.tag : null,
   );
   if (mine !== asked) return;
   if ('same' in res) {
@@ -131,7 +133,7 @@ export async function refreshCentral(remerge = false): Promise<void> {
   // came back with the next answer. The answer is not kept, so the next ask is a full one.
   if (!res.value.enabled && centralStore.get().enabled) return;
   remergeOwed = false;
-  held = res.tag ? { tag: res.tag, value: res.value } : null;
+  held = res.tag ? { tag: res.tag, includeTests, value: res.value } : null;
   answered = true;
   applyCentral(res.value);
   // Kept on the device: offline, or before the hub answers, the sidebar draws the person's chats from it.
@@ -172,7 +174,12 @@ function applyCentral(list: CentralList): void {
     const byMachine = new Map<MachineId, Conversation[]>();
     for (const c of conversations) {
       if (!drawsFromCopy(c.machineId, off)) continue;
-      byMachine.set(c.machineId, [...(byMachine.get(c.machineId) ?? []), c]);
+      let bucket = byMachine.get(c.machineId);
+      if (!bucket) {
+        bucket = [];
+        byMachine.set(c.machineId, bucket);
+      }
+      bucket.push(c);
     }
     for (const [machine, list] of byMachine) {
       // Stopped only where nothing can run them; a machine that is starting or live keeps the copy's look until its list.

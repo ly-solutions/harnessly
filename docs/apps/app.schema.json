@@ -186,6 +186,10 @@
             "description": "Start a task in a new chat under the app's chat, within the app's budget of the day (manifest `budget.runsPerDay`, 3 by default, 20 at most)."
           },
           {
+            "const": "agents.manage",
+            "description": "Start an empty chat, wake a stopped one and stop one, on the person's behalf (hl.pane.open of new:, resume: and stop:). No message is sent to the agent."
+          },
+          {
             "const": "routines.read",
             "description": "Read the person's routines (recurring tasks the hub runs) and their runs: the task, its schedule, each run's outcome, summary, artifacts, sources and the memory it keeps (hl.routines.forChat, get, runs)."
           },

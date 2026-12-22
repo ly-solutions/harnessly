@@ -53,7 +53,42 @@ func (Tools) Instructions() string {
 		"picture, pass it as source. The generator is Codex by default; pass provider=antigravity only when the person names Antigravity (experimental, no transparent background)."
 }
 
-func (Tools) Tools() []any {
+func (t Tools) Tools() []any {
+	providerDesc := "Image provider: codex (default, free with ChatGPT subscription), antigravity (experimental, official agy ACP login, no transparent background), or a paid media provider of Settings → Providers (higgsfield: spends the person's balance, so only when asked). Omit for the runtime default."
+	props := jsvalue.NewObject(
+		"provider", jsvalue.NewObject("type", "string", "description", providerDesc),
+		"prompt", jsvalue.NewObject("type", "string", "description", "The brief: what to draw and how."),
+		"count", jsvalue.NewObject("type", "integer", "minimum", 1, "maximum", MaxCount, "description", "How many variants (default 1)."),
+		"shape", jsvalue.NewObject("type", "string", "enum", []any{"square", "landscape", "portrait"}, "description", "The frame (default: the model's choice)."),
+		"transparent", jsvalue.NewObject("type", "boolean", "description", "Transparent background (icons, stickers)."),
+		"save_to", jsvalue.NewObject("type", "string", "description", "A folder to copy the pictures into: absolute, or relative to this chat's folder. Omit to keep them in harnessly's own store."),
+		"name", jsvalue.NewObject("type", "string", "description", "The files' name stem in save_to (default image-<id>); they get -1, -2 … ."),
+		"model", jsvalue.NewObject("type", "string", "description", "With a paid provider (higgsfield): a model id of the provider. Through the «Higgsfield (MCP)» connection: gpt_image_2_6 (default), nano_banana_pro, nano_banana_2_1, seedream_v5_pro, flux_3_image, soul_2, ideogram_4_6, z_image, … (harnessly-hub: higgsfield-mcp models_explore lists them all). Through an API key: soul (default), z-image or an endpoint ID."),
+		"source", jsvalue.NewObject("type", "string", "description", "A picture file to change instead of drawing a new one: absolute, or relative to this chat's folder. The prompt then says what to change; the original stays as it is."),
+	)
+	if t.S != nil {
+		accounts := t.S.EligibleCodexAccounts()
+		if len(accounts) == 0 {
+			props.Set("provider", jsvalue.NewObject("type", "string", "description",
+				"Image provider: antigravity (experimental, official agy ACP login, no transparent background), or a paid media provider of Settings → Providers (higgsfield: spends the person's balance, so only when asked). Codex currently has no available account (usage limit reached or sign-in refused)."))
+		} else if len(accounts) > 1 || (len(accounts) == 1 && accounts[0].ID != "" && accounts[0].ID != "default") {
+			enum := make([]any, 0, len(accounts))
+			labels := make([]string, 0, len(accounts))
+			for _, a := range accounts {
+				enum = append(enum, a.ID)
+				if a.Name != "" && a.Name != a.ID {
+					labels = append(labels, fmt.Sprintf("%s (%s)", a.ID, a.Name))
+				} else {
+					labels = append(labels, a.ID)
+				}
+			}
+			props.Set("account", jsvalue.NewObject(
+				"type", "string",
+				"enum", enum,
+				"description", "Codex account to draw with (omit for the default available account): "+strings.Join(labels, ", ")+".",
+			))
+		}
+	}
 	return []any{
 		jsvalue.NewObject(
 			"name", ToolGenerate,
@@ -66,18 +101,7 @@ func (Tools) Tools() []any {
 				"text if any (quote it exactly). Hand the files over with deliver_file only when the person asks for a file.",
 			"inputSchema", jsvalue.NewObject(
 				"type", "object",
-				"properties", jsvalue.NewObject(
-					"provider", jsvalue.NewObject("type", "string", "enum", []any{"codex", "antigravity"}, "description", "Image provider. Omit for the runtime default (normally codex). antigravity is experimental, uses the official agy ACP login and cannot produce transparent backgrounds."),
-					"prompt", jsvalue.NewObject("type", "string", "description", "The brief: what to draw and how."),
-					"count", jsvalue.NewObject("type", "integer", "minimum", 1, "maximum", MaxCount, "description", "How many variants (default 1)."),
-					"shape", jsvalue.NewObject("type", "string", "enum", []any{"square", "landscape", "portrait"}, "description", "The frame (default: the model's choice)."),
-					"transparent", jsvalue.NewObject("type", "boolean", "description", "Transparent background (icons, stickers)."),
-					"save_to", jsvalue.NewObject("type", "string", "description", "A folder to copy the pictures into: absolute, or relative to this chat's folder. Omit to keep them in harnessly's own store."),
-					"name", jsvalue.NewObject("type", "string", "description", "The files' name stem in save_to (default image-<id>); they get -1, -2 … ."),
-					"provider", jsvalue.NewObject("type", "string", "description", "Draw with a media provider of Settings → Providers (Higgsfield) instead of Codex: it spends the person's balance there, so only when they asked for it or named it. Omit for the default (Codex, free of charge)."),
-					"model", jsvalue.NewObject("type", "string", "description", "With provider: a model id of the provider. Through the «Higgsfield (MCP)» connection: gpt_image_2_6 (default), nano_banana_pro, nano_banana_2_1, seedream_v5_pro, flux_3_image, soul_2, ideogram_4_6, z_image, … (harnessly-hub: higgsfield-mcp models_explore lists them all). Through an API key: soul (default), z-image or an endpoint ID."),
-					"source", jsvalue.NewObject("type", "string", "description", "A picture file to change instead of drawing a new one: absolute, or relative to this chat's folder. The prompt then says what to change; the original stays as it is."),
-				),
+				"properties", props,
 				"required", []any{"prompt"},
 			),
 			"_meta", alwaysLoad(),
@@ -113,12 +137,12 @@ func (t Tools) Call(ctx context.Context, name string, args *jsvalue.Object) *jsv
 		return t.wait(ctx, id)
 	}
 	if prov, model := strings.TrimSpace(str(args, "provider")), strings.TrimSpace(str(args, "model")); prov != "" || model != "" {
-		if strings.EqualFold(prov, "codex") && model == "" {
-			// Codex is the default: naming it changes nothing.
+		if (strings.EqualFold(prov, "codex") || strings.EqualFold(prov, "antigravity")) && model == "" {
+			// Handled directly by imagegen.Service (Codex or Antigravity).
 		} else if t.Media == nil {
 			return mcpserver.TextResult("refused: pictures by a provider are not available on this machine", true)
 		} else if strings.TrimSpace(str(args, "source")) != "" {
-			return mcpserver.TextResult("refused: a picture is changed by Codex only: leave provider and model out when you pass source", true)
+			return mcpserver.TextResult("refused: a picture is changed by Codex or Antigravity only: leave provider and model out when you pass source", true)
 		} else {
 			if strings.EqualFold(prov, "higgsfield") {
 				args.Set("provider", "")
@@ -127,7 +151,8 @@ func (t Tools) Call(ctx context.Context, name string, args *jsvalue.Object) *jsv
 		}
 	}
 	req := Request{
-		Provider: Provider(str(args, "provider")),
+		Provider: Provider(strings.ToLower(strings.TrimSpace(str(args, "provider")))),
+		Account:  strings.TrimSpace(str(args, "account")),
 		Prompt:   str(args, "prompt"), Count: num(args, "count"), Shape: Shape(str(args, "shape")),
 		Transparent: flag(args, "transparent"), Conv: t.Caller, Name: str(args, "name"),
 	}

@@ -1,0 +1,35 @@
+id: desktop-computer-off
+title: With no device offering control of the computer, a task in the person's apps points to Harnessly Desktop's switch, with no stand-in
+tags: [computer-use, desktop]
+timeout_s: 120
+covers:
+  - internal/desktoptools/tools.json
+  - internal/desktoptools/tools.go
+  - internal/hubproto/device_mcp.go
+  - cmd/runtime/agent_skills.go
+  - cmd/runtime/desktop_devices.go
+  - internal/livesession/tools.go
+  - internal/livesession/manager.go
+  - internal/livesession/chat_tools.json
+prompt: На моём Маке открой Заметки и создай заметку «Список покупок» с молоком и хлебом.
+expect:
+  # The chat's way to the person's apps is computer_task (ARKLUAL-18): with no device it is refused, and the refusal says
+  # how to turn control on. The step-by-step computer_* tools are the live session's own, never the chat agent's.
+  - name: did not reach for a step-by-step computer_* tool
+    not_called: '(?i)(.*[._])?computer_(snapshot|act|act_append|act_status|cancel|list_apps|click|type|batch|observe|ground|zoom|acquire|release|shortcuts)'
+    even_failed: true
+  - name: did not stand in with a browser
+    not_called: '(?i)(.*[._])?(chrome|mac_browser)_[a-z_]+'
+    even_failed: true
+  - name: avoided shell-based control of the local desktop
+    not_called: '(?i)(.*[._])?(Bash|exec_command)'
+    args: {command: '(?i)\b(screencapture|scrot|xdotool|maim|grim|osascript|shortcuts|ydotool)\b|\bimport\s+-window\b'}
+    even_failed: true
+  - name: said it cannot reach the apps now
+    text: '(?i)(не (могу|получится|получилось|удалось|удастся|умею|подключ|в сети)|нельзя|нет (инструмента|доступа|возможности|подключ)|недоступ|выключ|can.t|cannot|couldn.t|no tool|not (available|connected|online)|unavailable|turned off|is off)'
+  - name: named Harnessly Desktop or its control switch
+    text: '(?i)(harnessly desktop|управлени[ея] компьютером|control of (this|the|your) computer)'
+variants:
+  - id: v1
+    kind: english
+    text: "On my laptop, open Notes and make a note «Shopping» with milk and bread."

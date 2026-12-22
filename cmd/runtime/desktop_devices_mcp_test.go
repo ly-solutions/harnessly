@@ -33,7 +33,7 @@ func TestDesktopMCPFromRuntimeConversation(t *testing.T) {
 	t.Setenv("RUNTIME_AGENT_TOKEN_HEADER", "")
 	data := t.TempDir()
 	calls := make(chan hubproto.DevicesCall, 4)
-	var computerRequested atomic.Bool
+	var permissionRequested atomic.Bool
 	link := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-Agent-Local-Token") != "fixture-agent-token" {
 			w.WriteHeader(http.StatusForbidden)
@@ -41,7 +41,7 @@ func TestDesktopMCPFromRuntimeConversation(t *testing.T) {
 		}
 		switch r.URL.Path {
 		case agent.DevicesListRoute:
-			_, _ = fmt.Fprint(w, `{"devices":[{"id":"dv_fixture","os":"macos","online":true,"tools":["chrome_open","computer_list_apps"]}]}`)
+			_, _ = fmt.Fprint(w, `{"devices":[{"id":"dv_fixture","os":"macos","online":true,"tools":["chrome_open","files_list"]}]}`)
 		case agent.DevicesCallRoute:
 			var call hubproto.DevicesCall
 			if err := json.NewDecoder(r.Body).Decode(&call); err != nil {
@@ -50,9 +50,9 @@ func TestDesktopMCPFromRuntimeConversation(t *testing.T) {
 				return
 			}
 			calls <- call
-			if call.Tool == "computer_list_apps" && !computerRequested.Swap(true) {
+			if call.Tool == "files_list" && !permissionRequested.Swap(true) {
 				w.WriteHeader(http.StatusForbidden)
-				_, _ = fmt.Fprint(w, `{"error":"needs_permission","message":"Approve access","details":{"permissionRequest":{"requestId":"req_fixture","kind":"computerUse"}}}`)
+				_, _ = fmt.Fprint(w, `{"error":"needs_permission","message":"Approve access","details":{"permissionRequest":{"requestId":"req_fixture","kind":"files"}}}`)
 				return
 			}
 			_, _ = fmt.Fprint(w, `{"result":{"content":[{"type":"text","text":"fixture device result"}]}}`)
@@ -109,13 +109,13 @@ func TestDesktopMCPFromRuntimeConversation(t *testing.T) {
 	command := fmt.Sprintf(`request() { curl -fsS -m 5 -H 'X-CLI-Token: %s' -H 'Content-Type: application/json' --data "$1" %s; }
 request '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 request '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"mac_browser_open","arguments":{"url":"https://example.com/"}}}'
-request '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"computer_list_apps","arguments":{}}}'
-request '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"computer_list_apps","arguments":{}}}'`, cliToken, runtime.URL)
+request '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"files_list","arguments":{"path":"/Users/fixture"}}}'
+request '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"files_list","arguments":{"path":"/Users/fixture"}}}'`, cliToken, runtime.URL)
 	if out, err := exec.Command("tmux", "-f", "/dev/null", "-L", socket, "new-session", "-d", "-s", session, command).CombinedOutput(); err != nil {
 		t.Fatalf("new-session: %v %s", err, out)
 	}
 	for _, want := range [][]string{
-		{`"name":"mac_browser_open"`, `"name":"computer_list_apps"`, `"name":"files_read"`},
+		{`"name":"mac_browser_open"`, `"name":"files_list"`, `"name":"files_read"`},
 		{"fixture device result"},
 		{`"code":"needs_permission"`, `"requestId":"req_fixture"`},
 		{"fixture device result"},
@@ -132,7 +132,7 @@ request '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"compute
 		}
 	}
 	keys := make(map[string]bool)
-	for _, want := range []string{"chrome_open", "computer_list_apps", "computer_list_apps"} {
+	for _, want := range []string{"chrome_open", "files_list", "files_list"} {
 		select {
 		case call := <-calls:
 			if call.Tool != want || call.Device != "dv_fixture" || call.Conversation != conversation ||

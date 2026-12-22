@@ -26,6 +26,7 @@ export const org = obj({
       boardsUrl: opt(str),
     }),
   ),
+  markUrl: opt(str),
 });
 export const tenant = obj({ id: str, slug: str, name: str, orgId: str, createdAt: time, memberCount: num });
 export const team = obj({

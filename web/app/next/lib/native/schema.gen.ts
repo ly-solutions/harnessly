@@ -81,6 +81,16 @@ export interface NativeMethods {
   'hub.device.forget': { params: Record<string, never>; result: { paired: boolean; id?: string; hub?: string; grants: { screen?: boolean; browser?: boolean; files?: string[]; apps?: boolean; clipboard?: boolean }; link: { state: 'off' | 'connecting' | 'online' | 'waiting' | 'revoked'; error?: string; lastCall?: string }; screenPermission: boolean } };
   /** Drops any stuck link or backoff sleep and immediately redials the hub for this paired computer. */
   'hub.device.reconnect': { params: Record<string, never>; result: { paired: boolean; id?: string; hub?: string; grants: { screen?: boolean; browser?: boolean; files?: string[]; apps?: boolean; clipboard?: boolean }; link: { state: 'off' | 'connecting' | 'online' | 'waiting' | 'revoked'; error?: string; lastCall?: string }; screenPermission: boolean } };
+  /** The chats this page's sidebar lists, for Harnessly Desktop's shared sidebar of all servers. Sent when they change (throttled) by a page whose config asks for the shared sidebar (hl-config desktop.sidebar = 'shared'). */
+  'sidebar.publish': { params: { chats: { id: string; title: string; status: string; pinned: boolean; unread: boolean; projectId: string | null; parentId: string | null; lastActivityAt: number; machine: string | null }[]; projects: { id: string; name: string }[]; current: string | null }; result: void };
+  /** An operation of Harnessly Desktop itself, for its shared sidebar and its section of the settings: op names it (state, select, open, newChat, navigate, server.add, server.remove, server.proxy, browser, sidebar.mode, sidebar.overlay, appearance, appearance.set: the window's look the app keeps itself, never in the person's settings), args carry its fields. The shell refuses unknown ops; the answer is the op's own. */
+  'desktop.call': { params: { op: string; args: Record<string, unknown> }; result: unknown };
+  /** Everything this page's own sidebar is drawn from (the Sidebar component's props, functions replaced by references), for Harnessly Desktop's shared sidebar to draw the very same sidebar for all servers. Sent when it changes (throttled) by a page under the shared sidebar. */
+  'sidebar.props': { params: { props: Record<string, unknown> }; result: void };
+  /** Harnessly Desktop links the browser of this computer to the page's server for the agents of a machine, as the person starts writing a prompt (a gesture in the window in front). The answer says whether it is ready and, when it is, the hint to put under the prompt (the device the agent is to use) (naming computer_task when they may also control this computer); else why not, in words. */
+  'browser.local.prepare': { params: { machine: string }; result: { ok: boolean; device?: string; hint?: string; error?: string } };
+  /** A prompt the person just sent with the hint of browser.local.prepare: its chat (null for a new chat not made yet) may use the browser of this computer. */
+  'browser.local.allow': { params: { machine: string; chat: string | null }; result: { ok: boolean } };
 }
 
 /** Each event a desktop shell sends the page, with what it carries. */
@@ -99,6 +109,14 @@ export interface NativeEvents {
   'push.open': { tabId: string; workspaceId?: string; machine?: string; kind?: string };
   /** Retired. Current shells and pages disable this capability. */
   'browser.helper': { status?: Record<string, unknown>; messages?: string[] };
+  /** What Harnessly Desktop shows now (its servers with their chats, the server and chat in front, its settings), for its shared sidebar and its section of the settings. Sent whenever it changes. */
+  'desktop.state': Record<string, unknown>;
+  /** The shared sidebar of Harnessly Desktop asks the page in front to go somewhere of its own: path is an app route relative to the page's base (for example settings/desktop, or empty for home). */
+  'desktop.navigate': { path: string };
+  /** The shared sidebar of Harnessly Desktop calls a function of this page's sidebar props (path names it as published by sidebar.props, args are its arguments as plain data). */
+  'desktop.sidebarCall': { path: string; args: unknown[] };
+  /** The link of the browser of this computer to the page's server is up for a machine, or gone (machine null): a hint the page keeps is no longer good. */
+  'browser.local.state': { machine: string | null };
 }
 
 export type NativeMethod = keyof NativeMethods;
@@ -143,6 +161,11 @@ export const NATIVE_METHODS: readonly NativeMethod[] = [
   'hub.device.folder',
   'hub.device.forget',
   'hub.device.reconnect',
+  'sidebar.publish',
+  'desktop.call',
+  'sidebar.props',
+  'browser.local.prepare',
+  'browser.local.allow',
 ];
 export const NATIVE_EVENTS: readonly NativeEvent[] = [
   'notify.action',
@@ -152,4 +175,8 @@ export const NATIVE_EVENTS: readonly NativeEvent[] = [
   'browser.pane',
   'push.open',
   'browser.helper',
+  'desktop.state',
+  'desktop.navigate',
+  'desktop.sidebarCall',
+  'browser.local.state',
 ];

@@ -816,6 +816,11 @@ func (l *Library) serveStatic(w http.ResponseWriter, r *http.Request, file strin
 	h.Set("Cache-Control", cacheControl)
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Add("Vary", "Accept-Encoding")
+	if strings.HasPrefix(typ, "font/") && !strings.HasPrefix(r.URL.Path, "/kits/") && h.Get("Access-Control-Allow-Origin") == "" &&
+		r.Header.Get("Origin") == "null" && r.Header.Get("Sec-Fetch-Mode") == "cors" && r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+		h.Add("Vary", "Origin, Sec-Fetch-Mode, Sec-Fetch-Site")
+		h.Set("Access-Control-Allow-Origin", "null")
+	}
 	if inm, ok := r.Header["If-None-Match"]; ok && strings.Join(inm, ", ") == etag {
 		w.WriteHeader(304)
 		return
@@ -898,6 +903,11 @@ func (l *Library) servePublicStatic(w http.ResponseWriter, r *http.Request, f *o
 	h.Set("Cache-Control", cacheControl)
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Add("Vary", "Accept-Encoding")
+	if strings.HasPrefix(typ, "font/") && !strings.HasPrefix(r.URL.Path, "/kits/") && h.Get("Access-Control-Allow-Origin") == "" &&
+		r.Header.Get("Origin") == "null" && r.Header.Get("Sec-Fetch-Mode") == "cors" && r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+		h.Add("Vary", "Origin, Sec-Fetch-Mode, Sec-Fetch-Site")
+		h.Set("Access-Control-Allow-Origin", "null")
+	}
 	if inm, ok := r.Header["If-None-Match"]; ok && strings.Join(inm, ", ") == etag {
 		w.WriteHeader(http.StatusNotModified)
 		return true

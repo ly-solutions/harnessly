@@ -348,6 +348,24 @@ describe('AppBridge: what the manifest grants', () => {
     expect(paneOpen).toHaveBeenCalledWith('chat:tab-a');
   });
 
+  it('pane.open that starts, wakes or stops a chat needs agents.manage', async () => {
+    const paneOpen = vi.fn(async () => undefined);
+    const reader = rig(['pane.open', 'agents.read'], { paneOpen });
+    await reader.start();
+    let id = 2;
+    for (const target of ['new:claude:-', 'resume:tab-a', 'stop:tab-a', 'stop!:tab-a']) {
+      await reader.call('harnessly/pane.open', { target }, id++);
+      expect(reader.last()?.error.data.code).toBe('permission_denied');
+    }
+    expect(paneOpen).not.toHaveBeenCalled();
+    await reader.call('harnessly/pane.open', { target: 'beside:tab-a' }, id++);
+    expect(paneOpen).toHaveBeenCalledWith('beside:tab-a');
+    const manager = rig(['pane.open', 'agents.manage'], { paneOpen });
+    await manager.start();
+    await manager.call('harnessly/pane.open', { target: 'stop:tab-a' }, 2);
+    expect(paneOpen).toHaveBeenCalledWith('stop:tab-a');
+  });
+
   it('every method that needs a permission is refused without it', async () => {
     const noop = async () => undefined;
     const handlers: IBridgeHandlers = {

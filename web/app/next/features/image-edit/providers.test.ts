@@ -36,6 +36,13 @@ describe('image providers', () => {
     expect(readProviders({ providers: [{ id: 'higgsfield', name: 'H' }] })).toEqual(BASE_PROVIDERS);
   });
 
+  it('keeps the list without codex when codex accounts are unavailable', () => {
+    const list = readProviders({
+      providers: [{ id: 'antigravity', name: 'Antigravity', experimental: true, edit: true }],
+    });
+    expect(list.map((p) => p.id)).toEqual(['antigravity']);
+  });
+
   it('settles a choice to a generator and model the machine has', () => {
     const list = readProviders(answer);
     expect(settleChoice(list, { provider: 'higgsfield', model: '' }, false)).toMatchObject({

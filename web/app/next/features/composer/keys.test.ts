@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { KEY_ACTION, keyAction } from '@/next/features/composer/keys';
+import { enterIsNewline, KEY_ACTION, keyAction } from '@/next/features/composer/keys';
 
 const key = (over: Partial<Parameters<typeof keyAction>[0]> = {}) => ({
   key: 'Enter',
@@ -36,4 +36,15 @@ describe('keyAction', () => {
     expect(keyAction(key({ altKey: true }), false, false)).toBe(KEY_ACTION.queue);
     expect(keyAction(key({ key: 'a' }), false, false)).toBeNull();
   });
+});
+
+describe('enterIsNewline', () => {
+  const android =
+    'Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 Chrome/158.0.0.0 Mobile Safari/537.36';
+  const windows =
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/158.0.0.0 Safari/537.36';
+  it('is so on a phone', () => expect(enterIsNewline(true, android)).toBe(true));
+  it('is not on a Windows laptop that reports only its touch screen', () =>
+    expect(enterIsNewline(true, windows)).toBe(false));
+  it('is not where there is a mouse', () => expect(enterIsNewline(false, android)).toBe(false));
 });

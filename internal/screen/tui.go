@@ -336,7 +336,7 @@ func readInputLine(styled string) (string, int) {
 		if !found {
 			continue
 		}
-		dim := false
+		dim, inv := false, false
 		for {
 			if m := sgrRE.FindStringSubmatch(rest); m != nil {
 				switch {
@@ -344,6 +344,12 @@ func readInputLine(styled string) (string, int) {
 					dim = true
 				case m[1] == "" || hasParam(m[1], "0") || hasParam(m[1], "22"):
 					dim = false
+				}
+				switch {
+				case hasParam(m[1], "7"):
+					inv = true
+				case m[1] == "" || hasParam(m[1], "0") || hasParam(m[1], "27"):
+					inv = false
 				}
 				rest = rest[len(m[0]):]
 				continue
@@ -361,7 +367,35 @@ func readInputLine(styled string) (string, int) {
 		if dim {
 			return "", i
 		}
-		return trim(strings.ReplaceAll(StripANSI(rest), " ", " ")), i
+		// Ink/Claude Code draws the block cursor in inverse video (SGR 7) over the first character of a dim
+		// placeholder (e.g. `\x1b[7mR\x1b[27m\x1b[2mesend your message to try again`), so dim starts right after
+		// that single rune.
+		if inv && rest != "" {
+			_, sz := utf8.DecodeRuneInString(rest)
+			tail := rest[sz:]
+			tailDim := false
+			for {
+				m := sgrRE.FindStringSubmatch(tail)
+				if m == nil {
+					break
+				}
+				switch {
+				case hasParam(m[1], "2"):
+					tailDim = true
+				case m[1] == "" || hasParam(m[1], "0") || hasParam(m[1], "22"):
+					tailDim = false
+				}
+				tail = tail[len(m[0]):]
+			}
+			if tailDim {
+				return "", i
+			}
+		}
+		plain := trim(strings.ReplaceAll(StripANSI(rest), " ", " "))
+		if plain == "Resend your message to try again" {
+			return "", i
+		}
+		return plain, i
 	}
 	return "", -1
 }

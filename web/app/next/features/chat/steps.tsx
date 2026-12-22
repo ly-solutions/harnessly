@@ -330,7 +330,9 @@ const ToolGroup = ({ tools }: { tools: ToolEntry[] }) => {
 const Think = ({ entry }: { entry: ThinkEntry }) => (
   <div className="hx-think">
     <Icon name="lightbulb" size="sm" />
-    <span>{entry.text}</span>
+    <div className="hx-think__body">
+      <Md md={entry.text} />
+    </div>
   </div>
 );
 

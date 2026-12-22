@@ -858,6 +858,30 @@ func (r *Runtime) InputTurnStarted(id string) error {
 	})
 }
 
+// InputNow updates live turn progress streamed from a structured channel (e.g. Antigravity ACP) before the
+// transcript flushes the current step to disk.
+func (r *Runtime) InputNow(id string, live wire.Now) error {
+	a := r.actor(id)
+	if a == nil {
+		return ErrNotFound
+	}
+	return r.on(a, func(c *conv, now time.Time) {
+		if c.rec.State.K != wire.StateWorking {
+			return
+		}
+		if live.Action == nil && live.Thought == nil && live.Word == nil {
+			c.liveNow = nil
+		} else {
+			cp := live
+			c.liveNow = &cp
+		}
+		if c.fd.Now("", ms(now)) == nil {
+			c.read(now)
+		}
+		c.updateNow(now)
+	})
+}
+
 // InputTurnEnded is the end of a turn as the conversation's structured channel tells it: failed says the turn ended on
 // an error, detail what the agent said of it.
 func (r *Runtime) InputTurnEnded(id string, failed bool, detail string) error {
@@ -871,6 +895,12 @@ func (r *Runtime) InputTurnEnded(id string, failed bool, detail string) error {
 			return
 		}
 		c.read(now)
+		if !failed && c.rec.Provider == wire.ProviderAntigravity && c.rec.State.K == wire.StateWaitingQuestion {
+			// Antigravity ends session/prompt right after emitting ask_question and waits for the answer in the next
+			// session/prompt: keep the question card open instead of closing it as turn-ended.
+			c.observe(now)
+			return
+		}
 		in := c.stopInput("")
 		if failed {
 			in = agentstate.Input{K: agentstate.StopFailure, TurnFailure: wire.TurnFailedUnknown, TurnDetail: detail}
@@ -1593,6 +1623,9 @@ func (r *Runtime) route(device, person string, cmd wire.Command, finish func(wir
 	case wire.ProjectUpdateCmd:
 		finish(r.updateProject(m))
 		return nil
+	case wire.ProjectDeleteCmd:
+		finish(r.deleteProject(device, m))
+		return nil
 	case wire.FavGroupCreateCmd, wire.FavGroupRenameCmd, wire.FavGroupDeleteCmd, wire.FavGroupMoveCmd:
 		finish(r.favGroup(cmd))
 		return nil
@@ -1852,6 +1885,49 @@ func (r *Runtime) updateProject(m wire.ProjectUpdateCmd) wire.CmdResult {
 	saved := slices.Clone(r.projects)
 	r.mu.Unlock()
 	seq := r.d.Publisher.Publish(wire.ChannelConvs, wire.ProjectUpsertEv{Project: p})
+	if r.d.Store != nil {
+		if err := r.d.Store.saveProjects(saved); err != nil {
+			r.d.Log.Warn("projects not saved", "err", err)
+		}
+	}
+	if r.d.ProjectsChanged != nil {
+		r.d.ProjectsChanged(saved)
+	}
+	return wire.Accepted(wire.ChannelConvs, seq)
+}
+
+// deleteProject removes a project. Its chats go first, each as its own upsert (keep: out to the common list) or
+// removal (delete: forced, a working agent stopped too); then project_removed, the seq the page waits for. A chat
+// deleted with it, or before, is out of any project too, so a restore brings it back to the common list. The list without
+// the project is told like any other change of it (ProjectsChanged).
+func (r *Runtime) deleteProject(device string, m wire.ProjectDeleteCmd) wire.CmdResult {
+	if !r.hasProject(m.ID) {
+		return wire.Refused(wire.RefuseNotFound)
+	}
+	force := true
+	for _, a := range r.all() {
+		// A conversation removed since all() has no project left to leave.
+		_ = r.call(context.Background(), a.c.rec.ID, func(c *conv, now time.Time) {
+			if c.rec.ProjectID == nil || *c.rec.ProjectID != m.ID {
+				return
+			}
+			c.rec.ProjectID = nil
+			switch {
+			case c.deletedAt != 0:
+				c.touch()
+			case m.Chats == wire.ProjectChatsDelete:
+				c.touch()
+				c.do(device, wire.ConversationDeleteCmd{OpID: m.OpID + "-" + c.rec.ID, ID: c.rec.ID, Force: &force}, now)
+			default:
+				c.recResult(now)
+			}
+		})
+	}
+	r.mu.Lock()
+	r.projects = slices.DeleteFunc(r.projects, func(p wire.Project) bool { return p.ID == m.ID })
+	saved := slices.Clone(r.projects)
+	r.mu.Unlock()
+	seq := r.d.Publisher.Publish(wire.ChannelConvs, wire.ProjectRemovedEv{ID: m.ID})
 	if r.d.Store != nil {
 		if err := r.d.Store.saveProjects(saved); err != nil {
 			r.d.Log.Warn("projects not saved", "err", err)

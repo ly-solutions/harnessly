@@ -123,12 +123,14 @@ describe('the chat beside a design', () => {
     expect(markSeen).not.toHaveBeenCalled();
   });
 
-  it('is read while its feed is on screen: docked open or in its window, not folded nor as the island', () => {
-    expect(stageFeedShown({ mode: 'chat' })).toBe(true);
-    expect(stageFeedShown({ mode: 'chat', folded: false })).toBe(true);
-    expect(stageFeedShown({ mode: 'float' })).toBe(true);
-    expect(stageFeedShown({ mode: 'chat', folded: true })).toBe(false);
-    expect(stageFeedShown({ mode: 'island' })).toBe(false);
-    expect(stageFeedShown({ mode: 'notes' })).toBe(false);
+  it('is read while its answer is on screen: docked open, in its window or as the island; not folded nor a pill', () => {
+    expect(stageFeedShown({ mode: 'chat', min: false })).toBe(true);
+    expect(stageFeedShown({ mode: 'chat', folded: false, min: false })).toBe(true);
+    expect(stageFeedShown({ mode: 'float', min: false })).toBe(true);
+    // A board's or a document's chat stands as the island by default: its field shows the last answer.
+    expect(stageFeedShown({ mode: 'island', min: false })).toBe(true);
+    expect(stageFeedShown({ mode: 'island', min: true })).toBe(false);
+    expect(stageFeedShown({ mode: 'chat', folded: true, min: false })).toBe(false);
+    expect(stageFeedShown({ mode: 'notes', min: false })).toBe(false);
   });
 });

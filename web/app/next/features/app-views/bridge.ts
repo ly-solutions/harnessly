@@ -159,6 +159,9 @@ export interface IViewContext {
   theme: { mode: 'light' | 'dark'; tokens: Record<string, string> };
   locale: string;
   chat: { id: string } | null;
+  /** The chat the page shows beside the view, whether the app is on in it or not: its id only, for an app with
+   *  agents.read. Absent when there is none. */
+  shown?: { chat: string };
   user: { name: string; role: string } | null;
   /** Set when the document the view is shown in may only be read: the view offers no edit, the host refuses one. */
   readOnly?: boolean;
@@ -428,8 +431,18 @@ const elevationDetail = (method: string, p: Record<string, unknown>): string | n
   if (typeof p.port === 'number')
     return `localhost:${p.port}${typeof p.path === 'string' ? JSON.stringify(p.path).slice(1, -1) : ''}`;
   if (typeof p.id === 'string') return JSON.stringify(p.id);
+  if (typeof p.target === 'string') return JSON.stringify(p.target);
   return method;
 };
+
+/** The right a target of pane.open needs besides pane.open; null: none (internal/apps bridge.go targetPermission). */
+const targetPermission = (target: unknown): { need: 'agents.read' | 'agents.manage'; of: string } | null => {
+  const kind = typeof target === 'string' ? /^(chat|beside|resume|new|stop!?):/.exec(target)?.[1] : undefined;
+  if (kind === undefined) return null;
+  if (kind === 'chat' || kind === 'beside') return { need: 'agents.read', of: `${kind}:<id>` };
+  return { need: 'agents.manage', of: `${kind}:…` };
+};
+
 /** What events:<kind> names (internal/apps surface.go EventKinds). */
 export const EVENT_KINDS = ['turn', 'tool', 'message'] as const;
 export type TEventKind = (typeof EVENT_KINDS)[number];
@@ -831,14 +844,11 @@ export class AppBridge {
         'permission_denied',
         `${method} changes the document, which is open for reading only`,
       );
-    // Opening a conversation (chat:<id>) shows the person's chats, which is what agents.read is for.
-    if (
-      method === 'harnessly/pane.open' &&
-      typeof params.target === 'string' &&
-      params.target.startsWith('chat:') &&
-      !app.permissions.includes('agents.read')
-    )
-      throw new BridgeError('permission_denied', `${method} of chat:<id> needs the permission agents.read`);
+    // Opening a conversation (chat:<id>) shows the person's chats, which is what agents.read is for; starting and
+    // stopping one is agents.manage.
+    const also = method === 'harnessly/pane.open' ? targetPermission(params.target) : null;
+    if (also !== null && !app.permissions.includes(also.need))
+      throw new BridgeError('permission_denied', `${method} of ${also.of} needs the permission ${also.need}`);
     const writes = method === 'harnessly/storage.set' || method === 'harnessly/storage.delete';
     if (writes && params.scope === 'space' && !app.permissions.includes('storage.space.write'))
       throw new BridgeError(
@@ -849,6 +859,8 @@ export class AppBridge {
 
   /** The agent does not get more through an app than the person allowed: a loud call in its turn is asked about. */
   private loudForAgent(method: TBridgeMethod, need: string, params: Record<string, unknown>): boolean {
+    if (method === 'harnessly/pane.open' && targetPermission(params.target)?.need === 'agents.manage')
+      return this.agentActive();
     if (need === '' || !Object.hasOwn(PERMISSION_CLASS, need)) return false;
     // secrets.write is the app's own keys; with a name, the person's secret the agent uses (surface.go ParamClass).
     const shared = method === 'harnessly/secrets.put' && params.shared === true;

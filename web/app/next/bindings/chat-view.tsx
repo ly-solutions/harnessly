@@ -46,6 +46,7 @@ import FileShare from '@/next/features/filedoc/file-share';
 import LimitCard from '@/next/features/chat/limit-card';
 import TerminalFailureCard, { retryText } from '@/next/features/chat/terminal-failure';
 import ChatDesktopRequests from '@/next/features/chat/desktop-requests';
+import ChatLiveSession from '@/next/features/chat/live-session';
 import ChatLogin, { loginLostTurn } from '@/next/bindings/chat-login';
 import type { FeedItem } from '@/next/features/chat/types';
 import { ChatTerminalContext } from '@/next/features/terminal/chat-terminal';
@@ -640,6 +641,11 @@ const ChatView = ({
                                           />
                                           <ChatDesktopRequests
                                             key={`requests:${machine}/${conv}`}
+                                            machine={machine}
+                                            conversation={conv}
+                                          />
+                                          <ChatLiveSession
+                                            key={`live:${machine}/${conv}`}
                                             machine={machine}
                                             conversation={conv}
                                           />

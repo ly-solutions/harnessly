@@ -130,6 +130,8 @@ import { takeBackMessage } from '@/next/bindings/take-back';
 import { useDelayed } from '@/next/ui/skeleton';
 import { countRender } from '@/next/core/perf-journal';
 import { nothingToSend } from '@/next/features/composer/nothing-to-send';
+import { useLocalBrowserAhead, withLocalBrowser } from '@/next/lib/native/local-browser';
+import { useLiveSessionAhead } from '@/next/features/chat/live-session-ahead';
 
 const rowOf = (m: MessageView): QueueRow => ({
   clientId: m.clientId,
@@ -231,6 +233,8 @@ const ChatDock = ({ conv, machine, extra = null, handoff = null }: IChatDockProp
     machine,
   });
   const bridged = agyBridgedOf(machineView);
+  useLocalBrowserAhead(machine);
+  useLiveSessionAhead(machine, conv);
   const connection = useConnection(machine);
   const queue = useQueue(conv);
   const gates = useGates(conv);
@@ -532,27 +536,31 @@ const ChatDock = ({ conv, machine, extra = null, handoff = null }: IChatDockProp
         provider === 'claude' && word.startsWith('/')
           ? installedApps?.apps.find((a) => a.command === word && !chatApps.on.includes(a.id))
           : undefined;
+      const hinted = (out: string) => (out.trim() ? withLocalBrowser(machine, conv, out) : out);
       const send = (wrap: (text: string) => string, design: typeof designNotes) =>
         sendMessage(machine, {
           conversationId: conv,
-          text: applyAgyMode(
-            withAutomation(
-              withAnnotations(wrap(withQuotes(quotes, withMarks(text.trim()))), [
-                ...carried.map((note, i) => renumberBlock(note.raw, i + 1)),
-                ...design.map((note, i) => formatNote(note, carried.length + i + 1, note.port)),
-                ...(fileChip
-                  ? [
-                      formatFileSelection(
-                        carried.length + design.length + 1,
-                        fileChip.path,
-                        fileChip.selection,
-                      ),
-                    ]
-                  : []),
-              ]),
-              intent,
+          // Harnessly Desktop: the browser of this computer goes with the prompt (lib/native/local-browser.ts).
+          text: hinted(
+            applyAgyMode(
+              withAutomation(
+                withAnnotations(wrap(withQuotes(quotes, withMarks(text.trim()))), [
+                  ...carried.map((note, i) => renumberBlock(note.raw, i + 1)),
+                  ...design.map((note, i) => formatNote(note, carried.length + i + 1, note.port)),
+                  ...(fileChip
+                    ? [
+                        formatFileSelection(
+                          carried.length + design.length + 1,
+                          fileChip.path,
+                          fileChip.selection,
+                        ),
+                      ]
+                    : []),
+                ]),
+                intent,
+              ),
+              provider ? { provider, agyMode } : null,
             ),
-            provider ? { provider, agyMode } : null,
           ),
           attachments: [...uploads.ready, ...noteAttachments(design), ...(extra?.attachments ?? [])],
           refs,

@@ -586,6 +586,42 @@ func (a *coreAgents) SelectOpusFirst() (*agents.Launch, string) {
 		"На этой машине недоступны и Claude Opus, и GPT‑6.2 Sol")
 }
 
+// SelectPromptProvider chooses the first available provider for external prompt launches (/prompt) in strict order:
+// Claude -> Antigravity (Neon) -> Codex. A provider is skipped if it is not installed, not signed in, or currently
+// rate-limited in rate-limits.json.
+func (a *coreAgents) SelectPromptProvider() (string, *agents.Launch, string) {
+	rt := a.runtime()
+	now := time.Now()
+	nowUnix := float64(now.Unix())
+	var claudeLimited, antigravityLimited, codexLimited bool
+	if a.nativeDataDir != "" {
+		windows := (&limits.Cache{File: filepath.Join(a.nativeDataDir, "rate-limits.json")}).Read()
+		claudeLimited = limits.ExhaustedReset(windows["claude"], nowUnix) > 0
+		antigravityLimited = limits.ExhaustedReset(windows["antigravity"], nowUnix) > 0
+		codexLimited = limits.ExhaustedReset(windows["codex"], nowUnix) > 0
+	}
+	if a.claudeLimitReset != nil {
+		claudeLimited = a.claudeLimitReset(now) > 0
+	}
+
+	if rt.Claude.Installed && rt.Claude.LoggedIn && !claudeLimited {
+		return agents.Claude, nil, ""
+	}
+	if rt.Antigravity.Installed && rt.Antigravity.LoggedIn && !antigravityLimited {
+		for _, m := range []string{"gemini-4-neon-medium", "gemini-4-neon-high", "gemini-4-neon"} {
+			if l, refusal := a.ValidateLaunch(agents.Antigravity, m, nil); refusal == "" {
+				return agents.Antigravity, l, ""
+			}
+		}
+		return agents.Antigravity, nil, ""
+	}
+	if rt.Codex.Installed && rt.Codex.LoggedIn && !codexLimited {
+		return agents.Codex, nil, ""
+	}
+	return "", nil, locale.Pick("Claude, Neon, and Codex are unavailable or at their limits on this machine",
+		"На этой машине недоступны или исчерпаны лимиты Claude, Neon и Codex")
+}
+
 // SelectTier picks the first healthy provider/profile/model for a capability tier (fast, balanced, smart) using
 // optional live overrides in model-tiers.json and automatic failover across Claude, GPT, GLM, Kimi, Gemini, and custom
 // profiles.

@@ -1,8 +1,11 @@
 package proxy_test
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"slices"
 	"strconv"
@@ -302,5 +305,80 @@ func TestMachinePageReadsTheChatsFromTheHub(t *testing.T) {
 		t.Errorf("rollout: %s", r)
 	} else if r.JSON(&roll); roll.Active == nil {
 		t.Errorf("rollout without «active»: %s", r)
+	}
+}
+
+// hidden test chats are omitted from /history/conversations by default (and their updates do not bust the
+// default ETag), returned when ?tests=1 is passed, and large JSON responses are gzipped when the client accepts gzip.
+func TestHistoryListOmitsTestChatsByDefaultAndGzipsLargeResponses(t *testing.T) {
+	s := hubtest.New(t, withWorkspace, fleetOn)
+	owner := s.SignIn("owner@example.com")
+	space, _ := owner.NewSpace("Команда")
+	a := s.NewAgent(pageRuntime("Acme"))
+	a.Hello.Features = append(slices.Clone(a.Hello.Features), hubproto.FeatureHistory)
+	if r := a.Register(owner.NewCode(space, "dir"), hubproto.ProfileDir, hubproto.ViaCommand); r.Code != http.StatusCreated {
+		t.Fatalf("register: %s", r)
+	}
+	a.Connect()
+	waitFor(t, func() bool { return len(a.Calls(hubproto.OpHistoryStart)) == 1 })
+
+	longTitle := strings.Repeat("Очень длинный заголовок чата для сжатия gzip ", 40)
+	a.Emit(map[string]any{"event": hubproto.EventHistoryEvents, "ch": "convs", "epoch": "ep-1", "fromSeq": 1,
+		"events": []json.RawMessage{
+			json.RawMessage(`{"type":"conversation_upsert","conv":{"id":"tab-real","rev":1,"title":"` + longTitle + `","lastPromptAt":10,"machineId":"local"}}`),
+			json.RawMessage(`{"type":"conversation_upsert","conv":{"id":"tab-test-1","rev":1,"title":"Hidden dot worker","test":true,"lastPromptAt":20,"machineId":"local"}}`),
+		}})
+
+	var list struct {
+		Conversations []struct{ ID string }
+	}
+	var etag string
+	waitFor(t, func() bool {
+		r := owner.Do("GET", "/agents/api/acme/history/conversations", nil)
+		list.Conversations = nil
+		r.JSON(&list)
+		etag = r.Header.Get("ETag")
+		return r.Code == 200 && len(list.Conversations) == 1
+	})
+	if list.Conversations[0].ID != "tab-real" {
+		t.Fatalf("expected only tab-real, got %+v", list.Conversations)
+	}
+
+	// Updating or adding another hidden test chat must not bust the default ETag.
+	a.Emit(map[string]any{"event": hubproto.EventHistoryEvents, "ch": "convs", "epoch": "ep-1", "fromSeq": 3,
+		"events": []json.RawMessage{
+			json.RawMessage(`{"type":"conversation_upsert","conv":{"id":"tab-test-2","rev":1,"title":"Another dot worker","test":true,"lastPromptAt":30,"machineId":"local"}}`),
+		}})
+	waitFor(t, func() bool {
+		r := owner.Do("GET", "/agents/api/acme/history/conversations?tests=1", nil)
+		list.Conversations = nil
+		r.JSON(&list)
+		return r.Code == 200 && len(list.Conversations) == 3
+	})
+	if r := owner.Do("GET", "/agents/api/acme/history/conversations", nil, "If-None-Match", etag); r.Code != http.StatusNotModified {
+		t.Fatalf("expected 304 after test-only update, got %d (ETag=%s vs %s)", r.Code, r.Header.Get("ETag"), etag)
+	}
+
+	// Large response is gzipped when Accept-Encoding: gzip is sent.
+	gzResp := owner.Do("GET", "/agents/api/acme/history/conversations", nil, "Accept-Encoding", "gzip")
+	if gzResp.Code != 200 || gzResp.Header.Get("Content-Encoding") != "gzip" {
+		t.Fatalf("expected gzipped 200, got code=%d enc=%q", gzResp.Code, gzResp.Header.Get("Content-Encoding"))
+	}
+	if !strings.Contains(gzResp.Header.Get("Vary"), "Accept-Encoding") {
+		t.Fatalf("expected Vary: Accept-Encoding, got %q", gzResp.Header.Get("Vary"))
+	}
+	zr, err := gzip.NewReader(bytes.NewReader(gzResp.Body))
+	if err != nil {
+		t.Fatalf("gzip reader: %v", err)
+	}
+	plain, err := io.ReadAll(zr)
+	if err != nil {
+		t.Fatalf("gzip read: %v", err)
+	}
+	if len(gzResp.Body)*2 >= len(plain) {
+		t.Fatalf("expected meaningful compression: gz=%d plain=%d", len(gzResp.Body), len(plain))
+	}
+	if !strings.Contains(string(plain), `"tab-real"`) || strings.Contains(string(plain), `"tab-test-1"`) {
+		t.Fatalf("unexpected decoded payload: %s", plain)
 	}
 }

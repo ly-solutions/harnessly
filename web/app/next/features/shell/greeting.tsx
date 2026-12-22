@@ -33,6 +33,8 @@ export interface IGreetingProps {
   stage?: ReactNode;
   /** The greeting that view put in place of the question; null keeps the host's. Its second line may carry links. */
   greeting?: { title: string; sub: ReactNode } | null;
+  /** Where the new chat goes (Harnessly Desktop: the server and the machine), under the question. */
+  where?: ReactNode;
 }
 
 /** The start page (`/`): the question in the middle of the stage, the way to continue a terminal session, the field. */
@@ -45,6 +47,7 @@ const Greeting = ({
   setup = null,
   stage = null,
   greeting = null,
+  where = null,
 }: IGreetingProps) => {
   const { intent } = useAutomationIntent(NEW_CHAT);
   const chip = usePresence(into, INTO_EXIT_MS);
@@ -135,6 +138,7 @@ const Greeting = ({
               : (greeting?.sub ?? t('next.greeting.sub'))}
           </div>
         )}
+        {!intent && where}
         {chip.value && (
           <div className="hx-hello__into" data-state={chip.state}>
             <Icon name="folder" size="sm" />

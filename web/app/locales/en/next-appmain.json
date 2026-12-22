@@ -112,6 +112,7 @@
   "next.appview.elevate.browserRead": "look at the agent's browser",
   "next.appview.elevate.browserDrive": "act in the agent's browser",
   "next.appview.elevate.ai": "ask a model on your limit",
+  "next.appview.elevate.paneOpen": "start, wake or stop a chat",
   "next.appview.elevate.agentsRun": "start the agent in a new chat",
   "next.appview.elevate.secretsPut": "replace your secret",
   "next.appview.elevate.other": "do something dangerous",

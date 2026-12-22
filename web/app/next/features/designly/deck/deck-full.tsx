@@ -18,13 +18,25 @@ export interface IDeckFullProps {
   boards: readonly IDeckBoard[];
   index: number;
   total: number;
+  step?: number;
+  steps?: number;
   thumb: (board: string) => string | null;
   onGo: (index: number) => void;
   onStep: (delta: number) => void;
   onExit: () => void;
 }
 
-const DeckFullscreen = ({ boards, index, total, thumb, onGo, onStep, onExit }: IDeckFullProps) => {
+const DeckFullscreen = ({
+  boards,
+  index,
+  total,
+  step = 0,
+  steps = 0,
+  thumb,
+  onGo,
+  onStep,
+  onExit,
+}: IDeckFullProps) => {
   const [hudOn, setHudOn] = useState(true);
   const [hudHover, setHudHover] = useState(false);
   const [curtain, setCurtain] = useState<TCurtain>(null);
@@ -398,12 +410,17 @@ const DeckFullscreen = ({ boards, index, total, thumb, onGo, onStep, onExit }: I
           wakeHud();
         }}
       >
-        <Tooltip label={t('next.deck.full.keyPrev')} keys={['←']} side={SIDE.top} disabled={index <= 0}>
+        <Tooltip
+          label={t('next.deck.full.keyPrev')}
+          keys={['←']}
+          side={SIDE.top}
+          disabled={index <= 0 && step <= 0}
+        >
           <button
             type="button"
             className="hx-deck-full__hud-btn"
             aria-label={t('next.deck.full.keyPrev')}
-            disabled={index <= 0}
+            disabled={index <= 0 && step <= 0}
             onClick={() => onStep(-1)}
           >
             <Icon name="chevron-left" size="sm" />
@@ -421,19 +438,25 @@ const DeckFullscreen = ({ boards, index, total, thumb, onGo, onStep, onExit }: I
             }}
           >
             {index + 1} / {total}
+            {steps > 0 && (
+              <span className="hx-deck-full__step">
+                {' '}
+                · {step}/{steps}
+              </span>
+            )}
           </button>
         </Tooltip>
         <Tooltip
           label={t('next.deck.full.keyNext')}
           keys={['→']}
           side={SIDE.top}
-          disabled={index >= total - 1}
+          disabled={index >= total - 1 && step >= steps}
         >
           <button
             type="button"
             className="hx-deck-full__hud-btn"
             aria-label={t('next.deck.full.keyNext')}
-            disabled={index >= total - 1}
+            disabled={index >= total - 1 && step >= steps}
             onClick={() => onStep(1)}
           >
             <Icon name="chevron-right" size="sm" />

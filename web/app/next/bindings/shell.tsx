@@ -78,12 +78,15 @@ import { BrowserLoginAskHost } from '@/next/bindings/browser-login-asks';
 import { SecretAskHost } from '@/next/bindings/safe-asks';
 import { useNotices, useTabNoticeCount } from '@/next/bindings/notices';
 import { useDesktopShell } from '@/next/bindings/desktop-shell';
+import { useDesktopPublish, useSharedSidebar } from '@/next/bindings/desktop-publish';
+import DesktopWhere from '@/next/bindings/desktop-where';
 import { useDesktopGateDraft } from '@/next/bindings/desktop-gate-draft';
 import { useTurnSummaries } from '@/next/bindings/turn-summary';
 import SmartNoticeHost, { noticeQuiet } from '@/next/bindings/smart-notice';
 import { setHistoryPerson } from '@/next/stores/notice-history';
 import { ROW_GO } from '@/next/features/search/search-dialog';
 import { SCOPE } from '@/next/features/search/smart-rows';
+import { listenChatHandoff } from '@/next/features/app-views/chat-handoff';
 import { APP_ROW, appSearchGroup } from '@/next/features/search/app-rows';
 import { useInstalledApps } from '@/next/features/app-views/api';
 import { openAppTab } from '@/next/features/app-views/open';
@@ -121,7 +124,7 @@ import Greeting from '@/next/features/shell/greeting';
 import { ApprovalNotice } from './approval-notice';
 import { MachineSetup } from '@/next/bindings/machine-setup';
 import HomeTools, { type IHomeTool } from '@/next/features/shell/home-tools';
-import { PeopleBlock } from '@/next/bindings/asks';
+import { PeopleBlock, type IPeopleShare } from '@/next/bindings/asks';
 import { useShellTabs, wantsNewTab } from '@/next/bindings/tabs';
 import { useShellKeys } from '@/next/bindings/shell-keys';
 import { keepScreensOnPhone, OpenTabContext, TabScopeContext, useTabs, useTopTabs } from '@/next/stores/tabs';
@@ -134,6 +137,8 @@ import {
 } from '@/next/features/shell/screen-machine';
 import { keptBudget } from '@/next/features/shell/kept-budget';
 import { usePhone } from '@/next/ui/use-media';
+import InboxProject from '@/next/features/sidebar/inbox-project';
+import { useFolderPrefs, SIDEBAR_LAYOUT } from '@/next/features/sidebar/folder-prefs';
 import Sidebar from '@/next/features/sidebar/sidebar';
 import { useBuiltInApps } from '@/next/bindings/use-builtin-apps';
 import { useSidebarApps } from '@/next/bindings/use-sidebar-apps';
@@ -385,7 +390,7 @@ const KeptPage = ({
   if (route.kind === ROUTE.app)
     return (
       <AppMainPage
-        key={isSpaceApp(route.id) ? 'spaces' : `${route.id}/${route.object ?? ''}/${route.chat ?? ''}`}
+        key={isSpaceApp(route.id) ? 'spaces' : `${route.id}/${route.object ?? ''}`}
         machine={machine}
         id={route.id}
         object={route.object ?? null}
@@ -828,6 +833,8 @@ const Shell = ({ owner }: IShellProps) => {
   useChatScreen(route);
   // …and keeps its view on the machine, for the person's other devices.
   useChatViewSync(route);
+  // A chat a view asks for from an app's own page (on another screen, say) comes to the page that had the focus last.
+  useEffect(() => listenChatHandoff(), []);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [notifications, setNotifications] = useState<INotificationsState | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -1080,6 +1087,12 @@ const Shell = ({ owner }: IShellProps) => {
       navigate(HOME);
     },
   });
+
+  // Harnessly Desktop's shared sidebar lists this page's chats beside those of its other servers: none of its own here
+  // (it is published below, with the props of the sidebar this page would draw).
+  const sharedSidebar = useSharedSidebar();
+  // «People» of that sidebar: its rows go there as data, their dialog opens here.
+  const [peopleShare, setPeopleShare] = useState<IPeopleShare | null>(null);
 
   useDesktopGateDraft(currentId && isConvId(currentId) ? currentId : null);
 
@@ -1493,6 +1506,7 @@ const Shell = ({ owner }: IShellProps) => {
     [model.active, model.startMachines, pickMachine],
   );
   // A project picked for the next chat that the list no longer has is no pick.
+  const inboxMode = useFolderPrefs().layout === SIDEBAR_LAYOUT.inbox;
   const newChatInto = model.projects?.find((project) => project.id === newChatProject) ?? null;
   const newChatName = newChatInto?.name ?? null;
   const into = useMemo(
@@ -1612,6 +1626,30 @@ const Shell = ({ owner }: IShellProps) => {
       }
     />
   );
+
+  // Harnessly Desktop says where a new chat goes (features/desktop-sidebar/hub-menu.tsx): the machines of this server,
+  // and a pick there is both the machine in front and the next chat's.
+  const desktopMachines = useMemo(
+    () => ({
+      list: model.startMachines,
+      current: startOn,
+      onPick: (id: string) => {
+        newChatMachineStore.set(id);
+        void pickMachine(id);
+      },
+    }),
+    [model.startMachines, startOn, pickMachine],
+  );
+
+  // Under the shared sidebar of Harnessly Desktop the very sidebar above is drawn there, from its props.
+  useDesktopPublish({
+    shared: sharedSidebar,
+    chats: shownChats,
+    projects: model.projects,
+    current: currentId,
+    navigate,
+    sidebar: sharedSidebar ? { ...sidebar.props, people: peopleShare, $machines: desktopMachines } : null,
+  });
 
   // Under the start page's field: where else the window goes.
   const toolOf = (id: string, icon: string, label: string, next: TRoute): IHomeTool => ({
@@ -1829,6 +1867,7 @@ const Shell = ({ owner }: IShellProps) => {
       <SecretAskHost machine={boot.k === 'ready' ? model.active : null} />
       <PdfProgressView />
       <ToastHost />
+      {sharedSidebar && <PeopleBlock machine={noMachines ? null : model.active} onShare={setPeopleShare} />}
       <RolloutBanner />
       <InstallOffer />
       <UpdateBanner available={update.available} onReload={update.reload} onDismiss={update.dismiss} />
@@ -1912,7 +1951,8 @@ const Shell = ({ owner }: IShellProps) => {
     <RailFrame
       drawerOpen={drawerOpen}
       onDrawerChange={setDrawerOpen}
-      sidebar={sidebar}
+      sidebar={sharedSidebar ? null : sidebar}
+      sidebarless={sharedSidebar}
       tabs={tabs.strip}
       aside={
         isSettings ? null : (
@@ -1999,7 +2039,8 @@ const Shell = ({ owner }: IShellProps) => {
             greeting={homeStage.greeting}
             fromChat={screens.before === ROUTE.chat}
             onResume={resumeDialog.show}
-            into={into}
+            into={inboxMode ? null : into}
+            where={<DesktopWhere machines={desktopMachines} />}
             setup={
               <>
                 <ApprovalNotice />
@@ -2012,6 +2053,7 @@ const Shell = ({ owner }: IShellProps) => {
             composer={(hello) => (
               <HomeComposer
                 above={hello}
+                backgroundEnabled={inboxMode}
                 machine={startOn}
                 conversations={model.conversations}
                 projectId={newChatInto?.id ?? null}
@@ -2026,6 +2068,14 @@ const Shell = ({ owner }: IShellProps) => {
                 }}
                 below={
                   <>
+                    {inboxMode && (
+                      <InboxProject
+                        projects={model.projects ?? NO_PROJECTS}
+                        selected={newChatInto}
+                        pick={(id) => newChatProjectStore.set(id)}
+                        create={projectDialog.show}
+                      />
+                    )}
                     <HomeTools tools={homeTools} />
                     <HomeSlots machine={startOn} />
                   </>

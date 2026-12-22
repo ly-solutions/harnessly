@@ -497,7 +497,7 @@ can serve the same build while the machine behind it is down.
 | --- | --- |
 | `RUNTIME_APP_NAME` | the product name the page shows in its titles and brand (default `harnessly`) |
 | `RUNTIME_DESIGN_NAME` | the design tool's name in the page's texts: sidebar, pane, tab, hints (default `Designly`) |
-| `RUNTIME_APP_MARK_URL` | the URL of the product mark the page shows in place of the harnessly one and gives the browser as the tab icon (default: the harnessly mark) |
+| `RUNTIME_APP_MARK_URL` | the URL of the product mark the page shows in place of the harnessly one and gives the browser as the tab icon (default: the harnessly mark). The logo the organization sets in its hub (Settings, «Логотип») goes over it |
 | `RUNTIME_LOCALE` | the API's language, and the page's until a person chooses another or, with this unset, their browser's: `en` (default) or `ru` |
 | `RUNTIME_WEB_FEATURES` | optional parts of the page, comma separated: `chats` (plain chats through an OpenWebUI next to the runtime), `efficiency` (the team report), `vault` (the password safe), `design` (the design library tab of the old panel); none by default. Unknown names, including the retired `next-ui`, are ignored |
 | `RUNTIME_WEB_COPY_FILE` | a JSON file of product copy the page uses instead of its defaults (welcome line, suggested first prompts) |

@@ -69,16 +69,9 @@ export const unsupportedAntigravityCommand = (
   body: Record<string, unknown>,
   bridged = false,
 ): boolean => {
-  const refused = [
-    'rewind',
-    'rewind.undo',
-    'conversation.fork',
-    'conversation.merge',
-    'conversation.apps',
-    'answer',
-  ];
-  // A chat beside its ACP bridge takes model changes, approvals, steering and pictures over it.
-  if (!bridged) refused.push('model', 'decide');
+  const refused = ['rewind', 'rewind.undo', 'conversation.fork', 'conversation.merge', 'conversation.apps'];
+  // A chat beside its ACP bridge takes model changes, approvals, question answers, steering and pictures over it.
+  if (!bridged) refused.push('model', 'decide', 'answer');
   if (refused.includes(op)) return true;
   if (!bridged && ((op === 'send' && body.mode === 'steer') || (op === 'promote' && body.to === 'steer')))
     return true;

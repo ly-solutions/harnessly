@@ -15,6 +15,16 @@ interface IKeyLike {
   isComposing: boolean;
 }
 
+/** A device whose only pointer is the finger, as the browser tells it. */
+export const TOUCH_ONLY_QUERY = '(pointer: coarse) and (not (any-pointer: fine))';
+
+/**
+ * Whether a plain Enter is a new line, as on a phone or a tablet. Never on Windows: Chrome there may report the finger as
+ * the only pointer of a laptop with a touch screen, keyboard and touchpad and all.
+ */
+export const enterIsNewline = (touchOnly: boolean, userAgent: string): boolean =>
+  touchOnly && !/Windows NT/.test(userAgent);
+
 /** What a key press in the field means; null: let the field have it. */
 export const keyAction = (event: IKeyLike, touch: boolean, enterSends = true): TKeyAction | null => {
   if (event.key !== 'Enter' || event.isComposing) return null;

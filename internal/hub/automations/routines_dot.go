@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/ly-solutions/harnessly/internal/hub/dot"
@@ -13,6 +14,15 @@ import (
 )
 
 const dotMachine = ":dot"
+
+var localConnectorIDPattern = regexp.MustCompile(`\bcx[0-9a-f]{12}\b`)
+
+// routineUsesLocalConnector reports whether a routine's prompt relies on a
+// machine-local connector (such as a personal Telegram account), which only
+// exists on the machine where the connector is configured.
+func routineUsesLocalConnector(prompt string) bool {
+	return strings.Contains(prompt, "harnessly connector") || localConnectorIDPattern.MatchString(prompt)
+}
 
 func (s *Service) UseDot(service *dot.Service) { s.dot = service }
 
@@ -143,7 +153,10 @@ func (s *Service) dispatchDotRoutine(ctx, final context.Context, rule Rule, run 
 	if model == "" || strings.EqualFold(model, "default") || strings.EqualFold(model, "auto") {
 		model = ""
 	}
+	machineID := firstNonEmpty(rule.MachineID, rule.Routine.Machine)
+	pinMachine := rule.MachineID != "" || (rule.Routine.Machine != "" && routineUsesLocalConnector(prompt))
 	start := dot.RoutineStart{RunID: run.ID, RuleID: rule.ID, Name: rule.Name, Prompt: prompt, Model: model,
+		MachineID: machineID, PinMachine: pinMachine,
 		Autonomy: autonomy, BudgetUSD: budget, Long: isLong, Workflow: gate.Workflow, ModelChain: gate.ModelChain, EventID: eventID, EventSeq: eventSeq, Revision: rule.UpdatedAt}
 	if w := gate.Workflow; w != nil {
 		if w.Session == "persistent" || w.Session == "partitioned" {

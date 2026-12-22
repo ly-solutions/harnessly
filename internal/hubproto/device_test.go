@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"encoding/base64"
+	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 )
@@ -40,5 +42,50 @@ func TestDeviceDialFromTheShell(t *testing.T) {
 	b, err := ParseDialHeader(h)
 	if err != nil || VerifyDeviceDial(pub, b, "hub.example.com", now) != nil {
 		t.Fatalf("own dial: %v", err)
+	}
+}
+
+// The computer_* contract of Harnessly Desktop: observing needs the screen, acting needs input; the old tools of
+// Freefall and of the Mac agent's executor are not let through.
+func TestComputerToolsGrants(t *testing.T) {
+	for _, name := range []string{"computer_list_apps", "computer_snapshot", "computer_act_status", "computer_cancel", "computer_release"} {
+		if got := DeviceMCPGrant(name); got != GrantScreen || !AnyOSDeviceTool(name) {
+			t.Fatalf("%s: grant %q", name, got)
+		}
+	}
+	for _, name := range []string{"computer_act", "computer_act_append", "computer_click", "computer_type", "computer_acquire"} {
+		if got := DeviceMCPGrant(name); got != GrantInput || !AnyOSDeviceTool(name) {
+			t.Fatalf("%s: grant %q", name, got)
+		}
+	}
+	for _, name := range []string{"computer_task", "computer_task_status", "computer_observe", "computer_stop", "computer_batch", "computer_drive"} {
+		if got := DeviceMCPGrant(name); got != "" || AnyOSDeviceTool(name) {
+			t.Fatalf("%s: grant %q", name, got)
+		}
+	}
+	if AnyOSDeviceTool("chrome_open") || AnyOSDeviceTool("files_read") {
+		t.Fatal("the Mac's own tools are not any-OS")
+	}
+}
+
+func TestInputGrant(t *testing.T) {
+	g := DeviceGrants{Screen: true, Input: true}
+	if !g.Has(GrantInput) || g.Without([]string{GrantInput}).Input || !slices.Contains(g.Names(), GrantInput) {
+		t.Fatalf("input grant: %+v", g)
+	}
+	if !slices.Contains(AllGrants, GrantInput) {
+		t.Fatal("input is not a known right")
+	}
+}
+
+// approval_id leaves the arguments for _meta: the device checks the approved call without it.
+func TestComputerApprovalID(t *testing.T) {
+	args, id := ComputerApprovalID(json.RawMessage(`{"state_id":"st_1","approval_id":"0f3c5a1e-1111-4222-8333-444455556666"}`))
+	if id != "0f3c5a1e-1111-4222-8333-444455556666" || string(args) != `{"state_id":"st_1"}` {
+		t.Fatalf("got %s %q", args, id)
+	}
+	args, id = ComputerApprovalID(json.RawMessage(`{"state_id":"st_1"}`))
+	if id != "" || string(args) != `{"state_id":"st_1"}` {
+		t.Fatalf("got %s %q", args, id)
 	}
 }

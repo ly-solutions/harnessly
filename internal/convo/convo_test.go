@@ -501,6 +501,51 @@ func TestMachineGone(t *testing.T) {
 	}
 }
 
+// a stopped non-resumable tab with a queued message must keep PausedAgentGone across repeated
+// Shell probes and ticks instead of resuming and immediately re-pausing in a rev++ storm.
+func TestStoppedNonResumableDoesNotLoopAgentGone(t *testing.T) {
+	r := newRig(t)
+	r.user("work")
+	r.busy()
+	r.open()
+	r.settle(wire.StateWorking)
+	r.send("m1", "queued task", wire.ModeQueue)
+
+	// Agent exits to shell with no session to resume: state becomes stopped{resumable:false} and queue pauses agent-gone.
+	r.machine.probes["s1"] = Probe{Session: true, Shell: true, Resumable: false}
+	r.tick(time.Second)
+	st := r.state()
+	if st.K != wire.StateStopped || st.Resumable {
+		t.Fatalf("expected stopped non-resumable, got %+v", st)
+	}
+	if q := r.snap().Queue; q.Paused == nil || q.Paused.Reason != wire.PausedAgentGone {
+		t.Fatalf("expected PausedAgentGone, got %+v", q)
+	}
+
+	// Repeated ticks / shell probes must not flip-flop pause/resume or advance Rev.
+	revBefore := r.snap().Agent.Rev
+	evBefore := len(r.events(wire.EvQueueChanged))
+	for i := 0; i < 10; i++ {
+		r.tick(time.Second)
+	}
+	if got := r.snap().Agent.Rev; got != revBefore {
+		t.Fatalf("rev grew during stopped non-resumable ticks: before=%d after=%d", revBefore, got)
+	}
+	if got := len(r.events(wire.EvQueueChanged)); got != evBefore {
+		t.Fatalf("queue_changed events grew during stopped non-resumable ticks: before=%d after=%d", evBefore, got)
+	}
+	if q := r.snap().Queue; q.Paused == nil || q.Paused.Reason != wire.PausedAgentGone {
+		t.Fatalf("pause lost while stopped non-resumable: %+v", q)
+	}
+
+	// Once the agent actually comes back, the pause lifts and the queued message can proceed.
+	r.machine.probes["s1"] = Probe{Session: true, Foreground: true}
+	r.tick(time.Second)
+	if q := r.snap().Queue; q.Paused != nil {
+		t.Fatalf("pause did not lift after agent returned: %+v", q)
+	}
+}
+
 // A closed tab is gone for good: a send is refused.
 func TestClosedTabRefusesSend(t *testing.T) {
 	r := newRig(t)

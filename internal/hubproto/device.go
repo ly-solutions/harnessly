@@ -56,10 +56,13 @@ const (
 	GrantFiles     = "files"
 	GrantApps      = "apps"
 	GrantClipboard = "clipboard"
+	// GrantInput: act in the apps of the computer (computer_act and its sugar). The screen right alone only observes
+	// them (computer_snapshot); Harnessly Desktop's executor (Cua Driver) asks for both (docs: ARKLUAL-8).
+	GrantInput = "input"
 )
 
 // AllGrants in the order the settings show them.
-var AllGrants = []string{GrantScreen, GrantBrowser, GrantFiles, GrantApps, GrantClipboard}
+var AllGrants = []string{GrantScreen, GrantInput, GrantBrowser, GrantFiles, GrantApps, GrantClipboard}
 
 // DeviceTools maps each tool to the right it needs.
 var DeviceTools = map[string]string{
@@ -89,6 +92,7 @@ type DeviceGrants struct {
 	Files     []string `json:"files,omitempty"`
 	Apps      bool     `json:"apps,omitempty"`
 	Clipboard bool     `json:"clipboard,omitempty"`
+	Input     bool     `json:"input,omitempty"`
 }
 
 // Has says whether the right is granted.
@@ -104,6 +108,8 @@ func (g DeviceGrants) Has(name string) bool {
 		return g.Apps
 	case GrantClipboard:
 		return g.Clipboard
+	case GrantInput:
+		return g.Input
 	}
 	return false
 }
@@ -133,6 +139,8 @@ func (g DeviceGrants) Without(names []string) DeviceGrants {
 			g.Apps = false
 		case GrantClipboard:
 			g.Clipboard = false
+		case GrantInput:
+			g.Input = false
 		}
 	}
 	return g

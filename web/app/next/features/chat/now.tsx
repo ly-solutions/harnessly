@@ -3,6 +3,7 @@
 // instead of failing, and says so.
 import { createContext, useContext, useEffect, useState } from 'react';
 import type { Entry, Ms, Now, TurnWait } from '@/next/features/chat/types';
+import Md from '@/next/features/chat/md';
 import { tailThought } from '@/next/features/chat/now-thought';
 import Icon from '@/next/ui/icon';
 import { t } from '@/next/i18n';
@@ -69,6 +70,8 @@ const NowBlock = ({ now, startedAt, wait, machineName, steps = null }: INowBlock
   );
   const command = paused ? null : (now?.action?.command ?? null);
   const thought = paused ? null : tailThought(now?.thought, steps);
+  const starting = !paused && !now?.action && !thought && !reply;
+  const hasSteps = (steps?.length ?? 0) > 0;
   return (
     <div
       className="hx-now"
@@ -76,23 +79,29 @@ const NowBlock = ({ now, startedAt, wait, machineName, steps = null }: INowBlock
       data-continued={continued || undefined}
       role="status"
     >
-      <div className="hx-now__rail">
-        {thought && (
-          <div className="hx-now__think">
-            <Icon name="lightbulb" size="sm" />
-            <span>{thought}</span>
+      {!starting && (
+        <div className="hx-now__rail" data-connected={hasSteps || undefined}>
+          {thought && (
+            <div className="hx-now__think">
+              <Icon name="lightbulb" size="sm" />
+              <div className="hx-think__body">
+                <Md md={thought} />
+              </div>
+            </div>
+          )}
+          <div className="hx-now__step">
+            <span className="hx-now__spin" />
+            <span className="hx-now__label">{label}</span>
+            {command && <code className="hx-now__detail">{command}</code>}
           </div>
-        )}
-        <div className="hx-now__step">
-          <span className="hx-now__spin" />
-          <span className="hx-now__label">{label}</span>
-          {command && <code className="hx-now__detail">{command}</code>}
+          {reply && <p className="hx-now__reply">{reply}</p>}
         </div>
-        {reply && <p className="hx-now__reply">{reply}</p>}
-      </div>
+      )}
       <div className="hx-now__status">
         <span className="hx-now__star">✻</span>
-        <span className="hx-now__word">{word}</span>
+        <span className={starting ? 'hx-now__word hx-now__word--shine' : 'hx-now__word'}>
+          {starting ? t('next.now.starting') : word}
+        </span>
         <span className="hx-now__time">
           {machineWait
             ? t('next.now.machineSilent', { machine: machineName })

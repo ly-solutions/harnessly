@@ -29,6 +29,8 @@ export interface ShellApi {
   links(org: string): Promise<OrgLinks>;
   /** Replaces them (an empty object clears); only the organization's admin may. Resolves with what the hub kept. */
   setLinks(org: string, value: OrgLinks): Promise<OrgLinks>;
+  /** Sets the organization's logo, a data: address of a PNG; '' takes it off. Only the organization's admin may. */
+  setMark(org: string, value: string): Promise<void>;
   /** The screen «Возможности»: every part of the hub that is on or off, and where each is set (the organization's admin). */
   capabilities(org: string): Promise<CapabilitiesResponse>;
   /**

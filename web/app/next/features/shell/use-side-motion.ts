@@ -50,7 +50,12 @@ const currentShift = (body: HTMLElement): number => {
  * A toggle in the middle of a slide starts from where the edge is now. Reduced motion and the phone's drawer (own
  * motion) skip it.
  */
-const useSideMotion = ({ app, main, body, strip }: ISideMotionRefs, rail: boolean): void => {
+const useSideMotion = (
+  { app, main, body, strip }: ISideMotionRefs,
+  rail: boolean,
+  /** The width the person gave the open sidebar: the columns' difference is taken again when it changes. */
+  width: number | null = null,
+): void => {
   const previous = useRef(rail);
   const running = useRef<Animation[]>([]);
   // The columns' difference, read after the paint: read in the toggle's layout effect, it restyled the page
@@ -63,7 +68,7 @@ const useSideMotion = ({ app, main, body, strip }: ISideMotionRefs, rail: boolea
       spanRef.current = spanOf(appEl);
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [app]);
+  }, [app, width]);
 
   useLayoutEffect(() => {
     if (previous.current === rail) return;

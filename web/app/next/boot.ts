@@ -12,6 +12,7 @@ import {
   renewThisComputer,
 } from '@/next/offline/this-computer';
 import { startPrefsSync } from '@/next/stores/synced-prefs';
+import { startDesktopAppearance } from '@/next/stores/desktop-appearance';
 import { useSyncExternalStore } from 'react';
 import { pageClock } from '@/next/core/clock';
 import { getPage } from '@/next/core/net/http';
@@ -308,6 +309,8 @@ export function bootNext(o: BootOptions = {}): Promise<BootState> {
     setMeSource(o.me ?? httpMeSource());
     // The person's choices kept in the browser follow the settings from here (stores/synced-prefs.ts).
     initialPrefsPending.set(true);
+    // Harnessly Desktop keeps the look in the app, not in the settings (stores/desktop-appearance.ts).
+    startDesktopAppearance();
     startPrefsSync();
     if (gone()) return bootStore.get();
     // what the last page read of the person draws now, the live answers replace it when they come.

@@ -47,6 +47,7 @@ const NAV_GROUPS: readonly { id: string; titleKey: string | null; items: readonl
     items: [
       { id: 'look', icon: 'palette' },
       { id: 'notifications', icon: 'bell' },
+      { id: 'desktop', icon: 'app-window' },
     ],
   },
   {

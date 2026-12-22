@@ -1237,6 +1237,7 @@ export const useSiteStage = ({
         have?.label === ctx?.label &&
         have?.text === ctx?.text &&
         have?.selected === ctx?.selected &&
+        have?.tpl === ctx?.tpl &&
         have?.block === ctx?.block
           ? have
           : ctx && { ...ctx, selected: ctx.selected === true },

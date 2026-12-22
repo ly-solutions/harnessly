@@ -437,6 +437,9 @@ func (s *Service) DispatchQueued(ctx context.Context) error {
 		for i, route := range routes {
 			step := chainSteps[i]
 			machineID = s.connectedMachineMatching(ctx, r.UserID, preferred, func(id string) (float64, bool) {
+				if spec.PinMachine && spec.MachineID != "" && id != spec.MachineID {
+					return 0, false
+				}
 				state, ok := providerStates[id]
 				needCatalog := len(spec.ModelChain) > 0 || limited(spec.Workflow)
 				if !ok || needCatalog && !state.probedCatalog {
@@ -454,7 +457,7 @@ func (s *Service) DispatchQueued(ctx context.Context) error {
 				if holds[holdKey{id, route}] || holds[holdKey{"", route}] || holds[holdKey{id, provider}] || holds[holdKey{"", provider}] {
 					return 0, false
 				}
-				if id == r.MachineID && r.RecoverAt == 0 && (route == "claude" || !isRouteError(r.Error)) {
+				if id == r.MachineID && r.RecoverAt == 0 && !(spec.PinMachine && spec.MachineID == id) && (route == "claude" || !isRouteError(r.Error)) {
 					return 0, false
 				}
 				switch route {
@@ -612,6 +615,9 @@ func (s *Service) startRunOnMachine(ctx context.Context, run WorkerRun, machineI
 	} else if run.TriggerKind == triggerRoutine {
 		routine, prompt, err = s.routinePrompt(ctx, run)
 		if err != nil && err.Error() == "source_unavailable" {
+			if ok, e := s.retryScopedPreflight(ctx, run, tokHash, "source_unavailable"); ok || e != nil {
+				return e
+			}
 			return s.retryWorker(ctx, run, tokHash, "source_unavailable")
 		}
 		if err != nil {
@@ -777,7 +783,7 @@ func (s *Service) startRunOnMachine(ctx context.Context, run WorkerRun, machineI
 	}
 	raw, err := s.d.Links.Do(ctx, machineID, op, params, startTimeout)
 	if err != nil {
-		code := workerRetryCode(err.Error())
+		code := startRetryCode(err)
 		if errors.Is(err, httpx.ErrMachineOffline) || errors.Is(err, context.DeadlineExceeded) {
 			code = "machine_timeout"
 		}
@@ -794,8 +800,7 @@ func (s *Service) startRunOnMachine(ctx context.Context, run WorkerRun, machineI
 			if err := s.holdProvider(ctx, run, tokHash, code, retryAfter(err.Error(), s.d.Now())); err != nil {
 				return err
 			}
-			var remote *hubproto.Error
-			if errors.As(err, &remote) && remote.Code == hubproto.CodeNoLogin {
+			if isNegativeStartAck(err, code) {
 				if ok, e := s.retryScopedPreflight(ctx, run, tokHash, code); ok || e != nil {
 					return e
 				}

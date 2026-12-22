@@ -1,9 +1,18 @@
-// The harnessly mark (public/logo.svg) drawn inline, so it shows at once and in every place without a request.
+// The product's mark: the organization's or the installation's own (markUrl), else harnessly's (public/logo.svg) drawn
+// inline, so it shows at once and in every place without a request.
+import { appConfig } from '@/platform/config';
+
 interface ILogoProps {
   className: string;
 }
 
-const Logo = ({ className }: ILogoProps) => (
+const Logo = ({ className }: ILogoProps) => {
+  const { markUrl } = appConfig();
+  if (markUrl) return <img className={className} src={markUrl} alt="" aria-hidden="true" />;
+  return <HarnesslyLogo className={className} />;
+};
+
+const HarnesslyLogo = ({ className }: ILogoProps) => (
   <svg className={className} viewBox="0 0 1024 1024" aria-hidden="true">
     <rect width="1024" height="1024" rx="224" fill="#0B0D10" />
     <path

@@ -147,4 +147,5 @@ import '@/next/styles/routines.css';
 import '@/next/styles/tour.css';
 import '@/next/styles/motion.css';
 import '@/next/styles/header.css';
+import '@/next/styles/live-session.css';
 import '@/next/styles/looks.css';

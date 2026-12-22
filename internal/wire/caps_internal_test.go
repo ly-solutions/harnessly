@@ -195,7 +195,7 @@ func TestAppsAtGoesOnlyToAPageThatReadsIt(t *testing.T) {
 	}
 	// Every older form of the page that has the caps before this one is in the hub's list.
 	last := olderCaps[len(olderCaps)-1]
-	if !last.MachineInfo || !last.Antigravity || !last.RunsIn || last.DesignKey {
+	if !last.MachineInfo || !last.Antigravity || !last.RunsIn || !last.DesignKey || last.ProjectRemoved {
 		t.Fatalf("the newest older form: %+v", last)
 	}
 	b, err := Marshal(EvFrame{Ch: ChannelMachine, Seq: 1, E: old})
@@ -284,5 +284,17 @@ func TestRunsInCap(t *testing.T) {
 	}
 	if got := snapshotFor(SnapshotFrame{Convs: convs}, AllCaps); got.Convs != convs {
 		t.Fatal("a page with the cap gets the snapshot as it is")
+	}
+}
+
+// A page that does not read project_removed gets the removal of a conversation it does not hold, at the same seq.
+func TestAPageWithoutProjectRemovedGetsAnEventItReads(t *testing.T) {
+	ev := ProjectRemovedEv{ID: "prj-1"}
+	old, changed := eventFor(ev, olderCaps[len(olderCaps)-1])
+	if gone, ok := old.(ConversationRemovedEv); !changed || !ok || gone.ID != "tab-prj-1" {
+		t.Fatalf("an older page got %+v (%v)", old, changed)
+	}
+	if _, changed := eventFor(ev, AllCaps); changed {
+		t.Fatal("a page that reads the event got another one")
 	}
 }

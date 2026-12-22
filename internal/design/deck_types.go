@@ -122,6 +122,15 @@ func DeckNotesSeconds(words int) int {
 }
 
 // DeckSlide is a slide as the deck answers it: the board's page with its notes.
+// DeckStepInfo describes one reveal step group on a slide (elements sharing the same data-step="N").
+type DeckStepInfo struct {
+	N      int    `json:"n"`
+	Label  string `json:"label,omitempty"`
+	Motion string `json:"motion,omitempty"`
+	Count  int    `json:"count,omitempty"`
+}
+
+// DeckSlide is one slide in the deck's state.
 type DeckSlide struct {
 	// ID is the page's id (meta/pages/<id>.json), the key of its notes and comments.
 	ID    string `json:"id"`
@@ -139,6 +148,10 @@ type DeckSlide struct {
 	// Blank: the board has nothing on it yet (the template's empty <main class="board">) — the agent has made the page
 	// but not drawn the slide.
 	Blank bool `json:"blank"`
+	// Steps are the sorted unique data-step groups on this slide, for the expandable strip tree and preview.
+	Steps []DeckStepInfo `json:"steps,omitempty"`
+	// Transition is the slide's optional data-transition ("fade", "slide", "zoom", "lift", "none").
+	Transition string `json:"transition,omitempty"`
 }
 
 // DeckPerson is who wrote or resolved something.

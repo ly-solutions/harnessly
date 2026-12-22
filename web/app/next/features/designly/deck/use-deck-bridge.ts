@@ -10,6 +10,7 @@ import {
   type TDeckHostMessage,
 } from '@/next/features/designly/deck/bridge';
 import type { IImageAct } from '@/next/features/designly/image-gen/image-act';
+import { frameFailure } from '@/next/features/designly/frame-retry';
 import { readBridgeMessage } from '@/next/features/designly/page-bridge';
 
 /** The keys the board hands to the deck, as `KeyboardEvent.key`. */
@@ -86,8 +87,14 @@ export const useDeckBridge = (
   onImage?: (message: 'hello' | IImageAct) => void,
   /** A link of the slide to another page of the deck (page-link.ts): the host turns to that slide. */
   onLink?: (go: IPageGo) => void,
+  /** The slide's script asked the host to reload its frame (`tk:reload`, HRN-1395 / HRN-2220) or hub returned ServeReload. */
+  onReload?: () => void,
+  /** The slide's script finished initialising (`tk:lib-ready`): re-send deck mode so late loads never stay blank. */
+  onLibReady?: () => void,
 ): IDeckBridge => {
   const link = useEffectEvent((go: IPageGo) => onLink?.(go));
+  const reload = useEffectEvent(() => onReload?.());
+  const libReady = useEffectEvent(() => onLibReady?.());
   const take = useEffectEvent(onMessage);
   const image = useEffectEvent((message: 'hello' | IImageAct) => onImage?.(message));
   const key = useEffectEvent(onKey);
@@ -99,6 +106,10 @@ export const useDeckBridge = (
     const listen = (event: MessageEvent) => {
       const win = frame.current?.contentWindow;
       if (!win || event.source !== win) return;
+      if (frameFailure(event.data) !== null) {
+        reload();
+        return;
+      }
       const go = readPageGo(event.data);
       if (go) {
         link(go);
@@ -115,8 +126,10 @@ export const useDeckBridge = (
         return;
       }
       const said = readBridgeMessage(event.data);
+      if (said?.k === 'lib-ready') libReady();
       if (said?.k === 'images-hello') image('hello');
       if (said?.k === 'image-act') image(said.act);
+      if (said?.k === 'reload') reload();
     };
     window.addEventListener('message', listen);
     return () => window.removeEventListener('message', listen);

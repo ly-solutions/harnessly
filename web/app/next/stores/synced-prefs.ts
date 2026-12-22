@@ -7,7 +7,8 @@
 // - a store's write (next/core/pref-write.ts) goes to the settings; refused, the browser gets the settings' value back.
 //
 // What a device has of its own stays out: the microphone, the sizes of the panels, what is folded, the open tabs. The
-// notices and their switches have their own database (stores/notices-sync.ts).
+// notices and their switches have their own database (stores/notices-sync.ts). Harnessly Desktop keeps the look (the
+// theme, the palette, the looks) in the app itself (stores/desktop-appearance.ts): in it those keys stay out too.
 import { meStore, patchSettings, type PrefsSettings } from '@/next/stores/me';
 import { PREF_WRITE_EVENT } from '@/next/core/pref-write';
 import { toast } from '@/next/ui/toast';
@@ -35,11 +36,19 @@ export const SYNCED_PREFS = [
   'hx-looks',
   'hx-widgets',
   'hx-folders',
+  'hx-inbox',
   'hx.picker.quick',
 ] as const;
 export type TSyncedPref = (typeof SYNCED_PREFS)[number];
 
-const isSynced = (key: string): key is TSyncedPref => (SYNCED_PREFS as readonly string[]).includes(key);
+/** Keys this page keeps elsewhere than the settings (Harnessly Desktop's own look): never read from nor written to them. */
+const keptElsewhere = new Set<string>();
+export const keepPrefsElsewhere = (keys: readonly TSyncedPref[]): void => {
+  for (const key of keys) keptElsewhere.add(key);
+};
+
+const isSynced = (key: string): key is TSyncedPref =>
+  (SYNCED_PREFS as readonly string[]).includes(key) && !keptElsewhere.has(key);
 
 export type TLocalPrefs = Readonly<Partial<Record<TSyncedPref, string | null>>>;
 
@@ -50,10 +59,15 @@ export type TSyncPlan =
   | { k: 'apply'; writes: Partial<Record<TSyncedPref, string | null>> };
 
 /** What a page does with the settings' choices and its browser's: pure, for the tests. */
-export const planSync = (prefs: PrefsSettings, local: TLocalPrefs): TSyncPlan => {
+export const planSync = (
+  prefs: PrefsSettings,
+  local: TLocalPrefs,
+  skip: ReadonlySet<string> = keptElsewhere,
+): TSyncPlan => {
   if (!prefs.synced) {
     const values: Record<string, string> = {};
     for (const key of SYNCED_PREFS) {
+      if (skip.has(key)) continue;
       const value = local[key];
       if (typeof value === 'string') values[key] = value;
     }
@@ -61,6 +75,7 @@ export const planSync = (prefs: PrefsSettings, local: TLocalPrefs): TSyncPlan =>
   }
   const writes: Partial<Record<TSyncedPref, string | null>> = {};
   for (const key of SYNCED_PREFS) {
+    if (skip.has(key)) continue;
     const want = prefs.values[key] ?? null;
     if ((local[key] ?? null) !== want) writes[key] = want;
   }
@@ -76,7 +91,7 @@ const voiceRecord = (): Record<string, unknown> => {
   }
 };
 
-const readLocal = (key: TSyncedPref): string | null => {
+export const readLocal = (key: TSyncedPref): string | null => {
   try {
     if (key !== VOICE_LANG) return window.localStorage.getItem(key);
     const lang = voiceRecord().lang;
@@ -87,7 +102,7 @@ const readLocal = (key: TSyncedPref): string | null => {
 };
 
 /** The browser's value set without its store's setter (no echo back), the store told by a storage event. */
-const writeLocal = (key: TSyncedPref, value: string | null): void => {
+export const writeLocal = (key: TSyncedPref, value: string | null): void => {
   try {
     const storageKey = key === VOICE_LANG ? VOICE_KEY : key;
     if (key === VOICE_LANG) {

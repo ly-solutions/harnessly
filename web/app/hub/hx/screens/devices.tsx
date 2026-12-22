@@ -35,13 +35,18 @@ const useDeviceShell = (): INativeShell | null | undefined => {
 };
 
 const RIGHTS: [keyof DeviceGrants, string, string][] = [
-  ['screen', 'Экран', 'снимок экрана'],
+  ['screen', 'Экран', 'снимок экрана, окна приложений'],
+  ['input', 'Ввод', 'щёлкать и печатать в приложениях'],
   ['browser', 'Браузер', 'открыть сайт'],
   ['files', 'Папки', 'читать выбранные папки'],
   ['apps', 'Приложения', 'открыть приложение'],
   ['clipboard', 'Буфер обмена', 'прочитать и записать'],
 ];
 const rightName = (r: string) => RIGHTS.find(([k]) => k === r)?.[1] ?? r;
+// The rights of computer use (the screen, apps and the clipboard) are hidden until its next executor arrives
+// (docs/computer-policy-reference.md): the hub keeps them as they are, the page neither shows nor changes them.
+const HIDDEN_RIGHTS = new Set<string>(['screen', 'apps', 'clipboard']);
+const shownRight = (r: string) => !HIDDEN_RIGHTS.has(r);
 
 const LINK_STATE: Record<string, string> = {
   off: 'выключена',
@@ -280,8 +285,10 @@ export const Devices = ({ api }: { api: Api }) => {
                   </td>
                   <td className="mut">{statusText}</td>
                   <td>
-                    {d.rights.length === 0 && <span className="mut">ничего не разрешено</span>}
-                    {d.rights.map((r) => (
+                    {d.rights.filter(shownRight).length === 0 && (
+                      <span className="mut">ничего не разрешено</span>
+                    )}
+                    {d.rights.filter(shownRight).map((r) => (
                       <span
                         key={r}
                         style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginRight: 10 }}
@@ -303,10 +310,10 @@ export const Devices = ({ api }: { api: Api }) => {
                         </Btn>
                       </span>
                     ))}
-                    {d.pending?.length ? (
+                    {d.pending?.some(shownRight) ? (
                       <div className="mut sm">
                         Забрано, компьютер узнает при следующем подключении:{' '}
-                        {d.pending.map(rightName).join(', ')}
+                        {d.pending.filter(shownRight).map(rightName).join(', ')}
                       </div>
                     ) : null}
                   </td>
@@ -363,7 +370,7 @@ const LocalRights = ({
   onFolder: () => void;
 }) => {
   const g = local.grants;
-  const flip = (k: 'screen' | 'browser' | 'apps' | 'clipboard') => onSet({ ...g, [k]: !g[k] });
+  const flip = (k: 'screen' | 'input' | 'browser' | 'apps' | 'clipboard') => onSet({ ...g, [k]: !g[k] });
   const diag = diagnoseConnection(local, here);
   return (
     <>
@@ -400,13 +407,13 @@ const LocalRights = ({
           </Btn>
         </div>
       </div>
-      {RIGHTS.filter(([k]) => k !== 'files').map(([k, name, d]) => (
+      {RIGHTS.filter(([k]) => k !== 'files' && shownRight(k)).map(([k, name, d]) => (
         <label key={k} style={{ display: 'flex', gap: 8, alignItems: 'center', margin: '4px 0' }}>
           <input
             type="checkbox"
             checked={!!g[k]}
             disabled={busy === 'grants'}
-            onChange={() => flip(k as 'screen' | 'browser' | 'apps' | 'clipboard')}
+            onChange={() => flip(k as 'screen' | 'input' | 'browser' | 'apps' | 'clipboard')}
           />
           <span>{name}</span>
           <span className="mut sm">{d}</span>

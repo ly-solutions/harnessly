@@ -488,6 +488,8 @@
       if (prev.props !== next.props && next.props !== null) window.__dcUpdate(name, 'props', next.props, false);
       if (prev.js !== next.js) window.__dcUpdate(name, 'js', next.js, false);
       if (prev.template !== next.template || prev.js !== next.js) window.__dcUpdate(name, 'html', next.template, false);
+      var dcRoot = document.getElementById('dc-root');
+      if (dcRoot && dcRoot.childNodes.length === 0) return false;
       lastBoard = next;
       return true;
     });
@@ -2531,17 +2533,32 @@
       return tag.charAt(1) === '/' ? '</' + lower + '>' : '<' + lower + '>';
     });
   }
-  function deckSteps() {
-    var most = 0;
+  function deckStepValues() {
+    var seen = Object.create(null);
+    var list = [];
     Array.prototype.forEach.call(document.querySelectorAll('#dc-root [data-step]'), function (el) {
-      var n = Number(el.getAttribute('data-step'));
-      if (isFinite(n) && n > most) most = Math.min(200, Math.floor(n));
+      var n = Math.floor(Number(el.getAttribute('data-step')));
+      if (!isFinite(n) || n <= 0) return;
+      if (n > 200) n = 200;
+      if (!seen[n]) { seen[n] = true; list.push(n); }
     });
-    return most;
+    list.sort(function (a, b) { return a - b; });
+    return list;
+  }
+  function deckSteps() {
+    return deckStepValues().length;
+  }
+  function deckTransition() {
+    var el = document.querySelector('#dc-root [data-transition]') || document.querySelector('[data-transition]');
+    var val = el ? String(el.getAttribute('data-transition') || '').trim().toLowerCase() : '';
+    return /^(fade|slide|zoom|lift|none)$/.test(val) ? val : '';
   }
   function deckApplySteps() {
+    var vals = deckStepValues();
+    var limit = deckStep === null ? Infinity : (deckStep <= 0 ? 0 : (vals[Math.min(deckStep, vals.length) - 1] || 0));
     Array.prototype.forEach.call(document.querySelectorAll('#dc-root [data-step]'), function (el) {
-      var on = deckStep === null || Number(el.getAttribute('data-step')) <= deckStep;
+      var n = Math.floor(Number(el.getAttribute('data-step')));
+      var on = deckStep === null || !isFinite(n) || n <= 0 || n <= limit;
       if (on && !el.hasAttribute('data-step-on')) el.setAttribute('data-step-on', '');
       if (!on && el.hasAttribute('data-step-on')) el.removeAttribute('data-step-on');
     });
@@ -2600,21 +2617,40 @@
         return '';
       });
     }
-    return Promise.all(waits).then(function () {
-      return new Promise(function (done) { requestAnimationFrame(function () { requestAnimationFrame(done); }); });
+    var allSettled = Promise.race([
+      Promise.all(waits),
+      new Promise(function (done) { setTimeout(done, 1200); }),
+    ]);
+    return allSettled.then(function () {
+      return new Promise(function (done) {
+        var settled = false;
+        var finish = function () {
+          if (settled) return;
+          settled = true;
+          clearTimeout(fallback);
+          done();
+        };
+        // Hidden prewarmed iframes throttle rAF in Chromium/Safari; cap the wait so tk:deck-ready always fires.
+        var fallback = setTimeout(finish, 150);
+        requestAnimationFrame(function () { requestAnimationFrame(finish); });
+      });
     });
   }
   function deckTellReady() {
     var message = { type: 'tk:deck-ready', w: innerWidth, h: innerHeight, steps: deckSteps() };
+    var tr = deckTransition();
+    if (tr) message.transition = tr;
     var signature = JSON.stringify(message);
     if (signature === deckReady) return;
     var drawn = deckDrawn();
     // Nothing drawn yet: the engine's first render is on its way, and its change calls deckRefresh again.
     if (drawn === null) return;
-    deckReady = signature;
     var turn = ++deckDrawnTurn;
     drawn.then(function () {
-      if (deckOn && turn === deckDrawnTurn) tellDeck(message);
+      if (deckOn && turn === deckDrawnTurn) {
+        deckReady = signature;
+        tellDeck(message);
+      }
     });
   }
   // The engine draws again on every change of the board: marks and steps are put back, the size and steps told again.
@@ -2634,17 +2670,37 @@
       + 'html[data-tk-deck-drag] *{cursor:grabbing !important;user-select:none !important}'
       + '[data-tk-deck-text][contenteditable="true"]{outline:none;-webkit-user-modify:read-write}'
       + '[data-tk-deck-text][contenteditable="true"]:focus{background:rgba(123,97,255,.07);box-shadow:0 0 0 .5cqw rgba(123,97,255,.07);border-radius:.4cqw}';
-    if (deckMode !== 'edit' && deckStep !== null) css += '[data-step]:not([data-step-on]){opacity:.18;transition:opacity 400ms ease}[data-step]{transition:opacity 400ms ease}';
-    if (deckMode !== 'edit') css += '@keyframes tk-m-rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}'
-      + '@keyframes tk-m-fade{from{opacity:0}to{opacity:1}}'
-      + '@keyframes tk-m-scale{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:none}}'
-      + '[data-motion="rise"]{animation:tk-m-rise 520ms cubic-bezier(.16,1,.3,1) both}'
-      + '[data-motion="fade"]{animation:tk-m-fade 460ms ease both}'
-      + '[data-motion="scale"]{animation:tk-m-scale 520ms cubic-bezier(.16,1,.3,1) both}'
-      + '[data-motion][data-delay="1"]{animation-delay:110ms}[data-motion][data-delay="2"]{animation-delay:220ms}[data-motion][data-delay="3"]{animation-delay:330ms}'
-      + '@media print,[data-tk-print]{[data-motion],[data-step]{animation:none !important;transition:none !important;opacity:1 !important;transform:none !important}}'
-      + '@media (prefers-reduced-motion:reduce){[data-motion]{animation:none !important;opacity:1 !important;transform:none !important}}';
-    if (deckMode !== 'edit') css += 'html,body{cursor:default}';
+    if (deckStep !== null) css += '[data-step]:not([data-step-on]){opacity:0 !important;visibility:hidden !important;pointer-events:none !important;animation:none !important;transition:opacity 240ms ease,visibility 0s linear 240ms}'
+      + '[data-step][data-step-on]{visibility:visible;transition:opacity 360ms cubic-bezier(.16,1,.3,1)}';
+    if (deckMode !== 'edit' || deckStep !== null) {
+      css += '@keyframes tk-m-rise{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}'
+        + '@keyframes tk-m-fade{from{opacity:0}to{opacity:1}}'
+        + '@keyframes tk-m-scale{from{opacity:0;transform:scale(.94)}to{opacity:1;transform:none}}'
+        + '@keyframes tk-m-left{from{opacity:0;transform:translateX(-22px)}to{opacity:1;transform:none}}'
+        + '@keyframes tk-m-right{from{opacity:0;transform:translateX(22px)}to{opacity:1;transform:none}}'
+        + '@keyframes tk-m-zoom{from{opacity:0;transform:scale(.86)}to{opacity:1;transform:none}}'
+        + '@keyframes tk-m-blur{from{opacity:0;filter:blur(8px);transform:translateY(6px)}to{opacity:1;filter:none;transform:none}}'
+        + '[data-step][data-step-on][data-motion="rise"]{animation:tk-m-rise 500ms cubic-bezier(.16,1,.3,1) both}'
+        + '[data-step][data-step-on][data-motion="fade"]{animation:tk-m-fade 420ms ease both}'
+        + '[data-step][data-step-on][data-motion="scale"]{animation:tk-m-scale 480ms cubic-bezier(.16,1,.3,1) both}'
+        + '[data-step][data-step-on][data-motion="left"]{animation:tk-m-left 480ms cubic-bezier(.16,1,.3,1) both}'
+        + '[data-step][data-step-on][data-motion="right"]{animation:tk-m-right 480ms cubic-bezier(.16,1,.3,1) both}'
+        + '[data-step][data-step-on][data-motion="zoom"]{animation:tk-m-zoom 480ms cubic-bezier(.16,1,.3,1) both}'
+        + '[data-step][data-step-on][data-motion="blur"]{animation:tk-m-blur 520ms cubic-bezier(.16,1,.3,1) both}'
+        + '[data-motion][data-delay="1"]{animation-delay:110ms}[data-motion][data-delay="2"]{animation-delay:220ms}[data-motion][data-delay="3"]{animation-delay:330ms}'
+        + '@media print,[data-tk-print]{[data-motion],[data-step]{animation:none !important;transition:none !important;opacity:1 !important;visibility:visible !important;pointer-events:auto !important;transform:none !important;filter:none !important}}'
+        + '@media (prefers-reduced-motion:reduce){[data-motion],[data-step]{animation:none !important;transition:none !important;transform:none !important;filter:none !important}[data-motion]:not([data-step]){opacity:1 !important}}';
+    }
+    if (deckMode !== 'edit') {
+      css += '[data-motion="rise"]:not([data-step]){animation:tk-m-rise 520ms cubic-bezier(.16,1,.3,1) both}'
+        + '[data-motion="fade"]:not([data-step]){animation:tk-m-fade 460ms ease both}'
+        + '[data-motion="scale"]:not([data-step]){animation:tk-m-scale 520ms cubic-bezier(.16,1,.3,1) both}'
+        + '[data-motion="left"]:not([data-step]){animation:tk-m-left 520ms cubic-bezier(.16,1,.3,1) both}'
+        + '[data-motion="right"]:not([data-step]){animation:tk-m-right 520ms cubic-bezier(.16,1,.3,1) both}'
+        + '[data-motion="zoom"]:not([data-step]){animation:tk-m-zoom 520ms cubic-bezier(.16,1,.3,1) both}'
+        + '[data-motion="blur"]:not([data-step]){animation:tk-m-blur 560ms cubic-bezier(.16,1,.3,1) both}'
+        + 'html,body{cursor:default}';
+    }
     if (!deckCss) {
       deckCss = document.createElement('style');
       deckCss.setAttribute('data-tk-library-mark', '');
@@ -2670,7 +2726,7 @@
       deckMark();
       return;
     }
-    if (deckMode !== mode) { deckLeave(true); deckStep = null; }
+    if (!deckOn || deckMode !== mode) { deckLeave(true); deckStep = mode === 'edit' ? null : 0; }
     deckOn = true;
     deckMode = mode;
     document.documentElement.setAttribute('data-tk-deck', mode);
@@ -2950,8 +3006,8 @@
       return;
     }
     if (!deckOn) return;
-    if (data.type === 'tk:deck-step' && typeof data.n === 'number' && isFinite(data.n)) {
-      deckStep = Math.max(0, Math.floor(data.n));
+    if (data.type === 'tk:deck-step' && (data.n === null || (typeof data.n === 'number' && isFinite(data.n)))) {
+      deckStep = data.n === null ? null : Math.max(0, Math.floor(data.n));
       deckStyle();
       deckApplySteps();
     }

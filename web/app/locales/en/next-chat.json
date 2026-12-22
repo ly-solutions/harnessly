@@ -168,7 +168,7 @@
   "next.now.retrying": "Retrying request",
   "next.now.attempt": "{cause} · attempt {attempt}/{total}",
   "next.now.compactTimeout": "Context compaction timed out",
-  "next.now.starting": "Thinking it over",
+  "next.now.starting": "Thinking",
   "next.now.stopHint": "⌃C — stop",
   "next.now.waitMachine": "Waiting for the machine",
   "next.now.waitMachineLabel": "Continues when the machine is back",
@@ -274,6 +274,7 @@
   "next.work.folded": "Worked {time} · {actions}",
   "next.work.thought": "Thought for {time}",
   "next.work.loading": "Loading the steps",
+  "next.work.syncing": "Loading reply…",
   "next.work.actions": {
     "one": "{n} action",
     "other": "{n} actions"
@@ -432,7 +433,7 @@
   "next.composer.sendNow": "Now",
   "next.composer.sendNowTip": "Straight into the turn — the agent reads it after its current step",
   "next.message.handed": "In the agent’s turn",
-  "next.message.deliveredToAgent": "Delivered to the agent",
+  "next.message.deliveredToAgent": "Delivered · waiting for the agent’s next step",
   "next.message.steerRead": "Read by the agent mid-turn",
   "next.modelSwitch.label": "Model",
   "next.modelSwitch.fromTo": "{from} → {to}",

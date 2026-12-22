@@ -98,6 +98,7 @@ interface IGuestFrame {
   /** The board said `ready` and how many steps it has. */
   said: boolean;
   steps: number;
+  transition?: string;
 }
 
 const freshFrame = (src: string): IGuestFrame => ({
@@ -157,6 +158,7 @@ const DeckGuest = ({
   // The slide whose frame is on screen: the one that was there stays until the frame of the slide turned to is drawn.
   const [shownSrc, setShownSrc] = useState<string | null>(null);
   const [step, setStep] = useState(0);
+  const [navDir, setNavDir] = useState<'next' | 'prev'>('next');
   const wantLast = useRef(false);
   const [videoSlide, setVideoSlide] = useState<string | null>(null);
 
@@ -215,6 +217,7 @@ const DeckGuest = ({
   const go = (to: number) => {
     const next = Math.max(0, Math.min(total - 1, to));
     if (next === index) return;
+    setNavDir(next < index ? 'prev' : 'next');
     // The board left stays loaded: it is told the guest stopped picking on it.
     if (picking) post({ type: 'tk:pick', on: false });
     const toFrame = frames.find((f) => f.src === slides[next]?.src);
@@ -298,7 +301,11 @@ const DeckGuest = ({
     // A board loaded ahead is heard only for its `ready` and its script's start; what it says is kept for its turn.
     if (deck?.k === 'ready') {
       setFrames((list) =>
-        list.map((f) => (f.src === from ? { ...f, drawn: true, said: true, steps: deck.steps } : f)),
+        list.map((f) =>
+          f.src === from
+            ? { ...f, drawn: true, said: true, steps: deck.steps, transition: deck.transition }
+            : f,
+        ),
       );
       if (top && wantLast.current) {
         wantLast.current = false;
@@ -576,6 +583,8 @@ const DeckGuest = ({
         <div
           ref={slot}
           className="hx-deck-guest__slot"
+          data-transition={cur?.transition || undefined}
+          data-dir={navDir}
           aria-label={slide ? t('next.deck.stage.slide', { n: index + 1 }) : undefined}
         >
           {frames.map((f) => {
@@ -625,7 +634,15 @@ const DeckGuest = ({
           >
             <Icon name="chevron-left" />
           </Button>
-          <span>{t('next.deck.pager.count', { n: index + 1, total })}</span>
+          <span>
+            {t('next.deck.pager.count', { n: index + 1, total })}
+            {steps > 0 && (
+              <small className="hx-deck-guest__step">
+                {' '}
+                · {step}/{steps}
+              </small>
+            )}
+          </span>
           <Button
             variant="ghost"
             size="sm"
@@ -736,7 +753,10 @@ const DeckGuest = ({
             <Icon name="chevron-left" size="sm" />
           </button>
           <span className="hx-deck-guest__time">
-            <small>{t('next.deck.pager.count', { n: index + 1, total })}</small>
+            <small>
+              {t('next.deck.pager.count', { n: index + 1, total })}
+              {steps > 0 ? ` · ${step}/${steps}` : ''}
+            </small>
           </span>
           <button type="button" onClick={forward} aria-label={t('next.deck.guest.forward')}>
             <Icon name="chevron-right" size="sm" />

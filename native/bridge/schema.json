@@ -85,7 +85,9 @@
     },
     "web.update.required": {
       "doc": "Reports whether the hub rejected this shell's protocol for its web bundle. Shows the native update notice in the calling window.",
-      "params": {"required": "boolean"},
+      "params": {
+        "required": "boolean"
+      },
       "result": "void"
     },
     "updates.install": {
@@ -253,6 +255,45 @@
       "doc": "Drops any stuck link or backoff sleep and immediately redials the hub for this paired computer.",
       "params": {},
       "result": "{ paired: boolean; id?: string; hub?: string; grants: { screen?: boolean; browser?: boolean; files?: string[]; apps?: boolean; clipboard?: boolean }; link: { state: 'off' | 'connecting' | 'online' | 'waiting' | 'revoked'; error?: string; lastCall?: string }; screenPermission: boolean }"
+    },
+    "sidebar.publish": {
+      "doc": "The chats this page's sidebar lists, for Harnessly Desktop's shared sidebar of all servers. Sent when they change (throttled) by a page whose config asks for the shared sidebar (hl-config desktop.sidebar = 'shared').",
+      "params": {
+        "chats": "{ id: string; title: string; status: string; pinned: boolean; unread: boolean; projectId: string | null; parentId: string | null; lastActivityAt: number; machine: string | null }[]",
+        "projects": "{ id: string; name: string }[]",
+        "current": "string | null"
+      },
+      "result": "void"
+    },
+    "desktop.call": {
+      "doc": "An operation of Harnessly Desktop itself, for its shared sidebar and its section of the settings: op names it (state, select, open, newChat, navigate, server.add, server.remove, server.proxy, browser, sidebar.mode, sidebar.overlay, appearance, appearance.set: the window's look the app keeps itself, never in the person's settings), args carry its fields. The shell refuses unknown ops; the answer is the op's own.",
+      "params": {
+        "op": "string",
+        "args": "Record<string, unknown>"
+      },
+      "result": "unknown"
+    },
+    "sidebar.props": {
+      "doc": "Everything this page's own sidebar is drawn from (the Sidebar component's props, functions replaced by references), for Harnessly Desktop's shared sidebar to draw the very same sidebar for all servers. Sent when it changes (throttled) by a page under the shared sidebar.",
+      "params": {
+        "props": "Record<string, unknown>"
+      },
+      "result": "void"
+    },
+    "browser.local.prepare": {
+      "doc": "Harnessly Desktop links the browser of this computer to the page's server for the agents of a machine, as the person starts writing a prompt (a gesture in the window in front). The answer says whether it is ready and, when it is, the hint to put under the prompt (the device the agent is to use) (naming computer_task when they may also control this computer); else why not, in words.",
+      "params": {
+        "machine": "string"
+      },
+      "result": "{ ok: boolean; device?: string; hint?: string; error?: string }"
+    },
+    "browser.local.allow": {
+      "doc": "A prompt the person just sent with the hint of browser.local.prepare: its chat (null for a new chat not made yet) may use the browser of this computer.",
+      "params": {
+        "machine": "string",
+        "chat": "string | null"
+      },
+      "result": "{ ok: boolean }"
     }
   },
   "events": {
@@ -283,6 +324,22 @@
     "browser.helper": {
       "doc": "Retired. Current shells and pages disable this capability.",
       "payload": "{ status?: Record<string, unknown>; messages?: string[] }"
+    },
+    "desktop.state": {
+      "doc": "What Harnessly Desktop shows now (its servers with their chats, the server and chat in front, its settings), for its shared sidebar and its section of the settings. Sent whenever it changes.",
+      "payload": "Record<string, unknown>"
+    },
+    "desktop.navigate": {
+      "doc": "The shared sidebar of Harnessly Desktop asks the page in front to go somewhere of its own: path is an app route relative to the page's base (for example settings/desktop, or empty for home).",
+      "payload": "{ path: string }"
+    },
+    "desktop.sidebarCall": {
+      "doc": "The shared sidebar of Harnessly Desktop calls a function of this page's sidebar props (path names it as published by sidebar.props, args are its arguments as plain data).",
+      "payload": "{ path: string; args: unknown[] }"
+    },
+    "browser.local.state": {
+      "doc": "The link of the browser of this computer to the page's server is up for a machine, or gone (machine null): a hint the page keeps is no longer good.",
+      "payload": "{ machine: string | null }"
     }
   }
 }

@@ -3,10 +3,12 @@ package dot
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/automationdef"
+	"github.com/ly-solutions/harnessly/internal/hub/httpx"
 	"github.com/ly-solutions/harnessly/internal/hub/store"
 	"github.com/ly-solutions/harnessly/internal/hubproto"
 )
@@ -152,6 +154,75 @@ func workerRetryCode(message string) string {
 		return code
 	}
 	return ""
+}
+
+// startRetryCode extracts a retryable error code from a conversations.start RPC
+// error, including *httpx.Error values mapped by link.MapError (which put the
+// agent's error text in Details["agentError"]).
+func startRetryCode(err error) string {
+	if err == nil {
+		return ""
+	}
+	if code := workerRetryCode(err.Error()); code != "" {
+		return code
+	}
+	var he *httpx.Error
+	if errors.As(err, &he) {
+		switch he.Code {
+		case "busy", "provider_off":
+			return he.Code
+		case "conflict":
+			if reason, _ := he.Details["reason"].(string); reason == "busy" {
+				return "busy"
+			}
+		}
+		if agentErr, _ := he.Details["agentError"].(string); agentErr != "" {
+			if code := workerRetryCode(agentErr); code != "" {
+				return code
+			}
+		}
+	}
+	var remote *hubproto.Error
+	if errors.As(err, &remote) {
+		switch remote.Code {
+		case hubproto.CodeBusy:
+			return "busy"
+		case hubproto.CodeUnsupported:
+			return "provider_off"
+		}
+		if code := workerRetryCode(remote.Text); code != "" {
+			return code
+		}
+	}
+	return ""
+}
+
+// isNegativeStartAck reports whether err is a typed refusal from the machine's
+// start handler before a conversation started (never a network drop or timeout).
+func isNegativeStartAck(err error, code string) bool {
+	var remote *hubproto.Error
+	if errors.As(err, &remote) {
+		switch remote.Code {
+		case hubproto.CodeNoLogin, hubproto.CodeBusy, hubproto.CodeUnsupported:
+			return true
+		case hubproto.CodeFailed:
+			return isScopedPreflightCode(code)
+		}
+		return false
+	}
+	var he *httpx.Error
+	if errors.As(err, &he) {
+		switch he.Code {
+		case hubproto.CodeNoLogin, "busy", "provider_off":
+			return true
+		case "conflict":
+			reason, _ := he.Details["reason"].(string)
+			return reason == "busy"
+		case "machine_error":
+			return isScopedPreflightCode(code)
+		}
+	}
+	return false
 }
 
 func (s *Service) retryWorker(ctx context.Context, run WorkerRun, hash, code string) error {

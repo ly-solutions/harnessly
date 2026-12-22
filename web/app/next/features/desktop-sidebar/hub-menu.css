@@ -1,0 +1,44 @@
+/* Harnessly Desktop's choice of server and machine (hub-menu.tsx). */
+.hx-hubmenu__brand {
+  max-width: 100%;
+}
+.hx-hubmenu__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hx-hubmenu__label {
+  padding: 8px 12px 4px;
+  color: var(--cm-fg3);
+  font-size: 12px;
+}
+.hx-hubmenu__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  margin-top: var(--hx-space-3, 12px);
+  padding: 4px 10px;
+  border: 1px solid var(--hx-border, color-mix(in srgb, currentColor 14%, transparent));
+  border-radius: 999px;
+  background: none;
+  color: var(--hx-fg-2);
+  font: inherit;
+  font-size: var(--hx-text-sm, 13px);
+  cursor: pointer;
+}
+.hx-hubmenu__chip:hover,
+.hx-hubmenu__chip[data-popup-open] {
+  background: var(--hx-bg-hover);
+  color: var(--hx-fg-1);
+}
+.hx-hubmenu__chip-txt {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hx-hubmenu__chip-vm {
+  color: var(--hx-fg-3);
+}

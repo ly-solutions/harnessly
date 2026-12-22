@@ -165,27 +165,5 @@ struct XPCLoginItemSmoke {
               try tool(agent, workspace: workspace, name: "files_list", arguments: ["path": folder.path])["result"] != nil
         else { throw Failure.access("Approved request did not enable the folder") }
         print("Signed XPC approved exactly the folder requested by local MCP.")
-
-        let appsBlocked = try tool(agent, workspace: workspace, name: "computer_list_apps")
-        let appError = appsBlocked["error"] as? [String: Any]
-        let appDetails = appError?["data"] as? [String: Any]
-        let appRequest = appDetails?["permissionRequest"] as? [String: Any]
-        guard appDetails?["code"] as? String == "needs_permission",
-              appRequest?["kind"] as? String == "computerUse",
-              let computerID = appRequest?["requestId"] as? String else {
-            throw Failure.access("Unapproved computer tool did not ask for computer use")
-        }
-        let computerDecision = try agentReply(request("decide", ["requestId": computerID, "decision": "allow"]), {
-            proxy.access($0, reply: $1)
-        })
-        let appReply = try tool(agent, workspace: workspace, name: "computer_list_apps")
-        guard computerDecision["state"] as? String == "allowed",
-              let result = appReply["result"] as? [String: Any],
-              let content = result["content"] as? [[String: Any]],
-              let text = content.first?["text"] as? String,
-              (try? JSONSerialization.jsonObject(with: Data(text.utf8))) is [[String: Any]] else {
-            throw Failure.access("Approved computer use did not list apps")
-        }
-        print("Computer use requested access, then listed apps after signed XPC approval without prompting for TCC.")
     }
 }

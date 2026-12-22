@@ -13,6 +13,13 @@ const (
 	DeviceTargetClosed    = "target_closed"
 	DeviceOutcomeUnknown  = "outcome_unknown"
 	DeviceInvalidRequest  = "invalid_request"
+	// The computer_* contract of Harnessly Desktop (Cua Driver behind its adapter, ARKLUAL-8).
+	DeviceIdempotencyConflict   = "idempotency_conflict"
+	DeviceBackgroundUnavailable = "background_unavailable"
+	DeviceLeaseHeld             = "lease_held"
+	DeviceHumanActive           = "human_active"
+	DeviceStaleTarget           = "stale_target"
+	DeviceProtected             = "protected"
 )
 
 func SupportsDeviceMCPVersion(version string) bool {
@@ -78,6 +85,8 @@ type DeviceMCPMeta struct {
 	MachineID      string `json:"harnessly/machineId,omitempty"`
 	DeadlineUnixMS int64  `json:"harnessly/deadlineUnixMs"`
 	IdempotencyKey string `json:"harnessly/idempotencyKey"`
+	// ApprovalID repeats a call the person approved on the computer (needs_permission's requestId); one use.
+	ApprovalID string `json:"harnessly/approvalId,omitempty"`
 }
 
 // DeviceMCPGrant is the hub's allowlist, independent of tools advertised by a peer.
@@ -88,9 +97,43 @@ func DeviceMCPGrant(name string) string {
 		return GrantBrowser
 	case "files_list", "files_read", "files_write":
 		return GrantFiles
-	case "computer_list_apps", "computer_snapshot", "computer_click", "computer_type", "computer_zoom",
-		"computer_acquire", "computer_release", "computer_ground", "computer_batch", "computer_shortcuts":
+	case "computer_list_apps", "computer_snapshot", "computer_act_status", "computer_cancel", "computer_release":
+		// Observe the apps, follow and stop the agent's own batches.
 		return GrantScreen
+	case "computer_act", "computer_act_append", "computer_click", "computer_type", "computer_acquire":
+		// Act in them: needs input beside the screen (allowedMCPTool).
+		return GrantInput
 	}
 	return ""
+}
+
+// AnyOSDeviceTool says whether a tool is served by Harnessly Desktop on any system, not only by the Mac's agent: the
+// computer_* tools of its executor (Cua Driver) run on macOS, Linux and Windows alike.
+func AnyOSDeviceTool(name string) bool {
+	switch DeviceMCPGrant(name) {
+	case GrantScreen, GrantInput:
+		return true
+	}
+	return false
+}
+
+// ComputerApprovalID is the approval_id argument of a computer_* call: it rides in _meta, never in the arguments the
+// executor checks against the approved action.
+func ComputerApprovalID(args json.RawMessage) (json.RawMessage, string) {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(args, &fields) != nil {
+		return args, ""
+	}
+	raw, ok := fields["approval_id"]
+	if !ok {
+		return args, ""
+	}
+	var id string
+	_ = json.Unmarshal(raw, &id)
+	delete(fields, "approval_id")
+	out, err := json.Marshal(fields)
+	if err != nil {
+		return args, ""
+	}
+	return out, id
 }

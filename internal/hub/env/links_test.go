@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/hub/env"
+	"github.com/ly-solutions/harnessly/internal/hub/store"
 	"github.com/ly-solutions/harnessly/internal/hubproto"
 )
 
@@ -78,5 +79,21 @@ func TestLinksGoOnlyToMachinesThatKeepThem(t *testing.T) {
 	back := push(keepsLink, keeps)
 	if back.Links != nil || back.Hash != first.Hash {
 		t.Fatalf("cleared links bring the items' hash back: %+v", back)
+	}
+}
+
+// The organization's logo rides with the links, only to a machine whose agent keeps it: another one would drop the field
+// and refuse the list, whose hash it would make differently.
+func TestTheLogoGoesOnlyToMachinesThatKeepIt(t *testing.T) {
+	o := store.Org{Links: hubproto.LinkSettings{MarkURL: "data:image/png;base64,AAAA"}}
+	if l := env.LinksFor(o, env.Extra{Links: true}); l != nil {
+		t.Fatalf("a machine without the logo got %+v", l)
+	}
+	if l := env.LinksFor(o, env.All); l == nil || l.MarkURL != o.Links.MarkURL {
+		t.Fatalf("a machine that keeps the logo got %+v", l)
+	}
+	o.Links.StandDomain = "preview.example.com"
+	if l := env.LinksFor(o, env.Extra{Links: true}); l == nil || l.MarkURL != "" || l.StandDomain == "" || o.Links.MarkURL == "" {
+		t.Fatalf("the links without the logo: %+v", l)
 	}
 }

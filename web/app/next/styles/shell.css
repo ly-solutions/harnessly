@@ -2133,3 +2133,138 @@ html:has(.hx-app) body {
 .hx-approval .hx-hello__resume {
   margin: 0;
 }
+
+/* Harnessly Desktop draws its shared sidebar beside the page (bindings/desktop-publish.ts): the page has no column for
+   one, the window and its strip of tabs take the whole width whatever the rail or the peek would say. */
+.hx-app.hx-app[data-sidebar='none'] {
+  grid-template-columns: minmax(0, 1fr);
+}
+.hx-app.hx-app[data-sidebar='none'] > :is(.hx-main, .hx-app__tabs) {
+  grid-column: 1;
+}
+/* The sidebar's right edge: dragged, it sets the sidebar's width (use-sidebar-width.ts); a double click gives the
+   design's back. A thin line shows under the pointer; the open sidebar only, not its rail, its peek or the phone. */
+.hx-side-split {
+  display: none;
+}
+@media not all and (max-width: 900px) {
+  .hx-app[data-side='open']:not([data-peek]) > .hx-side-split {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: calc(var(--hx-sidebar-w) - 6px);
+    z-index: 30;
+    display: block;
+    width: 10px;
+    cursor: col-resize;
+    touch-action: none;
+  }
+  .hx-side-split::after {
+    position: absolute;
+    top: 12px;
+    bottom: 12px;
+    left: 4px;
+    width: 2px;
+    border-radius: 1px;
+    background: var(--hx-fg-3, currentColor);
+    opacity: 0;
+    content: '';
+    transition: opacity var(--hx-dur-md, 160ms) var(--hx-ease-out, ease-out);
+  }
+  .hx-side-split:hover::after {
+    opacity: 0.35;
+    transition-delay: 120ms;
+  }
+  .hx-app[data-sdrag] > .hx-side-split::after {
+    opacity: 0.6;
+    transition-delay: 0s;
+  }
+}
+.hx-app[data-sdrag] {
+  cursor: col-resize;
+  user-select: none;
+}
+.hx-app[data-sdrag] iframe {
+  pointer-events: none;
+}
+/* «Удалить проект»: the way in sits apart at the left of the foot, quiet until pointed at; the two fates of its chats are radio cards. */
+.hx-pdel__start {
+  margin-right: auto;
+  gap: 6px;
+}
+.hx-btn.hx-pdel__start:hover {
+  background: color-mix(in srgb, var(--hx-danger) 8%, transparent);
+  color: var(--hx-danger);
+}
+.hx-pdel {
+  display: grid;
+  gap: 8px;
+}
+.hx-pdel__ask {
+  margin: 0 0 2px;
+  color: var(--hx-fg-2);
+  font-size: 13.5px;
+}
+.hx-pdel__opt {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--hx-border);
+  border-radius: 12px;
+  background: none;
+  color: var(--hx-fg-1);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 160ms ease,
+    background 160ms ease;
+}
+.hx-pdel__opt:hover {
+  background: var(--hx-bg-hover);
+}
+.hx-pdel__opt:focus-visible {
+  outline: 0;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--hx-accent) 16%, transparent);
+}
+.hx-pdel__opt[aria-checked='true'] {
+  border-color: var(--hx-accent);
+  background: color-mix(in srgb, var(--hx-accent) 6%, transparent);
+}
+.hx-pdel__opt[data-tone='danger'][aria-checked='true'] {
+  border-color: var(--hx-danger);
+  background: color-mix(in srgb, var(--hx-danger) 6%, transparent);
+}
+.hx-pdel__dot {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  border: 1.5px solid var(--hx-border-strong);
+  border-radius: 50%;
+  transition:
+    border-color 160ms ease,
+    border-width 160ms ease;
+}
+.hx-pdel__opt[aria-checked='true'] .hx-pdel__dot {
+  border-width: 5px;
+  border-color: var(--hx-accent);
+}
+.hx-pdel__opt[data-tone='danger'][aria-checked='true'] .hx-pdel__dot {
+  border-color: var(--hx-danger);
+}
+.hx-pdel__text {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.hx-pdel__label {
+  font-size: 14px;
+  font-weight: var(--hx-weight-medium);
+}
+.hx-pdel__note {
+  color: var(--hx-fg-3);
+  font-size: 12.5px;
+  line-height: 1.4;
+}

@@ -18,13 +18,12 @@ install -m 644 "$src"/notch/Sources/AgentNotch/Resources/* "$app/Contents/Resour
 install -m 644 "$src/ru.harnessly.desktop.agent.plist" "$app/Contents/Library/LaunchAgents/"
 binary="$app/Contents/MacOS/Harnessly Agent"
 swiftc -target "$(uname -m)-apple-macosx14.0" -swift-version 5 -parse-as-library -O -import-objc-header "$src/Agent-Bridging-Header.h" \
-  "$src/../bridge/AgentXPCSigning.swift" "$src/Agent.swift" "$src/AgentMenu.swift" "$src/ComputerUse.swift" "$src/ScreenShield.swift" "$src/DesktopNotifications.swift" \
-  "$src/FolderBookmarks.swift" "$src/ComputerApproval.swift" "$src/ComputerCapture.swift" "$src/ComputerCursor.swift" "$src/ComputerGrounder.swift" "$src/ComputerScheduler.swift" \
-  "$src/ComputerAccessibility.swift" "$src/ComputerSkyLight.swift" \
+  "$src/../bridge/AgentXPCSigning.swift" "$src/Agent.swift" "$src/AgentMenu.swift" "$src/DesktopNotifications.swift" \
+  "$src/FolderBookmarks.swift" \
   "$src/AgentNotchBridge.swift" "$src"/notch/Sources/AgentNotch/*.swift \
   "$CARGO_TARGET_DIR/$target/release/libharnessly_agent.a" \
   -framework AppKit -framework SwiftUI -framework Security -framework CoreGraphics -framework SystemConfiguration \
-  -framework ApplicationServices -framework Carbon -framework IOKit -framework ScreenCaptureKit -framework UserNotifications \
+  -framework ApplicationServices -framework Carbon -framework IOKit -framework UserNotifications \
   -o "$binary"
 codesign --force --options runtime --identifier ru.harnessly.desktop.agent \
   --sign "${APPLE_SIGNING_IDENTITY:--}" "$binary"

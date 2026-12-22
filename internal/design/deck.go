@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -372,7 +373,7 @@ func readDeckText(file string) (string, bool) {
 // DeckWords counts the words of notes the way the page does (deck/notes-len.ts): runs of anything but white space.
 func DeckWords(text string) int { return len(strings.Fields(text)) }
 
-// slideOf builds a slide with its notes.
+// slideOf builds a slide with its notes, blank status, reveal steps, and slide transition.
 func (l *Library) slideOf(id string, p Page) DeckSlide {
 	notes, _ := readDeckText(l.notesFile(id, p.ID))
 	_, voice := readDeckText(l.rawNotesFile(id, p.ID))
@@ -383,30 +384,121 @@ func (l *Library) slideOf(id string, p Page) DeckSlide {
 	if p.H != nil {
 		h = *p.H
 	}
+	blank, steps, transition := l.boardMeta(id, p.File)
 	return DeckSlide{ID: p.ID, Path: p.File, Title: p.Title, W: w, H: h, Notes: notes, Voice: voice && notes != "",
-		Seconds: DeckNotesSeconds(DeckWords(notes)), Version: l.thumbVersion(id, p.File), Blank: l.blankBoard(id, p.File)}
+		Seconds: DeckNotesSeconds(DeckWords(notes)), Version: l.thumbVersion(id, p.File), Blank: blank,
+		Steps: steps, Transition: transition}
 }
 
 var (
-	boardMainRe    = regexp.MustCompile(`(?is)<main\b[^>]*\bclass\s*=\s*["'][^"']*\bboard\b[^"']*["'][^>]*>(.*)</main>`)
-	htmlCommentRe  = regexp.MustCompile(`(?s)<!--.*?-->`)
-	boardBodyRe    = regexp.MustCompile(`(?is)<body\b[^>]*>(.*)</body>`)
-	boardScriptsRe = regexp.MustCompile(`(?is)<script\b[^>]*>.*?</script>`)
+	boardMainRe       = regexp.MustCompile(`(?is)<main\b[^>]*\bclass\s*=\s*["'][^"']*\bboard\b[^"']*["'][^>]*>(.*)</main>`)
+	htmlCommentRe     = regexp.MustCompile(`(?s)<!--.*?-->`)
+	boardBodyRe       = regexp.MustCompile(`(?is)<body\b[^>]*>(.*)</body>`)
+	boardScriptsRe    = regexp.MustCompile(`(?is)<script\b[^>]*>.*?</script>`)
+	slideTagRe        = regexp.MustCompile(`(?is)<[a-z][a-z0-9-]*\b[^>]*>`)
+	slideStepAttrRe   = regexp.MustCompile(`(?i)\bdata-step\s*=\s*(?:"([^"]*)"|'([^']*)'|(\d+))`)
+	slideLabelAttrRe  = regexp.MustCompile(`(?i)\bdata-step-label\s*=\s*(?:"([^"]*)"|'([^']*)')`)
+	slideBlockAttrRe  = regexp.MustCompile(`(?i)\bdata-block\s*=\s*(?:"([^"]*)"|'([^']*)')`)
+	slideMotionAttrRe = regexp.MustCompile(`(?i)\bdata-motion\s*=\s*(?:"([^"]*)"|'([^']*)')`)
+	slideTransAttrRe  = regexp.MustCompile(`(?i)\bdata-transition\s*=\s*(?:"([^"]*)"|'([^']*)')`)
 )
 
-// blankBoard says a slide's board has nothing drawn on it: the file is empty, or its <main class="board"> holds only
-// white space and comments (the template as the page command made it). A board without that main is blank only when
-// its body has nothing but scripts. An unreadable file is not called blank: the stage shows what the server serves.
-func (l *Library) blankBoard(id, boardPath string) bool {
+func firstAttrGroup(m []string) string {
+	for i := 1; i < len(m); i++ {
+		if m[i] != "" {
+			return strings.TrimSpace(m[i])
+		}
+	}
+	return ""
+}
+
+func validSlideTransition(v string) string {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "fade", "slide", "zoom", "lift", "none":
+		return strings.ToLower(strings.TrimSpace(v))
+	default:
+		return ""
+	}
+}
+
+func validSlideMotion(v string) string {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "fade", "rise", "scale", "left", "right", "zoom", "blur":
+		return strings.ToLower(strings.TrimSpace(v))
+	default:
+		return ""
+	}
+}
+
+// ParseSlideMeta extracts sorted unique data-step groups and optional data-transition from a slide's HTML.
+func ParseSlideMeta(html string) ([]DeckStepInfo, string) {
+	cleaned := boardScriptsRe.ReplaceAllString(htmlCommentRe.ReplaceAllString(html, ""), "")
+	byN := map[int]*DeckStepInfo{}
+	transition := ""
+	for _, tag := range slideTagRe.FindAllString(cleaned, -1) {
+		if transition == "" {
+			if m := slideTransAttrRe.FindStringSubmatch(tag); m != nil {
+				transition = validSlideTransition(firstAttrGroup(m))
+			}
+		}
+		sm := slideStepAttrRe.FindStringSubmatch(tag)
+		if sm == nil {
+			continue
+		}
+		n, err := strconv.Atoi(firstAttrGroup(sm))
+		if err != nil || n <= 0 || n > 200 {
+			continue
+		}
+		info := byN[n]
+		if info == nil {
+			info = &DeckStepInfo{N: n}
+			byN[n] = info
+		}
+		info.Count++
+		if info.Label == "" {
+			if lm := slideLabelAttrRe.FindStringSubmatch(tag); lm != nil {
+				info.Label = clipRunes(firstAttrGroup(lm), 48)
+			} else if bm := slideBlockAttrRe.FindStringSubmatch(tag); bm != nil {
+				info.Label = clipRunes(firstAttrGroup(bm), 48)
+			}
+		}
+		if info.Motion == "" {
+			if mm := slideMotionAttrRe.FindStringSubmatch(tag); mm != nil {
+				info.Motion = validSlideMotion(firstAttrGroup(mm))
+			}
+		}
+	}
+	if len(byN) == 0 {
+		return nil, transition
+	}
+	keys := make([]int, 0, len(byN))
+	for n := range byN {
+		keys = append(keys, n)
+	}
+	sort.Ints(keys)
+	steps := make([]DeckStepInfo, 0, len(keys))
+	for _, n := range keys {
+		steps = append(steps, *byN[n])
+	}
+	return steps, transition
+}
+
+func (l *Library) boardMeta(id, boardPath string) (bool, []DeckStepInfo, string) {
 	real := l.ResolveProjectFile(id, strings.Split(pageFileOf(boardPath), "/"))
 	if real == "" {
-		return false
+		return false, nil, ""
 	}
 	b, err := readFileLimited(real, maxDeckFileBytes)
 	if err != nil {
-		return false
+		return false, nil, ""
 	}
-	return BlankBoardHTML(string(b))
+	s := string(b)
+	blank := BlankBoardHTML(s)
+	if blank {
+		return true, nil, ""
+	}
+	steps, transition := ParseSlideMeta(s)
+	return false, steps, transition
 }
 
 // BlankBoardHTML is blankBoard on the board's text.

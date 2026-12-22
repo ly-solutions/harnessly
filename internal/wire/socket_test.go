@@ -1130,6 +1130,7 @@ func TestCrossSiteRequestsAreRefused(t *testing.T) {
 	paths := []struct{ method, path string }{
 		{"GET", "/api/v2/socket"}, {"GET", "/api/v2/terminal?conversation=" + conv}, {"POST", "/api/v2/voice"},
 		{"POST", "/api/v2/designly/create"}, {"POST", "/api/v2/designly/pin"}, {"POST", "/api/v2/conversations/" + conv + "/side-chat"},
+		{"POST", "/api/v2/conversations/" + conv + "/computer/plan"},
 		{"POST", "/api/v2/conversations/" + conv + "/terminals"}, {"DELETE", "/api/v2/conversations/" + conv + "/terminals/abcdef"},
 		{"POST", "/api/v2/machine/processes/stop"}, {"PATCH", "/api/v2/agent-settings/claude"}, {"PATCH", "/api/v2/me/settings"},
 		{"PUT", "/api/v2/providers/kimi/key"}, {"DELETE", "/api/v2/providers/kimi/key"}, {"POST", "/api/v2/providers/kimi/test"},
@@ -1263,6 +1264,56 @@ func TestSideChatRoute(t *testing.T) {
 		t.Fatalf("unknown conversation: %d", code)
 	}
 	if code, _ := post("/api/v2/conversations/not%20an%20id/side-chat"); code != http.StatusBadRequest {
+		t.Fatalf("bad id: %d", code)
+	}
+	req, _ := http.NewRequest("GET", g.http.URL+path, nil)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusMethodNotAllowed {
+		t.Fatalf("GET: %d", res.StatusCode)
+	}
+}
+
+// The planning step of the Freefall agent on the person's computer reaches the conversation's own handler, a 404 where
+// the machine has none or the conversation is not here, a 400 for an id out of contract.
+func TestComputerPlanRoute(t *testing.T) {
+	g := newRig(t, time.Hour)
+	const conv = "tab-k3Jx9QmZ"
+	path := "/api/v2/conversations/" + conv + "/computer/plan"
+	post := func(path string) (int, string) {
+		req, _ := http.NewRequest("POST", g.http.URL+path, strings.NewReader(`{"system":"s","messages":[]}`))
+		req.Header.Set("Content-Type", "application/json")
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		b, _ := io.ReadAll(res.Body)
+		return res.StatusCode, string(b)
+	}
+	if code, _ := post(path); code != http.StatusNotFound {
+		t.Fatalf("no planning on this machine: %d", code)
+	}
+	var asked string
+	g.srv.ComputerPlan = func(w http.ResponseWriter, r *http.Request, id string) error {
+		asked = id
+		if id == "tab-gone" {
+			return convo.ErrNotFound
+		}
+		w.Header().Set("Content-Type", "application/x-ndjson")
+		_, _ = w.Write([]byte(`{"type":"done"}` + "\n"))
+		return nil
+	}
+	if code, body := post(path); code != 200 || asked != conv || body != `{"type":"done"}`+"\n" {
+		t.Fatalf("%d %q %q", code, body, asked)
+	}
+	if code, _ := post("/api/v2/conversations/tab-gone/computer/plan"); code != http.StatusNotFound {
+		t.Fatalf("unknown conversation: %d", code)
+	}
+	if code, _ := post("/api/v2/conversations/not%20an%20id/computer/plan"); code != http.StatusBadRequest {
 		t.Fatalf("bad id: %d", code)
 	}
 	req, _ := http.NewRequest("GET", g.http.URL+path, nil)

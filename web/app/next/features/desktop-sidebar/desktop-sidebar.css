@@ -1,0 +1,29 @@
+/* Harnessly Desktop's shared sidebar: the real sidebar in the frame of the app (.hx-root.hx-app, styles/shell.css) with
+   no window beside it. The page is the column the desktop gives it; the list scrolls inside. The narrow-window rules do
+   not apply here (wide.ts), so the sidebar is drawn as in a wide window. */
+
+html:has(.hx-desk-side),
+html:has(.hx-desk-side) body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  /* Clear: while a menu is open the page covers the window over the page in front (useOverlay), only the column is
+     drawn. */
+  background: transparent;
+}
+.hx-app.hx-desk-side {
+  /* The sidebar is as wide as the column the desktop gives it (main.cjs SIDEBAR_WIDTH), whatever the page's width. */
+  --hx-sidebar-w: min(264px, 100vw);
+  grid-template-columns: minmax(0, 1fr);
+  width: var(--hx-sidebar-w);
+  background: var(--hx-shell);
+}
+.hx-app.hx-desk-side > .hx-sidebar {
+  grid-column: 1;
+  min-width: 0;
+  height: 100vh;
+}
+/* The column has no rail to fold into: the desktop sets its width. */
+.hx-desk-side .hx-brand__close {
+  display: none;
+}

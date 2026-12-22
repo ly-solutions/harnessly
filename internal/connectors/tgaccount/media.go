@@ -1,15 +1,20 @@
 package tgaccount
 
-// A picture or a file sent with send and note: the file is read on the machine that holds the session, uploaded, and
-// sent as a photo (a picture Telegram takes as one) or as a document, the text as its caption.
+// A picture, video or file sent with send and note: the file is read on the machine that holds the session, uploaded,
+// and sent as a photo (a picture Telegram takes as one), as a streamable video, or as a document, the text as its
+// caption.
 
 import (
 	"context"
+	"encoding/json"
 	"io"
+	"math"
 	"mime"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -58,20 +63,21 @@ type media struct {
 	mime  string
 	size  int64
 	photo bool
+	video bool
 }
 
 // mediaOf checks the file argument: an absolute path of a regular file on this machine, not in a hidden folder (where
 // keys and sessions are kept) unless in one of harnessly's own folders of media, and not too large. as "file" sends a
-// picture as a file.
+// picture or video as a document.
 func mediaOf(raw, as string) (*media, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return nil, nil
 	}
 	switch strings.ToLower(strings.TrimSpace(as)) {
-	case "", "auto", "photo", "file", "document":
+	case "", "auto", "photo", "video", "file", "document":
 	default:
-		return nil, connectors.Sayf("as: photo (a picture is sent as a photo by default) or file")
+		return nil, connectors.Sayf("as: photo (the default for a picture), video (the default for MP4/MOV/WebM), or file")
 	}
 	if !filepath.IsAbs(raw) {
 		return nil, connectors.Sayf("file: the absolute path of the file on this machine, usually in the chat's folder")
@@ -97,9 +103,13 @@ func mediaOf(raw, as string) (*media, error) {
 	as = strings.ToLower(strings.TrimSpace(as))
 	if as != "file" && as != "document" {
 		m.photo = photoMime(m.mime) && m.size <= photoMax
+		m.video = !m.photo && videoMime(m.mime)
 	}
 	if as == "photo" && !m.photo {
 		return nil, connectors.Sayf("as: only a JPEG, PNG or WebP picture up to %s goes as a photo; send %s as a file", sizeOf(photoMax), m.name)
+	}
+	if as == "video" && !m.video {
+		return nil, connectors.Sayf("as: only a video (MP4, MOV, WebM) goes as a video; send %s as a file", m.name)
 	}
 	return m, nil
 }
@@ -141,11 +151,84 @@ func mimeOf(path string) string {
 		t, _, _ = strings.Cut(t, ";")
 		return t
 	}
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".mp4", ".m4v":
+		return "video/mp4"
+	case ".mov":
+		return "video/quicktime"
+	case ".webm":
+		return "video/webm"
+	case ".mkv":
+		return "video/x-matroska"
+	}
 	t, _, _ := strings.Cut(sniffed, ";")
 	return t
 }
 
 func photoMime(t string) bool { return t == "image/jpeg" || t == "image/png" || t == "image/webp" }
+
+func videoMime(t string) bool {
+	return t == "video/mp4" || t == "video/quicktime" || t == "video/webm" || t == "video/x-m4v" || t == "video/x-matroska"
+}
+
+// probeVideo reads duration and display dimensions via ffprobe when installed. Best-effort: returns zeros on failure.
+func probeVideo(ctx context.Context, path string) (duration float64, w, h int) {
+	pctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(pctx, "ffprobe", "-v", "error", "-select_streams", "v:0",
+		"-show_entries", "stream=width,height,duration:stream_side_data=rotation:format=duration",
+		"-of", "json", path).Output()
+	if err != nil {
+		return 0, 0, 0
+	}
+	var parsed struct {
+		Streams []struct {
+			Width    int    `json:"width"`
+			Height   int    `json:"height"`
+			Duration string `json:"duration"`
+			SideData []struct {
+				Rotation int `json:"rotation"`
+			} `json:"side_data_list"`
+		} `json:"streams"`
+		Format struct {
+			Duration string `json:"duration"`
+		} `json:"format"`
+	}
+	if err := json.Unmarshal(out, &parsed); err != nil {
+		return 0, 0, 0
+	}
+	if len(parsed.Streams) > 0 {
+		s := parsed.Streams[0]
+		w, h = s.Width, s.Height
+		for _, sd := range s.SideData {
+			if sd.Rotation == 90 || sd.Rotation == -90 || sd.Rotation == 270 || sd.Rotation == -270 {
+				w, h = h, w
+				break
+			}
+		}
+		if d, err := strconv.ParseFloat(s.Duration, 64); err == nil && d > 0 && !math.IsNaN(d) {
+			duration = d
+		}
+	}
+	if duration == 0 {
+		if d, err := strconv.ParseFloat(parsed.Format.Duration, 64); err == nil && d > 0 && !math.IsNaN(d) {
+			duration = d
+		}
+	}
+	return duration, w, h
+}
+
+// makeVideoThumb extracts a small JPEG preview frame via ffmpeg when installed. Best-effort: returns nil on failure.
+func makeVideoThumb(ctx context.Context, path string) []byte {
+	tctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(tctx, "ffmpeg", "-v", "error", "-ss", "0.5", "-i", path,
+		"-frames:v", "1", "-vf", "scale='min(320,iw)':-2", "-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "5", "-").Output()
+	if err != nil || len(out) == 0 {
+		return nil
+	}
+	return out
+}
 
 // photoRefused says Telegram did not take the picture as a photo (its sides, its format), so it goes as a file.
 func photoRefused(err error) bool {
@@ -181,9 +264,20 @@ func sendMedia(ctx context.Context, api *tg.Client, peer tg.InputPeerClass, m *m
 	}
 	doc := &tg.InputMediaUploadedDocument{File: file, MimeType: m.mime,
 		Attributes: []tg.DocumentAttributeClass{&tg.DocumentAttributeFilename{FileName: m.name}}}
+	if m.video {
+		dur, w, h := probeVideo(ctx, m.path)
+		attr := &tg.DocumentAttributeVideo{Duration: dur, W: w, H: h, SupportsStreaming: true}
+		doc.Attributes = append([]tg.DocumentAttributeClass{attr}, doc.Attributes...)
+		if thumb := makeVideoThumb(ctx, m.path); len(thumb) > 0 {
+			if tf, err := uploader.NewUploader(api).FromBytes(ctx, "thumb.jpg", thumb); err == nil {
+				doc.SetThumb(tf)
+			}
+		}
+		return send(doc)
+	}
 	if !m.photo {
-		if photoMime(m.mime) {
-			// A picture asked as a file stays a file, not a photo Telegram compresses.
+		if photoMime(m.mime) || videoMime(m.mime) {
+			// A picture or video asked as a file stays a file, not compressed or streamed media.
 			doc.ForceFile = true
 		}
 		return send(doc)

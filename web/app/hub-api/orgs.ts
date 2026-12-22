@@ -32,6 +32,8 @@ export type Org = {
   designPolicy?: DesignPolicy;
   /** The integrations for the chat's links; a field that is not named is absent. */
   links?: OrgLinks;
+  /** The organization's logo as a data: address of a PNG; absent for harnessly's own. */
+  markUrl?: string;
 };
 
 /** The sites the chat's links are told by: stands (`<name>.<standDomain>`), tracker, GitLab, documents and boards. */

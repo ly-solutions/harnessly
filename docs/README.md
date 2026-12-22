@@ -70,5 +70,6 @@ search and read it with `harnessly docs`. Sections are folders with a `section.j
 | [Architecture](architecture.md) | Runtime gate, Go core, tmux management, machine agent, repository layout |
 | [Slices](slices.md) & [Pane opening](pane-opening.md) | Route slices and how `harnessly open` drives the right pane |
 | [Agent evals](agent-evals.md) | Gating app releases and agent behaviors with automated evals |
+| [Live session](live-session.md) | How a chat's goal is done on the person's computer, and its end-to-end test |
 
 Brand assets (wordmarks, avatar, and GitHub social preview) live in [brand/](brand).

@@ -844,3 +844,21 @@ event (`prompt_state`, `message_upsert`); the page never decides that a message 
     of a copy held by another machine carries `cardKey`, an opaque digest of the holder and the project; the page keys
     the card by it and opens it with `?card=<cardKey>` on the project's hub routes. Only a page that names the cap
     (`?caps=designkey` on the call) gets the key and every copy: any other page gets one card per slug, without it.
+
+79. **A planning step of the computer's Freefall agent.** `POST /api/v2/conversations/{id}/computer/plan` takes
+    `{system, messages: [{role, content: [{type:"text",text} | {type:"image",mediaType,data}]}], maxTokens?}` (pictures
+    image/jpeg or image/png in base64, only in the person's messages, the last message the person's; at most 16 MB) and
+    answers `application/x-ndjson`: `{"type":"delta","text"}` lines as the text comes, then `{"type":"done"}` or
+    `{"type":"error","message","code"}`. The conversation's own provider and account answer it (Claude, Codex or
+    Antigravity), one call of the model with no tools, MCP servers, hooks or saved session, in an empty folder, 120 s at
+    most; closing the request stops it; one step runs per conversation. A step that fails before its first line is a
+    JSON `{error, code}` with a status: 400 `bad_request`, 404, 409 `busy`, 413 `too_large`, 422 `unsupported`, 429
+    `quota`, 503 `unavailable`, 504 `timeout`, 502 `failed`. Refused to other origins (item 41). Harnessly Desktop sends it
+    with the person's session through the hub (docs of the desktop app: computer-freefall).
+80. **Deleting a project.** `project.delete {id, chats}` removes a project of the machine. `chats` says what becomes of its
+    conversations: `keep` moves them out to the common list, `delete` deletes them as `conversation.delete` with `force`
+    does (a working agent is stopped, each may be restored for its 7 days, out of any project). An unknown id is
+    `refused{not-found}`; else each conversation goes first, as its own upsert or removal, and the answer is `accepted` on
+    `convs` at the seq of `project_removed {id}`. The folder and its files stay. Only a page that names the cap
+    (`?caps=projectremoved` on the socket) gets the event: any other page gets a `conversation_removed` of
+    `tab-<project id>`, a conversation it does not hold, and shows the project until it is loaded again.

@@ -165,6 +165,37 @@ a.hx-brand__name {
   background: var(--hx-shell-hover);
   color: var(--hx-fg-1);
 }
+/* The list's title, «Проекты ⌄» or «Входящие ⌄», is the switch between its two layouts (layout-picker.tsx). */
+.hx-layout-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  height: 22px;
+  padding: 0 var(--hx-space-1);
+  margin: -3px 0 -3px calc(-1 * var(--hx-space-1));
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  transition:
+    background var(--hx-dur-sm),
+    color var(--hx-dur-sm);
+}
+.hx-layout-pick:hover,
+.hx-layout-pick[data-popup-open] {
+  background: var(--hx-shell-hover);
+  color: var(--hx-fg-1);
+}
+.hx-layout-pick:focus-visible {
+  outline: 2px solid var(--hx-focus);
+  outline-offset: -2px;
+}
+.hx-layout-pick__chev {
+  color: var(--hx-fg-3);
+}
 .hx-nav__kids {
   display: grid;
   grid-template-rows: 0fr;
@@ -407,6 +438,57 @@ a.hx-brand__name {
 .hx-item:hover .hx-item__more ~ .hx-chat-status {
   opacity: 0;
   transform: scale(0.8);
+}
+/* A chat's «…» arms a moment after the pointer comes onto its row. It used to come up at once under a pointer that
+   was on its way to click the row, and the click opened the menu instead of the chat. Until it arms it takes no
+   clicks: the title's button lies under the whole row, so a quick click on its place opens the chat. */
+@media (hover: hover) {
+  .hx-item[data-chat] {
+    --hx-arm: 250ms;
+  }
+  .hx-item[data-chat] > .hx-item__end {
+    pointer-events: none;
+  }
+  .hx-item[data-chat] > .hx-item__end > * {
+    pointer-events: auto;
+  }
+  /* The status lies on the place of «…» and lets the click through to the row. */
+  .hx-item[data-chat] > .hx-item__end > .hx-item__more ~ .hx-chat-status {
+    pointer-events: none;
+  }
+  .hx-item[data-chat] .hx-item__more {
+    visibility: hidden;
+    transition:
+      opacity 220ms var(--hx-ease-out),
+      transform 260ms var(--hx-ease-out),
+      visibility 0s linear 220ms,
+      background 160ms ease-out,
+      color 160ms ease-out;
+  }
+  .hx-item[data-chat]:hover .hx-item__more {
+    visibility: visible;
+    transition:
+      opacity 220ms var(--hx-ease-out) var(--hx-arm),
+      transform 260ms var(--hx-ease-out) var(--hx-arm),
+      visibility 0s linear var(--hx-arm),
+      background 160ms ease-out,
+      color 160ms ease-out;
+  }
+  .hx-item[data-chat]:hover .hx-item__more ~ .hx-chat-status {
+    transition:
+      opacity 160ms var(--hx-ease-out) var(--hx-arm),
+      transform 160ms var(--hx-ease-out) var(--hx-arm);
+  }
+  /* The open chat, a row reached by the keyboard and a row whose menu is open have «…» at once. */
+  .hx-item[data-chat]:is([aria-current='page'], :focus-within, [data-menu='true']) {
+    --hx-arm: 0ms;
+  }
+  .hx-item[data-chat]:is(:focus-within, [data-menu='true']) .hx-item__more {
+    visibility: visible;
+  }
+  .hx-sidebar__list[data-dragging] .hx-item[data-chat] .hx-item__more {
+    visibility: hidden;
+  }
 }
 .hx-chat-status {
   transition:
@@ -2053,4 +2135,154 @@ html[data-theme='dark'] .hx-metis-mark {
     animation: none !important;
     transition: none;
   }
+}
+
+/* The inbox layout of the chat list (features/sidebar/group.ts, inboxOf): one list across the projects. */
+.hx-group__count {
+  font-variant-numeric: tabular-nums;
+  color: var(--hx-fg-4, var(--hx-fg-3));
+}
+.hx-group[data-inbox='attention'] > .hx-group__label {
+  color: var(--hx-fg-2);
+}
+/* A row of the inbox names its project after the title, quietly, and gives way to the title when the row is narrow. */
+.hx-item__tag {
+  margin-left: var(--hx-space-2);
+  flex: 0 1 auto;
+  max-width: 40%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--hx-text-xs);
+  color: var(--hx-fg-3);
+}
+
+.hx-item[data-inbox-row] {
+  min-height: 56px;
+  color: var(--hx-fg-1);
+}
+.hx-inbox-copy {
+  flex: 1;
+  min-width: 0;
+}
+.hx-inbox-line {
+  display: flex;
+  gap: var(--hx-space-2);
+  align-items: baseline;
+}
+.hx-inbox-time,
+.hx-inbox-detail,
+.hx-inbox-clear {
+  font-size: var(--hx-text-xs);
+  color: var(--hx-fg-3);
+}
+.hx-inbox-detail {
+  margin-top: 4px;
+}
+.hx-inbox-detail .hx-item__tag {
+  margin: 0;
+  color: var(--hx-fg-2);
+}
+.hx-inbox-clear {
+  padding: var(--hx-space-3);
+}
+.hx-inbox-actions {
+  position: relative;
+  display: none;
+  z-index: 1;
+}
+.hx-item:is(:hover, :focus-within, [data-snoozing]) .hx-inbox-actions {
+  display: flex;
+}
+.hx-inbox-actions button {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  color: var(--hx-fg-2);
+  background: none;
+  border: none;
+  border-radius: var(--hx-radius-sm);
+  cursor: pointer;
+}
+.hx-inbox-actions button:hover {
+  background: var(--hx-shell-hover);
+  color: var(--hx-fg-1);
+}
+.hx-pop-pos > .hx-inbox-menu {
+  position: relative;
+  width: 264px;
+}
+@media (hover: none) {
+  .hx-item[data-inbox-row] .hx-inbox-actions {
+    display: flex;
+  }
+}
+@media (min-width: 761px) {
+  .hx-app[data-side='closed'] :is(.hx-inbox-copy, .hx-inbox-actions, .hx-inbox-clear) {
+    display: none;
+  }
+}
+.hx-inbox-project {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--hx-space-2);
+  margin: var(--hx-space-2) auto;
+  max-width: var(--hx-feed-max);
+  color: var(--hx-fg-3);
+  font-size: var(--hx-text-xs);
+}
+.hx-inbox-project .hx-btn {
+  min-width: 0;
+  max-width: 50%;
+}
+/* Not .hx-item__title: the picker is on the home page, and the folded sidebar fades every title of that class in the
+   app (shell.css), which left the button with its folder and chevron only. */
+.hx-inbox-project__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hx-inbox-results {
+  max-height: min(36dvh, 320px);
+  overflow-y: auto;
+}
+.hx-inbox-find {
+  color: var(--cm-fg);
+  background: var(--cm-hl);
+  border: 0;
+  width: 100%;
+  padding: 10px;
+  border-radius: 8px;
+  font: inherit;
+}
+@media (hover: none), (max-width: 760px) {
+  .hx-inbox-project > span {
+    display: none;
+  }
+  .hx-inbox-project .hx-btn {
+    max-width: 100%;
+  }
+}
+
+/* Harnessly Desktop's shared sidebar of several servers: the server a chat is on, quietly after its title. */
+.hx-item__hub {
+  flex: 0 0 auto;
+  max-width: 76px;
+  margin-left: var(--hx-space-2);
+  padding: 0 5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-radius: 4px;
+  font-size: var(--hx-text-xs);
+  line-height: 16px;
+  color: var(--hx-fg-3);
+  background: color-mix(in srgb, var(--hx-fg-3) 12%, transparent);
+}
+.hx-inbox-detail .hx-item__hub {
+  margin-left: 0;
 }

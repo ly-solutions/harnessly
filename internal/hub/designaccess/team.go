@@ -275,6 +275,8 @@ func isolatedComponent(w http.ResponseWriter, r *http.Request, keyed bool, segs 
 		if r.Header.Get("Sec-Fetch-Dest") != "empty" {
 			return out
 		}
+	case ".woff2", ".woff", ".ttf", ".otf":
+		out.varyFetch = varyFetch
 	default:
 		return out
 	}

@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/agent"
+	"github.com/ly-solutions/harnessly/internal/connections"
 	"github.com/ly-solutions/harnessly/internal/connectors"
 	"github.com/ly-solutions/harnessly/internal/locale"
 	"github.com/ly-solutions/harnessly/internal/mcpconn"
@@ -59,6 +60,7 @@ func ownMCPConfigNames(path string) []string {
 type agentSyncer struct {
 	d   deps
 	ms  *mcpconn.Service
+	cs  *connections.Service
 	ask func(mcpconn.AskKey)
 	env *agentEnv
 	// reach probes a loopback address; nil — mcpconn's probe.
@@ -66,15 +68,16 @@ type agentSyncer struct {
 	// now returns the current time; nil — time.Now.
 	now func() time.Time
 
-	mu         sync.Mutex
-	files      string // the signature of the files the last sync read
-	retryAt    time.Time
-	retryDelay time.Duration
-	last       mcpconn.SyncReport
-	lastAt     time.Time
-	traced     string
-	checked    map[string]bool
-	rechecks   map[string]recheck
+	mu           sync.Mutex
+	files        string // the signature of the files the last sync read
+	retryAt      time.Time
+	retryDelay   time.Duration
+	last         mcpconn.SyncReport
+	lastAt       time.Time
+	traced       string
+	checked      map[string]bool
+	rechecks     map[string]recheck
+	connRechecks map[string]recheck
 }
 
 // recheck is when a connection that did not answer is tried again.
@@ -103,7 +106,7 @@ func agentSyncFor(d deps) *agentSyncer {
 		return s
 	}
 	sf := safeFor(d)
-	s := &agentSyncer{d: d, ms: mcpFor(d), env: newAgentEnv(d.Home), checked: map[string]bool{}, ask: func(k mcpconn.AskKey) {
+	s := &agentSyncer{d: d, ms: mcpFor(d), cs: connectionsFor(d), env: newAgentEnv(d.Home), checked: map[string]bool{}, ask: func(k mcpconn.AskKey) {
 		why := locale.Pick("The key of "+k.Server+" ("+k.Key+"): the agent's config refers to it, harnessly needs its value",
 			"Ключ "+k.Server+" ("+k.Key+"): в конфиге агента на него ссылка, harnessly нужно значение")
 		_, _, err := sf.asks.OpenScoped(secrets.Ask{Name: k.Secret, Why: why, Title: locale.Pick("Connections", "Подключения")})
@@ -119,6 +122,7 @@ func agentSyncFor(d deps) *agentSyncer {
 func (s *agentSyncer) loop(ctx context.Context) {
 	_, _ = s.Run(ctx, false) // a failure is logged and traced by Run
 	s.check(s.dueRechecks())
+	s.checkConns(s.dueConnRechecks())
 	t := time.NewTicker(agentSyncEvery)
 	defer t.Stop()
 	for {
@@ -128,13 +132,15 @@ func (s *agentSyncer) loop(ctx context.Context) {
 		case <-t.C:
 			_, _ = s.Run(ctx, false)
 			s.check(s.dueRechecks())
+			s.checkConns(s.dueConnRechecks())
 		}
 	}
 }
 
-// dueRechecks is the connections that did not answer at their last check and are due another one: without it a server
-// that was down once, or moved to another address, stays "unreachable" until the person checks it by hand.
-// Each waits twice as long after every failure, up to agentSyncRetryMax; one that answers is forgotten.
+// dueRechecks is the connections that are not ok (unreachable, signin or denied) and are due another check: without it
+// a server that failed once — network blip, token refresh hiccup or delayed secret sync — stays broken until the person
+// checks it by hand. Each waits twice as long after every failure, up to agentSyncRetryMax; one
+// that answers ok is forgotten.
 func (s *agentSyncer) dueRechecks() []string {
 	list, err := s.ms.List()
 	if err != nil {
@@ -146,7 +152,7 @@ func (s *agentSyncer) dueRechecks() []string {
 	next := map[string]recheck{}
 	var due []string
 	for _, x := range list {
-		if x.State != mcpconn.StateUnreachable || !x.Enabled || x.Agent != nil && !x.Agent.Present {
+		if x.State == mcpconn.StateOK || !x.Enabled || x.Agent != nil && !x.Agent.Present {
 			continue
 		}
 		r, ok := s.rechecks[x.ID]
@@ -162,6 +168,53 @@ func (s *agentSyncer) dueRechecks() []string {
 	}
 	s.rechecks = next
 	return due
+}
+
+// dueConnRechecks is tracker/wiki connections whose state is not ok and are due another background check.
+func (s *agentSyncer) dueConnRechecks() []string {
+	if s.cs == nil {
+		return nil
+	}
+	list, err := s.cs.List()
+	if err != nil {
+		return nil
+	}
+	now := s.clock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	next := map[string]recheck{}
+	var due []string
+	for _, c := range list {
+		if c.State == "" || c.State == "ok" {
+			continue
+		}
+		r, ok := s.connRechecks[c.ID]
+		switch {
+		case !ok:
+			r = recheck{at: now.Add(agentSyncEvery), delay: agentSyncEvery}
+		case !now.Before(r.at):
+			due = append(due, c.ID)
+			r.delay = min(r.delay*2, agentSyncRetryMax)
+			r.at = now.Add(r.delay)
+		}
+		next[c.ID] = r
+	}
+	s.connRechecks = next
+	return due
+}
+
+func (s *agentSyncer) checkConns(ids []string) {
+	if s.cs == nil {
+		return
+	}
+	for _, id := range ids {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		_, err := s.cs.Check(ctx, id)
+		cancel()
+		if err != nil {
+			agent.Log("info", "connections: background recheck failed", agent.F{K: "id", V: id}, agent.F{K: "error", V: err.Error()})
+		}
+	}
 }
 
 func (s *agentSyncer) scanOptions(syncedURLs map[string]bool) mcpconn.ScanOptions {

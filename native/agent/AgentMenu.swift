@@ -105,7 +105,6 @@ final class AgentMenu: NSObject, NSMenuDelegate {
         notch.install()
         updateIndicator()
         registerHotKeys()
-        ComputerUse.shared.observeSession()
     }
 
     private func registerHotKeys() {
@@ -305,9 +304,10 @@ final class AgentMenu: NSObject, NSMenuDelegate {
             remote.isEnabled = space.paired && !(space.grants.files ?? []).isEmpty
             remote.representedObject = GrantAction(space: space, kind: "tools", title: "Инструменты", enabled: space.tools ?? false)
             sub.addItem(.separator())
+            // Computer use is hidden until its next executor arrives (docs/computer-policy-reference.md): the grant
+            // stays on the hub and in the agent as it is, the menu neither shows nor changes it.
             for (kind, title, enabled) in [
                 ("browser", "Браузер", space.grants.browser ?? false),
-                ("computer", "Computer use", space.grants.screen ?? false),
                 ("files", "Файлы", !(space.grants.files ?? []).isEmpty),
             ] {
                 let action = sub.addItem(withTitle: title, action: #selector(changeGrant(_:)), keyEquivalent: "")
@@ -323,9 +323,6 @@ final class AgentMenu: NSObject, NSMenuDelegate {
             menu.addItem(withTitle: hotKey == nil ? "Остановить агент" : "Остановить агент (⌘⇧Esc)",
                          action: #selector(stop), keyEquivalent: "").target = self
         }
-        let shield = menu.addItem(withTitle: "Закрыть экран во время computer use", action: #selector(toggleShield), keyEquivalent: "")
-        shield.target = self
-        shield.state = ComputerUse.shared.shieldEnabled ? .on : .off
         let toggle = menu.addItem(withTitle: "Умная чёлка", action: #selector(toggleNotch), keyEquivalent: "")
         toggle.target = self
         toggle.state = notch.isEnabled ? .on : .off
@@ -335,20 +332,7 @@ final class AgentMenu: NSObject, NSMenuDelegate {
     }
 
     @objc func stop() {
-        pauseAndDisconnect(closeShield: true)
-    }
-
-    static func stopFromShield() {
-        if let currentMenu {
-            currentMenu.pauseAndDisconnect(closeShield: false)
-        } else {
-            hl_agent_pause(true)
-        }
-    }
-
-    private func pauseAndDisconnect(closeShield: Bool) {
         hl_agent_pause(true)
-        if closeShield { ComputerUse.shared.cancel() }
         interruptBrowser()
         updateIndicator()
     }
@@ -380,21 +364,6 @@ final class AgentMenu: NSObject, NSMenuDelegate {
         } else {
             unregisterNotchKey()
         }
-    }
-
-    @objc private func toggleShield() {
-        if ComputerUse.shared.shieldEnabled {
-            ComputerUse.shared.shieldEnabled = false
-            ComputerUse.shared.cancel()
-            return
-        }
-        let alert = NSAlert()
-        alert.messageText = "Закрыть экран во время работы агента"
-        alert.informativeText = "Экран останется под заглушкой, пока задача активна. Касание остановит агент и заблокирует Mac."
-        alert.addButton(withTitle: "Включить")
-        alert.addButton(withTitle: "Отмена")
-        NSApp.activate(ignoringOtherApps: true)
-        ComputerUse.shared.shieldEnabled = alert.runModal() == .alertFirstButtonReturn
     }
 
     @objc private func remoteTools(_ item: NSMenuItem) {
@@ -533,9 +502,8 @@ final class AgentMenu: NSObject, NSMenuDelegate {
                 title = "Файлы"
                 granted = !(space.grants.files ?? []).isEmpty
             case "computerUse":
-                kind = "computer"
-                title = "Computer use"
-                granted = space.grants.screen ?? false
+                // Hidden until the next executor of computer use (docs/computer-policy-reference.md).
+                return refused("needs_permission", "Computer use is unavailable on this Mac for now")
             case "browser":
                 kind = "browser"
                 title = "Браузер"
@@ -608,7 +576,6 @@ final class AgentMenu: NSObject, NSMenuDelegate {
             alert.runModal()
         } else if grant.enabled {
             if grant.kind == "browser" { interruptBrowser() }
-            if grant.kind == "computer" { ComputerUse.shared.cancel() }
         }
         updateIndicator()
     }

@@ -243,3 +243,46 @@ func TestLaunchWhenTheMachineCannotTakeIt(t *testing.T) {
 		t.Errorf("offline request reached the runtime: count changed from %d to %d", after, n)
 	}
 }
+
+func TestLaunchProviderFallback(t *testing.T) {
+	s := hubtest.New(t, withWorkspace, fleetOn, hubtest.Env("HUB_LAUNCH_TOKEN", launchKey))
+	owner := s.SignIn("owner@example.com")
+	space, _ := owner.NewSpace("Команда")
+	rt := &launchRuntime{status: 201, answer: `{"id":"conv-1"}`}
+	owner.Machine(space, rt.handler())
+	switchLaunch(t, owner, "owner@example.com")
+
+	for _, tc := range []struct {
+		name         string
+		provider     string
+		wantProvider string
+		wantFallback bool
+	}{
+		{"default omits provider", "", "claude", true},
+		{"auto provider", "auto", "claude", true},
+		{"explicit claude", "claude", "claude", false},
+		{"explicit antigravity", "antigravity", "antigravity", false},
+		{"explicit codex", "codex", "codex", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := map[string]any{"person": "owner@example.com", "prompt": "check"}
+			if tc.provider != "" {
+				body["provider"] = tc.provider
+			}
+			r := launchPost(owner, launchKey, body)
+			if r.Code != 201 {
+				t.Fatalf("launch: %s", r)
+			}
+			got := rt.got()
+			var sent map[string]any
+			_ = json.Unmarshal([]byte(got[len(got)-1]), &sent)
+			if sent["provider"] != tc.wantProvider {
+				t.Errorf("provider = %v, want %q", sent["provider"], tc.wantProvider)
+			}
+			fb, _ := sent["providerFallback"].(bool)
+			if fb != tc.wantFallback {
+				t.Errorf("providerFallback = %v, want %v (sent=%v)", fb, tc.wantFallback, sent)
+			}
+		})
+	}
+}

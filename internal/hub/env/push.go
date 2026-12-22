@@ -217,6 +217,7 @@ func (p *Pusher) Connected(machineID string, hello hubproto.Hello) {
 		AppsConsent: slices.Contains(hello.Features, hubproto.FeatureEnvAppsConsent),
 		// The links, like the rule, are read by the runtime from the list's file.
 		Links: slices.Contains(hello.Features, hubproto.FeatureEnvLinks),
+		Mark:  slices.Contains(hello.Features, hubproto.FeatureEnvMark),
 	}
 	if slices.Contains(hello.Features, hubproto.FeatureEnvironment) {
 		p.held[machineID] = hello.EnvHash
@@ -424,10 +425,12 @@ type Extra struct {
 	Providers bool
 	// Links: the machine keeps the organization's integrations for the chat's links (hubproto.FeatureEnvLinks).
 	Links bool
+	// Mark: the machine keeps the organization's logo among them (hubproto.FeatureEnvMark).
+	Mark bool
 }
 
 // All is every kind: a list as the newest agent would hold it.
-var All = Extra{Claude: true, Apps: true, Packs: true, AppsConsent: true, Links: true}
+var All = Extra{Claude: true, Apps: true, Packs: true, AppsConsent: true, Links: true, Mark: true}
 
 // AppsConsentFor is the rule for apps a machine is sent: hubproto.AppsConsentAuto when the organization gives apps their
 // rights without asking and the machine keeps the rule, else "" (ask: the field is not sent, and the hash is the
@@ -442,10 +445,13 @@ func AppsConsentFor(o store.Org, ex Extra) string {
 // LinksFor are the integrations a machine is sent: the organization's, when it named any and the machine keeps them
 // (hubproto.FeatureEnvLinks), else nil (the field is not sent, and the hash is as an older agent checks it).
 func LinksFor(o store.Org, ex Extra) *hubproto.LinkSettings {
-	if !ex.Links || o.Links.Empty() {
+	l := o.Links
+	if !ex.Mark {
+		l.MarkURL = ""
+	}
+	if !ex.Links || l.Empty() {
 		return nil
 	}
-	l := o.Links
 	return &l
 }
 

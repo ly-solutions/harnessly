@@ -21,7 +21,13 @@ import {
   type Ref,
   type RefObject,
 } from 'react';
-import { isStashKey, KEY_ACTION, keyAction } from '@/next/features/composer/keys';
+import {
+  enterIsNewline,
+  isStashKey,
+  KEY_ACTION,
+  keyAction,
+  TOUCH_ONLY_QUERY,
+} from '@/next/features/composer/keys';
 import LimitsChip, { paysBySpend } from '@/next/features/limits/limits-chip';
 import LimitsMini from '@/next/features/limits/limits-mini';
 import { useHeld } from '@/next/ui/use-held';
@@ -130,6 +136,7 @@ export interface IComposerProps {
    * Enter: send, or into the queue while the agent works (it goes when the agent finishes its turn); Ctrl+Enter or the
    * «Now» button: into the working agent's turn (it reads the message after its current step).
    */
+  onBackgroundSubmit?: () => void;
   onSubmit: (mode: TSendMode, keepQueue?: boolean) => void;
   mode: ComposerMode;
   /** Words for the empty field in place of the mode's own (a chat held on its usage limit says when a message goes). */
@@ -294,7 +301,8 @@ const Composer = (props: IComposerProps) => {
   const mirrorRef = useRef<HTMLDivElement | null>(null);
   /** What was sent from the field a moment ago: the text and where it stood, until the field shows it is empty. */
   const sentRef = useRef<{ text: string; at: number } | null>(null);
-  const touch = useMedia('(pointer: coarse)');
+  const coarse = useMedia(TOUCH_ONLY_QUERY);
+  const touch = enterIsNewline(coarse, navigator.userAgent);
   const calm = useMedia('(prefers-reduced-motion: reduce)');
   const stop = usePending<'stop'>();
   // The recording bar leaves with an animation and keeps what it showed meanwhile.
@@ -471,7 +479,7 @@ const Composer = (props: IComposerProps) => {
     enabled: !recording,
   });
   const { remember: rememberPrompt } = history;
-  const send = (sendMode: TSendMode, keepSteps = false) => {
+  const send = (sendMode: TSendMode, keepSteps = false, background = false) => {
     // While the voice is on, the typed words are said to it: it answers out loud (and in the feed).
     if (voice && value.trim() && !hasNotes && !props.automation?.intent) {
       voice.typed(value.trim());
@@ -483,7 +491,8 @@ const Composer = (props: IComposerProps) => {
     // Where the text stands, for the bubble that grows out of it; a send that is refused leaves the text and the place unused.
     if (row) launchFrom(boxOf(row), value, keepSteps);
     sentRef.current = { text: value, at: Date.now() };
-    if (keepSteps) onSubmit(sendMode, true);
+    if (background && props.onBackgroundSubmit) props.onBackgroundSubmit();
+    else if (keepSteps) onSubmit(sendMode, true);
     else onSubmit(sendMode);
   };
   const submit = (sendMode: TSendMode) => {
@@ -600,7 +609,7 @@ const Composer = (props: IComposerProps) => {
       const mode = action === KEY_ACTION.queue ? 'queue' : immediate ? 'now' : defaultSend;
       if (recording) {
         if (!recording.busy) stopAndSend(mode, working && immediate);
-      } else if (canSend) send(mode, working && immediate);
+      } else if (canSend) send(mode, working && immediate, immediate);
     }
   };
 

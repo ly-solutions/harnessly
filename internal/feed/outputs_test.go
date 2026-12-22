@@ -203,12 +203,18 @@ func TestOpenedAddressIsItsOwnKind(t *testing.T) {
 				got = string(o.Kind)
 			}
 		}
-		// A stand named in the command is a stand card on its own; only the open's card is asked about here.
-		if strings.HasPrefix(cmd, "other ") {
-			got = ""
-		}
 		if got != want {
 			t.Errorf("%s → %q, want %q", cmd, got, want)
+		}
+	}
+	// Reading messages or logs that merely mention preview stands must not create stand cards in «Сделано за ход».
+	for _, cmd := range []string{
+		`harnessly connector read cx123 search chat=-5080026710 q="видос"`,
+		`grep -rn preview .`,
+	} {
+		if outs := outputs.Of(outputs.FromEnv(), outputs.Call{Tool: "Bash", Command: cmd},
+			[]string{"https://feat-checkout-flow-dfd89f.preview.example.com/events/1"}); len(outs) != 0 {
+			t.Errorf("%s produced unexpected stand outputs: %+v", cmd, outs)
 		}
 	}
 	if !outputs.ArtifactLink(outputs.FromEnv(), "https://AI.example.com/agents/docs/plan") ||

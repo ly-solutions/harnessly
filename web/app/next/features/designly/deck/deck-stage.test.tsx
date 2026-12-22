@@ -211,4 +211,29 @@ describe('DeckStage', () => {
     view.rerender(ui(B, [A]));
     expect(frameOf(B)!.dataset.on).toBe('1');
   });
+
+  it('shows a slide immediately on tk:deck-ready even before iframe.onLoad finishes', () => {
+    const view = open([B]);
+    view.rerender(<DeckStage {...props(C, [B])} n={4} />);
+    expect(frameOf(C)!.dataset.on).toBe('0');
+    // No immediate grey loader flash before PENDING_SHOW_MS.
+    expect(document.querySelector('.hx-deck__loading')).toBeNull();
+    drawn(C, 1);
+    expect(frameOf(C)!.dataset.on).toBe('1');
+    expect(document.querySelector('.hx-deck__loading')).toBeNull();
+  });
+
+  it('never stays stuck on the slide loader if iframe.onLoad hangs', () => {
+    const view = open([B]);
+    view.rerender(<DeckStage {...props(C, [B])} n={4} />);
+    act(() => {
+      vi.advanceTimersByTime(350);
+    });
+    expect(document.querySelector('.hx-deck__loading')).not.toBeNull();
+    act(() => {
+      vi.advanceTimersByTime(3500);
+    });
+    expect(frameOf(C)!.dataset.on).toBe('1');
+    expect(document.querySelector('.hx-deck__loading')).toBeNull();
+  });
 });

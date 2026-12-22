@@ -374,6 +374,10 @@ func (s *Service) workspaceIndex(r *http.Request, u store.User) ([]byte, error) 
 		return nil, err
 	}
 	raw = bytes.Replace(raw, []byte(`<meta name="hl-config" content="{}" />`), meta.Bytes(), 1)
+	if mark, _ := cfg["markUrl"].(string); mark != "" {
+		raw = bytes.Replace(raw, []byte(`<link rel="icon" href="./logo.svg" type="image/svg+xml" />`),
+			[]byte(`<link rel="icon" href="`+html.EscapeString(mark)+`" />`), 1)
+	}
 	if name, _ := cfg["productName"].(string); name != "" {
 		raw = bytes.Replace(raw, []byte(`<title>harnessly</title>`), []byte(`<title>`+html.EscapeString(name)+`</title>`), 1)
 	}

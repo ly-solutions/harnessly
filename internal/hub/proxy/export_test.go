@@ -14,9 +14,9 @@ func CountChatListReads(t *testing.T) *atomic.Int64 {
 	t.Helper()
 	var n atomic.Int64
 	was := listChats
-	listChats = func(ctx context.Context, db *store.DB, userID string, machines []string) ([]history.Chat, error) {
+	listChats = func(ctx context.Context, db *store.DB, userID string, machines []string, includeTests bool) ([]history.Chat, error) {
 		n.Add(1)
-		return was(ctx, db, userID, machines)
+		return was(ctx, db, userID, machines, includeTests)
 	}
 	t.Cleanup(func() { listChats = was })
 	return &n

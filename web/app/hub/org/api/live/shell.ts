@@ -134,6 +134,7 @@ export const liveShell = (remember: (view: OrgView, scope: ApiScope) => void): S
         slug: view.org.slug,
         name: view.org.name,
         memberMachines: view.org.memberMachines ?? true,
+        markUrl: view.org.markUrl,
       },
       tenants: view.tenants.map((t) => ({ id: t.id, slug: t.slug, name: t.name })),
       teams,
@@ -204,6 +205,9 @@ export const liveShell = (remember: (view: OrgView, scope: ApiScope) => void): S
     setLinks: async (org, value: OrgLinks) => {
       const out = await http.patch<{ org: Org }>(orgPath(org), { links: value });
       return out.org.links ?? {};
+    },
+    setMark: async (org, value) => {
+      await http.patch<{ org: Org }>(orgPath(org), { mark: value });
     },
     capabilities: (org) => http.get<CapabilitiesResponse>(orgPath(org, '/capabilities')),
     setCapability: async (org, source, id, enabled) => {

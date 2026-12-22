@@ -30,10 +30,25 @@ describe('parseFolderPrefs', () => {
   });
   it('keeps what fits', () => {
     expect(parseFolderPrefs('{"rows":8,"peek":false,"suggest":false}')).toEqual({
+      ...FOLDER_DEFAULTS,
       rows: 8,
       peek: false,
       suggest: false,
     });
+  });
+});
+
+describe('parseFolderPrefs: the layout', () => {
+  it('reads the inbox and its choices', () => {
+    expect(parseFolderPrefs('{"layout":"inbox","working":false,"tag":false}')).toEqual({
+      ...FOLDER_DEFAULTS,
+      layout: 'inbox',
+      working: false,
+      tag: false,
+    });
+  });
+  it('keeps folders for a layout it does not know', () => {
+    expect(parseFolderPrefs('{"layout":"grid"}').layout).toBe('folders');
   });
 });
 

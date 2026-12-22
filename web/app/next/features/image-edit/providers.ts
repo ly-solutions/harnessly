@@ -74,7 +74,7 @@ export const readProviders = (body: unknown): IImageProviderInfo[] => {
       models,
     });
   }
-  return out.some((p) => p.id === 'codex') ? out : [...BASE_PROVIDERS];
+  return out.some((p) => p.id === 'codex' || p.id === 'antigravity') ? out : [...BASE_PROVIDERS];
 };
 
 const asked = new Map<MachineId, Promise<IImageProviderInfo[]>>();

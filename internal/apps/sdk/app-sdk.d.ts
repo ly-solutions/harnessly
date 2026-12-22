@@ -61,6 +61,8 @@ export interface HarnesslyContext {
   theme: { mode: 'light' | 'dark'; tokens: Record<string, string> };
   locale: string;
   chat: { id: string } | null;
+  /** The chat the page shows beside the view, whether the app is on in it or not: its id only, with `agents.read`. */
+  shown?: { chat: string };
   /**
    * The person the host shows (their name, else their e-mail) and their role where the view stands: in a document `edit`,
    * or `view` when it may only be read; elsewhere `member`. Null while nobody is known. Shown, not a proof of identity:
@@ -632,7 +634,12 @@ export interface Harnessly {
     /** Turn a routine on or off. */
     setEnabled(id: string, enabled: boolean): Promise<RoutineInfo>;
   };
-  /** `app:<id>[/<view>]`, or `chat:<id>` to open a conversation from `agents.list` (needs `agents.read` as well). */
+  /**
+   * `app:<id>[/<view>]`, or `chat:<id>` to open a conversation from `agents.list` (needs `agents.read` as well).
+   * `beside:<id>` opens it and keeps the view where it is: the chat beside the view changes, or the page the person was in
+   * last takes it. With `agents.manage`: `new:<provider>:<project id or ->` starts an empty chat, `resume:<id>` wakes a
+   * stopped one, both opened the same way; `stop:<id>` ends a chat's terminal, `stop!:<id>` also when its agent works.
+   */
   pane: { open(target: string): Promise<void> };
   tools: {
     call(name: string, args?: Record<string, unknown>): Promise<unknown>;

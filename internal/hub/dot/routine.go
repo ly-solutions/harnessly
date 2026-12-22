@@ -28,6 +28,8 @@ type RoutineStart struct {
 	EventSeq                      int64                       `json:",omitempty"`
 	Workflow                      *automationdef.Workflow     `json:",omitempty"`
 	ModelChain                    []automationdef.ModelChoice `json:",omitempty"`
+	MachineID                     string                      `json:"machineId,omitempty"`
+	PinMachine                    bool                        `json:"pinMachine,omitempty"`
 	Revision, EventID, SessionKey string
 
 	RunID, RuleID, Name, Prompt, Model, Autonomy string

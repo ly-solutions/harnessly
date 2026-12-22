@@ -34,6 +34,9 @@ const subscribe = (listener: () => void) => {
 
 const snapshot = (): boolean => (shown ??= read());
 
+/** Current non-reactive read of whether test chats are shown. */
+export const showsTestChats = (): boolean => snapshot();
+
 /** Whether the person shows test chats; kept on the device. */
 export const useShowTestChats = (): boolean => useSyncExternalStore(subscribe, snapshot, () => false);
 

@@ -21,24 +21,14 @@ const BROWSER_NAMES: &[&str] = &[
     "chrome_console",
     "chrome_network",
 ];
-const COMPUTER_NAMES: &[&str] = &[
-    "computer_list_apps",
-    "computer_snapshot",
-    "computer_click",
-    "computer_type",
-    "computer_zoom",
-    "computer_ground",
-    "computer_batch",
-    "computer_shortcuts",
-    "computer_acquire",
-    "computer_release",
-];
 const FILE_NAMES: &[&str] = &["files_list", "files_read", "files_write"];
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Group {
     Browser,
+    /// The Computer use grant and its permission policy. No tool belongs to it while the Mac has no executor of
+    /// computer_* (the Swift one is gone, docs/computer-policy-reference.md); the next adapter takes it over.
     #[serde(rename = "computerUse")]
     Computer,
     Files,
@@ -48,8 +38,6 @@ impl Group {
     pub fn of(tool: &str) -> Option<Self> {
         if BROWSER_NAMES.contains(&tool) {
             Some(Self::Browser)
-        } else if COMPUTER_NAMES.contains(&tool) {
-            Some(Self::Computer)
         } else if FILE_NAMES.contains(&tool) {
             Some(Self::Files)
         } else {
@@ -323,7 +311,7 @@ pub async fn handle(
             };
             let outcome = tokio::time::timeout(
                 Duration::from_millis(remaining),
-                native_call(browser, group, generation, call.meta.machine_id),
+                native_call(browser, group, generation),
             )
             .await;
             match outcome {
@@ -369,24 +357,17 @@ fn catalog(grants: &Grants, ask: &[Group]) -> Vec<Value> {
         .collect()
 }
 
-async fn native_call(
-    call: BrowserCall,
-    group: Group,
-    generation: u64,
-    machine_id: String,
-) -> Option<Reply> {
+async fn native_call(call: BrowserCall, group: Group, generation: u64) -> Option<Reply> {
     #[cfg(all(target_os = "macos", not(test)))]
     {
-        tokio::task::spawn_blocking(move || {
-            crate::mac::invoke(call, group, generation, &machine_id)
-        })
-        .await
-        .ok()
-        .flatten()
+        tokio::task::spawn_blocking(move || crate::mac::invoke(call, group, generation))
+            .await
+            .ok()
+            .flatten()
     }
     #[cfg(any(not(target_os = "macos"), test))]
     {
-        let _ = (call, group, generation, machine_id);
+        let _ = (call, group, generation);
         None
     }
 }

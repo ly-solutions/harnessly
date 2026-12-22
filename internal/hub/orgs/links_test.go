@@ -1,8 +1,13 @@
 package orgs_test
 
 import (
+	"bytes"
+	"encoding/base64"
+	"image"
+	"image/png"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/ly-solutions/harnessly/internal/hub/hubtest"
@@ -91,5 +96,54 @@ func TestPatchLinksValidatesAndNormalizes(t *testing.T) {
 	}
 	if got := get(); !got.Empty() {
 		t.Fatalf("not cleared: %+v", got)
+	}
+}
+
+// The logo is a PNG as a data: address and nothing else; it is its own field, so saving the links leaves it, and the
+// audit keeps no picture.
+func TestPatchMark(t *testing.T) {
+	s := hubtest.New(t, hubtest.Env("HUB_ORGS", "on"))
+	s.SignIn("root@example.com")
+	anna := s.SignIn("anna@example.com")
+	vera := s.SignIn("vera@example.com")
+	space, _ := anna.NewSpace("Example")
+	anna.Join(space, vera)
+	path := "/api/orgs/" + create(t, anna, "Example", space).Org.ID
+	picture := func(side int) string {
+		var b bytes.Buffer
+		if err := png.Encode(&b, image.NewGray(image.Rect(0, 0, side, side))); err != nil {
+			t.Fatal(err)
+		}
+		return "data:image/png;base64," + base64.StdEncoding.EncodeToString(b.Bytes())
+	}
+	get := func() string {
+		t.Helper()
+		var v struct{ Org struct{ MarkURL string } }
+		anna.Do("GET", path, nil).JSON(&v)
+		return v.Org.MarkURL
+	}
+	good := picture(64)
+	if r := vera.Do("PATCH", path, map[string]any{"mark": good}); r.Code != http.StatusForbidden && r.Code != http.StatusNotFound {
+		t.Fatalf("a member set the logo: %s", r)
+	}
+	for name, bad := range map[string]string{
+		"an address": "https://example.com/logo.png", "an svg": "data:image/svg+xml;base64,PHN2Zy8+", "not base64": "data:image/png;base64,%%%",
+		"not a png": "data:image/png;base64,AAAA", "too big a side": picture(513), "too long": good + strings.Repeat("A", 64<<10),
+	} {
+		if r := anna.Do("PATCH", path, map[string]any{"mark": bad}); r.Code != http.StatusBadRequest && r.Code != http.StatusUnprocessableEntity {
+			t.Errorf("%s: %s", name, r)
+		}
+	}
+	if got := get(); got != "" {
+		t.Fatalf("a refused logo was kept: %.40s", got)
+	}
+	if r := anna.Do("PATCH", path, map[string]any{"mark": good}); r.Code != http.StatusOK || get() != good {
+		t.Fatalf("a good logo: %s", r)
+	}
+	if r := anna.Do("PATCH", path, map[string]any{"links": map[string]any{"standDomain": "preview.example.com"}}); r.Code != http.StatusOK || get() != good {
+		t.Fatalf("saving the links took the logo off: %s", r)
+	}
+	if r := anna.Do("PATCH", path, map[string]any{"mark": ""}); r.Code != http.StatusOK || get() != "" {
+		t.Fatalf("the logo was not taken off: %s", r)
 	}
 }

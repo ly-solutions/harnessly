@@ -26,6 +26,7 @@ import { DOWNLOAD_UNIT, projectDownloads } from '@/next/features/designly/projec
 import VideoBar from '@/next/features/designly/video/video-bar';
 import VideoComments from '@/next/features/designly/video/video-comments';
 import { PhoneChatContext } from '@/next/features/designly/phone-chat';
+import { ChatTerminalSlotContext } from '@/next/features/terminal/chat-terminal';
 import VideoPanel, {
   VIDEO_TAB,
   type IVideoChatContext,
@@ -172,6 +173,7 @@ const VideoView = (props: IVideoViewProps) => {
   const video = useVideo(id);
   const phone = useMedia(VIDEO_PHONE_QUERY);
   const phoneChat = useContext(PhoneChatContext);
+  const termSlot = useContext(ChatTerminalSlotContext);
   const embed = pane !== undefined;
   const viewing = props.viewing === true;
 
@@ -390,6 +392,7 @@ const VideoView = (props: IVideoViewProps) => {
         />
       )}
       {!embed && !viewing && panelMode === DECK_PANEL.island && stage?.island}
+      {!embed && !viewing && termSlot && <div className="hx-site__term" ref={termSlot} />}
 
       <div className="hx-browser hx-deck__surface">
         <VideoBar

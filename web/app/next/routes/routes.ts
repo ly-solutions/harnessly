@@ -46,6 +46,7 @@ export const SETTINGS_SECTIONS = [
   'takes',
   'keys',
   'notifications',
+  'desktop',
   'hosts',
   'more',
 ] as const;

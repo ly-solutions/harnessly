@@ -134,6 +134,7 @@ it('shows a live connection retry instead of a generic thought', () => {
   ).toBeTruthy();
   view.rerender(<TurnView item={live} open machineName="vm" handlers={handlers} />);
   expect(view.getByText(t('next.now.starting'))).toBeTruthy();
+  expect(view.container.querySelector('.hx-now__rail')).toBeNull();
 });
 
 it('retains the work behind keyboard steering but leaves ordinary sends folded', () => {
@@ -143,4 +144,17 @@ it('retains the work behind keyboard steering but leaves ordinary sends folded',
   const sent = (clientId: string) => ({ ...user('u', 'text'), clientId }) as unknown as Entry;
   expect(openByDefault(item([say('1', 'before'), sent('kbd-steer')], 'done'), 'compact')).toBe(true);
   expect(openByDefault(item([say('2', 'before'), sent('ordinary')], 'done'), 'compact')).toBe(false);
+});
+
+it('shows a loading line instead of "0 s · N actions" while a settled turn is still syncing', () => {
+  const base = item([], 'live');
+  const syncing = {
+    ...base,
+    settled: true,
+    turn: { ...base.turn, toolCount: 11, stepCount: 11, durationMs: null },
+  };
+  const view = render(<TurnView item={syncing} open={false} machineName="vm" handlers={handlers} />);
+  expect(view.getByText(t('next.work.syncing'))).toBeTruthy();
+  expect(view.container.querySelector('.hx-work__head')).toBeNull();
+  expect(view.container.querySelectorAll('.hx-work__sync-sk .hx-sk').length).toBe(3);
 });

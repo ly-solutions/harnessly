@@ -25,6 +25,7 @@ const { create, goTo, agents } = vi.hoisted(() => ({
 }));
 vi.mock('@/next/stores/machines', () => ({
   useMachine: () => ({ machine: { agents } }),
+  useMachines: () => null,
   limitsOf: () => ({ maxText: 100_000 }),
 }));
 vi.mock('@/next/bindings/use-limits', () => ({ useAgentLimits: () => null, useMachineLimits: () => null }));

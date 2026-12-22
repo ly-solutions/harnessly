@@ -377,7 +377,7 @@ func run(name string, env []string, lookup string, args ...string) (string, erro
 				return "", errTimedOut
 			}
 		}
-		return "", err
+		return out.String(), err
 	}
 	return out.String(), nil
 }
@@ -484,10 +484,16 @@ func (c *Checker) claudeLoggedIn(path string) (bool, bool) {
 	}
 	raw, err := run("claude", env, path, "auth", "status")
 	var auth struct {
-		LoggedIn                bool
+		LoggedIn                *bool `json:"loggedIn"`
 		AuthMethod, APIProvider string
 	}
-	sub := err == nil && json.Unmarshal([]byte(raw), &auth) == nil && auth.LoggedIn && auth.APIProvider == "firstParty" && (auth.AuthMethod == "claude.ai" || auth.AuthMethod == "oauth_token")
+	parsed := json.Unmarshal([]byte(raw), &auth) == nil && auth.LoggedIn != nil
+	sub := err == nil && parsed && *auth.LoggedIn && auth.APIProvider == "firstParty" && (auth.AuthMethod == "claude.ai" || auth.AuthMethod == "oauth_token")
+	if parsed && !*auth.LoggedIn {
+		// The CLI explicitly answered loggedIn=false (e.g. expired or cancelled subscription): do not let a stale
+		// .credentials.json override it, only an explicit API key / custom endpoint in settings.json.
+		return c.claudeSettingsConfigured(), false
+	}
 	return err == nil || errors.Is(err, errTimedOut) || c.claudeConfigured(), sub
 }
 
@@ -500,7 +506,11 @@ func (c *Checker) claudeConfigured() bool {
 	if exists(filepath.Join(dir, ".credentials.json")) {
 		return true
 	}
-	raw, err := os.ReadFile(filepath.Join(dir, "settings.json"))
+	return c.claudeSettingsConfigured()
+}
+
+func (c *Checker) claudeSettingsConfigured() bool {
+	raw, err := os.ReadFile(filepath.Join(c.Home, ".claude", "settings.json"))
 	if err != nil {
 		return false
 	}

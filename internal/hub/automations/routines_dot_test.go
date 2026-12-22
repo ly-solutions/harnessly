@@ -132,3 +132,40 @@ func TestDotRoutineSkipStartsNoWorker(t *testing.T) {
 		t.Fatalf("model work queued: %d %v", n, err)
 	}
 }
+
+func TestDotRoutinePinsMachineForLocalConnector(t *testing.T) {
+	s, _, _ := routineSvc(t)
+	ctx := context.Background()
+	s.UseDot(dot.New(dot.Deps{DB: s.db, Now: s.now}))
+	for _, id := range []string{"m-tg", "m-other"} {
+		if err := s.db.S().CreateMachine(ctx, &store.Machine{ID: id, Name: id, KeyPub: "k-" + id, CreatedBy: "u1"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r, ok, err := s.addRule(ctx, Rule{
+		OwnerID:        "u1",
+		Name:           "basket poll",
+		Trigger:        Trigger{Source: SourceSchedule, Schedule: &Schedule{Cron: "0 19 * * 6"}},
+		PromptTemplate: "Отправь опрос через harnessly connector act cxffe44a738023 poll chat=-5061420995",
+		Enabled:        true,
+		Routine:        &Routine{Autonomy: "act", Machine: "m-tg"},
+	})
+	if err != nil || !ok {
+		t.Fatalf("addRule: ok=%v err=%v", ok, err)
+	}
+	queued, err := s.queueManual(ctx, r, "m-tg")
+	if err != nil || !queued.Queued || !s.Dispatch(ctx) {
+		t.Fatalf("dispatch: %+v %v", queued, err)
+	}
+	var pc string
+	if err := s.db.QueryRow(ctx, `SELECT prompt_context FROM dot_worker_runs LIMIT 1`).Scan(&pc); err != nil {
+		t.Fatal(err)
+	}
+	var start dot.RoutineStart
+	if err := json.Unmarshal([]byte(pc), &start); err != nil {
+		t.Fatal(err)
+	}
+	if start.MachineID != "m-tg" || !start.PinMachine {
+		t.Fatalf("expected pinned m-tg, got MachineID=%q PinMachine=%v", start.MachineID, start.PinMachine)
+	}
+}

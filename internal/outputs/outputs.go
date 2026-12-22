@@ -205,11 +205,6 @@ func Of(cfg Config, c Call, links []string) []wire.TurnOutput {
 	} else if m := openKeyRe.FindStringSubmatch(cmd); m != nil && ours(m[1]) && cfg.TrackerURL != "" && cfg.taskKey(m[2]) {
 		out = append(out, wire.TurnOutput{Kind: wire.OutputTask, Op: wire.OutputCreated, Ref: cfg.TrackerURL + "/issue/" + m[2], Title: m[2]})
 	}
-	if !strings.HasPrefix(strings.TrimSpace(cmd), "curl") {
-		if link := first(links, func(l string) bool { return StandLink(cfg, l) }); link != "" {
-			out = append(out, wire.TurnOutput{Kind: wire.OutputStand, Op: wire.OutputCreated, Ref: link, Title: hostOf(link)})
-		}
-	}
 	return out
 }
 

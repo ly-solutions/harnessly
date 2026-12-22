@@ -58,6 +58,7 @@ type UsageSessionFact = {
   provider: 'claude' | 'codex';
   sessionKey: string;
   parentKey: string;             // '' for a top-level session; a subagent's parent session
+  via?: 'live';                  // the chat's live session (docs/live-session.md), its parentKey is the chat's session; absent for a chat, a subagent or a run
   startedAt: number; endedAt: number | null;
   origin: 'live' | 'eval' | 'automation';
   subject: string;               // email of the person who started it (from runtime.session); '' unknown

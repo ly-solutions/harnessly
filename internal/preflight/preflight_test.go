@@ -208,6 +208,28 @@ func TestClaudeLoginInTheMachinesAuthFolder(t *testing.T) {
 	}
 }
 
+func TestClaudeExplicitLoggedOutOverridesStaleCredentials(t *testing.T) {
+	bin := t.TempDir()
+	script(t, bin, "claude", `if [ "$1" = auth ]; then echo '{"loggedIn":false,"authMethod":"none","apiProvider":"firstParty"}'; exit 1; fi; echo "2.1.0 (Claude Code)"`)
+	home := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(home, ".claude"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, ".claude", ".credentials.json"), []byte(`{"claudeAiOauth":{"subscriptionType":"max"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c := &Checker{Home: home, Env: []string{"PATH=" + bin + ":/usr/bin:/bin", "HOME=" + home}}
+	if got := c.claudeProbe(c.getenv("PATH")); got.LoggedIn || got.Subscription {
+		t.Fatalf("explicit loggedIn=false with stale credentials: %+v, want logged out", got)
+	}
+	if err := os.WriteFile(filepath.Join(home, ".claude", "settings.json"), []byte(`{"env":{"ANTHROPIC_API_KEY":"sk-test"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.claudeProbe(c.getenv("PATH")); !got.LoggedIn || got.Subscription {
+		t.Fatalf("explicit loggedIn=false with API key in settings: %+v, want loggedIn=true subscription=false", got)
+	}
+}
+
 func TestAuthDirOfTheRuntimeConfig(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "runtime.json")
 	if err := os.WriteFile(file, []byte(`{"claude_binary":"/opt/claude","auth_directory":"/run/auth/me"}`), 0o600); err != nil {

@@ -1,0 +1,15 @@
+{
+  "next.desktopHub.add": "Connect a server…",
+  "next.desktopHub.into": "New chat on {server}",
+  "next.desktopHub.label": "Server and machine of a new chat",
+  "next.desktopHub.machines": "Machines · {server}",
+  "next.desktopHub.none": "No server",
+  "next.desktopHub.servers": "Servers",
+  "next.desktopSidebar.callFailed": "The shared sidebar's action did not go through",
+  "next.desktopSidebar.state.auth": "sign-in needed",
+  "next.desktopSidebar.state.connecting": "connecting…",
+  "next.desktopSidebar.state.incompatible": "incompatible version",
+  "next.desktopSidebar.state.offline": "offline",
+  "next.localBrowser.failed": "This computer's browser is not connected, the prompt went without it: {reason}",
+  "next.localBrowser.pending": "This computer's browser is still connecting: this prompt went without it."
+}

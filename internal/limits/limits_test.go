@@ -254,3 +254,28 @@ func TestExhaustedResetFreshIgnoresOldSample(t *testing.T) {
 		t.Fatalf("old sample still blocked launch: %v", got)
 	}
 }
+
+func TestRefused(t *testing.T) {
+	now := float64(20_000)
+	cases := []struct {
+		name string
+		data Data
+		want bool
+	}{
+		{"nil is unknown, not refused", nil, false},
+		{"healthy 75%", Data{"ts": now, "seven_day": Data{"used_percentage": 75.0, "resets_at": now + 900}}, false},
+		{"exhausted 100% before reset", Data{"ts": now, "seven_day": Data{"used_percentage": 100.0, "resets_at": now + 900}}, true},
+		{"exhausted 100% after reset", Data{"ts": now, "seven_day": Data{"used_percentage": 100.0, "resets_at": now - 10}}, false},
+		{"profile error rejected", Data{"ts": now - 10, "error": Data{"message": "refused", "at": now, "rejected": true}}, true},
+		{"stale profile error rejected", Data{"ts": now, "error": Data{"message": "refused", "at": now - 10, "rejected": true}}, false},
+		{"transient network error is not refused", Data{"ts": now - 10, "error": Data{"message": "timeout", "at": now}}, false},
+		{"codexbarError rejected", Data{"ts": now, "codexbarError": Data{"message": "Codex: HTTP 403", "at": now, "rejected": true}}, true},
+		{"codexbarError expired sign-in", Data{"ts": now, "codexbarError": Data{"message": "Codex: вход Codex истёк, откройте Codex на машине", "at": now}}, true},
+		{"codexbarError timeout is not refused", Data{"ts": now, "codexbarError": Data{"message": "Codex: fetch failed", "at": now}}, false},
+	}
+	for _, tc := range cases {
+		if got := Refused(tc.data, now); got != tc.want {
+			t.Errorf("%s: Refused = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}

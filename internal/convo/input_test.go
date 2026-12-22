@@ -321,3 +321,79 @@ func TestCodexNarrowTerminalKeepsTurnWorking(t *testing.T) {
 		t.Fatalf("active Codex in a narrow pane: %s", got)
 	}
 }
+
+func TestAntigravityAskQuestionSurvivesTurnEndedAndSendsAnswer(t *testing.T) {
+	in := &fakeConfigInput{}
+	r := newRig(t)
+	r.deps = func(d *Deps) { d.Input = in }
+	r.rt = r.runtime()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	const session = "33333333-4444-5555-8666-777777777777"
+	path := filepath.Join(home, ".gemini", "antigravity-cli", "brain", session, ".system_generated", "logs", "transcript.jsonl")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	initial := `{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-20T15:10:00Z","content":"<USER_REQUEST>/grill-me</USER_REQUEST>"}` + "\n" +
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-20T15:11:00Z","content":"Pick one","tool_calls":[{"name":"ask_question","args":{"questions":"[{\"question\":\"Audience?\",\"options\":[\"VC\",\"Angel\"]}]"}}]}` + "\n"
+	if err := os.WriteFile(path, []byte(initial), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.rt.Import([]ImportTab{{ID: r.id, Session: "s1", Provider: wire.ProviderAntigravity, AgentSessionID: session,
+		TranscriptPath: path}}, nil)
+	r.hook("session-start")
+	// Antigravity ACP ends session/prompt right after emitting ask_question.
+	if err := r.rt.InputTurnEnded(r.id, false, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.state().K; got != wire.StateWaitingQuestion {
+		t.Fatalf("state after InputTurnEnded with ask_question = %s, want waiting-question", got)
+	}
+	snap := r.snap()
+	if len(snap.Questions) != 1 || snap.Questions[0].State.K != wire.GateStateOpen {
+		t.Fatalf("questions = %+v, want 1 open question", snap.Questions)
+	}
+	// Answering the question card resolves the gate into ready and immediately dispatches the answer to ACP Input.
+	if res := r.do(wire.AnswerCmd{
+		OpID: "ans-1", ConversationID: r.id, QuestionID: snap.Questions[0].ID,
+		Answers: []wire.QuestionAnswer{{I: 0, Choices: []int{1}}},
+	}); res.R != wire.ResultAccepted {
+		t.Fatalf("answer question = %+v", res)
+	}
+	r.tick(time.Second)
+	if len(in.got) != 1 || in.got[0].Text != "Angel" {
+		t.Fatalf("dispatched to ACP input = %+v, want [Angel]", in.got)
+	}
+}
+
+func TestAntigravityLiveNowStreamsBeforeTranscriptFlushes(t *testing.T) {
+	in := &fakeConfigInput{}
+	r := newRig(t)
+	r.deps = func(d *Deps) { d.Input = in }
+	r.rt = r.runtime()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	const session = "44444444-5555-6666-8777-888888888888"
+	path := filepath.Join(home, ".gemini", "antigravity-cli", "brain", session, ".system_generated", "logs", "transcript.jsonl")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(
+		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-21T17:50:00Z","content":"<USER_REQUEST>do it</USER_REQUEST>"}`+"\n",
+	), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.rt.Import([]ImportTab{{ID: r.id, Session: "s1", Provider: wire.ProviderAntigravity, AgentSessionID: session,
+		TranscriptPath: path}}, nil)
+	r.hook("session-start")
+	if err := r.rt.InputTurnStarted(r.id); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.rt.InputNow(r.id, wire.Now{Action: &wire.NowAction{Tool: "run_command", Summary: "vitest run turn.test.tsx"}}); err != nil {
+		t.Fatal(err)
+	}
+	snap := r.snap()
+	if snap.Now == nil || snap.Now.Action == nil || snap.Now.Action.Summary != "vitest run turn.test.tsx" {
+		t.Fatalf("snap.Now = %+v, want live ACP action summary", snap.Now)
+	}
+}

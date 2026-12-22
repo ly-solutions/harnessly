@@ -49,7 +49,7 @@ type historyMachine struct {
 }
 
 // listChats reads the chats of the list; a variable so that a test can count the reads.
-var listChats = history.List
+var listChats = history.ListFiltered
 
 // chatListTag is the entity tag of the list: the person, the version of their chats and the machines as the answer names
 // them (a machine that goes on or off changes the answer). It is a weak tag: a proxy that compresses the answer keeps
@@ -190,22 +190,25 @@ func (s *Service) serveHistory(w http.ResponseWriter, r *http.Request, p *auth.P
 			s.fail(w, r, err)
 			return
 		}
-		httpx.WriteJSON(w, http.StatusOK, map[string]any{"query": q.Get("q"), "hits": hits, "indexing": false})
+		httpx.WriteJSONFor(w, r, http.StatusOK, map[string]any{"query": q.Get("q"), "hits": hits, "indexing": false})
 	case len(parts) == 0:
 		// The page asks for the list again and again; one that has not changed is answered by its tag alone, before
 		// any record is read. The tag is taken first: a write that lands after it only makes the next answer a full one.
-		version, err := history.ListVersion(ctx, s.db, p.User.ID)
+		// Hidden test chats are omitted unless ?tests=1 is asked.
+		includeTests := r.URL.Query().Get("tests") == "1"
+		version, err := history.ListVersionFiltered(ctx, s.db, p.User.ID, includeTests)
 		if err != nil {
 			s.fail(w, r, err)
 			return
 		}
 		tag := chatListTag(p.User.ID, version, machines, others)
 		w.Header().Set("ETag", tag)
+		w.Header().Add("Vary", "Accept-Encoding")
 		if noneMatch(r.Header.Values("If-None-Match"), tag) {
 			w.WriteHeader(http.StatusNotModified)
 			return
 		}
-		chats, err := listChats(ctx, s.db, p.User.ID, ids)
+		chats, err := listChats(ctx, s.db, p.User.ID, ids, includeTests)
 		if err != nil {
 			s.fail(w, r, err)
 			return
@@ -214,7 +217,7 @@ func (s *Service) serveHistory(w http.ResponseWriter, r *http.Request, p *auth.P
 		for _, c := range chats {
 			conversations = append(conversations, withMachine(c.Record, c.MachineID))
 		}
-		httpx.WriteJSON(w, http.StatusOK, map[string]any{
+		httpx.WriteJSONFor(w, r, http.StatusOK, map[string]any{
 			"enabled": len(machines) > 0, "machines": machines, "others": others, "conversations": conversations, "moved": []any{},
 		})
 	case len(parts) == 1:
@@ -242,7 +245,7 @@ func (s *Service) serveHistory(w http.ResponseWriter, r *http.Request, p *auth.P
 			s.fail(w, r, err)
 			return
 		}
-		httpx.WriteJSON(w, http.StatusOK, map[string]any{
+		httpx.WriteJSONFor(w, r, http.StatusOK, map[string]any{
 			"machine": state[page.MachineID], "machineId": page.MachineID,
 			"conversation": withMachine(page.Conversation, page.MachineID),
 			"turns":        history.TurnsFor(page.Turns, wire.CapsOf(r).Links), "entries": page.Entries, "beforeTurnId": page.BeforeTurnID,
@@ -268,7 +271,7 @@ func (s *Service) serveHistory(w http.ResponseWriter, r *http.Request, p *auth.P
 				used = append(used, m)
 			}
 		}
-		httpx.WriteJSON(w, http.StatusOK, map[string]any{"conversationId": parts[0], "machines": used, "entries": entries})
+		httpx.WriteJSONFor(w, r, http.StatusOK, map[string]any{"conversationId": parts[0], "machines": used, "entries": entries})
 	case len(parts) == 4 && parts[1] == "turns" && parts[3] == "entries" && turnID.MatchString(parts[2]):
 		_, entries, err := history.TurnEntries(ctx, s.db, p.User.ID, parts[0], parts[2], reachable)
 		if errors.Is(err, history.ErrNotFound) {
@@ -279,7 +282,7 @@ func (s *Service) serveHistory(w http.ResponseWriter, r *http.Request, p *auth.P
 			s.fail(w, r, err)
 			return
 		}
-		httpx.WriteJSON(w, http.StatusOK, map[string]any{"turnId": parts[2], "entries": entries})
+		httpx.WriteJSONFor(w, r, http.StatusOK, map[string]any{"turnId": parts[2], "entries": entries})
 	case len(parts) == 4 && parts[1] == "entries" && parts[3] == "output" && turnID.MatchString(parts[2]):
 		page, err := history.EntryOutput(ctx, s.db, p.User.ID, parts[0], parts[2], reachable)
 		if errors.Is(err, history.ErrNotFound) {
@@ -290,9 +293,7 @@ func (s *Service) serveHistory(w http.ResponseWriter, r *http.Request, p *auth.P
 			s.fail(w, r, err)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write(page)
+		httpx.WriteRawJSONFor(w, r, http.StatusOK, page)
 	case len(parts) == 4 && parts[1] == "rewinds" && parts[3] == "turns":
 		n, err := strconv.Atoi(parts[2])
 		if err != nil || n < 0 {
@@ -308,7 +309,7 @@ func (s *Service) serveHistory(w http.ResponseWriter, r *http.Request, p *auth.P
 			s.fail(w, r, err)
 			return
 		}
-		httpx.WriteJSON(w, http.StatusOK, map[string]any{"turns": history.TurnsFor(page.Turns, wire.CapsOf(r).Links), "entries": page.Entries, "beforeTurnId": nil})
+		httpx.WriteJSONFor(w, r, http.StatusOK, map[string]any{"turns": history.TurnsFor(page.Turns, wire.CapsOf(r).Links), "entries": page.Entries, "beforeTurnId": nil})
 	default:
 		httpx.WriteError(w, r, httpx.ErrNotFound)
 	}

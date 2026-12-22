@@ -125,6 +125,7 @@ var PrefKeys = []string{
 	"hx-looks",
 	"hx-widgets",
 	"hx-folders",
+	"hx-inbox",
 	"hx.picker.quick",
 }
 

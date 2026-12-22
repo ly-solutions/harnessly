@@ -37,9 +37,13 @@ export const deckChatContext = (
     ctx.label === null
       ? t('next.deck.chat.context', { n: ctx.slide })
       : t('next.deck.chat.contextBlock', { n: ctx.slide, label: ctx.label });
+  const meta = [ctx.path?.trim(), ctx.title && ctx.title !== ctx.path ? `«${ctx.title.trim()}»` : '']
+    .filter(Boolean)
+    .join(', ');
+  const slidePart = meta ? `slide ${ctx.slide} (${meta})` : `slide ${ctx.slide}`;
   return {
     label,
-    text: ctx.label === null ? `slide ${ctx.slide}` : `slide ${ctx.slide}, block «${ctx.label}»`,
+    text: ctx.label === null ? slidePart : `${slidePart}, block «${ctx.label}»`,
     selected: ctx.label !== null,
     tpl: ctx.tpl ?? null,
   };
@@ -105,14 +109,15 @@ export const DeckPanel = ({
   const label = chip?.label ?? null;
   const text = chip?.text ?? null;
   const selected = chip?.selected ?? false;
+  const tpl = chip?.tpl ?? null;
   const context = useRef(site?.context);
   useLayoutEffect(() => {
     context.current = site?.context;
   });
   useEffect(() => {
-    context.current?.(label === null || text === null ? null : { label, text, selected });
+    context.current?.(label === null || text === null ? null : { label, text, selected, tpl });
     return () => context.current?.(null);
-  }, [label, text, selected]);
+  }, [label, text, selected, tpl]);
 
   if (shown.value === null) return null;
   const closing = shown.state === PRESENCE.closing;

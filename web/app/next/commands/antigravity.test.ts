@@ -36,8 +36,10 @@ describe('Antigravity command capability boundary', () => {
     ).toBe(false);
     expect(unsupportedAntigravityCommand('model', {}, true)).toBe(false);
     expect(unsupportedAntigravityCommand('decide', {}, true)).toBe(false);
+    expect(unsupportedAntigravityCommand('answer', {}, true)).toBe(false);
+    expect(unsupportedAntigravityCommand('answer', {}, false)).toBe(true);
     // What the bridge does not do stays refused.
-    for (const op of ['rewind', 'conversation.fork', 'conversation.apps', 'answer'] as Op[])
+    for (const op of ['rewind', 'conversation.fork', 'conversation.apps'] as Op[])
       expect(unsupportedAntigravityCommand(op, {}, true)).toBe(true);
     expect(unsupportedAntigravityCommand('conversation.create', { model: { fast: true } }, true)).toBe(true);
   });

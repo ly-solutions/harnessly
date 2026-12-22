@@ -14,6 +14,7 @@ import type { TShownKind, TShownKinds } from '@/next/features/chat/outputs';
 import { locale, t } from '@/next/i18n';
 import { LANGUAGE_NAMES, parseLanguage, type TLanguage } from '@/platform/languages';
 import { PALETTES, type IChangeOrigin, type TPalette } from '@/platform/theme';
+import { isDesktopPage } from '@/next/stores/desktop-appearance';
 import type { PersonSettings } from '@/next/stores/me';
 import Icon from '@/next/ui/icon';
 
@@ -116,6 +117,7 @@ const InterfacePage = ({
       {/* Theme: 3 window miniatures */}
       <div className="hx-set__group">
         <div className="hx-set__group-title">{t('next.settings.look.theme')}</div>
+        {isDesktopPage() && <p className="hx-set__row-hint">{t('next.settings.look.desktopOwn')}</p>}
         <div className="hx-set__thm" role="radiogroup" aria-label={t('next.settings.look.theme')}>
           {THEMES.map((val) => (
             <button

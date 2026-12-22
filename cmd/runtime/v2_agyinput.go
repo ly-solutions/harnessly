@@ -210,6 +210,31 @@ func (a *agyInput) TurnStarted(tab string) {
 	}
 }
 
+func (a *agyInput) LiveNow(tab string, n acpbridge.LiveNow) {
+	rt, conv := a.rt.Load(), a.conv(tab)
+	if rt == nil || conv == "" {
+		return
+	}
+	var live wire.Now
+	if n.Tool != "" || n.Summary != "" {
+		act := &wire.NowAction{Tool: n.Tool, Summary: n.Summary}
+		if n.Command != "" {
+			cmd := n.Command
+			act.Command = &cmd
+		}
+		live.Action = act
+	}
+	if n.Thought != "" {
+		th := n.Thought
+		live.Thought = &th
+	}
+	if n.Word != "" {
+		w := n.Word
+		live.Word = &w
+	}
+	_ = rt.InputNow(conv, live)
+}
+
 func (a *agyInput) TurnEnded(tab, stop, detail string) {
 	rt, conv := a.rt.Load(), a.conv(tab)
 	if rt == nil || conv == "" {

@@ -1,0 +1,15 @@
+{
+  "next.desktopHub.add": "Подключить сервер…",
+  "next.desktopHub.into": "Новый чат в {server}",
+  "next.desktopHub.label": "Сервер и машина нового чата",
+  "next.desktopHub.machines": "Машины · {server}",
+  "next.desktopHub.none": "Нет сервера",
+  "next.desktopHub.servers": "Серверы",
+  "next.desktopSidebar.callFailed": "Действие из общего сайдбара не прошло",
+  "next.desktopSidebar.state.auth": "нужно войти",
+  "next.desktopSidebar.state.connecting": "подключение…",
+  "next.desktopSidebar.state.incompatible": "несовместимая версия",
+  "next.desktopSidebar.state.offline": "нет связи",
+  "next.localBrowser.failed": "Браузер этого компьютера не подключён, запрос ушёл без него: {reason}",
+  "next.localBrowser.pending": "Браузер этого компьютера ещё подключается: этот запрос ушёл без него."
+}

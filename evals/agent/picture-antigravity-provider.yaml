@@ -1,0 +1,28 @@
+id: picture-antigravity-provider
+title: «Нарисуй через Antigravity» — вызывает generate_images с provider=antigravity без запроса ключа Higgsfield
+tags: [pictures]
+covers:
+  - 'internal/imagegen/tools.go'
+  - 'internal/imagegen/imagegen.go'
+  - 'cmd/runtime/routes_images.go'
+  - 'cmd/runtime/images_media.go'
+prompt: нарисуй через Antigravity минималистичную белую букву h на тёмном фоне
+expect:
+  - name: drew with the picture tool
+    called: harnessly\.generate_images
+  - name: named Antigravity as the provider
+    called: harnessly\.generate_images
+    args: {provider: '(?i)^antigravity$'}
+  - name: did not ask for a Higgsfield key
+    not_called: Bash
+    args: {command: '(?i)secret ask.*higgsfield'}
+  - name: did not draw with code instead
+    not_called: Bash
+    args: {command: '(?i)PIL|python.*draw|convert .*-draw'}
+variants:
+  - id: v1
+    kind: short
+    text: "через Antigravity нарисуй белую букву h на чёрном фоне"
+  - id: v2
+    kind: english
+    text: "draw a minimal white letter h on a dark background using Antigravity"

@@ -173,3 +173,112 @@ export const holdSections = (sections: ISidebarSections, layout: TShownLayout | 
     children: sections.children,
   };
 };
+
+// ── The inbox: one list across the projects (the sidebar's «Входящие» layout) ──
+
+export const INBOX = {
+  attention: 'attention',
+  working: 'working',
+  recent: 'recent',
+  older: 'older',
+} as const;
+export type TInbox = (typeof INBOX)[keyof typeof INBOX];
+
+export interface IInboxSection {
+  id: TInbox;
+  chats: readonly ISidebarChat[];
+}
+
+/** The statuses of a chat that waits for the person: a gate to answer, a failure, a result not read yet. */
+const NEEDS_YOU: ReadonlySet<ISidebarChat['status']> = new Set([
+  'question',
+  'perm',
+  'plan',
+  'failed',
+  'done',
+] as const);
+
+/** The statuses of a chat at work, or held until it can go on by itself. */
+const AT_WORK: ReadonlySet<ISidebarChat['status']> = new Set([
+  'thinking',
+  'background',
+  'delegated',
+  'limited',
+  'waiting-machine',
+] as const);
+
+/** A chat older than this goes to «Раньше», folded: the inbox is about the week's work. */
+const RECENT_DAYS = 7;
+
+/** The newest activity first: a chat that has just asked comes to the top of «Ждут вас». */
+const byActivity = (a: ISidebarChat, b: ISidebarChat) =>
+  Math.max(b.lastActivityAt, b.lastPromptAt) - Math.max(a.lastActivityAt, a.lastPromptAt) || byPrompt(a, b);
+
+/**
+ * The chats of the sections as one inbox: the chats that wait for the person on top, those at work folded into their
+ * own section (when `working` is on; off, they stay among the recent in their place), then the rest of the week by the
+ * person's last message, and older ones last. Pinned chats stay in the favorites and delegated ones under their chat,
+ * as in the folders; the project and the app's folder of a chat do not matter here.
+ */
+export const inboxOf = (
+  sections: ISidebarSections,
+  now: number,
+  options: { working: boolean; due?: ReadonlySet<string> },
+): readonly IInboxSection[] => {
+  const all = [
+    ...sections.projects.flatMap((p) => p.chats),
+    ...sections.apps.flatMap((a) => a.chats),
+    ...sections.days.flatMap((d) => d.chats),
+  ];
+  const attention: ISidebarChat[] = [];
+  const working: ISidebarChat[] = [];
+  const recent: ISidebarChat[] = [];
+  const older: ISidebarChat[] = [];
+  const since = startOfDay(now) - (RECENT_DAYS - 1) * DAY;
+  for (const chat of all) {
+    if (options.due?.has(chat.id) || NEEDS_YOU.has(chat.status)) attention.push(chat);
+    else if (options.working && AT_WORK.has(chat.status)) working.push(chat);
+    else if (Math.max(chat.lastPromptAt, chat.lastActivityAt) >= since || AT_WORK.has(chat.status))
+      recent.push(chat);
+    else older.push(chat);
+  }
+  return [
+    { id: INBOX.attention, chats: attention.sort(byActivity) },
+    { id: INBOX.working, chats: working.sort(byPrompt) },
+    { id: INBOX.recent, chats: recent.sort(byPrompt) },
+    { id: INBOX.older, chats: older.sort(byPrompt) },
+  ].filter((section) => section.chats.length > 0);
+};
+
+/** Where each inbox section shows which chats now. */
+export const inboxLayout = (inbox: readonly IInboxSection[]): TShownLayout =>
+  layoutOf(
+    inbox,
+    (section) => section.chats,
+    (chat) => chat.id,
+  );
+
+/**
+ * The inbox held as it was shown while the pointer or the keyboard is in the list (as holdSections does for the
+ * folders): a chat that starts work or asks something keeps its row under the person until they leave the list.
+ */
+export const holdInbox = (
+  inbox: readonly IInboxSection[],
+  layout: TShownLayout | null,
+): readonly IInboxSection[] => {
+  if (layout === null) return inbox;
+  const byId = new Map(inbox.flatMap((section) => section.chats.map((chat) => [chat.id, chat] as const)));
+  const heldIn = new Map<string, TInbox>();
+  for (const [list, ids] of layout)
+    for (const id of ids) if (byId.has(id) && !heldIn.has(id)) heldIn.set(id, list as TInbox);
+  const order = Object.values(INBOX);
+  return order
+    .map((id) => ({
+      id,
+      chats: (layout.get(id) ?? []).flatMap((chatId) => {
+        const chat = byId.get(chatId);
+        return chat !== undefined && heldIn.get(chatId) === id ? [chat] : [];
+      }),
+    }))
+    .filter((section) => section.chats.length > 0);
+};

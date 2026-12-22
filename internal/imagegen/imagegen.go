@@ -71,6 +71,8 @@ const (
 // Request is what to draw.
 type Request struct {
 	Provider Provider `json:"provider,omitempty"`
+	// Account picks a Codex sign-in (by profile id or name); "" uses the first eligible Codex account.
+	Account string `json:"account,omitempty"`
 	// Model is the provider's model (Higgsfield only; "" for its default).
 	Model  string `json:"model,omitempty"`
 	Prompt string `json:"prompt"`
@@ -108,6 +110,7 @@ type Image struct {
 // Snapshot is a job as it is now.
 type Snapshot struct {
 	Provider Provider `json:"provider,omitempty"`
+	Account  string   `json:"account,omitempty"`
 	Model    string   `json:"model,omitempty"`
 	ID       string   `json:"id"`
 	Prompt   string   `json:"prompt"`
@@ -125,12 +128,25 @@ type Snapshot struct {
 	EndedAt   int64   `json:"endedAt,omitempty"`
 }
 
+// CodexAccount is one signed-in Codex CLI home that may draw pictures.
+type CodexAccount struct {
+	// ID identifies the sign-in ("default" for ~/.codex, "cx-<id>" for another sign-in).
+	ID   string
+	Name string
+	Home string
+	Main bool
+	// Sync updates the account's home settings before running (optional).
+	Sync func() error
+}
+
 // Service runs and remembers the jobs.
 type Service struct {
 	// Dir is where the jobs' pictures are kept: <Dir>/<job id>/<n>.png.
 	Dir string
 	// CodexHome is Codex's folder (~/.codex).
 	CodexHome string
+	// CodexAccounts lists eligible (signed-in, not limit-refused) Codex accounts in priority order; nil uses CodexHome.
+	CodexAccounts func() []CodexAccount
 	// Env is the environment `codex exec` runs with (the agents' sign-in included); nil for this process's.
 	Env func() []string
 	// Binary is the codex binary; "" for "codex".
@@ -181,6 +197,10 @@ func Normalize(r Request) (Request, error) {
 	if r.Provider == Higgsfield && (r.Transparent || r.Mode == ModeCut) {
 		return r, fmt.Errorf("%w: Higgsfield here draws no transparent background; use provider codex", ErrBadRequest)
 	}
+	r.Account = strings.TrimSpace(r.Account)
+	if r.Account != "" && r.Provider != Codex {
+		return r, fmt.Errorf("%w: account is for provider codex only", ErrBadRequest)
+	}
 	r.Model = strings.TrimSpace(r.Model)
 	if r.Model != "" && (r.Provider != Higgsfield || !modelID.MatchString(r.Model)) {
 		return r, fmt.Errorf("%w: a model is named for provider higgsfield only, as an id of its catalog", ErrBadRequest)
@@ -208,6 +228,30 @@ func Normalize(r Request) (Request, error) {
 	return r, nil
 }
 
+// EligibleCodexAccounts lists Codex accounts that may draw pictures (excluding accounts whose limits showed a refusal).
+func (s *Service) EligibleCodexAccounts() []CodexAccount {
+	if s.CodexAccounts != nil {
+		return s.CodexAccounts()
+	}
+	return []CodexAccount{{ID: "default", Name: "Codex", Home: s.CodexHome, Main: true}}
+}
+
+func (s *Service) resolveCodexAccounts(requested string) ([]CodexAccount, error) {
+	accounts := s.EligibleCodexAccounts()
+	if len(accounts) == 0 {
+		return nil, fmt.Errorf("%w: no Codex account is available (usage limit reached or sign-in refused)", ErrBadRequest)
+	}
+	if requested == "" {
+		return accounts, nil
+	}
+	for _, a := range accounts {
+		if strings.EqualFold(a.ID, requested) || (a.Name != "" && strings.EqualFold(a.Name, requested)) {
+			return []CodexAccount{a}, nil
+		}
+	}
+	return nil, fmt.Errorf("%w: Codex account %q is not available (unknown or its limits showed a refusal)", ErrBadRequest, requested)
+}
+
 // Start begins a job and gives its first snapshot.
 func (s *Service) Start(r Request) (Snapshot, error) {
 	if r.Provider == "" {
@@ -220,9 +264,16 @@ func (s *Service) Start(r Request) (Snapshot, error) {
 	if r.Provider == Higgsfield && (s.Media == nil || !s.Media.Available()) {
 		return Snapshot{}, fmt.Errorf("%w: %w", ErrBadRequest, ErrNoMedia)
 	}
+	var codexList []CodexAccount
+	if r.Provider == Codex {
+		codexList, err = s.resolveCodexAccounts(r.Account)
+		if err != nil {
+			return Snapshot{}, err
+		}
+	}
 	id := newID()
 	j := &job{done: make(chan struct{}), snap: Snapshot{
-		Provider: r.Provider, Model: r.Model, ID: id, Prompt: r.Prompt, Count: r.Count, Shape: r.Shape, Conv: r.Conv, Owner: r.Owner, Source: r.Source, Mode: r.Mode, State: Running,
+		Provider: r.Provider, Account: r.Account, Model: r.Model, ID: id, Prompt: r.Prompt, Count: r.Count, Shape: r.Shape, Conv: r.Conv, Owner: r.Owner, Source: r.Source, Mode: r.Mode, State: Running,
 		Images: []Image{}, StartedAt: time.Now().UnixMilli(),
 	}}
 	s.mu.Lock()
@@ -243,7 +294,7 @@ func (s *Service) Start(r Request) (Snapshot, error) {
 	snap := cloneSnap(j.snap)
 	s.mu.Unlock()
 	s.tell(snap)
-	go s.run(j, r)
+	go s.run(j, r, codexList)
 	return snap, nil
 }
 
@@ -367,7 +418,7 @@ func Brief(r Request) string {
 	return b.String()
 }
 
-func (s *Service) run(j *job, r Request) {
+func (s *Service) run(j *job, r Request, codexList []CodexAccount) {
 	defer close(j.done)
 	defer func() {
 		snap, ok := s.Get(j.snap.ID)
@@ -417,6 +468,33 @@ func (s *Service) run(j *job, r Request) {
 		}
 		return
 	}
+	if len(codexList) == 0 {
+		codexList = []CodexAccount{{ID: "default", Name: "Codex", Home: s.CodexHome, Main: true}}
+	}
+	for i, acc := range codexList {
+		ok, retryable, errMsg := s.runCodexAccount(ctx, j, r, acc, work, out)
+		if ok {
+			s.update(j, func(sn *Snapshot) { sn.State, sn.EndedAt = Done, time.Now().UnixMilli() })
+			return
+		}
+		if retryable && i+1 < len(codexList) {
+			continue
+		}
+		fail(errMsg)
+		return
+	}
+}
+
+func (s *Service) runCodexAccount(ctx context.Context, j *job, r Request, acc CodexAccount, work, out string) (done, retryable bool, errMsg string) {
+	if acc.Sync != nil {
+		if err := acc.Sync(); err != nil {
+			return false, false, "codex account sync failed: " + err.Error()
+		}
+	}
+	codexHome := acc.Home
+	if codexHome == "" {
+		codexHome = s.CodexHome
+	}
 	bin := s.Binary
 	if bin == "" {
 		bin = "codex"
@@ -427,17 +505,23 @@ func (s *Service) run(j *job, r Request) {
 	if r.Source != "" {
 		attached, err := prepareSource(r, work)
 		if err != nil {
-			fail(err.Error())
-			return
+			return false, false, err.Error()
 		}
 		args = append(args, "-i", attached, "--")
 		brief = editBrief(r)
 	}
 	cmd := exec.CommandContext(ctx, bin, append(args, brief)...)
 	cmd.Dir = work
+	var env []string
 	if s.Env != nil {
-		cmd.Env = s.Env()
+		env = s.Env()
+	} else {
+		env = os.Environ()
 	}
+	if codexHome != "" {
+		env = withEnvVar(env, "CODEX_HOME", codexHome)
+	}
+	cmd.Env = env
 	// What Codex prints is read through a pipe of our own: Wait then returns only after every line was handed to the
 	// reader, so the last thing Codex said is not lost when it exits at once.
 	stdout, stdin := io.Pipe()
@@ -446,8 +530,7 @@ func (s *Service) run(j *job, r Request) {
 	var stderr tailBuffer
 	cmd.Stderr = &stderr
 	if err := cmd.Start(); err != nil {
-		fail("codex did not start: " + err.Error())
-		return
+		return false, false, "codex did not start: " + err.Error()
 	}
 	threads := make(chan string, 1)
 	var said lastSaid
@@ -464,7 +547,7 @@ func (s *Service) run(j *job, r Request) {
 		if thread == "" {
 			return
 		}
-		for _, f := range newPictures(filepath.Join(s.CodexHome, "generated_images", thread), seen) {
+		for _, f := range newPictures(filepath.Join(codexHome, "generated_images", thread), seen) {
 			seen[f] = true
 			n := len(seen)
 			dst := filepath.Join(out, fmt.Sprintf("%d%s", n, filepath.Ext(f)))
@@ -501,9 +584,9 @@ func (s *Service) run(j *job, r Request) {
 			snap, _ := s.Get(j.snap.ID)
 			switch {
 			case ctx.Err() == context.DeadlineExceeded:
-				fail("the pictures took longer than " + RunTimeout.String())
+				return false, false, "the pictures took longer than " + RunTimeout.String()
 			case len(snap.Images) == 0 && snap.Error != "":
-				fail(snap.Error)
+				return false, isLimitFailure(snap.Error), snap.Error
 			case len(snap.Images) == 0:
 				msg := strings.TrimSpace(said.get())
 				if msg == "" {
@@ -515,15 +598,42 @@ func (s *Service) run(j *job, r Request) {
 				if msg == "" {
 					msg = "Codex drew no picture"
 				}
-				fail("Codex drew no picture: " + clip(msg, 600))
+				return false, isLimitFailure(msg), "Codex drew no picture: " + clip(msg, 600)
 			case len(snap.Images) < snap.Count:
-				fail("Codex stopped early")
+				return false, false, "Codex stopped early"
 			default:
-				s.update(j, func(sn *Snapshot) { sn.State, sn.EndedAt = Done, time.Now().UnixMilli() })
+				return true, false, ""
 			}
-			return
 		}
 	}
+}
+
+func withEnvVar(env []string, key, value string) []string {
+	prefix := key + "="
+	out := make([]string, 0, len(env)+1)
+	replaced := false
+	for _, entry := range env {
+		if strings.HasPrefix(entry, prefix) {
+			if !replaced {
+				out = append(out, prefix+value)
+				replaced = true
+			}
+			continue
+		}
+		out = append(out, entry)
+	}
+	if !replaced {
+		out = append(out, prefix+value)
+	}
+	return out
+}
+
+func isLimitFailure(msg string) bool {
+	low := strings.ToLower(msg)
+	return strings.Contains(low, "usage limit") || strings.Contains(low, "rate limit") ||
+		strings.Contains(low, "quota") || strings.Contains(low, "429") ||
+		strings.Contains(low, "unauthorized") || strings.Contains(low, "401") ||
+		strings.Contains(low, "403")
 }
 
 // readEvents reads Codex's --json stream: the thread's id (the folder its pictures go to) and what it last said.

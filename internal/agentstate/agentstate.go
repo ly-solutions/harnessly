@@ -200,8 +200,8 @@ var Rules = []Rule{
 	// The spec has plan from working; a probe after a restart finds the plan menu of an unknown agent too.
 	{In: PlanProposed, From: kinds(wire.StateWorking, wire.StateUnknown), To: wire.StateWaitingPermission,
 		Effects: []EffectKind{ProposePlan}},
-	// A choice between turns can return directly to the prompt. No new turn ended.
-	{In: GateResolved, From: kinds(wire.StateWaitingPermission), Guard: turnEnded, To: wire.StateReady, Effects: []EffectKind{GateMovedOn, WakeQueue}},
+	// A choice between turns (or an Antigravity ask_question whose session/prompt already ended) returns directly to the prompt.
+	{In: GateResolved, From: waiting, Guard: turnEnded, To: wire.StateReady, Effects: []EffectKind{GateMovedOn, WakeQueue}},
 	{In: GateResolved, From: waiting, To: wire.StateWorking, Effects: []EffectKind{GateMovedOn}},
 
 	{In: PreCompact, From: kinds(wire.StateWorking), To: wire.StateWorking, Effects: []EffectKind{CompactionStarted}},

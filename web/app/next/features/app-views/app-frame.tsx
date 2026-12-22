@@ -136,6 +136,7 @@ const elevationAction = (method: string): string => {
   if (method === 'harnessly/browser.drive') return t('next.appview.elevate.browserDrive');
   if (method === 'harnessly/ai.complete') return t('next.appview.elevate.ai');
   if (method === 'harnessly/agents.run') return t('next.appview.elevate.agentsRun');
+  if (method === 'harnessly/pane.open') return t('next.appview.elevate.paneOpen');
   if (method === 'harnessly/secrets.put') return t('next.appview.elevate.secretsPut');
   if (method === 'harnessly/connections.call' || method === 'harnessly/connections.api')
     return t('next.appview.elevate.connections');
@@ -220,6 +221,8 @@ export interface IAppFrameProps {
   /** The port of the view server (installed apps' `viewPort`). */
   viewPort: number;
   conversation: ConvId | null;
+  /** The chat shown beside the view when it is not the one the view's session is for; defaults to conversation. */
+  shownChat?: ConvId | null;
   /** For a card: the data its tool returned. */
   data?: unknown;
   /** What the host adds or replaces: the chat's reading, a flow, a confirm dialog… */
@@ -283,6 +286,7 @@ const AppFrame = ({
   target,
   viewPort,
   conversation,
+  shownChat,
   data,
   handlers,
   fit = false,
@@ -367,6 +371,9 @@ const AppFrame = ({
   const turnedOn = useConversation(conversation)?.apps?.includes(app.id) ?? false;
   const on = inChat || turnedOn || (conversation !== null && target === 'pane' && !objectPane);
   const chat = on ? conversation : null;
+  // The chat beside the view, on in the app or not: only an app that may see the person's chats is told it.
+  const next = shownChat === undefined ? conversation : shownChat;
+  const beside = app.permissions.includes('agents.read') ? next : null;
   const work = useHostHandlers(machine, conversation, app, on);
   // The bridge is rebuilt only when the set of the chat's handlers changes, never for another chat.
   const workKeys = Object.keys(work).sort().join(',');
@@ -573,11 +580,12 @@ const AppFrame = ({
       theme: viewTheme(resolvedTheme === 'dark' ? 'dark' : 'light'),
       locale: locale(),
       chat: chat ? { id: chat } : null,
+      ...(beside ? { shown: { chat: beside } } : {}),
       user: viewUser(person, doc !== undefined, readOnly),
       ...(readOnly ? { readOnly } : {}),
       ...(data === undefined ? {} : { data }),
     }),
-    [app.id, app.version, target, view.id, resolvedTheme, chat, data, readOnly, person, doc],
+    [app.id, app.version, target, view.id, resolvedTheme, chat, beside, data, readOnly, person, doc],
   );
   const latest = useRef({ context, onBridgeCall, onSinopiaCall, onOpenObject, onShareObject });
   useEffect(() => {
@@ -1041,10 +1049,15 @@ const AppFrame = ({
           openConversation(chatId);
           return;
         }
+        if (/^(beside|resume|new|stop!?):/.test(to)) {
+          // Loaded on use, so the routes (which read the base path on load) stay out of the cards' imports.
+          const { openWork } = await import('@/next/features/app-views/chat-handoff');
+          if (await openWork(to, app.id, machine)) return;
+        }
         if (!openAppTab(to))
           throw new BridgeError(
             'invalid_params',
-            'only app:<id>[/<view>], chat:<id>, object:<slug> and share:<slug> open from a view',
+            'only app:<id>[/<view>], chat:<id>, beside:<id>, resume:<id>, new:<provider>:<project>, stop:<id>, object:<slug> and share:<slug> open from a view',
           );
       },
       sinopia: async (method, params) => {

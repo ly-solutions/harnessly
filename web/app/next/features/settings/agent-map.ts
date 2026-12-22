@@ -20,7 +20,10 @@ const PAGES = [
 export const harnesslyMap = (): string => {
   const settings = t('next.settings.title');
   const lines = [
-    ...SETTINGS_SECTIONS.map((id) => `- ${settings} → ${t(`next.settings.section.${id}`)}: /settings/${id}`),
+    // The desktop app's own section exists only in Harnessly Desktop: not a place to send a person to from a chat.
+    ...SETTINGS_SECTIONS.filter((id) => id !== 'desktop').map(
+      (id) => `- ${settings} → ${t(`next.settings.section.${id}`)}: /settings/${id}`,
+    ),
     '- Sinopia Studio: /designly',
     ...PAGES.map(([key, path]) => `- ${t(key)}: ${path}`),
   ];

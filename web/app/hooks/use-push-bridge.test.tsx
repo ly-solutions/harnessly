@@ -75,6 +75,27 @@ describe('push setup', () => {
     });
   });
 
+  it('leaves notifications to the Electron desktop app on Linux without starting web push', async () => {
+    page.harnessly = {
+      ready: async () => ({
+        protocol: 2,
+        shell: { kind: 'electron', version: '2.0.0-beta.1', os: 'linux', arch: 'x64' },
+        methods: ['notify.show.v2'],
+        events: ['notify.open'],
+      }),
+      call: vi.fn(async () => true),
+      on: () => () => {},
+    };
+    renderHook(usePushBridge);
+    await act(async () => {
+      await nativeShell();
+      expect(await requestPushEnable()).toEqual({ state: 'unsupported' });
+    });
+    expect(refreshPushState).not.toHaveBeenCalled();
+    expect(preparePush).not.toHaveBeenCalled();
+    expect(enablePush).not.toHaveBeenCalled();
+  });
+
   it('still prepares web push in the browser', async () => {
     renderHook(usePushBridge);
     await act(async () => {

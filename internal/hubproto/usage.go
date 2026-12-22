@@ -89,6 +89,9 @@ const (
 	OriginEval       = "eval"
 	OriginAutomation = "automation"
 
+	// ViaLive marks the session of a chat's live session (UsageSessionFact.Via).
+	ViaLive = "live"
+
 	AttributionExact   = "exact"   // the SessionStart hook recorded who started it and with which account
 	AttributionGuessed = "guessed" // no record: the machine's creator and the machine's login
 )
@@ -99,7 +102,11 @@ type UsageSessionFact struct {
 	Provider   string `json:"provider"`
 	SessionKey string `json:"sessionKey"`
 	// ParentKey is the parent session of a subagent: its money goes to the parent, its prompts and KPI do not.
-	ParentKey   string `json:"parentKey"`
+	ParentKey string `json:"parentKey"`
+	// Via says what ran the session when it was not an agent CLI's own chat: ViaLive for a chat's live session (the
+	// computer tasks of the chat, counted from the stream's usage events), whose ParentKey is the chat's session. ""
+	// for a chat, a subagent or a run. An older hub ignores it.
+	Via         string `json:"via,omitempty"`
 	StartedAt   int64  `json:"startedAt"`
 	EndedAt     *int64 `json:"endedAt"` // null while it may go on
 	Origin      string `json:"origin"`

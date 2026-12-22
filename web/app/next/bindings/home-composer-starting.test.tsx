@@ -192,3 +192,26 @@ it('removing the mode preserves typed words', () => {
   expect(field().value).toBe('Weekly report');
   expect(automationIntents.has(NEW_CHAT)).toBe(false);
 });
+
+it('starts in the selected project without navigation on Cmd+Enter in the inbox', async () => {
+  const created = vi.fn();
+  const starting = vi.fn();
+  render(
+    <HomeComposer
+      backgroundEnabled
+      projectId="proj"
+      machine={machine}
+      conversations={rt.conversations}
+      onCreated={created}
+      onStarting={starting}
+    />,
+  );
+  fireEvent.change(field(), { target: { value: 'review' } });
+  fireEvent.keyDown(field(), { key: 'Enter', metaKey: true });
+  await act(async () => vi.advanceTimersByTimeAsync(50));
+  expect(sentCreates()).toHaveLength(1);
+  expect(sentCreates()[0].body).toMatchObject({ projectId: 'proj', first: { text: 'review' } });
+  expect(created).not.toHaveBeenCalled();
+  expect(starting).not.toHaveBeenCalled();
+  expect(field().value).toBe('');
+});

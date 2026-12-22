@@ -1,5 +1,5 @@
-// Package desktoptools exposes the browser, files and computer tools of a
-// person's paired Mac to a trusted conversation.
+// Package desktoptools exposes the browser and files tools of a person's
+// paired Mac to a trusted conversation.
 package desktoptools
 
 import (
@@ -26,14 +26,12 @@ var catalog = func() []*jsvalue.Object {
 	for _, v := range value.([]any) {
 		tool := v.(*jsvalue.Object)
 		scope := "Files on the person's Mac (файлы на ноутбуке человека). "
-		if strings.HasPrefix(tool.String("name"), "computer_") {
-			scope = "Control the person's Mac (управление Маком). "
-		}
+		deviceHint := "ID of the paired Mac. May be omitted when exactly one online Mac offers this tool."
 		tool.Set("description", scope+tool.String("description"))
 		schema, _ := tool.Get("inputSchema")
 		properties, _ := schema.(*jsvalue.Object).Get("properties")
 		properties.(*jsvalue.Object).Set("device", jsvalue.NewObject(
-			"type", "string", "description", "ID of the paired Mac. May be omitted when exactly one online Mac offers this tool.",
+			"type", "string", "description", deviceHint,
 		))
 		tools = append(tools, tool)
 	}
@@ -57,8 +55,8 @@ func (t Tools) Instructions() string {
 	if !t.configured() {
 		return ""
 	}
-	return "Use mac_browser_* for the browser panel on the person's Mac, computer_* for their Mac's apps and input, " +
-		"and files_* for their Mac's files. With one eligible online Mac, omit device. " +
+	return "Use mac_browser_* for the browser panel on the person's Mac and files_* for their Mac's files. " +
+		"With one eligible online Mac, omit device. " +
 		"If a call returns needs_permission with a requestId, tell the person to approve the card and wait; " +
 		"use a new call after approval. Keep the requested device even if it is unavailable."
 }

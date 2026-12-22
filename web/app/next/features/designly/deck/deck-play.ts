@@ -16,7 +16,7 @@ export interface IDeckPlayHost {
   slides: readonly IDeckSlide[];
   /** The slide on screen, 0-based. */
   index: number;
-  onGo: (index: number) => void;
+  onGo: (index: number, opts?: { lastStep?: boolean }) => void;
   /** Steps of the slide on screen (`tk:deck-ready`) and the one shown now; step 0 shows none of them. */
   steps: number;
   step: number;
@@ -54,17 +54,21 @@ export interface IPlayHandlers {
 /** The deck's keys, for as long as the show or the recording is on screen. Returns the two moves. */
 export const useDeckPlay = (host: IDeckPlayHost, handlers: IPlayHandlers) => {
   const total = host.slides.length;
-  const move = (m: TPlayMove) => {
+  const move = (m: TPlayMove, back = false) => {
     if (!m) return;
     if (m.to === 'step') {
       host.onStep(m.step);
       return;
     }
-    host.onStep(0);
-    host.onGo(m.index);
+    if (back) {
+      host.onGo(m.index, { lastStep: true });
+    } else {
+      host.onStep(0);
+      host.onGo(m.index);
+    }
   };
-  const next = () => move(nextMove(host.index, total, host.step, host.steps));
-  const prev = () => move(prevMove(host.index, host.step));
+  const next = () => move(nextMove(host.index, total, host.step, host.steps), false);
+  const prev = () => move(prevMove(host.index, host.step), true);
 
   const to = (index: number) => move(index === host.index ? null : { to: 'slide', index });
   // The deck's shortcuts (features/keys) turn the talk: a step, then a slide; Esc leaves, R records.

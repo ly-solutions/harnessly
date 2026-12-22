@@ -35,13 +35,19 @@ func designCheckPreview(port int) (string, func(), error) {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
-		if r.Host != ln.Addr().String() || !strings.HasPrefix(r.RequestURI, prefix+"/") || r.Header.Get("Upgrade") != "" {
+		if r.Host != ln.Addr().String() || !strings.HasPrefix(r.RequestURI, "/") || r.Header.Get("Upgrade") != "" {
 			http.NotFound(w, r)
 			return
 		}
-		r.RequestURI = strings.TrimPrefix(r.RequestURI, prefix)
-		r.URL.Path = strings.TrimPrefix(r.URL.Path, prefix)
-		r.URL.RawPath = strings.TrimPrefix(r.URL.RawPath, prefix)
+		// The checker's page has no bridge (its storage stays opaque, above), and the bridge is what puts the prefix
+		// before the root-absolute addresses a page builds at run time: the engine's React and ReactDOM at
+		// /__vendor/ (vendor.go) came here without it, got a 404 and Chrome's ORB, and every board on the engine was
+		// blank. The listener lives for one check and reaches only the library, so such an address is the slot's too.
+		if strings.HasPrefix(r.RequestURI, prefix+"/") {
+			r.RequestURI = strings.TrimPrefix(r.RequestURI, prefix)
+			r.URL.Path = strings.TrimPrefix(r.URL.Path, prefix)
+			r.URL.RawPath = strings.TrimPrefix(r.URL.RawPath, prefix)
+		}
 		if r.URL.Path == previewStoragePath {
 			http.NotFound(w, r)
 			return

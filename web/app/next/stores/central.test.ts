@@ -25,6 +25,7 @@ import {
   SOURCE,
 } from '@/next/stores/conversation-merge';
 import type { Conversation } from '@/next/protocol/v2';
+import { showsTestChats, toggleShowTestChats } from '@/next/features/sidebar/test-chats';
 
 const chat = (id: string, machineId: string, at: number) =>
   ({
@@ -342,5 +343,23 @@ describe('central history', () => {
     await refreshCentral();
     await refreshCentral();
     expect(page.getPage.mock.calls.map((c) => c[3])).toEqual([null, 'W/"v1"', null]);
+  });
+
+  it('requests ?tests=1 and drops the previous ETag when show-test-chats toggles (HRN-2235)', async () => {
+    const value = { enabled: true, machines: [], conversations: [] };
+    page.getPage.mockResolvedValue({ ok: true, tag: 'W/"vis"', value });
+    if (showsTestChats()) toggleShowTestChats();
+    await refreshCentral();
+    expect(page.getPage.mock.calls[0]?.[0]).toBe('/agents/api/x/history/conversations');
+
+    toggleShowTestChats();
+    try {
+      page.getPage.mockResolvedValue({ ok: true, tag: 'W/"all"', value });
+      await refreshCentral();
+      expect(page.getPage.mock.calls[1]?.[0]).toBe('/agents/api/x/history/conversations?tests=1');
+      expect(page.getPage.mock.calls[1]?.[3]).toBeNull();
+    } finally {
+      toggleShowTestChats();
+    }
   });
 });

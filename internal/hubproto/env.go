@@ -66,6 +66,10 @@ type EnvSet struct {
 // FeatureEnvLinks is in `hello` when the agent keeps EnvSet.Links and hands them to its runtime.
 const FeatureEnvLinks = "environment.links"
 
+// FeatureEnvMark is in `hello` when the agent keeps LinkSettings.MarkURL too. A machine without it is sent the links
+// without the mark: it would drop the field and refuse the list, whose hash it would then make differently.
+const FeatureEnvMark = "environment.mark"
+
 // LinkSettings are the organization's sites that the chat's links are told by: which addresses are feature
 // stands, the tracker, GitLab, the documents and the boards. An administrator sets them in the hub (the organization's
 // settings); a machine's runtime takes them over its own environment (RUNTIME_STAND_DOMAIN, RUNTIME_TRACKER_URL,
@@ -80,12 +84,15 @@ type LinkSettings struct {
 	// ArtifactsURL serves the documents (/a/<slug>), BoardsURL the boards (/b/<slug>): origins.
 	ArtifactsURL string `json:"artifactsUrl,omitempty"`
 	BoardsURL    string `json:"boardsUrl,omitempty"`
+	// MarkURL is the organization's logo, a small PNG as a data: address; the pages of the machines show it in place of
+	// the product's mark (RUNTIME_APP_MARK_URL).
+	MarkURL string `json:"markUrl,omitempty"`
 }
 
 // Empty says the organization named nothing.
 func (l *LinkSettings) Empty() bool {
 	return l == nil || l.StandDomain == "" && l.TrackerURL == "" && len(l.GitLabHosts) == 0 && l.ArtifactsURL == "" &&
-		l.BoardsURL == ""
+		l.BoardsURL == "" && l.MarkURL == ""
 }
 
 // EnvSetHashWith is EnvSetHash with the organization's links: none leaves the hash as EnvSetHash makes it, so a machine

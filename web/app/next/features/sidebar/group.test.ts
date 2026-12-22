@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { DAY_GROUP, childrenOf, dayGroupOf, folderRows, sectionsOf } from '@/next/features/sidebar/group';
+import {
+  DAY_GROUP,
+  INBOX,
+  childrenOf,
+  dayGroupOf,
+  folderRows,
+  holdInbox,
+  inboxLayout,
+  inboxOf,
+  sectionsOf,
+} from '@/next/features/sidebar/group';
 import { CHAT_STATUS, type ISidebarChat } from '@/next/features/sidebar/types';
 
 const NOW = new Date(2026, 9, 22, 15, 0).getTime();
@@ -156,5 +166,47 @@ describe('folderRows', () => {
     const { shown, hidden } = folderRows(rows, 'g');
     expect(shown.map((r) => r.id)).toEqual(['a', 'b', 'c', 'd', 'e', 'g']);
     expect(hidden).toBe(1);
+  });
+});
+
+describe('inboxOf', () => {
+  const projects = [{ id: 'p1', name: 'harnessly' }];
+  const chats = [
+    chat('quiet', 1, { projectId: 'p1' }),
+    chat('asks', 5, { status: CHAT_STATUS.question }),
+    chat('read-me', 2, { status: CHAT_STATUS.done, projectId: 'p1' }),
+    chat('busy', 3, { status: CHAT_STATUS.thinking }),
+    chat('app', 4, { from: { app: 'routines', label: 'Routines' } }),
+    chat('old', 24 * 10),
+    chat('pin', 1, { pinned: true }),
+    chat('kid', 1, { parentId: 'quiet', status: CHAT_STATUS.question }),
+  ];
+  const sections = sectionsOf(chats, projects, NOW);
+  const ids = (inbox: ReturnType<typeof inboxOf>) =>
+    Object.fromEntries(inbox.map((s) => [s.id, s.chats.map((c) => c.id)]));
+
+  it('puts what waits for the person on top across projects and folds the work', () => {
+    expect(ids(inboxOf(sections, NOW, { working: true }))).toEqual({
+      [INBOX.attention]: ['read-me', 'asks'],
+      [INBOX.working]: ['busy'],
+      [INBOX.recent]: ['quiet', 'app'],
+      [INBOX.older]: ['old'],
+    });
+  });
+
+  it('keeps the chats at work among the recent without the Working section', () => {
+    expect(ids(inboxOf(sections, NOW, { working: false }))[INBOX.recent]).toEqual(['quiet', 'busy', 'app']);
+  });
+
+  it('holds the rows shown while the person is in the list', () => {
+    const before = inboxOf(sections, NOW, { working: true });
+    const layout = inboxLayout(before);
+    const later = sectionsOf(
+      chats.map((c) => (c.id === 'quiet' ? { ...c, status: CHAT_STATUS.question } : c)),
+      projects,
+      NOW,
+    );
+    const held = holdInbox(inboxOf(later, NOW, { working: true }), layout);
+    expect(ids(held)[INBOX.recent]).toEqual(['quiet', 'app']);
   });
 });

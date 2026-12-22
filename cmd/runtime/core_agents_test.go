@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ly-solutions/harnessly/internal/agents"
 	"github.com/ly-solutions/harnessly/internal/coreapi/layoutapi"
@@ -169,5 +170,109 @@ func TestStandaloneProfileChecksAccountAndCatalog(t *testing.T) {
 	}
 	if _, why := a.ValidateProfileLaunch("claude", profile, "other/model", nil); why == "" {
 		t.Fatal("unlisted model accepted")
+	}
+}
+
+func TestSelectPromptProvider(t *testing.T) {
+	now := time.Now()
+	reset := now.Add(2 * time.Hour).Unix()
+	exhausted := func() map[string]any {
+		return map[string]any{
+			"ts":        now.Unix(),
+			"five_hour": map[string]any{"used_percentage": 100, "resets_at": reset},
+		}
+	}
+	for _, tc := range []struct {
+		name        string
+		rt          preflight.Result
+		limits      map[string]any
+		wantProv    string
+		wantRefusal bool
+	}{
+		{
+			name: "claude wins when available",
+			rt: preflight.Result{
+				Claude:      preflight.Claude{Installed: true, LoggedIn: true},
+				Antigravity: preflight.Antigravity{Installed: true, LoggedIn: true},
+				Codex:       preflight.Codex{Installed: true, LoggedIn: true},
+			},
+			wantProv: agents.Claude,
+		},
+		{
+			name: "neon when claude not logged in",
+			rt: preflight.Result{
+				Claude:      preflight.Claude{Installed: true, LoggedIn: false},
+				Antigravity: preflight.Antigravity{Installed: true, LoggedIn: true},
+				Codex:       preflight.Codex{Installed: true, LoggedIn: true},
+			},
+			wantProv: agents.Antigravity,
+		},
+		{
+			name: "neon when claude rate limited",
+			rt: preflight.Result{
+				Claude:      preflight.Claude{Installed: true, LoggedIn: true},
+				Antigravity: preflight.Antigravity{Installed: true, LoggedIn: true},
+				Codex:       preflight.Codex{Installed: true, LoggedIn: true},
+			},
+			limits:   map[string]any{"claude": exhausted()},
+			wantProv: agents.Antigravity,
+		},
+		{
+			name: "codex when claude and neon rate limited",
+			rt: preflight.Result{
+				Claude:      preflight.Claude{Installed: true, LoggedIn: true},
+				Antigravity: preflight.Antigravity{Installed: true, LoggedIn: true},
+				Codex:       preflight.Codex{Installed: true, LoggedIn: true},
+			},
+			limits:   map[string]any{"claude": exhausted(), "antigravity": exhausted()},
+			wantProv: agents.Codex,
+		},
+		{
+			name: "codex when claude missing and neon not logged in",
+			rt: preflight.Result{
+				Antigravity: preflight.Antigravity{Installed: true, LoggedIn: false},
+				Codex:       preflight.Codex{Installed: true, LoggedIn: true},
+			},
+			wantProv: agents.Codex,
+		},
+		{
+			name: "refusal when all three exhausted",
+			rt: preflight.Result{
+				Claude:      preflight.Claude{Installed: true, LoggedIn: true},
+				Antigravity: preflight.Antigravity{Installed: true, LoggedIn: true},
+				Codex:       preflight.Codex{Installed: true, LoggedIn: true},
+			},
+			limits:      map[string]any{"claude": exhausted(), "antigravity": exhausted(), "codex": exhausted()},
+			wantRefusal: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dataDir := t.TempDir()
+			if tc.limits != nil {
+				raw, _ := json.Marshal(tc.limits)
+				if err := os.WriteFile(filepath.Join(dataDir, "rate-limits.json"), raw, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			home := t.TempDir()
+			a := newCoreAgents(coreAgentsConfig{
+				DataDir:   dataDir,
+				Home:      home,
+				ClaudeDir: filepath.Join(home, ".claude"),
+				CodexDir:  filepath.Join(home, ".codex"),
+			})
+			a.nativeDataDir = dataDir
+			a.preflight = func() preflight.Result { return tc.rt }
+			prov, _, refusal := a.SelectPromptProvider()
+			if tc.wantRefusal {
+				if refusal == "" || prov != "" {
+					t.Fatalf("got prov=%q refusal=%q, want refusal", prov, refusal)
+				}
+				return
+			}
+			if refusal != "" || prov != tc.wantProv {
+				t.Fatalf("got prov=%q refusal=%q, want %q", prov, refusal, tc.wantProv)
+			}
+		})
 	}
 }

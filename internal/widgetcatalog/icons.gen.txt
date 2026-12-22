@@ -1,6 +1,7 @@
 activity
 agent-browser
 app-window
+archive
 arrow-down
 arrow-left
 arrow-left-right
@@ -100,6 +101,7 @@ home
 house
 image
 images
+inbox
 info
 key-round
 keyboard

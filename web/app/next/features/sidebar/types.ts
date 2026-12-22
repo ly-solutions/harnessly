@@ -22,6 +22,7 @@ export const CHAT_STATUS = {
 export type TChatStatus = (typeof CHAT_STATUS)[keyof typeof CHAT_STATUS];
 
 export interface ISidebarChat {
+  preview?: string;
   id: string;
   title: string;
   status: TChatStatus;
@@ -64,6 +65,8 @@ export interface ISidebarChat {
   launch?: ISidebarLaunch;
   /** The machine the chat lives on, said only in its menu (set when the person has several machines). */
   machine?: string;
+  /** Harnessly Desktop's shared sidebar of several servers: the server the chat is on, a tag beside its title. */
+  hub?: string;
   /** The chat's projects are another machine's than the open one's (the person's sidebar off): it cannot move into
    *  this one's. */
   projectsElsewhere?: boolean;
@@ -163,6 +166,8 @@ export interface IMachineChoice {
   note: string;
   /** It cannot be chosen now (unreachable). */
   off: boolean;
+  /** The organization it belongs to, where the person's machines are in several. */
+  space?: string;
 }
 
 /** The person at the bottom of the sidebar: the name alone, a line under it that is cut short says nothing. */

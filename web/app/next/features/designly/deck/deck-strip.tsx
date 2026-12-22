@@ -8,11 +8,20 @@ import Tooltip from '@/next/ui/tooltip';
 import { SIDE } from '@/next/ui/hover-intent';
 import type { IKitLayout } from '@/next/features/designly/deck/api';
 import type { IDeckBoard } from '@/next/features/designly/deck/deck-view';
+import type { IDeckStepInfo, TDeckTransition } from '@/next/features/designly/deck/types';
 
 export interface IDeckStripProps {
   boards: readonly IDeckBoard[];
   index: number;
   onGo: (index: number) => void;
+  /** Currently previewed/shown step on the active slide (`null` = full slide). */
+  activeStep?: number | null;
+  /** Reveal steps parsed from a board's HTML; empty/undefined for slides without steps. */
+  stepsOf?: (path: string) => readonly IDeckStepInfo[] | undefined;
+  /** Slide-level transition (`data-transition`), if any. */
+  transitionOf?: (path: string) => TDeckTransition | undefined;
+  /** Jump to a specific slide and step (`null` = full final slide). */
+  onGoStep?: (index: number, step: number | null) => void;
   /** The picture of a board; null while it cannot be had (the deck not read yet, nothing drawn on it). */
   thumb: (path: string) => string | null;
   /** The boards the agent is drawing now: a shimmer in place of their picture. */
@@ -73,6 +82,10 @@ const DeckStrip = ({
   boards,
   index,
   onGo,
+  activeStep = null,
+  stepsOf,
+  transitionOf,
+  onGoStep,
   thumb,
   making,
   pending,
@@ -91,6 +104,7 @@ const DeckStrip = ({
   const [waitingRetry, setWaitingRetry] = useState<ReadonlySet<string>>(() => new Set());
   const [loadedByPath, setLoadedByPath] = useState<Record<string, string>>({});
   const [retries, setRetries] = useState<Record<string, number>>({});
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const retryTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   useEffect(() => {
     const timers = retryTimers.current;
@@ -152,12 +166,17 @@ const DeckStrip = ({
         const canDelete = Boolean(onDelete && boards.length > 1);
         const canDrag = Boolean(onReorder && boards.length > 1);
         const dropPos = dropAt?.index === i ? dropAt.pos : undefined;
+        const slideSteps = stepsOf?.(board.path);
+        const hasSteps = Boolean(slideSteps && slideSteps.length > 0);
+        const slideTr = transitionOf?.(board.path);
+        const isOpen = hasSteps && Boolean(expanded[board.path]);
         return (
           <div
             key={board.path}
             className="hx-deck-th__wrap"
             data-dragging={dragIdx === i ? '1' : undefined}
             data-drop={dropPos}
+            data-open={isOpen ? '1' : undefined}
             draggable={canDrag}
             onDragStart={(event) => {
               if (!canDrag) return;
@@ -187,68 +206,136 @@ const DeckStrip = ({
               setDropAt(null);
             }}
           >
-            <button
-              type="button"
-              className="hx-deck-th"
-              data-on={i === index ? '1' : '0'}
-              aria-current={i === index ? 'true' : undefined}
-              aria-label={t('next.deck.strip.slide', { n: i + 1 })}
-              title={board.title}
-              onClick={() => onGo(i)}
-              onKeyDown={(event) => {
-                if (canDelete && (event.key === 'Delete' || event.key === 'Backspace')) {
-                  event.preventDefault();
-                  setConfirmDel(board);
-                }
-              }}
-            >
-              <span>{i + 1}</span>
-              <div className="hx-deck-mini" data-making={busy ? '1' : undefined}>
-                {busy && <span className="hx-sk hx-deck-mini__sk" aria-hidden="true" />}
-                {showPrev && <img src={prevSrc} alt="" draggable={false} aria-hidden="true" />}
-                {!busy && activeSrc && baseSrc && (
-                  <img
-                    key={activeSrc}
-                    src={activeSrc}
-                    alt=""
-                    // Not lazy: a picture out of view would hold its turn without ever being asked for.
-                    fetchPriority="low"
-                    draggable={false}
-                    // A picture that could not be drawn leaves the previous/slide's own colour, retrying while the fresh one renders.
-                    onError={(event) => {
-                      event.currentTarget.setAttribute('data-failed', '1');
-                      scheduleRetry(baseSrc);
-                    }}
-                    onLoad={(event) => {
-                      event.currentTarget.removeAttribute('data-failed');
-                      const pendingTimer = retryTimers.current.get(baseSrc);
-                      if (pendingTimer) {
-                        clearTimeout(pendingTimer);
-                        retryTimers.current.delete(baseSrc);
-                      }
-                      setLoadedByPath((was) =>
-                        was[board.path] === activeSrc ? was : { ...was, [board.path]: activeSrc },
-                      );
-                      settle(baseSrc);
-                    }}
-                  />
-                )}
-              </div>
-            </button>
-            {canDelete && (
-              <Tooltip label={t('next.deck.strip.delete')} side={SIDE.top}>
+            <div className="hx-deck-th__row">
+              <button
+                type="button"
+                className="hx-deck-th"
+                data-on={i === index ? '1' : '0'}
+                aria-current={i === index ? 'true' : undefined}
+                aria-label={t('next.deck.strip.slide', { n: i + 1 })}
+                title={board.title}
+                onClick={() => onGo(i)}
+                onKeyDown={(event) => {
+                  if (canDelete && (event.key === 'Delete' || event.key === 'Backspace')) {
+                    event.preventDefault();
+                    setConfirmDel(board);
+                  }
+                }}
+              >
+                <span>{i + 1}</span>
+                <div className="hx-deck-mini" data-making={busy ? '1' : undefined}>
+                  {busy && <span className="hx-sk hx-deck-mini__sk" aria-hidden="true" />}
+                  {showPrev && <img src={prevSrc} alt="" draggable={false} aria-hidden="true" />}
+                  {!busy && activeSrc && baseSrc && (
+                    <img
+                      key={activeSrc}
+                      src={activeSrc}
+                      alt=""
+                      // Not lazy: a picture out of view would hold its turn without ever being asked for.
+                      fetchPriority="low"
+                      draggable={false}
+                      // A picture that could not be drawn leaves the previous/slide's own colour, retrying while the fresh one renders.
+                      onError={(event) => {
+                        event.currentTarget.setAttribute('data-failed', '1');
+                        scheduleRetry(baseSrc);
+                      }}
+                      onLoad={(event) => {
+                        event.currentTarget.removeAttribute('data-failed');
+                        const pendingTimer = retryTimers.current.get(baseSrc);
+                        if (pendingTimer) {
+                          clearTimeout(pendingTimer);
+                          retryTimers.current.delete(baseSrc);
+                        }
+                        setLoadedByPath((was) =>
+                          was[board.path] === activeSrc ? was : { ...was, [board.path]: activeSrc },
+                        );
+                        settle(baseSrc);
+                      }}
+                    />
+                  )}
+                  {(hasSteps || slideTr) && (
+                    <span className="hx-deck-mini__badges" aria-hidden="true">
+                      {slideTr && slideTr !== 'none' && (
+                        <span className="hx-deck-mini__badge">{slideTr}</span>
+                      )}
+                      {hasSteps && <span className="hx-deck-mini__badge">+{slideSteps!.length}</span>}
+                    </span>
+                  )}
+                </div>
+              </button>
+              {hasSteps && (
                 <button
                   type="button"
-                  className="hx-deck-th__del"
-                  aria-label={t('next.deck.strip.delete')}
+                  className="hx-deck-th__fold"
+                  aria-expanded={isOpen}
+                  aria-label={isOpen ? 'Свернуть шаги слайда' : 'Раскрыть шаги слайда'}
+                  title={isOpen ? 'Свернуть шаги' : `Показать шаги (${slideSteps!.length})`}
                   onClick={(event) => {
                     event.stopPropagation();
-                    setConfirmDel(board);
+                    setExpanded((was) => ({ ...was, [board.path]: !was[board.path] }));
                   }}
                 >
-                  <Icon name="trash-2" size="sm" />
+                  <Icon name={isOpen ? 'chevron-down' : 'chevron-right'} size="sm" />
+                  <span>{slideSteps!.length}</span>
                 </button>
-              </Tooltip>
+              )}
+              {canDelete && (
+                <Tooltip label={t('next.deck.strip.delete')} side={SIDE.top}>
+                  <button
+                    type="button"
+                    className="hx-deck-th__del"
+                    aria-label={t('next.deck.strip.delete')}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      setConfirmDel(board);
+                    }}
+                  >
+                    <Icon name="trash-2" size="sm" />
+                  </button>
+                </Tooltip>
+              )}
+            </div>
+            {isOpen && slideSteps && (
+              <div className="hx-deck-steps" role="list" aria-label={`Шаги слайда ${i + 1}`}>
+                <button
+                  type="button"
+                  role="listitem"
+                  className="hx-deck-steps__item"
+                  data-on={i === index && activeStep === 0 ? '1' : '0'}
+                  onClick={() => (onGoStep ? onGoStep(i, 0) : onGo(i))}
+                >
+                  <span className="hx-deck-steps__n">0</span>
+                  <span className="hx-deck-steps__lbl">База</span>
+                </button>
+                {slideSteps.map((st, stIdx) => {
+                  const stepNum = stIdx + 1;
+                  const on = i === index && activeStep === stepNum;
+                  return (
+                    <button
+                      key={st.n}
+                      type="button"
+                      role="listitem"
+                      className="hx-deck-steps__item"
+                      data-on={on ? '1' : '0'}
+                      onClick={() => (onGoStep ? onGoStep(i, stepNum) : onGo(i))}
+                    >
+                      <span className="hx-deck-steps__n">{stepNum}</span>
+                      <span className="hx-deck-steps__lbl">{st.label || `Шаг ${stepNum}`}</span>
+                      {st.motion && <span className="hx-deck-steps__tag">{st.motion}</span>}
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  role="listitem"
+                  className="hx-deck-steps__item hx-deck-steps__item--all"
+                  data-on={i === index && activeStep === null ? '1' : '0'}
+                  onClick={() => (onGoStep ? onGoStep(i, null) : onGo(i))}
+                >
+                  <span className="hx-deck-steps__n">✓</span>
+                  <span className="hx-deck-steps__lbl">Финал</span>
+                </button>
+              </div>
             )}
           </div>
         );

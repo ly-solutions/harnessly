@@ -296,7 +296,7 @@ func (s *Service) clientChatList(ctx context.Context, userID string) ([]ClientCh
 	for _, m := range ms {
 		byID[m.ID] = m
 	}
-	chats, err := history.List(ctx, s.db, userID, machineIDs(ms))
+	chats, err := history.ListFiltered(ctx, s.db, userID, machineIDs(ms), false)
 	if err != nil {
 		return nil, nil, err
 	}

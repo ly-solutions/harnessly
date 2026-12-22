@@ -14,6 +14,7 @@ import { kitFileUrl, type IKitLink } from '@/next/features/designly/kit/kit-api'
 import KitOrigin from '@/next/features/designly/kit/kit-origin';
 import { boardNode } from '@/next/features/designly/kit/use-kit-link';
 import type { ISiteAccess, ISiteMode, ISiteStage } from '@/next/features/designly/site-view';
+import { ChatTerminalSlotContext } from '@/next/features/terminal/chat-terminal';
 import type { MachineId } from '@/next/protocol/v2';
 import { t } from '@/next/i18n';
 import { toast } from '@/next/features/designly/sdk/toast';
@@ -96,7 +97,7 @@ import type { IDeckPlayHost, IDeckPointer } from '@/next/features/designly/deck/
 import DeckToast, { deckToast } from '@/next/features/designly/deck/deck-toast';
 import { DECK_SHEET_EXIT_MS, EditSheet, NotesSheet } from '@/next/features/designly/deck/deck-sheets';
 import { PhoneChatContext } from '@/next/features/designly/phone-chat';
-import { DeckPanel, focusDeckChat } from '@/next/features/designly/deck/deck-panel';
+import { DeckPanel, deckChatContext, focusDeckChat } from '@/next/features/designly/deck/deck-panel';
 import { DeckCommentLayer } from '@/next/features/designly/deck/deck-comments';
 import {
   closeDeckDraft,
@@ -259,6 +260,7 @@ const DeckView = (props: IDeckViewProps) => {
   const deck = useDeck(id) ?? null;
   const phone = useMedia(DECK_PHONE_QUERY);
   const phoneChat = useContext(PhoneChatContext);
+  const termSlot = useContext(ChatTerminalSlotContext);
   // In the right pane the deck is the compact column (strip below, chat on the left) while the pane is narrow; a pane
   // as wide as the deck's own page (expanded to the whole window) shows the page's layout, with its panel and chat.
   const [wide, setWide] = useState(false);
@@ -318,9 +320,15 @@ const DeckView = (props: IDeckViewProps) => {
   const [edits, setEdits] = useState(0);
   /** The steps of the slide on screen (the board's ready) and the one the show or the recording stands at. */
   const [steps, setSteps] = useState(0);
+  const [boardTransition, setBoardTransition] = useState('');
   /** Moves with each `ready` of the board on screen: the stage fades a new slide in once it is drawn. */
   const [painted, setPainted] = useState(0);
   const [playStep, setPlayStep] = useState(0);
+  /** In-editor step preview (`null` = full editable slide; `0..steps` = previewing a step without mutating). */
+  const [editStep, setEditStep] = useState<number | null>(null);
+  const [navDir, setNavDir] = useState<'next' | 'prev'>('next');
+  const [wantLastStep, setWantLastStep] = useState(false);
+  const [pendingEditStep, setPendingEditStep] = useState<number | null | undefined>(undefined);
   /** The recording just made: «Готово» and the montage show it. */
   const [rec, setRec] = useState<IDeckRecording | null>(null);
   const [paused, setPaused] = useState(false);
@@ -371,11 +379,32 @@ const DeckView = (props: IDeckViewProps) => {
     );
   }, [onPick, sel, pickedPath, edit]);
   const ctx: IDeckContext | null = drawn
-    ? { slide: n, label: sel?.label ?? null, tpl: sel?.tpl ?? null }
+    ? {
+        slide: n,
+        label: sel?.label ?? null,
+        tpl: sel?.tpl ?? null,
+        path: current?.path ?? null,
+        title: current?.title ?? null,
+      }
     : null;
-  const ctxLabel = sel
-    ? `${t('next.deck.stage.slide', { n })} · ${sel.label}`
-    : t('next.deck.stage.slide', { n });
+  const embedChip = embed && edit && ctx ? deckChatContext(ctx) : null;
+  const embedLabel = embedChip?.label ?? null;
+  const embedText = embedChip?.text ?? null;
+  const embedSelected = embedChip?.selected ?? false;
+  const embedTpl = embedChip?.tpl ?? null;
+  const embedContext = useRef(stage?.context);
+  useLayoutEffect(() => {
+    embedContext.current = stage?.context;
+  });
+  useEffect(() => {
+    if (!embed) return;
+    embedContext.current?.(
+      embedLabel === null || embedText === null
+        ? null
+        : { label: embedLabel, text: embedText, selected: embedSelected, tpl: embedTpl },
+    );
+    return () => embedContext.current?.(null);
+  }, [embed, embedLabel, embedText, embedSelected, embedTpl]);
   const themeRef = useThemeVars<HTMLDivElement>(
     deck ? deckTheme(deck.settings).vars : DECK_THEMES[0].vars,
     deck?.settings.font,
@@ -400,8 +429,17 @@ const DeckView = (props: IDeckViewProps) => {
     setImageOpen(null);
     setHover(null);
     setDrag(null);
-    setSteps(0);
-    setPlayStep(0);
+    const targetSlide = deck?.slides.find((s) => s.path === path);
+    const targetSteps = targetSlide?.steps?.length ?? 0;
+    setSteps(targetSteps);
+    setBoardTransition(targetSlide?.transition ?? '');
+    setPlayStep(wantLastStep ? targetSteps : 0);
+    if (pendingEditStep !== undefined) {
+      setEditStep(pendingEditStep);
+      setPendingEditStep(undefined);
+    } else {
+      setEditStep(null);
+    }
     if (sheet === DECK_SHEET.edit) setSheet(null);
   }
   // Leaving the editor drops what belongs to it.
@@ -414,6 +452,8 @@ const DeckView = (props: IDeckViewProps) => {
     setPop(null);
     setSheet(null);
     setPlayStep(0);
+    setEditStep(null);
+    setWantLastStep(false);
   }
   // A comment is left in the editor and on the guest's link; the other screens drop the one being started.
   const commentable = edit || screen === DECK_SCREEN.link;
@@ -442,11 +482,74 @@ const DeckView = (props: IDeckViewProps) => {
     return () => document.removeEventListener('pointerdown', down, true);
   }, [hasSel]);
 
-  const go = (to: number) => {
+  const slideSteps = Math.max(steps, slide?.steps?.length ?? 0);
+  const slideTransition = slide?.transition || boardTransition || '';
+  const stepping = screen === DECK_SCREEN.show || screen === DECK_SCREEN.rec || screen === DECK_SCREEN.link;
+  const activeStep = stepping ? playStep : editStep;
+
+  const setStepTo = (nextStep: number | null) => {
+    if (stepping) {
+      const clamped = nextStep === null ? slideSteps : Math.max(0, Math.min(slideSteps, nextStep));
+      setPlayStep(clamped);
+      post({ type: 'tk:deck-step', n: clamped });
+      return;
+    }
+    if (edit) {
+      const clamped = nextStep === null ? null : Math.max(0, Math.min(slideSteps, nextStep));
+      setEditStep(clamped);
+      post({ type: 'tk:deck-step', n: clamped });
+    }
+  };
+
+  const go = (to: number, opts?: { lastStep?: boolean; editStep?: number | null }) => {
     const target = boards[to];
-    if (target && target.path !== path) onGo(target.path);
+    if (!target) return;
+    setNavDir(to < index ? 'prev' : 'next');
+    if (target.path === path) {
+      if (opts?.editStep !== undefined) setStepTo(opts.editStep);
+      return;
+    }
+    setWantLastStep(opts?.lastStep === true);
+    setPendingEditStep(opts?.editStep);
+    onGo(target.path);
   };
   const step = (by: number) => {
+    if (stepping) {
+      if (by > 0) {
+        if (playStep < slideSteps) {
+          setStepTo(playStep + 1);
+          return;
+        }
+        if (index < total - 1) go(index + 1);
+        return;
+      }
+      if (by < 0) {
+        if (playStep > 0) {
+          setStepTo(playStep - 1);
+          return;
+        }
+        if (index > 0) go(index - 1, { lastStep: true });
+        return;
+      }
+    }
+    if (edit && editStep !== null) {
+      if (by > 0) {
+        if (editStep < slideSteps) {
+          setStepTo(editStep + 1);
+          return;
+        }
+        if (index < total - 1) go(index + 1, { editStep: 0 });
+        return;
+      }
+      if (by < 0) {
+        if (editStep > 0) {
+          setStepTo(editStep - 1);
+          return;
+        }
+        if (index > 0) go(index - 1, { editStep: null });
+        return;
+      }
+    }
     const to = deckStep(index, by, total);
     if (to !== null) go(to);
   };
@@ -476,7 +579,7 @@ const DeckView = (props: IDeckViewProps) => {
   /** «Попросить…»: the chat about the block, its field in focus. */
   const askAgent = () => {
     if (embed) {
-      stage?.context?.({ label: ctxLabel, text: sel?.label ?? '' });
+      if (ctx) stage?.context?.(deckChatContext(ctx));
       focusComposer(document);
       return;
     }
@@ -507,11 +610,13 @@ const DeckView = (props: IDeckViewProps) => {
     ask(t('next.deck.toolbar.shorterAsk', { n, label: sel.label }));
   };
 
+  /** Forces DeckStage to crossfade a fresh frame from the host origin on tk:reload or rollback, per slide path so prewarmed neighbours stay cached. */
+  const [stageReloads, setStageReloads] = useState<Record<string, number>>({});
+
   /** The board shows its source again: a hand edit's live preview the source did not take is gone. */
   const reloadBoard = () => {
-    // The plain address of the open slot (the first frame's ticket address is spent).
-    const plain = path === null ? null : props.frameSrc(path);
-    if (frameRef.current && plain !== null) frameRef.current.src = plain;
+    const key = current?.path ?? path ?? '';
+    setStageReloads((prev) => ({ ...prev, [key]: (prev[key] ?? 0) + 1 }));
   };
   // The slide on screen the agent has just drawn (blank a moment ago): its frame is read again, the drawing is not left
   // to the board's own live update.
@@ -659,12 +764,25 @@ const DeckView = (props: IDeckViewProps) => {
 
   const onBoard = (message: TDeckBoardMessage) => {
     switch (message.k) {
-      case 'ready':
+      case 'ready': {
         setBoard({ w: message.w, h: message.h });
         setSteps(message.steps);
+        setBoardTransition(message.transition ?? '');
+        if (wantLastStep && stepping) {
+          setWantLastStep(false);
+          setPlayStep(message.steps);
+          post({ type: 'tk:deck-step', n: message.steps });
+        } else if (stepping) {
+          post({ type: 'tk:deck-step', n: Math.min(playStep, message.steps) });
+        } else if (edit && editStep !== null) {
+          const clamped = Math.min(editStep, message.steps);
+          setEditStep(clamped);
+          post({ type: 'tk:deck-step', n: clamped });
+        }
         setPainted((v) => v + 1);
         setBridgedSrc(src);
         return;
+      }
       case 'hover':
         if (drag !== null || !edit || picking) return;
         if (message.tpl === null || message.rect === null) {
@@ -909,7 +1027,28 @@ const DeckView = (props: IDeckViewProps) => {
     }
     go(at);
   };
-  useDeckBridge(frameRef, src, onBoard, (key) => pressKey(placeOf(key, '')), onImage, onLink);
+  // The board on screen is in the deck's mode of the screen; a board loaded later is told when it loads.
+  const mode = MODE_OF[screen] ?? null;
+  // The show and the recording uncover a slide's steps one by one; the editor shows them all.
+  const tellMode = () => {
+    post({ type: 'tk:tweaks-host', on: true, open: false });
+    post({ type: 'tk:deck-live', on: true });
+    post({ type: 'tk:images', on: imagesOn, scale: frameScale(frameRef.current) });
+    if (mode !== null) post({ type: 'tk:deck', on: true, mode });
+    post({ type: 'tk:pick', on: picking });
+    if (stepping) post({ type: 'tk:deck-step', n: playStep });
+    else if (edit) post({ type: 'tk:deck-step', n: editStep });
+  };
+  useDeckBridge(
+    frameRef,
+    src,
+    onBoard,
+    (key) => pressKey(placeOf(key, '')),
+    onImage,
+    onLink,
+    reloadBoard,
+    tellMode,
+  );
   useBoardErrors({
     report: onBoardError,
     // The slide is two frames while it changes (the one leaving, the one coming): either may hold the board on screen.
@@ -921,24 +1060,17 @@ const DeckView = (props: IDeckViewProps) => {
     board: () => path ?? '',
   });
   useDeckKeys(!playing && !lfull, screen, onKey);
-
-  // The board on screen is in the deck's mode of the screen; a board loaded later is told when it loads.
-  const mode = MODE_OF[screen] ?? null;
-  // The show and the recording uncover a slide's steps one by one; the editor shows them all.
-  const tellMode = () => {
-    post({ type: 'tk:tweaks-host', on: true, open: false });
-    post({ type: 'tk:deck-live', on: true });
-    post({ type: 'tk:images', on: imagesOn, scale: frameScale(frameRef.current) });
-    if (mode !== null) post({ type: 'tk:deck', on: true, mode });
-    post({ type: 'tk:pick', on: picking });
-    if (playing) post({ type: 'tk:deck-step', n: playStep });
-  };
   useEffect(() => {
     if (bridged) post({ type: 'tk:pick', on: picking });
     // post reads the current frame ref; only bridge readiness, pick mode and slide changes matter.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bridged, picking, src]);
-  const stageSrc = withSlideVersion(src, slide?.version);
+  const versionOf = (boardPath: string | null | undefined, base?: string) => {
+    const r = boardPath ? (stageReloads[boardPath] ?? 0) : 0;
+    if (base && r > 0) return `${base}-r${r}`;
+    return base ?? (r > 0 ? `r${r}` : undefined);
+  };
+  const stageSrc = withSlideVersion(src, versionOf(current?.path ?? path, slide?.version));
   // The boards of the other slides are loaded ahead once the slide on screen is drawn, its neighbours first,
   // and stay loaded (warm.ts); a recording takes the processor for itself, and a slide being made holds the stage, so
   // nothing new loads meanwhile. A board loaded ahead is told the mode, so that it says when it is drawn.
@@ -948,7 +1080,7 @@ const DeckView = (props: IDeckViewProps) => {
       const info = board ? deck?.slides.find((s) => s.path === board.path) : undefined;
       // A page the agent has not drawn yet (as the stage's own placeholder reads it) is not loaded ahead.
       if (!board || info?.blank === true) return [];
-      const address = withSlideVersion(props.frameSrc(board.path), info?.version);
+      const address = withSlideVersion(props.frameSrc(board.path), versionOf(board.path, info?.version));
       return address === null ? [] : [address];
     })
     .slice(0, phone ? DECK_KEEP_PHONE : DECK_KEEP_MAX);
@@ -981,7 +1113,8 @@ const DeckView = (props: IDeckViewProps) => {
   }, [imagesOn, src]);
   useEffect(() => {
     if (mode !== null) post({ type: 'tk:deck', on: true, mode });
-    if (playing) post({ type: 'tk:deck-step', n: 0 });
+    if (stepping) post({ type: 'tk:deck-step', n: 0 });
+    else if (edit) post({ type: 'tk:deck-step', n: null });
     // post reads the frame on screen through a ref; only the mode changing must send it again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode]);
@@ -1094,6 +1227,7 @@ const DeckView = (props: IDeckViewProps) => {
         />
       )}
       {!embed && panelMode === DECK_PANEL.island && stage?.island}
+      {!embed && termSlot && <div className="hx-site__term" ref={termSlot} />}
 
       <div className="hx-browser hx-deck__surface">
         <DeckBar
@@ -1173,7 +1307,11 @@ const DeckView = (props: IDeckViewProps) => {
         <DeckStrip
           boards={boards}
           index={index}
-          onGo={go}
+          onGo={(to) => go(to, { editStep: null })}
+          activeStep={activeStep}
+          stepsOf={(board) => slideOfBoard(slides, board)?.steps}
+          transitionOf={(board) => slideOfBoard(slides, board)?.transition}
+          onGoStep={(to, st) => go(to, { editStep: st })}
           thumb={(board) => {
             const of = slideOfBoard(slides, board);
             // A slide's picture is keyed on its file's version: a picture of the empty board is never kept.
@@ -1236,6 +1374,8 @@ const DeckView = (props: IDeckViewProps) => {
           n={n}
           hold={hold}
           frameRef={frameRef}
+          transition={slideTransition}
+          dir={navDir}
           ahead={aheadSrcs}
           warm={warmAhead}
           onAhead={tellAhead}
@@ -1335,6 +1475,27 @@ const DeckView = (props: IDeckViewProps) => {
           }
           below={
             <>
+              {(edit || screen === DECK_SCREEN.link) && total > 0 && (
+                <DeckPager
+                  n={n}
+                  total={total}
+                  canPrev={n > 1 || (activeStep !== null && activeStep > 0)}
+                  canNext={n < total || (activeStep !== null && activeStep < slideSteps)}
+                  onPrev={() => step(-1)}
+                  onNext={() => step(1)}
+                  step={
+                    slideSteps > 0
+                      ? {
+                          current: activeStep,
+                          total: slideSteps,
+                          editable: edit,
+                          onChange: setStepTo,
+                        }
+                      : undefined
+                  }
+                  notes={edit ? { on: subsOn, onToggle: () => setSubsOn(!subsOn) } : undefined}
+                />
+              )}
               {edit && subsOn && drawn && (
                 <DeckNotesLine
                   slide={slide}
@@ -1355,15 +1516,6 @@ const DeckView = (props: IDeckViewProps) => {
                   <small>{deckError}</small>
                 </div>
               )}
-              {(edit || screen === DECK_SCREEN.link) && total > 0 && (
-                <DeckPager
-                  n={n}
-                  total={total}
-                  onPrev={() => step(-1)}
-                  onNext={() => step(1)}
-                  notes={edit ? { on: subsOn, onToggle: () => setSubsOn(!subsOn) } : undefined}
-                />
-              )}
             </>
           }
         />
@@ -1374,6 +1526,8 @@ const DeckView = (props: IDeckViewProps) => {
           boards={boards}
           index={index}
           total={total}
+          step={playStep}
+          steps={slideSteps}
           thumb={(board) => {
             const of = slideOfBoard(slides, board);
             if (of === null || of.blank) return null;
@@ -1515,7 +1669,7 @@ const DeckView = (props: IDeckViewProps) => {
           onAsk={
             stage?.ask
               ? (words) => {
-                  stage.context?.({ label: ctxLabel, text: sel.label });
+                  if (ctx) stage.context?.(deckChatContext(ctx));
                   ask(words);
                 }
               : undefined

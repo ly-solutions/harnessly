@@ -82,6 +82,8 @@ func usageFeed(d agent.UsageDeps) (agent.UsageFeed, error) {
 		},
 		// counts of the skills a session was offered and called; off until the fleet flag turns it on.
 		SkillMetrics: os.Getenv("AGENT_USAGE_SKILL_METRICS") == "on",
+		// The spend the runtime counts itself: its chats' live sessions keep no transcript.
+		Spool: filepath.Join(runtimeDir, "v2", usagefeed.SpoolFile),
 	})
 }
 

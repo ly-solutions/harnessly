@@ -70,6 +70,8 @@ type Config struct {
 	// SkillMetrics adds skillsListed and skillsLoaded to the sessions' metrics. Off unless the machine's
 	// fleet flag turned it on.
 	SkillMetrics bool
+	// Spool is the file of the spend the runtime counted itself (spool.go); "" has none.
+	Spool string
 }
 
 // Feed writes the outbox.
@@ -91,6 +93,8 @@ type state struct {
 	Idents   map[string]identState `json:"idents"`
 	// Tools are the tool facts written, by a hash of (session, day, kind, name): the totals as last written.
 	Tools map[string]toolState `json:"tools,omitempty"`
+	// Spool is how far the runtime's spool was copied.
+	Spool spoolState `json:"spool"`
 }
 
 type toolState struct {
@@ -500,6 +504,14 @@ func (f *Feed) Pass(ctx context.Context) (int, error) {
 	}
 	if err := flush(); err != nil {
 		return written, err
+	}
+	if f.cfg.Spool != "" {
+		recs, off := readSpool(f.cfg.Spool, f.st.Spool.Off, idents)
+		batch = append(batch, recs...)
+		if err := flush(); err != nil {
+			return written, err
+		}
+		f.st.Spool.Off = off
 	}
 	// Sessions that are no longer in any transcript are forgotten with them.
 	for sid := range f.st.Sessions {

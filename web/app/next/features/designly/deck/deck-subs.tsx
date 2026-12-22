@@ -123,16 +123,29 @@ export const DeckNotesLine = ({
   );
 };
 
+export interface IDeckPagerStep {
+  /** Active step (`null` = full slide in edit mode; `0..total` = step preview / show). */
+  current: number | null;
+  total: number;
+  /** True in edit mode: allows toggling between full slide and step preview. */
+  editable?: boolean;
+  onChange: (n: number | null) => void;
+}
+
 export interface IDeckPagerProps {
   n: number;
   total: number;
+  canPrev?: boolean;
+  canNext?: boolean;
   onPrev: () => void;
   onNext: () => void;
+  /** Present when the current slide defines `data-step` groups. */
+  step?: IDeckPagerStep;
   /** Absent: no switch (a guest's link). */
   notes?: { on: boolean; onToggle: () => void };
 }
 
-export const DeckPager = ({ n, total, onPrev, onNext, notes }: IDeckPagerProps) => (
+export const DeckPager = ({ n, total, canPrev, canNext, onPrev, onNext, step, notes }: IDeckPagerProps) => (
   <div className="hx-deck-pager">
     <button
       type="button"
@@ -141,7 +154,7 @@ export const DeckPager = ({ n, total, onPrev, onNext, notes }: IDeckPagerProps) 
       data-size="sm"
       data-shape="icon"
       aria-label={t('next.deck.pager.prev')}
-      disabled={n <= 1}
+      disabled={canPrev !== undefined ? !canPrev : n <= 1}
       onClick={onPrev}
     >
       <Icon name="chevron-left" />
@@ -154,11 +167,53 @@ export const DeckPager = ({ n, total, onPrev, onNext, notes }: IDeckPagerProps) 
       data-size="sm"
       data-shape="icon"
       aria-label={t('next.deck.pager.next')}
-      disabled={n >= total}
+      disabled={canNext !== undefined ? !canNext : n >= total}
       onClick={onNext}
     >
       <Icon name="chevron-right" />
     </button>
+    {step && step.total > 0 && (
+      <span className="hx-deck-pager__steps">
+        {step.editable && step.current === null ? (
+          <button
+            type="button"
+            className="hx-deck-subs-tg"
+            onClick={() => step.onChange(0)}
+            aria-label={`Предпросмотр шагов (${step.total})`}
+          >
+            <Icon name="layers" size="sm" />
+            <span>Шаги · {step.total}</span>
+          </button>
+        ) : (
+          <>
+            <span className="hx-deck-pager__step-pill" data-on="1">
+              Шаг {step.current ?? step.total}/{step.total}
+            </span>
+            {step.editable && (
+              <>
+                <button
+                  type="button"
+                  className="hx-deck-pager__step-btn"
+                  onClick={() => step.onChange(0)}
+                  aria-label="Сбросить шаги"
+                  title="К началу (шаг 0)"
+                >
+                  <Icon name="rotate-ccw" size="sm" />
+                </button>
+                <button
+                  type="button"
+                  className="hx-deck-pager__step-btn"
+                  onClick={() => step.onChange(null)}
+                  aria-label="Показать всё"
+                >
+                  Всё
+                </button>
+              </>
+            )}
+          </>
+        )}
+      </span>
+    )}
     {notes && (
       <button
         type="button"

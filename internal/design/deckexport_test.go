@@ -669,7 +669,8 @@ func waitDeckJobs(l *Library) {
 }
 
 func TestWritePPTXEmbedsLocalVideoAndPoster(t *testing.T) {
-	dir := t.TempDir()
+	l := testDeckLibrary(t)
+	dir := l.ProjectDir("demo")
 	assets := filepath.Join(dir, "assets")
 	if err := os.MkdirAll(assets, 0o755); err != nil {
 		t.Fatal(err)
@@ -683,17 +684,18 @@ func TestWritePPTXEmbedsLocalVideoAndPoster(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	pv, reason := resolveDeckVideo(dir, deckVideoDOM{X: 100, Y: 80, W: 640, H: 360, Src: "assets/demo.mp4", Poster: "assets/poster.png"}, 1)
+	ctx := context.Background()
+	pv, reason := resolveDeckVideo(ctx, l, "demo", "", deckVideoDOM{X: 100, Y: 80, W: 640, H: 360, Src: "assets/demo.mp4", Poster: "assets/poster.png"}, 1)
 	if reason != "" {
 		t.Fatalf("resolveDeckVideo failed: %s", reason)
 	}
-	if _, reason := resolveDeckVideo(dir, deckVideoDOM{Src: "https://example.com/a.mp4"}, 1); reason == "" {
+	if _, reason := resolveDeckVideo(ctx, l, "demo", "", deckVideoDOM{Src: "https://example.com/a.mp4"}, 1); reason == "" {
 		t.Fatal("expected reason for remote video URL")
 	}
-	if _, reason := resolveDeckVideo(dir, deckVideoDOM{Src: "assets/clip.webm"}, 1); reason == "" {
+	if _, reason := resolveDeckVideo(ctx, l, "demo", "", deckVideoDOM{Src: "assets/clip.avi"}, 1); reason == "" {
 		t.Fatal("expected reason for unsupported format")
 	}
-	if _, reason := resolveDeckVideo(dir, deckVideoDOM{Src: "../outside.mp4"}, 1); reason == "" {
+	if _, reason := resolveDeckVideo(ctx, l, "demo", "", deckVideoDOM{Src: "../outside.mp4"}, 1); reason == "" {
 		t.Fatal("expected reason for path traversal")
 	}
 

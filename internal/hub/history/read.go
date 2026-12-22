@@ -29,6 +29,12 @@ type Chat struct {
 
 // List is the person's chats on the given machines that are not deleted, newest prompt first.
 func List(ctx context.Context, db *store.DB, userID string, machines []string) ([]Chat, error) {
+	return ListFiltered(ctx, db, userID, machines, true)
+}
+
+// ListFiltered is List with optional omission of hidden test chats (test:true), which can account for the vast
+// majority of stored rows from background workers and evals.
+func ListFiltered(ctx context.Context, db *store.DB, userID string, machines []string, includeTests bool) ([]Chat, error) {
 	if len(machines) == 0 {
 		return nil, nil
 	}
@@ -36,9 +42,15 @@ func List(ctx context.Context, db *store.DB, userID string, machines []string) (
 	for _, m := range machines {
 		in[m] = true
 	}
-	rows, err := db.Query(ctx, `SELECT machine_id, record FROM history_conversations
+	query := `SELECT machine_id, record FROM history_conversations
 		WHERE owner_id = ? AND record IS NOT NULL AND deleted_at IS NULL
-		ORDER BY last_prompt_ms DESC, conv_id`, userID)
+		ORDER BY last_prompt_ms DESC, conv_id`
+	if !includeTests {
+		query = `SELECT machine_id, record FROM history_conversations
+		WHERE owner_id = ? AND record IS NOT NULL AND deleted_at IS NULL AND record NOT LIKE '%"test":true%'
+		ORDER BY last_prompt_ms DESC, conv_id`
+	}
+	rows, err := db.Query(ctx, query, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -53,10 +65,23 @@ func List(ctx context.Context, db *store.DB, userID string, machines []string) (
 		if !in[c.MachineID] {
 			continue
 		}
+		if !includeTests && isTestRecord(record) {
+			continue
+		}
 		c.Record = json.RawMessage(record)
 		out = append(out, c)
 	}
 	return out, rows.Err()
+}
+
+func isTestRecord(record string) bool {
+	if !strings.Contains(record, `"test"`) {
+		return false
+	}
+	var head struct {
+		Test bool `json:"test"`
+	}
+	return json.Unmarshal([]byte(record), &head) == nil && head.Test
 }
 
 // ListVersion tells one state of the person's chat list from another without reading a record: how many rows the
@@ -64,13 +89,26 @@ func List(ctx context.Context, db *store.DB, userID string, machines []string) (
 // sequence numbers (two changes within one millisecond still differ). Every write that changes what List returns
 // moves at least one of them.
 func ListVersion(ctx context.Context, db *store.DB, userID string) (string, error) {
+	return ListVersionFiltered(ctx, db, userID, true)
+}
+
+// ListVersionFiltered is ListVersion scoped to the same visibility as ListFiltered so updates to hidden test chats do
+// not invalidate the ETag of the default chat list.
+func ListVersionFiltered(ctx context.Context, db *store.DB, userID string, includeTests bool) (string, error) {
 	var rows, deleted, changed, revs, seqs int64
-	err := db.QueryRow(ctx, `SELECT COUNT(*), COUNT(deleted_at), COALESCE(MAX(updated_at), 0), COALESCE(SUM(rev), 0), COALESCE(SUM(seq), 0)
-		FROM history_conversations WHERE owner_id = ?`, userID).Scan(&rows, &deleted, &changed, &revs, &seqs)
+	query := `SELECT COUNT(*), COUNT(deleted_at), COALESCE(MAX(updated_at), 0), COALESCE(SUM(rev), 0), COALESCE(SUM(seq), 0)
+		FROM history_conversations WHERE owner_id = ?`
+	prefix := "all"
+	if !includeTests {
+		query = `SELECT COUNT(*), COUNT(deleted_at), COALESCE(MAX(updated_at), 0), COALESCE(SUM(rev), 0), COALESCE(SUM(seq), 0)
+		FROM history_conversations WHERE owner_id = ? AND (record IS NULL OR record NOT LIKE '%"test":true%')`
+		prefix = "vis"
+	}
+	err := db.QueryRow(ctx, query, userID).Scan(&rows, &deleted, &changed, &revs, &seqs)
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("%d.%d.%d.%d.%d", rows, deleted, changed, revs, seqs), nil
+	return fmt.Sprintf("%s.%d.%d.%d.%d.%d", prefix, rows, deleted, changed, revs, seqs), nil
 }
 
 // Page is a chat's feed in the shape the machine gives (`conv:<id>` snapshot turns and entries): turns oldest first,

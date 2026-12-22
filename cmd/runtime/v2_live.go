@@ -31,6 +31,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/handoff"
 	"github.com/ly-solutions/harnessly/internal/launch"
 	"github.com/ly-solutions/harnessly/internal/limits"
+	"github.com/ly-solutions/harnessly/internal/livesession"
 	"github.com/ly-solutions/harnessly/internal/locale"
 	"github.com/ly-solutions/harnessly/internal/machine"
 	"github.com/ly-solutions/harnessly/internal/msgindex"
@@ -82,6 +83,8 @@ type v2Live struct {
 	profiles *providers.Store
 	// work registers the chats' work in git (chat_work.go).
 	work *chatwork.Observer
+	// live are the chats' live sessions (v2_live_session.go); nil when the runtime cannot run them.
+	live *livesession.Manager
 
 	ready    atomic.Bool
 	settled  atomic.Bool // the first take-over of the tabs and projects is done (chats_ready.go)
@@ -94,9 +97,30 @@ type v2Live struct {
 	ses     *v2Sessions
 	finding sync.Map
 	heads   launch.Headlines // the transcripts' titles, as Legacy reads them
+
+	// Hooks and transcript hints that arrive while a launch is still writing layout.json (before rt.Attach binds the
+	// tmux session to its conversation) are held here and replayed right after Attach.
+	earlyMu    sync.Mutex
+	earlyHooks map[string][]earlyHook
+	earlyMeta  map[string]earlyMetaEntry
 }
 
 type attachedAs struct{ transcript, agentSession string }
+
+type earlyHook struct {
+	ev agents.Event
+	at time.Time
+}
+
+type earlyMetaEntry struct {
+	attachedAs
+	at time.Time
+}
+
+const (
+	earlyHookTTL    = 2 * time.Minute
+	earlyHookMaxLen = 16
+)
 
 func newV2Live(d deps, c *core) *v2Live {
 	v := &v2Live{c: c, d: d, kick: make(chan struct{}, 1), attached: map[string]attachedAs{}}
@@ -175,6 +199,11 @@ func newV2Live(d deps, c *core) *v2Live {
 	codexHub := &codexLoginFlows{store: codexLogins}
 	if c.agents != nil {
 		codexHub.proxy = c.agents.gpt
+		// Extra Codex account presets are registered only now (syncCodexLoginProfiles above), so ResumeAccounts in
+		// main.go ran before they existed. Resume any previously used account proxy on its saved port now.
+		if c.agents.gpt != nil {
+			c.agents.gpt.ResumeAccounts()
+		}
 	}
 	codexLoginHub.Store(codexHub)
 	v.machine = newLiveMachine(v2Machine, version, features, d.DataDir, func() int { return v.rt.Busy() }, c.preflight, c.v2Models)
@@ -283,6 +312,29 @@ func newV2Live(d deps, c *core) *v2Live {
 		sc.cwdOf = func(session string) string { return machine.SessionDir(c.cfg.Tmux, session) }
 	}
 	v.srv.SideChat = sc.Serve
+	plan := &v2ComputerPlan{record: v.rt.Record, dataDir: d.DataDir, home: d.Home, runtimeFile: os.Getenv("RUNTIME_SIDE_CHAT_CONFIG"),
+		envDir: agentEnvDir(d.DataDir)}
+	if c.agents != nil && c.agents.codexArgs.Profiles != nil {
+		plan.profiles = c.agents.codexArgs.Profiles
+	}
+	v.srv.ComputerPlan = plan.Serve
+	if c.agents != nil {
+		checker := c.agents.checker
+		v.live = newLiveSessions(v, plan, c.agents.codexArgs.MCP.URL, func(p wire.Provider) bool {
+			if checker == nil {
+				return false
+			}
+			res := checker.Runtime()
+			switch p {
+			case wire.ProviderClaude:
+				return res.Claude.LoggedIn
+			case wire.ProviderCodex:
+				return res.Codex.LoggedIn
+			}
+			return false
+		})
+		v.srv.ComputerLive = v.serveComputerLive
+	}
 	if c.launcher != nil && c.agents != nil {
 		if svc := newV2Move(d, v.rt, v.machine, moveStore); svc != nil {
 			if svc.Resume = newChatResume(d); svc.Resume != nil {
@@ -584,6 +636,9 @@ func (v *v2Live) stop() {
 	if v.notebooks != nil {
 		v.notebooks.Close()
 	}
+	if v.live != nil {
+		v.live.Close()
+	}
 	if v.cancel != nil {
 		v.cancel()
 	}
@@ -786,8 +841,13 @@ func (v *v2Live) syncOnce() {
 			continue
 		}
 		if v.rt.OwnsSession(s.TmuxSession) {
-			// A chat that owns its session follows its agent's transcript off the hooks itself (follow), and the
-			// keeper finds none for it any more.
+			// A chat that owns its session normally follows its transcript off its own hooks, but if hooks arrived
+			// before Attach or findRetries timed out before the JSONL appeared, catch up from the keeper.
+			if s.AgentSessionID != "" || s.Transcript != "" {
+				if rec, ok := v.rt.Record(id); ok && rec.TranscriptPath == "" {
+					v.follow(id, s.TmuxSession, s.AgentSessionID, s.Transcript)
+				}
+			}
 			continue
 		}
 		now := attachedAs{s.Transcript, s.AgentSessionID}
@@ -822,19 +882,119 @@ func (v *v2Live) hook(session string, ev agents.Event) {
 	default:
 		return
 	}
-	id := v.rt.ConvOfSession(session)
+	id := v.resolveHookConv(session)
 	if id == "" {
+		// While a launch is in flight, AddTab starts the agent before layout writes finish and rt.Attach binds the
+		// session to its conversation. Hold the hook under earlyMu and re-check ConvOfSession so the handoff with
+		// replayEarly is linearizable and no session-start / prompt-submit is lost.
+		if session != "" && v.starter != nil && v.starter.starting.Load() > 0 {
+			v.earlyMu.Lock()
+			id = v.resolveHookConv(session)
+			if id == "" {
+				v.holdEarlyHookLocked(session, ev, time.Now())
+				v.earlyMu.Unlock()
+				v.asked()
+				return
+			}
+			v.earlyMu.Unlock()
+		} else {
+			v.asked()
+			return
+		}
+	}
+	v.deliverHook(id, session, ev)
+}
+
+func (v *v2Live) resolveHookConv(session string) string {
+	id := v.rt.ConvOfSession(session)
+	if id == "" && v.c != nil && v.c.cfg.Tmux != nil {
 		if _, _, tab, ok := v.c.cfg.Tmux.ParseSessionName(session); ok && v.rt.Has(tab) {
 			id = tab
 		}
 	}
-	if id == "" {
-		v.asked()
-		return
-	}
+	return id
+}
+
+func (v *v2Live) deliverHook(id, session string, ev agents.Event) {
 	v.follow(id, session, ev.AgentSession, "")
 	_ = v.rt.Hook(id, convo.Hook{Kind: string(ev.Kind), Notification: ev.NotificationType, PromptHash: ev.PromptHash,
 		Failure: convo.StopFailureCode(ev.StopError, ev.StopDetail), Detail: ev.StopDetail})
+}
+
+func (v *v2Live) holdEarlyHookLocked(session string, ev agents.Event, now time.Time) {
+	v.pruneEarlyLocked(now)
+	if v.earlyHooks == nil {
+		v.earlyHooks = map[string][]earlyHook{}
+	}
+	q := v.earlyHooks[session]
+	if len(q) >= earlyHookMaxLen {
+		q = q[1:]
+	}
+	v.earlyHooks[session] = append(q, earlyHook{ev: ev, at: now})
+}
+
+func (v *v2Live) holdEarlyMetaLocked(session, agentSession, transcript string, now time.Time) {
+	v.pruneEarlyLocked(now)
+	if v.earlyMeta == nil {
+		v.earlyMeta = map[string]earlyMetaEntry{}
+	}
+	cur := v.earlyMeta[session]
+	if agentSession != "" {
+		cur.agentSession = agentSession
+	}
+	if transcript != "" {
+		cur.transcript = transcript
+	}
+	cur.at = now
+	v.earlyMeta[session] = cur
+}
+
+func (v *v2Live) pruneEarlyLocked(now time.Time) {
+	cutoff := now.Add(-earlyHookTTL)
+	for s, q := range v.earlyHooks {
+		if len(q) == 0 || q[len(q)-1].at.Before(cutoff) {
+			delete(v.earlyHooks, s)
+		}
+	}
+	for s, m := range v.earlyMeta {
+		if m.at.Before(cutoff) {
+			delete(v.earlyMeta, s)
+		}
+	}
+}
+
+// replayEarly applies any hooks or transcript metadata that arrived for session before rt.Attach bound it to conv,
+// and falls back to the keeper's entry when the keeper already recorded an agent session or transcript.
+func (v *v2Live) replayEarly(convID, session string) {
+	if convID == "" || session == "" {
+		return
+	}
+	v.earlyMu.Lock()
+	hooks := v.earlyHooks[session]
+	delete(v.earlyHooks, session)
+	meta, hasMeta := v.earlyMeta[session]
+	delete(v.earlyMeta, session)
+	v.earlyMu.Unlock()
+
+	cutoff := time.Now().Add(-earlyHookTTL)
+	if hasMeta && !meta.at.Before(cutoff) && (meta.agentSession != "" || meta.transcript != "") {
+		v.follow(convID, session, meta.agentSession, meta.transcript)
+	}
+	for _, h := range hooks {
+		if h.at.Before(cutoff) {
+			continue
+		}
+		v.deliverHook(convID, session, h.ev)
+	}
+	if v.c != nil {
+		if m := v.c.manager(); m != nil {
+			if _, e, ok := m.EntryOfSession(session); ok {
+				if sid, tr := e.AgentSessionID.Value(), e.JSONLPath; sid != "" || tr != "" {
+					v.follow(convID, session, sid, tr)
+				}
+			}
+		}
+	}
 }
 
 // permissionRequest holds a Claude PermissionRequest for the conversation of a tmux session, and answers with the hook's
@@ -1042,8 +1202,11 @@ func (l *v2Launcher) start(req convo.LaunchRequest, chosen *agents.Launch, promp
 	rt.LaunchMode(req.ID, chosen.Permission)
 	rt.LaunchStep(req.ID, wire.StepPrompt)
 	prev, _ := rt.Record(req.ID)
-	if err := rt.Attach(req.ID, found.Tab.SessionName, "", ""); err == nil && req.Provider == wire.ProviderAntigravity && v.c.agents.agyInput != nil {
-		v.c.agents.agyInput.attached(tabID)
+	if err := rt.Attach(req.ID, found.Tab.SessionName, "", ""); err == nil {
+		if req.Provider == wire.ProviderAntigravity && v.c.agents.agyInput != nil {
+			v.c.agents.agyInput.attached(tabID)
+		}
+		v.replayEarly(req.ID, found.Tab.SessionName)
 	}
 	if prev.Session != "" && prev.Session != found.Tab.SessionName {
 		l.dropLeftTab(req.ID, prev.Session)

@@ -93,11 +93,17 @@ export type Pending = ReturnType<typeof usePendingList>;
 export const PROVIDER_LIST = ['claude', 'codex', 'antigravity'] as const satisfies readonly Provider[];
 
 /** The settings of every agent CLI; each is read only while a page that needs it is open. */
-export const useAgentPages = (machine: string, needs: Readonly<Record<Provider, boolean>>) => ({
-  claude: useAgentSettings(machine, 'claude', needs.claude),
-  codex: useAgentSettings(machine, 'codex', needs.codex),
-  antigravity: useAgentSettings(machine, 'antigravity', needs.antigravity),
-});
+export const useAgentPages = (
+  machine: string | Readonly<Record<Provider, string>>,
+  needs: Readonly<Record<Provider, boolean>>,
+) => {
+  const of = (p: Provider) => (typeof machine === 'string' ? machine : machine[p]);
+  return {
+    claude: useAgentSettings(of('claude'), 'claude', needs.claude),
+    codex: useAgentSettings(of('codex'), 'codex', needs.codex),
+    antigravity: useAgentSettings(of('antigravity'), 'antigravity', needs.antigravity),
+  };
+};
 export type AgentPages = ReturnType<typeof useAgentPages>;
 
 const Failed = ({ text, onRetry }: { text: string; onRetry: () => void }) => (

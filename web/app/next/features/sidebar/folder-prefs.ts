@@ -1,13 +1,26 @@
 // The person's choices about project folders in the sidebar: how many chats a folder shows before «Дальше»,
 // whether a closed folder still shows its chats that are at work or wait to be looked at, and whether the app offers a
 // folder for a new chat. Kept as the settings' `prefs` (stores/synced-prefs.ts), so they follow the person.
+// The same record keeps how the chat list is laid out: by project folders, or as one inbox across the projects with
+// what waits for the person on top (`layout`), and the inbox's own choices.
 import { notePrefWrite } from '@/next/core/pref-write';
 import { useSyncExternalStore } from 'react';
 import { CHAT_STATUS, type ISidebarChat, type TChatStatus } from './types';
 
 export const FOLDER_PREFS_KEY = 'hx-folders';
 
+/** How the sidebar lists the chats: in project folders and days, or as one inbox across the projects. */
+export const SIDEBAR_LAYOUT = { folders: 'folders', inbox: 'inbox' } as const;
+export type TSidebarLayout = (typeof SIDEBAR_LAYOUT)[keyof typeof SIDEBAR_LAYOUT];
+const LAYOUTS: readonly string[] = Object.values(SIDEBAR_LAYOUT);
+
 export interface IFolderPrefs {
+  /** The chat list's layout. */
+  layout: TSidebarLayout;
+  /** In the inbox, the chats at work fold into «Работают» and come back on top when they need the person. */
+  working: boolean;
+  /** In the inbox, a row names its project after the title. */
+  tag: boolean;
   /** Chats a folder shows before «Дальше». */
   rows: number;
   /** A closed folder shows its chats that are at work or wait for the person's look, opened today. */
@@ -17,7 +30,14 @@ export interface IFolderPrefs {
 }
 
 export const FOLDER_ROWS_CHOICES = [3, 5, 8, 12, 20] as const;
-export const FOLDER_DEFAULTS: IFolderPrefs = { rows: 5, peek: true, suggest: true };
+export const FOLDER_DEFAULTS: IFolderPrefs = {
+  layout: SIDEBAR_LAYOUT.folders,
+  working: true,
+  tag: true,
+  rows: 5,
+  peek: true,
+  suggest: true,
+};
 
 /** The most chats a closed folder lets through, so a busy day does not turn it into a list. */
 export const PEEK_MAX = 5;
@@ -32,6 +52,12 @@ export const parseFolderPrefs = (raw: string | null): IFolderPrefs => {
     const rows =
       typeof v.rows === 'number' && Number.isInteger(v.rows) && v.rows >= 1 && v.rows <= 50 ? v.rows : null;
     return {
+      layout:
+        typeof v.layout === 'string' && LAYOUTS.includes(v.layout)
+          ? (v.layout as TSidebarLayout)
+          : FOLDER_DEFAULTS.layout,
+      working: typeof v.working === 'boolean' ? v.working : FOLDER_DEFAULTS.working,
+      tag: typeof v.tag === 'boolean' ? v.tag : FOLDER_DEFAULTS.tag,
       rows: rows ?? FOLDER_DEFAULTS.rows,
       peek: typeof v.peek === 'boolean' ? v.peek : FOLDER_DEFAULTS.peek,
       suggest: typeof v.suggest === 'boolean' ? v.suggest : FOLDER_DEFAULTS.suggest,

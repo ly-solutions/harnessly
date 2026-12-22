@@ -326,6 +326,7 @@ export const choiceOf = (view: MachineView): IMachineChoice => {
     health: off ? MACHINE_HEALTH.off : HEALTH_OF_LEVEL[view.machine.health?.level ?? 'ok'],
     note: noteOf(view),
     off,
+    ...(view.machine.orgName ? { space: view.machine.orgName } : {}),
   };
 };
 
@@ -634,6 +635,7 @@ export function useShellModel(): IShellModel {
         // The person's projects hold the chats of every machine; a machine's own project (the person's sidebar off)
         // is not one of another machine's, so such a chat stands outside the groups.
         projectId: projectOfChat(c),
+        preview: c.recap?.text,
         createdAt: c.createdAt,
         lastPromptAt: c.lastPromptAt,
         lastActivityAt: c.lastActivityAt,

@@ -2,6 +2,8 @@
 package httpx
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
@@ -16,6 +18,7 @@ import (
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/hub/metrics"
+	"github.com/ly-solutions/harnessly/internal/webstatic"
 )
 
 // Error is a failure with the HTTP status and the machine-readable code api.md names. Message is Russian, for people.
@@ -90,6 +93,42 @@ func WriteJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+// WriteJSONFor answers status with v as JSON, gzipped when the client accepts gzip and the body is large enough to
+// benefit (webstatic.MinBytes). Always sets Vary: Accept-Encoding so caches keep encoded and plain copies apart.
+func WriteJSONFor(w http.ResponseWriter, r *http.Request, status int, v any) {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		WriteJSON(w, status, v)
+		return
+	}
+	WriteRawJSONFor(w, r, status, raw)
+}
+
+// WriteRawJSONFor answers status with pre-encoded JSON bytes, gzipped when the client accepts gzip and len(raw) >= webstatic.MinBytes.
+func WriteRawJSONFor(w http.ResponseWriter, r *http.Request, status int, raw []byte) {
+	h := w.Header()
+	h.Set("Content-Type", "application/json; charset=utf-8")
+	h.Set("Cache-Control", "no-store")
+	h.Add("Vary", "Accept-Encoding")
+	if len(raw) >= webstatic.MinBytes && r != nil && r.Method != http.MethodHead && webstatic.AcceptsGzip(r) {
+		var buf bytes.Buffer
+		zw, _ := gzip.NewWriterLevel(&buf, gzip.BestSpeed)
+		_, _ = zw.Write(raw)
+		if zw.Close() == nil && buf.Len() < len(raw) {
+			h.Set("Content-Encoding", "gzip")
+			h.Set("Content-Length", strconv.Itoa(buf.Len()))
+			w.WriteHeader(status)
+			_, _ = w.Write(buf.Bytes())
+			return
+		}
+	}
+	h.Set("Content-Length", strconv.Itoa(len(raw)))
+	w.WriteHeader(status)
+	if r == nil || r.Method != http.MethodHead {
+		_, _ = w.Write(raw)
+	}
 }
 
 // Route names a request for a log: the pattern of the route that took it (/api/invites/{token}), not its path, which

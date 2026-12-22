@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ly-solutions/harnessly/internal/connections"
 	"github.com/ly-solutions/harnessly/internal/mcpconn"
 )
 
@@ -151,5 +152,75 @@ func TestAgentSyncRechecksAnUnreachableConnection(t *testing.T) {
 	now = now.Add(time.Hour)
 	if due := s.dueRechecks(); len(due) != 0 {
 		t.Fatalf("a connection that is off was rechecked: %v", due)
+	}
+}
+
+func TestAgentSyncRechecksSignInAndDeniedConnections(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
+	path := filepath.Join(dir, "mcp-connections.json")
+	raw := `{"servers":[` +
+		`{"id":"m1","name":"Granola","slug":"granola","url":"https://mcp.example/a","transport":"http","auth":"oauth","enabled":true,"state":"signin"},` +
+		`{"id":"m2","name":"PostHog","slug":"posthog","url":"https://mcp.example/b","transport":"http","auth":"header","enabled":true,"state":"denied"},` +
+		`{"id":"m3","name":"Healthy","slug":"healthy","url":"https://mcp.example/c","transport":"http","auth":"none","enabled":true,"state":"ok"}` +
+		`]}`
+	if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ms := mcpconn.New(dir, nil, nil)
+	s := &agentSyncer{d: deps{DataDir: dir}, ms: ms, now: func() time.Time { return now }}
+	var ticks []int
+	for minute := range 40 {
+		due := s.dueRechecks()
+		if len(due) > 0 {
+			if !slices.Equal(due, []string{"m1", "m2"}) {
+				t.Fatalf("minute %d: due = %v, want [m1 m2]", minute, due)
+			}
+			ticks = append(ticks, minute)
+		}
+		now = now.Add(time.Minute)
+	}
+	if want := []int{1, 3, 7, 15, 30}; !slices.Equal(ticks, want) {
+		t.Fatalf("rechecked at minutes %v, want %v", ticks, want)
+	}
+	// Once m1 recovers to ok, only m2 remains scheduled.
+	recovered := `{"servers":[` +
+		`{"id":"m1","name":"Granola","slug":"granola","url":"https://mcp.example/a","transport":"http","auth":"oauth","enabled":true,"state":"ok"},` +
+		`{"id":"m2","name":"PostHog","slug":"posthog","url":"https://mcp.example/b","transport":"http","auth":"header","enabled":true,"state":"denied"}` +
+		`]}`
+	if err := os.WriteFile(path, []byte(recovered), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(time.Hour)
+	if due := s.dueRechecks(); !slices.Equal(due, []string{"m2"}) {
+		t.Fatalf("after recovery due = %v, want [m2]", due)
+	}
+}
+
+func TestAgentSyncRechecksFailedTrackerConnections(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
+	cs := connections.New(dir, nil, nil)
+	raw := `{"connections":[` +
+		`{"id":"c1","product":"youtrack","name":"YT","url":"https://tracker.example","state":"denied"},` +
+		`{"id":"c2","product":"gitlab","name":"GL","url":"https://gitlab.example","state":"ok"}` +
+		`]}`
+	if err := os.WriteFile(filepath.Join(dir, "connections.json"), []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := &agentSyncer{d: deps{DataDir: dir}, cs: cs, now: func() time.Time { return now }}
+	var ticks []int
+	for minute := range 40 {
+		due := s.dueConnRechecks()
+		if len(due) > 0 {
+			if !slices.Equal(due, []string{"c1"}) {
+				t.Fatalf("minute %d: due = %v, want [c1]", minute, due)
+			}
+			ticks = append(ticks, minute)
+		}
+		now = now.Add(time.Minute)
+	}
+	if want := []int{1, 3, 7, 15, 30}; !slices.Equal(ticks, want) {
+		t.Fatalf("tracker rechecked at minutes %v, want %v", ticks, want)
 	}
 }

@@ -65,6 +65,20 @@ func TestAuthorize(t *testing.T) {
 	if err := both.Authorize("harnessly/pane.open", "pane", map[string]any{"target": "chat:tab-1"}); err != nil {
 		t.Errorf("pane.open of a chat with agents.read: %v", err)
 	}
+	// Starting, waking and stopping a chat is a right of its own, whatever else the app holds.
+	manage := &Manifest{Targets: []string{TargetPane}, Permissions: []string{"pane.open", "agents.manage"}}
+	for _, target := range []string{"new:claude:-", "resume:tab-1", "stop:tab-1", "stop!:tab-1"} {
+		var be *BridgeError
+		if err := both.Authorize("harnessly/pane.open", "pane", map[string]any{"target": target}); !errors.As(err, &be) || be.Code != CodePermissionDenied {
+			t.Errorf("pane.open of %s without agents.manage: %v", target, err)
+		}
+		if err := manage.Authorize("harnessly/pane.open", "pane", map[string]any{"target": target}); err != nil {
+			t.Errorf("pane.open of %s with agents.manage: %v", target, err)
+		}
+	}
+	if err := open.Authorize("harnessly/pane.open", "pane", map[string]any{"target": "beside:tab-1"}); !errors.As(err, &denial) {
+		t.Errorf("pane.open beside without agents.read: %v", err)
+	}
 	// A call with no target is refused, not let through.
 	for _, method := range []string{"ui/initialize", "harnessly/storage.get", "tools/call"} {
 		var be *BridgeError

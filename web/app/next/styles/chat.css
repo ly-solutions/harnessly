@@ -151,6 +151,11 @@
   gap: var(--hx-space-5);
   padding-bottom: var(--hx-space-6);
 }
+/* An outgoing message that faded out leaves its wrapper with only an empty actions row: collapse it so it adds no gap. */
+.hx-turnwrap:empty,
+.hx-turnwrap:has(> .hx-rewindable:only-child > .hx-rewindable__acts:only-child:empty) {
+  display: none;
+}
 /* The turn a search result pointed at: a soft wash of the accent that settles back (ease-out). */
 .hx-turnwrap[data-reveal='true'] {
   animation: hx-reveal 1800ms var(--hx-ease-out);
@@ -755,6 +760,35 @@
 .hx-work__loading .hx-sk + .hx-sk {
   width: 40%;
 }
+.hx-work__sync {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.hx-work__sync-head {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--hx-space-2);
+  color: var(--hx-fg-3);
+  font-size: var(--hx-text-sm);
+}
+.hx-work__sync-sk {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 520px;
+  padding-top: 2px;
+}
+.hx-work__sync-sk .hx-sk {
+  width: 92%;
+  height: 11px;
+}
+.hx-work__sync-sk .hx-sk:nth-child(2) {
+  width: 78%;
+}
+.hx-work__sync-sk .hx-sk:nth-child(3) {
+  width: 52%;
+}
 
 .hx-think {
   display: flex;
@@ -762,12 +796,28 @@
   font-size: var(--hx-text-sm);
   line-height: 20px;
   color: var(--hx-fg-2);
-  white-space: pre-line;
 }
 .hx-think > .hx-icon {
   flex: none;
   margin-top: 3px;
   color: var(--hx-warning);
+}
+.hx-think__body {
+  min-width: 0;
+  flex: 1;
+}
+:is(.hx-think, .hx-now__think) .hx-md {
+  gap: 6px;
+  font-size: var(--hx-text-sm);
+  line-height: 20px;
+  color: var(--hx-fg-2);
+}
+:is(.hx-think, .hx-now__think) .hx-md :is(h1, h2, h3, h4, h5, h6) {
+  font-size: var(--hx-text-sm);
+  font-weight: var(--hx-weight-medium);
+}
+:is(.hx-think, .hx-now__think) .hx-md strong {
+  font-weight: var(--hx-weight-medium);
 }
 
 /* A tool step: one line, its output folds under it. */
@@ -1066,6 +1116,8 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+.hx-now__rail[data-connected='true'] {
   margin: -14px 0 0 6px;
   padding: 14px 0 2px 16px;
   border-left: 1px solid var(--hx-border-strong);
@@ -1158,6 +1210,15 @@
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--hx-fg-2);
+}
+.hx-now__word--shine {
+  font-weight: var(--hx-weight-medium);
+  background: linear-gradient(90deg, var(--hx-fg-3) 0%, var(--hx-fg-1) 45%, var(--hx-fg-3) 90%) 0 0 / 220%
+    100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: hx-compact-shine 2s ease-in-out infinite;
 }
 /* Both give way by their length: a short word stays near whole beside a long address, a long word (a reply off
    the screen) gives way too, with an ellipsis, and never runs past the column (HRN-841). */

@@ -2,11 +2,17 @@ package dot
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/hub/eventbus"
+	"github.com/ly-solutions/harnessly/internal/hub/httpx"
+	"github.com/ly-solutions/harnessly/internal/hub/link"
+	"github.com/ly-solutions/harnessly/internal/hub/store"
+	"github.com/ly-solutions/harnessly/internal/hubproto"
 	"github.com/ly-solutions/harnessly/internal/watchspec"
 )
 
@@ -183,5 +189,123 @@ func TestScopedAttentionSignalOnce(t *testing.T) {
 	}
 	if r.count(`SELECT COUNT(*) FROM dot_messages WHERE user_id='u1' AND importance>=2 AND telegram_sent_at=0 AND body LIKE '%без повтора%'`) != 1 {
 		t.Fatal("attention was invisible, repeated, or urgent")
+	}
+}
+
+type mappedErrorLink struct {
+	machines map[string]bool
+	startErr error
+	started  []string
+}
+
+func (l *mappedErrorLink) Get(id string) *link.Link {
+	if !l.machines[id] {
+		return nil
+	}
+	return &link.Link{MachineID: id}
+}
+
+func (l *mappedErrorLink) Do(_ context.Context, machineID, op string, _ any, _ time.Duration) (json.RawMessage, error) {
+	if op == hubproto.OpAgentsStatus {
+		return json.RawMessage(`{"backgroundRouteV1":true,"backgroundGPT":true,"agents":[{"provider":"claude","installed":true,"login":"logged_in"}]}`), nil
+	}
+	l.started = append(l.started, machineID)
+	if l.startErr != nil {
+		return nil, l.startErr
+	}
+	return json.RawMessage(`{"conversationId":"tab-ok"}`), nil
+}
+
+func TestStartNegativeAckRetriesScopedFullRun(t *testing.T) {
+	cases := []struct {
+		name      string
+		err       error
+		wantState string
+		wantStep  string
+		wantCode  string
+	}{
+		{"mapped no_login", link.MapError(hubproto.Errf(hubproto.CodeNoLogin, "sign in"), opConversationsStart), "retry_wait", "not_dispatched", "no_login"},
+		{"mapped busy", link.MapError(hubproto.Errf(hubproto.CodeBusy, "busy"), opConversationsStart), "retry_wait", "not_dispatched", "busy"},
+		{"mapped provider_off", link.MapError(hubproto.Errf(hubproto.CodeUnsupported, "off"), opConversationsStart), "retry_wait", "not_dispatched", "provider_off"},
+		{"mapped model_unavailable", link.MapError(hubproto.Errf(hubproto.CodeFailed, "model_unavailable: bad model"), opConversationsStart), "retry_wait", "not_dispatched", "model_unavailable"},
+		{"mapped quota", link.MapError(hubproto.Errf(hubproto.CodeFailed, "quota: limit hit"), opConversationsStart), "retry_wait", "not_dispatched", "quota"},
+		{"httpx no_login direct", httpx.New(http.StatusConflict, "no_login", "need login"), "retry_wait", "not_dispatched", "no_login"},
+		{"machine_timeout keeps lease", httpx.ErrMachineTimeout, RunRunning, "slot_claimed", "machine_timeout"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s, _, _, _ := setupDot(t)
+			ctx := context.Background()
+			if _, err := s.d.DB.Exec(ctx, `INSERT INTO automation_rules(id,owner_id,name,trigger,prompt_template,enabled,created_at,updated_at) VALUES ('rule1','u1','basket','{}','send poll',1,0,0)`); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.d.DB.Exec(ctx, `INSERT INTO automation_runs(id,rule_id,fingerprint,status,event_payload,created_at,dot_worker_id) VALUES ('slot1','rule1','fp1','running','{}',0,'dr1')`); err != nil {
+				t.Fatal(err)
+			}
+			l := &mappedErrorLink{machines: map[string]bool{"m1": true}, startErr: tc.err}
+			s.d.Links = l
+			pc, _ := json.Marshal(RoutineStart{RunID: "slot1", RuleID: "rule1", Name: "basket", Prompt: "send poll", Autonomy: "act"})
+			if _, err := s.d.DB.Exec(ctx, `INSERT INTO dot_worker_runs(id,user_id,trigger_kind,source_kind,safety_mode,status,prompt_context,recovery_checkpoint,created_at) VALUES ('dr1','u1',?,'own',?,'queued',?,'slot_claimed',0)`, triggerRoutine, SafetyFull, string(pc)); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.DispatchQueued(ctx); err != nil {
+				t.Fatal(err)
+			}
+			var state, step, errCode string
+			if err := s.d.DB.QueryRow(ctx, `SELECT status,COALESCE(recovery_checkpoint,''),COALESCE(error,'') FROM dot_worker_runs WHERE id='dr1'`).Scan(&state, &step, &errCode); err != nil {
+				t.Fatal(err)
+			}
+			if state != tc.wantState || step != tc.wantStep || errCode != tc.wantCode {
+				t.Fatalf("got status=%q step=%q err=%q; want %q %q %q", state, step, errCode, tc.wantState, tc.wantStep, tc.wantCode)
+			}
+		})
+	}
+}
+
+func TestPinnedRoutineMachineNotCrossed(t *testing.T) {
+	s, _, now, _ := setupDot(t)
+	ctx := context.Background()
+	if _, err := s.d.DB.Exec(ctx, `INSERT INTO automation_rules(id,owner_id,name,trigger,prompt_template,enabled,created_at,updated_at) VALUES ('rule1','u1','basket','{}','send poll',1,0,0)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.d.DB.Exec(ctx, `INSERT INTO automation_runs(id,rule_id,fingerprint,status,event_payload,created_at,dot_worker_id) VALUES ('slot1','rule1','fp1','running','{}',0,'dr-pin')`); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"m-tg", "m-other"} {
+		if err := s.d.DB.S().CreateMachine(ctx, &store.Machine{ID: id, Name: id, KeyPub: "k-" + id, CreatedBy: "u1"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Only m-other is connected; m-tg is offline.
+	l := &mappedErrorLink{machines: map[string]bool{"m-other": true}}
+	s.d.Links = l
+	pc, _ := json.Marshal(RoutineStart{
+		RunID: "slot1", RuleID: "rule1", Name: "basket", Prompt: "harnessly connector act cxffe44a738023 poll",
+		Autonomy: "act", MachineID: "m-tg", PinMachine: true,
+	})
+	if _, err := s.d.DB.Exec(ctx, `INSERT INTO dot_worker_runs(id,user_id,trigger_kind,source_kind,safety_mode,status,prompt_context,recovery_checkpoint,created_at) VALUES ('dr-pin','u1',?,'own',?,'queued',?,'slot_claimed',0)`, triggerRoutine, SafetyFull, string(pc)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DispatchQueued(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(l.started) != 0 {
+		t.Fatalf("pinned routine must not start on another machine, started on %v", l.started)
+	}
+	var status, errCode string
+	if err := s.d.DB.QueryRow(ctx, `SELECT status,COALESCE(error,'') FROM dot_worker_runs WHERE id='dr-pin'`).Scan(&status, &errCode); err != nil {
+		t.Fatal(err)
+	}
+	if status != "wait_route" || errCode != "no_ready_machine" {
+		t.Fatalf("expected wait_route/no_ready_machine, got %s/%s", status, errCode)
+	}
+	// Now m-tg comes online and recovery window elapses.
+	l.machines["m-tg"] = true
+	*now = now.Add(10 * time.Minute)
+	if err := s.DispatchQueued(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(l.started) != 1 || l.started[0] != "m-tg" {
+		t.Fatalf("expected dispatch on m-tg once online, got %v", l.started)
 	}
 }

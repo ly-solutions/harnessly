@@ -905,6 +905,8 @@ func (accountConn) Act(ctx context.Context, in connectors.Instance, action strin
 			what = "Sent the file " + file.name
 			if file.photo {
 				what = "Sent the photo " + file.name
+			} else if file.video {
+				what = "Sent the video " + file.name
 			}
 		}
 		out = connectors.Result{Text: what + " to " + where}

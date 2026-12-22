@@ -52,9 +52,11 @@ const DeckHold = ({ hold }: { hold: TDeckHold | null }) => {
   );
 };
 
-/** A loaded board that does not say it is drawn (a failed script) is shown after this long, ms. The board says it
- *  only once its fonts, pictures and videos are in (client.js deckDrawn), which on a slow link takes seconds. */
-const PAINT_WAIT_MS = 4000;
+/** A loaded board that does not say it is drawn (a failed script) is shown after this long, ms. */
+const PAINT_WAIT_MS = 1500;
+
+/** Even if iframe.onLoad is blocked by a hanging image/font/video, never keep the loader stuck forever, ms. */
+const LOAD_WAIT_MS = 3500;
 
 /** A slide that turns but is not drawn after this long shows the small spinner over the old one, ms. */
 const PENDING_SHOW_MS = 300;
@@ -78,6 +80,7 @@ export interface IDeckReady {
   w: number;
   h: number;
   steps: number;
+  transition?: string;
 }
 
 export interface IDeckStageProps {
@@ -91,6 +94,10 @@ export interface IDeckStageProps {
   hold: TDeckHold | null;
   /** The board on screen's frame, for the bridge. */
   frameRef: RefObject<HTMLIFrameElement | null>;
+  /** Slide-to-slide transition style (`data-transition` on slide or deck). */
+  transition?: string;
+  /** Direction of the latest slide turn, for directional transitions (`slide`). */
+  dir?: 'next' | 'prev';
   /** The addresses of the other boards in the order they are loaded ahead, out of sight (warm.ts); a frame of an address
    *  not here is dropped once the slide on screen is in. */
   ahead?: readonly string[];
@@ -123,6 +130,8 @@ const DeckStage = ({
   n,
   hold,
   frameRef,
+  transition,
+  dir = 'next',
   ahead = [],
   warm = true,
   onAhead,
@@ -173,8 +182,7 @@ const DeckStage = ({
   const settled =
     top?.shown === true && (leaving !== null || frames.some((f) => f.src !== src && !ahead.includes(f.src)));
   const showTop = () => {
-    if (src !== null)
-      setFrames((list) => list.map((f) => (f.src === src && f.loaded ? { ...f, shown: true } : f)));
+    if (src !== null) setFrames((list) => list.map((f) => (f.src === src ? { ...f, shown: true } : f)));
   };
   // The board on screen said it is drawn: it shows once its document has loaded too.
   const [seenPaint, setSeenPaint] = useState(painted);
@@ -187,19 +195,25 @@ const DeckStage = ({
   // said is kept for its next turn whichever frame it is, the one on screen too: a slide turned back to was drawn then.
   const elements = useRef(new Map<string, HTMLIFrameElement>());
   const srcNow = useRef(src);
+  const prevSrc = useRef(src);
+  useLayoutEffect(() => {
+    srcNow.current = src;
+  }, [src]);
   useEffect(() => {
     const listen = (event: MessageEvent) => {
       for (const [address, element] of elements.current) {
         if (event.source !== element.contentWindow) continue;
         const said = readDeckMessage(event.data);
         if (said?.k !== 'ready') return;
-        const ready = { w: said.w, h: said.h, steps: said.steps };
+        const ready: IDeckReady = said.transition
+          ? { w: said.w, h: said.h, steps: said.steps, transition: said.transition }
+          : { w: said.w, h: said.h, steps: said.steps };
         setFrames((list) =>
           list.map((f) => {
             if (f.src !== address) return f;
             return f.src === srcNow.current
-              ? { ...f, painted: true, shown: f.loaded, ready }
-              : { ...f, painted: true, ready };
+              ? { ...f, loaded: true, painted: true, shown: true, ready }
+              : { ...f, loaded: true, painted: true, ready };
           }),
         );
         return;
@@ -212,7 +226,8 @@ const DeckStage = ({
   // slide on screen's.
   const promoted = useRef<string | null>(null);
   useEffect(() => {
-    const away = srcNow.current;
+    const away = prevSrc.current;
+    prevSrc.current = src;
     const left = away === null ? undefined : elements.current.get(away);
     if (left && away !== null && away !== src) {
       onAway?.(left, away);
@@ -221,7 +236,6 @@ const DeckStage = ({
         document.activeElement.blur();
       }
     }
-    srcNow.current = src;
     if (src === null) {
       promoted.current = null;
       return;
@@ -234,12 +248,21 @@ const DeckStage = ({
     // The frames are read once per turn; a frame that loads after it tells its own load (below).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [src]);
+  // Track slide number to distinguish switching to an uncached slide (show fresh Sinopia loader) from reloading the same slide (seamless crossfade).
+  const [seenN, setSeenN] = useState(n);
+  const [switchedSlide, setSwitchedSlide] = useState(false);
+  if (n !== seenN) {
+    setSeenN(n);
+    setSwitchedSlide(true);
+  } else if (switchedSlide && top?.shown) {
+    setSwitchedSlide(false);
+  }
   // Nothing on screen yet (the first slide, or the slot opening): the slide's skeleton stands in.
   const blank =
     error === null && hold === null && !frames.some((f) => f.shown && (f.src === src || f.src === leaving));
-  // A turn to a slide that takes a while: the old one stays, a small spinner says the new one is coming.
+  // Switching to another slide that wasn't warmed yet: keep the old slide visible briefly, and only show the Sinopia
+  // loader if the new slide takes longer than PENDING_SHOW_MS (so fast turns never flash a grey screen).
   const turning = error === null && hold === null && !blank && top !== undefined && !top.shown;
-  // The slide (its address) whose turn has taken long enough for the spinner.
   const [slowFor, setSlowFor] = useState<string | null>(null);
   const turningSrc = turning ? top.src : null;
   useEffect(() => {
@@ -247,14 +270,17 @@ const DeckStage = ({
     const timer = setTimeout(() => setSlowFor(turningSrc), PENDING_SHOW_MS);
     return () => clearTimeout(timer);
   }, [turningSrc]);
-  const slow = turningSrc !== null && slowFor === turningSrc;
-  const waiting = top !== undefined && top.loaded && !top.shown;
+  const slowTurn = turningSrc !== null && slowFor === turningSrc;
+  const turningFresh = slowTurn && switchedSlide;
+  const slow = slowTurn && !turningFresh;
+  const waiting = top !== undefined && !top.shown;
+  const waitMs = top?.loaded ? PAINT_WAIT_MS : LOAD_WAIT_MS;
   useEffect(() => {
     if (!waiting) return;
-    const timer = setTimeout(showTop, PAINT_WAIT_MS);
+    const timer = setTimeout(showTop, waitMs);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [waiting, src]);
+  }, [waiting, waitMs, src]);
   // Once the new slide is in, the one under it goes (or, if it is among `ahead`, stays loaded out of sight), and the
   // frames that are neither on screen nor among `ahead` are dropped.
   useEffect(() => {
@@ -287,6 +313,8 @@ const DeckStage = ({
           className="hx-deck__slide"
           data-hold={hold ?? undefined}
           data-loading={blank ? true : undefined}
+          data-transition={transition || undefined}
+          data-dir={dir}
           aria-label={hold === null ? t('next.deck.stage.slide', { n }) : undefined}
         >
           {frames.map((frame) => {
@@ -320,10 +348,19 @@ const DeckStage = ({
               />
             );
           })}
-          {blank && (
-            <div className="hx-deck__loading" role="status" aria-label={t('next.deck.stage.loading')}>
+          {(blank || turningFresh) && (
+            <div
+              className="hx-deck__loading"
+              data-turn={turningFresh ? '1' : undefined}
+              role="status"
+              aria-label={t('next.deck.stage.loading')}
+            >
               <span className="hx-sk hx-deck__loading-sk" />
-              <span className="hx-deck__spin" aria-hidden="true" />
+              <div className="hx-deck__loading-card" aria-hidden="true">
+                <span className="hx-deck__loading-glow" />
+                <span className="hx-deck__spin" />
+                <span className="hx-deck__loading-lbl">{t('next.deck.stage.slide', { n })}</span>
+              </div>
             </div>
           )}
           {slow && (

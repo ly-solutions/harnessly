@@ -1,0 +1,167 @@
+/* ── The live session's card under the chat (ARKLUAL-18): the goal, the batches with their status, the question,
+   the outcome. Text only. ────── */
+
+.hx-live-tasks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--hx-space-2);
+  margin: 4px 0 8px;
+}
+.hx-live {
+  width: min(100%, 640px);
+  padding: 10px 14px;
+  border: 1px solid var(--hx-border);
+  border-radius: 14px;
+  background: var(--hx-bg-raised);
+}
+.hx-live[data-state='needs_input'] {
+  border-color: color-mix(in srgb, var(--hx-warning) 45%, var(--hx-border));
+}
+.hx-live__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  cursor: pointer;
+  list-style: none;
+}
+.hx-live__head::-webkit-details-marker {
+  display: none;
+}
+.hx-live__dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  align-self: center;
+  border-radius: 50%;
+  background: var(--hx-fg-3);
+}
+.hx-live[data-state='running'] .hx-live__dot {
+  background: var(--hx-accent);
+  animation: hx-live-pulse 1.4s ease-in-out infinite;
+}
+.hx-live[data-state='needs_input'] .hx-live__dot {
+  background: var(--hx-warning);
+}
+.hx-live[data-state='completed'] .hx-live__dot {
+  background: var(--hx-success);
+}
+.hx-live[data-state='stopped'] .hx-live__dot {
+  background: var(--hx-danger);
+}
+@keyframes hx-live-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hx-live[data-state='running'] .hx-live__dot {
+    animation: none;
+  }
+}
+.hx-live__goal {
+  flex: 1 1 240px;
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.hx-live__meta,
+.hx-live__payer {
+  color: var(--hx-fg-3);
+  font-size: var(--hx-text-xs);
+}
+.hx-live__payer {
+  margin: 4px 0 0 18px;
+}
+.hx-live__log {
+  margin: 8px 0 0;
+  padding: 0 0 0 18px;
+  max-height: 260px;
+  overflow-y: auto;
+  list-style: none;
+  font-size: var(--hx-text-sm, 13px);
+  color: var(--hx-fg-2);
+}
+.hx-live__entry {
+  padding: 2px 0;
+  overflow-wrap: anywhere;
+}
+.hx-live__entry[data-kind='ask'],
+.hx-live__entry[data-kind='approval'],
+.hx-live__entry[data-kind='error'] {
+  color: var(--hx-fg-1);
+}
+.hx-live__entry[data-kind='steer']::before,
+.hx-live__entry[data-kind='answer']::before {
+  content: '↳ ';
+  color: var(--hx-fg-3);
+}
+.hx-live__look {
+  color: var(--hx-fg-3);
+}
+.hx-live__acts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.hx-live__act {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: baseline;
+}
+.hx-live__act::before {
+  content: '○';
+  color: var(--hx-fg-3);
+}
+.hx-live__act[data-state='done']::before {
+  content: '✓';
+  color: var(--hx-success);
+}
+.hx-live__act[data-state='failed']::before,
+.hx-live__act[data-state='refused']::before,
+.hx-live__act[data-state='unknown']::before {
+  content: '!';
+  color: var(--hx-danger);
+}
+.hx-live__op {
+  font-family: var(--hx-font-mono, ui-monospace, monospace);
+  font-size: var(--hx-text-xs);
+}
+.hx-live__target {
+  color: var(--hx-fg-3);
+}
+.hx-live__err {
+  color: var(--hx-danger);
+}
+.hx-live__question {
+  margin: 8px 0 0 18px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--hx-warning) 10%, transparent);
+}
+.hx-live__summary {
+  margin: 8px 0 0 18px;
+}
+.hx-live__steer {
+  display: flex;
+  gap: 6px;
+  margin: 10px 0 0 18px;
+}
+.hx-live__input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--hx-border);
+  border-radius: 10px;
+  background: var(--hx-bg);
+  color: inherit;
+  font: inherit;
+}
+.hx-live__input:focus-visible {
+  outline: 2px solid var(--hx-focus);
+  outline-offset: 1px;
+}
+.hx-live .hx-gate__btn[data-variant='danger'] {
+  color: var(--hx-danger);
+}

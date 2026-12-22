@@ -44,6 +44,7 @@ export const MOCK_FEATURES = [
 
 let mockAppsConsent: AppsConsent = 'ask';
 let mockLinks: OrgLinks = {};
+let mockMark = '';
 let mockMemberMachines = true;
 let mockDesignPolicy: DesignPolicy = {};
 
@@ -138,6 +139,11 @@ export const shellMock = (ctx: MockCtx): ShellApi => ({
     mockLinks = value;
     return later(mockLinks);
   },
+  setMark: async (_org, value) => {
+    if (ctx.role !== 'admin') throw new OrgApiError('forbidden', '');
+    mockMark = value;
+    return later(undefined);
+  },
   leaveOrg: async () => later(undefined),
   shell: async (org, tenant) => {
     const known = ORGS.find((o) => o.slug === org);
@@ -153,6 +159,7 @@ export const shellMock = (ctx: MockCtx): ShellApi => ({
         slug: known.slug,
         name: known.name,
         memberMachines: mockMemberMachines,
+        ...(mockMark ? { markUrl: mockMark } : {}),
       },
       tenants: (ctx.role === 'admin' ? TENANTS : TENANTS.slice(0, 1)).map((t) => ({
         ...t,

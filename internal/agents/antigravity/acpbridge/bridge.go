@@ -672,22 +672,52 @@ func (b *Bridge) update(params json.RawMessage) {
 			if len(b.turnTail) > 512 {
 				b.turnTail = b.turnTail[len(b.turnTail)-512:]
 			}
+			word := strings.TrimSpace(b.turnTail)
+			if r := []rune(word); len(r) > 200 {
+				word = string(r[len(r)-200:])
+			}
 			b.mu.Unlock()
 			b.term.text(c.Text)
+			if word != "" {
+				b.broadcast(Event{Ev: "now", Now: &LiveNow{Word: word}})
+			}
 		}
 	case "agent_thought_chunk":
 		b.term.thinking()
+		var c struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		}
+		if json.Unmarshal(u.Content, &c) == nil && c.Type == "text" {
+			if thought := strings.TrimSpace(strings.Join(strings.Fields(c.Text), " ")); thought != "" {
+				if r := []rune(thought); len(r) > 200 {
+					thought = string(r[len(r)-200:])
+				}
+				b.broadcast(Event{Ev: "now", Now: &LiveNow{Thought: thought}})
+			}
+		}
 	case "tool_call":
 		b.flushText()
-		b.term.log(styleTool("● " + toolLine(u.toolCall)))
+		line := toolLine(u.toolCall)
+		b.term.log(styleTool("● " + line))
+		tool := u.toolCall.Name
+		if tool == "" {
+			tool = u.toolCall.Kind
+		}
+		if tool == "" {
+			tool = "tool"
+		}
+		b.broadcast(Event{Ev: "now", Now: &LiveNow{Tool: tool, Summary: line}})
 	case "tool_call_update":
 		switch u.Status {
 		case "completed":
 			b.flushText()
 			b.term.log(styleDim("  ✓ " + toolLine(u.toolCall)))
+			b.broadcast(Event{Ev: "now", Now: &LiveNow{}})
 		case "failed":
 			b.flushText()
 			b.term.log(styleErr("  ✗ " + toolLine(u.toolCall)))
+			b.broadcast(Event{Ev: "now", Now: &LiveNow{}})
 		}
 	case "plan":
 		b.flushText()

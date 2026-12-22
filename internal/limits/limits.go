@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/ly-solutions/harnessly/internal/nodejson"
@@ -344,4 +345,32 @@ func exhaustedReset(d Data, now, maxAge float64) float64 {
 		}
 	}
 	return reset
+}
+
+// Refused says whether an entry's latest limits measurement shows a refusal: an active 100% usage limit before its
+// reset, or a rejected/unauthorized sign-in error recorded at or after the last successful poll.
+func Refused(d Data, now float64) bool {
+	if d == nil {
+		return false
+	}
+	if ExhaustedReset(d, now) > 0 {
+		return true
+	}
+	ts := orZero(d["ts"])
+	if e, ok := object(d["error"]); ok && orZero(e["at"]) >= ts && truthy(e["rejected"]) {
+		return true
+	}
+	if e, ok := object(d["codexbarError"]); ok && orZero(e["at"]) >= ts {
+		if truthy(e["rejected"]) {
+			return true
+		}
+		if msg, ok := e["message"].(string); ok {
+			low := strings.ToLower(msg)
+			if strings.Contains(low, "http 401") || strings.Contains(low, "http 403") ||
+				strings.Contains(low, "expired") || strings.Contains(low, "истёк") {
+				return true
+			}
+		}
+	}
+	return false
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"html"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -261,6 +262,35 @@ func TestWebPageNameAndMark(t *testing.T) {
 		}
 		if strings.Contains(page, "logo.svg") || strings.Contains(page, ">harnessly<") {
 			t.Fatalf("built tags left: %s", page)
+		}
+	})
+	t.Run("the organization's, set while the runtime runs", func(t *testing.T) {
+		t.Setenv("RUNTIME_APP_MARK_URL", "/agents/icon.svg")
+		c := newWebConfig(fstest.MapFS{"index.html": {Data: []byte(`<!doctype html><html><head><meta name="hl-config" content="{}" />` + head + `</head></html>`)}})
+		dir := t.TempDir()
+		h := newHubLinks([]string{dir})
+		t.Cleanup(func() { orgMark.Store(nil) })
+		page := func(links string) string {
+			t.Helper()
+			if err := os.WriteFile(filepath.Join(dir, "environment.json"), []byte(`{"rev":1`+links+`}`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			h.apply()
+			raw, err := c.page()
+			if err != nil {
+				t.Fatal(err)
+			}
+			return html.UnescapeString(string(raw))
+		}
+		const mark = "data:image/png;base64,AAAA"
+		if p := page(`,"links":{"markUrl":"` + mark + `"}`); !strings.Contains(p, `<link rel="icon" href="`+mark+`" />`) || !strings.Contains(p, `"markUrl":"`+mark+`"`) {
+			t.Fatalf("the organization's logo is not on the page: %s", p)
+		}
+		if os.Getenv("RUNTIME_APP_MARK_URL") != "/agents/icon.svg" {
+			t.Fatal("the logo is in the environment of every process the runtime starts")
+		}
+		if p := page(""); !strings.Contains(p, `<link rel="icon" href="/agents/icon.svg" />`) || strings.Contains(p, mark) {
+			t.Fatalf("the machine's own mark did not come back: %s", p)
 		}
 	})
 }

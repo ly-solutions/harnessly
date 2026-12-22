@@ -1,12 +1,8 @@
 // The model a new chat starts on, with the pill to change it (features/composer/start-choice.ts says the order): the
 // start page's field and a design's first message take it the same way.
-import { useEffect, useState } from 'react';
-import {
-  pickerAgents,
-  signInNeeded,
-  type IModelChoice,
-  type IPickerAgent,
-} from '@/next/features/composer/agents';
+import { useEffect, useMemo, useState } from 'react';
+import { signInNeeded, type IModelChoice, type IPickerAgent } from '@/next/features/composer/agents';
+import { mergeFleetAgents } from '@/next/features/composer/fleet-agents';
 import { useTourStep } from '@/next/features/tour/use-tour-step';
 import { tourFact } from '@/next/stores/tour';
 import { readLastChoice, rememberChoice, startChoice } from '@/next/features/composer/start-choice';
@@ -15,7 +11,7 @@ import { loadCodexLogins } from '@/next/features/settings/codex-logins-api';
 import { isRefused } from '@/next/features/settings/platform-answer';
 import { noteCodexMain, useCodexMain } from '@/next/stores/codex-main';
 import type { MachineId } from '@/next/protocol/v2';
-import { useMachine } from '@/next/stores/machines';
+import { useMachine, useMachines } from '@/next/stores/machines';
 
 /** The quickest and cheapest model the machine has (Haiku, a mini), for a lesson's request; null when none is ready. */
 export const cheapestChoice = (ready: readonly IPickerAgent[]): IModelChoice | null => {
@@ -54,21 +50,34 @@ const useCodexMainOf = (machine: MachineId | null, agents: readonly IPickerAgent
   return main ?? null;
 };
 
-export const useStartChoice = (machine: MachineId | null) => {
+export const useStartChoice = (machine: MachineId | null, allowOtherMachines = true) => {
   const machineView = useMachine(machine);
-  const offered = pickerAgents(machineView?.machine.agents ?? []);
-  const main = useCodexMainOf(machine, offered);
-  const agents = offered.map((a) => (main !== null && a.profile === main ? { ...a, preferred: true } : a));
+  const allMachines = useMachines();
+  const fleet = useMemo(
+    () => mergeFleetAgents(machine, allMachines ?? (machineView ? [machineView] : []), allowOtherMachines),
+    [machine, allMachines, machineView, allowOtherMachines],
+  );
+  const codexMachine = fleet.owners.get('codex') ?? machine;
+  const main = useCodexMainOf(codexMachine, fleet.agents);
+  const agents = fleet.agents.map((a) =>
+    main !== null && a.profile === main ? { ...a, preferred: true } : a,
+  );
   const [picked, setPicked] = useState<IModelChoice | null>(null);
   const [last] = useState(readLastChoice);
   // A new chat starts on the person's pick, else the default of the agent's settings file, else the last pick, and
   // only else the connection default; a pick of an agent the machine no longer runs gives way the same.
   const ready = agents.filter((a) => a.available);
+  const ownerOf = (provider: IModelChoice['provider']): MachineId | null =>
+    fleet.owners.get(provider) ?? machine;
   const readsSettings = (provider: IModelChoice['provider']) =>
-    machine !== null && ready.some((a) => a.provider === provider && !a.profile);
-  const claudeSettings = useAgentSettings(machine ?? '', 'claude', readsSettings('claude'));
-  const codexSettings = useAgentSettings(machine ?? '', 'codex', readsSettings('codex'));
-  const antigravitySettings = useAgentSettings(machine ?? '', 'antigravity', readsSettings('antigravity'));
+    ownerOf(provider) !== null && ready.some((a) => a.provider === provider && !a.profile);
+  const claudeSettings = useAgentSettings(ownerOf('claude') ?? '', 'claude', readsSettings('claude'));
+  const codexSettings = useAgentSettings(ownerOf('codex') ?? '', 'codex', readsSettings('codex'));
+  const antigravitySettings = useAgentSettings(
+    ownerOf('antigravity') ?? '',
+    'antigravity',
+    readsSettings('antigravity'),
+  );
   const choice = startChoice({
     ready,
     picked,
@@ -88,9 +97,18 @@ export const useStartChoice = (machine: MachineId | null) => {
     if (known) tourFact('agent:none', none);
   }, [known, none]);
   const lesson = cheap && picked === null ? cheapestChoice(ready) : null;
+  const activeChoice = lesson ?? choice;
+  const targetMachine = fleet.machineFor(activeChoice) ?? machine;
   const onPick = (next: IModelChoice) => {
     setPicked(next);
     rememberChoice(next);
   };
-  return { choice: lesson ?? choice, agents, onPick, signIn: known && signInNeeded(agents) };
+  return {
+    choice: activeChoice,
+    agents,
+    onPick,
+    signIn: known && signInNeeded(agents),
+    targetMachine,
+    machineFor: fleet.machineFor,
+  };
 };

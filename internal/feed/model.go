@@ -77,6 +77,9 @@ type turn struct {
 	// the queue or by a task's notification only because no turn was open may be the middle of a turn whose start a
 	// read from the middle of the file has not reached (feed.lead).
 	sure bool
+	// Antigravity appends mid-step prompts after the tool results, with the
+	// original send time. Keep the latest result across incremental reads.
+	agyResultAt wire.Ms
 }
 
 // builder turns the transcript's timeline entries (the shape the Legacy view draws) into the feed: wire entries with
@@ -168,7 +171,11 @@ func (b *builder) add(o *jsvalue.Object, offset int64) step {
 	if f, ok := num(o, "timestamp"); ok {
 		at = wire.Ms(f)
 	}
-	switch typ := str(o, "type"); typ {
+	typ := str(o, "type")
+	if b.provider == wire.ProviderAntigravity && b.open != nil && (typ == "tool-result" || typ == "antigravity-result") {
+		b.open.agyResultAt = max(b.open.agyResultAt, at)
+	}
+	switch typ {
 	case "turn-end":
 		b.endTurn(&s, at, wire.TurnDone)
 		b.late = nil
@@ -189,25 +196,28 @@ func (b *builder) add(o *jsvalue.Object, offset int64) step {
 		if truthy(o, "pending") {
 			return s // Claude's own queue: the message is ours to show, the agent's copy would double it
 		}
+		// Native times have second precision. Only a strictly earlier prompt
+		// proves overlap. A new turn, missing time or tie keeps its boundary.
+		queued := truthy(o, "queued") || (b.open != nil && at > 0 && at >= b.open.rec.StartedAt && at < b.open.agyResultAt)
 		if notes := peerNotes(str(o, "text")); len(notes) > 0 {
 			notes = b.teammatesSettle(&s, notes)
-			b.injected(&s, wire.Entry{ID: id, At: at, Rev: 1, T: wire.EntryPeer, Peers: notes}, truthy(o, "queued"), offset)
+			b.injected(&s, wire.Entry{ID: id, At: at, Rev: 1, T: wire.EntryPeer, Peers: notes}, queued, offset)
 			return s
 		}
 		if note, ok := systemNote(str(o, "text")); ok {
 			b.injected(&s, wire.Entry{ID: id, At: at, Rev: 1, T: wire.EntryNotice, Level: wire.NoticeInfo, Code: systemNoteCode,
-				Detail: sptr(note)}, truthy(o, "queued"), offset)
+				Detail: sptr(note)}, queued, offset)
 			return s
 		}
 		e := wire.Entry{ID: id, At: at, Rev: 1, T: wire.EntryUser, Text: str(o, "text"), Attachments: images(o)}
-		if truthy(o, "queued") && b.open != nil {
+		if queued && b.open != nil {
 			// A message delivered into the running turn (steered) is part of it.
 			b.push(&s, e, offset)
 		} else {
 			b.endTurn(&s, at, wire.TurnDone)
 			b.late = nil
 			b.openTurn(&s, id, at)
-			b.open.sure = !truthy(o, "queued")
+			b.open.sure = !queued
 			b.push(&s, e, offset)
 			s.signals = append(s.signals, Signal{K: SignalTurnOpened, EntryID: id, TurnID: id, Offset: offset, At: at})
 		}
@@ -826,6 +836,21 @@ func (b *builder) result(s *step, o *jsvalue.Object, id string, at wire.Ms, offs
 		}
 	}
 	s.signals = append(s.signals, Signal{K: SignalGateResolved, EntryID: id, GateID: gate, Offset: offset, At: at})
+	if b.provider == wire.ProviderAntigravity && wire.ValidQuestionID(gate) {
+		if answer := antigravityAnswerText(str(o, "text")); answer != "" {
+			// Antigravity records the user's answer to ask_question as a GENERIC step instead of USER_INPUT.
+			// Close the previous turn so the agent's question stays visible and open a new turn for the reply.
+			b.endTurn(s, at, wire.TurnDone)
+			b.late = nil
+			b.openTurn(s, id, at)
+			b.open.sure = true
+			b.push(s, wire.Entry{ID: id, At: at, Rev: 1, T: wire.EntryUser, Text: answer}, offset)
+			s.signals = append(s.signals,
+				Signal{K: SignalTurnOpened, EntryID: id, TurnID: id, Offset: offset, At: at},
+				Signal{K: SignalUser, EntryID: id, TurnID: id, Offset: offset, At: at},
+			)
+		}
+	}
 }
 
 // imagesResult settles the picture card of a finished call and reports whether e changed. A harnessly answer names its

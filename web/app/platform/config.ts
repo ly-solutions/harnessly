@@ -78,6 +78,15 @@ export interface IAppConfig {
   /** the hub keeps the chats' uploads (its store): what a person attaches goes there too, and the chat's
    *  pictures and files are read from there, the machine on or off. Set by the hub's workspace; false elsewhere. */
   centralUploads: boolean;
+  /** How long the page waits on its start data before it draws with what it kept from the last time (lib/boot-start.ts).
+   *  null: the page's own wait. Harnessly Desktop serves the page from the app and says 0: it draws at once, from disk,
+   *  and takes the server's answer when it comes. */
+  bootWaitMs: number | null;
+  /** Set only by Harnessly Desktop, which serves the page itself (desktop/gateway.cjs):
+   *  - role 'sidebar': this page is the desktop's shared sidebar of all its servers, not a server's page;
+   *  - sidebar 'shared': a server's page under that shared sidebar: it hides its own and publishes its chats
+   *    (sidebar.publish); 'own' or null: the page as everywhere else. */
+  desktop: { role: 'sidebar' | null; sidebar: 'shared' | 'own' } | null;
 }
 
 const DEFAULTS: IAppConfig = {
@@ -119,6 +128,8 @@ const DEFAULTS: IAppConfig = {
   hubLink: null,
   hubAnalytics: false,
   centralUploads: false,
+  bootWaitMs: null,
+  desktop: null,
 };
 
 let cached: IAppConfig | null = null;
@@ -174,6 +185,17 @@ export const appConfig = (): IAppConfig => {
     hubLink: typeof read.hubLink === 'string' && read.hubLink ? read.hubLink.replace(/\/+$/, '') : null,
     hubAnalytics: read.hubAnalytics === true,
     centralUploads: read.centralUploads === true,
+    desktop:
+      read.desktop && typeof read.desktop === 'object'
+        ? {
+            role: read.desktop.role === 'sidebar' ? 'sidebar' : null,
+            sidebar: read.desktop.sidebar === 'shared' ? 'shared' : 'own',
+          }
+        : null,
+    bootWaitMs:
+      typeof read.bootWaitMs === 'number' && Number.isFinite(read.bootWaitMs) && read.bootWaitMs >= 0
+        ? read.bootWaitMs
+        : null,
   };
   return cached;
 };

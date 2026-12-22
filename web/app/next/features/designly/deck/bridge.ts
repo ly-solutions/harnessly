@@ -16,7 +16,7 @@ import type { TLivePhase } from '@/next/features/voice-live/live-mark';
 
 export type TDeckHostMessage =
   | { type: 'tk:deck'; on: boolean; mode: TDeckMode }
-  | { type: 'tk:deck-step'; n: number }
+  | { type: 'tk:deck-step'; n: number | null }
   /** Which block is at a point (board px); answered by `tk:deck-hit` with the same `req`. */
   | { type: 'tk:deck-hit'; req: number; x: number; y: number }
   /** A live preview of a style; null removes the property. */
@@ -62,7 +62,7 @@ export interface IDeckGen {
 
 /** Board → host, as read. */
 export type TDeckBoardMessage =
-  | { k: 'ready'; w: number; h: number; steps: number }
+  | { k: 'ready'; w: number; h: number; steps: number; transition?: string }
   /**
    * `was` is the element's fingerprint for a style, move or reset patch; `px`: a move is written in px. `tx`, `ty`: the
    * block's hand move so far (its `translate`, board px), 0 when it was not moved.
@@ -198,7 +198,11 @@ export const readDeckMessage = (data: unknown): TDeckBoardMessage | null => {
       const h = coord(m.h);
       if (w === null || h === null || w <= 0 || h <= 0) return null;
       const steps = Number.isInteger(m.steps) ? Math.min(STEPS_MAX, Math.max(0, m.steps as number)) : 0;
-      return { k: 'ready', w, h, steps };
+      const tr =
+        typeof m.transition === 'string' && /^(fade|slide|zoom|lift|none)$/.test(m.transition)
+          ? m.transition
+          : undefined;
+      return tr ? { k: 'ready', w, h, steps, transition: tr } : { k: 'ready', w, h, steps };
     }
     case 'tk:deck-hover':
       return {

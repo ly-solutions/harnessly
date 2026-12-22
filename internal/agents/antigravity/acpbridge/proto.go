@@ -53,9 +53,18 @@ type State struct {
 	Delivered []string `json:"delivered,omitempty"`
 }
 
+// LiveNow is what the agent is doing this moment over ACP, before the transcript flushes the step.
+type LiveNow struct {
+	Tool    string `json:"tool,omitempty"`
+	Summary string `json:"summary,omitempty"`
+	Command string `json:"command,omitempty"`
+	Thought string `json:"thought,omitempty"`
+	Word    string `json:"word,omitempty"`
+}
+
 // Event is what the bridge tells unasked.
 type Event struct {
-	Ev string `json:"ev"` // turn-started, turn-ended, permission, permission-gone, state
+	Ev string `json:"ev"` // turn-started, turn-ended, permission, permission-gone, state, now
 
 	// turn-ended
 	Stop  string `json:"stop,omitempty"` // end_turn, cancelled, max_tokens, refusal, error
@@ -66,6 +75,9 @@ type Event struct {
 
 	// state
 	State *State `json:"state,omitempty"`
+
+	// now
+	Now *LiveNow `json:"now,omitempty"`
 }
 
 // Permission is a tool call the agent asks the person to allow.

@@ -10,11 +10,14 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/ly-solutions/harnessly/internal/agents"
+	"github.com/ly-solutions/harnessly/internal/codexaccounts"
 	"github.com/ly-solutions/harnessly/internal/files"
 	"github.com/ly-solutions/harnessly/internal/gate"
 	"github.com/ly-solutions/harnessly/internal/imagegen"
+	"github.com/ly-solutions/harnessly/internal/limits"
 	"github.com/ly-solutions/harnessly/internal/mediagen"
 )
 
@@ -39,6 +42,98 @@ func codexImagesDir(d deps) string {
 	return filepath.Join(env("CODEX_HOME", filepath.Join(d.Home, ".codex")), "generated_images")
 }
 
+// codexLoginImagesDirs are the generated_images folders of all configured additional Codex sign-ins.
+func codexLoginImagesDirs(d deps) []string {
+	st := codexLoginStore.Load()
+	if st == nil && d.DataDir != "" {
+		st = &codexaccounts.Store{Dir: d.DataDir, Main: env("CODEX_HOME", filepath.Join(d.Home, ".codex"))}
+	}
+	if st == nil {
+		return nil
+	}
+	list, err := st.List()
+	if err != nil || len(list) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(list))
+	for _, a := range list {
+		out = append(out, filepath.Join(st.Home(a.ID), "generated_images"))
+	}
+	return out
+}
+
+func codexHomeSignedIn(home string) bool {
+	if home == "" {
+		return false
+	}
+	st, err := os.Stat(filepath.Join(home, "auth.json"))
+	return err == nil && st.Mode().IsRegular() && st.Size() > 2
+}
+
+// eligibleCodexAccounts lists signed-in Codex accounts whose latest limits did not show a refusal or exhaustion,
+// ordered with the preferred (Main) account first.
+func eligibleCodexAccounts(d deps) []imagegen.CodexAccount {
+	now := float64(time.Now().Unix())
+	mainHome := env("CODEX_HOME", filepath.Join(d.Home, ".codex"))
+	var rateLimits map[string]limits.Data
+	var profLimits map[string]limits.Data
+	if d.DataDir != "" {
+		rateLimits = (&limits.Cache{File: filepath.Join(d.DataDir, "rate-limits.json")}).Read()
+		profLimits = profileCacheFor(d.DataDir).Read()
+	}
+	st := codexLoginStore.Load()
+	if st == nil && d.DataDir != "" {
+		st = &codexaccounts.Store{Dir: d.DataDir, Main: mainHome}
+	}
+	var extras []imagegen.CodexAccount
+	anyOtherMain := false
+	if st != nil {
+		if list, err := st.List(); err == nil {
+			for _, a := range list {
+				if a.Main {
+					anyOtherMain = true
+				}
+				if !st.SignedIn(a.ID) {
+					continue
+				}
+				profile := codexLoginProfileID(a.ID)
+				if limits.Refused(profLimits[profile], now) {
+					continue
+				}
+				id, store := a.ID, st
+				extras = append(extras, imagegen.CodexAccount{
+					ID:   profile,
+					Name: a.Name,
+					Home: store.Home(id),
+					Main: a.Main,
+					Sync: func() error { return store.Sync(id) },
+				})
+			}
+		}
+	}
+	var out []imagegen.CodexAccount
+	addDefault := !limits.Refused(rateLimits["codex"], now) && (codexHomeSignedIn(mainHome) || len(extras) == 0)
+	if addDefault {
+		out = append(out, imagegen.CodexAccount{
+			ID:   "default",
+			Name: "Codex",
+			Home: mainHome,
+			Main: !anyOtherMain,
+		})
+	}
+	out = append(out, extras...)
+	// Put Main: true first while preserving relative order of the rest.
+	for i := 1; i < len(out); i++ {
+		if out[i].Main && !out[0].Main {
+			chosen := out[i]
+			copy(out[1:i+1], out[0:i])
+			out[0] = chosen
+			break
+		}
+	}
+	return out
+}
+
 // imageJobs is the machine's one picture service.
 func imageJobs(d deps) *imagegen.Service {
 	imageJobsOnce.Do(func() {
@@ -47,6 +142,7 @@ func imageJobs(d deps) *imagegen.Service {
 			Dir:               imagesDir(d),
 			Binary:            os.Getenv("RUNTIME_IMAGEGEN_BIN"),
 			CodexHome:         env("CODEX_HOME", filepath.Join(d.Home, ".codex")),
+			CodexAccounts:     func() []imagegen.CodexAccount { return eligibleCodexAccounts(d) },
 			Env:               func() []string { return withAgentEnv(os.Environ(), envDir, agents.Codex) },
 			DefaultProvider:   imagegen.Provider(env("RUNTIME_IMAGE_PROVIDER", "codex")),
 			AntigravityBinary: env("RUNTIME_ANTIGRAVITY_BIN", "agy"),
@@ -87,7 +183,7 @@ func serveImages(s *imagegen.Service, media *mediagen.Service, readable func(str
 	switch r.Method {
 	case http.MethodGet:
 		if q.Get("providers") != "" {
-			writeImagesJSON(w, http.StatusOK, map[string]any{"providers": imageProviders(r.Context(), media)})
+			writeImagesJSON(w, http.StatusOK, map[string]any{"providers": imageProviders(r.Context(), s, media)})
 			return
 		}
 		if id := q.Get("id"); id != "" {
@@ -155,7 +251,9 @@ func pictureReadable(d deps, access *files.Access) func(string) bool {
 		if err != nil {
 			return false
 		}
-		return saveFolderOK(access, real, d.WorkspaceRoot, sharedProjects, imagesDir(d), mediaDir(d), codexImagesDir(d), antigravityBrainDir(d), files.NodeTempDir(), "/tmp")
+		roots := []string{d.WorkspaceRoot, sharedProjects, imagesDir(d), mediaDir(d), codexImagesDir(d), antigravityBrainDir(d), files.NodeTempDir(), "/tmp"}
+		roots = append(roots, codexLoginImagesDirs(d)...)
+		return saveFolderOK(access, real, roots...)
 	}
 }
 

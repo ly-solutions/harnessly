@@ -472,6 +472,8 @@ func (c *core) routes(socketAuth func(*http.Request) bool, cliToken func(*http.R
 			})}
 	}
 	return []gate.Route{
+		// A live session's own MCP server: its token, not the cli-token, says whose it is (v2_live_session.go).
+		{Slice: "core", Match: func(r *http.Request) bool { return r.URL.Path == liveMCPPath }, Handler: http.HandlerFunc(c.serveLiveMCP)},
 		{Slice: "core", Match: upgrade("/api/status"), Handler: guard(statusSrv)},
 		{Slice: "core", Match: upgrade("/api/sync"), Handler: guard(c.sync)},
 		internal("tabs", c.handleTabs),

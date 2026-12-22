@@ -81,12 +81,14 @@ type imageProvider struct {
 	Models []mediagen.ImageModel `json:"models,omitempty"`
 }
 
-// imageProviders lists the generators of this machine: Codex and Antigravity always, Higgsfield when it is connected.
-func imageProviders(ctx context.Context, media *mediagen.Service) []imageProvider {
-	out := []imageProvider{
-		{ID: string(imagegen.Codex), Name: "Codex", Transparent: true, Edit: true},
-		{ID: string(imagegen.Antigravity), Name: "Antigravity", Experimental: true, Edit: true},
+// imageProviders lists the generators of this machine: Codex when at least one eligible Codex account is available,
+// Antigravity always, Higgsfield when it is connected.
+func imageProviders(ctx context.Context, s *imagegen.Service, media *mediagen.Service) []imageProvider {
+	var out []imageProvider
+	if s == nil || len(s.EligibleCodexAccounts()) > 0 {
+		out = append(out, imageProvider{ID: string(imagegen.Codex), Name: "Codex", Transparent: true, Edit: true})
 	}
+	out = append(out, imageProvider{ID: string(imagegen.Antigravity), Name: "Antigravity", Experimental: true, Edit: true})
 	if via := media.ImageVia(); via != "" {
 		ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
 		defer cancel()

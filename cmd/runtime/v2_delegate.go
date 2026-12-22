@@ -28,6 +28,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/hubproto"
 	"github.com/ly-solutions/harnessly/internal/imagegen"
 	"github.com/ly-solutions/harnessly/internal/jsvalue"
+	"github.com/ly-solutions/harnessly/internal/livesession"
 	"github.com/ly-solutions/harnessly/internal/looks"
 	"github.com/ly-solutions/harnessly/internal/mcpserver"
 	"github.com/ly-solutions/harnessly/internal/mediagen"
@@ -268,7 +269,12 @@ func (v *v2Live) serveDelegation(done <-chan struct{}) {
 		if rec, ok := v.rt.Record(id); ok {
 			scene.Project = scene.L.SceneProjectOf(rec.Cwd)
 		}
-		return toolsets{t, hand, pics, clips, video, scene, design.KitTools{L: video.L}, place, browser, desktop, notices, widgets, look, routines}
+		// computer_task and its kin: the chat's live session answers them, not the device (v2_live_session.go).
+		var computer mcpserver.Toolset = toolsets{}
+		if v.live != nil {
+			computer = livesession.ChatTools{M: v.live, Conv: id, Why: why}
+		}
+		return toolsets{t, hand, pics, clips, video, scene, design.KitTools{L: video.L}, place, browser, desktop, computer, notices, widgets, look, routines}
 	}
 	set := previewOf(v.d)
 	set.agentTools.Store(&tools)

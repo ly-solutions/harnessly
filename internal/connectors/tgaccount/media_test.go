@@ -139,6 +139,39 @@ func TestSendPhotoAndFile(t *testing.T) {
 	if !strings.HasSuffix(text, "to Saved Messages, message 402") {
 		t.Fatalf("result: %q", text)
 	}
+
+	// An MP4 video goes as a streamable video by default, and as a document when asked as a file.
+	vid := filepath.Join(dir, "clip.mp4")
+	if err := os.WriteFile(vid, []byte("\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m.sent = nil
+	if text, err = act("send", map[string]string{"chat": "-1000000000009", "file": vid, "text": "vlog"}); err != nil {
+		t.Fatal(err)
+	}
+	if text != "Sent the video clip.mp4 to Team, message 401" {
+		t.Fatalf("video result: %q", text)
+	}
+	dv, ok := m.sent[0].Media.(*tg.InputMediaUploadedDocument)
+	if !ok || dv.ForceFile || dv.MimeType != "video/mp4" {
+		t.Fatalf("video doc: %+v", m.sent[0].Media)
+	}
+	va, _ := dv.Attributes[0].(*tg.DocumentAttributeVideo)
+	if va == nil || !va.SupportsStreaming {
+		t.Fatalf("video attr: %+v", dv.Attributes)
+	}
+	if _, err = act("send", map[string]string{"chat": "-1000000000009", "file": vid, "as": "file"}); err != nil {
+		t.Fatal(err)
+	}
+	df, ok := m.sent[1].Media.(*tg.InputMediaUploadedDocument)
+	if !ok || !df.ForceFile {
+		t.Fatalf("video as file: %+v", m.sent[1].Media)
+	}
+	for _, a := range df.Attributes {
+		if _, isVid := a.(*tg.DocumentAttributeVideo); isVid {
+			t.Fatalf("video as file should not carry DocumentAttributeVideo: %+v", df.Attributes)
+		}
+	}
 }
 
 func TestSendFileRefusals(t *testing.T) {
@@ -175,6 +208,7 @@ func TestSendFileRefusals(t *testing.T) {
 		"as alone":       {"text": "hi", "as": "file"},
 		"bad as":         {"file": pic, "as": "sticker"},
 		"txt as photo":   {"file": notes, "as": "photo"},
+		"txt as video":   {"file": notes, "as": "video"},
 	} {
 		args["chat"] = "-1000000000009"
 		if _, err := (accountConn{}).Act(context.Background(), in, "send", args); err == nil {

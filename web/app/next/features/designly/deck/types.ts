@@ -59,6 +59,22 @@ export interface IDeckSettings {
   themes?: IDeckTheme[];
 }
 
+export const DECK_TRANSITION = {
+  fade: 'fade',
+  slide: 'slide',
+  zoom: 'zoom',
+  lift: 'lift',
+  none: 'none',
+} as const;
+export type TDeckTransition = (typeof DECK_TRANSITION)[keyof typeof DECK_TRANSITION];
+
+export interface IDeckStepInfo {
+  n: number;
+  label?: string;
+  motion?: string;
+  count: number;
+}
+
 export interface IDeckSlide {
   /** The page's id: the key of its notes and comments. */
   id: string;
@@ -75,6 +91,10 @@ export interface IDeckSlide {
   version: string;
   /** The board has nothing drawn on it yet: the agent made the page but not the slide. */
   blank: boolean;
+  /** Ordered reveal steps (`data-step`) parsed from the slide HTML; omitted when none. */
+  steps?: IDeckStepInfo[];
+  /** Slide-level transition (`data-transition`); omitted when default. */
+  transition?: TDeckTransition;
 }
 
 export interface IDeckPerson {
@@ -357,6 +377,10 @@ export interface IDeckContext {
   label: string | null;
   /** The selected block's template number (the voice's quick edit rings it); null without one. */
   tpl?: number | null;
+  /** The slide's board file path (e.g. `slides/03.dc.html`), so the agent always edits the exact slide file. */
+  path?: string | null;
+  /** The slide's title, when known. */
+  title?: string | null;
 }
 
 /** The left panel's props (WP3's shell renders WP4's panel with these). */

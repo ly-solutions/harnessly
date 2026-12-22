@@ -32,6 +32,8 @@ type OrgView struct {
 	DesignPolicy store.DesignPolicy `json:"designPolicy"`
 	// Links are the integrations for the chat's links; every field is empty when not named.
 	Links hubproto.LinkSettings `json:"links"`
+	// MarkURL is the organization's logo as a data: address; absent for the product's own mark.
+	MarkURL string `json:"markUrl,omitempty"`
 }
 
 type TenantView struct {
@@ -86,7 +88,9 @@ type View struct {
 }
 
 func orgView(o store.Org) OrgView {
-	return OrgView{ID: o.ID, Slug: o.Slug, Name: o.Name, Timezone: o.Timezone, Currency: o.Currency, CreatedAt: httpx.Time(o.CreatedAt), AppsConsent: o.AppsConsent, MemberMachines: !o.NoMemberMachines, DesignPolicy: o.DesignPolicy, Links: o.Links}
+	mark := o.Links.MarkURL
+	o.Links.MarkURL = ""
+	return OrgView{ID: o.ID, Slug: o.Slug, Name: o.Name, Timezone: o.Timezone, Currency: o.Currency, CreatedAt: httpx.Time(o.CreatedAt), AppsConsent: o.AppsConsent, MemberMachines: !o.NoMemberMachines, DesignPolicy: o.DesignPolicy, Links: o.Links, MarkURL: mark}
 }
 
 func grantView(g store.RoleGrant) GrantView {

@@ -16,6 +16,7 @@ import {
 } from '@/next/stores/central';
 import { useConnection } from '@/next/stores/connection';
 import { refreshProfileSidebar } from '@/next/stores/profile-sidebar';
+import { useShowTestChats } from '@/next/features/sidebar/test-chats';
 import type { ConvId, MachineId, Queue } from '@/next/protocol/v2';
 
 const REFRESH_MS = 30_000;
@@ -51,6 +52,13 @@ export function useCentralHistory(links: string): void {
     if (mounted.current) beat.current?.linksChanged();
     mounted.current = true;
   }, [links]);
+  const showTests = useShowTestChats();
+  const prevShowTests = useRef(showTests);
+  useEffect(() => {
+    if (prevShowTests.current === showTests) return;
+    prevShowTests.current = showTests;
+    void refreshCentral();
+  }, [showTests]);
 }
 
 const emptyQueue = (conv: ConvId): Queue => ({ conversationId: conv, items: [], paused: null, rev: 0 });

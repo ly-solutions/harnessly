@@ -189,6 +189,8 @@ export type DeviceGrants = {
   files?: string[];
   apps?: boolean;
   clipboard?: boolean;
+  /** Act in the apps (computer_act): Harnessly Desktop's executor, beside screen. */
+  input?: boolean;
 };
 
 /** A computer of the person paired with the hub through the desktop app (docs/hub/devices.md). */

@@ -35,6 +35,7 @@ type rig struct {
 	maxPending int
 	maxBytes   int64
 	wrap       func(Source) Source
+	spool      string
 }
 
 func newRig(t *testing.T) *rig {
@@ -69,7 +70,7 @@ func (r *rig) open() {
 		src = r.wrap(col)
 	}
 	feed, err := New(Config{Outbox: box, Source: src, StatePath: StatePath(filepath.Join(r.dir, "usage-outbox")), Identity: r.ident, SessionIdentity: r.sessionIdent, Now: r.clock.now,
-		MaxPending: r.maxPending, MaxBytes: r.maxBytes})
+		MaxPending: r.maxPending, MaxBytes: r.maxBytes, Spool: r.spool})
 	if err != nil {
 		r.t.Fatal(err)
 	}

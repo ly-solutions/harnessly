@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/agent"
@@ -32,6 +33,18 @@ const hubLinksEvery = 5 * time.Second
 // linkEnvNames are the variables the organization's links stand for.
 var linkEnvNames = []string{"RUNTIME_STAND_DOMAIN", "RUNTIME_LINK_TRACKER_URL", "RUNTIME_TRACKER_ISSUE_URL",
 	"RUNTIME_LINK_GITLAB_HOSTS", "RUNTIME_ARTIFACTS_URL", "RUNTIME_BOARDS_URL", "RUNTIME_DOCS_HOST"}
+
+// orgMark is the organization's logo (LinkSettings.MarkURL), nil for none: the page shows it in place of the machine's own
+// mark (appMark). Not in the environment like the links: every process the runtime starts would carry the picture.
+var orgMark atomic.Pointer[string]
+
+// appMark is the address of the mark the page shows: the organization's, else RUNTIME_APP_MARK_URL; "" for the product's.
+func appMark() string {
+	if m := orgMark.Load(); m != nil {
+		return *m
+	}
+	return os.Getenv("RUNTIME_APP_MARK_URL")
+}
 
 type hubLinks struct {
 	files []string
@@ -155,7 +168,13 @@ func hostOfURL(raw string) string {
 func (h *hubLinks) apply() bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	want := h.linkEnv(h.read())
+	links := h.read()
+	if links != nil && links.MarkURL != "" {
+		orgMark.Store(&links.MarkURL)
+	} else {
+		orgMark.Store(nil)
+	}
+	want := h.linkEnv(links)
 	raw, _ := json.Marshal(want)
 	if string(raw) == h.last {
 		return false

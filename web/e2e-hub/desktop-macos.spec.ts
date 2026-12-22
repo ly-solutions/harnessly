@@ -85,7 +85,7 @@ function clickDesktopWindow(
   execFileSync(activateWindow, args, { stdio: 'inherit', timeout: menu ? 58_000 : 50_000 });
 }
 
-function expectNoComputerGrant(installedApp: string, workspaceId: string) {
+function expectNoComputerTools(installedApp: string, workspaceId: string) {
   expect(workspaceId).toMatch(/^[a-f0-9-]{36}$/);
   const agent = join(installedApp, 'Contents', 'MacOS', 'Harnessly Agent');
   const input =
@@ -93,11 +93,6 @@ function expectNoComputerGrant(installedApp: string, workspaceId: string) {
       { id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25' } },
       { method: 'notifications/initialized' },
       { id: 2, method: 'tools/list' },
-      {
-        id: 3,
-        method: 'tools/call',
-        params: { name: 'computer_snapshot', arguments: { app: 'com.apple.finder', mode: 'ax' } },
-      },
     ]
       .map((request) => JSON.stringify({ jsonrpc: '2.0', ...request }))
       .join('\n') + '\n';
@@ -115,7 +110,9 @@ function expectNoComputerGrant(installedApp: string, workspaceId: string) {
   expect(replies.get(2)?.result?._meta?.['harnessly/permissionPrompts']).toEqual(
     expect.arrayContaining(['files', 'computerUse', 'browser']),
   );
-  expect(replies.get(3)?.error?.data?.code).toBe('needs_permission');
+  // The Mac agent has no executor of computer_* (docs/computer-policy-reference.md): the grant stays, no tool uses it.
+  const names = (replies.get(2)?.result?.tools ?? []).map((tool: { name: string }) => tool.name);
+  expect(names.filter((name: string) => name.startsWith('computer_'))).toEqual([]);
 }
 
 function stopDetachedDesktop(pidFile: string) {
@@ -252,47 +249,6 @@ function callMac(machine: { dataDir: string }, conversationId: string) {
       signal: AbortSignal.timeout(60_000),
     });
   };
-}
-
-async function checkComputerPermission(
-  page: Page,
-  machine: { machineId: string; dataDir: string },
-  conversationId: string,
-) {
-  const call = callMac(machine, conversationId);
-  // Listing running apps executes the native tool without needing an interactive system-wide TCC grant in CI.
-  const first = await call('computer_list_apps');
-  expect(first.status).toBe(403);
-  const refusal = await first.json();
-  expect(refusal).toMatchObject({
-    error: 'needs_permission',
-    details: {
-      permissionRequest: {
-        kind: 'computerUse',
-        requestId: expect.any(String),
-        agent: { machineId: machine.machineId, conversationId },
-      },
-    },
-  });
-  const { requestId } = refusal.details.permissionRequest;
-  const card = page.locator('[data-desktop-permission=computerUse]');
-  await expect(card).toBeVisible({ timeout: 25_000 });
-  const saved = page.waitForResponse(
-    (response) =>
-      response.request().method() === 'POST' && response.url().endsWith(`/permission-requests/${requestId}`),
-  );
-  await card.getByRole('button', { name: /^(Allow|Разрешить)$/ }).click();
-  expect((await saved).status()).toBe(200);
-  await expect(card).toHaveCount(0);
-
-  const approved = await call('computer_list_apps');
-  expect(approved.status).toBe(200);
-  const answer = await approved.json();
-  expect(answer).toMatchObject({
-    tool: 'computer_list_apps',
-    result: { content: [{ type: 'text', text: expect.any(String) }] },
-  });
-  expect(JSON.parse(answer.result.content[0].text)).toEqual(expect.any(Array));
 }
 
 async function checkDesktopOptIn(
@@ -778,13 +734,11 @@ test('installed app signs in, opens a chat and switches between isolated hubs', 
           { timeout: 45_000 },
         )
         .toMatchObject({ os: 'macos', online: true });
-      expectNoComputerGrant(resolve(app!), result.workspaceId);
+      expectNoComputerTools(resolve(app!), result.workspaceId);
       if (exerciseLegacy) result.adHocFallback = true;
       if (!onlineDevice) throw new Error('The paired Mac did not advertise file permission requests');
       await checkFilePermission(page, stack, machine, onlineDevice, result.conversationId);
-      await checkComputerPermission(page, machine, result.conversationId);
       result.agentPaired = true;
-      result.computerUseAskOnUse = true;
       result.filePermissionAskOnUse = true;
       await checkDesktopOptIn(
         page,

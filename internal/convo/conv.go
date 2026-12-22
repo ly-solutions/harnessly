@@ -163,6 +163,7 @@ type conv struct {
 
 	throttle feed.NowThrottle
 	nowVal   *wire.Now
+	liveNow  *wire.Now
 	look     *typist.Screen
 	// bootPlain and bootAt: the screen of a starting agent and since when it has stood unchanged (see BootSettle).
 	bootPlain    string
@@ -591,7 +592,13 @@ func (c *conv) input(in agentstate.Input, now time.Time) {
 	if c.liftInterrupt(effects, now) {
 		c.pump(now)
 	}
-	if p := c.box.Paused(); p != nil && (p.Reason == wire.PausedAgentGone && c.rec.State.K != wire.StateGone ||
+	// Pause reasons set by outbox.plan (StateGone, StateLaunchFailed, StateStopped without Resumable) must stay
+	// paused until the agent actually returns or becomes resumable; lifting PausedAgentGone on a non-resumable
+	// stopped tab immediately re-pauses in pump() and spins rev++ on every probe/tick.
+	stillUnavailable := c.rec.State.K == wire.StateGone ||
+		c.rec.State.K == wire.StateLaunchFailed ||
+		(c.rec.State.K == wire.StateStopped && !c.rec.State.Resumable)
+	if p := c.box.Paused(); p != nil && (p.Reason == wire.PausedAgentGone && !stillUnavailable ||
 		(p.Reason == wire.PausedResumeBlocked || p.Reason == wire.PausedLaunchFailed) && agentUp(c.rec.State.K)) {
 		// The pause was for an agent that is gone, or that could not be brought back; one that is back (found
 		// again, a restart, started by hand in its terminal) takes its queue — or, held on its usage limit, waits for
@@ -663,6 +670,7 @@ func (c *conv) effects(effects []agentstate.Effect, before wire.AgentState, now 
 				// The agent took new work after all (the person typed into its terminal): the limit is behind it.
 				c.release(now)
 			}
+			c.liveNow = nil
 			c.throttle.Reset()
 			c.change(c.box.TurnStarted(e.ID, now), now)
 		case agentstate.TurnFinished:
@@ -738,6 +746,7 @@ func (c *conv) endTurn(id string, st wire.TurnStatus, failure *wire.TurnFailure,
 		c.change(c.box.Interrupted(now), now)
 	}
 	c.nowVal = nil
+	c.liveNow = nil
 	c.throttle.Reset()
 	c.lastTurn()
 	c.notifyTurnEnded()
@@ -1995,6 +2004,17 @@ func (c *conv) updateNow(now time.Time) {
 		word = c.look.Word
 	}
 	n := c.fd.Now(word, ms(now))
+	if n != nil && c.liveNow != nil {
+		if n.Action == nil && c.liveNow.Action != nil {
+			n.Action = c.liveNow.Action
+		}
+		if n.Thought == nil && c.liveNow.Thought != nil {
+			n.Thought = c.liveNow.Thought
+		}
+		if n.Word == nil && c.liveNow.Word != nil {
+			n.Word = c.liveNow.Word
+		}
+	}
 	if n != nil && c.rec.Provider == wire.ProviderClaude && c.look != nil && c.look.Readable {
 		if reason, attempt, total := screen.ClaudeRetry(c.look.Plain); attempt > 0 {
 			n.Retry = &wire.RequestRetry{Reason: reason, Attempt: attempt, Total: total}

@@ -25,6 +25,17 @@ func (v *v2Live) followSession(session, agentSession, transcript string) {
 	}
 	if id := v.rt.ConvOfSession(session); id != "" {
 		v.follow(id, session, agentSession, transcript)
+		return
+	}
+	if session != "" && (agentSession != "" || transcript != "") && v.starter != nil && v.starter.starting.Load() > 0 {
+		v.earlyMu.Lock()
+		if id := v.rt.ConvOfSession(session); id != "" {
+			v.earlyMu.Unlock()
+			v.follow(id, session, agentSession, transcript)
+			return
+		}
+		v.holdEarlyMetaLocked(session, agentSession, transcript, time.Now())
+		v.earlyMu.Unlock()
 	}
 }
 

@@ -12,6 +12,7 @@ import { useBeta } from '@/next/stores/beta';
 import { launchModel, type IModelChoice } from '@/next/features/composer/agents';
 import { choiceKey, launchPrompt, toggleChoice } from '@/next/features/composer/multi-model';
 import { createConversation, setConversationApps, type NewConversation } from '@/next/commands';
+import { useLocalBrowserAhead, withLocalBrowser } from '@/next/lib/native/local-browser';
 import { failureText } from '@/next/bindings/outcome';
 import type { OpFailure } from '@/next/stores/ops';
 import { useAgentLimits, useMachineLimits } from '@/next/bindings/use-limits';
@@ -75,6 +76,7 @@ import { Button } from '@/next/ui/button';
 const FIRST_SEND_TIMEOUT_MS = 30_000;
 
 interface IFirstSend {
+  background?: boolean;
   text: string;
   talk: boolean;
   first: NonNullable<NewConversation['first']>;
@@ -109,6 +111,7 @@ export const startFolder = (
 };
 
 interface IHomeComposerProps {
+  backgroundEnabled?: boolean;
   machine: MachineId | null;
   conversations: readonly Conversation[] | null;
   /** The project the chat starts in (picked in the sidebar); without one it starts in the usual folder. */
@@ -150,6 +153,7 @@ const createFailed = (f: OpFailure, place: NewConversation['where']) => {
 };
 
 const HomeComposer = ({
+  backgroundEnabled = false,
   machine,
   conversations,
   projectId = null,
@@ -218,18 +222,19 @@ const HomeComposer = ({
     // Only on arrival: a chip added or removed later leaves the focus where the person put it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const defaultCwd = useDefaultCwd(machine);
+  const { choice, agents, onPick, signIn, targetMachine, machineFor } = useStartChoice(machine);
+  const effectiveMachine = targetMachine ?? machine;
+  const defaultCwd = useDefaultCwd(effectiveMachine);
   // GitHub #108: the folder of the latest chat may be gone; the machine refuses a chat there, and the next one starts
   // in the machine's default folder.
   const goneFolder = useStore(goneFolderStore);
-  const kept = machine ? startFolder(conversations, machine, defaultCwd ?? null) : null;
+  const kept = effectiveMachine ? startFolder(conversations, effectiveMachine, defaultCwd ?? null) : null;
   const cwd =
     kept !== null && kept === goneFolder
       ? defaultCwd && defaultCwd !== goneFolder
         ? defaultCwd
         : null
       : kept;
-  const { choice, agents, onPick, signIn } = useStartChoice(machine);
   // Several models for one prompt (a beta function): the pill's choice and its companions.
   const { multiModel } = useBeta();
   const [more, setMore] = useState<IModelChoice[]>([]);
@@ -260,18 +265,19 @@ const HomeComposer = ({
     if (!choice || choiceKey(next) !== choiceKey(choice)) setMore([]);
     onPick(next);
   };
-  const limits = useAgentLimits(machine, limitsOwnerOf(choice), choice?.model);
-  const allLimits = useMachineLimits(machine);
+  const limits = useAgentLimits(effectiveMachine, limitsOwnerOf(choice), choice?.model);
+  const allLimits = useMachineLimits(effectiveMachine);
+  useLocalBrowserAhead(effectiveMachine);
   const accounts = useProviderAccounts({
     provider: choice?.provider ?? null,
     profile: choice?.profile ?? null,
-    machine,
+    machine: effectiveMachine,
     onSwitchMachine: machines?.onPick,
   });
   // «/» on the start page: the commands that may start a chat, the model and depth of the pill, the earlier sessions.
   const slashActions = useMemo<ISlashActions>(() => ({ resume: () => requestUi(UI_REQUEST.resume) }), []);
   const slash = useSlashSource({
-    machine,
+    machine: effectiveMachine,
     conv: null,
     provider: choice?.provider ?? null,
     cwd,
@@ -328,7 +334,7 @@ const HomeComposer = ({
   );
 
   const onSubmit = useCallback(
-    (queued?: IFirstSend) => {
+    (queued?: IFirstSend, background = false) => {
       if (creating || waiting.current?.phase === 'waiting') return;
       // The voice button asked (VoiceStart): the chat starts empty unless something is typed, and its field begins the talk.
       const talk = queued?.talk ?? talkRef.current;
@@ -346,7 +352,7 @@ const HomeComposer = ({
       }
       // GitHub #117: the machine picked for the chat is off: the text and files stay, nothing goes to another machine.
       const dest = machines?.choices.find((c) => c.id === machines.current);
-      if (dest?.off) {
+      if (dest?.off && (!effectiveMachine || dest.id === effectiveMachine)) {
         toast(t('next.newChat.destOff', { machine: dest.name }), { tone: 'warning' });
         return;
       }
@@ -361,6 +367,7 @@ const HomeComposer = ({
       }
       if (intent && !written.trim() && !uploads.ready.length && !refs.length && !mentions.length) return;
       const message = queued ?? {
+        background: background && !talk,
         text: written,
         talk,
         first: {
@@ -369,7 +376,7 @@ const HomeComposer = ({
           refs: [...refs],
         },
       };
-      if (!machine || conversations === null) {
+      if (!effectiveMachine || conversations === null) {
         updateWait({ message, until: pageClock().now() + FIRST_SEND_TIMEOUT_MS, phase: 'waiting' });
         return;
       }
@@ -378,7 +385,7 @@ const HomeComposer = ({
         return;
       }
       if (queueWhenSilent && onQueued) {
-        queueFirst(machine, onQueued, message);
+        queueFirst(effectiveMachine, message.background ? noChat : onQueued, message);
         return;
       }
       const first = message.first;
@@ -395,11 +402,19 @@ const HomeComposer = ({
       if (signIn) return;
       setCreating(true);
       if (choice) rememberChoice(choice);
-      const on = machine;
+      const on = effectiveMachine;
       // The chat's screen opens now, with its first message and the agent starting; the machine's answer gives it its id.
-      const key = onStarting ? beginStartingChat(hasFirst ? written.trim() : '') : null;
+      const key =
+        onStarting && !message.background ? beginStartingChat(hasFirst ? written.trim() : '') : null;
       if (key && onStarting) onStarting(key);
-      const opened = (id: ConvId) => (key ? startingChatMade(key, id) : onCreated(id));
+      const opened = (id: ConvId) => {
+        if (key) startingChatMade(key, id);
+        else if (message.background)
+          toast(t('next.sidebar.inbox.started'), {
+            action: { label: t('next.sidebar.inbox.open'), onClick: () => onCreated(id) },
+          });
+        else onCreated(id);
+      };
       const failed = () => {
         setCreating(false);
         if (key) startingChatFailed(key);
@@ -434,18 +449,22 @@ const HomeComposer = ({
       // GitHub #112: a file attached under a hub is in the hub's store (hub:<sha>); the machine that makes the chat
       // takes its copy from there, so it does not matter which machine the chat lands on.
       function send(target: MachineId, place: NewConversation['where']) {
+        // Harnessly Desktop: the browser of this computer goes with the prompt (lib/native/local-browser.ts).
+        const firstOut = first.text.trim()
+          ? { ...first, text: withLocalBrowser(target, null, first.text) }
+          : first;
         if (choice && companions.length > 0 && !talk) {
           // One chat on each model, each in a worktree of its own, grouped under the prompt.
           const launch = { id: uuidv7(), prompt: launchPrompt(written) };
           const started = [choice, ...companions].map((pick) =>
-            createConversation(target, {
+            createConversation(machineFor(pick) ?? target, {
               where: place,
               provider: pick.provider,
               ...(pick.profile ? { profile: pick.profile } : {}),
               model: pick.model
                 ? launchModel({ ...pick, model: pick.model, permission: choice.permission ?? null })
                 : null,
-              first,
+              first: firstOut,
               launch,
               worktree: true,
             }),
@@ -481,7 +500,7 @@ const HomeComposer = ({
           provider: choice?.provider ?? 'claude',
           ...(choice?.profile ? { profile: choice.profile } : {}),
           model: choice?.model ? launchModel({ ...choice, model: choice.model }) : null,
-          ...(hasFirst ? { first } : {}),
+          ...(hasFirst ? { first: firstOut } : {}),
         });
         void created.done.then((st) => {
           if (st.k === 'failed') {
@@ -504,7 +523,8 @@ const HomeComposer = ({
       }
     },
     [
-      machine,
+      effectiveMachine,
+      machineFor,
       intent,
       adminOnly,
       creating,
@@ -639,7 +659,8 @@ const HomeComposer = ({
             value={sendWait?.message.text ?? text}
             onChange={editText}
             onSubmit={submitCurrent}
-            sending={isWaiting}
+            onBackgroundSubmit={backgroundEnabled && !plainTalk ? () => onSubmit(undefined, true) : undefined}
+            sending={isWaiting || (backgroundEnabled && creating)}
             sendStatus={isWaiting ? t('next.newChat.waitingToSend') : undefined}
             automation={
               plainTalk || (adminOnly && !intent)

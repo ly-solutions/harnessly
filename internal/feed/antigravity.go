@@ -94,6 +94,23 @@ func (b *builder) settleAntigravityTools(s *step, turnEnded bool) {
 	}
 }
 
+// antigravityAnswerText extracts the user's reply from Antigravity's GENERIC result for ask_question.
+// Antigravity writes "Duration: ...\nA1: <answer>" (or "A1: ...\nA2: ..." for multi-question calls).
+func antigravityAnswerText(stdout string) string {
+	text := strings.TrimSpace(strings.ReplaceAll(stdout, "\r\n", "\n"))
+	if strings.HasPrefix(text, "Duration:") {
+		if _, rest, ok := strings.Cut(text, "\n"); ok {
+			text = strings.TrimSpace(rest)
+		} else {
+			return ""
+		}
+	}
+	if strings.HasPrefix(text, "A1: ") && !strings.Contains(text, "\nA2: ") {
+		text = strings.TrimSpace(strings.TrimPrefix(text, "A1: "))
+	}
+	return text
+}
+
 // antigravityResult attaches a native GENERIC tool response to the earliest tool call in the open turn without output
 // yet (Antigravity emits responses in call order), avoiding orphan "antigravity-result" cards and stopping spinners.
 func (b *builder) antigravityResult(s *step, o *jsvalue.Object, id string, at wire.Ms, offset int64) {
@@ -120,6 +137,30 @@ func (b *builder) antigravityResult(s *step, o *jsvalue.Object, id string, at wi
 			e := b.entries[i]
 			if e.T != wire.EntryTool || e.Tool == "output" || e.Output != nil || (e.Images != nil && e.Images.State != imagecard.Drawing) || e.OK != nil {
 				continue
+			}
+			if e.Tool == "AskUserQuestion" {
+				e.OK = okOf(!antigravityResultFailed(stdout))
+				e.Rev++
+				b.entries[i] = e
+				s.updated = append(s.updated, i)
+				if gid, has := b.gates[e.ToolUseID]; has {
+					delete(b.gates, e.ToolUseID)
+					s.signals = append(s.signals, Signal{K: SignalGateResolved, EntryID: e.ID, GateID: gid, Offset: offset, At: at})
+				}
+				if answer := antigravityAnswerText(stdout); answer != "" {
+					// Antigravity records the user's answer to ask_question as a GENERIC step instead of USER_INPUT.
+					// Close the previous turn so the agent's question stays visible and open a new turn for the reply.
+					b.endTurn(s, at, wire.TurnDone)
+					b.late = nil
+					b.openTurn(s, id, at)
+					b.open.sure = true
+					b.push(s, wire.Entry{ID: id, At: at, Rev: 1, T: wire.EntryUser, Text: answer}, offset)
+					s.signals = append(s.signals,
+						Signal{K: SignalTurnOpened, EntryID: id, TurnID: id, Offset: offset, At: at},
+						Signal{K: SignalUser, EntryID: id, TurnID: id, Offset: offset, At: at},
+					)
+				}
+				return
 			}
 			if stdout != "" {
 				e.Output = b.output(e.ID, stdout)

@@ -1,6 +1,9 @@
 package orgs
 
 import (
+	"bytes"
+	"encoding/base64"
+	"image/png"
 	"net/url"
 	"regexp"
 	"slices"
@@ -78,7 +81,34 @@ func cleanOrigin(raw, field, what string) (string, error) {
 	return u.Scheme + "://" + strings.ToLower(u.Host), nil
 }
 
-// sameLinks says whether two settings name the same things.
+// markMax bounds the logo's address: it travels in every machine's list and in the head of every page.
+const markMax = 64 << 10
+
+const markPrefix = "data:image/png;base64,"
+
+// cleanMark checks the organization's logo: a PNG of at most 512×512 as a data: address, as the settings page makes it
+// of the picked file. No other address is taken: a page would ask someone else's server for it, and an SVG may carry
+// more than a picture. "" takes the logo off.
+func cleanMark(raw string) (string, error) {
+	if raw == "" {
+		return "", nil
+	}
+	body, ok := strings.CutPrefix(raw, markPrefix)
+	if !ok || len(raw) > markMax {
+		return "", httpx.Invalid("mark", "Логотип — картинка PNG не больше 48 КБ")
+	}
+	img, err := base64.StdEncoding.DecodeString(body)
+	if err != nil {
+		return "", httpx.Invalid("mark", "Логотип не читается как картинка PNG")
+	}
+	c, err := png.DecodeConfig(bytes.NewReader(img))
+	if err != nil || c.Width > 512 || c.Height > 512 {
+		return "", httpx.Invalid("mark", "Логотип — картинка PNG не больше 512×512")
+	}
+	return markPrefix + base64.StdEncoding.EncodeToString(img), nil
+}
+
+// sameLinks says whether two settings name the same things (the logo apart).
 func sameLinks(a, b hubproto.LinkSettings) bool {
 	return a.StandDomain == b.StandDomain && a.TrackerURL == b.TrackerURL && a.ArtifactsURL == b.ArtifactsURL &&
 		a.BoardsURL == b.BoardsURL && slices.Equal(a.GitLabHosts, b.GitLabHosts)

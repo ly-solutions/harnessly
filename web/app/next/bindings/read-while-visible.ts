@@ -72,15 +72,24 @@ export const useReadWhileVisible = (conv: Conversation | null): void => {
   }, [visible, machine, id, upTo]);
 };
 
-/** A design's chat shows its feed: docked and not folded, or in its window. The island shows only the agent's last line. */
-export const stageFeedShown = (stage: Pick<ISiteStage, 'mode' | 'folded'>): boolean =>
-  stage.mode === 'float' || (stage.mode === 'chat' && stage.folded !== true);
+/**
+ * A design's chat shows what its agent finished: docked and not folded, in its window, or as the island, whose field
+ * carries the agent's last answer and «Готово» (a board's or a document's chat stands so by default). The island made
+ * a pill shows nothing of the answer, nor does the docked chat folded to nothing.
+ */
+export const stageFeedShown = (stage: Pick<ISiteStage, 'mode' | 'folded' | 'min'>): boolean =>
+  stage.mode === 'float' ||
+  (stage.mode === 'chat' && stage.folded !== true) ||
+  (stage.mode === 'island' && stage.min !== true);
 
 /**
  * The chat beside a design (Sinopia's page, a kit, an app's document) is read while its feed is on screen, as a chat on
  * its own page is. `on` false: the stage is not the one on screen (a design in a chat's pane: that chat is read).
  */
-export const useStageRead = (stage: Pick<ISiteStage, 'conv' | 'mode' | 'folded'> | null, on = true): void => {
+export const useStageRead = (
+  stage: Pick<ISiteStage, 'conv' | 'mode' | 'folded' | 'min'> | null,
+  on = true,
+): void => {
   const conv = useConversation(on && stage && stageFeedShown(stage) ? (stage.conv ?? null) : null);
   useReadWhileVisible(conv ?? null);
 };

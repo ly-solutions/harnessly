@@ -546,8 +546,11 @@ const User = ({ onPick }: { onPick: () => void }) => {
   );
 };
 
-/** The logo of the board: the dark square with «h» and the lime dot. */
-const Logo = () => (
+/** The organization's logo, else harnessly's: the dark square with «h» and the lime dot. */
+export const Logo = ({ mark }: { mark?: string }) =>
+  mark ? <img className="hx-logo" src={mark} alt="" /> : <HarnesslyLogo />;
+
+const HarnesslyLogo = () => (
   <svg className="hx-logo" viewBox="0 0 1024 1024" aria-hidden="true">
     <rect width="1024" height="1024" rx="224" fill="#0B0D10" />
     <path
@@ -581,7 +584,7 @@ export const HxShell = ({ children }: { children: ReactNode }) => {
             <aside className="hx-sidebar hd-side">
               <div className="hx-brand">
                 <span className="hx-brand__mark hx-brand__mark--logo">
-                  <Logo />
+                  <Logo mark={shell.org.markUrl} />
                 </span>
                 <span className="hx-brand__name">harnessly</span>
                 <span className="hx-spacer" />

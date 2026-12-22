@@ -198,6 +198,8 @@ func (a *api) conversations(c *call, opusFirst bool) {
 		}
 		model, _ := c.field("model")
 		effort, _ := c.field("effort")
+		fb, _ := c.field("providerFallback")
+		providerFallback, _ := fb.(bool)
 		var choice *agents.Launch
 		var refusal string
 		if opusFirst {
@@ -206,6 +208,12 @@ func (a *api) conversations(c *call, opusFirst bool) {
 				return
 			}
 			choice, refusal = a.d.Agents.SelectOpusFirst()
+			if refusal != "" {
+				c.fail(http.StatusServiceUnavailable, refusal)
+				return
+			}
+		} else if providerFallback {
+			provider, choice, refusal = a.d.Agents.SelectPromptProvider()
 			if refusal != "" {
 				c.fail(http.StatusServiceUnavailable, refusal)
 				return

@@ -249,9 +249,11 @@ const TurnView = ({ item, open, machineName, handlers }: ITurnViewProps) => {
   // Once the turn's page has loaded, what it holds is all there is: a turn whose steps loaded empty has nothing to
   // unfold (no «0 actions» header over a skeleton that never fills), and a partial one is not asked for again.
   const [loaded, setLoaded] = useState(false);
+  const syncing = item.settled === true && turn.durationMs === null;
   // The answer is drawn under the work, not in it: a turn whose only step is its answer has no work to unfold.
   const unshown = turn.stepCount - (item.woke ? 1 : 0) - (item.answer ? 1 : 0);
-  const hasWork = live ? (steps?.length ?? 0) > 0 : (unshown > 0 && !loaded) || worked.length > 0;
+  const hasWork =
+    syncing || (live ? (steps?.length ?? 0) > 0 : (unshown > 0 && !loaded) || worked.length > 0);
   const toggle = () => handlers.onToggle(turn.id);
   // Steps load whenever the turn is unfolded without them all: by a tap, or open from the start (the last turn).
   const { onLoadSteps } = handlers;
@@ -267,14 +269,29 @@ const TurnView = ({ item, open, machineName, handlers }: ITurnViewProps) => {
     };
   }, [needSteps, onLoadSteps, turn.id]);
   let label = '';
-  if (!live && turn.toolCount === 0) label = t('next.work.thought', { time: duration(turn.durationMs ?? 0) });
-  else if (!live) {
+  if (!live && !syncing && turn.toolCount === 0)
+    label = t('next.work.thought', { time: duration(turn.durationMs ?? 0) });
+  else if (!live && !syncing) {
     label = t('next.work.folded', {
       time: duration(turn.durationMs ?? 0),
       actions: plural(turn.toolCount, 'next.work.actions'),
     });
   }
-  const folded = (
+  const folded = syncing ? (
+    <div className="hx-work__sync" role="status">
+      <div className="hx-work__sync-head">
+        <Spinner />
+        <span>{t('next.work.syncing')}</span>
+      </div>
+      {!item.answer && (
+        <div className="hx-work__sync-sk" aria-hidden="true">
+          <Skeleton />
+          <Skeleton />
+          <Skeleton />
+        </div>
+      )}
+    </div>
+  ) : (
     <button type="button" className="hx-work__head" aria-expanded={expanded} onClick={toggle}>
       <span>{label}</span>
       <Icon name="chevron-right" size="sm" className="hx-work__chev" />

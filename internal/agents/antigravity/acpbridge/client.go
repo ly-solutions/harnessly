@@ -31,6 +31,11 @@ type Sink interface {
 	Lost(conv string)
 }
 
+// LiveNowSink is optionally implemented by a Sink to receive live ACP progress before the transcript flushes.
+type LiveNowSink interface {
+	LiveNow(conv string, n LiveNow)
+}
+
 // Manager keeps the connections to the bridges of the chats, one socket per conversation in Dir.
 type Manager struct {
 	Dir  string
@@ -287,6 +292,12 @@ func (c *Conn) event(e Event) {
 	case "state":
 		if e.State != nil {
 			c.sink.State(c.conv, *e.State)
+		}
+	case "now":
+		if e.Now != nil {
+			if ns, ok := c.sink.(LiveNowSink); ok {
+				ns.LiveNow(c.conv, *e.Now)
+			}
 		}
 	case "permission":
 		if e.Permission == nil {

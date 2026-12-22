@@ -138,6 +138,9 @@ func TestReadInputLine(t *testing.T) {
 		{"dim cleared before the text", "❯ \x1b[2m\x1b[22mtyped", "typed", true},
 		{"marker glued to text is no input line", "❯typed", "", false},
 		{"bare marker", "❯", "", true},
+		{"claude inverse cursor on dim placeholder", "❯ \x1b[7mR\x1b[27m\x1b[2mesend your message to try again\x1b[0m", "", true},
+		{"claude resend placeholder without dim", "❯ \x1b[38;5;244mResend your message to try again\x1b[39m", "", true},
+		{"inverse cursor on real user draft", "❯ \x1b[7mh\x1b[27mello", "hello", true},
 	}
 	for _, c := range cases {
 		got, ok := ReadInputLine(c.text)

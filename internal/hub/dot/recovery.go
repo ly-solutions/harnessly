@@ -91,10 +91,19 @@ func scopedRun(r WorkerRun) bool {
 	return r.TriggerKind == triggerRoutine || r.TriggerKind == TriggerWake && strings.HasPrefix(r.DedupeKey, "watcher:")
 }
 
-// Called exclusively by the start RPC's typed negative acknowledgement, never
-// by HandleReport. An absent conversation ID on its own proves nothing.
+func isScopedPreflightCode(code string) bool {
+	switch code {
+	case "no_login", "model_unavailable", "quota", "rate_limit", "busy", "provider_off", "source_unavailable":
+		return true
+	}
+	return false
+}
+
+// Called exclusively by the start RPC's typed negative acknowledgement (or a
+// pre-dispatch failure before Links.Do), never by HandleReport. An absent
+// conversation ID on its own proves nothing.
 func (s *Service) retryScopedPreflight(ctx context.Context, r WorkerRun, hash, code string) (bool, error) {
-	if !scopedRun(r) || (code != "no_login" && code != "model_unavailable") {
+	if !scopedRun(r) || !isScopedPreflightCode(code) {
 		return false, nil
 	}
 	return s.transitionScoped(ctx, r, RunRunning, hash, code, 0, true, true, nil)
@@ -135,13 +144,13 @@ func (s *Service) transitionScoped(ctx context.Context, r WorkerRun, status, has
 				step = "report_rejected"
 			}
 			reason = "worker_failed"
-			if workerRetryCode(code) == code && code != "" || code == "report_rejected" || code == "no_ready_machine" {
+			if workerRetryCode(code) == code && code != "" || code == "report_rejected" || code == "no_ready_machine" || code == "busy" || code == "provider_off" {
 				reason = code
 			}
 			if (retry || status == RunQueued && code == "no_ready_machine") && retries < 2 {
 				state = "retry_wait"
 				due = now.Add(max(minimum, time.Minute<<retries)).UnixMilli()
-				if beforeStart && negativeStartAck {
+				if beforeStart && negativeStartAck && (isRouteError(code) || code == "provider_off") {
 					due = now.UnixMilli()
 				}
 			}

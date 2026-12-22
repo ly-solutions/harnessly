@@ -515,7 +515,7 @@ func (c *conv) answer(device string, m wire.AnswerCmd, now time.Time) wire.CmdRe
 	if c.rec.Provider == wire.ProviderAntigravity {
 		if m.ChatAbout {
 			c.setGateState(g, wire.GateState{K: wire.GateStateClosed, At: ms(now), Reason: wire.ClosedChatAbout}, now)
-			c.input(agentstate.Input{K: agentstate.GateResolved}, now)
+			c.input(agentstate.Input{K: agentstate.GateResolved, TurnEnded: true}, now)
 			return wire.Accepted(wire.ConvChannel(c.rec.ID), c.convSeq())
 		}
 		if _, _, code := answerKeys(g.q.Items, m.Answers); code != "" {
@@ -523,9 +523,15 @@ func (c *conv) answer(device string, m wire.AnswerCmd, now time.Time) wire.CmdRe
 		}
 		text := formatQuestionAnswers(g.q.Items, m.Answers)
 		c.setGateState(g, wire.GateState{K: wire.GateStateAnswered, At: ms(now), ByDevice: device}, now)
-		c.input(agentstate.Input{K: agentstate.GateResolved}, now)
+		c.input(agentstate.Input{K: agentstate.GateResolved, TurnEnded: true}, now)
 		if text != "" {
-			return c.send(wire.SendCmd{OpID: m.OpID, Text: text}, now)
+			cid := m.OpID
+			if cid == "" {
+				cid = g.id()
+			}
+			if res := c.send(wire.SendCmd{OpID: m.OpID, ClientID: cid, Text: text, Mode: wire.ModeQueue, Kind: wire.KindPrompt}, now); res.R == wire.ResultRefused {
+				return res
+			}
 		}
 		return wire.Accepted(wire.ConvChannel(c.rec.ID), c.convSeq())
 	}

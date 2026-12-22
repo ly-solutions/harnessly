@@ -119,6 +119,7 @@ describe('v2 closed lists', () => {
     CompactionPhase: v2.COMPACTION_PHASES,
     Op: v2.OPS,
     PromoteTo: v2.PROMOTE_TOS,
+    ProjectChats: v2.PROJECT_CHATS,
     ResultKind: v2.RESULT_KINDS,
     RefuseCode: v2.REFUSE_CODES,
     RetryableRefuseCode: v2.RETRYABLE_REFUSE_CODES,
@@ -579,7 +580,7 @@ describe('backend profiles', () => {
   });
   it('asks for the cap', () => {
     expect(v2.CAPS_QUERY).toBe(
-      'caps=delegation,workflows,profiles,msgstatus,links,appssync,machineinfo,antigravity,runsin,designkey',
+      'caps=delegation,workflows,profiles,msgstatus,links,appssync,machineinfo,antigravity,runsin,designkey,projectremoved',
     );
   });
 });

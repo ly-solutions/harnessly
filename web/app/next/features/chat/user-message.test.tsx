@@ -58,7 +58,7 @@ describe('UserMessage of a steer', () => {
 
   it('shows delivery without a queue spinner while waiting for the transcript', () => {
     show(steer({ k: 'accepted', entryId: null }, true));
-    expect(screen.getByText('Delivered to the agent')).toBeTruthy();
+    expect(screen.getByText('Delivered · waiting for the agent’s next step')).toBeTruthy();
     expect(document.querySelector('.hx-msg-user__state .hx-spin')).toBeNull();
     expect(screen.queryByText('Read by the agent mid-turn')).toBeNull();
   });

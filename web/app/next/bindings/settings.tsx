@@ -4,6 +4,7 @@
 // System: Virtual machines (with per-machine health & tools page), Advanced (Beta, Review, Extensions, Updates, Dev, Sandbox, Help, Account).
 import { useEffect, useState } from 'react';
 import { BrowserPage } from '@/next/bindings/settings-browser';
+import { mergedSettingsAgents, providerMachineOf } from '@/next/features/composer/fleet-agents';
 import {
   AgentPage,
   agentMarkOfExtProvider,
@@ -33,6 +34,7 @@ import { smartKey } from '@/next/features/settings/smart-section';
 import SettingsAgent from '@/next/bindings/settings-agent';
 import { TakesPage } from '@/next/bindings/settings-takes';
 import { useHasExtensions } from '@/next/features/app-views/slot-pages';
+import DesktopSection, { useDesktopShell } from '@/next/features/settings/desktop-section';
 import { ThemesSubPage } from '@/next/features/settings/interface-page';
 import SettingsShell, {
   parentSectionOf,
@@ -43,7 +45,7 @@ import type { MachineId } from '@/next/protocol/v2';
 import { goTo, ROUTE, type SettingsSection } from '@/next/routes/routes';
 import { DEFAULT_SETTINGS, useMe } from '@/next/stores/me';
 import { TELEGRAM_BOTS_ID } from '@/next/stores/push-offer';
-import { useMachine, useMachines } from '@/next/stores/machines';
+import { useMachines } from '@/next/stores/machines';
 import { useSettingsBundle } from '@/next/stores/settings-bundle';
 import Icon from '@/next/ui/icon';
 import usePendingList from '@/next/ui/use-pending-list';
@@ -63,6 +65,8 @@ const useClock = () => {
   }, []);
   return now;
 };
+
+const HIDDEN_OUTSIDE_DESKTOP: readonly SettingsSection[] = ['desktop'];
 
 const SubBack = ({ label, onBack }: { label: string; onBack: () => void }) => (
   <button type="button" className="hx-set__subback" onClick={onBack}>
@@ -101,7 +105,6 @@ const SettingsScreen = ({
   const active: SettingsSection = section ?? 'models';
   // Hydrates all Settings data in one hub round-trip (instant from hub DB + IndexedDB).
   useSettingsBundle(machine);
-  const view = useMachine(machine);
   const machines = useMachines();
   const me = useMe();
   const now = useClock();
@@ -109,20 +112,33 @@ const SettingsScreen = ({
   const changes = useSettingChanges(machine, now);
   const hasExtensions = useHasExtensions(machine);
   const phone = usePhone();
-  const antigravity = view?.machine.agents.find((agent) => agent.provider === 'antigravity');
-  const pages = useAgentPages(machine, {
-    claude: active === 'claude' || active === 'models' || active === 'env',
-    codex: active === 'codex' || active === 'models' || active === 'env',
-    antigravity: antigravity?.status === 'ready' && active === 'antigravity',
-  });
+  // «Приложение» is Harnessly Desktop's own: a browser (and the page until the shell answers) does not list it.
+  const desktop = useDesktopShell();
+  const claudeTarget = providerMachineOf('claude', machine, machines);
+  const codexTarget = providerMachineOf('codex', machine, machines);
+  const antigravityTarget = providerMachineOf('antigravity', machine, machines);
+  const targetOf = (provider: (typeof PROVIDER_LIST)[number]) =>
+    provider === 'claude' ? claudeTarget : provider === 'codex' ? codexTarget : antigravityTarget;
+  const antigravity = antigravityTarget.agent;
+  const pages = useAgentPages(
+    {
+      claude: claudeTarget.machine,
+      codex: codexTarget.machine,
+      antigravity: antigravityTarget.machine,
+    },
+    {
+      claude: active === 'claude' || active === 'models' || active === 'env',
+      codex: active === 'codex' || active === 'models' || active === 'env',
+      antigravity: antigravity?.status === 'ready' && active === 'antigravity',
+    },
+  );
   const extProviders = useConnectedExtProviders(
     machine,
     parentSectionOf(active) === 'models' || section === null,
   );
 
-  const machineName = view?.machine.name ?? machine;
-  const modelsOf = (provider: (typeof PROVIDER_LIST)[number]) =>
-    view?.machine.agents.find((agent) => agent.provider === provider)?.models ?? [];
+  const modelsOf = (provider: (typeof PROVIDER_LIST)[number]) => targetOf(provider).agent?.models ?? [];
+  const fleetAgents = mergedSettingsAgents(machine, machines);
 
   const settings = me.k === 'ready' ? me.me.settings : DEFAULT_SETTINGS;
 
@@ -244,7 +260,7 @@ const SettingsScreen = ({
     body = (
       <ModelsPage
         machine={machine}
-        agents={view?.machine.agents ?? []}
+        agents={fleetAgents}
         extProviders={extProviders}
         item={item}
         dayStartHour={settings.dayStartHour}
@@ -262,21 +278,22 @@ const SettingsScreen = ({
         onOpenItem={(nextItem) => openSection('models', nextItem)}
       />
     );
-  else if (active === 'claude' || active === 'codex' || active === 'antigravity')
+  else if (active === 'claude' || active === 'codex' || active === 'antigravity') {
+    const providerTarget = targetOf(active);
     body = (
       <AgentPage
-        key={active}
-        machine={machine}
+        key={`${active}:${providerTarget.machine}`}
+        machine={providerTarget.machine}
         provider={active}
         handle={pages[active]}
-        machineName={machineName}
+        machineName={providerTarget.name}
         models={modelsOf(active)}
         pending={pending}
-        agent={view?.machine.agents.find((a) => a.provider === active)}
+        agent={providerTarget.agent}
         antigravity={antigravity}
       />
     );
-  else if (active === 'smart')
+  } else if (active === 'smart')
     body = (
       <SmartPage
         machine={machine}
@@ -343,6 +360,7 @@ const SettingsScreen = ({
         <AsksSettingsPage machine={machine} />
       </>
     );
+  else if (active === 'desktop') body = <DesktopSection />;
   else if (active === 'hosts')
     body = (
       <HostsSettingsPage
@@ -366,6 +384,7 @@ const SettingsScreen = ({
       pageOpen={section !== null}
       title={pageTitle}
       hideTitle={active === 'hosts' && pageTitle !== undefined}
+      hidden={desktop ? undefined : HIDDEN_OUTSIDE_DESKTOP}
       changed={changedSections}
       modelKids={modelKids}
       hostKids={hostKids}

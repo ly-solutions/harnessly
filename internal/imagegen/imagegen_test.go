@@ -299,7 +299,7 @@ func TestAProviderOrModelGoesToTheMediaProviderAndCodexStaysTheDefault(t *testin
 		t.Errorf("answer %q", text)
 	}
 	out = tools.Call(context.Background(), ToolGenerate, jsvalue.NewObject("prompt", "a dog", "model", "soul", "source", "/a.png"))
-	if text := toolText(out); !strings.Contains(text, "changed by Codex only") {
+	if text := toolText(out); !strings.Contains(text, "changed by Codex or Antigravity only") {
 		t.Errorf("answer %q", text)
 	}
 }

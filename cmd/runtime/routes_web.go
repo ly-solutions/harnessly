@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"reflect"
 	"strings"
 
 	"github.com/ly-solutions/harnessly/internal/agent"
@@ -26,9 +27,9 @@ type webConfig struct {
 	meta      string
 	pc        pageConfig
 	connHosts func() []string
-	// name and mark are the product name and the URL of its mark (RUNTIME_APP_NAME, RUNTIME_APP_MARK_URL) for the
-	// browser's own tags: the tab icon and the name an installed app takes.
-	name, mark string
+	// name is the product name (RUNTIME_APP_NAME) for the browser's own tags: the title and the name an installed app
+	// takes. The tab icon is appMark, read on every load.
+	name string
 	// static keeps the tags and gzipped copies of the page's files.
 	static webstatic.Cache
 }
@@ -61,9 +62,6 @@ func newWebConfig(files fs.FS) *webConfig {
 	base := appBase()
 	pc := pageConfigFromEnv()
 	c := &webConfig{files: files, base: base, api: base, meta: pageConfigMeta(pc), pc: pc, name: pc.ProductName}
-	if pc.MarkURL != nil {
-		c.mark = *pc.MarkURL
-	}
 	return c
 }
 
@@ -192,17 +190,21 @@ func (c *webConfig) page() ([]byte, error) {
 	raw = bytes.Replace(raw, []byte(`<meta name="platform-api" content="/api/platform" />`),
 		[]byte(`<meta name="platform-api" content="`+html.EscapeString(platformAPI)+`" />`), 1)
 	meta := c.meta
-	if c.connHosts != nil {
+	mark := appMark() // the organization may have changed it since the start (hub_links.go)
+	if own := optional(mark); c.connHosts != nil || !reflect.DeepEqual(own, c.pc.MarkURL) {
 		pc := c.pc
-		pc.ConnectionHosts = list(c.connHosts())
+		pc.MarkURL = own
+		if c.connHosts != nil {
+			pc.ConnectionHosts = list(c.connHosts())
+		}
 		meta = pageConfigMeta(pc)
 	}
 	if meta != "" {
 		raw = bytes.Replace(raw, []byte(`<meta name="hl-config" content="{}" />`), []byte(`<meta name="hl-config" content="`+meta+`" />`), 1)
 	}
-	if c.mark != "" {
+	if mark != "" {
 		raw = bytes.Replace(raw, []byte(`<link rel="icon" href="./logo.svg" type="image/svg+xml" />`),
-			[]byte(`<link rel="icon" href="`+html.EscapeString(c.mark)+`" />`), 1)
+			[]byte(`<link rel="icon" href="`+html.EscapeString(mark)+`" />`), 1)
 	}
 	if c.name != "" {
 		name := html.EscapeString(c.name)

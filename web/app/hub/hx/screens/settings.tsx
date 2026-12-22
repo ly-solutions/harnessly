@@ -12,6 +12,7 @@ import { kept } from '../../org/hooks';
 import { Picker } from '../picker';
 import { Titles } from '../shell';
 import { LinksSection } from './links-section';
+import { MarkSection } from './mark-section';
 
 const CapabilitiesPanel = lazy(() =>
   import('./capabilities').then((m) => ({ default: m.CapabilitiesPanel })),
@@ -309,6 +310,7 @@ const Screen = () => {
             </p>
           )}
           <DesignProjects />
+          <MarkSection />
           <LinksSection />
         </div>
       )}

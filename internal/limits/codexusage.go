@@ -126,20 +126,24 @@ func PollCodexUsageOnce(ctx context.Context, login CodexLogin, client *http.Clie
 		client = http.DefaultClient
 	}
 	now := clock()
-	data, failure := fetchCodexUsage(ctx, login, client, url, now)
+	data, failure, rejected := fetchCodexUsage(ctx, login, client, url, now)
 	if data == nil {
-		data = Data{"ts": now, "five_hour": nil, "seven_day": nil, "codexbarError": map[string]any{"message": "Codex: " + failure, "at": now}}
+		errObj := map[string]any{"message": "Codex: " + failure, "at": now}
+		if rejected {
+			errObj["rejected"] = true
+		}
+		data = Data{"ts": now, "five_hour": nil, "seven_day": nil, "codexbarError": errObj}
 	}
 	_, err := cache.Write("codex", data)
 	return data, err
 }
 
-func fetchCodexUsage(ctx context.Context, login CodexLogin, client *http.Client, url string, now float64) (Data, string) {
+func fetchCodexUsage(ctx context.Context, login CodexLogin, client *http.Client, url string, now float64) (Data, string, bool) {
 	ctx, cancel := context.WithTimeout(ctx, codexUsageTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return nil, Sanitize(err.Error())
+		return nil, Sanitize(err.Error()), false
 	}
 	req.Header.Set("Authorization", "Bearer "+login.AccessToken)
 	if login.AccountID != "" {
@@ -149,27 +153,27 @@ func fetchCodexUsage(ctx context.Context, login CodexLogin, client *http.Client,
 	res, err := client.Do(req)
 	if err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return nil, "The operation was aborted due to timeout"
+			return nil, "The operation was aborted due to timeout", false
 		}
-		return nil, "fetch failed"
+		return nil, "fetch failed", false
 	}
 	defer res.Body.Close()
 	if res.StatusCode < 200 || res.StatusCode > 299 {
 		if res.StatusCode == http.StatusUnauthorized {
-			return nil, locale.Pick("the Codex sign-in has expired: open Codex on the machine", "вход Codex истёк, откройте Codex на машине")
+			return nil, locale.Pick("the Codex sign-in has expired: open Codex on the machine", "вход Codex истёк, откройте Codex на машине"), true
 		}
-		return nil, "HTTP " + strconv.Itoa(res.StatusCode)
+		return nil, "HTTP " + strconv.Itoa(res.StatusCode), res.StatusCode == http.StatusForbidden
 	}
 	raw, err := io.ReadAll(res.Body)
 	if err != nil {
-		return nil, Sanitize(err.Error())
+		return nil, Sanitize(err.Error()), false
 	}
 	var body any
 	if err := json.Unmarshal(raw, &body); err != nil {
-		return nil, Sanitize(strings.TrimPrefix(err.Error(), "json: "))
+		return nil, Sanitize(strings.TrimPrefix(err.Error(), "json: ")), false
 	}
 	if data := ParseCodexUsage(body, now); data != nil {
-		return data, ""
+		return data, "", false
 	}
-	return nil, locale.Pick("the answer has no limit windows", "в ответе нет окон лимита")
+	return nil, locale.Pick("the answer has no limit windows", "в ответе нет окон лимита"), false
 }

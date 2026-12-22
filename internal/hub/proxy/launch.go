@@ -110,12 +110,21 @@ func (s *Service) launch(w http.ResponseWriter, r *http.Request, opusFirst bool)
 		return err
 	}
 	b.Person = strings.ToLower(strings.TrimSpace(b.Person))
-	if b.Provider == "" {
+	rawProvider := strings.ToLower(strings.TrimSpace(b.Provider))
+	providerFallback := !opusFirst && (rawProvider == "" || rawProvider == "auto")
+	switch rawProvider {
+	case "":
 		b.Provider = "claude"
+	case "auto":
+		if !opusFirst {
+			b.Provider = "claude"
+		}
+	default:
+		b.Provider = rawProvider
 	}
 	if b.Person == "" || strings.TrimSpace(b.Prompt) == "" || len(b.Prompt) > maxLaunchText ||
-		(b.Provider != "claude" && b.Provider != "codex") || (b.MachineID != "" && !machineID.MatchString(b.MachineID)) {
-		return &launchErr{status: http.StatusBadRequest, code: "invalid_request", msg: "Нужны person, prompt и provider claude или codex"}
+		(b.Provider != "claude" && b.Provider != "codex" && b.Provider != "antigravity") || (b.MachineID != "" && !machineID.MatchString(b.MachineID)) {
+		return &launchErr{status: http.StatusBadRequest, code: "invalid_request", msg: "Нужны person, prompt и provider claude, antigravity, codex или auto"}
 	}
 	if opusFirst && b.Provider != "claude" {
 		return &launchErr{status: http.StatusBadRequest, code: "invalid_request", msg: "Для opus-first нужен provider claude"}
@@ -145,7 +154,7 @@ func (s *Service) launch(w http.ResponseWriter, r *http.Request, opusFirst bool)
 	if s.switches == nil || !s.switches.On(r.Context(), launchSwitch, strings.ToLower(u.Email), m.ID) {
 		return &launchErr{status: http.StatusServiceUnavailable, code: "launch_off", msg: "Запуск через хаб для этого человека не включён"}
 	}
-	value, err := s.launchStart(r, u, m, b, opusFirst)
+	value, err := s.launchStart(r, u, m, b, opusFirst, providerFallback)
 	if err != nil {
 		return err
 	}
@@ -204,8 +213,11 @@ func (s *Service) launchMachine(ctx context.Context, u store.User, named string)
 
 // launchStart asks the machine's runtime to start the conversation as the person, over the session the workspace page
 // uses. The runtime's prefix of the platform API is read from the machine's own page.
-func (s *Service) launchStart(r *http.Request, u store.User, m store.Machine, b launchBody, opusFirst bool) (map[string]any, error) {
+func (s *Service) launchStart(r *http.Request, u store.User, m store.Machine, b launchBody, opusFirst, providerFallback bool) (map[string]any, error) {
 	payload := map[string]any{"provider": b.Provider, "prompt": b.Prompt}
+	if providerFallback {
+		payload["providerFallback"] = true
+	}
 	if b.WorkspaceID != nil {
 		payload["workspaceId"] = *b.WorkspaceID
 	}

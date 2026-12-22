@@ -1,9 +1,10 @@
 // «People» of the machine on screen: its asks from the shared list, a row opens the ask in a dialog that answers it
 // and leads to the asking agent's chat.
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { askActions } from '@/next/features/asks/ask-step';
 import { AskDialog, PeopleSection, peopleAsks } from '@/next/features/asks/people-section';
 import { useAsks } from '@/next/features/asks/store';
+import type { IAsk } from '@/next/features/asks/api';
 import type { MachineId } from '@/next/protocol/v2';
 import { goTo, ROUTE } from '@/next/routes/routes';
 
@@ -17,7 +18,21 @@ const useMinute = () => {
   return now;
 };
 
-export const PeopleBlock = ({ machine }: { machine: MachineId | null }) => {
+/** «People» as data, for a sidebar drawn elsewhere (Harnessly Desktop's shared sidebar): its rows open the dialog here. */
+export interface IPeopleShare {
+  asks: readonly IAsk[];
+  now: number;
+  onOpen: (id: string) => void;
+}
+
+export const PeopleBlock = ({
+  machine,
+  onShare,
+}: {
+  machine: MachineId | null;
+  /** The rows are drawn elsewhere: they go there as data, this draws the dialog alone. */
+  onShare?: (people: IPeopleShare) => void;
+}) => {
   const asks = useAsks(machine);
   const now = useMinute();
   const [open, setOpen] = useState(false);
@@ -38,16 +53,17 @@ export const PeopleBlock = ({ machine }: { machine: MachineId | null }) => {
             : undefined,
         )
       : null;
+  const rows = useMemo(() => peopleAsks(asks, now), [asks, now]);
+  const openAsk = useCallback((id: string) => {
+    setShown(id);
+    setOpen(true);
+  }, []);
+  useEffect(() => {
+    onShare?.({ asks: rows, now, onOpen: openAsk });
+  }, [onShare, rows, now, openAsk]);
   return (
     <>
-      <PeopleSection
-        asks={peopleAsks(asks, now)}
-        now={now}
-        onOpen={(id) => {
-          setShown(id);
-          setOpen(true);
-        }}
-      />
+      {!onShare && <PeopleSection asks={rows} now={now} onOpen={openAsk} />}
       <AskDialog ask={ask} open={open} actions={actions} onClose={close} />
     </>
   );
