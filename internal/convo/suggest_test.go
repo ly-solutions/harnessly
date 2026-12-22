@@ -170,6 +170,16 @@ func TestAnAnswerThatComesAfterThePersonWroteIsNoHint(t *testing.T) {
 	}
 }
 
+func TestADeletedChatAsksNoModel(t *testing.T) {
+	h := newHintRig(t)
+	h.suggest()
+	h.do(wire.ConversationDeleteCmd{OpID: h.uuid(), ID: h.id})
+	h.waited()
+	if len(h.asks) != 0 {
+		t.Fatalf("%+v", h.asks)
+	}
+}
+
 func TestHintsNobodyTakesAreMadeSeldom(t *testing.T) {
 	h := newHintRig(t)
 	for i := range 12 {

@@ -105,7 +105,7 @@ func (c *conv) suggest(turnID string, now time.Time) wire.CmdResult {
 // wrote nothing after it, and nothing is at work, asks or waits.
 func (c *conv) hintStands(turnID string) bool {
 	t := c.rec.LastTurn
-	if t == nil || t.ID != turnID || t.Status != wire.TurnDone || t.EndedAt == nil || c.lastWroteAt > *t.EndedAt {
+	if c.deletedAt != 0 || t == nil || t.ID != turnID || t.Status != wire.TurnDone || t.EndedAt == nil || c.lastWroteAt > *t.EndedAt {
 		return false
 	}
 	switch c.rec.State.K {
