@@ -42,6 +42,7 @@ import {
   withRemoved,
   withTimer,
   type ISideWidget,
+  type IsHere,
   type IWidgetPlace,
   type TBuiltinWidget,
 } from '@/next/features/widgets/model';
@@ -515,15 +516,11 @@ const SideWidgetsBinding = ({ machine, chat = null, onOpenChat }: ISideWidgetsBi
     }),
     [chat, found],
   );
-  const widgets = useMemo(
-    () =>
-      shownWidgets(
-        state,
-        found ? (app, view) => found.some((f) => f.app.id === app && f.view.id === view) : null,
-        place,
-      ),
-    [state, found, place],
+  const here = useMemo<IsHere>(
+    () => (found ? (app, view) => found.some((f) => f.app.id === app && f.view.id === view) : null),
+    [found],
   );
+  const widgets = useMemo(() => shownWidgets(state, here, place), [state, here, place]);
 
   const lookOf = useCallback(
     (w: ISideWidget): IWidgetLook => {
@@ -589,7 +586,7 @@ const SideWidgetsBinding = ({ machine, chat = null, onOpenChat }: ISideWidgetsBi
       title: t(`next.widgets.${kind}.title`),
       hint: t(`next.widgets.${kind}.hint`),
       icon: BUILTIN_ICON[kind],
-      onAdd: () => add(() => updateWidgets((s) => withAdded(s, kind))),
+      onAdd: () => add(() => updateWidgets((s) => withAdded(s, kind, undefined, here))),
     })),
     ...(found ?? [])
       .filter((f) => !widgets.some((x) => x.app === f.app.id && x.view === f.view.id))
@@ -608,7 +605,9 @@ const SideWidgetsBinding = ({ machine, chat = null, onOpenChat }: ISideWidgetsBi
             add(() =>
               saved && chat
                 ? updateWidgets((s) => withPinnedChat(s, saved.id, chat, place))
-                : updateWidgets((s) => withAdded(s, WIDGET_KIND.app, { app: f.app.id, view: f.view.id })),
+                : updateWidgets((s) =>
+                    withAdded(s, WIDGET_KIND.app, { app: f.app.id, view: f.view.id }, here),
+                  ),
             ),
         };
       }),

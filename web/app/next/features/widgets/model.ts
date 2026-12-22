@@ -69,8 +69,11 @@ export interface ISideWidgets {
 
 export const NO_WIDGETS: ISideWidgets = { items: [], seen: [] };
 
-/** The most widgets the stack holds, and the longest note. */
+/** The most widgets the stack holds: harnessly's own and those of the apps installed here (IsHere). */
 export const MAX_WIDGETS = 12;
+/** The most widgets saved: the stack's, and those of apps removed or installed on another machine only. */
+export const MAX_SAVED = 36;
+/** The longest note. */
 export const MAX_NOTE = 2000;
 const MAX_SEEN = 100;
 /** The most chats one widget is pinned to. */
@@ -117,7 +120,7 @@ export const parseWidgets = (raw: string | null): ISideWidgets => {
     const items: ISideWidget[] = [];
     for (const v of Array.isArray(saved.items) ? saved.items : []) {
       const item = readItem(v);
-      if (item && !items.some((x) => x.id === item.id) && items.length < MAX_WIDGETS) items.push(item);
+      if (item && !items.some((x) => x.id === item.id) && items.length < MAX_SAVED) items.push(item);
     }
     const seen = (Array.isArray(saved.seen) ? saved.seen : [])
       .filter((s): s is string => typeof s === 'string')
@@ -136,13 +139,37 @@ const freshId = (state: ISideWidgets, base: string): string => {
   for (let n = 2; ; n++) if (!taken.has(`${base}-${n}`)) return `${base}-${n}`;
 };
 
+/** Whether an app's widget is installed on this machine; null while the apps are not known yet. */
+export type IsHere = ((app: string, view: string) => boolean) | null;
+
+const isHere = (x: ISideWidget, here: IsHere): boolean =>
+  x.kind !== WIDGET_KIND.app || here === null || here(x.app ?? '', x.view ?? '');
+
+/**
+ * Whether the stack has no place left. A widget whose app is gone (an agent removed it when its job was done) stays saved,
+ * for the app may come back, but takes no place.
+ */
+const isFull = (state: ISideWidgets, here: IsHere): boolean =>
+  state.items.filter((x) => isHere(x, here)).length >= MAX_WIDGETS;
+
+/** The list with room for one more saved: the first widget whose app is gone is forgotten, as if never met. */
+const withRoom = (state: ISideWidgets, here: IsHere): ISideWidgets => {
+  if (state.items.length < MAX_SAVED) return state;
+  const gone = state.items.find((x) => !isHere(x, here));
+  if (!gone) return state;
+  const key = appWidgetKey(gone.app ?? '', gone.view ?? '');
+  return { items: state.items.filter((x) => x !== gone), seen: state.seen.filter((s) => s !== key) };
+};
+
 /** A widget added at the end; null when the stack is full. An app's widget, or one of ONCE, already there is not added twice. */
 export const withAdded = (
-  state: ISideWidgets,
+  saved: ISideWidgets,
   kind: TWidgetKind,
   app?: { app: string; view: string },
+  here: IsHere = null,
 ): ISideWidgets | null => {
-  if (state.items.length >= MAX_WIDGETS) return null;
+  if (isFull(saved, here)) return null;
+  const state = withRoom(saved, here);
   if (kind === WIDGET_KIND.app) {
     if (!app) return null;
     const key = appWidgetKey(app.app, app.view);
@@ -203,17 +230,22 @@ export const withMoved = (
 
 /**
  * The apps' widgets the stack meets for the first time (an agent made one with `harnessly widget create`) are added
- * at the end, once: one the person removed stays removed. null when there is nothing new.
+ * at the end, once: one the person removed stays removed. One the full stack has no place for is not met yet: it joins
+ * when there is room. null when there is nothing new.
  */
 export const withNewApps = (
   state: ISideWidgets,
   found: readonly { app: string; view: string }[],
 ): ISideWidgets | null => {
+  const keys = new Set(found.map((f) => appWidgetKey(f.app, f.view)));
+  const here = (app: string, view: string) => keys.has(appWidgetKey(app, view));
   let next = state;
   for (const f of found) {
     const key = appWidgetKey(f.app, f.view);
     if (next.seen.includes(key)) continue;
-    next = withAdded(next, WIDGET_KIND.app, f) ?? { ...next, seen: [...next.seen, key].slice(-MAX_SEEN) };
+    if (next.items.some((x) => x.app === f.app && x.view === f.view))
+      next = { ...next, seen: [...next.seen, key].slice(-MAX_SEEN) };
+    else next = withAdded(next, WIDGET_KIND.app, f, here) ?? next;
   }
   return next === state ? null : next;
 };
@@ -244,14 +276,9 @@ export const shownHere = (x: ISideWidget, place: IWidgetPlace): boolean => {
  */
 export const shownWidgets = (
   state: ISideWidgets,
-  installed: ((app: string, view: string) => boolean) | null,
+  installed: IsHere,
   place: IWidgetPlace = { chat: null, madeFor: () => undefined },
-): ISideWidget[] =>
-  state.items.filter(
-    (x) =>
-      shownHere(x, place) &&
-      (x.kind !== WIDGET_KIND.app || installed === null || installed(x.app ?? '', x.view ?? '')),
-  );
+): ISideWidget[] => state.items.filter((x) => shownHere(x, place) && isHere(x, installed));
 
 /** The widget shows in every chat (the person's word). */
 export const withAllChats = (state: ISideWidgets, id: string): ISideWidgets =>

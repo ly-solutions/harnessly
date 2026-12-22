@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  MAX_SAVED,
   MAX_WIDGETS,
   NO_WIDGETS,
   WIDGET_KIND,
@@ -21,6 +22,7 @@ import {
   withAllChats,
   withOnlyChat,
   withPinnedChat,
+  type ISideWidgets,
   type IWidgetPlace,
 } from '@/next/features/widgets/model';
 
@@ -82,6 +84,34 @@ describe('the widgets an agent makes (HRN-1511)', () => {
     expect(shownWidgets(s ?? NO_WIDGETS, () => false)).toEqual([]);
     // The apps not known yet (nothing kept, the machine still answering): the cards are drawn as placeholders.
     expect(shownWidgets(s ?? NO_WIDGETS, null).map((x) => x.kind)).toEqual(['app']);
+  });
+
+  const app = (name: string) => ({ app: `local.widget-${name}`, view: 'side' });
+  const apps = (n: number, from = 0) => Array.from({ length: n }, (_, i) => app(`job${from + i}`));
+  const names = (s: ISideWidgets) => s.items.map((x) => x.app?.replace('local.widget-', ''));
+
+  it('a widget an agent removed takes no place: the ones it makes after it still join', () => {
+    // An agent makes a widget for each job and removes it when the job is done: only the last one is installed.
+    let s = NO_WIDGETS;
+    for (let i = 0; i < MAX_SAVED + 5; i++) {
+      s = parseWidgets(serializeWidgets(withNewApps(s, [app(`job${i}`)]) ?? s));
+      expect(names(s)).toContain(`job${i}`);
+    }
+    expect(s.items.length).toBeLessThanOrEqual(MAX_SAVED);
+    // The person's own hand has the room too.
+    const here = (name: string) => name === `local.widget-job${MAX_SAVED + 4}`;
+    expect(withAdded(s, WIDGET_KIND.note, undefined, here)?.items.at(-1)?.kind).toBe('note');
+  });
+
+  it('a widget made while the stack is full joins when there is room, and one the person removed does not', () => {
+    const twelve = withNewApps(NO_WIDGETS, apps(MAX_WIDGETS)) ?? NO_WIDGETS;
+    const found = [...apps(MAX_WIDGETS), app('late')];
+    expect(withNewApps(twelve, found)).toBeNull();
+    const room = withRemoved(twelve, 'app:local.widget-job0/side');
+    const s = withNewApps(room, found) ?? room;
+    expect(names(s)).toHaveLength(MAX_WIDGETS);
+    expect(names(s)).toContain('late');
+    expect(names(s)).not.toContain('job0');
   });
 
   it('asks the model no more often than every five minutes', () => {

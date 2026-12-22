@@ -182,8 +182,9 @@ test('eight widgets at once: every card shows its content, no update-depth error
     if (m.type() === 'error') errors.push(m.text());
   });
   tall.on('pageerror', (e) => errors.push(e.message));
-  // The names of the first test again: the person's stack holds twelve (MAX_WIDGETS) and keeps a place for a removed one.
-  for (let i = 1; i <= 8; i++) create(`w${i}`, `Eight ${i}`, `<p>card ${i} is up</p>`);
+  // With the ones the tests before made and removed there were more than the twelve the stack holds (MAX_WIDGETS): a
+  // removed widget takes no place, so these eight join by themselves.
+  for (let i = 1; i <= 8; i++) create(`eight${i}`, `Eight ${i}`, `<p>card ${i} is up</p>`);
   await tall.goto('about:blank');
   await tall.goto(chat);
   for (let i = 1; i <= 8; i++) {

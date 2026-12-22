@@ -63,7 +63,9 @@ installed or removed) is told to the open pages on the machine channel of the so
 (`{at}`, no list; a burst of writes within 120 ms goes out once). The page reads the machine's apps again
 (`stores/apps-changed.ts` → `refreshInstalledApps`), so a new widget joins the stack, a removed one leaves, and a changed
 one (`widget_update` of `html`/`css`/`js`) is a new install of the app (its `updatedAt` moves): the card's frame starts
-anew on it. The old poll of three minutes stays only as a fallback.
+anew on it. The stack holds twelve widgets: harnessly's own and those of the apps installed on the machine. A removed
+one keeps its record in the settings (its app may come back, or stand on another machine) but takes no place, and one
+made while the stack is full joins once there is room. The old poll of three minutes stays only as a fallback.
 
 ### Widgets of a chat, and a fast open
 
