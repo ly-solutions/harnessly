@@ -208,8 +208,8 @@ describe('how the question ended without this page', () => {
 });
 
 describe('an answer the agent did not take', () => {
-  it('offers to send it again, and the terminal where the dialog is not the one on the card', () => {
-    const onAnswer = vi.fn(() => Promise.resolve());
+  it('offers to send it again, and the terminal where the dialog is not the one on the card', async () => {
+    const onAnswer = vi.fn((_id: string, _answers: AnswerItem[]) => Promise.resolve());
     const terminal = vi.fn();
     const one: Question = { ...question, items: [question.items[0]] };
     const card = (state: Question['state']) => (
@@ -223,15 +223,31 @@ describe('an answer the agent did not take', () => {
     );
     const { rerender } = render(card({ k: 'open' }));
     fireEvent.click(screen.getByText('One screen'));
+    fireEvent.click(screen.getByText('Send answers'));
+    await act(async () => {});
     rerender(card({ k: 'answering', opId: 'o1' }));
     rerender(card({ k: 'open' }));
     expect(screen.getByText('The answer did not reach the agent')).toBeTruthy();
     fireEvent.click(screen.getByText('Retry'));
-    expect(onAnswer).toHaveBeenCalledWith('q1', [{ i: 0, choices: [1] }]);
+    expect(onAnswer.mock.calls).toEqual([
+      ['q1', [{ i: 0, choices: [1] }]],
+      ['q1', [{ i: 0, choices: [1] }]],
+    ]);
     rerender(card({ k: 'open', refused: 'menu-unmatched' }));
     expect(screen.getByText('The terminal shows something else now. Answer there')).toBeTruthy();
     fireEvent.click(screen.getByText('Open the terminal'));
     expect(terminal).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not offer to repeat an answer of another device', () => {
+    const card = (state: Question['state']) => (
+      <QuestionCard question={{ ...question, state }} device="d1" ownAnswer="" onAnswer={vi.fn()} />
+    );
+    const { rerender } = render(card({ k: 'open' }));
+    rerender(card({ k: 'answering', opId: 'o1' }));
+    rerender(card({ k: 'open' }));
+    expect(screen.queryByText('The answer did not reach the agent')).toBeNull();
+    expect(screen.queryByText('Retry')).toBeNull();
   });
 });
 

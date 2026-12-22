@@ -57,7 +57,7 @@ const endOf = (state: Question['state'] | undefined, device: string): string | n
   return state.reason === 'expired' ? 'next.ask.expired' : null;
 };
 
-/** The agent did not take the answer: the card was sending and asks again. */
+/** The agent did not take the answer: the question was being answered and asks again. */
 const useBounced = (id: string | null, k: string | null) => {
   const [was, setWas] = useState({ id, k, bounced: false });
   if (was.id !== id || was.k !== k)
@@ -74,8 +74,10 @@ const useAskState = (id: string | null) => {
     sel: {} as TSelection,
     words: {} as TWords,
     folded: false,
+    /** This page sent an answer: one from another device that did not go through is not this page's to repeat. */
+    sent: false,
   });
-  if (state.id !== id) setState({ id, step: 0, prev: 0, sel: {}, words: {}, folded: false });
+  if (state.id !== id) setState({ id, step: 0, prev: 0, sel: {}, words: {}, folded: false, sent: false });
   return [state, setState] as const;
 };
 
@@ -124,7 +126,7 @@ const QuestionCard = ({
   const answeredByChat = question?.state.k === 'answered' ? question.state.byChat : undefined;
   const end = endOf(question?.state, device);
   const endedId = end === null ? null : (question?.id ?? null);
-  const bounced = useBounced(question?.id ?? null, question?.state.k ?? null);
+  const bounced = useBounced(question?.id ?? null, question?.state.k ?? null) && ask.sent;
 
   useEffect(() => () => clearTimeout(autoNext.current ?? undefined), []);
 
@@ -162,6 +164,7 @@ const QuestionCard = ({
       const text = (index === ask.step && own) || words[index];
       return text && choices.length === 0 ? { i: index, choices, text } : { i: index, choices };
     });
+    setAsk((state) => ({ ...state, sent: true }));
     send.run('send', () => onAnswer(shown.id, answers));
   };
 
