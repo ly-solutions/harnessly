@@ -328,6 +328,26 @@ func TestNotesOfAMachineGivenBack(t *testing.T) {
 	}
 }
 
+// handedClient is a hub where the machine becomes another person's between the pull and the first put.
+type handedClient struct{ machine }
+
+func (c handedClient) Put(ctx context.Context, p hubproto.MemoryPut) (hubproto.MemoryPutResult, error) {
+	if p.Person != "bob" && p.Person != "" {
+		return hubproto.MemoryPutResult{}, errors.New(hubproto.CodePersonChanged)
+	}
+	return c.machine.Put(ctx, p)
+}
+
+// A note says whose memory it is for, so the hub can refuse it when the machine changed hands in the middle of a sync.
+func TestAHandoverInTheMiddleOfASync(t *testing.T) {
+	bob, dir := newHub(), t.TempDir()
+	write(t, dir, "n.md", "ann's")
+	s := &Syncer{Client: handedClient{machine{bob, "a"}}}
+	if rep := s.SyncFor(context.Background(), []Project{{project, dir}}, For{Person: "ann"}); rep.Err() == nil || len(bob.notes) != 0 {
+		t.Fatalf("ann's note went to bob: %+v", rep)
+	}
+}
+
 type slowClient struct {
 	machine
 	in, out chan struct{}
