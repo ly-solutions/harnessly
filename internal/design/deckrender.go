@@ -237,11 +237,12 @@ var deckFrameWait = 30 * time.Second
 // deckInFrame runs a script in the board of a player's frame. A promise of a board that is opened anew never comes to
 // its end: that is an error at once, not a wait.
 const deckInFrame = `(() => {
-  const w = document.querySelector('iframe').contentWindow, v = w.eval(%s);
+  const script = %s, silent = %s, wait = %d;
+  const w = document.querySelector('iframe').contentWindow, v = w.eval(script);
   if (!(v instanceof w.Promise)) return v;
   return Promise.race([v, new Promise((_, no) => {
     w.addEventListener('pagehide', () => no(new Error('the board was opened anew')), { once: true });
-    setTimeout(() => no(new Error(%s)), %d);
+    setTimeout(() => no(new Error(silent)), wait);
   })]);
 })()`
 
