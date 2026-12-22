@@ -116,6 +116,22 @@ func TestSlidesAreMadeFromLayouts(t *testing.T) {
 	}
 }
 
+func TestTheFirstSlideTakesTheEmptyOnesPlace(t *testing.T) {
+	l, id := newSlides(t)
+	if _, err := l.CreatePage(id, PageSpec{Title: "Talk"}); err != nil {
+		t.Fatal(err)
+	}
+	for i, layout := range []string{"deck/cover-type", "deck/number"} {
+		if _, err := l.CreateSlide(id, PageSpec{Title: layout, Layout: layout}); err != nil {
+			t.Fatal(err)
+		}
+		m, err := l.requireModel(id)
+		if err != nil || len(m.Pages) != i+1 || m.Pages[0].Title != "deck/cover-type" {
+			t.Fatalf("after %s: %+v %v", layout, m.Pages, err)
+		}
+	}
+}
+
 func TestDeckPaletteReads(t *testing.T) {
 	for _, c := range [][3]string{{"#ffffff", "#111111", "#ffdd2d"}, {"#f4efe6", "#1d1a16", "#d4502a"}, {"#0f1a2b", "#f2f5fa", "#3a5fd0"}, {"#fff", "#222", "#8fd3c1"}, {"#101010", "#fafafa", "#e01f3d"}} {
 		vars, err := DeckPalette(c[0], c[1], c[2])
@@ -217,6 +233,7 @@ func TestCheckReadsSlides(t *testing.T) {
 		"Overlap":  at("h2", "120", "96", "width:900px", "A long title that goes on two lines here") + at("p", "120", "190", "", "And the text under it"),
 		"Steps":    at("h2", "120", "96", "", "A title") + at("p", "120", "500", `width:300px" data-step="1`, "The first of two points here") + at("p", "120", "560", `width:300px" data-step="2`, "The second point"),
 		"Spill":    at("h2", "120", "96", "", "A title") + at("div", "120", "400", "width:300px;height:100px;background:var(--deck-panel)", "More words than this box has room for, so they run out below it"),
+		"Caption":  at("h2", "120", "96", "", "A title") + `<svg viewBox="0 0 800 600" style="position:absolute;left:900px;top:300px;width:800px;height:600px;font-size:36px"><rect x="100" y="100" width="300" height="300" fill="none" stroke="#111" stroke-width="6"></rect><text x="120" y="412">window</text><text x="140" y="250">inside</text><text x="500" y="250">990</text><path d="M498 238 H565" stroke="#111" stroke-width="4"></path></svg>`,
 		"Dot":      at("h2", "120", "96", "", "A title") + `<svg viewBox="0 0 400 400" style="position:absolute;left:900px;top:400px;width:400px;height:400px"><path d="M200 200h.1" style="fill:none;stroke:var(--deck-ink);stroke-width:120;stroke-linecap:round"></path><text x="180" y="215" style="font-size:44px;fill:var(--deck-bg)">28</text></svg>`,
 		"Covered":  at("h2", "120", "96", "", "A title under a picture") + `<img alt="" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='9'%3E%3Crect width='9' height='9'/%3E%3C/svg%3E" style="position:absolute;left:500px;top:0;width:900px;height:600px">`,
 		"Sample":   at("h2", "120", "96", "", "‹The claim›") + `<div data-image-slot style="position:absolute;left:900px;top:300px;width:600px;height:600px"></div>`,
@@ -253,11 +270,14 @@ func TestCheckReadsSlides(t *testing.T) {
 		t.Fatal(*r.Failure)
 	}
 	want := map[string][]string{"Good": {}, "Mock app": {}, "Off": {"off-slide"}, "Small": {"small-text"}, "Pale": {"contrast"}, "Overlap": {"overlap"},
-		"Steps": {"overlap"}, "Spill": {"spill"}, "Dot": {},
+		"Steps": {"overlap"}, "Spill": {"spill"}, "Dot": {}, "Caption": {"touch"},
 		"Covered": {"covered"}, "Sample": {"placeholder", "empty-picture"}}
 	for _, b := range r.Boards {
 		if len(b.Shots) != 1 || b.Shots[0].View != "slide" || b.Shots[0].Screenshot == nil {
 			t.Errorf("%s: shots %+v", b.Title, b.Shots)
+		}
+		if b.Title == "Caption" && len(b.Findings) != 1 {
+			t.Errorf("only the caption on the line, not the text in the box nor the struck price: %+v", b.Findings)
 		}
 		rules, listed := want[b.Title]
 		if !listed {

@@ -123,7 +123,9 @@ func (l *Library) InitSlides(id string, in DeckInit) error {
 
 // DeckLayout is a built-in slide layout.
 type DeckLayout struct {
-	ID   string `json:"id"`
+	ID string `json:"id"`
+	// Says ends the sentence "this slide …": layouts of one group stand together in the list.
+	Says string `json:"says"`
 	Name string `json:"name"`
 	// Use is what a slide says when this layout is the one for it.
 	Use string `json:"use"`
@@ -132,22 +134,37 @@ type DeckLayout struct {
 // Address is what `design page create --layout` takes.
 func (d DeckLayout) Address() string { return deckLayoutKit + "/" + d.ID }
 
-// DeckLayouts are the built-in layouts, in the order a deck may use them.
+// DeckLayouts are the built-in layouts by what a slide says. The groups are questions a title answers, not a deck's
+// order: read as an order, the list gives every deck one skeleton.
 func DeckLayouts() []DeckLayout {
 	p := locale.Pick
+	thing, amount, change, choice := p("shows the thing itself", "показывает сам предмет"), p("says how much", "говорит, сколько"),
+		p("says what comes after what", "говорит, что за чем"), p("sets one against another", "сравнивает")
+	claim, people := p("says one thing", "говорит одно"), p("is about people", "говорит о людях")
+	opens, ends := p("opens the talk", "открывает рассказ"), p("ends it", "завершает рассказ")
 	return []DeckLayout{
-		{"cover", p("Cover", "Обложка"), p("the first slide: a promise and one large picture", "первый слайд: обещание и одна большая картинка")},
-		{"statement", p("Statement", "Мысль"), p("one sentence to remember, a turn of the story", "одна фраза на память, поворот рассказа")},
-		{"number", p("Number", "Число"), p("one figure that changes the picture, with its source", "одна цифра, которая всё меняет, с источником")},
-		{"split", p("Half and half", "Пополам"), p("a claim and the picture that proves it: a product, a place, a drawing", "мысль и картинка-доказательство: продукт, место, рисунок")},
-		{"image", p("Full picture", "Во весь слайд"), p("a scene to be in, a caption on it", "сцена, в которую попадаешь, с подписью")},
-		{"chart", p("Chart", "График"), p("how a quantity changed, one bar marked, the reading beside it", "как менялась величина: выделен один столбец, рядом вывод")},
-		{"compare", p("Before and after", "Было и стало"), p("two states or two choices, the better one larger", "два состояния или два выбора, лучший крупнее")},
-		{"steps", p("Path", "Путь"), p("how it works or a plan: three steps and the result", "как это работает или план: три шага и итог")},
-		{"list", p("List", "Список"), p("three or four equal points, each with a line of proof", "три-четыре равных пункта, у каждого строка доказательства")},
-		{"table", p("Table", "Таблица"), p("several things compared on several points", "несколько вариантов по нескольким признакам")},
-		{"quote", p("Quote", "Цитата"), p("a real person's words", "слова живого человека")},
-		{"closing", p("Closing", "Финал"), p("the last slide: the one thing to do and a contact", "последний слайд: одно действие и контакт")},
+		{"split", thing, p("Half and half", "Пополам"), p("a picture and the claim it proves, side by side", "картинка и рядом мысль, которую она доказывает")},
+		{"image", thing, p("Full picture", "Во весь слайд"), p("a place or a scene to be in, one line on it", "место или сцена, в которую попадаешь, и одна строка")},
+		{"screen", thing, p("Screen", "Экран"), p("a screenshot of a product, large, one or two remarks", "скриншот продукта крупно, одно-два замечания")},
+		{"anatomy", thing, p("Named parts", "Из чего состоит"), p("two to four parts of one thing, named around it", "две-четыре части одного предмета, подписанные вокруг него")},
+		{"number", amount, p("One number", "Одно число"), p("a single figure that surprises", "одна цифра, которая удивляет")},
+		{"numbers", amount, p("Three numbers", "Три числа"), p("two or three figures, one of them leads", "две-три цифры, одна из них главная")},
+		{"chart", amount, p("Columns", "Столбцы"), p("one quantity over time, four to twelve periods", "одна величина во времени, от четырёх до двенадцати периодов")},
+		{"bars", amount, p("Bars", "Полосы"), p("one quantity over several names, the largest first", "одна величина у нескольких названий, от большего к меньшему")},
+		{"share", amount, p("Parts of a whole", "Доли целого"), p("where a budget, a day or a price goes: two to four shares", "на что уходит бюджет, день или цена: две-четыре доли")},
+		{"steps", change, p("Path", "Путь"), p("three actions, each impossible without the one before, and the result; not for features or advantages", "три действия, где следующее невозможно без прошлого, и итог; не для свойств и преимуществ")},
+		{"timeline", change, p("Dates", "Даты"), p("a plan or a history with real dates", "план или история с настоящими датами")},
+		{"compare", choice, p("Two states", "Два состояния"), p("before and after or two choices, one figure or phrase for each", "до и после или два выбора, у каждого одна цифра или фраза")},
+		{"table", choice, p("Table", "Таблица"), p("three to six rows of facts over two to five columns", "три-шесть строк фактов на два-пять столбцов")},
+		{"statement", claim, p("Statement", "Мысль"), p("a turn of the story in one sentence", "поворот рассказа одной фразой")},
+		{"list", claim, p("List", "Список"), p("three or four equal points that are not steps, numbers or things to show; once a deck at most", "три-четыре равных пункта, которые не шаги, не цифры и не предметы; не больше раза за презентацию")},
+		{"quote", people, p("Quote", "Цитата"), p("what a real person said, with the name", "что сказал живой человек, с именем")},
+		{"team", people, p("Team", "Команда"), p("three to five names and what each answers for", "три-пять имён и за что каждый отвечает")},
+		{"cover", opens, p("Cover with an object", "Обложка с предметом"), p("the subject is a thing that can be drawn or cut out", "тема — предмет, который можно нарисовать или вырезать")},
+		{"cover-picture", opens, p("Cover with a scene", "Обложка со сценой"), p("the subject is a place, people at work, a wide picture", "тема — место, люди за делом, широкая картинка")},
+		{"cover-type", opens, p("Cover of type", "Обложка из букв"), p("the subject is an idea, a result or a report: words are the picture", "тема — идея, итог или отчёт: слова и есть картинка")},
+		{"closing", ends, p("Ask", "Просьба"), p("one thing to do and a contact", "одно действие и контакт")},
+		{"closing-picture", ends, p("Ask with a picture", "Просьба с картинкой"), p("the cover's thing comes back changed, and the ask", "предмет с обложки возвращается изменившимся, и просьба")},
 	}
 }
 
@@ -175,6 +192,24 @@ func builtinLayout(address string) ([]byte, bool, error) {
 		return deckBoardMain.ReplaceAll(newDeckFile("board.html"), []byte("${1}\n"+strings.ReplaceAll(body, "$", "$$")+"${2}")), true, nil
 	}
 	return nil, true, pageErr(404, locale.Pick("No such slide layout: "+address+" (see `design layouts`)", "Нет такого макета слайда: "+address+" (смотрите `design layouts`)"))
+}
+
+// CreateSlide is CreatePage of a deck: a slide from a layout takes the place of the one empty slide a new deck comes with,
+// so the cover too is chosen by what the deck is about.
+func (l *Library) CreateSlide(id string, s PageSpec) (Page, error) {
+	blank := ""
+	if s.Layout != "" && l.IsSlides(id) {
+		if m, err := l.requireModel(id); err == nil && len(m.Pages) == 1 {
+			if empty, _, _ := l.boardMeta(id, m.Pages[0].File); empty {
+				blank = m.Pages[0].ID
+			}
+		}
+	}
+	made, err := l.CreatePage(id, s)
+	if err == nil && blank != "" {
+		_, err = l.RemovePage(id, blank)
+	}
+	return made, err
 }
 
 // DeckLook is a change of a deck's look asked for from the command line: a theme or a palette of its own, and the font.

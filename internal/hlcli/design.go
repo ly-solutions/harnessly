@@ -383,7 +383,7 @@ func (c *cli) designNew(args []string) error {
 		c.out("Read the board format and rules before you write it: %s\n", out.Rules)
 	}
 	if on["slides"] {
-		c.out("The first slide is made from the cover layout; the next ones: harnessly design page create %s --title … --layout deck/<id>\n", out.Project)
+		c.out("The deck has one empty slide; the first one you make takes its place: harnessly design page create %s --title … --layout deck/<id>\n", out.Project)
 		return nil
 	}
 	c.out("Write the screen into the board (markup in <x-dc>, logic in <script type=\"text/x-dc\" data-dc-script>, steps and states as data-props); "+

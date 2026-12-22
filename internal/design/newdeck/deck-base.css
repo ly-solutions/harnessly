@@ -3,7 +3,7 @@
    from deck-theme.css. */
 :root{
   --pad-x:120px; --pad-y:96px;
-  --t-display:176px; --t-huge:380px; --t-title:80px; --t-lead:48px; --t-body:36px; --t-note:26px;
+  --t-display:176px; --t-huge:380px; --t-title:80px; --t-lead:52px; --t-body:40px; --t-note:32px;
   --w-title:680;
 }
 html,body{margin:0;background:var(--deck-bg)}

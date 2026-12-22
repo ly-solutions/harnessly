@@ -16,6 +16,7 @@ import (
 
 	"github.com/ly-solutions/harnessly/internal/design"
 	"github.com/ly-solutions/harnessly/internal/designkit"
+	"github.com/ly-solutions/harnessly/internal/locale"
 )
 
 // harnessly design kit install|list: the UI kits of the design library, kept by version in a folder of this machine
@@ -577,7 +578,15 @@ func (c *cli) designLayouts(args []string) error {
 		c.out("%s\n", raw)
 		return nil
 	}
+	if own != nil {
+		c.out("%s\n", locale.Pick("Choose by the title: what does the slide do? Then by how much you have to show.", "Выбирай по заголовку: что делает слайд? Потом по тому, сколько у тебя есть показать."))
+	}
+	says := ""
 	for _, l := range own {
+		if l.Says != says {
+			says = l.Says
+			c.out("\n%s\n", locale.Pick("The slide "+says+":", "Слайд "+says+":"))
+		}
 		c.out("%s\t%s\t%s\n", l.Address(), l.Name, l.Use)
 	}
 	if len(list) == 0 && own == nil {

@@ -101,7 +101,7 @@ func (a *API) CLIPages(r *http.Request) Answer {
 		variant, _ := strField(body, "variantOf")
 		layout, _ := strField(body, "layout")
 		expand, _ := Field(body, "expand").(bool)
-		made, err := a.L.CreatePage(project, PageSpec{Title: title, File: file, Route: optional("route"), VariantOf: variant, Layout: layout,
+		made, err := a.L.CreateSlide(project, PageSpec{Title: title, File: file, Route: optional("route"), VariantOf: variant, Layout: layout,
 			W: size("w"), H: size("h"), Expand: expand, Widths: intList(Field(body, "widths"))})
 		if err == nil {
 			// The board an agent made opens in its chat's pane, on that board, not on the project's first page.
@@ -222,20 +222,18 @@ func (a *API) cliNewProject(r *http.Request, body *jsvalue.Object, h http.Header
 			a.warn("design: a new project's kit was not pinned", err)
 		}
 	}
-	layout := ""
 	if slides {
 		in := DefaultDeckSettings()
 		if err := a.L.InitSlides(project.ID, DeckInit{Minutes: 0, Slides: metaSize(Field(body, "count")), Tone: in.Tone, Script: false}); err != nil {
 			a.warn("design library request failed", err)
 			return JSON(r, 500, errorBody(locale.Pick("Could not create the presentation", "Не удалось создать презентацию")), h)
 		}
-		layout = deckLayoutKit + "/cover"
 	}
 	pageTitle, _ := strField(body, "page")
 	if strings.TrimSpace(pageTitle) == "" {
 		pageTitle = project.Title
 	}
-	page, err := a.L.CreatePage(project.ID, PageSpec{Title: pageTitle, Layout: layout})
+	page, err := a.L.CreatePage(project.ID, PageSpec{Title: pageTitle})
 	if err != nil {
 		if pe, ok := err.(*PageError); ok {
 			return JSON(r, pe.Status, errorBody(pe.Msg), h)

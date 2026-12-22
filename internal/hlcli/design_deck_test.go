@@ -54,7 +54,7 @@ func TestADeckIsMadeAndDressedFromTheCommandLine(t *testing.T) {
 			t.Errorf("%v: %d %s", bad, r.code, r.errs)
 		}
 	}
-	if r := run("design", "layouts", "deck"); r.code != 0 || strings.Count(r.out, "\n") != len(design.DeckLayouts()) || !strings.Contains(r.out, "deck/cover\t") {
+	if r := run("design", "layouts", "deck"); r.code != 0 || strings.Count(r.out, "\ndeck/") != len(design.DeckLayouts()) || strings.Count(r.out, "The slide ") != 7 || !strings.Contains(r.out, "deck/cover\t") {
 		t.Errorf("layouts: %d %s", r.code, r.out)
 	}
 }
