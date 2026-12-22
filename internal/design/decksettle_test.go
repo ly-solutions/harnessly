@@ -3,6 +3,7 @@ package design
 import (
 	"bytes"
 	"context"
+	"errors"
 	"image/png"
 	"net/http"
 	"net/http/httptest"
@@ -157,6 +158,29 @@ func TestPDFOfBoardsThatListenForChanges(t *testing.T) {
 	j, pdf := exported(t, l, DeckExportPDF, "")
 	if j.State != DeckJobDone || j.Note != "" || deckPDFPages(pdf) != len(boards) {
 		t.Fatalf("job = %+v", j)
+	}
+}
+
+func TestDeckNoteSaysAThingOnce(t *testing.T) {
+	var lacks []deckLacks
+	for _, title := range []string{"A", "B", "B", "C", "D", "E"} {
+		lacks = addLack(lacks, title, "logo.png")
+	}
+	lacks = addLack(lacks, "B", "photo.jpg")
+	got := deckNote(lacks, []string{"one more thing"})
+	for _, want := range []string{"logo.png («A», «B», «C», «D», …); ", "photo.jpg («B»); one more thing"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("note = %q, want %q in it", got, want)
+		}
+	}
+}
+
+func TestDeckFailureIsForAPerson(t *testing.T) {
+	if got := deckFailure(errors.New("A: CDP closed: Page.printToPDF")); strings.Contains(got, "CDP") {
+		t.Errorf("failure = %q", got)
+	}
+	if got := deckFailure(errors.New("no space left")); got != "no space left" {
+		t.Errorf("failure = %q", got)
 	}
 }
 

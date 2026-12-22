@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -42,6 +43,9 @@ type deckJob struct {
 	path     string
 	ext      string
 	made     time.Time
+	// What the note is made of.
+	lacks []deckLacks
+	notes []string
 }
 
 type deckJobs struct {
@@ -236,13 +240,16 @@ func (l *Library) runDeckJob(j *deckJob, exp DeckExporter, turn chan struct{}) {
 			},
 			Note: func(note string) {
 				set(func() {
-					switch {
-					case strings.Contains(j.Note, note):
-					case j.Note == "":
-						j.Note = line(note)
-					default:
-						j.Note = line(j.Note + "; " + note)
+					if !slices.Contains(j.notes, note) {
+						j.notes = append(j.notes, note)
 					}
+					j.Note = line(deckNote(j.lacks, j.notes))
+				})
+			},
+			Lacks: func(title, what string) {
+				set(func() {
+					j.lacks = addLack(j.lacks, title, what)
+					j.Note = line(deckNote(j.lacks, j.notes))
 				})
 			},
 		})
@@ -260,7 +267,7 @@ func (l *Library) runDeckJob(j *deckJob, exp DeckExporter, turn chan struct{}) {
 	if err != nil {
 		_ = os.Remove(tmp)
 		_ = os.Remove(j.path)
-		msg := line(err.Error())
+		msg := line(deckFailure(err))
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			msg = locale.Pick("The export took too long and was stopped", "Экспорт шёл слишком долго и был остановлен")
 		}

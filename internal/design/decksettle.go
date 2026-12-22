@@ -339,7 +339,7 @@ var deckLackWords = map[string][2]string{
 
 // lacking tells the job what a slide went without: the files that did not come and what never showed.
 func (r DeckExportRun) lacking(title string, missing []deckRequest, lacks []string) {
-	if r.Note == nil {
+	if r.Lacks == nil {
 		return
 	}
 	var names []string
@@ -363,6 +363,46 @@ func (r DeckExportRun) lacking(title string, missing []deckRequest, lacks []stri
 		names = append(names[:deckNotesMax], "…")
 	}
 	if len(names) > 0 {
-		r.Note(locale.Pick("«"+title+"» lacks: ", "На «"+title+"» не загрузилось: ") + strings.Join(names, ", "))
+		r.Lacks(title, strings.Join(names, ", "))
 	}
+}
+
+// deckLacks are the slides that went without the same thing: a logo that did not come is said once for a whole deck.
+type deckLacks struct {
+	what   string
+	titles []string
+}
+
+func addLack(all []deckLacks, title, what string) []deckLacks {
+	for i := range all {
+		if all[i].what == what {
+			if !slices.Contains(all[i].titles, title) {
+				all[i].titles = append(all[i].titles, title)
+			}
+			return all
+		}
+	}
+	return append(all, deckLacks{what, []string{title}})
+}
+
+// deckNote is what a job says about its file: first what did not load, then the rest.
+func deckNote(lacks []deckLacks, notes []string) string {
+	var out []string
+	for _, l := range lacks {
+		titles := l.titles
+		if len(titles) > deckNotesMax {
+			titles = append(slices.Clone(titles[:deckNotesMax]), "…")
+		}
+		out = append(out, locale.Pick("did not load: ", "не загрузилось: ")+l.what+" («"+strings.Join(titles, "», «")+"»)")
+	}
+	return strings.ReplaceAll(strings.Join(append(out, notes...), "; "), "«…»", "…")
+}
+
+// deckFailure is an export's error in words for a person: a browser that died says only that its pipe is closed.
+func deckFailure(err error) string {
+	if strings.Contains(err.Error(), "CDP closed") {
+		return locale.Pick("The browser that draws the export closed before the file was ready. Try again",
+			"Браузер, который рисует экспорт, закрылся раньше времени. Попробуйте ещё раз")
+	}
+	return err.Error()
 }

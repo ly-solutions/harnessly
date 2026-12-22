@@ -507,6 +507,8 @@ type DeckExportRun struct {
 	Progress func(float64)
 	// Note tells the person what the finished file goes without; may be nil.
 	Note func(string)
+	// Lacks says that a slide went without something: what it was, by the slide's title.
+	Lacks func(title, what string)
 }
 
 // DeckExporter writes one export. Needs names what it runs ("chrome", "ffmpeg"): a machine without it fails the job
