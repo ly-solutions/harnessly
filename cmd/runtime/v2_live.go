@@ -1104,7 +1104,14 @@ func (l *v2Launcher) Launch(req convo.LaunchRequest) error {
 		}
 		var msg string
 		if chosen, msg = c.agents.ValidateLaunch(string(req.Provider), req.Model.ID, effort); msg != "" {
-			return errors.New(msg)
+			if !req.KeptModel {
+				return errors.New(msg)
+			}
+			if chosen = c.agents.keptLaunch(string(req.Provider), req.Model.ID, effort); chosen == nil {
+				return errors.New(msg)
+			}
+			agent.Log("info", "v2: the conversation's model or effort is not listed any more; launched on it as it is",
+				agent.F{K: "conversation", V: req.ID}, agent.F{K: "model", V: req.Model.ID}, agent.F{K: "why", V: msg})
 		}
 		if chosen != nil && req.Model.Ultracode && req.Provider == wire.ProviderClaude {
 			chosen.Ultracode = true

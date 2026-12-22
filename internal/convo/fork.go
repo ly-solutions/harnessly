@@ -174,7 +174,7 @@ func (r *Runtime) fork(m wire.ConversationForkCmd) wire.CmdResult {
 		LastActivityAt: ms(now), LastPromptAt: ms(now), SeenAt: ms(now), State: wire.AgentState{K: wire.StateUnknown, Since: ms(now)},
 		Rev: 1, Origin: &wire.Origin{K: wire.OriginFork, FromID: src.ID, FromTitle: src.Title, FromProvider: src.Provider,
 			FromModel: src.Model, AtTurn: &keep, Via: wire.ViaSession, At: ms(now)}}
-	req := LaunchRequest{Cwd: src.Cwd, Provider: src.Provider, Model: src.Model}
+	req := LaunchRequest{Cwd: src.Cwd, Provider: src.Provider, Model: src.Model, KeptModel: true}
 	switch {
 	case src.Provider == wire.ProviderClaude:
 		oldID := strings.TrimSuffix(filepath.Base(src.TranscriptPath), ".jsonl")

@@ -153,6 +153,10 @@ type LaunchRequest struct {
 	Cwd      string
 	Provider wire.Provider
 	Model    *wire.Model
+	// KeptModel: nobody picked Model for this launch, it is the one the conversation forked off runs on. The CLI may no
+	// longer list it (a full id out of an old session, a model since renamed), and the agent starts on it all the same,
+	// as that conversation's own resume does.
+	KeptModel bool
 	// ResumeSessionID starts the agent on a session it kept (the model stays the session's own); TranscriptPath is that
 	// session's transcript, which the conversation already shows.
 	ResumeSessionID string

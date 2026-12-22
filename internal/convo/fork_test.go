@@ -51,7 +51,7 @@ func TestForkResumesACopyOfTheSessionCutAfterTheTurn(t *testing.T) {
 		t.Fatalf("fork: %+v", res)
 	}
 	got := r.launcher.launched[len(r.launcher.launched)-1]
-	if !strings.HasSuffix(got.TranscriptPath, got.ResumeSessionID+".jsonl") || got.Fork || got.ID != *res.ID {
+	if !strings.HasSuffix(got.TranscriptPath, got.ResumeSessionID+".jsonl") || got.Fork || got.ID != *res.ID || !got.KeptModel {
 		t.Fatalf("launch: %+v", got)
 	}
 	raw, err := os.ReadFile(got.TranscriptPath)

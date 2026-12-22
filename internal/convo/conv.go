@@ -2413,7 +2413,8 @@ func (c *conv) freshLaunch(now time.Time) {
 		c.d.Log.Info("the agent of a failed launch is still in its pane; waited for, not launched again", "conv", c.rec.ID)
 		return
 	}
-	req := LaunchRequest{ID: c.rec.ID, Cwd: c.rec.Cwd, Provider: c.rec.Provider, Model: c.rec.Model, Apps: c.rec.Apps}
+	req := LaunchRequest{ID: c.rec.ID, Cwd: c.rec.Cwd, Provider: c.rec.Provider, Model: c.rec.Model, Apps: c.rec.Apps,
+		KeptModel: c.rec.Origin != nil && c.rec.Origin.K == wire.OriginFork}
 	if head := c.box.Head(); head != "" {
 		ch, carried := c.box.Carry(head, now)
 		c.change(ch, now)

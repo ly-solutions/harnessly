@@ -559,6 +559,24 @@ func (a *coreAgents) ValidateLaunch(provider string, model, effort any) (*agents
 	return l, ""
 }
 
+// keptLaunch is the launch on a model a conversation already runs on that ValidateLaunch refused: a listed model goes
+// without the effort it does not take, one the CLI does not list goes as it is, by the id the CLI itself wrote, with an
+// effort the CLI knows. nil when the id is none a command line may carry.
+func (a *coreAgents) keptLaunch(provider, model string, effort any) *agents.Launch {
+	if l, msg := a.ValidateLaunch(provider, model, nil); msg == "" {
+		return l
+	}
+	if !agents.ModelIDRe.MatchString(model) {
+		return nil
+	}
+	l := &agents.Launch{Model: &model}
+	if e, ok := effort.(string); ok && (provider == agents.Claude && slices.Contains(claudeEfforts, e) ||
+		provider != agents.Claude && agents.IsKnownEffort(e)) {
+		l.Effort = &e
+	}
+	return l
+}
+
 // SelectOpusFirst chooses once on the target machine. Only availability can select the reserve: Claude Code not
 // signed in, or the plan's 5-hour or weekly window at its limit (a signed-in machine out of Opus must not
 // start a chat that only waits for the reset). A launch error or a budget refusal after the choice must not start a

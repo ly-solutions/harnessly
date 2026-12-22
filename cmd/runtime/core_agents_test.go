@@ -143,6 +143,41 @@ func TestValidateLaunch(t *testing.T) {
 	}
 }
 
+// A fork goes on with the model its chat runs on, listed here or not.
+func TestKeptLaunchTakesAnUnlistedModel(t *testing.T) {
+	home := t.TempDir()
+	a := newCoreAgents(coreAgentsConfig{DataDir: t.TempDir(), Home: home, ClaudeDir: filepath.Join(home, ".claude"), CodexDir: filepath.Join(home, ".codex")})
+	for _, c := range []struct {
+		provider, model string
+		effort          any
+		want            string // "" for the effort dropped, "-" for no launch
+	}{
+		{"claude", "claude-opus-5-5", "high", "high"},
+		{"claude", "claude-opus-5-5", nil, ""},
+		{"claude", "haiku", "high", ""},
+		{"codex", "gpt-4o", "high", "high"},
+		{"claude", "Bad Model", nil, "-"},
+		{"claude", "claude-opus-5-5", "loud", ""},
+	} {
+		if _, why := a.ValidateLaunch(c.provider, c.model, c.effort); why == "" {
+			t.Fatalf("%s %v is listed here", c.model, c.effort)
+		}
+		l := a.keptLaunch(c.provider, c.model, c.effort)
+		if l == nil {
+			if c.want != "-" {
+				t.Errorf("%s %v: no launch", c.model, c.effort)
+			}
+			continue
+		}
+		if *l.Model != c.model || launchText(l.Effort) != c.want {
+			t.Errorf("%s %v: %s %q", c.model, c.effort, *l.Model, launchText(l.Effort))
+		}
+		if err := agents.CheckLaunch(l); err != nil {
+			t.Errorf("%s %v: %v", c.model, c.effort, err)
+		}
+	}
+}
+
 // The standalone route can use only models and capabilities of the selected, configured account.
 func TestStandaloneProfileChecksAccountAndCatalog(t *testing.T) {
 	st := &providers.Store{Dir: t.TempDir()}
