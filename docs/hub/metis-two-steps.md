@@ -83,6 +83,11 @@ A run on someone else's words (a message, a mail, an alert, an event of a connec
   `find_…`/`get_…`/`list_…`, a gateway's call of a read, SQL that is one `SELECT`). It refuses the rest, whatever the
   person's own allow rules say. Edit, Write and WebFetch are denied in the settings too, and `dontAsk` refuses what
   nothing allows. A hook that fails refuses the call.
+  The line is read as a shell reads it (`shellline.go`: quotes, escapes, redirections, variables), so a quoted `|` or `;`
+  is text and a hidden flag is seen. Help, `harnessly dot case list|get|focus|questions|missed` and git's reads
+  (`git --no-pager log`, `git -C <folder> show`) go; a line that cannot be read, a variable that names a program
+  (`PATH`, `GIT_EXTERNAL_DIFF`) and a flag that writes or runs (`git log --output`, `git grep -O`, `find -fls`,
+  `rg --pre`, a second file of `uniq`) are refused (`look.go`). The same rules hold a chat whose plan is not approved.
 - **Two writes are allowed:** a task in the tracker (`harnessly issue create`) and the run's report
   (`harnessly dot report`), with the feed text, importance (1–5 with why) and area (work or life).
 - The sorting logic itself (what is noise, what is a case, what needs the person) is Roman's process, unchanged here.

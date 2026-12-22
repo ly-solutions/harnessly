@@ -873,6 +873,10 @@ func (c *cli) dotCase(args []string) error {
 	if len(args) == 0 {
 		args = []string{"focus"}
 	}
+	if args[0] == "help" || args[0] == "-h" || args[0] == "--help" {
+		c.out("%s\n", commandHelp["dot"])
+		return nil
+	}
 	rest := append([]string(nil), args[1:]...)
 	for i, a := range rest {
 		if a == "--all" {
