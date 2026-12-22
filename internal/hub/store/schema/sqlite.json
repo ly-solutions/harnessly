@@ -10609,6 +10609,14 @@
         {
           "name": "keys_by",
           "type": "TEXT"
+        },
+        {
+          "name": "taken_from",
+          "type": "TEXT"
+        },
+        {
+          "name": "owner_at",
+          "type": "BIGINT"
         }
       ],
       "primaryKey": [

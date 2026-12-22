@@ -35,6 +35,26 @@ type Machine struct {
 	KeysBy string
 	// ConnectedBy is who connected the machine when it was handed to somebody else since; "" — CreatedBy did.
 	ConnectedBy string
+	// TakenFrom is who had the machine before its owner: by a transfer, or registered under another id. "" for nobody known.
+	TakenFrom string
+	// OwnerAt is when the machine became its owner's; nil when that is not known, or it was theirs from the start.
+	OwnerAt *time.Time
+}
+
+// Before is who had the machine before its owner, "" for nobody, and since when it is the owner's; nil when that is not
+// known. What lay on the machine earlier is not the owner's to give to their other machines.
+func (m Machine) Before() (person string, since *time.Time) {
+	switch {
+	case m.CreatedBy == "":
+	case m.ConnectedBy != "" && m.ConnectedBy != m.CreatedBy:
+		return m.ConnectedBy, m.OwnerAt
+	case m.TakenFrom != "" && m.TakenFrom != m.CreatedBy:
+		if m.OwnerAt == nil {
+			return m.TakenFrom, &m.CreatedAt
+		}
+		return m.TakenFrom, m.OwnerAt
+	}
+	return "", nil
 }
 
 // Connector is who connected the machine: whether it is trusted on the hub's origin is theirs to answer for.
@@ -107,22 +127,23 @@ func (s Store) AsPerson(ctx context.Context, m Machine) Machine {
 	return m
 }
 
-// machineNewCols are what a new machine is written with; keys_by is only ever set later (RekeyMachine, SetMachineOwner).
+// machineNewCols are what a new machine is written with; keys_by, taken_from and owner_at are only ever set later
+// (RekeyMachine, SetMachineOwner, SetMachineBefore).
 const machineNewCols = `id, space_id, name, hostname, os, arch, unix_user, profile, via, key_pub, enc_pub, agent_version, created_by, created_at, last_seen_at, revoked_at, info, team_id, disabled_at, connected_by`
 
-const machineCols = machineNewCols + `, keys_by`
+const machineCols = machineNewCols + `, keys_by, taken_from, owner_at`
 
 func scanMachine(row interface{ Scan(...any) error }) (Machine, error) {
 	var m Machine
-	var space, createdBy, team, connectedBy, keysBy sql.NullString
+	var space, createdBy, team, connectedBy, keysBy, takenFrom sql.NullString
 	var created int64
-	var seen, revoked, disabled sql.NullInt64
+	var seen, revoked, disabled, ownerAt sql.NullInt64
 	if err := row.Scan(&m.ID, &space, &m.Name, &m.Hostname, &m.OS, &m.Arch, &m.UnixUser, &m.Profile, &m.Via, &m.KeyPub, &m.EncPub,
-		&m.AgentVersion, &createdBy, &created, &seen, &revoked, &m.Info, &team, &disabled, &connectedBy, &keysBy); err != nil {
+		&m.AgentVersion, &createdBy, &created, &seen, &revoked, &m.Info, &team, &disabled, &connectedBy, &keysBy, &takenFrom, &ownerAt); err != nil {
 		return Machine{}, err
 	}
 	m.SpaceID, m.CreatedBy, m.TeamID, m.ConnectedBy = space.String, createdBy.String, team.String, connectedBy.String
-	m.KeysBy = keysBy.String
+	m.KeysBy, m.TakenFrom, m.OwnerAt = keysBy.String, takenFrom.String, fromNullMs(ownerAt)
 	m.CreatedAt, m.LastSeenAt, m.RevokedAt, m.DisabledAt = fromMs(created), fromNullMs(seen), fromNullMs(revoked), fromNullMs(disabled)
 	return m, nil
 }
@@ -254,8 +275,9 @@ func (s Store) ClaimMachine(ctx context.Context, id, spaceID, userID string) (bo
 // Who connected it is kept: the machine stays as trusted as it was. Who holds its keys is kept too: the new owner's own
 // data stays out of their reach until they accept the machine or register it again (MachinePerson).
 func (s Store) SetMachineOwner(ctx context.Context, id, userID string) error {
-	_, err := s.q.Exec(ctx, `UPDATE machines SET keys_by = COALESCE(keys_by, connected_by, created_by, '-'), connected_by = COALESCE(connected_by, created_by), created_by = ?
-		WHERE id = ? AND revoked_at IS NULL`, userID, id)
+	_, err := s.q.Exec(ctx, `UPDATE machines SET keys_by = COALESCE(keys_by, connected_by, created_by, '-'), connected_by = COALESCE(connected_by, created_by),
+		taken_from = COALESCE(created_by, taken_from), owner_at = ?, created_by = ?
+		WHERE id = ? AND revoked_at IS NULL`, Ms(time.Now()), userID, id)
 	if err != nil {
 		return err
 	}
@@ -276,12 +298,33 @@ func (s Store) SetMachineVia(ctx context.Context, id, via string) error {
 // AcceptMachineKeys records that the machine's owner accepts the keys it holds now, whoever registered them; false when
 // userID is not its owner (any more) or the machine is removed.
 func (s Store) AcceptMachineKeys(ctx context.Context, id, userID string) (bool, error) {
-	res, err := s.q.Exec(ctx, `UPDATE machines SET keys_by = ? WHERE id = ? AND created_by = ? AND revoked_at IS NULL`, userID, id, userID)
+	res, err := s.q.Exec(ctx, `UPDATE machines SET owner_at = CASE WHEN `+SQLOwnKeys+` THEN owner_at ELSE ? END, keys_by = ?
+		WHERE id = ? AND created_by = ? AND revoked_at IS NULL`, Ms(time.Now()), userID, id, userID)
 	if err != nil {
 		return false, err
 	}
 	n, err := res.RowsAffected()
 	return n == 1, err
+}
+
+// SetMachineBefore keeps who had a machine that registered anew before the one it registered for, and, when it is known,
+// since when it was theirs.
+func (s Store) SetMachineBefore(ctx context.Context, id, person string, since *time.Time) error {
+	_, err := s.q.Exec(ctx, `UPDATE machines SET taken_from = ?, owner_at = ? WHERE id = ?`, nullStr(person), nullMs(since), id)
+	return err
+}
+
+// RemovedBefore is the other person of the space whose machine of the same name, account and platform was removed before
+// m came, "" for nobody. A machine that comes without the keys of its last registration is known by no more than that.
+func (s Store) RemovedBefore(ctx context.Context, m Machine) (string, error) {
+	var person string
+	err := s.q.QueryRow(ctx, `SELECT created_by FROM machines WHERE id <> ? AND created_by <> ? AND hostname = ? AND unix_user = ? AND os = ? AND arch = ?
+		AND revoked_at IS NOT NULL AND (space_id = ? OR space_id IN (SELECT space_id FROM memberships WHERE user_id = ?))
+		ORDER BY created_at DESC, id LIMIT 1`, m.ID, m.CreatedBy, m.Hostname, m.UnixUser, m.OS, m.Arch, m.SpaceID, m.CreatedBy).Scan(&person)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return person, err
 }
 
 // UpdateMachineHello records what the agent said about itself when it connected.
@@ -294,9 +337,10 @@ func (s Store) UpdateMachineHello(ctx context.Context, m Machine) error {
 // RekeyMachine gives a machine that registered again its new keys and what it said of itself, under the id it had;
 // false when the machine is removed or switched off.
 func (s Store) RekeyMachine(ctx context.Context, m Machine) (bool, error) {
-	res, err := s.q.Exec(ctx, `UPDATE machines SET hostname = ?, os = ?, arch = ?, unix_user = ?, profile = ?, via = ?, key_pub = ?, enc_pub = ?, agent_version = ?, keys_by = ?
+	res, err := s.q.Exec(ctx, `UPDATE machines SET hostname = ?, os = ?, arch = ?, unix_user = ?, profile = ?, via = ?, key_pub = ?, enc_pub = ?, agent_version = ?,
+		owner_at = CASE WHEN created_by = ? AND NOT (`+SQLOwnKeys+`) THEN ? ELSE owner_at END, keys_by = ?
 		WHERE id = ? AND revoked_at IS NULL AND disabled_at IS NULL`,
-		m.Hostname, m.OS, m.Arch, m.UnixUser, m.Profile, m.Via, m.KeyPub, m.EncPub, m.AgentVersion, nullStr(m.KeysBy), m.ID)
+		m.Hostname, m.OS, m.Arch, m.UnixUser, m.Profile, m.Via, m.KeyPub, m.EncPub, m.AgentVersion, m.KeysBy, Ms(time.Now()), nullStr(m.KeysBy), m.ID)
 	if err != nil {
 		return false, err
 	}
