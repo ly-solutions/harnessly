@@ -351,9 +351,10 @@ button.hx-composer__next .hx-composer__nexttext {
   align-items: center;
   gap: inherit;
 }
+/* The line is broken by the least the group needs; on a line of its own that is too short even for it, the pill gives. */
 .hx-composer__lead {
-  flex: 1 1 0;
-  min-width: min-content;
+  flex: 1 1 min-content;
+  min-width: 0;
 }
 .hx-composer__acts {
   flex: none;
@@ -367,15 +368,34 @@ button.hx-composer__next .hx-composer__nexttext {
 .hx-composer__bar .hx-tuck:not([data-part='model'], [data-tucked]) {
   min-width: max-content;
 }
-/* As wide as its words where there is room: it grows from the least width, for a line to be broken by that one. */
+/* As wide as its words where there is room: it grows from the least width, for a line to be broken by that one. The
+   least is a name with its version («Sonnet 5.5», «Gemini 3.5…»), the agent's mark and whatever other marks the pill has
+   now; a shorter name takes no more than it needs. It is told in the pill's own letters: ch grows with the system's
+   large text, px and em do not. */
 .hx-composer__bar .hx-tuck[data-part='model'] {
-  flex: 1 0 auto;
-  width: var(--hx-pill-min, 104px);
+  --hx-pill-min: calc(
+    33px + 10ch + var(--hx-pill-fast, 0px) + var(--hx-pill-warn, 0px) + var(--hx-pill-more, 0px)
+  );
+  flex: 1 1 auto;
+  width: var(--hx-pill-min);
+  min-width: 72px;
   max-width: max-content;
+  font-size: var(--hx-text-sm);
+  font-weight: var(--hx-weight-medium);
+}
+.hx-tuck[data-part='model']:has(.hx-model__fast) {
+  --hx-pill-fast: 20px;
+}
+.hx-tuck[data-part='model']:has(.hx-model__warn) {
+  --hx-pill-warn: 12px;
+}
+.hx-tuck[data-part='model']:has(.hx-model__more) {
+  --hx-pill-more: calc(2.5ch + 6px);
 }
 .hx-composer__bar .hx-tuck[data-part='model'][data-tucked] {
   flex-grow: 0;
   width: 0;
+  min-width: 0;
 }
 
 /* The waiting message stays readable when the composer shares a narrow bar with the model and microphone. */

@@ -22,12 +22,13 @@ import { ToastHost } from '@/next/ui/toast';
 import { useRouter } from '@/platform/router';
 
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
-const model = (id: string, label: string) => ({
+const model = (id: string, label: string, fast = true) => ({
   id,
   label,
   hint: '',
   efforts: [...EFFORTS],
   defaultEffort: 'high' as const,
+  fast,
 });
 const agent = (provider: IPickerAgent['provider'], name: string): IPickerAgent => ({
   provider,
@@ -38,8 +39,9 @@ const agent = (provider: IPickerAgent['provider'], name: string): IPickerAgent =
   status: 'ready',
   models: [
     model('opus', 'Opus 5.5'),
+    model('sonnet', 'Sonnet 5.5'),
     model('long', 'Qwen3 Coder Next 480B Instruct'),
-    model('gemini', 'Gemini 3.5 Flash'),
+    model('gemini', 'Gemini 3.5 Flash', false),
   ],
 });
 const CLAUDE = agent('claude', 'Claude Code');
@@ -102,6 +104,7 @@ const STATES: readonly IState[] = [
   { id: 'ultracode', choice: { ultracode: true } },
   { id: 'ultracode-voice', choice: { ultracode: true }, voice: true },
   { id: 'ultracode-fast', choice: { ultracode: true, fast: true }, voice: true },
+  { id: 'sonnet-ultracode', choice: { model: 'sonnet', ultracode: true }, voice: true },
   { id: 'long-name', choice: { model: 'long' }, voice: true },
   { id: 'long-name-ultracode', choice: { model: 'long', ultracode: true }, voice: true },
   { id: 'agy-mode', choice: { provider: 'antigravity', model: 'gemini', agyMode: 'teamwork' }, voice: true },

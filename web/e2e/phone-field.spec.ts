@@ -23,7 +23,7 @@ const faults = (page: Page) =>
       const say = (what: string) => out.push(`${section.dataset.state}: ${what}`);
       const bar = section.querySelector('.hx-composer__bar') as HTMLElement;
       const within = bar.getBoundingClientRect();
-      const parts = [...bar.querySelectorAll('button, .hx-lim__chip')]
+      const parts = [...bar.querySelectorAll('button, [role="button"]')]
         .map((el) => ({
           name: el.getAttribute('aria-label') || el.className,
           r: el.getBoundingClientRect(),
@@ -31,7 +31,7 @@ const faults = (page: Page) =>
         }))
         .filter(({ r }) => r.width > 0);
       parts.forEach((a, i) => {
-        if (a.el.tagName === 'BUTTON' && (a.r.width < 39.5 || a.r.height < 39.5)) say(`${a.name} is small`);
+        if (a.r.width < 39.5 || a.r.height < 39.5) say(`${a.name} is small`);
         if (a.r.left < within.left - 0.6 || a.r.right > within.right + 0.6) say(`${a.name} is past the row`);
         for (const b of parts.slice(i + 1))
           if (
@@ -43,15 +43,17 @@ const faults = (page: Page) =>
             say(`${a.name} is over ${b.name}`);
       });
       const name = section.querySelector('.hx-model__name') as HTMLElement;
-      if (name.clientWidth < Math.min(56, name.scrollWidth))
-        say(`the model is cut to ${name.clientWidth} px`);
+      // A name with its version («Sonnet 5.5») stands whole, a longer one keeps as much of it.
+      const letters = name.textContent?.length ?? 0;
+      if (name.clientWidth < name.scrollWidth && (letters <= 10 || name.clientWidth < 84))
+        say(`the model is cut to ${name.clientWidth} px of ${name.scrollWidth}`);
       const hint = section.querySelector('.hx-composer__next')?.getBoundingClientRect();
       if (hint && hint.bottom > within.top + 0.1) say('the hint is over the row');
     }
     return out;
   });
 
-for (const width of [320, 360, 390, 412, 480])
+for (const width of [320, 340, 360, 375, 390, 412, 480])
   test(`the bottom row at ${width} px`, async ({ page }) => {
     for (const lang of ['ru', 'en'])
       for (const font of [100, 130]) {

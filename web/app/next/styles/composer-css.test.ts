@@ -48,10 +48,15 @@ describe('the narrow field', () => {
 
   it('gives nothing in the bar but the pill, and the pill down to a name one can tell; else the right group goes under', () => {
     expect(css).toMatch(/\.hx-dock \.hx-composer__bar:not\(\.hx-recbar\) \{\s*flex-wrap: wrap;/);
-    expect(css).toMatch(/\.hx-composer__lead \{\s*flex: 1 1 0;\s*min-width: min-content;/);
+    expect(css).toMatch(/\.hx-composer__lead \{\s*flex: 1 1 min-content;\s*min-width: 0;/);
     expect(css).toMatch(
-      /\.hx-tuck\[data-part='model'\] \{\s*flex: 1 0 auto;\s*width: var\(--hx-pill-min, 104px\);/,
+      /\.hx-tuck\[data-part='model'\] \{[^}]*flex: 1 1 auto;\s*width: var\(--hx-pill-min\);/,
     );
+    // The least counts every mark the pill can have beside the name.
+    for (const mark of ['fast', 'warn', 'more']) {
+      expect(css).toMatch(new RegExp(`--hx-pill-min: [^;]*var\\(--hx-pill-${mark}, 0px\\)`));
+      expect(css).toMatch(new RegExp(`:has\\(\\.hx-model__${mark}\\) \\{\\s*--hx-pill-${mark}: `));
+    }
     expect(css).toMatch(
       /\.hx-tuck:not\(\[data-part='model'\], \[data-tucked\]\) \{\s*min-width: max-content;/,
     );
