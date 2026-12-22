@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/agent"
+	"github.com/ly-solutions/harnessly/internal/envsetup"
 	"github.com/ly-solutions/harnessly/internal/hubproto"
 )
 
@@ -105,6 +106,13 @@ type defaultsState struct {
 	Settings []machineSetting `json:"settings"`
 	// Providers are the installation's model providers here (installation_providers.go), told when they are asked for.
 	Providers []installationProvider `json:"providers,omitempty"`
+	// Checks are the installation's machine checks here (machine_checks_custom.go), also told when asked for.
+	Checks []installationCheck `json:"checks,omitempty"`
+	// NeedsSetup is what of the document needs the policy `setup`. SetupOff: there is something and the policy does not
+	// allow it; SetupUnset: its file does not mention `setup`.
+	NeedsSetup []string `json:"needsSetup,omitempty"`
+	SetupOff   bool     `json:"setupOff,omitempty"`
+	SetupUnset bool     `json:"setupUnset,omitempty"`
 }
 
 func (s *defaultsState) of(key string) machineSetting {
@@ -213,6 +221,8 @@ type hubDefaults struct {
 	state atomic.Pointer[defaultsState]
 	// follow runs after a change, when it is set.
 	follow func()
+	// checks runs the installation's machine checks; it is given each new list. nil until the routes are built.
+	checks *envsetup.Checks
 
 	mu      sync.Mutex
 	facts   defaultsFacts // the files as they were last read whole
@@ -360,6 +370,7 @@ func (h *hubDefaults) apply() bool {
 	defer h.mu.Unlock()
 	templates := templatesOf(h.facts.Block)
 	h.readFacts()
+	h.giveChecks()
 	if next := templatesOf(h.facts.Block); !sameJSONValue(templates, next) {
 		takeTemplates(h.facts.Block)
 	}
@@ -370,10 +381,12 @@ func (h *hubDefaults) apply() bool {
 	}
 	next := &defaultsState{Linked: h.linked, New: h.mark, Refuses: h.refuses}
 	if f.Block != nil {
-		next.Source, next.Hash = f.Block.Source, f.Block.DocumentHash
+		next.Source, next.Hash, next.NeedsSetup = f.Block.Source, f.Block.DocumentHash, f.Block.NeedsSetup
 	}
 	if f.Allow != nil {
 		next.PolicyFile = f.Allow.PolicyFile
+		next.SetupOff = len(next.NeedsSetup) > 0 && !f.Allow.Setup
+		next.SetupUnset = next.SetupOff && slices.Contains(f.Allow.Unmentioned, hubproto.PolicyKeySetup)
 	}
 	for _, key := range hubproto.MachineDefaultKeys {
 		next.Settings = append(next.Settings, f.decide(key))

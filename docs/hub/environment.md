@@ -467,10 +467,15 @@ install, an update or a dev edit that would wait for the person gets its rights 
 `consent.policy` with the version), and what waited is granted when the rule comes on. Turned off, it takes nothing
 back; new asks wait for the person again. A machine without a hub has no such file and asks.
 
-**The installation's part** (`installation`, features `environment.installation` and, for its `providerPresets` and
-`providers`, `environment.installation.presets`). The [document's](installation.md) defaults for machines, the templates of
+**The installation's part** (`installation`, features `environment.installation`, for its `providerPresets` and
+`providers` `environment.installation.presets`, and for its `checks` `environment.installation.checks`, which an agent names only
+while it offers `environment.setup`, for they carry scripts). The [document's](installation.md) defaults for machines, the templates of
 the «add a provider» form, and which of its providers this machine was sent: `providers: [{id, title, locked?, state}]` with
-`state` `sent`, `off` (the machine's owner switched it off) or `notSent` (the agent cannot keep it). A part takes part in
+`state` `sent`, `off` (the machine's owner switched it off) or `notSent` (the agent cannot keep it). `checks: [{id, hidden?,
+title?, description?, button?, order?, platforms?, secrets?, check?, timeoutSeconds?, fix?: {script, timeoutSeconds}}]`: one with
+`check` is the installation's own, one without it changes a built-in check; those of another system than the machine's are
+left out. `needsSetup` (`checks`, `providers`) is sent without the scripts too: a machine whose policy file does not mention
+`setup` then says which line is missing. A part takes part in
 the hash and is left out for an agent without its feature. The agent checks the part again; a bad one refuses the list and
 leaves what was held. `GET <platform>/machine/config` on the machine's runtime, and `harnessly doctor config`, say what
 became of each value.

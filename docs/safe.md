@@ -180,6 +180,10 @@ registered before keeps its file until it is set to `hub` below, or the
 [installation document](hub/installation.md) says `machines.safe` with `applyTo: all`. The Safe page says which of the two it is.
 A line on the machine always decides.
 
+The document names secrets too, for its model providers and its [machine checks](hub/installation.md#checks-of-your-own): only
+by name, or as `vault:<path>#<key>`. A check's scripts get the ones it names as variables, and their values are masked in what
+is shown. A secret that is missing fails the check; the safe's request opens only when the person presses the check's button.
+
 ```sh
 # the runtime of the machine
 RUNTIME_SECRETS_MODE=hub

@@ -92,7 +92,7 @@ func providersOf(block *hubproto.InstallationBlock, allow *hubproto.EnvAllow, di
 	return out
 }
 
-// machineConfig is the state of the installation's settings with what became of its providers.
+// machineConfig is the state of the installation's settings with what became of its providers and checks.
 func machineConfig(d deps) *defaultsState {
 	h := defaultsOf(d.DataDir)
 	out := *h.state.Load()
@@ -100,5 +100,6 @@ func machineConfig(d deps) *defaultsState {
 	block, allow, dir := h.facts.Block, h.facts.Allow, h.linkDir
 	h.mu.Unlock()
 	out.Providers = providersOf(block, allow, dir, extProvidersFor(d))
+	out.Checks = checksHere(block, allow, customChecksFor(d))
 	return &out
 }

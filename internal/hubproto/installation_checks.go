@@ -70,7 +70,7 @@ func (c InstallationCheck) For(goos string) bool {
 // BuiltinChecks are the ids of the runtime's own machine checks (cmd/runtime/machine_checks.go; a test there compares).
 // The document may change their words, their place, and hide them, except LastingChecks.
 var BuiltinChecks = []string{
-	"tmux", "git", "agent_cli", "agent_cli_version_claude", "agent_cli_version_codex", "agent_cli_version_antigravity", "git_identity",
+	"tmux", "git", "agent_cli", "agent_cli_version_claude", "agent_cli_version_codex", "git_identity",
 	"local_bin_path", "cli", "linger", "ffmpeg", "voice_engine", "voice_download", "apps_boundary", "apps_boundary_kernel", "agent_browser",
 	"disk", "preview_dns", "installation_peers_off", "installation_setup_off", "installation_deviation", "launch_env_reserved",
 	"pane_shell", "pane_program", "pane_keys", "screen_reading", "cli_version",

@@ -35,8 +35,8 @@ import (
 
 // Settings → General → «Проверка машины»: what may quietly not work on this machine, and how to put it right.
 //
-//	GET  <platform>/machine/checks       {checks: [{id, ok, title, detail, fix_command, fixable}]}
-//	POST <platform>/machine/checks/fix   {id}: the fix of that check, then the checks again
+//	GET  <platform>/machine/checks       {checks: [{id, ok, title, detail, fix_command, fixable, …}]}
+//	POST <platform>/machine/checks/fix   {id, explicit?}: the fix of that check, then the checks again
 //
 // Every check and every fix is in the table below; the page names a check by its id and nothing else, so it can make
 // the runtime run no command of its own. A fix the button may do needs no root and touches only the account's own
@@ -53,6 +53,13 @@ type machineCheck struct {
 	FixCommand string `json:"fix_command"`
 	// Fixable: POST …/fix with this id does it.
 	Fixable bool `json:"fixable"`
+
+	// The rest is there only when the installation document says it (machine_checks_custom.go). Description and Button are
+	// in the runtime's language, Texts in both; Source is sourceInstallation for a check of the installation's own.
+	Description string      `json:"description,omitempty"`
+	Button      string      `json:"button,omitempty"`
+	Texts       *checkTexts `json:"texts,omitempty"`
+	Source      string      `json:"source,omitempty"`
 }
 
 // machineProbe is what the checks look at; a test puts its own in.
@@ -430,6 +437,11 @@ func defaultsChecks(s *defaultsState) []machineCheck {
 	if s.of(hubproto.DefaultMessages).Why == whyPolicyUnset && s.PolicyFile != "" {
 		out = append(out, machineCheck{ID: "installation_peers_off", Title: filepath.Base(s.PolicyFile), Detail: s.PolicyFile,
 			FixCommand: appendLineCommand(s.PolicyFile, hubproto.PolicyKeyPeers+" = true")})
+	}
+	// The same for `setup`: without it neither the checks nor the providers of the document reach the machine.
+	if s.SetupUnset && s.PolicyFile != "" {
+		out = append(out, machineCheck{ID: "installation_setup_off", Title: filepath.Base(s.PolicyFile), Detail: s.PolicyFile,
+			FixCommand: appendLineCommand(s.PolicyFile, hubproto.PolicyKeySetup+" = true")})
 	}
 	var differs []string
 	for _, v := range s.Settings {
@@ -962,16 +974,21 @@ func newMachineProbe(d deps, self *selfupdate.Updater) machineProbe {
 
 func machineCheckRoutes(d deps, self *selfupdate.Updater) []gate.Route {
 	probe := newMachineProbe(d, self)
+	if h := machineDefaults.Load(); h != nil {
+		h.followChecks(customChecksFor(d))
+	}
 	answer := func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 		defer cancel()
 		ctx = withSessionPerson(ctx, d, r)
+		installation := installationChecksOf(d)
+		own := installation.results(ctx)
 		checks := probe.run(ctx)
 		// The self-test needs tmux: without it the tmux check already says what is wrong.
 		if d.Tmux != nil && tmuxReady(checks) {
 			checks = append(checks, withScreenChecks(newSelftest(d.Tmux).run(ctx))...)
 		}
-		peerJSON(w, http.StatusOK, map[string]any{"checks": checks})
+		peerJSON(w, http.StatusOK, map[string]any{"checks": installation.merge(checks, own())})
 	}
 	return []gate.Route{
 		{
@@ -1003,6 +1020,8 @@ func machineCheckRoutes(d deps, self *selfupdate.Updater) []gate.Route {
 				}
 				var body struct {
 					ID string `json:"id"`
+					// Explicit: the person pressed this check's own button.
+					Explicit bool `json:"explicit"`
 				}
 				raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<10))
 				if err == nil {
@@ -1010,6 +1029,14 @@ func machineCheckRoutes(d deps, self *selfupdate.Updater) []gate.Route {
 				}
 				if err != nil {
 					peerJSON(w, http.StatusBadRequest, map[string]string{"error": "id"})
+					return
+				}
+				if strings.HasPrefix(body.ID, hubproto.CustomCheckPrefix) {
+					if status, err := fixInstallationCheck(d, body.ID, body.Explicit); err != nil {
+						peerJSON(w, status, map[string]string{"error": err.Error()})
+						return
+					}
+					answer(w, r)
 					return
 				}
 				ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 10*time.Minute)

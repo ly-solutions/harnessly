@@ -115,7 +115,8 @@ What the agent does for the hub, always on the machine's side of the policy:
 
 What it does not do: it takes no command line from the hub, never lets the hub write a file or run a program of its
 choice outside the operations above (the one exception is the [machine setup](#machine-setup): the scripts of the
-person's own organization's environment list, run by the person's runtime and only under the policy `setup`), never touches an account other than its own, and never stores or logs a key or
+person's own organization's environment list and of the [installation's machine checks](installation.md#checks-of-your-own),
+run by the person's runtime and only under the policy `setup`), never touches an account other than its own, and never stores or logs a key or
 secret anywhere but the 0600 env files. `env.deliver` takes only names that look like secrets (`…_TOKEN`, `…_KEY`,
 `…_PASSWORD`…) and refuses anything that would change how a shell, git, a pager, a package manager or an interpreter
 behaves, and every address (`…_URL`, `…_HOST`) ([api.md](api.md)).
@@ -145,10 +146,15 @@ the runs are in [environment.md](environment.md#machine-setup); this is who does
 - **Secrets.** A script gets the safe's secrets it names as variables (`npm-token` → `NPM_TOKEN`) and the output is
   masked. A secret that is not in the safe opens the safe's ask on the person's page («Положить в сейф»); the run waits
   and goes on once the secret is there.
+- **The installation's machine checks** ([installation.md](installation.md#checks-of-your-own)) run by the same rules: under the
+  policy `setup`, with the same environment and masking, from the same link folder (`internal/envsetup/checks.go`). A check
+  runs when the list arrives and when the page asks for a result older than a minute; its fix only when the person presses its
+  button. Their results are kept in the runtime's memory only.
 - **Policy `setup`** (on when the machine has no policy file; a policy file must say `setup = true`, a file without the key means off). The agent writes its decision into the link
   folder (`environment-allow.json`, `{"setup": bool}`) and the runtime runs **nothing** (no apply, update, check or
   sandbox) unless it says true; a missing file is a no. With it off, `env.run` answers `policy_denied`, `hello` does not
-  offer the feature `environment.setup` (so the hub sends no setup items) and the setup items are `pending` «настройка
+  offer the features `environment.setup` and `environment.installation.checks` (so the hub sends no setup items and no
+  scripts of checks) and the setup items are `pending` «настройка
   машины выключена на этой машине (политика setup)». The kill switch turns it off too.
 - **Observe links are off by default.** The machine of a closed cluster is not the hub's to set up on the hub's say. The
   operator opts in on the machine with `AGENT_HUB_SETUP=on` in the agent's environment; without it the observe link
@@ -259,7 +265,7 @@ keys = true              # API keys and secrets delivered from the hub
 env = true               # environment variables delivered from the hub
 install = true           # installing Claude Code and Codex
 runtime_session = true   # the hub opening this machine's page for a person, and the tunnel it needs
-setup = true             # the environment list setting the machine up: logins, clones, scripts (env.run)
+setup = true             # the environment list setting the machine up: logins, clones, scripts (env.run); machine checks
 peers = true             # messages from and to agents of other machines of the hub (peers.md)
 deny_routes = []         # route prefixes of the runtime to refuse, e.g. ["/api/terminal", "/api/fs/write"]
 oauth_hosts = []         # hosts ("host" for 443, or "host:port") the hub's OAuth requests may reach through this machine
@@ -267,7 +273,8 @@ oauth_hosts = []         # hosts ("host" for 443, or "host:port") the hub's OAut
 
 The installer writes this file for a new machine and never touches one that is there. A machine whose file was written before
 `peers` existed therefore refuses messages; when the [installation](installation.md) turned them on, the machine's page
-shows a check with the line to add.
+shows a check with the line to add. The same goes for `setup`, when the installation has checks or model providers for the
+machine.
 
 A refused operation answers `policy_denied`, and the hub shows «запрещено настройками машины». The agent puts the policy
 in `hello` and sends it again when it changes, so the hub's page shows what the machine allows.
