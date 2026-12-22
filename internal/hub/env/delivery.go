@@ -154,9 +154,11 @@ func (q *req) delivery(tenants []store.Space, team string) (*Delivery, map[strin
 type wantList struct {
 	items  []hubproto.EnvItem
 	hashes []string
+	// installation: the installation's settings come with the list, so it is sent even without items.
+	installation bool
 }
 
-func (w wantList) empty() bool { return len(w.items) == 0 }
+func (w wantList) empty() bool { return len(w.items) == 0 && !w.installation }
 
 // holds says whether a reported hash is the machine's current list.
 func (w wantList) holds(hash string) bool { return slices.Contains(w.hashes, hash) }
@@ -178,15 +180,28 @@ func (s *Service) machineListMemo(w *world, spaceID string, m store.Machine, mem
 	if len(w.groups) > 0 {
 		owner = s.db.S().AsPerson(context.Background(), m).CreatedBy // with groups the list depends on the owner's choices
 	}
-	key := fmt.Sprintf("%s/%s/%s/%t/%t/%t/%t/%t/%t/%t/%t/%t", spaceID, m.TeamID, owner, setup, known, ex.Claude, ex.Apps, ex.Packs, ex.AppsConsent, ex.Providers, ex.Links, ex.Mark)
+	block := func(ex Extra) *hubproto.InstallationBlock {
+		b, err := s.inst.blockFor(context.Background(), w.org.ID, ex)
+		if err != nil {
+			s.log.Warn("installation settings not read", "org", w.org.ID, "error", err)
+		}
+		return b
+	}
+	inst := block(ex)
+	key := fmt.Sprintf("%s/%s/%s/%t/%t/%t/%t/%t/%t/%t/%t/%t/%s", spaceID, m.TeamID, owner, setup, known, ex.Claude, ex.Apps, ex.Packs, ex.AppsConsent, ex.Providers, ex.Links, ex.Mark,
+		hubproto.EnvSetHashWith("", "", nil, inst))
 	if v, ok := memo[key]; ok {
 		return v
 	}
 	items := MachineItems(w, spaceID, m.TeamID, owner, setup, ex)
-	out := wantList{items: items, hashes: []string{hubproto.EnvSetHashWith(hubproto.EnvHash(items), AppsConsentFor(w.org, ex), LinksFor(w.org, ex), nil)}}
+	out := wantList{items: items, installation: inst != nil,
+		hashes: []string{hubproto.EnvSetHashWith(hubproto.EnvHash(items), AppsConsentFor(w.org, ex), LinksFor(w.org, ex), inst)}}
 	if !known {
 		full := MachineItems(w, spaceID, m.TeamID, owner, true, All)
-		out.hashes = append(out.hashes, hubproto.EnvSetHashWith(hubproto.EnvHash(full), AppsConsentFor(w.org, All), LinksFor(w.org, All), nil))
+		// With the installation's settings, and as an agent of a version before them holds it.
+		for _, b := range []*hubproto.InstallationBlock{block(All), nil} {
+			out.hashes = append(out.hashes, hubproto.EnvSetHashWith(hubproto.EnvHash(full), AppsConsentFor(w.org, All), LinksFor(w.org, All), b))
+		}
 		if len(items) == 0 {
 			out.items = full
 		}

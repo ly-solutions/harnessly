@@ -62,6 +62,8 @@ type Deps struct {
 	// Apps are the platform's apps every organization gets while their service has an address (BuiltInApps); nil: none
 	// (HUB_ENV_APPS=off).
 	Apps []BuiltInApp
+	// Installation is what the machines get of the installation document (docs/hub/installation.md); nil: nothing.
+	Installation InstallationFunc
 }
 
 // Service is the environment and the catalog of the organizations.
@@ -79,11 +81,12 @@ type Service struct {
 	push       *Pusher
 	log        *slog.Logger
 	now        func() time.Time
+	inst       InstallationFunc
 }
 
 // New makes the service.
 func New(d Deps) *Service {
-	s := &Service{db: d.DB, gate: d.Gate, feat: d.Features, pub: d.Publisher, changed: d.Changed, reg: d.Reg, log: d.Log, now: d.Now, builtIn: builtIns{recommended: d.Recommended, apps: d.Apps, install: d.Install, feat: d.Features}, applyDelay: applyDelay}
+	s := &Service{db: d.DB, gate: d.Gate, feat: d.Features, pub: d.Publisher, changed: d.Changed, reg: d.Reg, log: d.Log, now: d.Now, builtIn: builtIns{recommended: d.Recommended, apps: d.Apps, install: d.Install, feat: d.Features}, applyDelay: applyDelay, inst: d.Installation}
 	if s.now == nil {
 		s.now = time.Now
 	}

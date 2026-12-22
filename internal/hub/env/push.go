@@ -145,6 +145,33 @@ type PushDeps struct {
 	Install map[string]string
 	// Apps: the platform's apps (Deps.Apps).
 	Apps []BuiltInApp
+	// Installation: what the installation declared for the machines (Deps.Installation).
+	Installation InstallationFunc
+}
+
+// InstallationFunc is what the installation declared for the machines of an organization (its id, or "space:<id>" for a
+// space that is in none), with `auto` resolved to what the hub serves there now. An error means it cannot be told now:
+// nothing is sent, and the machines keep what they hold.
+type InstallationFunc func(ctx context.Context, orgKey string) (*hubproto.InstallationBlock, error)
+
+// OrgKey names the organization of a space for the flags and the installation's settings.
+func OrgKey(sp store.Space) string {
+	if sp.OrgID == "" {
+		return "space:" + sp.ID
+	}
+	return sp.OrgID
+}
+
+// blockFor is the installation's block for a machine: nil when it does not keep one (hubproto.FeatureEnvInstallation).
+func (f InstallationFunc) blockFor(ctx context.Context, orgKey string, ex Extra) (*hubproto.InstallationBlock, error) {
+	if f == nil || !ex.Installation {
+		return nil, nil
+	}
+	b, err := f(ctx, orgKey)
+	if err != nil || b.Empty() {
+		return nil, err
+	}
+	return b, nil
 }
 
 // Pusher keeps the environment lists of the machines current: it computes each machine's list, sends env.set when the
@@ -160,6 +187,7 @@ type Pusher struct {
 	now        func() time.Time
 	every      time.Duration
 	pub        Publisher
+	inst       InstallationFunc
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -180,7 +208,7 @@ type Pusher struct {
 
 // NewPusher starts the pusher.
 func NewPusher(d PushDeps) *Pusher {
-	p := &Pusher{builtIn: builtIns{recommended: d.Recommended, apps: d.Apps, install: d.Install, feat: d.Features}, db: d.DB, reg: d.Reg, feat: d.Features, log: d.Log, now: d.Now, every: d.Every, pub: d.Publisher, kick: make(chan struct{}, 1), held: map[string]string{}, setup: map[string]bool{}, extra: map[string]Extra{}, newRuns: map[string][]time.Time{}}
+	p := &Pusher{builtIn: builtIns{recommended: d.Recommended, apps: d.Apps, install: d.Install, feat: d.Features}, db: d.DB, reg: d.Reg, feat: d.Features, log: d.Log, now: d.Now, every: d.Every, pub: d.Publisher, inst: d.Installation, kick: make(chan struct{}, 1), held: map[string]string{}, setup: map[string]bool{}, extra: map[string]Extra{}, newRuns: map[string][]time.Time{}}
 	if p.log == nil {
 		p.log = slog.Default()
 	}
@@ -218,6 +246,8 @@ func (p *Pusher) Connected(machineID string, hello hubproto.Hello) {
 		// The links, like the rule, are read by the runtime from the list's file.
 		Links: slices.Contains(hello.Features, hubproto.FeatureEnvLinks),
 		Mark:  slices.Contains(hello.Features, hubproto.FeatureEnvMark),
+		// The installation's settings too.
+		Installation: slices.Contains(hello.Features, hubproto.FeatureEnvInstallation),
 	}
 	if slices.Contains(hello.Features, hubproto.FeatureEnvironment) {
 		p.held[machineID] = hello.EnvHash
@@ -369,21 +399,30 @@ func (p *Pusher) pushOne(ctx context.Context, st store.Store, machineID string, 
 	if err != nil {
 		return err
 	}
-	if sp.OrgID == "" {
-		return nil
-	}
-	w, err := p.world(ctx, st, sp.OrgID, worlds)
-	if err != nil || w == nil {
-		return err
-	}
 	p.mu.Lock()
 	held, ok := p.held[machineID]
 	setup, ex := p.setup[machineID], p.extra[machineID]
 	p.mu.Unlock()
-	items := MachineItems(w, sp.ID, m.TeamID, st.AsPerson(ctx, m).CreatedBy, setup, ex)
-	consent := AppsConsentFor(w.org, ex)
-	links := LinksFor(w.org, ex)
-	hash := hubproto.EnvSetHashWith(hubproto.EnvHash(items), consent, links, nil)
+	inst, err := p.inst.blockFor(ctx, OrgKey(sp), ex)
+	if err != nil {
+		return err
+	}
+	var w *world
+	if sp.OrgID != "" {
+		if w, err = p.world(ctx, st, sp.OrgID, worlds); err != nil {
+			return err
+		}
+	}
+	// The installation's settings reach every machine; the items only those of an organization that has any.
+	items, consent, links := []hubproto.EnvItem{}, "", (*hubproto.LinkSettings)(nil)
+	switch {
+	case w != nil:
+		items = MachineItems(w, sp.ID, m.TeamID, st.AsPerson(ctx, m).CreatedBy, setup, ex)
+		consent, links = AppsConsentFor(w.org, ex), LinksFor(w.org, ex)
+	case inst == nil:
+		return nil
+	}
+	hash := hubproto.EnvSetHashWith(hubproto.EnvHash(items), consent, links, inst)
 	if !ok || held == hash {
 		return nil
 	}
@@ -391,15 +430,20 @@ func (p *Pusher) pushOne(ctx context.Context, st store.Store, machineID string, 
 	if err != nil && !store.IsNotFound(err) {
 		return err
 	}
-	if last.SentRev == 0 && held == "" && len(items) == 0 && consent == "" && links.Empty() {
+	if last.SentRev == 0 && held == "" && len(items) == 0 && consent == "" && links.Empty() && inst.Empty() {
 		return nil // nothing was ever put in, and the machine holds nothing
+	}
+	if w == nil && last.Applied != "" && last.Applied != "[]" {
+		// «Окружение» was turned off, or the space left its organization: the machine keeps the items it has, as it always
+		// did. A list with the installation's settings and no items would take them away.
+		return nil
 	}
 	rev := last.SentRev
 	if last.SentHash != hash || rev == 0 {
 		rev++
 	}
 	var res hubproto.EnvState
-	if err := p.reg.DoInto(ctx, machineID, hubproto.OpEnvSet, hubproto.EnvSet{Rev: rev, Hash: hash, Items: items, AppsConsent: consent, Links: links}, &res, 30*time.Second); err != nil {
+	if err := p.reg.DoInto(ctx, machineID, hubproto.OpEnvSet, hubproto.EnvSet{Rev: rev, Hash: hash, Items: items, AppsConsent: consent, Links: links, Installation: inst}, &res, 30*time.Second); err != nil {
 		return err
 	}
 	if err := st.SaveEnvSent(ctx, machineID, rev, hash, p.now()); err != nil {
@@ -427,10 +471,12 @@ type Extra struct {
 	Links bool
 	// Mark: the machine keeps the organization's logo among them (hubproto.FeatureEnvMark).
 	Mark bool
+	// Installation: the machine keeps the installation's settings (hubproto.FeatureEnvInstallation).
+	Installation bool
 }
 
 // All is every kind: a list as the newest agent would hold it.
-var All = Extra{Claude: true, Apps: true, Packs: true, AppsConsent: true, Links: true, Mark: true}
+var All = Extra{Claude: true, Apps: true, Packs: true, AppsConsent: true, Links: true, Mark: true, Installation: true}
 
 // AppsConsentFor is the rule for apps a machine is sent: hubproto.AppsConsentAuto when the organization gives apps their
 // rights without asking and the machine keeps the rule, else "" (ask: the field is not sent, and the hash is the

@@ -1,0 +1,65 @@
+package api_test
+
+import (
+	"encoding/json"
+	"testing"
+
+	"github.com/ly-solutions/harnessly/internal/hub/api"
+	"github.com/ly-solutions/harnessly/internal/hub/hubtest"
+	"github.com/ly-solutions/harnessly/internal/hubproto"
+	"github.com/ly-solutions/harnessly/internal/secrets/secretstest"
+)
+
+// installed connects a machine that keeps the installation's settings to a hub with these variables and gives the
+// block of the first list it was sent.
+func installed(t *testing.T, opts ...hubtest.Option) *hubproto.InstallationBlock {
+	t.Helper()
+	s := hubtest.New(t, opts...)
+	anna := s.SignIn("anna@example.com")
+	space, _ := anna.NewSpace("Дом")
+	a := s.NewAgent(nil)
+	a.Hello.Features = append(append([]string{}, a.Hello.Features...), hubproto.FeatureEnvironment, hubproto.FeatureEnvInstallation)
+	a.Handle(hubproto.OpEnvSet, func(c hubtest.Call) (any, error) {
+		return hubproto.EnvState{Rev: 1, Hash: c.Str("hash"), Applied: []hubproto.EnvApplied{}}, nil
+	})
+	if r := a.Register(anna.NewCode(space, "dir"), hubproto.ProfileDir, hubproto.ViaCommand); r.Code != 201 {
+		t.Fatalf("register: %s", r)
+	}
+	a.Connect()
+	s.Eventually("env.set", func() bool { return len(a.Calls(hubproto.OpEnvSet)) > 0 })
+	raw, _ := json.Marshal(a.Calls(hubproto.OpEnvSet)[0].Params)
+	var set hubproto.EnvSet
+	if err := json.Unmarshal(raw, &set); err != nil || set.Installation == nil {
+		t.Fatalf("no block in %s (%v)", raw, err)
+	}
+	if err := set.Installation.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	return set.Installation
+}
+
+// `auto` becomes what the hub serves: the safe with its server and the flag, memory and messages with their variables.
+func TestInstallationAutoIsWhatTheHubServes(t *testing.T) {
+	safe := hubtest.WithOptions(func(o *api.Options) { o.SafeKV = secretstest.New() })
+	for _, c := range []struct {
+		name                   string
+		opts                   []hubtest.Option
+		safe, memory, messages string
+	}{
+		{"nothing", nil, "local", "off", "off"},
+		{"a safe without the flag", []hubtest.Option{safe}, "local", "off", "off"},
+		{"the flag without a safe", []hubtest.Option{hubtest.Env("HUB_FEATURES_FORCE", "secrets.vault")}, "local", "off", "off"},
+		{"everything", []hubtest.Option{safe, hubtest.Env("HUB_PEERS", "on"), hubtest.Env("HUB_MEMORY_SYNC", "on"),
+			hubtest.Env("HUB_INSTALLATION", "schemaVersion: 1\nfeatures: {secrets.vault: on}\n")}, "hub", "on", "on"},
+	} {
+		b := installed(t, c.opts...)
+		if b.Defaults["safe"].Value != c.safe || b.Defaults["memory"].Value != c.memory || b.Defaults["messages"].Value != c.messages || b.Defaults["profile"].Value != "off" {
+			t.Errorf("%s: %+v", c.name, b.Defaults)
+		}
+		for key, d := range b.Defaults {
+			if d.ApplyTo != "new" || d.From != "builtin" || (d.Reason == "not_served") != (key != "profile" && (d.Value == "off" || d.Value == "local")) {
+				t.Errorf("%s: %s = %+v", c.name, key, d)
+			}
+		}
+	}
+}
