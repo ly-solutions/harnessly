@@ -37,8 +37,13 @@ func runtimeSafe(t *testing.T, mf *MachineFile) *secrets.Remote {
 // runtimeSafeOf is runtimeSafe over an agent with this configuration.
 func runtimeSafeOf(t *testing.T, cfg Config) *secrets.Remote {
 	t.Helper()
-	cfg.LocalTokenHeader = "x-agent-local-token"
-	a := &Agent{cfg: cfg, localToken: "local"}
+	return runtimeSafeWith(t, &Agent{cfg: cfg})
+}
+
+// runtimeSafeWith is runtimeSafe over this agent.
+func runtimeSafeWith(t *testing.T, a *Agent) *secrets.Remote {
+	t.Helper()
+	a.cfg.LocalTokenHeader, a.localToken = "x-agent-local-token", "local"
 	srv := httptest.NewServer(http.HandlerFunc(a.handler))
 	t.Cleanup(srv.Close)
 	u, _ := url.Parse(srv.URL)
@@ -235,47 +240,242 @@ func TestHubSafeOnObserveLinkOnlyWhenOptedIn(t *testing.T) {
 	}
 }
 
-// The record of the person's connections ships dark: the hub keeps it only for a person and machine its switch
-// connections-shared is on for, in the owner's folder, and never lists it among the person's secrets.
-func TestHubSafeKeepsTheConnectionsRecordBehindItsSwitch(t *testing.T) {
+// The person's two lists are on with no row, behind their switches, in the owner's folder, and never among the
+// person's secrets.
+func TestHubSafeKeepsThePersonsListsBehindTheirSwitches(t *testing.T) {
 	kv := secretstest.New()
 	s := hubWithSafe(t, kv, "secrets.vault")
 	alice := s.SignIn("alice@example.com")
 	aid, _ := alice.NewSpace("Acme")
-	first := runtimeSafe(t, hubMachine(s, alice.Machine(aid, nil)))
+	firstAgent := alice.Machine(aid, nil)
+	first := runtimeSafe(t, hubMachine(s, firstAgent))
 	second := runtimeSafe(t, hubMachine(s, alice.Machine(aid, nil)))
 	bob := s.SignIn("bob@example.com")
 	bid, _ := bob.NewSpace("Beta")
 	bobs := runtimeSafe(t, hubMachine(s, bob.Machine(bid, nil)))
 
-	if err := first.WriteSys(secrets.SysConnections, `{"version":1}`); secrets.ReasonOf(err) != secrets.ReasonDenied {
-		t.Fatalf("with the switch off: %v", err)
-	}
-	if err := s.Hub.Switches.Set(context.Background(), "connections-shared", "*", "*", true, "", "test"); err != nil {
-		t.Fatal(err)
-	}
-	if err := first.WriteSys(secrets.SysProviders, "[]"); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := second.ReadSys(secrets.SysProviders); err != nil || got != "[]" {
-		t.Fatal("provider list unavailable")
-	}
-	if _, err := bobs.ReadSys(secrets.SysProviders); secrets.ReasonOf(err) != secrets.ReasonNotFound {
-		t.Fatal("cross-account read")
-	}
-	if err := first.WriteSys(secrets.SysConnections, `{"version":1}`); err != nil {
-		t.Fatal(err)
-	}
-	if v, err := second.ReadSys(secrets.SysConnections); err != nil || v != `{"version":1}` {
-		t.Fatalf("the second machine of the person reads %q %v", v, err)
-	}
-	if _, err := bobs.ReadSys(secrets.SysConnections); secrets.ReasonOf(err) != secrets.ReasonNotFound {
-		t.Fatalf("another person's machine: %v", err)
+	records := map[string]string{secrets.SysConnections: `{"version":1}`, secrets.SysProviders: `{"version":2,"accounts":[]}`}
+	for name, value := range records {
+		if err := first.WriteSys(name, value); err != nil {
+			t.Fatalf("%s with no row: %v", name, err)
+		}
+		if v, err := second.ReadSys(name); err != nil || v != value {
+			t.Fatalf("%s on the second machine of the person: %q %v", name, v, err)
+		}
+		if _, err := bobs.ReadSys(name); secrets.ReasonOf(err) != secrets.ReasonNotFound {
+			t.Fatalf("%s on another person's machine: %v", name, err)
+		}
 	}
 	if views, err := first.List(); err != nil || len(views) != 0 {
-		t.Fatalf("the record in the person's list: %+v %v", views, err)
+		t.Fatalf("a list among the person's secrets: %+v %v", views, err)
 	}
 	if _, err := first.ReadSys("sys/other"); secrets.ReasonOf(err) != secrets.ReasonBadName {
 		t.Fatalf("another record: %v", err)
+	}
+
+	ctx := context.Background()
+	set := func(feature, person, machine string, on bool) {
+		t.Helper()
+		if err := s.Hub.Switches.Set(ctx, feature, person, machine, on, "", "test"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	says := func(when string, connections, providers bool) {
+		t.Helper()
+		for name, want := range map[string]bool{secrets.SysConnections: connections, secrets.SysProviders: providers} {
+			_, err := first.ReadSys(name)
+			werr := first.WriteSys(name, records[name])
+			if want && (err != nil || werr != nil) {
+				t.Errorf("%s: %s: %v %v", when, name, err, werr)
+			}
+			if !want && (SafeCode(err) != SafeRecordOff || secrets.ReasonOf(werr) != secrets.ReasonDenied) {
+				t.Errorf("%s: %s is not refused: %v %v", when, name, err, werr)
+			}
+		}
+	}
+	for _, scope := range [][2]string{{"*", "*"}, {"alice@example.com", "*"}, {"*", firstAgent.MachineID}} {
+		set("providers-shared", scope[0], scope[1], false)
+		says("providers-shared off for "+scope[0]+" "+scope[1], true, false)
+		if err := s.Hub.Switches.Remove(ctx, "providers-shared", scope[0], scope[1]); err != nil {
+			t.Fatal(err)
+		}
+		// A row of before the accounts had a switch of their own turned both lists off, and still does.
+		set("connections-shared", scope[0], scope[1], false)
+		says("connections-shared off for "+scope[0]+" "+scope[1], false, false)
+		if err := s.Hub.Switches.Remove(ctx, "connections-shared", scope[0], scope[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	says("no rows again", true, true)
+
+	// A look at a list is no line of the journal; a change of one and a refused look are.
+	events, err := s.DB.S().Audit(ctx, store.AuditFilter{SpaceID: aid, Limit: 200})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writes := 0
+	for _, e := range events {
+		if e.TargetID != secrets.SysProviders {
+			continue
+		}
+		ok := strings.Contains(e.After, `"outcome":"ok"`)
+		if e.Action == "secret.read" && ok {
+			t.Fatalf("a look at the list in the journal: %+v", e)
+		}
+		if e.Action == "secret.write" && ok {
+			writes++
+		}
+	}
+	if writes == 0 {
+		t.Fatal("a change of the list is not in the journal")
+	}
+
+	// Without the safe the answer is that there is none, whatever the switches say.
+	off := hubWithSafe(t, kv, "")
+	carol := off.SignIn("carol@example.com")
+	cid, _ := carol.NewSpace("Acme")
+	none := runtimeSafe(t, hubMachine(off, carol.Machine(cid, nil)))
+	if _, err := none.ReadSys(secrets.SysProviders); SafeCode(err) != SafeNotEnabled || secrets.ReasonOf(err) != secrets.ReasonUnavailable {
+		t.Fatalf("without the safe: %v", err)
+	}
+	if _, err := none.Who(); SafeCode(err) != SafeNotEnabled {
+		t.Fatalf("who without the safe: %v", err)
+	}
+}
+
+// Only a machine its person has gets their lists, and is told whose it is.
+func TestHubSafeSaysWhoseMachineItIs(t *testing.T) {
+	kv := secretstest.New()
+	s := hubWithSafe(t, kv, "secrets.vault")
+	ctx := context.Background()
+	admin, alice, bob := s.SignIn("admin@example.com"), s.SignIn("alice@example.com"), s.SignIn("bob@example.com")
+	space, _ := admin.NewSpace("Acme")
+	admin.Join(space, alice)
+	admin.Join(space, bob)
+	st := s.DB.S()
+	refused := func(what string, r *secrets.Remote, code string) {
+		t.Helper()
+		if o, err := r.Who(); err == nil || o.Person != "" || secrets.ReasonOf(err) != secrets.ReasonDenied || code != "" && SafeCode(err) != code {
+			t.Errorf("%s: who: %+v %v", what, o, err)
+		}
+		if _, err := r.ReadSys(secrets.SysProviders); secrets.ReasonOf(err) != secrets.ReasonDenied {
+			t.Errorf("%s: read: %v", what, err)
+		}
+		if err := r.WriteSys(secrets.SysProviders, "{}"); secrets.ReasonOf(err) != secrets.ReasonDenied {
+			t.Errorf("%s: write: %v", what, err)
+		}
+	}
+
+	m1, m2 := alice.Machine(space, nil), alice.Machine(space, nil)
+	one, two := runtimeSafe(t, hubMachine(s, m1)), runtimeSafe(t, hubMachine(s, m2))
+	if err := one.WriteSys(secrets.SysProviders, `{"version":2}`); err != nil {
+		t.Fatal(err)
+	}
+	a, err := one.Who()
+	if err != nil || a.Person == "" || a.Handed || strings.Contains(a.Person, alice.ID) || strings.Contains(a.Person, "alice") {
+		t.Fatalf("who: %+v %v", a, err)
+	}
+	if b, err := two.Who(); err != nil || b != a {
+		t.Fatalf("the same person on another machine: %+v %v", b, err)
+	}
+	bobs := runtimeSafe(t, hubMachine(s, bob.Machine(space, nil)))
+	if b, err := bobs.Who(); err != nil || b.Person == a.Person {
+		t.Fatalf("another person: %+v %v", b, err)
+	}
+	if _, err := bobs.ReadSys(secrets.SysProviders); secrets.ReasonOf(err) != secrets.ReasonNotFound {
+		t.Fatalf("another person's machine reads the list: %v", err)
+	}
+
+	// Handed over: nothing until the new owner accepts it, and then it says that it was.
+	if err := st.SetMachineOwner(ctx, m2.MachineID, bob.ID); err != nil {
+		t.Fatal(err)
+	}
+	refused("handed over and not accepted", two, SafeRelink)
+	if ok, err := st.AcceptMachineKeys(ctx, m2.MachineID, bob.ID); err != nil || !ok {
+		t.Fatalf("accept: %v %v", ok, err)
+	}
+	if b, err := two.Who(); err != nil || !b.Handed || b.Person == a.Person {
+		t.Fatalf("handed over and accepted: %+v %v", b, err)
+	}
+
+	// Switched off, revoked, and one whose owner's account is off.
+	now := s.Clock.Now()
+	if err := st.SetMachineDisabled(ctx, m2.MachineID, &now); err != nil {
+		t.Fatal(err)
+	}
+	refused("switched off", two, "")
+	m3 := alice.Machine(space, nil)
+	three := runtimeSafe(t, hubMachine(s, m3))
+	if _, err := st.RevokeMachine(ctx, m3.MachineID, now); err != nil {
+		t.Fatal(err)
+	}
+	refused("revoked", three, "")
+	if _, err := st.DisableUser(ctx, alice.ID, now); err != nil {
+		t.Fatal(err)
+	}
+	refused("the owner is switched off", one, SafeOwnerOff)
+	for path, data := range kv.Data {
+		if strings.Contains(path, "sys/providers") && data["value"] != `{"version":2}` {
+			t.Errorf("a refused machine changed %s", path)
+		}
+	}
+}
+
+// The machine's own word comes before anything reaches the hub: the kill switch, keys = false and a broken policy file
+// refuse the person's lists, while a secret asked for by name is given as before.
+func TestHubSafeAsksThePolicyBeforeAPersonsList(t *testing.T) {
+	kv := secretstest.New()
+	s := hubWithSafe(t, kv, "secrets.vault")
+	alice := s.SignIn("alice@example.com")
+	aid, _ := alice.NewSpace("Acme")
+	kv.Data["harnessly/users/"+alice.ID+"/gh-token"] = map[string]string{"value": "v"}
+	for _, observe := range []bool{false, true} {
+		dir := t.TempDir()
+		policy := newTrustedStore(filepath.Join(dir, "policy.toml"), dir)
+		r := runtimeSafeWith(t, &Agent{cfg: Config{Machine: hubMachine(s, alice.Machine(aid, nil))}, hub: &hub{policy: policy, observe: observe}})
+		look := func(when, code string) {
+			t.Helper()
+			delete(kv.Data, "harnessly/users/"+alice.ID+"/sys/providers")
+			before := len(kv.Data)
+			for name, err := range map[string]error{"read": func() error { _, err := r.ReadSys(secrets.SysProviders); return err }(),
+				"write": r.WriteSys(secrets.SysProviders, "{}")} {
+				if code == "" && err != nil && secrets.ReasonOf(err) != secrets.ReasonNotFound {
+					t.Errorf("observe=%v %s: %s: %v", observe, when, name, err)
+				}
+				if code != "" && (SafeCode(err) != code || secrets.ReasonOf(err) != secrets.ReasonDenied) {
+					t.Errorf("observe=%v %s: %s is not refused: %v", observe, when, name, err)
+				}
+			}
+			if code != "" && len(kv.Data) != before {
+				t.Errorf("observe=%v %s: the hub got it", observe, when)
+			}
+			if got, err := r.Reveal([]string{"gh-token"}, secrets.Use{}); err != nil || got["gh-token"] != "v" {
+				t.Errorf("observe=%v %s: an ordinary secret: %v", observe, when, err)
+			}
+			if _, err := r.Who(); err != nil {
+				t.Errorf("observe=%v %s: who: %v", observe, when, err)
+			}
+		}
+		unlessObserve := func(code string) string {
+			if observe {
+				return ""
+			}
+			return code
+		}
+		write := func(name, body string) {
+			t.Helper()
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			policy.Reload(true)
+		}
+		write("policy.toml", "keys = false\n")
+		look("keys = false", unlessObserve(SafePolicy))
+		write("policy.toml", "this is no policy = = \n")
+		look("a broken policy", unlessObserve(SafePolicy))
+		write("policy.toml", "keys = true\n")
+		look("keys allowed", "")
+		write("disabled", "")
+		look("the kill switch", SafeKillSwitch)
 	}
 }

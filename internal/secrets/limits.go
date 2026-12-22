@@ -62,6 +62,20 @@ func (r *Remote) storeLimits(ctx context.Context, name string, data map[string]s
 	return err
 }
 
+// storeLimited writes a value with v's limits in one write, so the value never lies there without them. A server that
+// takes one value only (a hub of before) keeps it alone, and the ledger applies the limits here.
+func (r *Remote) storeLimited(ctx context.Context, name, value string, v View) error {
+	raw, err := json.Marshal(limits{Projects: v.Projects, Origins: v.Origins})
+	if err != nil {
+		return err
+	}
+	err = r.KV.Write(ctx, r.path(name), map[string]string{ValueKey: value, LimitsKey: string(raw)})
+	if ReasonOf(err) == ReasonEmpty {
+		err = r.KV.Write(ctx, r.path(name), map[string]string{ValueKey: value})
+	}
+	return err
+}
+
 // syncLimits takes the server's limits of name into the ledger and returns data as read; ok false when the server did
 // not answer, and the ledger's copy stands.
 func (r *Remote) syncLimits(name string) (map[string]string, bool) {

@@ -230,15 +230,7 @@ func (r *Remote) put(name, value string, asked *Ask) (View, bool, error) {
 			return View{}, false, err
 		}
 	} else {
-		raw, err := json.Marshal(limits{Projects: next.Projects, Origins: next.Origins})
-		if err != nil {
-			return View{}, false, err
-		}
-		err = r.KV.Write(ctx, r.path(name), map[string]string{ValueKey: value, LimitsKey: string(raw)})
-		if ReasonOf(err) == ReasonEmpty {
-			err = r.KV.Write(ctx, r.path(name), data)
-		}
-		if err != nil {
+		if err := r.storeLimited(ctx, name, value, next); err != nil {
 			return View{}, false, err
 		}
 	}
@@ -441,11 +433,11 @@ func (r *Remote) Reveal(names []string, use Use) (map[string]string, error) {
 			if !known.Allowed(use.Project) {
 				return nil, refuse(ReasonNotFound, errors.New(name))
 			}
-			if use.Origin != "" && !slices.Contains(known.Origins, use.Origin) {
-				return nil, refuse("origin-denied", nil)
+			if use.Origin != "" && !slices.Contains(known.Origins, use.Origin) || use.elsewhere(known.Origins) {
+				return nil, refuse(ReasonOriginDenied, nil)
 			}
 		} else if use.Origin != "" {
-			return nil, refuse("origin-denied", nil)
+			return nil, refuse(ReasonOriginDenied, nil)
 		}
 		v, ok := valueOf(data, ValueKey)
 		if !ok {

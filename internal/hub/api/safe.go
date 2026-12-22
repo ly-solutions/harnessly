@@ -70,6 +70,9 @@ func (h *Hub) agentSecrets(w http.ResponseWriter, r *http.Request) error {
 	if h.Safe == nil || !h.Features.On(ctx, org, features.SecretsVault) {
 		return errSafeOff
 	}
+	if req.Op == hubproto.SecretsWho {
+		return h.safeWho(w, r, m)
+	}
 	if secrets.ValidSysName(req.Name) && !h.sysRecordOn(ctx, req.Name, m.CreatedBy, m.ID) {
 		return safeError(&secrets.Refusal{Reason: secrets.ReasonDenied})
 	}
@@ -82,7 +85,7 @@ func (h *Hub) agentSecrets(w http.ResponseWriter, r *http.Request) error {
 		broker = broker.For(refs)
 	}
 	names, data, err := broker.Do(ctx, m.CreatedBy, req)
-	if action, ok := safeAudit[req.Op]; ok {
+	if action, ok := safeAudit[req.Op]; ok && !quietRead(req, err) {
 		target := req.Name
 		if req.Op == hubproto.SecretsRef {
 			target = req.Path
@@ -114,6 +117,31 @@ func (h *Hub) agentSecrets(w http.ResponseWriter, r *http.Request) error {
 	return writeSealed(w, r, m, names, data)
 }
 
+// quietRead: a machine looks at its person's lists every few minutes. They hold no secret, and the journal would hold
+// little else: a look that was answered, the answer that there is no list yet among them, is not written there. Every
+// change of a list is.
+func quietRead(req hubproto.SecretsRequest, err error) bool {
+	return (err == nil || secrets.ReasonOf(err) == secrets.ReasonNotFound) && req.Op == hubproto.SecretsRead && secrets.ValidSysName(req.Name)
+}
+
+// safeWho answers whose machine asks: a tag of its owner and whether somebody else had connected it. AdmitSecrets has
+// refused a revoked or disabled machine, one its owner did not accept and one whose owner is off; a machine nobody owns
+// passes there and is refused here.
+func (h *Hub) safeWho(w http.ResponseWriter, r *http.Request, m store.Machine) error {
+	if m.CreatedBy == "" {
+		return safeError(&secrets.Refusal{Reason: secrets.ReasonDenied})
+	}
+	if _, err := h.db.S().UserByID(r.Context(), m.CreatedBy); errors.Is(err, store.ErrNotFound) {
+		return safeError(&secrets.Refusal{Reason: secrets.ReasonDenied})
+	} else if err != nil {
+		return err
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	httpx.WriteJSON(w, http.StatusOK, hubproto.SecretsAnswer{Person: hubproto.PersonTag(m.CreatedBy),
+		Handed: m.ConnectedBy != "" && m.ConnectedBy != m.CreatedBy})
+	return nil
+}
+
 // writeSealed answers a request of the safe: the names, or the data sealed to the machine's key and to the request.
 func writeSealed(w http.ResponseWriter, r *http.Request, m store.Machine, names []string, data map[string]string) error {
 	w.Header().Set("Cache-Control", "no-store")
@@ -135,18 +163,30 @@ func writeSealed(w http.ResponseWriter, r *http.Request, m store.Machine, names 
 	return nil
 }
 
-// sysRecordOn says whether a machine may keep harnessly's record name in its owner's folder: each record ships dark
-// behind its rollout switch, by the owner and the machine (docs/hub/rollout-switches.md).
+// sysSwitches are the rollout switches each of harnessly's records needs. Both records lay behind connections-shared
+// before the accounts had a switch of their own, so a row that turned it off still blocks both.
+var sysSwitches = map[string][]string{
+	secrets.SysConnections: {switches.ConnectionsShared},
+	secrets.SysProviders:   {switches.ConnectionsShared, switches.ProvidersShared},
+}
+
+// sysRecordOn says whether a machine may keep harnessly's record name in its owner's folder: every switch of the
+// record is on, by the owner and the machine (docs/hub/rollout-switches.md).
 func (h *Hub) sysRecordOn(ctx context.Context, name, ownerID, machineID string) bool {
-	feature := map[string]string{secrets.SysConnections: switches.ConnectionsShared, secrets.SysProviders: switches.ConnectionsShared}[name]
-	if feature == "" || h.Switches == nil {
+	need := sysSwitches[name]
+	if len(need) == 0 || h.Switches == nil {
 		return false
 	}
 	u, err := h.db.S().UserByID(ctx, ownerID)
 	if err != nil {
 		return false
 	}
-	return h.Switches.On(ctx, feature, u.Email, machineID)
+	for _, feature := range need {
+		if !h.Switches.On(ctx, feature, u.Email, machineID) {
+			return false
+		}
+	}
+	return true
 }
 
 // refPrefixes are the folders the machines of a tenant may read as references: its own list and the one for every tenant

@@ -24,7 +24,9 @@ const CacheTTL = 5 * time.Second
 // «automation-triggers» is the schedule and the waiting of the automations and the routines (docs/hub/routines.md);
 // «hub-design-home» is Sinopia's home in one answer and the library's long poll (docs/hub/rollout-switches.md): it falls
 // back to the machine, or to the page's own reads, whenever the hub has no answer.
-var DefaultOn = map[string]bool{"automation-triggers": true, "hub-design-home": true}
+// «connections-shared» and «providers-shared» need the hub's safe, and are harmless without it: a machine asks for the
+// two lists only through the safe's route, which answers not_enabled before any switch is read.
+var DefaultOn = map[string]bool{"automation-triggers": true, "hub-design-home": true, ConnectionsShared: true, ProvidersShared: true}
 
 // Gate answers whether a feature is on for a person on a machine.
 // The switches of the hub-first plan: what the person's pages read from the hub instead of from a machine.
@@ -36,6 +38,9 @@ const (
 	// ConnectionsShared: a machine keeps the list of its owner's connections in the hub's safe, so every machine of the
 	// person has them.
 	ConnectionsShared = "connections-shared"
+	// ProvidersShared: the same for the list of its owner's API accounts (Settings → Providers). It lies behind
+	// ConnectionsShared as well: a row that turned both lists off before this switch existed still does.
+	ProvidersShared = "providers-shared"
 	// ConnectionsLocalTools: a machine publishes its own MCP servers, APIs, trackers and wikis to the hub with their keys
 	// left on it, and the agents of the person's other machines call them through it.
 	ConnectionsLocalTools = "connections-local-tools"

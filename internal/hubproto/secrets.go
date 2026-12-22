@@ -34,6 +34,9 @@ const (
 	// SecretsConn reads the key of a managed connection (Name is the connection): only the machine that holds its
 	// binding now gets it. The data has "value" and, for a header, "header".
 	SecretsConn = "conn"
+	// SecretsWho asks whose machine this is, before the machine puts a list of its person there or takes one: the
+	// answer has Person and Handed and nothing of the safe. A hub of before refuses it as an unknown operation.
+	SecretsWho = "who"
 )
 
 // SecretsRequest is one request to the hub's safe. Name is a secret of the machine's owner (read, write, delete); Path
@@ -53,10 +56,21 @@ type SecretBinding struct {
 	Version int64 `json:"version"`
 }
 
-// SecretsAnswer is the hub's answer: the names (list), or the data that was read, as JSON sealed in parts (read, ref).
+// SecretsAnswer is the hub's answer: the names (list), the data that was read, as JSON sealed in parts (read, ref), or
+// whose machine asks (who).
 type SecretsAnswer struct {
 	Names  []string   `json:"names,omitempty"`
 	Sealed []Envelope `json:"sealed,omitempty"`
+	// Person is the machine's owner as a stable tag that names nobody; Handed: somebody else connected the machine and
+	// it was handed over. Both answer SecretsWho only.
+	Person string `json:"person,omitempty"`
+	Handed bool   `json:"handed,omitempty"`
+}
+
+// PersonTag is the tag of a person's id in SecretsAnswer.Person.
+func PersonTag(userID string) string {
+	sum := sha256.Sum256([]byte("harnessly-person-v1:" + userID))
+	return hex.EncodeToString(sum[:16])
 }
 
 // secretsHost is the host line of the signed message with the digest of the body under it, so a signature is good for
