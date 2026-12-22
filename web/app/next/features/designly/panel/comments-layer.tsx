@@ -17,6 +17,7 @@ import {
 } from '@/next/features/designly/page-bridge';
 import { readDeckMessage } from '@/next/features/designly/deck/bridge';
 import type { IAnchorItem } from '@/next/features/designly/note-anchor';
+import { usePageDraft } from '@/next/features/designly/page-drafts';
 import { GUEST_ORIGIN } from '@/next/features/designly/bridge-origin';
 import type { ICommentsLayerSlot } from '@/next/features/designly/site-view';
 import { REACTIONS, type IPerson, type IThread } from '@/next/features/designly/panel/api';
@@ -83,6 +84,8 @@ interface IDraft {
   y: number;
   block: string;
   label: string;
+  /** The words typed so far. */
+  text: string;
 }
 
 /** A field with @ for people: the list over it while a word after @ is typed. */
@@ -404,6 +407,7 @@ const Draft = ({
   layer,
   me,
   people,
+  onText,
   onCancel,
   onSent,
   board,
@@ -412,13 +416,14 @@ const Draft = ({
   layer: HTMLElement | null;
   me: string;
   people: readonly IMentionable[];
+  onText: (text: string) => void;
   onCancel: () => void;
   onSent: (id: string) => void;
   board: string;
 }) => {
   const store = useSiteCommentsContext();
   const ref = useCardPlace(draft.px, draft.py, layer);
-  const [text, setText] = useState('');
+  const text = draft.text;
   const [sending, setSending] = useState(false);
   if (!store) return null;
   const send = async () => {
@@ -470,7 +475,7 @@ const Draft = ({
       <div className="hx-cm-card__in hx-cm-card__in--top">
         <MentionField
           value={text}
-          onChange={setText}
+          onChange={onText}
           onSubmit={() => void send()}
           onCancel={onCancel}
           people={people}
@@ -612,7 +617,8 @@ const Layer = ({
   const [scroll, setScroll] = useState(0);
   const [width, setWidth] = useState(0);
   const [pageW, setPageW] = useState(0);
-  const [draft, setDraft] = useState<IDraft | null>(null);
+  // A new comment is of the page it was started on: on another page its card is away, with the words typed.
+  const [draft, setDraft] = usePageDraft<IDraft>(board);
   const [hover, setHover] = useState<string | null>(null);
   const [report, setReport] = useState<IAnchorReport | null>(null);
   const placing = store?.placing ?? false;
@@ -661,13 +667,14 @@ const Layer = ({
           y: rect.y + scroll,
           block: m.picked.selector,
           label: blockLabel(m.picked),
+          text: '',
         });
         store.setOpen(null);
       }
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [store, scroll, frame, origin, anchors]);
+  }, [store, scroll, frame, origin, anchors, setDraft]);
   // Where the view follows the blocks for its notes, the layer reads the same word of the page.
   useEffect(() => {
     if (!anchors) return;
@@ -689,7 +696,7 @@ const Layer = ({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [placing, store]);
+  }, [placing, store, setDraft]);
   useLayoutEffect(() => {
     const el = layer;
     if (!el) return;
@@ -775,11 +782,13 @@ const Layer = ({
       )}
       {draft && draftAt && (
         <Draft
+          key={board}
           draft={{ ...draft, ...draftAt }}
           layer={layer}
           me={me}
           people={people}
           board={board}
+          onText={(text) => setDraft({ ...draft, text })}
           onCancel={() => setDraft(null)}
           onSent={(id) => {
             setDraft(null);
