@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { machineNow } from '@/next/core/clock';
+import { setFetch } from '@/next/core/net/http';
 import { hub } from '@/next/core/realtime/hub';
 import { bootFake, settle, useFakeTime } from '@/next/core/testing/setup';
 import { flushOutbox, retryMessage, sendMessage, startOutbox } from '@/next/commands';
-import { STATUS_EVERY_MS } from '@/next/commands/message-status';
+import { askStatus, STATUS_EVERY_MS } from '@/next/commands/message-status';
 import { applyMessage, messagesStore, putLocal, waitsInQueue } from '@/next/stores/messages';
 import type { ConvId, Message } from '@/next/protocol/v2';
 import type { FakeRuntime } from '@/next/core/testing/fake-runtime';
@@ -62,6 +63,42 @@ function answerFromMemory(rt: FakeRuntime, keep: (clientId: string) => Message |
 }
 
 describe('the page asks the runtime where a late message is', () => {
+  it('asks beyond the first twenty due messages of a conversation', async () => {
+    const { rt, m } = await openChat();
+    const ids = Array.from({ length: 25 }, (_, i) => 'm-batch-' + i);
+    const waiting = ids.map((id) =>
+      record(id, { k: 'queued', position: 1, reason: 'paused', wait: null }, 2),
+    );
+    rt.convs.get(CONV)!.messages.push(...waiting);
+    for (const message of waiting) applyMessage(m, message);
+    await vi.advanceTimersByTimeAsync(35_100);
+    expect(ours(rt.statusAsks).flat()).toEqual(ids);
+    expect(rt.statusAsks.every((batch) => batch.length <= 20)).toBe(true);
+  });
+
+  it('does not send again or forget a message on a status older than the live event', async () => {
+    const { rt, m } = await openChat();
+    const ids = ['m-was-unknown', 'm-was-expired'];
+    for (const id of ids)
+      applyMessage(m, record(id, { k: 'queued', position: 1, reason: 'paused', wait: null }, 2));
+    setFetch(
+      async () =>
+        new Response(
+          JSON.stringify({
+            messages: [
+              { clientId: ids[0], k: 'unknown' },
+              { clientId: ids[1], k: 'expired', at: 1792600000000 },
+            ],
+          }),
+        ),
+    );
+    const asking = askStatus(m, CONV, ids);
+    for (const id of ids) applyMessage(m, record(id, { k: 'in-turn', turnId: 'x:1#0' }, 3));
+    expect(await asking).toBe(true);
+    for (const id of ids) expect(msg(id)).toMatchObject({ rev: 3, state: { k: 'in-turn' } });
+    expect(rt.commands.filter((cmd) => cmd.op === 'send')).toEqual([]);
+  });
+
   it('a send answered without its event: the runtime says it was delivered long ago, and the bubble takes that', async () => {
     const { rt, m } = await openChat();
     answerFromMemory(rt, (id) =>

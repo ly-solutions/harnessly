@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   cancelQueuedChat,
+  loadQueuedChats,
   queueChat,
   queuedChatId,
   queuedChatsStore,
@@ -11,6 +12,7 @@ import {
   type QueuedChat,
 } from '@/next/commands/queued-chats';
 import { flush } from '@/next/core/store';
+import { forgetReads } from '@/next/stores/kept-reads';
 
 const item = (over: Partial<QueuedChat> = {}): QueuedChat => ({
   id: 'q1',
@@ -40,6 +42,49 @@ afterEach(() => {
 
 // with none of the person's machines answering, the first message of a new chat is left with the hub.
 describe('a new chat that waits for its machine', () => {
+  it('keeps a successful delete when an older list arrives afterwards', async () => {
+    queuedChatsStore.set([item()]);
+    let finish!: () => void;
+    vi.mocked(fetch)
+      .mockImplementationOnce(
+        () => new Promise<Response>((resolve) => (finish = () => resolve(respond({ items: [item()] })))),
+      )
+      .mockImplementationOnce(() => respond({ item: item() }));
+    const old = loadQueuedChats();
+    expect(await cancelQueuedChat('q1')).toBe(true);
+    finish();
+    await old;
+    expect(queuedChatsStore.get()).toEqual([]);
+  });
+
+  it('drops old reads, writes and deletes when the same machine appears in another session', async () => {
+    vi.mocked(fetch)
+      .mockImplementationOnce(() => respond({ items: [item()] }))
+      .mockImplementationOnce(() => respond({ item: item() }))
+      .mockImplementationOnce(() => respond({ item: item() }));
+    const list = loadQueuedChats();
+    const write = queueChat('m1', { where: { cwd: '/w' }, provider: 'claude', model: null });
+    const remove = cancelQueuedChat('q1');
+    forgetReads();
+    const fresh = [item({ text: 'fresh' })];
+    queuedChatsStore.set(fresh);
+    await list;
+    expect((await write).ok).toBe(false);
+    expect(await remove).toBe(false);
+    expect(queuedChatsStore.get()).toBe(fresh);
+  });
+
+  it('retires the old gateway’s missing-queue hint with the session', async () => {
+    vi.mocked(fetch)
+      .mockImplementationOnce(() => respond({}, 404))
+      .mockImplementationOnce(() => respond({ items: [item()] }));
+    await loadQueuedChats();
+    expect(queuedChatsStore.get()).toEqual([]);
+    forgetReads();
+    await loadQueuedChats();
+    expect(queuedChatsStore.get()).toEqual([item()]);
+  });
+
   it('is the page’s own conversation.create, one opId that is the first message’s clientId, nothing attached', () => {
     const body = queuedCreate(
       {

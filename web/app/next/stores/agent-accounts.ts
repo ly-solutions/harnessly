@@ -4,6 +4,7 @@
 import { createStore, useStore } from '@/next/core/store';
 import { gatewayPath } from '@/next/core/net/machine';
 import { getPage, sendBody } from '@/next/core/net/http';
+import { onReadsForgotten, readGeneration } from '@/next/stores/kept-reads';
 import { parseCentral, type AgentAccountNote, type MachineId, type Provider } from '@/next/protocol/v2';
 
 const TIMEOUT_MS = 15_000;
@@ -12,13 +13,33 @@ const PATH = '/history/agent-accounts';
 /** null: not read yet, or a gateway that keeps none. */
 export const agentAccountsStore = createStore<readonly AgentAccountNote[] | null>(null);
 
-export async function refreshAgentAccounts(): Promise<void> {
-  const res = await getPage(gatewayPath(PATH), parseCentral.agentAccounts, TIMEOUT_MS);
-  if ('ok' in res) agentAccountsStore.set(res.value);
+let reading: Promise<void> | null = null;
+let writes = 0;
+let accepted = 0;
+
+onReadsForgotten(() => {
+  reading = null;
+  agentAccountsStore.set(null);
+});
+
+/** Every provider card reads the same list. A successful write supplies a fresher copy. */
+export function refreshAgentAccounts(): Promise<void> {
+  if (reading) return reading;
+  const request = getPage(gatewayPath(PATH), parseCentral.agentAccounts, TIMEOUT_MS)
+    .then((res) => {
+      if (reading === request && 'ok' in res) agentAccountsStore.set(res.value);
+    })
+    .finally(() => {
+      if (reading === request) reading = null;
+    });
+  reading = request;
+  return request;
 }
 
 /** The cluster notes the account an agent holds on a machine now; its answer is the whole list again. */
 export async function noteAgentAccount(machine: MachineId, provider: Provider, who: string): Promise<void> {
+  const session = readGeneration();
+  const attempt = ++writes;
   const res = await sendBody(
     'POST',
     gatewayPath(PATH),
@@ -26,7 +47,10 @@ export async function noteAgentAccount(machine: MachineId, provider: Provider, w
     parseCentral.agentAccounts,
     TIMEOUT_MS,
   );
-  if ('ok' in res) agentAccountsStore.set(res.value);
+  if (session !== readGeneration() || !('ok' in res) || attempt < accepted) return;
+  accepted = attempt;
+  reading = null;
+  agentAccountsStore.set(res.value);
 }
 
 /** The accounts of one agent on one machine, the newest sign-in first; undefined while the cluster has not answered. */

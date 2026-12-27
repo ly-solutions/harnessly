@@ -470,6 +470,45 @@ describe('whose data the page keeps', () => {
     expect(connectionStore.get(rt.machineId)?.k).toBe('live');
   });
 
+  it('retires sends before waiting for a slow last draft write', async () => {
+    const rt = new FakeRuntime();
+    await bootFake({ rt, start: false });
+    const kv = memoryKV();
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => (release = resolve));
+    let flushing = false;
+    const slow: KV = {
+      ...kv,
+      set: async (area, key, value) => {
+        if (area === 'drafts') {
+          flushing = true;
+          await pending;
+        }
+        await kv.set(area, key, value);
+      },
+    };
+    const booting = bootNext(bootOpts(rt, () => slow, localMeSource(), null));
+    await vi.advanceTimersByTimeAsync(500);
+    await booting;
+    rt.latencyMs = 200;
+    rt.gatewayErrors = 1;
+    sendMessage(rt.machineId, { conversationId: CONV, text: 'first' });
+    sendMessage(rt.machineId, { conversationId: CONV, text: 'second' });
+    setDraft(CONV, { text: 'last draft', attachments: [] });
+    await settle();
+    const closing = shutdownNext();
+    try {
+      expect(flushing).toBe(true);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(rt.gatewayErrors).toBe(0);
+      expect(rt.commands.filter((c) => c.op === 'send')).toHaveLength(0);
+    } finally {
+      release();
+      await closing;
+    }
+    expect(kv.dump().drafts.get(CONV)).toMatchObject({ text: 'last draft' });
+  });
+
   it('does not resume boot or start the outbox after a slow cache is closed', async () => {
     const rt = new FakeRuntime();
     await bootFake({ rt, start: false });

@@ -34,8 +34,14 @@ const adopt = (rev: number, doc: ProfileSidebar | null): void => {
   keepRead(KEPT, { enabled: true, rev, doc });
 };
 
+// A reset also retires edits queued behind a slow write. A new person's
+// first edit never has to wait for the previous person's request.
+let session = { queue: Promise.resolve<unknown>(undefined) };
+
 export async function refreshProfileSidebar(): Promise<void> {
+  const owner = session;
   const res = await getPage(gatewayPath(PATH), parseCentral.sidebar, TIMEOUT_MS);
+  if (owner !== session) return;
   if (!('ok' in res)) {
     // A gateway older than the person's sidebar has no such page.
     if ('r' in res && res.r === 'failed' && res.code === 'http' && res.status === 404)
@@ -66,14 +72,13 @@ function seedKept(): void {
 }
 onReadsRestored(seedKept);
 
-let queue: Promise<unknown> = Promise.resolve();
-
 async function attempt(
+  owner: typeof session,
   edit: (doc: ProfileSidebar) => ProfileSidebar | null,
   tries: number,
 ): Promise<boolean> {
   const have = profileSidebarStore.get();
-  if (have.k !== 'ready') throw new Error(t('next.profileSidebar.notReady'));
+  if (owner !== session || have.k !== 'ready') throw new Error(t('next.profileSidebar.notReady'));
   const next = edit(have.doc);
   if (next === null) throw new Error(t('next.refuse.not-found'));
   if (next === have.doc) return false;
@@ -84,11 +89,11 @@ async function attempt(
     parseCentral.sidebarWrite,
     TIMEOUT_MS,
   );
-  if (!('ok' in res)) throw new Error(t('next.profileSidebar.failed'));
+  if (owner !== session || !('ok' in res)) throw new Error(t('next.profileSidebar.failed'));
   if (res.value.conflict) {
     adopt(res.value.rev, res.value.doc ?? null);
     if (tries <= 1) throw new Error(t('next.profileSidebar.conflict'));
-    return attempt(edit, tries - 1);
+    return attempt(owner, edit, tries - 1);
   }
   adopt(res.value.rev, next);
   return true;
@@ -99,10 +104,14 @@ async function attempt(
  * after another. Resolves whether anything was written; rejects with words when it could not be.
  */
 export function editProfileSidebar(edit: (doc: ProfileSidebar) => ProfileSidebar | null): Promise<boolean> {
-  const run = queue.then(() => attempt(edit, TRIES));
-  queue = run.catch(() => undefined);
+  const owner = session;
+  const run = owner.queue.then(() => attempt(owner, edit, TRIES));
+  owner.queue = run.catch(() => undefined);
   return run;
 }
 
 /** A new session starts from nothing. */
-export const resetProfileSidebar = (): void => profileSidebarStore.set(LOADING);
+export const resetProfileSidebar = (): void => {
+  session = { queue: Promise.resolve<unknown>(undefined) };
+  profileSidebarStore.set(LOADING);
+};

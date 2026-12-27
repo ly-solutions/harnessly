@@ -8,6 +8,7 @@ import { hub } from '@/next/core/realtime/hub';
 import { forgetIfUnknown, newView, settleSubmit } from '@/next/commands/messages';
 import { runCommand, type Body, type OpHandle } from '@/next/commands/run';
 import { attachmentWireId } from '@/next/commands/uploads';
+import { readGeneration } from '@/next/stores/kept-reads';
 import { machinesStore } from '@/next/stores/machines';
 import { putLocal, setConversationOf } from '@/next/stores/messages';
 import type {
@@ -208,8 +209,9 @@ export function resumeSession(
 
 /** A command that opens a new conversation: resolves with its id, its channel held from its first event meanwhile. */
 function opening(m: MachineId, handle: OpHandle): OpHandle & { conversation: Promise<ConvId | null> } {
+  const session = readGeneration();
   const conversation = handle.done.then((st) => {
-    if (st.k !== 'done' || !st.result.id) return null;
+    if (session !== readGeneration() || st.k !== 'done' || !st.result.id) return null;
     const id = st.result.id as ConvId;
     const epoch = machinesStore.get(m)?.epoch;
     if (epoch) {
@@ -294,8 +296,10 @@ export function createConversation(
         }
       : {}),
   };
+  const session = readGeneration();
   const handle = runCommand(m, 'conversation.create', body);
   const conversation = handle.done.then((st) => {
+    if (session !== readGeneration()) return null;
     if (firstClientId) settleSubmit(firstClientId, st);
     if (st.k !== 'done' || !st.result.id) return null;
     const id = st.result.id as ConvId;

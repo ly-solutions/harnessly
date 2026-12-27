@@ -60,6 +60,7 @@ import { failureText, settled } from '@/next/bindings/outcome';
 import { isHanded } from '@/next/bindings/feed-items';
 import { useMachineInstall } from '@/next/bindings/use-machine-install';
 import { useUploads } from '@/next/bindings/use-uploads';
+import { readGeneration } from '@/next/stores/kept-reads';
 import { useCentral } from '@/next/stores/central';
 import ConnectionBanner from '@/next/features/connection/banner';
 import {
@@ -644,17 +645,22 @@ const ChatDock = ({ conv, machine, extra = null, handoff = null }: IChatDockProp
           mode: sendMode === 'now' && working ? 'steer' : 'queue',
           ...(keepQueue && working ? { keepQueue: true } : {}),
         });
+      // A transcription or an app activation can finish after a switch of
+      // account. Changing tabs alone must still let this message through.
+      const owner = readGeneration();
       const wrap = extra?.wrap ?? keepText;
       // A note whose voice is still being written down: the field is free at once, the message goes with the words.
       const wrapLater = extra?.wrapLater?.() ?? null;
       const designLater = notesHeard(designNotes);
       if (wrapLater || designLater) {
         toast(t('next.notes.sendHeard'), { tone: 'info' });
-        void Promise.all([wrapLater ?? wrap, designLater ?? designNotes]).then(([w, notes]) =>
-          send(w, notes),
-        );
+        void Promise.all([wrapLater ?? wrap, designLater ?? designNotes]).then(([w, notes]) => {
+          if (owner === readGeneration()) send(w, notes);
+        });
       } else if (byCommand)
-        void chatApps.turn(byCommand.id, true).finally(() => void send(wrap, designNotes));
+        void chatApps.turn(byCommand.id, true).finally(() => {
+          if (owner === readGeneration()) send(wrap, designNotes);
+        });
       // The bubble of this message grows out of the place the text left (ui/flight.ts).
       else bindLaunch(send(wrap, designNotes));
       automationIntents.delete(conv);

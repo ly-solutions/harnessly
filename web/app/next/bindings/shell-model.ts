@@ -1,6 +1,7 @@
 // The shell's data on the stores: the sidebar's rows and machine card, the header's chat and its actions. The shell
 // components take plain props; this is where the stores become them. Every action is a command that settles with
 // words (outcome.ts), so a row is busy until the machine answers and says why when it does not.
+import { readGeneration } from '@/next/stores/kept-reads';
 import { useCallback, useMemo, useState } from 'react';
 import { gptTabKey } from '@/next/features/chatgpt/model';
 import { useGptLists } from '@/next/features/chatgpt/store';
@@ -473,11 +474,13 @@ const profileDoc = () => {
  * as its chats come there).
  */
 export async function machineProjectOf(projectId: string, machine: MachineId): Promise<string> {
+  const owner = readGeneration();
   const have = memberOn(profileDoc(), projectId, machine);
   if (have) return have;
   const project = profileDoc().projects.find((p) => p.id === projectId);
   if (!project) throw new Error(t('next.refuse.not-found'));
   const st = await createProject(machine, project.name).done;
+  if (owner !== readGeneration()) throw new Error(t('next.profileSidebar.notReady'));
   if (st.k === 'failed') throw new Error(failureText(st.failure));
   const made = st.k === 'done' ? st.result.id : undefined;
   if (!made) throw new Error(t('next.refuse.not-found'));

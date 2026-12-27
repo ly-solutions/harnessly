@@ -1,6 +1,7 @@
 // Words of a chat's feed sent to its side chat as a question to write («Спросить сбоку» over picked words,
 // features/chat/selbar.tsx): the pane opens the side chat (bindings/right-pane.tsx) and its field takes the words as a
 // quote (features/pane/side-chat.tsx), then it is taken off here. One at a time: a newer one replaces an untaken one.
+import { onReadsForgotten } from '@/next/stores/kept-reads';
 import { createStore, useStore } from '@/next/core/store';
 import type { ConvId } from '@/next/protocol/v2';
 
@@ -12,6 +13,8 @@ export interface ISideAsk {
 }
 
 const sideAsk = createStore<ISideAsk | null>(null);
+onReadsForgotten(() => sideAsk.set(null));
+
 let asked = 0;
 
 export const askBeside = (conv: ConvId, quote: string): void => {

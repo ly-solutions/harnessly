@@ -27,7 +27,7 @@ import { dbNameOf, idbKV, startPersistence, type KV, type Persistence } from '@/
 import { hub, type HubOptions } from '@/next/core/realtime/hub';
 import { clearPersonData } from '@/next/core/session';
 import { batch, createStore } from '@/next/core/store';
-import { startOutbox } from '@/next/commands/messages';
+import { retireOutbox, startOutbox } from '@/next/commands/messages';
 import {
   httpMeSource,
   initialPrefsPending,
@@ -39,6 +39,7 @@ import {
   type MeSource,
   type MeState,
 } from '@/next/stores/me';
+import { refreshProfileSidebar, resetProfileSidebar } from '@/next/stores/profile-sidebar';
 import { forgetCentralList, refreshCentral } from '@/next/stores/central';
 import { draftsStore, type DraftKey } from '@/next/stores/drafts';
 import { connectionStore } from '@/next/stores/connection';
@@ -52,7 +53,7 @@ import {
 import { seedLimits } from '@/next/bindings/use-limits';
 import { queuedChatsStore, watchQueuedChats } from '@/next/commands/queued-chats';
 import { parsePage, type Machine, type MachineId } from '@/next/protocol/v2';
-import { keepRead, keptRead } from '@/next/stores/kept-reads';
+import { keepRead, keptRead, retireRequests } from '@/next/stores/kept-reads';
 
 /** IndexedDB gets this long to give back the cached chats before the network starts. */
 export const CACHE_WAIT_MS = 300;
@@ -286,6 +287,7 @@ async function adopt(me: Extract<MeState, { k: 'ready' }>, o: BootOptions): Prom
     if (replacing) {
       forgetCentralList();
       void refreshCentral();
+      void refreshProfileSidebar();
     }
   }
   if (mine !== generation) return;
@@ -673,6 +675,9 @@ export async function shutdownNext(): Promise<void> {
   booted = null;
   generation++;
   if (closing) return closing;
+  retireRequests();
+  retireOutbox();
+  resetProfileSidebar();
   const p = persistence;
   persistence = null;
   stopSessionWork();

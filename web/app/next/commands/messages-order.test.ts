@@ -3,9 +3,18 @@ import { machineNow } from '@/next/core/clock';
 import { hub } from '@/next/core/realtime/hub';
 import { fixture } from '@/next/core/testing/fake-runtime';
 import { bootFake, settle, useFakeTime } from '@/next/core/testing/setup';
-import { cancelMessage, flushOutbox, retryMessage, sendMessage } from '@/next/commands';
-import { byMaking, madeAt, waitsItsTurn } from '@/next/commands/send-line';
-import { messagesStore, returnToQueue } from '@/next/stores/messages';
+import {
+  cancelMessage,
+  flushOutbox,
+  retryCommand,
+  retryMessage,
+  sendMessage,
+  startOutbox,
+} from '@/next/commands';
+import { newView, settleSubmit } from '@/next/commands/messages';
+import { byMaking, isUnsent, madeAt, waitsItsTurn } from '@/next/commands/send-line';
+import { forgetMessage, messagesStore, putLocal, returnToQueue } from '@/next/stores/messages';
+import { opsStore } from '@/next/stores/ops';
 import type { Command, ConvId, MessageState } from '@/next/protocol/v2';
 import type { FakeRuntime } from '@/next/core/testing/fake-runtime';
 
@@ -92,6 +101,54 @@ describe('the messages of one chat leave the page in the order they were written
 });
 
 describe('a message taken back', () => {
+  it('detaches the old send and its cancellation before a new account restores the same id', async () => {
+    const { rt, m } = await openChat();
+    rt.latencyMs = 200;
+    const id = sendMessage(m, { conversationId: CONV, text: 'first session' });
+    const pending = cancelMessage(id)!;
+    const next = await bootFake({ start: false });
+    expect(await Promise.race([pending.done, Promise.resolve(null)])).toMatchObject({ k: 'failed' });
+    expect(retryCommand(id)).toBeNull();
+    const replacement = newView(m, id, CONV, { text: 'second session' });
+    putLocal(replacement);
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(opsStore.has(id)).toBe(false);
+    expect(msg(id)).toBe(replacement);
+    expect(got(next.rt, 'send')).toEqual([]);
+    expect(got(next.rt, 'cancel')).toEqual([]);
+  });
+
+  it('forgets delivery and retry markers when the message leaves the store', async () => {
+    const { rt, m } = await openChat();
+    const stop = startOutbox();
+    try {
+      const id = 'queued-id';
+      const view = newView(m, id, CONV, { text: 'message' });
+      putLocal(view);
+      settleSubmit(id, {
+        k: 'done',
+        op: 'send',
+        machine: m,
+        result: { r: 'accepted', ch: CH, seq: 1 },
+        at: 1,
+      });
+      expect(isUnsent(msg(id))).toBe(false);
+      forgetMessage(id);
+      putLocal(view);
+      expect(isUnsent(msg(id))).toBe(true);
+      for (let i = 0; i < 2; i++) {
+        returnToQueue(id, machineNow(m));
+        retryMessage(id);
+        await settle();
+        forgetMessage(id);
+        putLocal(view);
+      }
+      expect(got(rt, 'send')).toEqual([id, id]);
+    } finally {
+      stop();
+    }
+  });
+
   it('is cancelled only by the runtime: the cancel goes after the send that was on its way', async () => {
     const { rt, m } = await openChat();
     rt.latencyMs = 200;

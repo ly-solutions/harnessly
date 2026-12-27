@@ -1,6 +1,7 @@
 // The message a search result points at: the chat opens scrolled to it, and the row shows it for a moment. Kept for the
 // page only; the feed of that chat takes it when it is on screen and gives it back when it has shown it (or found it
 // is not in the chat any more).
+import { onReadsForgotten } from '@/next/stores/kept-reads';
 import { createStore, useStore } from '@/next/core/store';
 import type { ConvId, EntryId, TurnId } from '@/next/protocol/v2';
 
@@ -14,6 +15,8 @@ export interface Reveal {
 }
 
 const revealStore = createStore<Reveal | null>(null);
+
+onReadsForgotten(() => revealStore.set(null));
 
 let asked = 0;
 
