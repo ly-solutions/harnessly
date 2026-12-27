@@ -263,9 +263,10 @@ async function adopt(me: Extract<MeState, { k: 'ready' }>, o: BootOptions): Prom
       stopFollowingFleet();
       fleetVersion++;
     }
-    // With no cached identity, a late /me confirms the already live
-    // sockets. Tearing them down here left a ready page with no machines.
-    if (replacing || !running) {
+    // A deep link can open a chat from the central list before /machines
+    // is ready, even before the first-screen timeout. With no cached owner
+    // its socket and edits already belong to this session.
+    if (replacing) {
       cancelFleetReads();
       clearPersonData();
       meStore.set(me);
@@ -273,18 +274,19 @@ async function adopt(me: Extract<MeState, { k: 'ready' }>, o: BootOptions): Prom
     }
     persistence = startPersistence((o.kv ?? defaultKV)(person), {
       person,
-      earlyDrafts: running && !replacing ? earlyDrafts : undefined,
+      earlyDrafts: replacing ? undefined : earlyDrafts,
     });
     earlyDrafts.clear();
     keepRead('me', me.me);
     if (replacing && running) void restartFleet(mine, me.me.settings.defaultMachine, o);
     await within(persistence.ready, CACHE_WAIT_MS, undefined);
     if (mine !== generation) return;
-    // The hub's list of the chats is asked alongside me and may have come first: it went with the emptied stores,
-    // and with every machine off nothing else draws the chats. It is asked anew, as the person me named, never put
-    // back from what the page held.
-    forgetCentralList();
-    void refreshCentral();
+    // Only replacing another person's stores discarded the first list.
+    // Keep an in-flight read on a cold start instead of requesting it twice.
+    if (replacing) {
+      forgetCentralList();
+      void refreshCentral();
+    }
   }
   if (mine !== generation) return;
   writeHint(person);

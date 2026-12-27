@@ -360,9 +360,14 @@ describe('whose data the page keeps', () => {
     expect(await db.get('drafts', CONV)).toMatchObject({ text: 'edited offline' });
   });
 
-  it.each(['edit', 'clear'])(
-    'keeps a pre-identity draft %s on a live page without a hint',
-    async (action) => {
+  it.each([
+    ['edit', 100],
+    ['clear', 100],
+    ['edit', ME_FIRST_SCREEN_MS + 400],
+    ['clear', ME_FIRST_SCREEN_MS + 400],
+  ] as const)(
+    'keeps a pre-identity draft %s on a deep link after %d ms without a hint',
+    async (action, delay) => {
       const rt = new FakeRuntime();
       await bootFake({ rt, start: false });
       const db = memoryKV();
@@ -380,18 +385,27 @@ describe('whose data the page keeps', () => {
         patch: good.patch,
       };
       const booting = bootNext(bootOpts(rt, () => db, me, null));
-      await vi.advanceTimersByTimeAsync(ME_FIRST_SCREEN_MS + 400);
-      await booting;
+      await vi.advanceTimersByTimeAsync(delay);
+      // The central history can draw the chat and mount its channel while
+      // boot is waiting for /me and before it processes the fleet.
+      expect(bootStore.get().k).toBe(delay < ME_FIRST_SCREEN_MS ? 'starting' : 'ready');
+      const close = hub.openConversation(rt.machineId, CONV);
+      const client = hub.client(rt.machineId);
+      await settle();
       setDraft(CONV, { text: 'typed', attachments: [] });
       await settle();
       if (action === 'clear') draftsStore.delete(CONV);
       await settle();
       release();
       await vi.advanceTimersByTimeAsync(500);
+      await booting;
+      expect(hub.client(rt.machineId)).toBe(client);
+      expect(hub.client(rt.machineId)?.isSubscribed(`conv:${CONV}`)).toBe(true);
       await flushAppState();
       const text = action === 'clear' ? undefined : 'typed';
       expect(draftsStore.get(CONV)?.text).toBe(text);
       expect((await db.get<{ text: string }>('drafts', CONV))?.text).toBe(text);
+      close();
     },
   );
 
