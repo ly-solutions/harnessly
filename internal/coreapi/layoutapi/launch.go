@@ -144,7 +144,6 @@ func (a *api) launchTable() []entry {
 	add(p+"/eval/start", false, a.evalStart)
 	add(p+"/side-chat", false, a.sideChat)
 	add("/api/codex/launch-args", false, a.codexLaunchArgs)
-	add("/api/codex/launch-command", false, a.codexLaunchCommand)
 	return t
 }
 
@@ -591,9 +590,10 @@ func (a *api) evalStart(c *call) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {
 		agent.Log("warn", "eval runner did not start", agent.F{K: "err", V: err.Error()})
-	} else {
-		_ = cmd.Process.Release()
+		c.fail(500, "the eval runner did not start: "+err.Error())
+		return
 	}
+	_ = cmd.Process.Release()
 	c.reply(202, jsvalue.NewObject("accepted", true))
 }
 
@@ -605,8 +605,6 @@ var sideChatRefusals = map[string]struct {
 	"unsupported": {422, locale.T("Side chat is only available for Claude for now", "Side chat пока только для Claude")},
 	"no-session":  {409, locale.T("The agent has not started a session yet: send it something and try again", "Агент ещё не начал сессию: напишите ему что-нибудь и попробуйте снова")},
 }
-
-var errNoAgents = errors.New("agent lines are not available")
 
 // sideChatTab is the tab's Claude session and folder, from the tab's own agent, never from the caller.
 func (a *api) sideChatTab(tabID string) (sessionID, cwd, refusal string) {
@@ -826,42 +824,4 @@ func (a *api) codexLaunchArgs(c *call) {
 		reply.Set("prefix", start.Prefix)
 	}
 	c.reply(200, reply)
-}
-
-// POST /api/codex/launch-command: the line that starts or resumes Codex in a tab.
-func (a *api) codexLaunchCommand(c *call) {
-	if c.r.Method != "POST" {
-		c.methodNotAllowed("POST")
-		return
-	}
-	ws := c.trimmedField("workspaceId")
-	resume := c.trimmedField("resumeSessionId")
-	if ws == "" {
-		ws = a.d.Store.ActiveWorkspaceID()
-	}
-	// A restart repeats the conversation's stored choice, so only its shape is checked here.
-	l, ok := c.launchShape()
-	if !ok {
-		c.fail(400, msgBadLaunchShape.String())
-		return
-	}
-	if u := a.availability(agents.CodexPanel); u != nil {
-		c.unavailable(u)
-		return
-	}
-	var line string
-	var err error
-	if a.d.Agents == nil {
-		err = errNoAgents
-	} else if resume != "" {
-		line, err = a.d.Agents.ResumeLine(agents.Codex, resume, ws, l)
-	} else {
-		line, err = a.d.Agents.LaunchLine(agents.Codex, ws, l)
-	}
-	if err != nil {
-		agent.Log("error", "codex launch command build failed", agent.F{K: "err", V: err.Error()})
-		c.fail(500, "Failed to build Codex launch command")
-		return
-	}
-	c.reply(200, jsvalue.NewObject("command", line))
 }

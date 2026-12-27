@@ -1,5 +1,5 @@
 // The «Профиль» screen of the new hub, the board's `pProfile`: the person's own data, how they sign in, their access
-// keys and the organizations they belong to. Data and actions are the old account screen's (screens/account.tsx).
+// keys and the organizations they belong to.
 // Its own chunk: it loads when the person opens the section.
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 

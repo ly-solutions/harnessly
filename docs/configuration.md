@@ -88,7 +88,6 @@ and the kill switch are in [hub/machine.md](hub/machine.md).
 | `RUNTIME_HEALTH_APP` | the app name `/api/health` reports (default `harnessly`) |
 | `RUNTIME_MANIFEST_FILE` | the installable app's manifest served at `/api/manifest` (unset: the previous runtime's) |
 | `RUNTIME_API_GUIDE_FILE` | the CLI's API guide served at `/api/cli/api-guide` (default `runtime-static/api-guide.md` beside `RUNTIME_RELEASE_FILE`; no file: the previous runtime's) |
-| `RUNTIME_REACT_SCAN_FILE` | the render inspector script a developer's page may ask for at `/api/react-scan` (unset: none) |
 | `RUNTIME_LAYOUT_KEY` | the runtime config's field holding the workspace's column widths (default `layout`) |
 | `RUNTIME_PEER_RELAY_URL` | the relay of messages to other machines' agents: on a hub's machine its agent, `http://127.0.0.1:<AGENT_PORT>/peers` ([hub/peers.md](hub/peers.md)); unset: a new machine of a hub follows [the installation](hub/installation.md), else messages stay on this machine |
 | `RUNTIME_OWNER_EMAIL` | the owner of automations when the runtime config names none (`automationOwnerEmail`) |
@@ -197,7 +196,7 @@ unknown screens, foreign input, permission dialogs and a shell block automated d
 When native chats are on and the runtime knows its harnessly CLI (`HARNESSLY_BIN`, or the CLI beside the runtime), a
 native chat runs as `harnessly antigravity-acp`: a bridge to the official CLI's Agent Client Protocol (`agy acp`), as ACP
 clients drive it, instead of its terminal UI. The bridge owns the ACP session, draws the conversation in
-the chat's terminal (the person can type there: Enter sends, Escape stops the turn, y/a/n answer an approval) and
+the chat's terminal and
 listens on a socket of the tab (`<data>/antigravity-input/<tab>.sock`; a private folder in the temporary folder when
 the data folder's path is too long for a unix socket). Over it the runtime:
 
@@ -208,6 +207,12 @@ the data folder's path is too long for a unix socket). Over it the runtime:
   offers the model families of `agy models` with their levels, and `canSwitchModel` is on;
 - learns the session and its transcript from the bridge itself (ACP fires no `SessionStart`/`Stop` hooks), and every
   turn's end; reconnecting after a runtime restart ends a turn that finished meanwhile.
+
+In the terminal, Enter sends a message. Type `/` to see commands, then use ↑/↓ and Enter, or open `/model`, `/effort` or `/mode`
+directly with Enter or Tab. Use ↑/↓ or a number to highlight a row and Enter to apply it. Escape closes settings.
+Outside settings Escape stops the turn. Approval prompts start on Decline. With an empty draft, y allows once,
+a always allows when offered, and n declines. With a draft, move the selection with an arrow before confirming.
+The card and the terminal answer the same request.
 
 No folder-trust dialog stands in the way of a launch. When the `harnessly-native` plugin is not installed, the bridge
 gives the session the harnessly MCP server itself, so an `agy` update that drops the plugin no longer drops the tools.
@@ -368,7 +373,7 @@ Run only trusted cells. The machine agent treats notebook routes as terminal acc
 | `RUNTIME_NOTIFY_BOT_TOKEN` | a self-hosted installation's own shared Telegram bot: the runtime reads its messages (a /start with the one-time code links the person's chat, /stop forgets it) and sends through it. Unset: the cloud's shared bot through the machine agent, if the cloud has one |
 | `RUNTIME_NOTIFY_OWN_BOTS` | bots of the person's own by token in Settings → Notifications: `auto` (default) only while there is no shared bot, `on` always, `off` never |
 | `RUNTIME_TELEGRAM_API_URL` | Telegram's Bot API (default `https://api.telegram.org`), for a proxy or a test |
-| `RUNTIME_ORGANIZER_FILE` | the person's organizer (projects, which project a conversation belongs to, pins), a JSON file (unset: those routes stay with the previous runtime) |
+| `RUNTIME_ORGANIZER_FILE` | the organizer file of the previous runtime (projects and which project a conversation belongs to): its projects are taken over once (unset: `organizer.json` in the data folder when the runtime stands alone) |
 | `GITLAB_SELF_TOKEN`, `GITLAB_TOKEN`, `YOUTRACK_TOKEN` | the person's tokens the `services` slice calls with: the first of `RUNTIME_GITLAB_HOSTS`, any other GitLab, the tracker; when unset, read from a file (`gitlab-self-token`; `gitlab-token` or `glab-token`; `youtrack-token`) in one of the `RUNTIME_SECRET_CONFIG_DIRS` of the home |
 | `RUNTIME_LINK_TRACKER_URL`, `RUNTIME_TRACKER_ISSUE_URL`, `RUNTIME_LINK_GITLAB_HOSTS` | the same addresses as the three above, taken from the organization's settings on the hub: they only decide which links are tasks, merge requests and commits and where a task key leads, never where the runtime sends a token (`RUNTIME_TRACKER_ISSUE_URL` is the task address with `{key}`) |
 | `RUNTIME_APPS_CLAUDE_BIN` | the `claude` program the apps' model calls run (default `claude`) |
@@ -383,7 +388,6 @@ Run only trusted cells. The machine agent treats notebook routes as terminal acc
 | `RUNTIME_USAGE_CACHE_FILE`, `RUNTIME_USAGE_TIMEZONE`, `RUNTIME_USAGE_OWNER` | the usage report's facts file under `$AGENT_DATA_DIR/stats` (default `usage-v2.json`; the previous runtime's name to share its file), the zone name the report gives its days (default `UTC`; the days themselves follow `RUNTIME_USAGE_TZ_OFFSET_MINUTES`) and the person a session without an e-mail `sub` stands for (default `user@host`) |
 | `RUNTIME_USAGE_TZ_OFFSET_MINUTES` | the zone (minutes east of UTC) whose weekend the limits forecast learns the person's usual hours by (default 0) |
 | `RUNTIME_PROJECTS_ROOT` | the folder name under which the usage report names projects by their repository (unset: by folder) |
-| `RUNTIME_STATS_CWD_REWRITES` | more home-relative project folder prefixes the statistics pages shorten, `prefix=to` comma-separated |
 | `RUNTIME_USAGE_REFRESH` | how often the usage collector passes over the transcripts in the background, a duration (default `2m`; `0` or `off`: only when the report is asked for) |
 | `AGENT_USAGE_FACTS_FILE` | the machine agent: the runtime's facts file by name, when it is not found in the runtime's `stats` folder |
 
@@ -482,7 +486,7 @@ Run only trusted cells. The machine agent treats notebook routes as terminal acc
 | --- | --- |
 | `RUNTIME_V2`, `RUNTIME_V2_FAKE`, `RUNTIME_V2_FAKE_STEP_MS` | `RUNTIME_V2=off` leaves the runtime without the v2 API (a page reads that as "update the runtime"). `RUNTIME_V2_FAKE=1` serves fixtures and a scripted agent instead of the conversations, paced by `RUNTIME_V2_FAKE_STEP_MS`: for the page's development and end-to-end tests |
 | `RUNTIME_SECRETS_MODE`, `RUNTIME_SECRETS_VAULT_*`, `RUNTIME_SECRETS_EXEC`, `RUNTIME_SECRETS_EXEC_PREFIX`, `RUNTIME_SECRETS_REF_PREFIXES`, `AGENT_HUB_SAFE` | [the safe](safe.md) |
-| `RUNTIME_APPS_PROXY`, `RUNTIME_APPS_NO_PROXY`, `RUNTIME_APPS_CLIENT_CERT_FILE`, `RUNTIME_APPS_CLIENT_KEY_FILE`, `RUNTIME_APPS_REQUIRE_SIGNED`, `RUNTIME_VOICE_MODEL_HOST`, `RUNTIME_VOICE_RUNTIME_HOST` | [a closed network](self-host/closed-network.md) |
+| `RUNTIME_APPS_PROXY`, `RUNTIME_APPS_NO_PROXY`, `RUNTIME_APPS_CLIENT_CERT_FILE`, `RUNTIME_APPS_CLIENT_KEY_FILE`, `RUNTIME_APPS_REQUIRE_SIGNED`, `RUNTIME_VOICE_MODEL_BASE`, `RUNTIME_VOICE_BINARY_BASE` | [a closed network](self-host/closed-network.md) |
 | `RUNTIME_APPS_SYNC`, `RUNTIME_APPS_SYNC_CONSENT`, `RUNTIME_APP_OPEN_EVENT` | [the hub's set of apps](hub/apps-set.md), [apps](apps.md) |
 | `RUNTIME_OTLP_ENDPOINT`, `RUNTIME_OTLP_LOGS_ENDPOINT`, `RUNTIME_OTLP_HEADERS`, `RUNTIME_OTLP_SERVICE_NAME`, `RUNTIME_OTLP_RESOURCE_ATTRIBUTES` | [observability](self-host/observability.md) |
 | `RUNTIME_PROFILES_FILE`, `RUNTIME_PROFILES_ADAPTER_URL`, `RUNTIME_PROFILES_ADAPTER_TOKEN_FILE`, `RUNTIME_PROFILES_SECRET_CMD` | [model profiles](model-profiles.md) |
@@ -569,10 +573,9 @@ can serve the same build while the machine behind it is down.
 | `HARNESSLY_TELEMETRY_URL`, `HARNESSLY_TELEMETRY_KEY` | a PostHog batch endpoint and project key the anonymous reports go to instead of the one linked into the release |
 | `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES`, `RUNTIME_OTLP_*`, `RUNTIME_OTLP_LEVEL` | the journal's lines as OTLP/HTTP JSON logs to your collector; `RUNTIME_OTLP_LEVEL` `info`, `warn` (default) or `error` ([Logs and metrics](self-host/observability.md)) |
 | `RUNTIME_METRICS_LISTEN` | `host:port` (or a port, on loopback) serving Prometheus metrics at `/metrics`, `harnessly_runtime_*`; unset: none |
-| `RUNTIME_SPEED_POSTHOG_HOST`, `RUNTIME_SPEED_POSTHOG_KEY` | a PostHog project the page reports its own speed to (load, long tasks); unset: nothing is sent |
 
 The runtime writes these into the page as `<meta name="hl-config">` when it serves `index.html`, together with the
-service addresses below, the tracker and GitLab settings, `RUNTIME_LAYOUT_KEY` and `RUNTIME_LAUNCH_DEFAULTS_KEY`. No token
+service addresses below, the tracker and GitLab settings. No token
 ever reaches the page.
 
 ### Boards and artifacts

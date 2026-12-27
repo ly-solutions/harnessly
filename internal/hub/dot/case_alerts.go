@@ -217,9 +217,9 @@ func (s *Service) routeAlert(ctx context.Context, run WorkerRun) (WorkerRun, boo
 		if th := strings.TrimSpace(e.Thread); th != "" {
 			keys = append(keys, CaseKey{Kind: KeyThread, Value: firstNonEmpty(e.Source, "chat") + ":" + th})
 		}
-		_, _ = s.AddCaseKeys(ctx, run.UserID, it.ID, keys)
-		_, _ = s.appendCaseLog(ctx, s.d.DB, run.UserID, it.ID, CaseLogEntry{Actor: "hub", Kind: "created",
-			Summary: fmt.Sprintf("алерт %s в %s%s", a.Label, at.Format("15:04"), stateSuffix(a.State)), Ref: ev.eventID, RunID: run.ID}, nil)
+		s.noted(s.AddCaseKeys(ctx, run.UserID, it.ID, keys))
+		s.noted(s.appendCaseLog(ctx, s.d.DB, run.UserID, it.ID, CaseLogEntry{Actor: "hub", Kind: "created",
+			Summary: fmt.Sprintf("алерт %s в %s%s", a.Label, at.Format("15:04"), stateSuffix(a.State)), Ref: ev.eventID, RunID: run.ID}, nil))
 		if _, err := s.d.DB.Exec(ctx, `UPDATE dot_worker_runs SET watch_item_id = ? WHERE id = ? AND watch_item_id = ''`, it.ID, run.ID); err != nil {
 			return run, true
 		}
@@ -239,13 +239,13 @@ func (s *Service) routeAlert(ctx context.Context, run WorkerRun) (WorkerRun, boo
 	if a.Resolved {
 		line = fmt.Sprintf("Восстановилось в %s.", at.Format("15:04"))
 		reason = "case_alert_resolved:" + caseID
-		_ = s.SetCasePhase(ctx, run.UserID, caseID, PhaseResolved, line, "алерт закрылся", "hub", 0)
-		_ = s.setAttention(ctx, run.UserID, caseID, AttnClosed, line, 0, "hub", run.ID)
+		s.noted(s.SetCasePhase(ctx, run.UserID, caseID, PhaseResolved, line, "алерт закрылся", "hub", 0))
+		s.noted(s.setAttention(ctx, run.UserID, caseID, AttnClosed, line, 0, "hub", run.ID))
 	} else {
 		line = fmt.Sprintf("Повторилось в %s%s.", at.Format("15:04"), stillSuffix(a.State))
 		reason = "case_alert_repeat:" + caseID
-		_, _ = s.appendCaseLog(ctx, s.d.DB, run.UserID, caseID, CaseLogEntry{Actor: "hub", Kind: "repeat", Summary: strings.ToLower(line[:1]) + line[1:],
-			Ref: ev.eventID, RunID: run.ID}, nil)
+		s.noted(s.appendCaseLog(ctx, s.d.DB, run.UserID, caseID, CaseLogEntry{Actor: "hub", Kind: "repeat", Summary: strings.ToLower(line[:1]) + line[1:],
+			Ref: ev.eventID, RunID: run.ID}, nil))
 	}
 	if c, err := s.GetCase(ctx, run.UserID, caseID); err == nil {
 		kind := alertRepeat
@@ -262,8 +262,8 @@ func (s *Service) routeAlert(ctx context.Context, run WorkerRun) (WorkerRun, boo
 
 // skipAlert ends a run of an alert that needs no model.
 func (s *Service) skipAlert(ctx context.Context, run WorkerRun, reason string) (WorkerRun, bool) {
-	_, _ = s.d.DB.Exec(ctx, `UPDATE dot_worker_runs SET status = ?, skip_reason = ?, finished_at = ? WHERE id = ? AND status = ?`,
-		RunSkipped, reason, store.Ms(s.d.Now()), run.ID, RunQueued)
+	s.noted(s.d.DB.Exec(ctx, `UPDATE dot_worker_runs SET status = ?, skip_reason = ?, finished_at = ? WHERE id = ? AND status = ?`,
+		RunSkipped, reason, store.Ms(s.d.Now()), run.ID, RunQueued))
 	return run, false
 }
 

@@ -8,8 +8,6 @@ const SLOTS: readonly VizColorSlot[] = [0, 2, 1];
 const HEX = ['#8968f4', '#25a897', '#c8830b'] as const;
 export const OTHER_HEX = '#7c7c86';
 
-export const WASTE_HEX = { violet: '#8968f4', rose: '#e84461', amber: '#c8830b', teal: '#25a897' } as const;
-
 export const teamSlot = (order: readonly string[], name: string): VizColorSlot => {
   const i = order.indexOf(name);
   return SLOTS[i] ?? 'other';

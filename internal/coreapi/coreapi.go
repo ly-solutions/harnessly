@@ -29,8 +29,6 @@ type Keeper interface {
 	HandleProviderEvent(providerID, session string, ev agents.Event, firedAt *float64) bool
 	ApplyHookMeta(providerID, session string, meta status.HookMeta) (tabID, cliState string, ok bool)
 	MarkAgentLaunch(tabID string, reset bool)
-	MarkAgentGone(tabID string, endLaunch bool)
-	RecoverUnknown(tabID string) (bool, string)
 	Poll()
 	AgentSources() []status.AgentSource
 	SynthesizeEvent(session, event string)
@@ -48,11 +46,6 @@ type FoundTab struct {
 	Directories []string
 	Tab         status.Tab
 	Cwd         string
-}
-
-// TabLookup finds a tab by id in the layouts on disk.
-type TabLookup interface {
-	FindTab(tabID string) (FoundTab, bool)
 }
 
 // Panes is what the routes ask tmux; *tmux.Tmux has it.
@@ -134,24 +127,16 @@ type Config struct {
 	// RemoteAddr is the caller's address (r.RemoteAddr by default).
 	RemoteAddr    func(*http.Request) string
 	CodexSessions CodexSessionSink
-	Tabs          TabLookup
 	Panes         Panes
 	// Agents by provider id.
 	Agents map[string]Agent
 	// RecoverSession finds and stores the session of a tab that lost its id (from its transcript or history).
 	RecoverSession func(session string, providerID string) (string, bool)
 	// LaunchOf is the model and effort the tab's conversation was started with, nil for the CLI's default.
-	LaunchOf func(session string) *agents.Launch
-	// KillTree stops a pane's process tree, keeping the shell, and returns how many processes it stopped.
-	KillTree   func(panePID int) int
+	LaunchOf   func(session string) *agents.Launch
 	Visibility Visibility
-	// SessionProcessPath is the route of killing and resuming a conversation's agent (under the deployment's platform
-	// prefix); empty leaves it out.
-	SessionProcessPath string
-	// MirrorVisibility also tells the previous runtime, which still sends some pushes of its own.
-	MirrorVisibility func(deviceID string, visible bool)
-	Timings          Timings
-	Log              func(level, msg string, kv ...any)
+	Timings    Timings
+	Log        func(level, msg string, kv ...any)
 	// Spool is the file Claude's status hook leaves its events in before it calls (hookspool); nil applies every event
 	// as it comes. Its Apply is ApplyClaudeHook.
 	Spool *hookspool.Queue
@@ -209,16 +194,10 @@ func (c *Config) Routes() []gate.JSONRoute {
 	route := func(path string, open bool, h func(*http.Request, any) (int, any, http.Header)) gate.JSONRoute {
 		return gate.JSONRoute{Slice: Slice, Match: func(r *http.Request) bool { return pathIs(r, path) }, Compute: c.guarded(open, h)}
 	}
-	routes := []gate.JSONRoute{
+	return []gate.JSONRoute{
 		route("/api/status/hook", true, c.hook),
-		route("/api/status/agent-launch", false, c.agentLaunch),
-		route("/api/tmux/recover-unknown", false, c.recoverUnknown),
 		route("/api/push/visibility", false, c.visibility),
 	}
-	if c.SessionProcessPath != "" {
-		routes = append(routes, route(c.SessionProcessPath, false, c.sessionProcess))
-	}
-	return routes
 }
 
 func methodNotAllowed(r *http.Request, msg string) (int, any, http.Header) {
@@ -416,46 +395,6 @@ func (c *Config) codexHook(r *http.Request, body any) (int, any, http.Header) {
 	return http.StatusNoContent, nil, nil
 }
 
-// agentLaunch: the page typed a launch line into a tab over the terminal socket.
-func (c *Config) agentLaunch(r *http.Request, body any) (int, any, http.Header) {
-	if r.Method != http.MethodPost {
-		return methodNotAllowed(r, "Method not allowed")
-	}
-	f := fields(body)
-	if !truthy(f["tabId"]) {
-		return answer(r, http.StatusBadRequest, errorBody("tabId is required"), nil)
-	}
-	if tabID, ok := f["tabId"].(string); ok {
-		c.Keeper.MarkAgentLaunch(tabID, f["resetAgentSession"] == true)
-	}
-	return http.StatusNoContent, nil, nil
-}
-
-// recoverUnknown: a tab in the unknown state whose screen shows a permission prompt is waiting for an answer.
-func (c *Config) recoverUnknown(r *http.Request, body any) (code int, v any, h http.Header) {
-	if r.Method != http.MethodPost {
-		return methodNotAllowed(r, "Method not allowed")
-	}
-	tabID, _ := fields(body)["tabId"].(string)
-	if tabID == "" {
-		return answer(r, http.StatusBadRequest, errorBody("tabId required"), nil)
-	}
-	defer func() {
-		if p := recover(); p != nil {
-			c.log("error", "recover-unknown failed", "panic", p)
-			code, v, h = answer(r, http.StatusInternalServerError, errorBody("recover-unknown failed"), nil)
-		}
-	}()
-	recovered, reason := c.Keeper.RecoverUnknown(tabID)
-	if recovered {
-		return answer(r, 200, map[string]bool{"recovered": true}, nil)
-	}
-	return answer(r, 200, struct {
-		Recovered bool   `json:"recovered"`
-		Reason    string `json:"reason"`
-	}{false, reason}, nil)
-}
-
 // visibility: a device the person is looking at gets no system notification; the page reports when it shows or hides.
 func (c *Config) visibility(r *http.Request, body any) (int, any, http.Header) {
 	if r.Method != http.MethodPost {
@@ -476,9 +415,6 @@ func (c *Config) visibility(r *http.Request, body any) (int, any, http.Header) {
 			} else {
 				c.Visibility.MarkHidden(id)
 			}
-		}
-		if c.MirrorVisibility != nil {
-			go c.MirrorVisibility(id, visible)
 		}
 	}
 	return answer(r, 200, map[string]bool{"ok": true}, nil)

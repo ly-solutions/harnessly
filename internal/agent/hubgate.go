@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/hubproto"
@@ -49,6 +50,9 @@ func runGate(ctx context.Context, call hubproto.GateCall, dir, home string) hubp
 	}
 	exe, _ := os.Executable()
 	cmd.Env = gateEnv(os.Environ(), exe, home, call)
+	// The timeout ends what the command started too, not only its shell.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = 2 * time.Second
 	var out, errOut bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &limitWriter{b: &out, n: hubproto.GateMaxOutput}, &limitWriter{b: &errOut, n: 4 << 10}

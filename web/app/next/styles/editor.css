@@ -252,11 +252,6 @@ html[data-theme='dark'] {
     opacity: 0.3;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .hx-fed__state[data-state='saving']::before {
-    animation: none;
-  }
-}
 
 /* A tab with text not yet saved. */
 .hx-tab[data-dirty] .hx-tab__name::after {

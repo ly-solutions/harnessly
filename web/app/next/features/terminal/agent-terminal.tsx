@@ -21,16 +21,26 @@ export interface IAgentTerminalProps {
   provider: Provider;
   /** The chat's model: a GPT model run by Claude Code's harness shows GPT's mark, as the field's chip does. */
   model?: string;
+  takeFocus?: () => boolean;
   onClose: () => void;
 }
 
-const AgentTerminal = ({ open, url, cwd, title, provider, model = '', onClose }: IAgentTerminalProps) => {
+const AgentTerminal = ({
+  open,
+  url,
+  cwd,
+  title,
+  provider,
+  model = '',
+  onClose,
+  takeFocus,
+}: IAgentTerminalProps) => {
   const [height, setHeight] = useState(DEFAULT_H);
   const [drag, setDrag] = useState(false);
   const rootRef = useRef<HTMLElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const start = useRef<{ y: number; h: number } | null>(null);
-  const { scrolled, toBottom, forwardWheel } = useTerminalSocket(open, url, bodyRef);
+  const { scrolled, toBottom, forwardWheel } = useTerminalSocket(open, url, bodyRef, takeFocus);
 
   useLayoutEffect(() => {
     rootRef.current?.style.setProperty('--term-h', `${height}px`);

@@ -189,7 +189,7 @@ files, so point it at a throwaway data directory.
 | `internal/gate` | the runtime gate: slices, the proxy to the previous runtime, the shadow, socket hand-over |
 | `internal/status`, `internal/state`, `internal/sockets`, `internal/prompts`, `internal/coreapi` | the core |
 | `internal/tmux`, `internal/screen`, `internal/terminal`, `internal/proc` | tmux, screens, the terminal socket, the process table |
-| `internal/agents/{claude,codex}`, `internal/agentdetect`, `internal/launch` | the agent CLIs: detection, launch lines, resume |
+| `internal/agents/{claude,codex}`, `internal/launch` | the agent CLIs: detection, launch lines, resume |
 | `internal/agentproblem` | what is wrong with an agent, one set of names for every CLI ([harnesses](inside/harnesses.md#what-went-wrong-and-the-next-step)) |
 | `internal/transcript`, `internal/timeline`, `internal/sessions`, `internal/economics` | conversations read from the agents' files |
 | `internal/apps`, `internal/design`, `internal/filesync`, `internal/connections`, `internal/connectors`, `internal/preview` | apps, Sinopia Studio, connected services, the preview pane |

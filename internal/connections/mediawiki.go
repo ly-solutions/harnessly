@@ -29,6 +29,13 @@ type mwEnvelope struct {
 	} `json:"error"`
 }
 
+func (e *mwEnvelope) failure() (code, info string) {
+	if e.Error == nil {
+		return "", ""
+	}
+	return e.Error.Code, e.Error.Info
+}
+
 func mediaWikiVersion(generator string) (string, bool) {
 	v, ok := strings.CutPrefix(generator, "MediaWiki ")
 	return strings.TrimSpace(v), ok

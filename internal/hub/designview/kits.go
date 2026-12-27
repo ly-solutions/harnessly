@@ -2,6 +2,7 @@ package designview
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"net/http"
@@ -43,9 +44,6 @@ func answer(f func(a *design.API, r *http.Request) design.Answer) func(a *design
 		gate.WriteJSON(w, ans.Status, ans.Body, ans.Header)
 	}
 }
-
-// KitRoute says whether route (after design/) is a read of kits the store answers.
-func KitRoute(route string) bool { _, ok := kitRoutes[route]; return ok }
 
 type kitSet struct {
 	ready chan struct{}
@@ -229,6 +227,16 @@ func (v *View) touchKitLocked(key string) {
 	}
 }
 
+// retire moves an evicted folder out of its place, to be deleted, unless the same thing was asked for again meanwhile and
+// lives there (inUse). Called under v.mu: a fill that starts after it finds no folder and makes its own.
+func retire(dir string, inUse bool) string {
+	gone := dir + ".gone-" + rand.Text()
+	if inUse || os.Rename(dir, gone) != nil {
+		return ""
+	}
+	return gone
+}
+
 // evictKitsLocked drops the sets of kits least recently read past keepKits.
 func (v *View) evictKitsLocked() {
 	for len(v.kitOrder) > keepKits {
@@ -243,7 +251,10 @@ func (v *View) evictKitsLocked() {
 			<-s.ready
 			// A read that still holds the set finishes first: it was given its answer's files before.
 			time.Sleep(time.Minute)
-			_ = os.RemoveAll(s.dir)
+			v.mu.Lock()
+			gone := retire(s.dir, v.kits[old] != nil)
+			v.mu.Unlock()
+			_ = os.RemoveAll(gone)
 			v.pruneBlobs()
 		})
 	}

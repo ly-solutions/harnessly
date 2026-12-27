@@ -90,14 +90,14 @@ const VoiceBarBody = ({
     if (gpt === null) {
       sendMessage(voice.machine, { conversationId: conv, text: words, attachments: [], mode: 'queue' });
     } else {
-      const pick = gptPickOf(gpt);
+      const pick = gptPickOf(conv);
       void sendGpt(voice.machine, gpt, {
         text: words,
         model: pick.model,
         effort: pick.effort,
         files: [],
       }).then(
-        () => tellGptScreen(gpt, GPT_VOICE_EVENT.sent),
+        () => tellGptScreen(conv, GPT_VOICE_EVENT.sent),
         () => undefined,
       );
     }

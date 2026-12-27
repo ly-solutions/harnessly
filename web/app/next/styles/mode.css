@@ -78,12 +78,6 @@
     display: inline-flex;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .hx-modeseg__thumb,
-  .hx-modeseg__part {
-    transition: none;
-  }
-}
 
 /* No way to the other mode: the mode alone, a quiet label. */
 .hx-mode {
@@ -163,10 +157,4 @@
 }
 .hx-modeseg[data-icons='true'] .hx-modeseg__part:not([data-ask]) > .hx-tip {
   display: inline-flex;
-}
-@media (prefers-reduced-motion: reduce) {
-  .hx-modeseg[data-icons='true'] .hx-modeseg__part,
-  .hx-modeseg[data-icons='true'] .hx-modeseg__name {
-    transition: none;
-  }
 }

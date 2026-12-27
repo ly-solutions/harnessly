@@ -50,18 +50,24 @@ func failedPage(status int, text, parentOrigin, nonce string) string {
 // offerPage: the site redirects to another origin. The runtime never follows it: the page tells the preview island as
 // it loads (tk:redirect; the island follows a hop between its own sites, a sign-in say) and asks it on a press to
 // open that origin as a new target (tk:open), which goes through the same checks again.
-func offerPage(u *weburl.URL, parentOrigin, nonce string) string {
+func offerPage(u *weburl.URL, parentOrigin, nonce, pathSlot string) string {
 	button, script := "", ""
 	if parentOrigin != "" {
-		button = `<button type="button" id="tk-open" hidden data-url="` + escapeHTML(u.Href()) + `" data-parent="` + escapeHTML(parentOrigin) + `">` + locale.Pick("Open in preview", "Открыть в превью") + `</button>`
+		// An opaque frame has no origin to identify it. Echo its slot only to its own parent.
+		attr, field := "", ""
+		if pathSlot != "" {
+			attr = ` data-slot="` + escapeHTML(pathSlot) + `"`
+			field = "slot: button.getAttribute('data-slot'), "
+		}
+		button = `<button type="button" id="tk-open" hidden` + attr + ` data-url="` + escapeHTML(u.Href()) + `" data-parent="` + escapeHTML(parentOrigin) + `">` + locale.Pick("Open in preview", "Открыть в превью") + `</button>`
 		script = `<script nonce="` + nonce + `">(function () {
   var button = document.getElementById('tk-open');
   var parentOrigin = button.getAttribute('data-parent');
   var ancestors = location.ancestorOrigins;
   if (window.parent === window || (ancestors && ancestors.length && ancestors[0] !== parentOrigin)) return;
   button.hidden = false;
-  window.parent.postMessage({ type: 'tk:redirect', url: button.getAttribute('data-url') }, parentOrigin);
-  button.addEventListener('click', function () { window.parent.postMessage({ type: 'tk:open', url: button.getAttribute('data-url') }, parentOrigin); });
+  window.parent.postMessage({ type: 'tk:redirect', ` + field + `url: button.getAttribute('data-url') }, parentOrigin);
+  button.addEventListener('click', function () { window.parent.postMessage({ type: 'tk:open', ` + field + `url: button.getAttribute('data-url') }, parentOrigin); });
 })();</script>`
 	}
 	return layout(locale.Pick("Preview · redirect", "Превью · переход"), `<div><p>`+locale.Pick("The site redirects to ", "Сайт перенаправляет на ")+escapeHTML(u.Origin())+`</p><p>`+button+`<a href="`+escapeHTML(u.Href())+

@@ -14,6 +14,7 @@ const COPIED_MS = 2000;
 
 interface ILoginPanelProps {
   via: LoginVia;
+  renew?: boolean;
   account: AgentAccount;
   login: LoginState;
   onLogin: (via: LoginVia) => Promise<string | null>;
@@ -22,7 +23,16 @@ interface ILoginPanelProps {
   onLogout: () => Promise<string | null>;
 }
 
-const LoginPanel = ({ via, account, login, onLogin, onSubmitCode, onCancel, onLogout }: ILoginPanelProps) => {
+const LoginPanel = ({
+  via,
+  renew,
+  account,
+  login,
+  onLogin,
+  onSubmitCode,
+  onCancel,
+  onLogout,
+}: ILoginPanelProps) => {
   const [code, setCode] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -89,7 +99,7 @@ const LoginPanel = ({ via, account, login, onLogin, onSubmitCode, onCancel, onLo
   };
 
   const waiting = login.k === 'waiting' ? login : null;
-  const shown = connected ? 'connected' : login.k;
+  const shown = connected && !renew ? 'connected' : login.k;
   const failure = login.k === 'failed' ? login.reason : error;
   // The failure line stays on screen while its row closes.
   const [kept, setKept] = useState('');
@@ -116,7 +126,9 @@ const LoginPanel = ({ via, account, login, onLogin, onSubmitCode, onCancel, onLo
             <SetButton tone="primary" onClick={() => void start()}>
               {shown === 'failed'
                 ? t('next.login.again')
-                : t(via === 'console' ? 'next.login.startConsole' : 'next.login.start')}
+                : renew
+                  ? t('next.settings.agentPage.renew')
+                  : t(via === 'console' ? 'next.login.startConsole' : 'next.login.start')}
             </SetButton>
           </div>
         </div>

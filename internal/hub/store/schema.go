@@ -7,14 +7,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 )
 
 // The schema snapshots: what the migrations produce, per dialect, kept in the repository. `hub schema snapshot`
 // writes them (make hub-schema); TestSchemaSnapshots fails when a migration changes the schema and they were not
-// regenerated, and the hub checks the live database against them after migrating (Options.Check).
+// regenerated (the Postgres one only where a Postgres is given), TestSchemaSnapshotsAgree when only one of them was, and the hub checks the live database against them after migrating (Options.Check).
 //
 //go:embed schema/*.json
 var snapshotFiles embed.FS
@@ -328,12 +330,7 @@ func sortIndexes(s *Schema) {
 // a hub that is newer and compatible, an index an operator added) is not a difference.
 func DiffSchema(expected, actual Schema) []string {
 	var out []string
-	names := make([]string, 0, len(expected.Tables))
-	for n := range expected.Tables {
-		names = append(names, n)
-	}
-	sort.Strings(names)
-	for _, n := range names {
+	for _, n := range slices.Sorted(maps.Keys(expected.Tables)) {
 		want := expected.Tables[n]
 		have, ok := actual.Tables[n]
 		if !ok {

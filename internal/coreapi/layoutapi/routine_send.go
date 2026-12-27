@@ -2,16 +2,18 @@ package layoutapi
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/apptask"
 	"github.com/ly-solutions/harnessly/internal/hubproto"
 	"github.com/ly-solutions/harnessly/internal/jsvalue"
+	"github.com/ly-solutions/harnessly/internal/locale"
 	"github.com/ly-solutions/harnessly/internal/wire"
 )
 
@@ -73,7 +75,7 @@ func (a *api) automationSend(c *call) {
 		}
 		prompt = strings.ReplaceAll(prompt, hubproto.RunEnvMark, path)
 	}
-	label := "Регулярная задача"
+	label := locale.Pick("Routine", "Регулярная задача")
 	if from := appFrom(c); from != nil && from.Title != "" {
 		label += " · " + from.Title
 	}
@@ -105,11 +107,7 @@ func writeRunEnv(dir, runID string, env map[string]string, now time.Time) (strin
 			}
 		}
 	}
-	keys := make([]string, 0, len(env))
-	for k := range env {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
+	keys := slices.Sorted(maps.Keys(env))
 	var b strings.Builder
 	for _, k := range keys {
 		fmt.Fprintf(&b, "export %s='%s'\n", k, strings.ReplaceAll(env[k], "'", `'\''`))

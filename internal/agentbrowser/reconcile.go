@@ -3,6 +3,7 @@ package agentbrowser
 import (
 	"context"
 	"encoding/json"
+	"errors"
 
 	"github.com/ly-solutions/harnessly/internal/cdp"
 )
@@ -58,6 +59,14 @@ func (i *Instance) reconcile(ctx context.Context, c *cdp.Conn, initial bool) err
 	if err = json.Unmarshal(raw, &r); err != nil {
 		return err
 	}
+	if r.Targets == nil {
+		return errors.New("missing Chrome target list")
+	}
+	for _, t := range r.Targets {
+		if t.ID == "" {
+			return errors.New("invalid Chrome target")
+		}
+	}
 	if initial && i.profile.Kind == "managed" {
 		i.mu.Lock()
 		reserved := false
@@ -92,7 +101,7 @@ func (i *Instance) reconcile(ctx context.Context, c *cdp.Conn, initial bool) err
 	}
 	i.mu.Lock()
 	// Events or commands that arrived during discovery are newer than this snapshot.
-	if !initial && revision != i.revision {
+	if !initial && (revision != i.revision || i.conn != c) {
 		i.mu.Unlock()
 		return nil
 	}

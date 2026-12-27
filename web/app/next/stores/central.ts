@@ -1,7 +1,9 @@
 // The cluster's own copy of the person's chats: the list of a machine that is switched off still comes from
 // here, and a chat of such a machine is read from here, read-only. A machine that is live answers for itself; this
 // copy never overrides it.
+import { savingData } from '@/next/core/net/data-saver';
 import { batch, createStore, useStore } from '@/next/core/store';
+import { forgetResume } from '@/next/core/realtime/cursors';
 import { gatewayPath } from '@/next/core/net/machine';
 import { getPage, getPageIfChanged, type PageOutcome } from '@/next/core/net/http';
 import { connectionStore } from '@/next/stores/connection';
@@ -86,11 +88,14 @@ let held: { tag: string; includeTests: boolean; value: CentralList } | null = nu
 
 /** The number of the last request for the list: only its answer is applied. */
 let asked = 0;
+let session = 0;
 /** A merge anew was asked by a request whose answer was not applied; the next applied answer owes it. */
 let remergeOwed = false;
 
 /** Forgets the held list: the next request asks for the whole one. */
 export function forgetCentralList(): void {
+  // A request of the previous fleet or session may still be in flight.
+  asked += 1;
   held = null;
   remergeOwed = false;
 }
@@ -98,6 +103,9 @@ export function forgetCentralList(): void {
 /** A new session starts from nothing: the copy is on again only by the cluster's word to it. */
 export function resetCentral(): void {
   answered = false;
+  session += 1;
+  for (const { controller } of newestInFlight.values()) controller.abort();
+  newestInFlight.clear();
   forgetCentralList();
   centralStore.set(NONE);
 }
@@ -184,13 +192,16 @@ function applyCentral(list: CentralList): void {
     for (const [machine, list] of byMachine) {
       // Stopped only where nothing can run them; a machine that is starting or live keeps the copy's look until its list.
       const stopped = off.has(machine) && connectionStore.get(machine)?.k !== 'live';
+      // A replay of convs can be empty, with no trailing snapshot. The machine must undo the stopped
+      // state (and restore the queue and gate) even when no events were missed.
+      if (stopped) forgetResume(machine, 'convs');
       for (const c of list) {
         // The copy only draws the chat until the machine speaks: by the rule of the merge any word of the machine
         // replaces it, and the copy does not replace what the machine said unless it knows of later activity. It is
         // kept at rev 0, since the rev the cluster holds is not one the machine's next word is compared with.
         const shown = mergeConversation({ ...c, rev: 0 }, FROM_CENTRAL);
         // With nothing to run it the chat is drawn stopped, whichever record stood; that look is the page's, so the
-        // machine's list replaces it when the machine is back, at whatever rev.
+        // machine's list replaces it when the machine is back, even at the same rev.
         if (stopped && shown.machineId === machine)
           veilConversation(c.id, (have) => (looksOffline(have) ? have : asOffline(have)));
       }
@@ -210,23 +221,49 @@ const drawsFromCopy = (m: MachineId, off: ReadonlySet<MachineId>): boolean => {
 export function loadCentralChat(
   conv: string,
   before?: string,
-  limit = 33,
+  limit?: number,
 ): Promise<PageOutcome<CentralChat>> {
-  const q = new URLSearchParams({ limit: String(limit) });
+  const compact = savingData();
+  const q = new URLSearchParams({ limit: String(limit ?? (compact ? 8 : 33)) });
+  if (compact) q.set('saveData', '1');
   if (before) q.set('before', before);
-  const read = () =>
-    getPage(
-      gatewayPath(`/history/conversations/${encodeURIComponent(conv)}?${q}&${CAPS_QUERY}`),
-      parseCentral.chat,
-      TIMEOUT_MS,
-    );
-  if (before || limit !== 33) return read();
-  // The chat's newest page is asked by its feed and by its machine channel at once: one request serves both.
+  const mine = session;
+  const read = async (controller: AbortController): Promise<PageOutcome<CentralChat>> => {
+    // Headers can arrive in time while the body stalls. Bound the whole read so another visit
+    // cannot keep joining a dead request. An explicit reload also aborts its predecessor.
+    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+    try {
+      const result = await getPage(
+        gatewayPath(`/history/conversations/${encodeURIComponent(conv)}?${q}&${CAPS_QUERY}`),
+        parseCentral.chat,
+        TIMEOUT_MS,
+        controller.signal,
+      );
+      if (mine !== session) return { r: 'failed', code: 'network', status: null };
+      if (controller.signal.aborted) return { r: 'failed', code: 'timeout', status: null };
+      return result;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  if (before || limit !== undefined) return read(new AbortController());
+  // The feed and its channel share the newest page until it finishes or the person asks again.
   const have = newestInFlight.get(conv);
-  if (have) return have;
-  const p = read().finally(() => newestInFlight.delete(conv));
-  newestInFlight.set(conv, p);
-  return p;
+  if (have && !have.controller.signal.aborted) return have.promise;
+  const controller = new AbortController();
+  const promise = read(controller).finally(() => {
+    if (newestInFlight.get(conv)?.controller === controller) newestInFlight.delete(conv);
+  });
+  newestInFlight.set(conv, { controller, promise });
+  return promise;
 }
 
-const newestInFlight = new Map<string, Promise<PageOutcome<CentralChat>>>();
+const newestInFlight = new Map<
+  string,
+  { controller: AbortController; promise: Promise<PageOutcome<CentralChat>> }
+>();
+
+export const cancelCentralChatRead = (conv: string): void => {
+  newestInFlight.get(conv)?.controller.abort();
+  newestInFlight.delete(conv);
+};

@@ -334,7 +334,7 @@ unset RUNTIME_PREVIEW_DOMAIN RUNTIME_PREVIEW_ID RUNTIME_GATE_LISTEN
 write_env_file
 cat "$ENV_FILE"
 echo ---
-env_file_runtime
+env_file_vars
 echo ---
 start_launchd
 cat "$PLIST"`, map[string]string{"launchctl": "exit 0"})
@@ -345,7 +345,7 @@ cat "$PLIST"`, map[string]string{"launchctl": "exit 0"})
 		t.Fatalf("env file:\n%s", file)
 	}
 	if !strings.Contains(lines, "RUNTIME_PREVIEW_DOMAIN=preview.example.com\n") || !strings.Contains(lines, "RUNTIME_PREVIEW_ID=box-1\n") {
-		t.Fatalf("env_file_runtime:\n%s", lines)
+		t.Fatalf("env_file_vars:\n%s", lines)
 	}
 	if !strings.Contains(plist, "<key>RUNTIME_PREVIEW_DOMAIN</key><string>preview.example.com</string>") {
 		t.Fatalf("plist:\n%s", plist)

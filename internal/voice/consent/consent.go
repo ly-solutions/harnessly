@@ -10,6 +10,8 @@ package consent
 import (
 	"regexp"
 	"strings"
+
+	"github.com/ly-solutions/harnessly/internal/locale"
 )
 
 // Class of a tool call.
@@ -40,38 +42,38 @@ var localTools = map[string]bool{"Write": true, "Edit": true, "MultiEdit": true,
 
 // shellOut are shell commands that reach outside, each with what it does.
 var shellOut = []struct {
-	re   *regexp.Regexp
-	what string
+	re     *regexp.Regexp
+	en, ru string
 }{
-	{regexp.MustCompile(`\bgit\s+(\S+\s+)*push\b`), "отправить код в общий репозиторий (git push)"},
-	{regexp.MustCompile(`\b(glab|gh)\s+(mr|pr)\s+(merge|create|close|approve)\b`), "изменить merge request"},
-	{regexp.MustCompile(`\b(glab|gh)\s+(release|issue|repo)\s+(create|delete|edit|close)\b`), "изменить репозиторий или задачу"},
-	{regexp.MustCompile(`\b(kubectl|helm)\s+(\S+\s+)*(apply|delete|rollout|scale|upgrade|install|uninstall|patch|edit)\b`), "изменить кластер"},
-	{regexp.MustCompile(`\b(npm|pnpm|yarn)\s+publish\b|\bcargo\s+publish\b|\btwine\s+upload\b|\bdocker\s+push\b`), "опубликовать пакет или образ"},
-	{regexp.MustCompile(`\bcurl\b[^|;&]*(-X\s*(POST|PUT|PATCH|DELETE)|--request[\s=]+(POST|PUT|PATCH|DELETE)|\s-[a-zA-Z]*[dFT]|--data|--form|--json|--upload-file)`), "отправить запрос во внешний сервис"},
-	{regexp.MustCompile(`\bwget\b[^|;&]*--(post|method|body)`), "отправить запрос во внешний сервис"},
-	{regexp.MustCompile(`\b(glab|gh)\s+api\b[^|;&]*(-X\s*(POST|PUT|PATCH|DELETE)|--method[\s=]+(POST|PUT|PATCH|DELETE)|\s-[fF]\s|--field|--raw-field|--input)`), "изменить репозиторий или задачу"},
-	{regexp.MustCompile(`\b(scp|sftp|nc|ncat|socat|telnet)\s|\brsync\b[^|;&]*\S+:`), "передать данные на другую машину"},
-	{regexp.MustCompile(`\b(aws|gcloud|gsutil|az|yc|s3cmd|terraform|pulumi)\s`), "изменить облако"},
-	{regexp.MustCompile(`\bbase64\s+(-d|--decode)\b[^;&]*\|\s*(ba|z)?sh\b|\beval\s+["'$]`), "выполнить скрытую команду"},
-	{regexp.MustCompile(`\b(sendmail|mail|mutt)\s`), "отправить письмо"},
-	{regexp.MustCompile(`\b(tg-send|alerter|slack-send|notify-send-team)\b`), "написать людям"},
-	{regexp.MustCompile(`\bharnessly\s+(secret\s+ask|share|publish)\b|\bartifact\s+(publish|share|delete)\b`), "опубликовать или поделиться"},
-	{regexp.MustCompile(`\btracker\s+(new|start|parent|close)\b|/api/issues`), "завести или изменить задачу"},
-	{regexp.MustCompile(`\brm\s+(-[a-zA-Z]*[rf][a-zA-Z]*\s+)+`), "удалить файлы"},
-	{regexp.MustCompile(`\bssh\s`), "выполнить команду на другой машине"},
+	{regexp.MustCompile(`\bgit\s+(\S+\s+)*push\b`), "push code to a shared repository (git push)", "отправить код в общий репозиторий (git push)"},
+	{regexp.MustCompile(`\b(glab|gh)\s+(mr|pr)\s+(merge|create|close|approve)\b`), "change a merge request", "изменить merge request"},
+	{regexp.MustCompile(`\b(glab|gh)\s+(release|issue|repo)\s+(create|delete|edit|close)\b`), "change a repository or an issue", "изменить репозиторий или задачу"},
+	{regexp.MustCompile(`\b(kubectl|helm)\s+(\S+\s+)*(apply|delete|rollout|scale|upgrade|install|uninstall|patch|edit)\b`), "change a cluster", "изменить кластер"},
+	{regexp.MustCompile(`\b(npm|pnpm|yarn)\s+publish\b|\bcargo\s+publish\b|\btwine\s+upload\b|\bdocker\s+push\b`), "publish a package or an image", "опубликовать пакет или образ"},
+	{regexp.MustCompile(`\bcurl\b[^|;&]*(-X\s*(POST|PUT|PATCH|DELETE)|--request[\s=]+(POST|PUT|PATCH|DELETE)|\s-[a-zA-Z]*[dFT]|--data|--form|--json|--upload-file)`), "send a request to an outside service", "отправить запрос во внешний сервис"},
+	{regexp.MustCompile(`\bwget\b[^|;&]*--(post|method|body)`), "send a request to an outside service", "отправить запрос во внешний сервис"},
+	{regexp.MustCompile(`\b(glab|gh)\s+api\b[^|;&]*(-X\s*(POST|PUT|PATCH|DELETE)|--method[\s=]+(POST|PUT|PATCH|DELETE)|\s-[fF]\s|--field|--raw-field|--input)`), "change a repository or an issue", "изменить репозиторий или задачу"},
+	{regexp.MustCompile(`\b(scp|sftp|nc|ncat|socat|telnet)\s|\brsync\b[^|;&]*\S+:`), "send data to another machine", "передать данные на другую машину"},
+	{regexp.MustCompile(`\b(aws|gcloud|gsutil|az|yc|s3cmd|terraform|pulumi)\s`), "change the cloud", "изменить облако"},
+	{regexp.MustCompile(`\bbase64\s+(-d|--decode)\b[^;&]*\|\s*(ba|z)?sh\b|\beval\s+["'$]`), "run a hidden command", "выполнить скрытую команду"},
+	{regexp.MustCompile(`\b(sendmail|mail|mutt)\s`), "send an email", "отправить письмо"},
+	{regexp.MustCompile(`\b(tg-send|alerter|slack-send|notify-send-team)\b`), "write to people", "написать людям"},
+	{regexp.MustCompile(`\bharnessly\s+(secret\s+ask|share|publish)\b|\bartifact\s+(publish|share|delete)\b`), "publish or share", "опубликовать или поделиться"},
+	{regexp.MustCompile(`\btracker\s+(new|start|parent|close)\b|/api/issues`), "create or change an issue", "завести или изменить задачу"},
+	{regexp.MustCompile(`\brm\s+(-[a-zA-Z]*[rf][a-zA-Z]*\s+)+`), "delete files", "удалить файлы"},
+	{regexp.MustCompile(`\bssh\s`), "run a command on another machine", "выполнить команду на другой машине"},
 }
 
 // mcpOut are words of an MCP tool's name that make it reach outside.
 var mcpOut = []struct {
-	re   *regexp.Regexp
-	what string
+	re     *regexp.Regexp
+	en, ru string
 }{
-	{regexp.MustCompile(`(^|_)(send|post|reply|notify|message|email|mail|invite)(_|$)`), "написать людям"},
-	{regexp.MustCompile(`(^|_)(merge|push|deploy|release|rollout|publish|share|unshare)(_|$)`), "опубликовать или выкатить"},
-	{regexp.MustCompile(`(^|_)(delete|remove|destroy|drop|archive|revoke)(_|$)`), "удалить"},
-	{regexp.MustCompile(`(^|_)(pay|charge|refund|transfer|payout|order|purchase|buy)(_|$)`), "провести оплату"},
-	{regexp.MustCompile(`(^|_)(create|update|add|set|change|manage|assign|link|log|comment|upsert|write|edit|execute|run|batch)(_|$)`), "изменить данные во внешней системе"},
+	{regexp.MustCompile(`(^|_)(send|post|reply|notify|message|email|mail|invite)(_|$)`), "write to people", "написать людям"},
+	{regexp.MustCompile(`(^|_)(merge|push|deploy|release|rollout|publish|share|unshare)(_|$)`), "publish or roll out", "опубликовать или выкатить"},
+	{regexp.MustCompile(`(^|_)(delete|remove|destroy|drop|archive|revoke)(_|$)`), "delete", "удалить"},
+	{regexp.MustCompile(`(^|_)(pay|charge|refund|transfer|payout|order|purchase|buy)(_|$)`), "make a payment", "провести оплату"},
+	{regexp.MustCompile(`(^|_)(create|update|add|set|change|manage|assign|link|log|comment|upsert|write|edit|execute|run|batch)(_|$)`), "change data in an outside system", "изменить данные во внешней системе"},
 }
 
 // mcpLook are MCP tools that only look or open, by the first word of their names; checked after mcpOut.
@@ -95,14 +97,14 @@ func Classify(tool, command string) Verdict {
 		return mcp(tool)
 	}
 	// A tool of its own name we do not know: outside, to be safe.
-	return Verdict{Class: External, What: "вызвать инструмент " + tool}
+	return Verdict{Class: External, What: locale.Pick("call the tool ", "вызвать инструмент ") + tool}
 }
 
 func shell(command string) Verdict {
 	c := strings.TrimSpace(command)
 	for _, s := range shellOut {
 		if s.re.MatchString(c) {
-			return Verdict{Class: External, What: s.what}
+			return Verdict{Class: External, What: locale.Pick(s.en, s.ru)}
 		}
 	}
 	return Verdict{Class: Local}
@@ -118,12 +120,12 @@ func mcp(tool string) Verdict {
 	// What reaches outside wins over a looking word: «get_and_delete» asks.
 	for _, m := range mcpOut {
 		if m.re.MatchString(name) {
-			return Verdict{Class: External, What: m.what}
+			return Verdict{Class: External, What: locale.Pick(m.en, m.ru)}
 		}
 	}
 	if mcpLook.MatchString(name) {
 		return Verdict{Class: Read}
 	}
 	// A name that says nothing: outside, to be safe.
-	return Verdict{Class: External, What: "вызвать инструмент " + name}
+	return Verdict{Class: External, What: locale.Pick("call the tool ", "вызвать инструмент ") + name}
 }

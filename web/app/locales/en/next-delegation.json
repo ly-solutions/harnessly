@@ -27,6 +27,7 @@
   "next.delegation.made": "Made: {count}",
   "next.delegation.waitingBelow": "Waits for you in «{title}»",
   "next.delegation.standing": "Subagents of this chat run on: {model}",
+  "next.delegation.standingMix": "Subagent models ({count})",
   "next.delegation.standingReset": "Reset",
   "next.delegation.standingDefault": "default for new chats",
   "next.delegation.standingAbove": "set in the chat above"

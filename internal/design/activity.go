@@ -1,9 +1,11 @@
 package design
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -381,11 +383,7 @@ func contains(xs []string, x string) bool {
 }
 
 func (l *Library) touchedByTab(known map[string]bool, chats []Chat) touched {
-	keys := make([]string, 0, len(known))
-	for k := range known {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
+	keys := slices.Sorted(maps.Keys(known))
 	key := strings.Join(keys, "\n")
 	s := &l.sources
 	s.mu.Lock()

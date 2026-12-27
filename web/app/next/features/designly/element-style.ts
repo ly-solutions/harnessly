@@ -50,7 +50,6 @@ export const NO_EDIT: IStyleEdit = {
 
 /** The steps of the type's size, percent. */
 export const SIZE = { min: 60, max: 200, step: 10 } as const;
-export const WEIGHTS = [400, 700] as const;
 export const TEXT_SWATCHES = ['#16171A', '#7B6CF0', '#E5484D', '#8A8F98'] as const;
 export const RADIUS = { min: 0, max: 40, step: 2 } as const;
 export const OPACITY = { min: 10, max: 100, step: 5 } as const;

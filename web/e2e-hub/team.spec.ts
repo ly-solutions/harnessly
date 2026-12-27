@@ -146,7 +146,7 @@ test('1. the owner signs up, makes the organization and connects a machine', asy
   await owner.page.goto(`${stack.hub}/org/new`);
   await owner.page.locator('input.hx-set__input').first().fill('Acme');
   await owner.page.locator('input.hx-set__input').nth(1).fill('Main');
-  await owner.page.getByRole('button', { name: 'Создать организацию' }).click();
+  await owner.page.getByRole('button', { name: 'Создать пространство' }).click();
   await owner.page.waitForURL(/\/o\//, { timeout: 20_000 });
   [slug, tenantSlug] = owner.page.url().split('/o/')[1].split(/[/?#]/);
   const org = await api<{ tenants: { id: string; slug: string }[] }>(owner.page, 'GET', `/api/orgs/${slug}`);

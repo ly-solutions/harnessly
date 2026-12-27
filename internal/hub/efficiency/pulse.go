@@ -35,13 +35,21 @@ func (s *Service) orgLoc(o store.Org) *time.Location {
 	return time.UTC
 }
 
-func (s *Service) weekOf(o store.Org) string {
-	now := time.Now()
+func (s *Service) now() time.Time {
 	if s.Now != nil {
-		now = s.Now()
+		return s.Now()
 	}
-	d := now.In(s.orgLoc(o))
-	d = time.Date(d.Year(), d.Month(), d.Day(), 0, 0, 0, 0, d.Location())
+	return time.Now()
+}
+
+// midnight is when t's day began in loc. Truncate would cut at UTC's midnight.
+func midnight(t time.Time, loc *time.Location) time.Time {
+	y, m, d := t.In(loc).Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, loc)
+}
+
+func (s *Service) weekOf(o store.Org) string {
+	d := midnight(s.now(), s.orgLoc(o))
 	return d.AddDate(0, 0, -((int(d.Weekday()) + 6) % 7)).Format("2006-01-02")
 }
 

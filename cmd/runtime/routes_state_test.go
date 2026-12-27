@@ -19,7 +19,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ly-solutions/harnessly/internal/files"
 	"github.com/ly-solutions/harnessly/internal/gate"
 	"github.com/ly-solutions/harnessly/internal/machines"
 	"github.com/ly-solutions/harnessly/internal/nodejson"
@@ -101,11 +100,7 @@ func TestStateGolden(t *testing.T) {
 	if _, err := exec.LookPath("tmux"); err != nil {
 		t.Skip("no tmux")
 	}
-	golden := filepath.Join("testdata", "state-golden.json")
-	if f := os.Getenv("STATE_GOLDEN_FILE"); f != "" {
-		golden = f // generated cases, run once
-	}
-	raw, err := os.ReadFile(golden)
+	raw, err := os.ReadFile(filepath.Join("testdata", "state-golden.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +125,6 @@ func TestStateGolden(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(data, "cli-token"), []byte(g.Token), 0o600)
 	t.Setenv("HOME", home)
 	t.Setenv("PATH", filepath.Join(root, "nobin")+":/usr/bin:/bin")
-	t.Setenv("RUNTIME_REACT_SCAN_FILE", filepath.Join(root, "node_modules", "react-scan", "dist", "auto.global.js"))
 	for _, k := range []string{"HOST", "RUNTIME_ACCESS_HOST", "INIT_PASSWORD", "AUTH_PASSWORD", "DATABASE_URL", "PGHOST", "RUNTIME_OWNER_EMAIL"} {
 		t.Setenv(k, "")
 		os.Unsetenv(k)
@@ -176,7 +170,7 @@ func TestStateGolden(t *testing.T) {
 
 	var mu sync.Mutex
 	clock := time.Now()
-	draws, ids := uint32(0), 0
+	draws := uint32(0)
 	store := &settings.Store{DataDir: data, ConfigFile: d.ConfigFile,
 		Now: func() time.Time { mu.Lock(); defer mu.Unlock(); return clock },
 		RandomBytes: func(n int) []byte {
@@ -186,20 +180,7 @@ func TestStateGolden(t *testing.T) {
 			b := make([]byte, n)
 			binary.BigEndian.PutUint32(b[n-4:], draws)
 			return b
-		},
-		NewID: func() string {
-			mu.Lock()
-			defer mu.Unlock()
-			ids++
-			id := "id" + fmt.Sprintf("%04s", strconv.FormatInt(int64(ids), 36))
-			return id[len(id)-min(len(id), 21):]
 		}}
-	prevUploads := newUploads
-	newUploads = func(d deps) *files.Uploads {
-		return &files.Uploads{Dir: uploadsDir(d), Now: func() time.Time { mu.Lock(); defer mu.Unlock(); return clock },
-			Random: func() string { return fmt.Sprintf("%x", store.RandomBytes(4)) }}
-	}
-	t.Cleanup(func() { newUploads = prevUploads })
 	agents := newCoreAgents(coreAgentsConfig{DataDir: data, Home: home, ConfigFile: d.ConfigFile,
 		ClaudeDir: filepath.Join(home, ".claude"), CodexDir: filepath.Join(home, ".codex"), DefaultsKey: "acmeLaunchDefaults"})
 
@@ -211,8 +192,7 @@ func TestStateGolden(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.Add(f.AsRoutes(stateRoutes(d, store, agents.ValidateLaunch)...)...)
-	f.Add(unshadowed(f, automationRoutes(d, store))...)
-	for _, group := range []func(deps) []gate.JSONRoute{fileRoutes, gitRoutes, changesRoutes, fswriteRoutes, sessionRoutes, otherMethodRoutes} {
+	for _, group := range []func(deps) []gate.JSONRoute{fileRoutes, gitRoutes, changesRoutes, otherMethodRoutes} {
 		f.Add(f.AsRoutes(group(d)...)...)
 	}
 	f.Add(f.AsBodyRoutes(fileBodyRoutes(d)...)...)
@@ -265,7 +245,7 @@ func TestStateGolden(t *testing.T) {
 		res.Body.Close()
 		where := fmt.Sprintf("#%d %s %s %v", i, c.Method, c.Path, c.Query)
 		answer := scrub(string(got))
-		if res.StatusCode != c.Status || answer != c.Answer && !(strings.Contains(c.Path, "daily-report") && sameJSONText(answer, c.Answer)) {
+		if res.StatusCode != c.Status || answer != c.Answer {
 			t.Errorf("%s\n got %d %s\nwant %d %s", where, res.StatusCode, answer, c.Status, c.Answer)
 			continue
 		}
@@ -277,9 +257,6 @@ func TestStateGolden(t *testing.T) {
 			case "set-cookie": // the generator's sessions are a stand-in word, these are signed tokens
 				have = signedCookie.ReplaceAllString(have, "session-token=signed;")
 			case "etag":
-				if strings.Contains(c.Path, "daily-report") {
-					continue
-				}
 				// The old tag hashed the old words and paths; a neutralized answer is checked against its own bytes.
 				if strings.Contains(c.Answer, "acme") || strings.Contains(c.Answer, "$ROOT") {
 					w = nodejson.ETag(got)

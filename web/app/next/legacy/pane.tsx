@@ -19,7 +19,6 @@ import {
 import { PaneSurfaceShownContext } from '@/hooks/use-pane-surface-shown';
 import { usePaneContents } from '@/components/agents/pane/use-pane-contents';
 import { PANE_KINDS } from '@/components/agents/pane/pane-registry';
-import FileViewer from '@/components/agents/inspector/file-viewer';
 import { updatePane } from '@/lib/hl-pane-store';
 import {
   activateTab,
@@ -58,7 +57,18 @@ const TOOLS = [
 
 /** Legacy's tabs the design has no place for: one left open in Legacy does not come over. «Диск» is the pane's «Файлы»
  *  on the machine now. */
-const GONE: ReadonlySet<TPaneTabKind> = new Set(['overview', 'design', 'app', 'disk']);
+const GONE: ReadonlySet<TPaneTabKind> = new Set([
+  'overview',
+  'design',
+  'app',
+  'disk',
+  'tools',
+  'terminal',
+  'subagents',
+]);
+
+/** The list of files is the pane's own; one file opened by its path is still drawn here. */
+const isGone = (tab: IPaneTab) => GONE.has(tab.kind) || (tab.kind === 'files' && !tab.target);
 
 const ICONS: Record<TPaneTabKind, string> = {
   overview: 'layers',
@@ -140,7 +150,7 @@ export interface ILegacyPane {
   /** The person brought the tab forward: it is read. */
   pick: (id: string) => void;
   render: (id: string) => ReactNode;
-  /** What the pane keeps mounted beside its tabs: what the contents read of the chat, the file viewer over it. */
+  /** What the pane keeps mounted beside its tabs: what the contents read of the chat. */
   extras: ReactNode;
 }
 
@@ -256,12 +266,7 @@ export interface ILegacyPaneOptions {
 
 export const useLegacyPane = (conv: Conversation | null, options: ILegacyPaneOptions): ILegacyPane => {
   const tab = useLegacyTab(conv);
-  const contents = usePaneContents({
-    mode: 'agent',
-    tab,
-    chatId: null,
-    provider: conv?.provider ?? 'claude',
-  });
+  const contents = usePaneContents(tab, conv?.provider ?? 'claude');
   const key = tab?.id ?? null;
   // Reloads asked of a tab: its contents mount again.
   const [reloads, setReloads] = useState<Record<string, number>>({});
@@ -299,7 +304,7 @@ export const useLegacyPane = (conv: Conversation | null, options: ILegacyPaneOpt
   const noTranscript = loaded && jsonlPath === null && !tab?.agentState?.jsonlPath;
 
   const handedIds = new Set(handedTabs(all, claim).map((x) => x.id));
-  const shown = tab ? all.filter((x) => x.kind !== 'tools' && !GONE.has(x.kind) && !handedIds.has(x.id)) : [];
+  const shown = tab ? all.filter((x) => !isGone(x) && !handedIds.has(x.id)) : [];
   const find = (id: string) => shown.find((x) => idOf(x) === id);
   return {
     on: tab !== null,
@@ -393,21 +398,6 @@ export const useLegacyPane = (conv: Conversation | null, options: ILegacyPaneOpt
         )
       );
     },
-    extras: (
-      <>
-        {options.open && tab && conv && <PaneSource tab={tab} conv={conv} />}
-        <Suspense fallback={null}>
-          <LegacyStyles need={contents.viewing !== null}>
-            <FileViewer
-              file={contents.viewing}
-              files={contents.data.files}
-              onNavigate={contents.setViewing}
-              onClose={() => contents.setViewing(null)}
-              onOpenInPane={contents.openFileTab}
-            />
-          </LegacyStyles>
-        </Suspense>
-      </>
-    ),
+    extras: options.open && tab && conv && <PaneSource tab={tab} conv={conv} />,
   };
 };

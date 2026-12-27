@@ -201,26 +201,3 @@ func gcRoom(ctx context.Context, meta MetaStore, blobs BlobStore, room string, r
 	}
 	return rep, nil
 }
-
-// GCLoop runs RunGC every interval until ctx ends.
-func GCLoop(ctx context.Context, meta MetaStore, blobs BlobStore, ret Retention, pins Pins, every time.Duration) {
-	t := time.NewTicker(every)
-	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-		}
-		reps, err := RunGCPinned(ctx, meta, blobs, ret, pins, false)
-		if err != nil {
-			slog.Error("gc", "err", err)
-			continue
-		}
-		for _, r := range reps {
-			if r.RevisionsPruned > 0 || r.BlobsDeleted > 0 {
-				slog.Info("gc", "room", r.Room, "revisions_pruned", r.RevisionsPruned, "blobs_deleted", r.BlobsDeleted, "bytes_freed", r.BytesFreed)
-			}
-		}
-	}
-}

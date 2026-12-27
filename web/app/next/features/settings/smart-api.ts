@@ -17,7 +17,7 @@ export interface ISmartChoice {
 }
 
 export const SMART_OFF = 'off';
-export const SMART_AGENTS = ['claude', 'codex'] as const;
+export const SMART_AGENTS = ['claude', 'codex', 'antigravity'] as const;
 export type TSmartAgent = (typeof SMART_AGENTS)[number];
 
 export interface ISmartFeature {

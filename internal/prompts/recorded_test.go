@@ -2,7 +2,6 @@ package prompts
 
 import (
 	"reflect"
-	"strings"
 	"testing"
 	"time"
 )
@@ -105,20 +104,6 @@ func TestRecordedItemIDs(t *testing.T) {
 	})
 }
 
-func TestProbeSeesAnInjectedMessageAsDelivered(t *testing.T) {
-	chord := transcript(t, "claude-2.1.310-chord-two-queued.jsonl")
-	since := float64(chordBefore)
-	if probeOf(t, chord[:7], chordFirst, since).Delivered {
-		t.Error("a message still in Claude's queue counts as delivered")
-	}
-	if !probeOf(t, chord, chordFirst, since).Delivered || !probeOf(t, chord, chordSecond, since).Delivered {
-		t.Error("an injected message is not delivered")
-	}
-	if probeOf(t, chord, chordFirst, float64(chordAfter)).Delivered {
-		t.Error("an injection before the steer counts")
-	}
-}
-
 // queueRig is a Claude tab on an idle prompt whose transcript the test writes.
 func queueRig(t *testing.T, lines *[]string) *rig {
 	t.Helper()
@@ -191,37 +176,6 @@ func TestWatchdogLookCleansAWorkingAgentsQueue(t *testing.T) {
 	r.clock.Advance(0)
 	if len(queueTexts(r, "tab-1")) != 0 || len(r.panes.sent()) != 0 {
 		t.Fatalf("queue %v, typed %v", queueTexts(r, "tab-1"), r.panes.sent())
-	}
-}
-
-func TestSteerAnswersDeliveredForAMessageTheAgentHolds(t *testing.T) {
-	r := newRig(t, tui(t, "claude-busy-spinner.ansi.txt"), Tab{CliState: StateBusy, TranscriptPath: "/t.jsonl"})
-	now := r.clock.Now()
-	stamp := func(d time.Duration) string { return now.Add(d).UTC().Format("2006-01-02T15:04:05.000Z") }
-	item, _ := r.svc.Queue().Add("tab-1", "сразу", nil)
-	lines := []string{enqueueLine("сразу", stamp(time.Second))}
-	r.svc.cfg.ReadTranscript = func(string) ([]string, bool) { return lines, true }
-	r.clock.Sleep(2 * time.Second)
-
-	res := r.svc.PromptQueue(body(map[string]any{"tabId": "tab-1", "action": "steer", "id": item.ID}))
-	got := asJSON(t, res)
-	if res.Status != 200 || got["ok"] != true || got["outcome"] != SteerDelivered {
-		t.Fatalf("steer: %d %v", res.Status, got)
-	}
-	if len(r.panes.sent()) != 0 || len(queueTexts(r, "tab-1")) != 0 {
-		t.Fatalf("typed %v, queued %v", r.panes.sent(), queueTexts(r, "tab-1"))
-	}
-}
-
-func TestSteerOfAFreshMessageSaysSent(t *testing.T) {
-	r := newRig(t, tui(t, "claude-idle-placeholder.ansi.txt"), Tab{CliState: StateIdle})
-	item, _ := r.svc.Queue().Add("tab-1", "сейчас", nil)
-	res := r.svc.PromptQueue(body(map[string]any{"tabId": "tab-1", "action": "steer", "id": item.ID}))
-	if got := asJSON(t, res); res.Status != 200 || got["outcome"] != SteerSent {
-		t.Fatalf("steer: %d %v", res.Status, got)
-	}
-	if !strings.HasPrefix(strings.Join(r.panes.sent(), "|"), "line:сейчас") {
-		t.Fatalf("typed %v", r.panes.sent())
 	}
 }
 

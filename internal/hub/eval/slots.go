@@ -81,23 +81,3 @@ func LatestSlot(days []int, atMsk string, every int, now time.Time) (time.Time, 
 	}
 	return time.Time{}, false
 }
-
-// NextSlot is the first slot after now.
-func NextSlot(days []int, atMsk string, every int, now time.Time) (time.Time, bool) {
-	h, m, ok := parseAt(atMsk)
-	if !ok {
-		return time.Time{}, false
-	}
-	for ahead := 0; ahead <= 7*max(1, every); ahead++ {
-		d := now.In(msk).AddDate(0, 0, ahead)
-		if !hasDay(days, isoDay(d)) {
-			continue
-		}
-		slot := time.Date(d.Year(), d.Month(), d.Day(), h, m, 0, 0, msk)
-		if !slot.After(now) || !activeWeek(slot, every) {
-			continue
-		}
-		return slot, true
-	}
-	return time.Time{}, false
-}

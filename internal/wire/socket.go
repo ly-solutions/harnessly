@@ -221,10 +221,11 @@ const (
 
 // client is one open socket.
 type client struct {
-	ws     *websocket.Conn
-	device string
-	caps   Caps                      // what the page reads of the optional parts (Cap), from the socket's address
-	subs   map[Channel]*subscription // under the hub's lock
+	ws       *websocket.Conn
+	saveData bool // a smaller first page, never a partial replay
+	device   string
+	caps     Caps                      // what the page reads of the optional parts (Cap), from the socket's address
+	subs     map[Channel]*subscription // under the hub's lock
 
 	mu     sync.Mutex
 	queue  [][]byte
@@ -394,7 +395,7 @@ func (s *Server) Socket(w http.ResponseWriter, r *http.Request) {
 	ws.SetReadLimit(readLimit)
 	ctx, cancel := context.WithCancel(context.WithoutCancel(r.Context()))
 	defer cancel()
-	c := &client{ws: ws, caps: CapsOf(r), subs: map[Channel]*subscription{}, wake: make(chan struct{}, 1), done: make(chan struct{}),
+	c := &client{ws: ws, caps: CapsOf(r), saveData: r.URL.Query().Get("saveData") == "1", subs: map[Channel]*subscription{}, wake: make(chan struct{}, 1), done: make(chan struct{}),
 		ops: make(chan func(), 4*MaxSubs)}
 	safego.Go("wire socket done", func() {
 		<-c.done
@@ -470,8 +471,8 @@ func (s *Server) hello(ctx context.Context, c *client) bool {
 		c.kill(websocket.StatusInternalError, "no machine")
 		return false
 	}
-	c.send(WelcomeFrame{Proto: Proto, Epoch: s.Hub.Epoch(), ServerTime: time.Now().UnixMilli(), Machine: snap.Machine,
-		Features: s.Features, Limits: s.Limits})
+	c.send(WelcomeFrame{Proto: Proto, Epoch: s.Hub.Epoch(), ServerTime: time.Now().UnixMilli(), Machine: MachineFor(snap.Machine, c.caps),
+		Features: featuresFor(s.Features, c.caps), Limits: s.Limits})
 	return true
 }
 
@@ -533,7 +534,7 @@ func (s *Server) sub(ctx context.Context, c *client, f SubFrame) {
 		}
 		return
 	}
-	snap, code := s.snapshot(ctx, f, seq, load)
+	snap, code := s.snapshot(ctx, f, seq, load, c.saveData)
 	if code != "" {
 		s.Hub.unsubscribe(c, f.Ch)
 		c.send(ErrorFrame{Ch: f.Ch, Code: code})
@@ -586,7 +587,7 @@ func (s *Server) caughtUp(ctx context.Context, sub *subscription, ch Channel, se
 	s.Hub.release(sub, b)
 }
 
-func (s *Server) snapshot(ctx context.Context, f SubFrame, seq int64, load bool) (SnapshotFrame, FrameErrorCode) {
+func (s *Server) snapshot(ctx context.Context, f SubFrame, seq int64, load, saveData bool) (SnapshotFrame, FrameErrorCode) {
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(s.Limits.CmdBudgetMs)*time.Millisecond)
 	defer cancel()
 	snap := SnapshotFrame{Ch: f.Ch, Seq: seq, Mode: SnapshotReplace}
@@ -622,6 +623,9 @@ func (s *Server) snapshot(ctx context.Context, f SubFrame, seq int64, load bool)
 				jsonlog.Log("warn", "v2: conversation snapshot failed", jsonlog.F{K: "ch", V: string(f.Ch)}, jsonlog.F{K: "error", V: err.Error()})
 			}
 			return snap, FrameErrNotFound
+		}
+		if saveData && snap.Mode == SnapshotReplace {
+			cv = compactSnapshot(cv)
 		}
 		cv = FitConv(cv)
 		snap.Conv = &cv

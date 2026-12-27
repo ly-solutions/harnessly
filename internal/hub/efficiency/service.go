@@ -42,15 +42,8 @@ func (s *Service) summary(w http.ResponseWriter, r *http.Request, t *tenant.Ctx)
 	if s.Features == nil || !s.Features.On(ctx, o.ID, features.Efficiency) {
 		return httpx.ErrNotFound
 	}
-	loc := time.UTC
-	if l, err := time.LoadLocation(o.Timezone); err == nil && o.Timezone != "" {
-		loc = l
-	}
-	now := time.Now()
-	if s.Now != nil {
-		now = s.Now()
-	}
-	to := now.In(loc).Truncate(24*time.Hour).AddDate(0, 0, 1)
+	loc := s.orgLoc(o)
+	to := midnight(s.now(), loc).AddDate(0, 0, 1)
 	from := to.AddDate(0, 0, -14)
 	if v := r.URL.Query().Get("from"); v != "" {
 		t, err := time.ParseInLocation("2006-01-02", v, loc)

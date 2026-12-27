@@ -12,7 +12,6 @@ import (
 	"github.com/ly-solutions/harnessly/internal/agent"
 	"github.com/ly-solutions/harnessly/internal/chatgpt"
 	"github.com/ly-solutions/harnessly/internal/gate"
-	"github.com/ly-solutions/harnessly/internal/sameorigin"
 )
 
 // The ChatGPT integration (internal/chatgpt): a plain conversation with ChatGPT on the person's own plan,
@@ -29,9 +28,10 @@ import (
 //	DELETE <platform>/chatgpt/accounts/<key>          -> {revoked}
 //	GET    <platform>/chatgpt/models                  {models}
 //	GET    <platform>/chatgpt/chats                   {chats}
+//	GET    <platform>/chatgpt/chats/events            text/event-stream: changed {} on connect and saved changes
 //	POST   <platform>/chatgpt/chats                   {model, effort} -> {chat}
 //	GET    <platform>/chatgpt/chats/<id>              {chat, running}
-//	PATCH  <platform>/chatgpt/chats/<id>              {title}
+//	PATCH  <platform>/chatgpt/chats/<id>              {title} -> {ok, id, title, updatedAt}
 //	DELETE <platform>/chatgpt/chats/<id>
 //	POST   <platform>/chatgpt/chats/<id>/messages     {text, model, effort, files: [{name, mime, data}]} -> {message}
 //	GET    <platform>/chatgpt/chats/<id>/stream       text/event-stream: delta {text}, done {message}, idle
@@ -85,16 +85,7 @@ func chatgptEndpointOK(raw string) bool {
 }
 
 func chatgptRoutes(d deps) []gate.Route {
-	guard := func(w http.ResponseWriter, r *http.Request) bool {
-		if sameorigin.Refuse(w, r) {
-			return false
-		}
-		if !d.SessionOK(r) {
-			secretJSON(w, http.StatusUnauthorized, map[string]string{"error": "Unauthorized"})
-			return false
-		}
-		return true
-	}
+	guard := chatgpt.PageGuard(os.Getenv("RUNTIME_OWNER_EMAIL"), d.SessionOK, d.Claims)
 	var handlers []gate.Route
 	for _, base := range []string{platformAPI + "/chatgpt", "/agents" + platformAPI + "/chatgpt"} {
 		var h http.Handler

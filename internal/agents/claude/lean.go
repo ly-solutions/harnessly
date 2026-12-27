@@ -2,9 +2,11 @@ package claude
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -268,11 +270,7 @@ func leanDeny(mcpPath string) []string {
 	if json.Unmarshal(raw, &cfg) != nil {
 		return nil
 	}
-	names := make([]string, 0, len(cfg.Servers))
-	for n := range cfg.Servers {
-		names = append(names, n)
-	}
-	sort.Strings(names)
+	names := slices.Sorted(maps.Keys(cfg.Servers))
 	var out []string
 	for _, n := range names {
 		for _, t := range []string{"notice_ask", "notice_show", "notice_update", "notice_close"} {

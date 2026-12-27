@@ -1,6 +1,6 @@
 // «Голосовой ввод» (Settings → Voice input): the microphone and the language of dictation. This browser's, as the theme
 // is: a microphone is a device of this computer, and the language goes with the person at it.
-import { notePrefWrite } from '@/next/core/pref-write';
+import { followStorage, notePrefWrite } from '@/next/core/pref-write';
 import { useSyncExternalStore } from 'react';
 import { locale } from '@/next/i18n';
 
@@ -64,17 +64,18 @@ export const useVoicePrefs = (): IVoicePrefs =>
   useSyncExternalStore(
     (listener) => {
       listeners.add(listener);
-      const onStorage = (event: StorageEvent) => {
-        if (event.key !== KEY) return;
-        cached = null;
-        listener();
-      };
-      window.addEventListener('storage', onStorage);
       return () => {
         listeners.delete(listener);
-        window.removeEventListener('storage', onStorage);
       };
     },
     voicePrefs,
     () => DEFAULT_VOICE_PREFS,
   );
+
+followStorage(
+  (key) => key === KEY,
+  () => {
+    cached = null;
+    for (const listener of [...listeners]) listener();
+  },
+);

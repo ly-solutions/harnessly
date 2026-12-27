@@ -285,3 +285,21 @@ func TestTurnFromBeforeTheLaunchKeepsItStarting(t *testing.T) {
 		t.Fatalf("an old turn: %s %v", next.K, eff)
 	}
 }
+
+func TestLateTranscriptOnlyRecoversTheTimedOutLaunch(t *testing.T) {
+	st := wire.AgentState{K: wire.StateLaunchFailed, Since: 5000, Reason: string(wire.LaunchFailedNoPromptBox)}
+	in := Input{K: TurnOpened, TurnID: "c:late#0", At: 4000}
+	if next, eff := Next(st, in); next.K != wire.StateLaunchFailed || len(eff) != 0 {
+		t.Fatalf("replayed turn changed the launch: %+v %+v", next, eff)
+	}
+	in.AfterLaunch = true
+	next, eff := Next(st, in)
+	if next.K != wire.StateWorking || next.TurnID == nil || *next.TurnID != in.TurnID ||
+		len(eff) != 1 || eff[0].K != TurnStarted || eff[0].ID != in.TurnID {
+		t.Fatalf("late turn: %+v %+v", next, eff)
+	}
+	st.Reason = string(wire.LaunchFailedExited)
+	if next, eff := Next(st, in); next.K != wire.StateLaunchFailed || len(eff) != 0 {
+		t.Fatalf("reopened an exited process: %+v %+v", next, eff)
+	}
+}

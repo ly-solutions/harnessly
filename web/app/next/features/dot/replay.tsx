@@ -2,10 +2,10 @@ import { useEffect, useState, type FormEvent } from 'react';
 import Icon from '@/next/ui/icon';
 import MetisMark from '@/next/ui/metis-mark';
 import Md from '@/next/features/chat/md';
-import { VirtualWidgetTime } from '@/next/features/widgetkit/clock';
 import { DotResultCard } from './result-card';
 import { DotDigest, isDigestNoise } from './dot-priority';
-import { DotLiveHeading, VirtualDotTime } from './live-time';
+import { DotLiveHeading } from './live-time';
+import { VirtualWidgetTime } from '@/next/features/widgetkit/clock';
 import {
   compareDotReplay,
   fetchDotReplay,
@@ -285,7 +285,7 @@ function ReplayMessage({
             <MetisMark className="hx-dot__author-mark" />
             Метис
           </span>
-          <VirtualDotTime.Provider value={now}>
+          <VirtualWidgetTime.Provider value={now}>
             <VirtualWidgetTime.Provider value={now}>
               {message.result && (message.result.relativeAt || message.result.meeting) && (
                 <DotLiveHeading result={message.result} />
@@ -302,7 +302,7 @@ function ReplayMessage({
                 />
               )}
             </VirtualWidgetTime.Provider>
-          </VirtualDotTime.Provider>
+          </VirtualWidgetTime.Provider>
           {!!message.actions?.length && (
             <div className="hx-dot__draft-actions">
               {message.actions.map((action) => (

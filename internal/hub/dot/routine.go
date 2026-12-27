@@ -97,15 +97,6 @@ func (s *Service) SyncRoutine(ctx context.Context, q store.Q, r RoutineSpec) err
 	return err
 }
 
-// FilterRoutine evaluates the optional JS precheck before the worker enters the queue.
-func (s *Service) FilterRoutine(ctx context.Context, owner, ruleID, script string, allowed []string, input any) (bool, error) {
-	if script == "" {
-		return true, nil
-	}
-	out, err := s.RunRoutineFilter(ctx, owner, ruleID, script, allowed, nil, input)
-	return err == nil && out.Decision == "match", err
-}
-
 func (s *Service) CheckRoutineConnections(ctx context.Context, owner string, ids []string) error {
 	for _, id := range ids {
 		if s.d.Sources == nil {

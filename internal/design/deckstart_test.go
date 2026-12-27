@@ -1,6 +1,7 @@
 package design
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -265,12 +266,7 @@ func TestCheckReadsSlides(t *testing.T) {
 		"Cards 4":  at("p", "120", "60", "letter-spacing:.1em;text-transform:uppercase", "Plan") + at("h2", "120", "120", "", "The last") + card("120") + card("560") + card("1000"),
 		"Mock app": good + `<div data-mock style="position:absolute;left:1000px;top:400px;font-size:13px">A small button of the product</div>`,
 	}
-	names := make([]string, 0, len(boards))
-	for name := range boards {
-		names = append(names, name)
-	}
-	slices.Sort(names)
-	for _, name := range names {
+	for _, name := range slices.Sorted(maps.Keys(boards)) {
 		if _, err := l.CreatePage(id, PageSpec{Title: name, Seed: []byte(slide(boards[name]))}); err != nil {
 			t.Fatal(err)
 		}

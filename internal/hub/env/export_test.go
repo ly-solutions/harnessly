@@ -57,4 +57,5 @@ func DeliveryFor(t *testing.T, db *store.DB, orgID, spaceID, machineID string, f
 type noLink struct{}
 
 func (noLink) DoInto(context.Context, string, string, any, any, time.Duration) error { return nil }
+func (noLink) OnlineHere() []string                                                  { return nil }
 func (noLink) Online() []string                                                      { return nil }

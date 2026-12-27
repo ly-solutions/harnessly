@@ -1,5 +1,5 @@
 // The tab of a change (merge request, pull request, commit, issue): the «Ревью кода» app's viewer, in the chat's pane
-// (`usePaneContents`), in the start page's pane (bindings/home-pane.tsx) and in the gallery (next/dev/change-gallery.tsx).
+// (`usePaneContents`) and in the start page's pane (bindings/home-pane.tsx).
 // A narrow pane folds the file tree and shows the diff in one column (container queries of review-app.css); the
 // button «Открыть в «Ревью кода»» opens the same change on the whole screen.
 import { useCallback } from 'react';
@@ -47,8 +47,6 @@ export const ChangePane = ({ url, chatId }: { url: string; chatId: string | null
     </div>
   );
 };
-
-export const ChangeTab = ({ url }: { url: string }) => <MrStage url={url} expand={() => openFull(url)} />;
 
 /** A change opened from the review picker of the start page: no chat takes questions on its lines. */
 export const ReviewChange = ({ url }: { url: string }) => (

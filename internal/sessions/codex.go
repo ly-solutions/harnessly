@@ -58,33 +58,6 @@ func readLines(r io.Reader, fn func(line []byte) bool) error {
 	}
 }
 
-// CodexFirstLine is the session id a Codex transcript's first line names (its session_meta), or nil.
-func CodexFirstLine(path string) (id any, ok bool) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, false
-	}
-	defer f.Close()
-	var first []byte
-	got := false
-	_ = readLines(f, func(line []byte) bool {
-		first, got = line, true
-		return false
-	})
-	if !got || len(first) == 0 {
-		return nil, false
-	}
-	var rec map[string]any
-	if json.Unmarshal(first, &rec) != nil || rec["type"] != "session_meta" {
-		return nil, false
-	}
-	payload, _ := rec["payload"].(map[string]any)
-	if payload == nil || !jscompat.Truthy(payload["id"]) {
-		return nil, false
-	}
-	return payload["id"], true
-}
-
 // CodexEntry is one Codex session in a working folder's list.
 type CodexEntry struct {
 	SessionID        any      `json:"sessionId"`

@@ -4,6 +4,7 @@
 // back, and a move of the conversations (an agent that works is what makes a code, a notice or a pane intent appear).
 //
 // The runtime has no event for these lists yet; this is what keeps a quiet page from asking a request a second.
+import { savingData } from '@/next/core/net/data-saver';
 import { pageClock } from '@/next/core/clock';
 import { conversationsStore } from '@/next/stores/conversations';
 
@@ -39,11 +40,13 @@ export const nudgePolls = (): void => {
 
 /** The step after a move of the conversations: the busy step, or the base when the poll is slower than that anyway. */
 export const busyStep = (step: number, o: Pick<ICalmPoll, 'base' | 'max'>): number =>
-  Math.min(step, Math.max(o.base, BUSY_STEP));
+  Math.min(step, o.max, Math.max(o.base, savingData() ? 12_000 : BUSY_STEP));
 
 /** The next step after a look. */
 export const nextStep = (step: number, o: Pick<ICalmPoll, 'base' | 'max'>, changed: boolean): number =>
-  changed ? o.base : Math.min(o.max, Math.round(step * CALM_FACTOR));
+  // Back off faster only on unchanged answers. Pending approvals keep their original cadence
+  // and a poll's own maximum (e.g. the safe's presence window) always wins.
+  changed ? o.base : Math.min(o.max, Math.round(step * (savingData() ? 3 : CALM_FACTOR)));
 
 /** Starts the poll; returns its stop. */
 export const calmPoll = (o: ICalmPoll): (() => void) => {

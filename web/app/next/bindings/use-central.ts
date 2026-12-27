@@ -81,7 +81,7 @@ export function useCentralFeed(machine: MachineId, conv: ConvId): boolean {
     if (!kept || !keepsHistory(machine)) return;
     let live = true;
     void loadCentralChat(conv).then((res) => {
-      if (!live || !('ok' in res)) return;
+      if (!live || !('ok' in res) || res.value.machineId !== machine) return;
       const { turns, entries, beforeTurnId } = res.value;
       batch(() => {
         // A machine that is off: the copy is the chat, stopped, with nothing queued on the machine.

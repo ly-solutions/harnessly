@@ -4,10 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/ly-solutions/harnessly/internal/dotsignal"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ly-solutions/harnessly/internal/dotsignal"
 
 	"github.com/ly-solutions/harnessly/internal/hub/eventbus"
 	"github.com/ly-solutions/harnessly/internal/hub/store"
@@ -380,7 +381,7 @@ func TestTelegramDraftActionSendsOnClick(t *testing.T) {
 		t.Fatalf("expected telegramChat=98765 in meta, got %+v", msgs[0].Attachment)
 	}
 
-	updated, err := s.CompleteMessageAction(ctx, "u1", msgs[0].ID, "send_tg", "")
+	updated, err := s.completeMessageAction(ctx, "u1", msgs[0].ID, "send_tg", "", nil)
 	if err != nil {
 		t.Fatalf("CompleteMessageAction send_tg: %v", err)
 	}
@@ -427,13 +428,13 @@ func TestTaskWorkActionStartsFullVisibleChatOnClick(t *testing.T) {
 	}
 
 	// Offline machine fails cleanly without marking done.
-	if _, err := s.CompleteMessageAction(ctx, "u1", msgs[0].ID, "start_task", ""); err == nil {
+	if _, err := s.completeMessageAction(ctx, "u1", msgs[0].ID, "start_task", "", nil); err == nil {
 		t.Fatalf("expected error when no machine is online")
 	}
 
 	// Online machine starts a full, visible coding chat.
 	links.online["m1"] = true
-	updated, err := s.CompleteMessageAction(ctx, "u1", msgs[0].ID, "start_task", "")
+	updated, err := s.completeMessageAction(ctx, "u1", msgs[0].ID, "start_task", "", nil)
 	if err != nil {
 		t.Fatalf("CompleteMessageAction start_task: %v", err)
 	}
@@ -787,12 +788,12 @@ func TestWakeUpdatesExistingWatchCardAndUpsertReusesFiredWatchItem(t *testing.T)
 	if _, err := s.UpdateWatchItem(ctx, "u1", watchID, WatchPatch{Status: &fired}); err != nil {
 		t.Fatal(err)
 	}
-	snoozed, err := s.UpsertWatchItem(ctx, "u1", WatchItem{
+	snoozed, err := s.upsertForTargets(ctx, "u1", WatchItem{
 		Kind:        KindReminder,
 		Title:       "Хакатон: предпросмотр до 18:00",
 		ExternalRef: "tg:9044",
 		WakeAt:      now.Add(2 * time.Hour).UnixMilli(),
-	})
+	}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

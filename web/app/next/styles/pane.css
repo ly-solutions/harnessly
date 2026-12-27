@@ -62,32 +62,11 @@ span.hx-tbrowser__wide {
   gap: 8px;
   padding: 0 6px 0 14px;
 }
-.hx-pane__title {
-  flex: none;
-  max-width: 50%;
-  overflow: hidden;
-  color: var(--hx-fg-1);
-  font-size: var(--hx-text-sm);
-  font-weight: var(--hx-weight-medium);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.hx-pane__sub {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--hx-fg-3);
-  font-size: var(--hx-text-xs);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .hx-pane__body {
   position: relative;
   flex: 1;
   min-height: 0;
   overflow: auto;
-}
-.hx-pane__none {
-  padding: 0 24px;
 }
 @media (max-width: 900px) {
   .hx-pane__split,
@@ -307,12 +286,7 @@ span.hx-tbrowser__wide {
     display: none;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .hx-tl__tile,
-  .hx-tl__group {
-    animation: none;
-  }
-}
+
 .hx-tl__url .hx-tl__name {
   flex: 1;
   min-width: 0;
@@ -380,12 +354,7 @@ span.hx-tbrowser__wide {
     display: none;
   }
 }
-@keyframes hx-in-up {
-  from {
-    opacity: 0;
-    transform: translateY(14px);
-  }
-}
+
 .hx-tv__label {
   padding: 16px 2px 6px;
   color: var(--hx-fg-3);
@@ -419,14 +388,6 @@ span.hx-tbrowser__wide {
   color: var(--hx-fg-3);
   font-size: var(--hx-text-xs);
   white-space: nowrap;
-}
-.hx-tv__mono {
-  font-family: var(--hx-font-mono);
-  font-size: 12px;
-}
-.hx-tv__warn {
-  color: var(--hx-warning);
-  font-size: var(--hx-text-xs);
 }
 .hx-tv__note {
   margin: 14px 2px 0;
@@ -548,10 +509,6 @@ span.hx-tbrowser__wide {
 .hx-tv__link:hover {
   text-decoration: underline;
   text-underline-offset: 3px;
-}
-.hx-tv__cta {
-  align-self: flex-start;
-  margin-top: 16px;
 }
 .hx-tv__fold {
   display: inline-flex;
@@ -760,21 +717,6 @@ span.hx-tbrowser__wide {
   font-family: var(--hx-font-mono);
   font-size: 12px;
 }
-.hx-tbrowser__page {
-  flex: 1;
-  min-height: 420px;
-  border-radius: 0;
-  border: 0;
-  background: var(--hx-bg-active) var(--img) center top / 100% auto no-repeat;
-  animation: hx-tb-in 560ms var(--hx-ease-out) backwards;
-}
-.hx-tbrowser__page.hx-reload {
-  animation: hx-tb-reload 900ms var(--hx-ease-out) both;
-}
-.hx-vreq .hx-tv__name,
-.hx-vreq .hx-tv__sub {
-  white-space: normal;
-}
 .hx-tv[data-tool='disk'] {
   min-height: 100%;
   box-sizing: border-box;
@@ -793,32 +735,6 @@ input.hx-tbrowser__url:focus {
   color: var(--hx-fg-1);
   box-shadow: 0 0 0 2px var(--hx-focus);
 }
-.hx-tbrowser__blank {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding: 24px;
-  background: var(--hx-bg-raised);
-}
-.hx-tbrowser__blank span {
-  height: 14px;
-  border-radius: 6px;
-  background: var(--hx-bg-active);
-}
-.hx-tbrowser__blank span:nth-child(1) {
-  width: 40%;
-  height: 22px;
-}
-.hx-tbrowser__blank span:nth-child(2) {
-  width: 100%;
-  height: 120px;
-}
-.hx-tbrowser__blank span:nth-child(3) {
-  width: 80%;
-}
-.hx-tbrowser__blank span:nth-child(4) {
-  width: 64%;
-}
 .hx-tv[data-tool='browser'] {
   min-height: 100%;
   box-sizing: border-box;
@@ -835,18 +751,9 @@ input.hx-tbrowser__url:focus {
   align-items: center;
   gap: 6px;
 }
-.hx-rec .hx-tv__label {
-  margin-top: 18px;
-}
 .hx-tbrowser__bar .hx-head-btn[data-on='false'] {
   opacity: 0.35;
   pointer-events: none;
-}
-.hx-tbrowser__host {
-  display: block;
-  color: var(--hx-fg-2);
-  font-size: var(--hx-text-sm);
-  font-weight: var(--hx-weight-medium);
 }
 .hx-tbrowser > .hx-tv__label {
   margin-top: 12px;
@@ -866,51 +773,6 @@ input.hx-tbrowser__url:focus {
   color: var(--hx-term-fg);
   cursor: text;
 }
-.hx-sh__out {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: 14px 16px 20px;
-  font-family: var(--hx-font-mono);
-  font-size: 12.5px;
-  line-height: 19px;
-}
-.hx-sh__ln {
-  min-height: 19px;
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-.hx-sh__ln[data-tone='dim'] {
-  color: #8b8b94;
-}
-.hx-sh__ln[data-tone='bad'] {
-  color: #f87171;
-}
-.hx-sh__ps {
-  color: #4ade80;
-}
-.hx-sh__in {
-  display: flex;
-  gap: 8px;
-  align-items: baseline;
-}
-.hx-sh__in input {
-  flex: 1;
-  min-width: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  outline: none;
-  caret-color: #e4e4e7;
-}
-.hx-tv[data-tool='vault'] > .hx-pager {
-  margin-top: 0;
-}
-.hx-tv[data-tool='vault'] .hx-hist__top b {
-  font-weight: 400;
-}
 .hx-mach .hx-tv__label {
   margin-top: var(--hx-space-2);
 }
@@ -925,22 +787,11 @@ input.hx-tbrowser__url:focus {
     min-height: 44px;
   }
 }
-@keyframes hx-in-up {
-  from {
-    opacity: 0;
-    transform: translateY(14px);
-  }
-}
+
 @keyframes hx-tb-in {
   from {
     opacity: 0.35;
     filter: blur(10px);
-  }
-}
-@keyframes hx-tb-reload {
-  30% {
-    opacity: 0.5;
-    filter: blur(8px);
   }
 }
 @keyframes hx-tool-fresh {
@@ -1020,7 +871,6 @@ input.hx-tbrowser__url:focus {
   color: var(--hx-accent);
 }
 /* DevTools under the page (site-devtools.tsx, its styles in site-tools.css): the page gives up its least height. */
-.hx-tbrowser[data-dev] > .hx-tv__body .hx-tbrowser__stage,
 .hx-tbrowser[data-dev] .hx-tbrowser__stage,
 .hx-tbrowser[data-dev] .hx-tbrowser__frame {
   min-height: 160px;
@@ -1028,11 +878,7 @@ input.hx-tbrowser__url:focus {
 .hx-tbrowser > .hx-devtools {
   margin: 0 -8px -8px;
 }
-@media (prefers-reduced-motion: reduce) {
-  .hx-tbrowser__stage:not([data-device='fill']) > .hx-tbrowser__frame {
-    transition: none;
-  }
-}
+
 .hx-tbrowser__note {
   padding: 28px 12px;
   color: var(--hx-fg-3);
@@ -1171,12 +1017,6 @@ input.hx-tbrowser__url:focus {
   display: flex;
   flex-direction: column;
   min-height: 100%;
-}
-.hx-disk__top {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding-bottom: 8px;
 }
 .hx-disk__crumbs {
   display: flex;
@@ -1530,49 +1370,6 @@ input.hx-tbrowser__url:focus {
 .hx-disk__crumb[aria-current='true'] {
   color: var(--hx-fg-1);
 }
-.hx-disk__free {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-top: auto;
-  padding: 18px 2px 0;
-}
-.hx-disk__drop {
-  position: absolute;
-  inset: -6px;
-  z-index: 3;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  border-radius: 12px;
-  border: 1.5px dashed color-mix(in srgb, var(--hx-accent) 55%, transparent);
-  background: color-mix(in srgb, var(--hx-bg-raised) 75%, transparent);
-  color: var(--hx-accent);
-  font-weight: var(--hx-weight-medium);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 160ms ease;
-}
-.hx-disk[data-drop='true'] .hx-disk__drop {
-  opacity: 1;
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
-}
-.hx-upq .hx-meter {
-  height: 3px;
-}
-.hx-upq .hx-meter i {
-  width: var(--fill);
-  transition: width 160ms linear;
-}
-.hx-upq[data-state='paused'] .hx-meter i {
-  background: var(--hx-fg-3);
-}
-.hx-upq[data-state='error'] .hx-meter,
-.hx-upq[data-state='conflict'] .hx-meter {
-  display: none;
-}
 .hx-tv[data-tool='disk'] > .hx-disk {
   flex: 1;
 }
@@ -1586,14 +1383,6 @@ input.hx-tbrowser__url:focus {
   border-style: dashed;
   border-color: var(--hx-accent);
 }
-.hx-plan__wait {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 10px 2px 0;
-  color: var(--hx-fg-2);
-  font-size: var(--hx-text-xs);
-}
 .hx-plan[data-edit='true'] .hx-plan__row {
   align-items: center;
   padding: 3px 2px;
@@ -1602,92 +1391,14 @@ input.hx-tbrowser__url:focus {
 .hx-plan[data-edit='true'] .hx-plan__mark {
   margin-top: 0;
 }
-.hx-plan__locked {
-  color: var(--hx-fg-3);
-  cursor: default;
-}
-.hx-plan__in {
-  flex: 1;
-  min-width: 0;
-  height: 32px;
-  padding: 0 8px;
-  margin-left: -8px;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--hx-fg-1);
-  font: inherit;
-  outline: none;
-  transition:
-    border-color 160ms ease,
-    background 160ms ease;
-}
-.hx-plan__in:hover {
-  background: var(--hx-bg-hover);
-}
-.hx-plan__in:focus {
-  border-color: var(--hx-focus);
-  background: var(--hx-bg-raised);
-}
-.hx-plan__tools {
-  display: inline-flex;
-  flex: none;
-  opacity: 0;
-  transition: opacity 160ms ease;
-}
-.hx-plan__row:is(:hover, :focus-within) .hx-plan__tools {
-  opacity: 1;
-}
-.hx-plan__tools .hx-head-btn {
-  width: 26px;
-  height: 26px;
-}
-.hx-plan__tools [aria-disabled='true'] {
-  opacity: 0.3;
-  pointer-events: none;
-}
-.hx-plan__add {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin: 6px 0 0 28px;
-}
-.hx-plan__foot {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 16px;
-  padding-top: 12px;
-  border-top: 1px solid var(--hx-border);
-}
-@media (hover: none) {
-  .hx-plan__tools {
-    opacity: 1;
-  }
-}
-.hx-plan__foot {
-  justify-content: flex-end;
-  flex-wrap: nowrap;
-  margin-top: 12px;
-}
-@keyframes hx-in-up {
-  from {
-    opacity: 0;
-    transform: translateY(14px);
-  }
-}
+
 @keyframes hx-line-in {
   from {
     opacity: 0;
     transform: translateX(-6px);
   }
 }
-@keyframes hx-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
+
 /* Not in the design: the plan's loading rows, a blocked step's note, the crumbs' steps, the rows coming in. */
 .hx-plan__sk {
   display: block;
@@ -1765,27 +1476,6 @@ input.hx-tbrowser__url:focus {
   vertical-align: middle;
   border-radius: 50%;
   background: var(--hx-accent);
-}
-
-/* The bar under the tabs, as the design's: the open tab's name and, quieter, what it is or where (its link, selectable). */
-.hx-pane__title {
-  flex: none;
-  max-width: 50%;
-  overflow: hidden;
-  color: var(--hx-fg-1);
-  font-size: var(--hx-text-sm);
-  font-weight: var(--hx-weight-medium);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.hx-pane__sub {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--hx-fg-3);
-  font-size: var(--hx-text-xs);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  user-select: text;
 }
 
 /* The plan and the folder that take the place of their skeleton do not enter a second time (ui/swap.tsx). */
@@ -1919,11 +1609,6 @@ input.hx-tbrowser__url:focus {
 }
 .hx-srv__card[data-i='8'] {
   --i: 8;
-}
-@media (prefers-reduced-motion: reduce) {
-  .hx-srv__card {
-    animation: none;
-  }
 }
 
 /* The library of designs scrolls by itself (its hero and its sticky row follow that scroll): the body only holds it. */
@@ -2381,14 +2066,6 @@ input.hx-tbrowser__url:focus {
 }
 .hx-pmade__more[aria-expanded='true'] .hx-pmade__chev {
   transform: rotate(180deg);
-}
-@media (prefers-reduced-motion: reduce) {
-  .hx-pmade {
-    transition: none;
-  }
-  .hx-pmade__fold {
-    transition: none;
-  }
 }
 
 /* Keep letterboxing outside the input surface so page coordinates stay accurate. */

@@ -2,6 +2,7 @@
 // there while the person reads the bottom, even as a turn grows or the dock above the field does (the design's
 // --dock-pad); scrolled away it shows «To new». Older turns load when the top comes near, and the turn the person
 // looks at stays where it was. Long feeds draw only the turns around the viewport (feed-window.ts).
+import { savingData } from '@/next/core/net/data-saver';
 import { KEY_SCOPE } from '@/next/features/keys/commands';
 import { useKeys } from '@/next/features/keys/use-keys';
 import {
@@ -23,9 +24,12 @@ import {
   ESTIMATED_TURN_PX,
   feedWindow,
   OVERSCAN,
+  rangeForKeys,
   VIRTUAL_FROM,
   type IFeedWindow,
 } from '@/next/features/chat/feed-window';
+import { lastMessage } from '@/next/features/chat/feed-updates';
+import { warmMarkdown } from '@/next/features/chat/md';
 import { shortModelName } from '@/next/features/composer/agents';
 import { RefContext, type IRefContext } from '@/next/features/chat/ref-chip';
 import { docPathsOf } from '@/next/features/chat/refs';
@@ -53,7 +57,7 @@ import SystemNote, { TerminalStopNote } from '@/next/features/chat/system-note';
 import GoalNote from '@/next/features/chat/goal-note';
 import UserMessage from '@/next/features/chat/user-message';
 import type { BackgroundTask, MachineId } from '@/next/protocol/v2';
-import { boxOf, claimOrigin, flyCopy, hasOrigin, retargetFlights } from '@/next/ui/flight';
+import { boxOf, claimOrigin, flyCopy, hasOrigin, motionOn, retargetFlights } from '@/next/ui/flight';
 import Icon from '@/next/ui/icon';
 import { useContextMenu } from '@/next/ui/context-menu';
 import LoadFailed, { LOAD_FAILED_SIZE } from '@/next/ui/load-failed';
@@ -74,6 +78,7 @@ import {
 import '@/next/styles/ui.css';
 import '@/next/styles/chat.css';
 import { countRender } from '@/next/core/perf-journal';
+import { writeClipboard } from '@/next/core/clipboard';
 
 /** Within this many px of the bottom the person reads the bottom. */
 const BOTTOM_SLACK_PX = 2;
@@ -84,7 +89,8 @@ const ANSWER_PREVIEW_PX = 72;
 /** Keys that move the feed up: the reader leaves the bottom with them before the scroll event says so. */
 const UP_KEYS: ReadonlySet<string> = new Set(['ArrowUp', 'PageUp', 'Home']);
 /** Older turns start loading this far from the top, so they are there before the person reaches it. */
-const OLDER_AHEAD_PX = 800;
+// On a constrained link fill the viewport first. Do not speculatively fetch another screen.
+const olderAhead = () => (savingData() ? 80 : 800);
 /** How many of the last items may be new at once (a message, its turn, the live line). */
 const NEW_TAIL = 4;
 /** The turn a search result pointed at shows itself this long (hx-reveal in chat.css). */
@@ -237,14 +243,15 @@ const Row = memo(({ item, open, enter, offline, machineName, handlers, modelLabe
   const client = clientOf(item);
   // A bubble that flies in from the field or the queue brings itself; the row's own entrance would play over it. Fixed
   // when the row is made: the row does not play again when the message is confirmed.
-  const [flies] = useState(() => enter && client !== null && hasOrigin(client));
+  const [flies] = useState(() => client !== null && hasOrigin(client));
+  const [arriving] = useState(enter && !flies);
   return (
     <div
       ref={measure}
       className="hx-turnwrap"
       data-key={item.key}
       data-client={client ?? undefined}
-      data-enter={(enter && !flies) || undefined}
+      data-enter={arriving || undefined}
       data-flight={flies || undefined}
     >
       {item.kind === 'switch' && <ModelSwitchRow item={item} label={modelLabel} />}
@@ -370,7 +377,7 @@ const Feed = (props: IFeedProps) => {
       lastAnswer === null
         ? undefined
         : () =>
-            void navigator.clipboard.writeText(lastAnswer).then(
+            void writeClipboard(lastAnswer).then(
               () => toast(t('next.keys.copied')),
               () => toast(t('next.shellData.noClipboard'), { tone: 'error' }),
             ),
@@ -385,8 +392,9 @@ const Feed = (props: IFeedProps) => {
   const [toggled, setToggled] = useState<ReadonlySet<string>>(() => new Set());
   const [range, setRange] = useState<IKeyWindow | null>(null);
   const [away, setAway] = useState(false);
-  /** How many rows the feed had when the reader left the bottom: more since, and «To new» says a message came. */
-  const [awayRows, setAwayRows] = useState(0);
+  // The reader can receive a new reply in the very same row, or prepend hundreds of old rows.
+  const [awayFrom, setAwayFrom] = useState('');
+  const newMessage = away && items !== null && lastMessage(items.at(-1)) !== awayFrom;
   const atBottom = useRef(true);
   /** The finished answers the feed has stood at the start of (or found there when it opened): each one only once. */
   const answersSeen = useRef<Set<string> | null>(null);
@@ -404,6 +412,15 @@ const Feed = (props: IFeedProps) => {
   });
 
   const keys = useMemo(() => (items ?? []).map((item) => item.key), [items]);
+  const latestKeys = useRef(keys);
+  useLayoutEffect(() => {
+    latestKeys.current = keys;
+  }, [keys]);
+  // Loading history and loading its renderer are independent. In particular
+  // don't wait for the full conversation snapshot before starting the latter.
+  useEffect(() => {
+    warmMarkdown();
+  }, []);
   const virtual = keys.length >= VIRTUAL_FROM;
 
   // The drawn slice: indices from the key range, spacers from the measured heights of what is not drawn.
@@ -414,9 +431,7 @@ const Feed = (props: IFeedProps) => {
     bottom: 0,
   };
   if (virtual && range) {
-    const start = Math.max(0, keys.indexOf(range.startKey));
-    const endIndex = range.endKey === null ? keys.length : keys.indexOf(range.endKey) + 1;
-    const end = endIndex <= start ? keys.length : endIndex;
+    const { start, end } = rangeForKeys(keys, range);
     const view = heights.view();
     let top = 0;
     for (let index = 0; index < start; index += 1) top += view.get(keys[index]) ?? ESTIMATED_TURN_PX;
@@ -442,7 +457,7 @@ const Feed = (props: IFeedProps) => {
     if (!atBottom.current) return;
     atBottom.current = false;
     setAway(true);
-    setAwayRows(latest.current.items?.length ?? 0);
+    setAwayFrom(lastMessage(latest.current.items?.at(-1)));
   }, []);
 
   // The place the reader left this chat at, to go back to when the feed opens; null once it is reached or given up.
@@ -490,7 +505,8 @@ const Feed = (props: IFeedProps) => {
   const revealTimer = useRef(0);
   useEffect(() => {
     if (!reveal || items === null || revealAt >= 0 || loadingOlder) return;
-    if (moreOlder && olderError === null) loadOlder();
+    if (olderError !== null) return;
+    if (moreOlder) loadOlder();
     else onRevealed?.(reveal.nonce);
   }, [reveal, items, revealAt, loadingOlder, moreOlder, olderError, loadOlder, onRevealed]);
   useLayoutEffect(() => {
@@ -498,13 +514,14 @@ const Feed = (props: IFeedProps) => {
     const scroller = scrollerRef.current;
     const row = scroller?.querySelector<HTMLElement>(`[data-key="${CSS.escape(keys[revealAt])}"]`);
     if (!scroller || !row) return;
-    atBottom.current = false;
+    goingBack.current = null;
+    leaveBottom();
     row.scrollIntoView?.({ block: 'center' });
     row.setAttribute('data-reveal', 'true');
     window.clearTimeout(revealTimer.current);
     revealTimer.current = window.setTimeout(() => row.removeAttribute('data-reveal'), REVEAL_MS);
     onRevealed?.(reveal.nonce);
-  }, [reveal, served, revealAt, keys, range, onRevealed]);
+  }, [reveal, served, revealAt, keys, range, onRevealed, leaveBottom]);
   useEffect(() => () => window.clearTimeout(revealTimer.current), []);
 
   // Follow the last step until the turn settles. Only a new final answer can
@@ -549,10 +566,11 @@ const Feed = (props: IFeedProps) => {
 
   /** Re-reads which turns to draw for the scroll position; renders only when the viewport nears the drawn edge. */
   const rewindow = useCallback(() => {
-    cancelAnimationFrame(frame.current);
+    if (frame.current) return;
     frame.current = requestAnimationFrame(() => {
+      frame.current = 0;
       const scroller = scrollerRef.current;
-      const list = (latest.current.items ?? []).map((item) => item.key);
+      const list = latestKeys.current;
       // On the way back to the reader's place the window is the place's, not the bottom's the feed opened at.
       if (!scroller || list.length < VIRTUAL_FROM || goingBack.current) return;
       const next = feedWindow(
@@ -579,6 +597,14 @@ const Feed = (props: IFeedProps) => {
       );
     });
   }, [heights]);
+
+  useLayoutEffect(
+    () => () => {
+      cancelAnimationFrame(frame.current);
+      frame.current = 0;
+    },
+    [],
+  );
 
   // Turns drawn for the first time above the viewport take their real height in place of the spacer's estimate; the
   // difference goes to the scroll position, so what the reader sees stays put (Safari has no scroll anchoring).
@@ -682,7 +708,9 @@ const Feed = (props: IFeedProps) => {
       );
       rewindow();
     } else if (head !== firstKey.current && !wasBottom) {
-      scroller.scrollTop += scroller.scrollHeight - lastScrollHeight.current;
+      // New work at the other end can arrive in the same frame as the older page.
+      // Keep the text under the reader, falling back to height only when its DOM disappeared.
+      keepAnchor(scroller.scrollHeight - lastScrollHeight.current);
       lastTop.current = scroller.scrollTop;
     } else if (wasBottom) {
       pinned = stick();
@@ -726,8 +754,7 @@ const Feed = (props: IFeedProps) => {
     const row = scroller.querySelector<HTMLElement>(`.hx-turnwrap[data-key="${CSS.escape(place.key)}"]`);
     if (!row) return;
     goingBack.current = null;
-    atBottom.current = false;
-    setAway(true);
+    leaveBottom();
     scroller.scrollTop += scrollToPlace(
       place,
       row.getBoundingClientRect().top,
@@ -736,14 +763,14 @@ const Feed = (props: IFeedProps) => {
     lastTop.current = scroller.scrollTop;
     lastScrollHeight.current = scroller.scrollHeight;
     noteAnchor();
-  }, [items, keys, range, virtual, win.start, win.end, noteAnchor]);
+  }, [items, keys, range, virtual, win.start, win.end, noteAnchor, leaveBottom]);
 
   // The row is older than the turns loaded: older pages come until it is there. A row that is not in the chat any more
   // (rewound, cut) is given up on, and the feed stays at the bottom.
   useEffect(() => {
     const place = goingBack.current;
-    if (!place || items === null || keys.includes(place.key) || loadingOlder) return;
-    if (moreOlder && olderError === null && placePages.current < PLACE_PAGES) {
+    if (!place || items === null || keys.includes(place.key) || loadingOlder || olderError !== null) return;
+    if (moreOlder && placePages.current < PLACE_PAGES) {
       placePages.current += 1;
       loadOlder();
       return;
@@ -752,13 +779,13 @@ const Feed = (props: IFeedProps) => {
     notePlace();
   }, [items, keys, loadingOlder, moreOlder, olderError, loadOlder, notePlace]);
 
-  // The first page holds only the newest turns: a feed that does not reach OLDER_AHEAD_PX above the viewport never
+  // The first page holds only the newest turns: a feed that does not reach the threshold above the viewport never
   // scrolls there, so older turns are asked without a scroll, page after page, until it does or there are none.
   const olderFailed = props.olderFailed ?? null;
   useEffect(() => {
     const scroller = scrollerRef.current;
     if (!scroller || items === null || !hasOlder || loadingOlder || olderFailed) return;
-    if (scroller.scrollTop < OLDER_AHEAD_PX) latest.current.onLoadOlder();
+    if (scroller.scrollTop < olderAhead()) latest.current.onLoadOlder();
   }, [items, hasOlder, loadingOlder, olderFailed]);
 
   const resumeBottom = useCallback(() => {
@@ -797,7 +824,7 @@ const Feed = (props: IFeedProps) => {
     notePlace();
     const current = latest.current;
     if (
-      scroller.scrollTop < OLDER_AHEAD_PX &&
+      scroller.scrollTop < olderAhead() &&
       current.hasOlder &&
       !current.loadingOlder &&
       !current.olderFailed &&
@@ -811,6 +838,7 @@ const Feed = (props: IFeedProps) => {
   // the frame before the scroll event comes (a turn that streams grows every frame).
   const onWheel = useCallback(
     (event: WheelEvent) => {
+      if (event.deltaY !== 0) goingBack.current = null;
       if (event.deltaY < 0) leaveBottom();
     },
     [leaveBottom],
@@ -822,7 +850,10 @@ const Feed = (props: IFeedProps) => {
   const onTouchMove = useCallback(
     (event: TouchEvent) => {
       const y = event.touches[0]?.clientY;
-      if (y !== undefined && touchY.current !== null && y > touchY.current + 1) leaveBottom();
+      if (y !== undefined && touchY.current !== null && Math.abs(y - touchY.current) > 1) {
+        goingBack.current = null;
+        if (y > touchY.current) leaveBottom();
+      }
       touchY.current = y ?? null;
     },
     [leaveBottom],
@@ -830,16 +861,20 @@ const Feed = (props: IFeedProps) => {
   // One key handler for the feed: the keys up leave the bottom, the menu key opens the feed's menu.
   const menuKeyDown = feedMenu.handlers.onKeyDown;
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    if (UP_KEYS.has(event.key) || (event.key === ' ' && event.shiftKey)) leaveBottom();
+    if (UP_KEYS.has(event.key) || (event.key === ' ' && event.shiftKey)) {
+      goingBack.current = null;
+      leaveBottom();
+    }
     menuKeyDown(event);
   };
 
   const toNew = () => {
     const scroller = scrollerRef.current;
     if (!scroller) return;
+    goingBack.current = null;
     resumeBottom();
     setRange(null);
-    scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'smooth' });
+    scroller.scrollTo({ top: scroller.scrollHeight, behavior: motionOn() ? 'smooth' : 'instant' });
   };
 
   const toggle = useCallback((turnId: string) => {
@@ -856,6 +891,8 @@ const Feed = (props: IFeedProps) => {
   const handlers = useMemo<ITurnHandlers>(
     () => ({
       onToggle: toggle,
+      turnTerminal: props.turnTerminal,
+      stepsVersion: props.stepsVersion,
       onLoadSteps: (turnId) => latest.current.onLoadSteps?.(turnId) ?? Promise.resolve(false),
       onContinueTurn: (turnId) => latest.current.onContinueTurn(turnId),
       onRetryTurn: (turnId) => latest.current.onRetryTurn(turnId),
@@ -865,7 +902,7 @@ const Feed = (props: IFeedProps) => {
       renderGate: (permissionId) => latest.current.renderGate?.(permissionId) ?? null,
       onForkTurn: canFork ? (turnId) => latest.current.onForkTurn?.(turnId) ?? Promise.resolve() : undefined,
     }),
-    [toggle, canFork],
+    [toggle, canFork, props.stepsVersion, props.turnTerminal],
   );
 
   const shown = props.shown ?? SHOWN_BY_DEFAULT;
@@ -959,12 +996,12 @@ const Feed = (props: IFeedProps) => {
                     </div>
                   )}
                   {win.top > 0 && <Spacer px={win.top} />}
-                  {drawn.map((item) => (
+                  {drawn.map((item, index) => (
                     <Row
                       key={rowKey(item)}
                       item={item}
                       open={item.kind === 'turn' && openByDefault(item, density) !== toggled.has(item.key)}
-                      enter={isNew(item, enterAfter)}
+                      enter={win.start + index >= items.length - NEW_TAIL && isNew(item, enterAfter)}
                       offline={offline}
                       machineName={machineName}
                       handlers={handlers}
@@ -1011,12 +1048,13 @@ const Feed = (props: IFeedProps) => {
           type="button"
           className="hx-tonew"
           data-shown={away || undefined}
+          data-new={newMessage || undefined}
           tabIndex={away ? 0 : -1}
           aria-hidden={!away}
           onClick={toNew}
         >
           <Icon name="chevron-down" size="sm" />
-          {away && (items?.length ?? 0) > awayRows ? t('next.feed.newMessage') : t('next.feed.toNew')}
+          {newMessage ? t('next.feed.newMessage') : t('next.feed.toNew')}
         </button>
         <div className="hx-enter" data-enter="up" data-eb="520" data-ed="700">
           {props.dock}

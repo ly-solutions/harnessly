@@ -578,9 +578,6 @@ func TestStorybookStoriesJSONGivesPropsVariantsAndASample(t *testing.T) {
 
 func TestFigmaVariables(t *testing.T) {
 	raw := read(t, "figma-variables.json")
-	if !IsFigmaVariables(raw) || IsFigmaVariables(read(t, "foreign.dtcg.json")) {
-		t.Fatal("a Figma export is recognised by meta.variables, nothing else is")
-	}
 	tk, rep, err := ImportFigma(raw, DTCGOptions{})
 	if err != nil {
 		t.Fatal(err)

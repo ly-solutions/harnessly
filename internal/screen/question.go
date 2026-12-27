@@ -64,14 +64,6 @@ func IsInstantAnswer(shapes []QuestionShape) bool {
 	return len(shapes) == 1 && (!shapes[0].MultiSelect || shapes[0].SubmitRow)
 }
 
-// IsChoiceComplete: a pick, or text once "Other" is open.
-func IsChoiceComplete(c QuestionChoice, otherOn bool) bool {
-	if otherOn {
-		return trim(c.Other) != ""
-	}
-	return len(c.Picked) > 0
-}
-
 func questionSteps(s QuestionShape, c QuestionChoice) []KeyStep {
 	other := trim(c.Other)
 	picked := slices.Clone(c.Picked)
@@ -185,10 +177,9 @@ func PlayAnswerSteps(groups [][]KeyStep, io KeyIO) error {
 }
 
 const (
-	questionFooter      = "Enter to select"
-	reviewPrompt        = "Ready to submit your answers?"
-	questionTailLines   = 5
-	previewLayoutFooter = "n to add notes"
+	questionFooter    = "Enter to select"
+	reviewPrompt      = "Ready to submit your answers?"
+	questionTailLines = 5
 )
 
 // IsQuestionOnScreen: the bottom of a plain Claude screen is the AskUserQuestion dialog — one of its question tabs
@@ -228,13 +219,6 @@ func ReadSubmitRow(shapes []QuestionShape, screen string) {
 	}
 }
 
-// PreviewFromScreen stands in for a question's missing preview flag (a page of an older release sends none): a lone
-// question has the preview layout when its footer offers notes; several questions are tabs whose layouts differ, so
-// they keep the plain keys.
-func PreviewFromScreen(questionCount int, screen string) bool {
-	return questionCount == 1 && strings.Contains(screen, previewLayoutFooter)
-}
-
 // WaitForQuestionGone polls the screen every AnswerConfirmPoll for up to AnswerConfirmTimeout until the dialog is gone.
 // read returns false when the screen cannot be read.
 func WaitForQuestionGone(read func() (string, bool), sleep func(time.Duration)) bool {
@@ -245,39 +229,6 @@ func WaitForQuestionGone(read func() (string, bool), sleep func(time.Duration)) 
 		}
 	}
 	return false
-}
-
-const answerSeparator = ", "
-
-// ParseAnswer reads back the answer Claude Code records for a question: the labels of the picked options joined by
-// ", " in click order, or the free text of "Other". Labels may themselves hold ", ", so the text is consumed label by
-// label, and what no label matches is the free text.
-func ParseAnswer(answer string, labels []string) QuestionChoice {
-	picked := []int{}
-	rest := answer
-	for rest != "" {
-		index := -1
-		for i, label := range labels {
-			if !slices.Contains(picked, i) && (rest == label || strings.HasPrefix(rest, label+answerSeparator)) {
-				index = i
-				break
-			}
-		}
-		if index < 0 {
-			break
-		}
-		picked = append(picked, index)
-		rest = dropBytes(rest, len(labels[index])+len(answerSeparator))
-	}
-	return QuestionChoice{Picked: picked, Other: rest}
-}
-
-// dropBytes drops the first n bytes, or everything when the string is shorter.
-func dropBytes(s string, n int) string {
-	if n >= len(s) {
-		return ""
-	}
-	return s[n:]
 }
 
 const chatAboutLabel = "Chat about this"

@@ -67,13 +67,4 @@ export const liveAccounts = (
     );
     return r.account ? accountOf(r.account) : null;
   },
-  createAccount: async (b) => {
-    const c = ctx();
-    const r = await http.post<{ account: Wire | null }>(orgPath(c.org, '/accounts'), {
-      provider: b.cli,
-      ref: b.ref,
-      ...bodyOf(b),
-    });
-    return r.account ? accountOf(r.account) : null;
-  },
 });

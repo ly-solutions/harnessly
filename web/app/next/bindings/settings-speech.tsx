@@ -9,6 +9,7 @@ import {
   type SpeechKeyId,
   type SpeechKeys,
 } from '@/next/features/providers/speech-keys';
+import { refreshVoiceState } from '@/next/features/voice-live/api';
 import { t } from '@/next/i18n';
 import type { MachineId } from '@/next/protocol/v2';
 
@@ -42,6 +43,7 @@ export const useSpeechKeys = (machine: MachineId) => {
       const res = await putSpeechKey(machine, id, key);
       if (!('ok' in res)) return t('next.providers.saveFailed');
       setState({ k: 'ready', keys: res.value });
+      if (id === 'openai') void refreshVoiceState(machine).catch(() => undefined);
       return null;
     },
     [machine],
@@ -51,6 +53,7 @@ export const useSpeechKeys = (machine: MachineId) => {
       const res = await deleteSpeechKey(machine, id);
       if (!('ok' in res)) return t('next.providers.removeFailed');
       setState({ k: 'ready', keys: res.value });
+      if (id === 'openai') void refreshVoiceState(machine).catch(() => undefined);
       return null;
     },
     [machine],

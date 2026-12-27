@@ -134,3 +134,28 @@ func TestToolAccountDoesNotUseIncompleteCatalog(t *testing.T) {
 		t.Fatalf("explicit local account must work while the hub is offline: %+v %v", got, err)
 	}
 }
+
+func TestManagedCatalogRecovery(t *testing.T) {
+	ctx := context.Background()
+	remote := &managedTestHub{rows: []hubproto.RemoteConn{{ID: "mine", Held: true, Local: "copy"}, {ID: "conn_remote", Name: "current", Version: 1}}}
+	cache := &CachedRemote{R: remote}
+	h := &Hub{Remote: cache}
+	for range 2 {
+		if got := h.remotes(ctx); len(got) != 1 || got[0].ID != "conn_remote" || remote.rows[0].ID != "mine" {
+			t.Fatalf("catalog mutated: %+v", got)
+		}
+	}
+	remote.err = errors.New("old holder")
+	if _, err := cache.Call(ctx, remote.rows[1], "search", nil); err == nil {
+		t.Fatal("missing error")
+	}
+	remote.catalogErr = errors.New("reconnecting")
+	if got, err := cache.Catalog(ctx); err == nil || len(got) != 0 {
+		t.Fatal("stale tools available during outage")
+	}
+	remote.catalogErr = nil
+	remote.rows = []hubproto.RemoteConn{{ID: "conn_remote", Version: 2}}
+	if got, err := cache.Catalog(ctx); err != nil || len(got) != 1 || got[0].Version != 2 {
+		t.Fatalf("recovered catalog: %+v %v", got, err)
+	}
+}

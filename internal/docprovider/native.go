@@ -4,6 +4,8 @@ import (
 	"context"
 	"math"
 	"strings"
+
+	"github.com/ly-solutions/harnessly/internal/textcut"
 )
 
 // Native read representation: what a provider hands over when the pane cannot frame its viewer (the embed is blocked,
@@ -112,17 +114,6 @@ var (
 // AssetTypeOK says whether an image type may be handed to the page (no SVG: it can carry script).
 func AssetTypeOK(t string) bool { return assetTypes[strings.ToLower(strings.TrimSpace(t))] }
 
-func cut(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	s = s[:n]
-	for len(s) > 0 && s[len(s)-1]&0xC0 == 0x80 { // do not end inside a rune
-		s = s[:len(s)-1]
-	}
-	return s
-}
-
 func finite(v float64) float64 {
 	if math.IsNaN(v) || math.IsInf(v, 0) {
 		return 0
@@ -135,14 +126,14 @@ func finite(v float64) float64 {
 func Sanitize(n Native) Native {
 	switch n.Representation {
 	case ReprMarkdown:
-		n.Markdown, n.Blocks, n.Scene = cut(n.Markdown, MaxMarkdown), nil, nil
+		n.Markdown, n.Blocks, n.Scene = textcut.Bytes(n.Markdown, MaxMarkdown), nil, nil
 	case ReprStructured:
 		blocks := make([]Block, 0, len(n.Blocks))
 		for _, b := range n.Blocks {
 			if !blockTypes[b.Type] || len(blocks) >= MaxBlocks {
 				continue
 			}
-			b.Text, b.Lang = cut(b.Text, MaxBlockText), cut(b.Lang, 32)
+			b.Text, b.Lang = textcut.Bytes(b.Text, MaxBlockText), textcut.Bytes(b.Lang, 32)
 			if b.Type == "heading" {
 				b.Level = min(max(b.Level, 1), 6)
 			} else {
@@ -151,7 +142,7 @@ func Sanitize(n Native) Native {
 			if b.Type == "list" {
 				items := make([]string, 0, len(b.Items))
 				for _, it := range b.Items {
-					items = append(items, cut(it, MaxBlockText))
+					items = append(items, textcut.Bytes(it, MaxBlockText))
 				}
 				b.Items = items
 			} else {
@@ -163,14 +154,14 @@ func Sanitize(n Native) Native {
 	case ReprBoard:
 		sc := Scene{Objects: []SceneObject{}}
 		if n.Scene != nil {
-			sc.Next = cut(n.Scene.Next, 512)
+			sc.Next = textcut.Bytes(n.Scene.Next, 512)
 			for _, o := range n.Scene.Objects {
 				if !sceneTypes[o.Type] || o.ID == "" || len(sc.Objects) >= MaxSceneObjects {
 					continue
 				}
-				o.ID, o.From, o.To, o.Asset = cut(o.ID, 128), cut(o.From, 128), cut(o.To, 128), cut(o.Asset, 256)
+				o.ID, o.From, o.To, o.Asset = textcut.Bytes(o.ID, 128), textcut.Bytes(o.From, 128), textcut.Bytes(o.To, 128), textcut.Bytes(o.Asset, 256)
 				o.X, o.Y, o.W, o.H = finite(o.X), finite(o.Y), math.Max(0, finite(o.W)), math.Max(0, finite(o.H))
-				o.Text = cut(o.Text, MaxSceneText)
+				o.Text = textcut.Bytes(o.Text, MaxSceneText)
 				if len(o.Points) > MaxPoints {
 					o.Points = o.Points[:MaxPoints]
 				}
@@ -182,7 +173,7 @@ func Sanitize(n Native) Native {
 		}
 		n.Scene, n.Markdown, n.Blocks = &sc, "", nil
 	default:
-		return Unsupported(cut(n.Reason, 512))
+		return Unsupported(textcut.Bytes(n.Reason, 512))
 	}
 	n.Reason = ""
 	return n

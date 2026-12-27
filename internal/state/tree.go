@@ -1,8 +1,6 @@
 package state
 
 import (
-	"math"
-
 	"github.com/ly-solutions/harnessly/internal/jsvalue"
 )
 
@@ -100,17 +98,6 @@ func lastPaneID(n *jsvalue.Object) string {
 	return n.String("id")
 }
 
-func replacePane(n *jsvalue.Object, id string, with *jsvalue.Object) *jsvalue.Object {
-	a, b, ok := children(n)
-	if !ok {
-		if n.String("id") == id {
-			return with
-		}
-		return n
-	}
-	return setChildren(n, replacePane(a, id, with), replacePane(b, id, with))
-}
-
 func isPaneWithID(n *jsvalue.Object, id string) bool { return isPane(n) && n.String("id") == id }
 
 // removePaneNode is the tree without the pane (its sibling takes the parent's place), nil when it is not there.
@@ -167,80 +154,6 @@ func removePaneWithFocus(layout *jsvalue.Object, id string) {
 			layout.Set("activePaneId", nil)
 		}
 	}
-}
-
-func updateRatioAtPath(n *jsvalue.Object, path []int, ratio any) *jsvalue.Object {
-	a, b, ok := children(n)
-	if !ok {
-		return n
-	}
-	if len(path) == 0 {
-		c := n.Copy()
-		c.Set("ratio", ratio)
-		return c
-	}
-	switch path[0] {
-	case 0:
-		return setChildren(n, updateRatioAtPath(a, path[1:], ratio), b)
-	case 1:
-		return setChildren(n, a, updateRatioAtPath(b, path[1:], ratio))
-	}
-	return n
-}
-
-func countUnits(n *jsvalue.Object, orientation any) int {
-	a, b, ok := children(n)
-	if !ok {
-		return 1
-	}
-	if o, _ := n.Get("orientation"); o != orientation {
-		return 1
-	}
-	return countUnits(a, orientation) + countUnits(b, orientation)
-}
-
-func ratioOf(n *jsvalue.Object) float64 {
-	if r, ok := n.Number("ratio"); ok {
-		return r
-	}
-	return math.NaN()
-}
-
-// isEqualized: every split's ratio is within one point of its share of panes along its orientation.
-func isEqualized(n *jsvalue.Object) bool {
-	a, b, ok := children(n)
-	if !ok {
-		return true
-	}
-	o, _ := n.Get("orientation")
-	left, right := countUnits(a, o), countUnits(b, o)
-	expected := float64(left) / float64(left+right) * 100
-	if math.Abs(ratioOf(n)-expected) > 1 {
-		return false
-	}
-	return isEqualized(a) && isEqualized(b)
-}
-
-func equalizeNode(n *jsvalue.Object) *jsvalue.Object {
-	a, b, ok := children(n)
-	if !ok {
-		return n
-	}
-	o, _ := n.Get("orientation")
-	left, right := countUnits(a, o), countUnits(b, o)
-	c := n.Copy()
-	c.Set("ratio", mathRound(float64(left)/float64(left+right)*10000)/100)
-	c.Set("children", []any{equalizeNode(a), equalizeNode(b)})
-	return c
-}
-
-// mathRound is JavaScript's Math.round: halves go up.
-func mathRound(x float64) float64 {
-	r := math.Floor(x)
-	if x-r >= 0.5 {
-		r++
-	}
-	return r
 }
 
 // AllTabs are a layout's tabs in tree order.

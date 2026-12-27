@@ -66,10 +66,6 @@ func (s *Service) retryFeed(ctx context.Context, run WorkerRun, hash string, pro
 	return s.failWorker(ctx, run, RunRunning, hash, dotreport.Exhausted)
 }
 
-func formatFeedBody(body string, meta dotreport.Metadata) string {
-	return formatFeedBodyWithFallback(body, meta, "")
-}
-
 func formatFeedBodyWithFallback(body string, meta dotreport.Metadata, fallbackLabel string) string {
 	stamp, err := time.Parse(time.RFC3339, meta.At)
 	if err != nil {

@@ -68,13 +68,15 @@ describe('picture gallery', () => {
     expect(document.querySelectorAll('.hx-pic').length).toBe(5);
   });
 
-  it('drops broken pictures instead of showing broken image icons, and hides the card if all fail', () => {
+  it('keeps the gallery order and lets the same failed picture load again', () => {
     const two = SIX.slice(0, 2);
     render(<PictureCards pictures={two} srcOf={srcOf} big title="Скриншоты · 2" />);
     expect(hero()?.getAttribute('src')).toBe('/shot?id=p1');
     fireEvent.error(hero()!);
+    expect(document.querySelectorAll('.hx-gal__thumb')).toHaveLength(2);
+    fireEvent.click(document.querySelector('.hx-gal__hero')!);
+    expect(hero()?.getAttribute('src')).toBe('/shot?id=p1');
+    fireEvent.click(document.querySelector('.hx-gal__arrow[data-dir="next"]')!);
     expect(hero()?.getAttribute('src')).toBe('/shot?id=p2');
-    fireEvent.error(hero()!);
-    expect(document.querySelector('.hx-gal')).toBeNull();
   });
 });

@@ -15,6 +15,8 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+
+	"github.com/ly-solutions/harnessly/internal/locale"
 )
 
 const (
@@ -181,14 +183,14 @@ func yandexMessage(err error, opts Options) string {
 	switch status.Code(err) {
 	case codes.Unauthenticated, codes.PermissionDenied:
 		if opts.Folder != "" {
-			return "Яндекс SpeechKit не принял ключ или у него нет прав на распознавание. Проверьте ключ и идентификатор каталога в настройках."
+			return locale.Pick("Yandex SpeechKit did not accept the key, or it has no right to recognize speech. Check the key and the folder id in the settings.", "Яндекс SpeechKit не принял ключ или у него нет прав на распознавание. Проверьте ключ и идентификатор каталога в настройках.")
 		}
-		return "Яндекс SpeechKit не принял ключ или у него нет прав на распознавание. Проверьте ключ в настройках."
+		return locale.Pick("Yandex SpeechKit did not accept the key, or it has no right to recognize speech. Check the key in the settings.", "Яндекс SpeechKit не принял ключ или у него нет прав на распознавание. Проверьте ключ в настройках.")
 	case codes.ResourceExhausted:
-		return "Достигнут лимит Яндекс SpeechKit. Попробуйте позже или проверьте квоты в консоли Яндекса."
+		return locale.Pick("The Yandex SpeechKit limit is reached. Try later or check the quotas in the Yandex console.", "Достигнут лимит Яндекс SpeechKit. Попробуйте позже или проверьте квоты в консоли Яндекса.")
 	case codes.Unavailable, codes.DeadlineExceeded:
-		return "Не удалось связаться с Яндекс SpeechKit. Проверьте соединение и попробуйте ещё раз."
+		return locale.Pick("Could not reach Yandex SpeechKit. Check the connection and try again.", "Не удалось связаться с Яндекс SpeechKit. Проверьте соединение и попробуйте ещё раз.")
 	default:
-		return "Яндекс SpeechKit не смог распознать речь. Попробуйте ещё раз."
+		return locale.Pick("Yandex SpeechKit could not recognize the speech. Try again.", "Яндекс SpeechKit не смог распознать речь. Попробуйте ещё раз.")
 	}
 }

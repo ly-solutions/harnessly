@@ -152,10 +152,10 @@ func (s *Service) TickAttention(ctx context.Context) error {
 	}
 	rows.Close()
 	for _, p := range due {
-		_ = s.setAttention(ctx, p.u, p.c, AttnFYI, "срок внимания истёк без событий", 0, "hub", "")
+		s.noted(s.setAttention(ctx, p.u, p.c, AttnFYI, "срок внимания истёк без событий", 0, "hub", ""))
 		// An important one does not vanish quietly: it goes to the evening list «могло потеряться» (roast D.6).
 		if p.imp >= 4 {
-			_, _ = s.appendCaseLog(ctx, s.d.DB, p.u, p.c, CaseLogEntry{Kind: "missed", Summary: clip(p.why, 300), Why: "ушло без ответа"}, nil)
+			s.noted(s.appendCaseLog(ctx, s.d.DB, p.u, p.c, CaseLogEntry{Kind: "missed", Summary: clip(p.why, 300), Why: "ушло без ответа"}, nil))
 		}
 	}
 	return nil
@@ -351,10 +351,10 @@ func (s *Service) answeredClosesCase(ctx context.Context, run WorkerRun, c Case,
 	if err != nil || p < 0.75 {
 		return false
 	}
-	_ = s.setAttention(ctx, run.UserID, c.ID, AttnFYI, fmt.Sprintf("ты ответил в чате (проверка p=%.2f)", p), 0, "hub", run.ID)
-	_ = s.CloseCaseCard(ctx, run.UserID, c.ID, "ты ответил в чате")
-	_, _ = s.d.DB.Exec(ctx, `UPDATE dot_worker_runs SET status = ?, skip_reason = ?, finished_at = ? WHERE id = ? AND status = ?`,
-		RunSkipped, "case_answered:"+c.ID, store.Ms(s.d.Now()), run.ID, RunQueued)
+	s.noted(s.setAttention(ctx, run.UserID, c.ID, AttnFYI, fmt.Sprintf("ты ответил в чате (проверка p=%.2f)", p), 0, "hub", run.ID))
+	s.noted(s.CloseCaseCard(ctx, run.UserID, c.ID, "ты ответил в чате"))
+	s.noted(s.d.DB.Exec(ctx, `UPDATE dot_worker_runs SET status = ?, skip_reason = ?, finished_at = ? WHERE id = ? AND status = ?`,
+		RunSkipped, "case_answered:"+c.ID, store.Ms(s.d.Now()), run.ID, RunQueued))
 	return true
 }
 
@@ -388,7 +388,7 @@ func (s *Service) attentionFromReport(ctx context.Context, run WorkerRun, caseID
 	if attn == AttnWaitsMe {
 		until = attentionUntil(c, e, now)
 	}
-	_ = s.setAttention(ctx, run.UserID, caseID, attn, why, until, "agent", run.ID)
+	s.noted(s.setAttention(ctx, run.UserID, caseID, attn, why, until, "agent", run.ID))
 }
 
 // Delivery rules of a case's urgent push (Roma's run, conclusion 3: «порог в доставке, а не в модели»). Events of
@@ -431,7 +431,7 @@ func (s *Service) caseRingAllowed(ctx context.Context, userID, caseID string, im
 	if !loud {
 		return true
 	}
-	_, _ = s.d.DB.Exec(ctx, `UPDATE dot_case_state SET rang_at = ?, rang_importance = ? WHERE case_id = ?`, now.UnixMilli(), importance, caseID)
+	s.noted(s.d.DB.Exec(ctx, `UPDATE dot_case_state SET rang_at = ?, rang_importance = ? WHERE case_id = ?`, now.UnixMilli(), importance, caseID))
 	return true
 }
 
@@ -450,12 +450,12 @@ func (s *Service) caseActedOn(ctx context.Context, userID, caseID, actionKind st
 	if err := s.d.DB.QueryRow(ctx, `SELECT phase FROM dot_case_state WHERE case_id = ? AND user_id = ?`, caseID, userID).Scan(&phase); err != nil {
 		return false
 	}
-	_, _ = s.appendCaseLog(ctx, s.d.DB, userID, caseID, CaseLogEntry{Actor: "person", Kind: "card", Summary: "человек на карточке: " + actionKind}, nil)
+	s.noted(s.appendCaseLog(ctx, s.d.DB, userID, caseID, CaseLogEntry{Actor: "person", Kind: "card", Summary: "человек на карточке: " + actionKind}, nil))
 	switch actionKind {
 	case "send", "send_tg":
-		_ = s.setAttention(ctx, userID, caseID, AttnFYI, "ты ответил с карточки", 0, "person", "")
+		s.noted(s.setAttention(ctx, userID, caseID, AttnFYI, "ты ответил с карточки", 0, "person", ""))
 	case "dismiss":
-		_ = s.setAttention(ctx, userID, caseID, AttnFYI, "ты пропустил карточку", 0, "person", "")
+		s.noted(s.setAttention(ctx, userID, caseID, AttnFYI, "ты пропустил карточку", 0, "person", ""))
 	}
 	return true
 }

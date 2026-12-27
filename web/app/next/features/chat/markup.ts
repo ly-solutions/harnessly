@@ -13,7 +13,6 @@ export const MARKUP = {
   hook: 'hook',
   ide: 'ide',
 } as const;
-export type TMarkup = (typeof MARKUP)[keyof typeof MARKUP];
 
 export const TASK_STATE = { done: 'done', failed: 'failed', running: 'running' } as const;
 export type TTaskState = (typeof TASK_STATE)[keyof typeof TASK_STATE];

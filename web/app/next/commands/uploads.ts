@@ -5,6 +5,8 @@
 // `IUploadSession`, so «Повторить» goes on from the bytes the machine has. XHR, because only it reports how much of a
 // chunk has left.
 import { hashBlob } from '@/next/commands/hash-blob';
+import { savingData } from '@/next/core/net/data-saver';
+import { onReadsForgotten, readGeneration } from '@/next/stores/kept-reads';
 import { deviceId } from '@/next/core/device';
 import { gatewayPath, machineApi } from '@/next/core/net/machine';
 import { previewUrl } from '@/next/features/pane/delivered';
@@ -26,17 +28,35 @@ const UPLOAD_ID = /(?:^|\/)(up_[A-Z2-7]+)(?:\.[a-z0-9]{1,8})?$/;
  * for a big file). Read from the hub then, it is not there yet and comes from the machine. Kept for the page's life,
  * the last LOCAL_COPIES_MAX of them.
  */
-const localCopies = new Map<string, string>();
+const localCopies = new Map<string, { url: string; bytes: number }>();
 const LOCAL_COPIES_MAX = 100;
-
-const keepLocalCopy = (id: string, file: Blob) => {
-  if (localCopies.has(id) || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return;
-  localCopies.set(id, URL.createObjectURL(file));
-  if (localCopies.size <= LOCAL_COPIES_MAX) return;
-  const [oldest, url] = localCopies.entries().next().value as [string, string];
-  localCopies.delete(oldest);
-  URL.revokeObjectURL(url);
+const LOCAL_BYTES_MAX = 64 * 1024 * 1024;
+let localBytes = 0;
+const copyKey = (m: MachineId, id: string) => JSON.stringify([m, id]);
+const keepLocalCopy = (m: MachineId, id: string, file: Blob) => {
+  const key = copyKey(m, id);
+  if (localCopies.has(key) || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return;
+  let url: string;
+  try {
+    url = URL.createObjectURL(file);
+  } catch {
+    return;
+  }
+  localCopies.set(key, { url, bytes: file.size });
+  localBytes += file.size;
+  while (localCopies.size > LOCAL_COPIES_MAX || localBytes > LOCAL_BYTES_MAX) {
+    const [oldest, old] = localCopies.entries().next().value!;
+    localCopies.delete(oldest);
+    localBytes -= old.bytes;
+    URL.revokeObjectURL(old.url);
+  }
 };
+
+onReadsForgotten(() => {
+  for (const { url } of localCopies.values()) URL.revokeObjectURL(url);
+  localCopies.clear();
+  localBytes = 0;
+});
 
 /** Where the picture of an attachment is on its machine; null for one the runtime did not take as an upload. */
 export const uploadSrc = (m: MachineId, item: { id: string; mime?: string }): string | null => {
@@ -44,6 +64,8 @@ export const uploadSrc = (m: MachineId, item: { id: string; mime?: string }): st
   if (item.id.startsWith('data:image/')) return item.id;
   const kept = keptSha(item.id);
   if (kept) {
+    const local = localCopies.get(copyKey(m, item.id));
+    if (local) return local.url;
     const type = item.mime ? `&type=${encodeURIComponent(item.mime)}` : '';
     return `${gatewayPath(`/uploads/blobs/${kept}`)}?machine=${encodeURIComponent(m)}${type}`;
   }
@@ -55,12 +77,15 @@ export const uploadSrc = (m: MachineId, item: { id: string; mime?: string }): st
   }
   // under a hub the upload is read from the hub's store (it sends the machine's copy on for older ones).
   if (appConfig().centralUploads)
-    return localCopies.get(id) ?? `${gatewayPath(`/uploads/files/${id}`)}?machine=${encodeURIComponent(m)}`;
+    return (
+      localCopies.get(copyKey(m, id))?.url ??
+      `${gatewayPath(`/uploads/files/${id}`)}?machine=${encodeURIComponent(m)}`
+    );
   return machineApi(m).http(`/uploads/${id}`);
 };
 
-/** Size limit for mirroring a machine upload or keeping an offline attachment in the hub. */
-export const MIRROR_MAX_BYTES = 64 * 1024 * 1024;
+/** The largest file of a chat the hub's store takes: the store's own limit for a file. */
+export const HUB_ATTACH_MAX_BYTES = 50 * 1024 * 1024;
 
 /**
  * Puts what the machine took into the hub's store as well: the bytes under their sha256, then which upload of
@@ -72,12 +97,12 @@ export async function mirrorUpload(m: MachineId, file: Blob, ref: AttachmentRef)
   if (
     !appConfig().centralUploads ||
     !id ||
-    file.size > MIRROR_MAX_BYTES ||
+    file.size > HUB_ATTACH_MAX_BYTES ||
     typeof crypto === 'undefined' ||
     !crypto.subtle
   )
     return false;
-  if (ref.kind === 'image') keepLocalCopy(id, file);
+  if (ref.kind === 'image') keepLocalCopy(m, id, file);
   try {
     const sha = await hashBlob(file);
     const q = `?machine=${encodeURIComponent(m)}`;
@@ -116,26 +141,38 @@ export async function keepInHub(
   onProgress: (done: number, total: number) => void,
   signal?: AbortSignal,
 ): Promise<UploadOutcome> {
+  const generation = readGeneration();
   const stop = signal ?? new AbortController().signal;
   if (stop.aborted) return { ok: false, code: UPLOAD_FAILURE.aborted };
-  if (file.size > MIRROR_MAX_BYTES) return { ok: false, code: UPLOAD_FAILURE.tooLarge };
+  if (file.size > HUB_ATTACH_MAX_BYTES) return { ok: false, code: UPLOAD_FAILURE.tooLarge };
   if (typeof crypto === 'undefined' || !crypto.subtle) return { ok: false, code: UPLOAD_FAILURE.network };
   const name = file.name || `paste-${Date.now()}.${file.type.split('/')[1] || 'bin'}`;
   const mime = file.type || 'application/octet-stream';
   try {
     const sha = await hashBlob(file, stop);
-    const put = await exchangeAt(
-      `${gatewayPath(`/uploads/blobs/${sha}`)}?machine=${encodeURIComponent(m)}`,
-      'PUT',
-      {
-        body: file,
-        signal: stop,
-        onSent: (done) => onProgress(done, file.size),
+    const url = `${gatewayPath(`/uploads/blobs/${sha}`)}?machine=${encodeURIComponent(m)}`;
+    let sent = 0;
+    const put = await exchangeAt(url, 'PUT', {
+      body: file,
+      signal: stop,
+      onSent: (done) => {
+        sent = done;
+        onProgress(done, file.size);
       },
-    );
-    if (put === 'aborted') return { ok: false, code: UPLOAD_FAILURE.aborted };
-    if (put === null) return { ok: false, code: UPLOAD_FAILURE.network };
-    if (put.status < 200 || put.status >= 300) return { ok: false, code: UPLOAD_FAILURE.http };
+    });
+    if (put === 'aborted' || stop.aborted || generation !== readGeneration())
+      return { ok: false, code: UPLOAD_FAILURE.aborted };
+    if (put === null || put.status < 200 || put.status >= 300) {
+      // Only a lost acknowledgement is ambiguous. Verify the owner's copy before
+      // falling back to the machine and sending a complete photo over the uplink again.
+      const uncertain = sent === file.size && (!put || isServerFault(put.status));
+      const found = uncertain ? await exchangeAt(url, 'HEAD', { signal: stop }) : null;
+      if (found === 'aborted' || stop.aborted || generation !== readGeneration())
+        return { ok: false, code: UPLOAD_FAILURE.aborted };
+      if (found?.status !== 200 || found.header('ETag') !== `"${sha}"`)
+        return { ok: false, code: put === null ? UPLOAD_FAILURE.network : UPLOAD_FAILURE.http };
+    }
+    if (IMAGE_MIMES.has(mime)) keepLocalCopy(m, `hub:${sha}`, file);
     onProgress(file.size, file.size);
     return {
       ok: true,
@@ -145,6 +182,17 @@ export async function keepInHub(
     return { ok: false, code: stop.aborted ? UPLOAD_FAILURE.aborted : UPLOAD_FAILURE.network };
   }
 }
+
+/**
+ * The attachment of a message that was sent, as a new message may name it: the upload's id out of the path the agent was
+ * given, a file of the hub's store as it is. Null for one that is neither (a picture inside the transcript, a file of the
+ * machine's own): it cannot be sent again.
+ */
+export const resendable = (a: AttachmentRef): AttachmentRef | null => {
+  if (keptSha(a.id)) return a;
+  const id = UPLOAD_ID.exec(a.id)?.[1];
+  return id ? { ...a, id } : null;
+};
 
 /**
  * What a message names an attachment by. One kept in the hub goes as `hub:<sha256>?n=<name>&t=<type>`: the message
@@ -160,9 +208,6 @@ export function attachmentWireId(a: Pick<AttachmentRef, 'id' | 'name' | 'mime'>)
   const query = q.toString();
   return query ? `${a.id}?${query}` : a.id;
 }
-
-/** The largest file a chat attachment goes into the hub's store with: the store's own limit for a file. */
-export const HUB_ATTACH_MAX_BYTES = 50 * 1024 * 1024;
 
 export const UPLOAD_FAILURE = {
   network: 'network',
@@ -414,7 +459,10 @@ export async function uploadFile(
         return { ok: false, code: UPLOAD_FAILURE.http };
       }
     }
-    const end = Math.min(total, offset + session.chunk);
+    // A mobile uplink can lose an entire 8 MiB request at the proxy. Use smaller
+    // checkpoints in data saver, including after a fallback from the hub.
+    const chunk = savingData() ? Math.min(session.chunk, 512 * 1024) : session.chunk;
+    const end = Math.min(total, offset + chunk);
     const sent = await exchange(m, 'PATCH', base, {
       headers: { 'Upload-Offset': String(offset) },
       body: file.slice(offset, end),

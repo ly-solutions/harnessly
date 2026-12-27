@@ -7,7 +7,8 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
+
+	"github.com/ly-solutions/harnessly/internal/screen"
 )
 
 // terminal draws the chat: the log scrolls above, and the frame stays at the bottom — an input box between two rules
@@ -17,19 +18,23 @@ type terminal struct {
 	out io.Writer
 	raw bool
 
-	mu     sync.Mutex
-	width  func() int
-	input  []rune
-	drawn  int // lines of the frame on the screen, the cursor on its last
-	pend   strings.Builder
-	think  bool
-	closed bool
+	mu         sync.Mutex
+	width      func() int
+	input      []rune
+	drawn      []string // the previous frame, for reflow on resize
+	drawnWidth int
+	pend       strings.Builder
+	think      bool
+	closed     bool
+	inReply    bool
+	started    time.Time
+	highlight  int
 
 	// the last frame, drawn again after each log
 	model, effort string
 	busy          bool
 	extra         []string
-	ask           string
+	menu          *menu
 }
 
 func newTerminal(out io.Writer, raw bool) *terminal {
@@ -39,7 +44,7 @@ func newTerminal(out io.Writer, raw bool) *terminal {
 	t := &terminal{out: out, raw: raw, width: func() int { return 100 }}
 	if raw {
 		t.width = termWidth
-		_, _ = io.WriteString(out, "\x1b[?2004h") // bracketed paste: a pasted message arrives whole
+		_, _ = io.WriteString(out, "\x1b[?2004h\x1b[?25l") // bracketed paste: a pasted message arrives whole
 	}
 	return t
 }
@@ -53,7 +58,7 @@ func (t *terminal) close() {
 	t.flushTextLocked()
 	t.eraseLocked()
 	if t.raw {
-		_, _ = io.WriteString(t.out, "\x1b[?2004l")
+		_, _ = io.WriteString(t.out, "\x1b[?2004l\x1b[?25h")
 	}
 	t.closed = true
 }
@@ -68,23 +73,30 @@ func (t *terminal) nl(s string) string {
 
 // eraseLocked takes the frame off the screen: the cursor goes to its first line, and the lines below are cleared.
 func (t *terminal) eraseLocked() {
-	if t.drawn == 0 {
+	if len(t.drawn) == 0 {
 		return
 	}
 	if t.raw {
 		s := "\r"
-		if t.drawn > 1 {
-			s += "\x1b[" + strconv.Itoa(t.drawn-1) + "A"
+		rows := len(t.drawn)
+		if w := t.width(); w > 0 && w < t.drawnWidth {
+			for _, line := range t.drawn {
+				rows += max(0, columns(screen.StripANSI(line))-1) / w
+			}
+		}
+		if rows > 1 {
+			s += "\x1b[" + strconv.Itoa(rows-1) + "A"
 		}
 		_, _ = io.WriteString(t.out, s+"\x1b[J")
 	}
-	t.drawn = 0
+	t.drawn = nil
 }
 
 // log puts lines above the frame.
 func (t *terminal) log(s string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	t.inReply = false
 	if t.closed {
 		_, _ = io.WriteString(t.out, t.nl(s+"\n"))
 		return
@@ -108,14 +120,18 @@ func (t *terminal) text(chunk string) {
 	t.pend.Reset()
 	t.pend.WriteString(s[i+1:])
 	t.eraseLocked()
-	_, _ = io.WriteString(t.out, t.nl(s[:i+1]))
+	t.answerLocked(s[:i+1])
 	t.drawLocked()
 }
 
 func (t *terminal) thinking() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.think = true
+	if !t.think {
+		t.think = true
+		t.eraseLocked()
+		t.drawLocked()
+	}
 }
 
 func (t *terminal) flushText() {
@@ -133,15 +149,28 @@ func (t *terminal) flushTextLocked() {
 	if t.pend.Len() == 0 {
 		return
 	}
-	_, _ = io.WriteString(t.out, t.nl(t.pend.String()+"\n"))
+	t.answerLocked(t.pend.String() + "\n")
 	t.pend.Reset()
 }
 
 // frame draws the frame anew with these settings.
-func (t *terminal) frame(model, effort string, busy bool, extra []string, ask string) {
+func (t *terminal) frame(model, effort string, busy bool, extra []string, ask *pendingAsk) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.model, t.effort, t.busy, t.extra, t.ask = model, effort, busy, extra, ask
+	if busy && !t.busy {
+		t.started = time.Now()
+	}
+	t.model, t.effort, t.busy, t.extra = model, effort, busy, extra
+	if ask != nil {
+		if t.menu == nil || t.menu.ask != ask {
+			t.menu = permissionMenu(ask)
+		}
+	} else if t.menu != nil && t.menu.ask != nil {
+		t.menu = nil
+	}
+	if !busy {
+		t.think = false
+	}
 	if t.closed {
 		return
 	}
@@ -153,36 +182,69 @@ func (t *terminal) drawLocked() {
 	if !t.raw || t.closed {
 		return
 	}
-	w := t.width()
-	if w < 20 {
-		w = 20
-	}
+	w := max(t.width(), 8)
 	rule := strings.Repeat("─", w-1)
 	var lines []string
-	if t.ask != "" {
-		lines = append(lines, styleAsk(clip(t.ask, w-1)))
-	}
-	lines = append(lines, rule)
-	lines = append(lines, boxLines(string(t.input), w-1)...)
-	lines = append(lines, rule)
-	model := t.model
-	if model == "" {
-		model = "starting"
-	}
-	footer := "  Antigravity · " + model + " · " + t.effort
-	for _, e := range t.extra {
-		footer += " · " + e
-	}
-	// While an approval waits the turn is not drawn at work: the screen reader would take the agent for past it.
-	if t.busy && t.ask == "" {
-		if t.think {
-			footer += " · thinking"
+	if t.menu != nil {
+		if t.menu.command != "" {
+			lines = append(lines, styleUser("❯ "+t.menu.command), "")
 		}
-		footer += " · esc to interrupt"
+		lines = append(lines, focus(rule))
+		lines = append(lines, t.menu.lines(w-1)...)
+	} else if t.busy {
+		if t.pend.Len() > 0 {
+			lines = append(lines, clip("  "+singleLine(t.pend.String()), w-1))
+		}
+		lines = append(lines, t.activity(w-1))
 	}
-	lines = append(lines, clip(footer, w-1))
+	if t.menu == nil || len(t.input) > 0 {
+		lines = append(lines, styleDim(rule))
+		box := boxLines(string(t.input), w-2)
+		box[0] = "\x1b[1m>\x1b[0m" + strings.TrimPrefix(box[0], ">")
+		if t.menu == nil {
+			if len(t.input) == 0 {
+				box[0] += " "
+			}
+			box[len(box)-1] += "\x1b[7m \x1b[0m"
+		}
+		lines = append(lines, box...)
+		lines = append(lines, styleDim(rule))
+	}
+	if t.menu == nil {
+		opts := suggestions(string(t.input))
+		for i, opt := range opts {
+			label := clip(opt.value+strings.Repeat(" ", 10-len(opt.value))+opt.label, w-3)
+			if i == t.highlight%len(opts) {
+				lines = append(lines, focus("❯ "+label))
+			} else {
+				lines = append(lines, styleDim("  "+label))
+			}
+		}
+	}
+	if t.menu == nil || (t.busy && t.menu.ask == nil) {
+		model := t.model
+		if model == "" {
+			model = "starting"
+		}
+		const prefix = "  Antigravity · "
+		suffix := " · " + singleLine(t.effort)
+		footer := prefix + clip(singleLine(model), max(1, w-1-columns(prefix+suffix))) + suffix
+		lines = append(lines, styleDim(clip(footer, w-1)))
+		status := strings.Join(t.extra, " · ")
+		if t.busy && (t.menu == nil || t.menu.ask == nil) {
+			status = "esc to interrupt · " + status
+		} else if t.menu == nil {
+			if status != "" {
+				status += " · "
+			}
+			status += "/ for commands"
+		}
+		if status != "" {
+			lines = append(lines, styleDim(clip("  "+strings.TrimSuffix(status, " · "), w-1)))
+		}
+	}
 	_, _ = io.WriteString(t.out, strings.Join(lines, "\r\n"))
-	t.drawn = len(lines)
+	t.drawn, t.drawnWidth = lines, w
 }
 
 // boxLines are the box's lines: «> » before the first, two spaces before the next, wrapped at spaces where it can.
@@ -197,39 +259,29 @@ func boxLines(input string, w int) []string {
 			out = append(out, strings.TrimRight(prefix, " "))
 			continue
 		}
-		words := strings.Fields(para)
-		line := ""
-		for _, word := range words {
-			for utf8.RuneCountInString(word) > w-2 {
-				r := []rune(word)
-				if line != "" {
-					out = append(out, prefix+line)
-					prefix, line = "  ", ""
+		para = strings.ReplaceAll(para, "\t", "    ")
+		for len(para) > 0 {
+			part := takeColumns(para, max(2, w-2))
+			rest := para[len(part):]
+			if len(rest) > 0 {
+				if k := strings.LastIndexByte(part, ' '); k > 0 {
+					part, rest = part[:k], para[k+1:]
 				}
-				out = append(out, prefix+string(r[:w-2]))
-				prefix = "  "
-				word = string(r[w-2:])
 			}
-			switch {
-			case line == "":
-				line = word
-			case utf8.RuneCountInString(line)+1+utf8.RuneCountInString(word) <= w-2:
-				line += " " + word
-			default:
-				out = append(out, prefix+line)
-				prefix, line = "  ", word
-			}
+			out = append(out, prefix+part)
+			prefix = "  "
+			para = rest
 		}
-		out = append(out, prefix+line)
+
 	}
 	return out
 }
 
 func clip(s string, w int) string {
-	if w <= 0 || utf8.RuneCountInString(s) <= w {
+	if w <= 0 || columns(s) <= w {
 		return s
 	}
-	return string([]rune(s)[:w-1]) + "…"
+	return takeColumns(s, w-1) + "…"
 }
 
 // --- input ---
@@ -238,7 +290,11 @@ func clip(s string, w int) string {
 func (t *terminal) edit(f func(in []rune) []rune) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	t.highlight = 0
 	t.input = f(t.input)
+	if t.menu != nil {
+		t.menu.moved = false
+	}
 	t.eraseLocked()
 	t.drawLocked()
 }
@@ -292,8 +348,27 @@ func (b *Bridge) readKeys(in io.Reader) {
 			}
 			switch string(seq) {
 			case "":
-				b.cancel()
+				if !pasting && !b.term.complete("esc") && !b.menuKey("esc") {
+					b.cancel()
+				}
+			case "[A", "OA":
+				if !pasting && !b.term.complete("up") {
+					b.menuKey("up")
+				}
+			case "[B", "OB":
+				if !pasting && !b.term.complete("down") {
+					b.menuKey("down")
+				}
+			case "[C", "OC":
+				if !pasting {
+					b.menuKey("right")
+				}
+			case "[D", "OD":
+				if !pasting {
+					b.menuKey("left")
+				}
 			case "[200~":
+				b.menuKey("esc") // Close settings before inserting text, keeping approvals pending.
 				pasting = true
 			case "[201~":
 				pasting = false
@@ -303,7 +378,14 @@ func (b *Bridge) readKeys(in io.Reader) {
 				b.term.edit(func(in []rune) []rune { return append(in, '\n') })
 				continue
 			}
+			if b.menuKey("enter") {
+				continue
+			}
+			b.term.complete("enter")
 			text := b.term.box()
+			if b.term.raw && b.openMenu(strings.TrimSpace(text)) {
+				continue
+			}
 			if strings.TrimSpace(text) == "" {
 				continue
 			}
@@ -325,27 +407,19 @@ func (b *Bridge) readKeys(in io.Reader) {
 		case c == 0x03: // ^C
 			if b.term.box() != "" {
 				b.term.edit(func([]rune) []rune { return nil })
-			} else {
+			} else if !b.menuKey("esc") {
 				b.cancel()
 			}
 		case c == 0x15: // ^U
 			b.term.edit(func([]rune) []rune { return nil })
 		case c == '\t' || c >= 0x20:
-			if !pasting && b.term.box() == "" {
-				if a := b.oldestAsk(); a != nil {
-					switch c {
-					case 'y', 'Y':
-						_ = b.decide(a.p.ID, "allow")
-						continue
-					case 'a', 'A':
-						if a.p.Always {
-							_ = b.decide(a.p.ID, "always")
-							continue
-						}
-					case 'n', 'N':
-						_ = b.decide(a.p.ID, "deny")
-						continue
-					}
+			if !pasting && b.menuKey(string(c)) {
+				continue
+			}
+			if !pasting && c == '\t' && b.term.raw {
+				b.term.complete("tab")
+				if b.openMenu(b.term.box()) {
+					continue
 				}
 			}
 			b.term.edit(func(in []rune) []rune { return append(in, c) })
@@ -355,8 +429,9 @@ func (b *Bridge) readKeys(in io.Reader) {
 
 // --- styles ---
 
-func styleUser(s string) string { return "\x1b[1m" + s + "\x1b[0m" }
+func styleUser(s string) string {
+	return "\x1b[48;5;237;38;5;255m" + strings.ReplaceAll(s, "\n", "\x1b[0m\n\x1b[48;5;237;38;5;255m  ") + " \x1b[0m"
+}
 func styleDim(s string) string  { return "\x1b[2m" + s + "\x1b[0m" }
 func styleErr(s string) string  { return "\x1b[31m" + s + "\x1b[0m" }
 func styleTool(s string) string { return "\x1b[36m" + s + "\x1b[0m" }
-func styleAsk(s string) string  { return "\x1b[33m" + s + "\x1b[0m" }

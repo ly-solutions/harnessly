@@ -363,38 +363,11 @@
   position: relative;
   z-index: 6;
 }
-.hx-dl-pop {
-  position: absolute;
-  top: calc(100% + 10px);
-  right: -4px;
-  z-index: 10;
-  width: 268px;
-  padding: 8px 6px;
-  border: 1px solid var(--hx-border-strong);
-  border-radius: 18px;
-  background: var(--hx-bg-raised);
-  box-shadow:
-    0 12px 32px rgba(12, 14, 34, 0.1),
-    0 2px 6px rgba(12, 14, 34, 0.04);
-  text-align: left;
-  transform-origin: calc(100% - 24px) 0;
-  animation: hx-dl-pop-in 340ms var(--hx-ease-out) backwards;
-}
-.hx-dl-pop[data-state='closing'] {
-  animation: hx-dl-pop-out 200ms cubic-bezier(0.4, 0, 1, 1) both;
-  pointer-events: none;
-}
 .hx-dl-pop__label {
   padding: 6px 10px 4px;
   color: var(--hx-fg-3);
   font-size: 11px;
   font-weight: var(--hx-weight-medium);
-}
-.hx-dl-pop .hx-option {
-  gap: 10px;
-  padding: 6px 10px 6px 8px;
-  color: var(--hx-fg-1);
-  font: inherit;
 }
 .hx-dl-card__img,
 .hx-dl-card__alt {
@@ -543,12 +516,7 @@
 .hx-dl-card[data-state='gen'] .hx-dl-card__del {
   display: none;
 }
-@media (prefers-reduced-motion: reduce) {
-  .hx-dl-card__img,
-  .hx-dl-card__alt {
-    transition: none;
-  }
-}
+
 /* The copy of the field that flies between the start page and Designly (ui/fly-composer.ts): over everything, with
    no animations of its own; its frame and look come in custom properties. */
 .hx-dock.hx-ghost-host > .hx-ghost {
@@ -595,58 +563,7 @@
 .hx-dl[data-fly] .hx-dl__body {
   animation: hx-dl-in 620ms var(--dl-ease) 260ms backwards;
 }
-.hx-dl-pop {
-  display: flex;
-  flex-direction: column;
-  padding: 6px;
-}
-.hx-dl-pop__search {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 34px;
-  margin-bottom: 4px;
-  padding: 0 10px;
-  border-radius: 12px;
-  background: var(--hx-bg-hover);
-  color: var(--hx-fg-3);
-}
-.hx-dl-pop__search input {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  outline: 0;
-  background: none;
-  color: var(--hx-fg-1);
-  font: inherit;
-  font-size: var(--hx-text-sm);
-}
-.hx-dl-pop__search input::placeholder {
-  color: var(--hx-fg-3);
-}
-.hx-dl-pop__search input::-webkit-search-cancel-button {
-  display: none;
-}
-.hx-dl-pop__list {
-  max-height: 248px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-.hx-dl-pop__none {
-  padding: 12px 10px;
-  color: var(--hx-fg-3);
-  font-size: var(--hx-text-sm);
-}
-.hx-dl-pop__foot {
-  margin-top: 4px;
-  padding-top: 4px;
-  border-top: 1px solid var(--hx-border);
-}
-.hx-dl__hero:has(.hx-dl-pop) {
-  position: relative;
-  z-index: 6;
-}
-.hx-dl__hero:has(.hx-picker, .hx-dl-pop),
+.hx-dl__hero:has(.hx-picker),
 .hx-dl__hero:focus-within {
   opacity: 1;
   transition: opacity 200ms var(--hx-ease-out);
@@ -724,16 +641,6 @@
   .hx-dl-start {
     flex: none;
   }
-}
-.hx-dl-pop__ic {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 28px;
-  height: 28px;
-  border-radius: var(--hx-radius-sm);
-  background: var(--hx-bg-hover);
-  color: var(--hx-fg-2);
 }
 .hx-dl-sk {
   display: flex;
@@ -980,16 +887,7 @@
     background-position: -200% 0;
   }
 }
-@keyframes hx-sk-in {
-  from {
-    opacity: 0;
-  }
-}
-@keyframes hx-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
+
 /* The cards and skeletons take their place in the cascade from data-i (no inline style). */
 .hx-dl-card[data-i='1'],
 .hx-dl-sk[data-i='1'] {
@@ -1436,11 +1334,6 @@ html[data-card-dragging='true'] {
   .hx-dl__folders {
     grid-template-columns: 1fr 1fr;
   }
-  .hx-dl__filters {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
 }
 @media (prefers-reduced-motion: reduce) {
   .hx-dl__selbar {
@@ -1519,15 +1412,4 @@ html[data-card-dragging='true'] {
     opacity: 0;
     transform: translate(-50%, -6px);
   }
-}
-
-/* GitHub #123: the strip's labelled «chat only» action: the icon with its words, not a square button. */
-.hx-site__chat-only.hx-head-btn.hx-head-btn,
-.hx-strip .hx-head-btn.hx-site__chat-only {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  width: auto;
-  padding: 0 10px;
-  font-size: 12px;
 }

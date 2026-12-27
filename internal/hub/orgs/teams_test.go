@@ -2,10 +2,11 @@ package orgs_test
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -450,10 +451,6 @@ func TestShapesMatchWebFixtures(t *testing.T) {
 }
 
 func keys(m map[string]any) string {
-	ks := make([]string, 0, len(m))
-	for k := range m {
-		ks = append(ks, k)
-	}
-	sort.Strings(ks)
+	ks := slices.Sorted(maps.Keys(m))
 	return strings.Join(ks, ",")
 }

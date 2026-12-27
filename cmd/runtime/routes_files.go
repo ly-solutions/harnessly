@@ -2,13 +2,12 @@ package main
 
 import (
 	"context"
-	"github.com/ly-solutions/harnessly/internal/fsprobe"
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
-	"strconv"
 	"strings"
+
+	"github.com/ly-solutions/harnessly/internal/fsprobe"
 
 	"github.com/ly-solutions/harnessly/internal/design"
 	"github.com/ly-solutions/harnessly/internal/files"
@@ -19,12 +18,10 @@ import (
 	"github.com/ly-solutions/harnessly/internal/memstore"
 	"github.com/ly-solutions/harnessly/internal/nodejson"
 	"github.com/ly-solutions/harnessly/internal/secrets"
-	"github.com/ly-solutions/harnessly/internal/tmux"
 )
 
-// Read-only file routes (slice fsread): the editor's folder listing and file, both sides of a changed file, the
-// viewer (and its check of which files can be opened), the «@»-context picker, a cited memory note and uploaded
-// attachments. The editor's save is the fswrite slice's; the other methods' refusals are in routes_methods.go.
+// Read-only file routes (slice fsread): the viewer (and its check of which files can be opened), the «@»-context picker,
+// a cited memory note and uploaded attachments. The other methods' refusals are in routes_methods.go.
 
 func init() {
 	routeGroups = append(routeGroups, fileRoutes)
@@ -34,20 +31,8 @@ func init() {
 // sharedProjects is the shared project mount the viewer and the picker also open.
 const sharedProjects = "/work"
 
-var editorSession = regexp.MustCompile(`^[A-Za-z0-9_-]{1,200}$`)
-
 func getRoute(route string) func(*http.Request) bool {
 	return func(r *http.Request) bool { return r.Method == http.MethodGet && files.RouteIs(r, route) }
-}
-
-// sessionDir is the folder a tab's shell is in: its process's working folder, else tmux's idea of it.
-func sessionDir(t *tmux.Tmux, session string) string {
-	if pid := t.PanePID(session); pid > 0 {
-		if c, err := os.Readlink("/proc/" + strconv.Itoa(pid) + "/cwd"); err == nil && c != "" {
-			return c
-		}
-	}
-	return t.PanePath(session)
 }
 
 // splitList is a comma-separated list without empty items.
@@ -81,106 +66,7 @@ func readMemoryNote(ctx context.Context, name string, parents []string) (files.O
 
 func fileRoutes(d deps) []gate.JSONRoute {
 	answer := files.Answer
-	editor := func(r *http.Request, list bool) (int, any, http.Header) {
-		noStore := func() http.Header { return http.Header{"Cache-Control": {"no-store"}} }
-		fail := func(status int, text string) (int, any, http.Header) {
-			return answer(r, status, files.Error(text), noStore())
-		}
-		if !d.SessionOK(r) {
-			return fail(401, locale.Pick("Sign in to the workspace.", "Войдите в рабочее пространство."))
-		}
-		q := files.RequestQuery(r)
-		session, ok := q.String("session")
-		if !ok || !editorSession.MatchString(session) {
-			return fail(400, locale.Pick("No active session is selected.", "Не выбрана активная сессия."))
-		}
-		if !d.Tmux.HasSession(session) {
-			return fail(404, locale.Pick("The session no longer exists.", "Сессия больше не существует."))
-		}
-		root := sessionDir(d.Tmux, session)
-		if root == "" {
-			return fail(404, locale.Pick("Could not determine the project folder.", "Не удалось определить папку проекта."))
-		}
-		var (
-			v   files.Object
-			err *files.EditorError
-		)
-		if list {
-			relative := ""
-			if values := q["path"]; len(values) > 1 {
-				return fail(400, locale.Pick("Invalid path.", "Некорректный путь."))
-			} else if len(values) == 1 {
-				relative = values[0]
-			}
-			v, err = files.ListProject(root, relative)
-		} else {
-			relative, ok := q.String("path")
-			if !ok || relative == "" {
-				return fail(400, locale.Pick("No file is selected.", "Не выбран файл."))
-			}
-			v, err = files.ReadProjectFile(root, relative)
-		}
-		if err != nil {
-			return fail(err.Status, err.Text)
-		}
-		return answer(r, 200, v, noStore())
-	}
 	return []gate.JSONRoute{
-		{
-			Slice: "fsread",
-			Match: getRoute("/api/editor/files"),
-			Compute: func(r *http.Request) (int, any, http.Header) {
-				if status, v, h, refused := d.APIRefusal(r); refused {
-					return status, v, h
-				}
-				return editor(r, true)
-			},
-		},
-		{
-			Slice: "fsread",
-			Match: getRoute("/api/editor/file"),
-			Compute: func(r *http.Request) (int, any, http.Header) {
-				if status, v, h, refused := d.APIRefusal(r); refused {
-					return status, v, h
-				}
-				return editor(r, false)
-			},
-		},
-		{
-			Slice: "fsread",
-			Match: getRoute("/api/layout/file-content"),
-			Compute: func(r *http.Request) (int, any, http.Header) {
-				if status, v, h, refused := d.APIRefusal(r); refused {
-					return status, v, h
-				}
-				q := files.RequestQuery(r)
-				session, ok := q.String("session")
-				if !ok || session == "" {
-					return answer(r, 400, files.Error("session parameter required"), nil)
-				}
-				oldPath, hasOld := files.RepoPath(q["oldPath"])
-				newPath, hasNew := files.RepoPath(q["newPath"])
-				oldRef, okOld := files.Ref(q["oldRef"], "HEAD")
-				newRef, okNew := files.Ref(q["newRef"], "WORKTREE")
-				if !okOld || !okNew {
-					return answer(r, 400, files.Error("Invalid ref"), nil)
-				}
-				if !hasOld && !hasNew {
-					return answer(r, 400, files.Error("oldPath or newPath required"), nil)
-				}
-				if !d.Tmux.HasSession(session) {
-					return answer(r, 404, files.Error("Session not found"), nil)
-				}
-				cwd := sessionDir(d.Tmux, session)
-				if cwd == "" {
-					return answer(r, 500, files.Error("Failed to get CWD"), nil)
-				}
-				oldSide := make(chan files.Side, 1)
-				go func() { oldSide <- files.LoadSide(cwd, oldRef, oldPath, hasOld) }()
-				newSide := files.LoadSide(cwd, newRef, newPath, hasNew)
-				return answer(r, 200, files.FileContent(<-oldSide, newSide), nil)
-			},
-		},
 		{
 			Slice: "fsread",
 			Match: getRoute(platformAPI + "/context-files"),

@@ -160,43 +160,6 @@ func TestWorkerPromptCarriesUrgentRule(t *testing.T) {
 	}
 }
 
-func TestEvaluateDeltaFilter(t *testing.T) {
-	now := time.Date(2026, 12, 3, 17, 50, 0, 0, time.UTC)
-
-	// 1. Empty payload dropped (0 tokens).
-	if d := EvaluateDelta(DeltaEvent{Source: "telegram"}, now, nil); d.Allow || d.Reason != "skipped_empty" {
-		t.Fatalf("empty delta should drop, got %+v", d)
-	}
-
-	// 2. Closed/Done task dropped.
-	if d := EvaluateDelta(DeltaEvent{Source: "youtrack", ExternalRef: "PROJ-10", ExternalStatus: "Done", Title: "Fix"}, now, nil); d.Allow || d.Reason != "skipped_done" {
-		t.Fatalf("done delta should drop, got %+v", d)
-	}
-
-	// 3. Stale >14d backlog dropped.
-	stale := now.Add(-15 * 24 * time.Hour).UnixMilli()
-	if d := EvaluateDelta(DeltaEvent{Source: "youtrack", Title: "Old ticket", UpdatedAt: stale}, now, nil); d.Allow || d.Reason != "skipped_stale" {
-		t.Fatalf("stale delta should drop, got %+v", d)
-	}
-
-	// 4. Open active chat on same ref dropped.
-	if d := EvaluateDelta(DeltaEvent{Source: "youtrack", ExternalRef: "PROJ-1912", Title: "Fresh", ActiveChatRefs: []string{"proj-1912"}}, now, nil); d.Allow || d.Reason != "skipped_active_chat" {
-		t.Fatalf("active chat delta should drop, got %+v", d)
-	}
-
-	// 5. External source forces read_only_draft in code.
-	ext := EvaluateDelta(DeltaEvent{Source: "partner-tg", Title: "Partner Acme", Text: "Почему пришло меньше?"}, now, nil)
-	if !ext.Allow || ext.SourceKind != SourceExternal || ext.SafetyMode != SafetyReadOnlyDraft {
-		t.Fatalf("external source must enforce read_only_draft, got %+v", ext)
-	}
-
-	// 6. Own CI source gets full mode.
-	own := EvaluateDelta(DeltaEvent{Source: "gitlab", Title: "CI failed on main"}, now, nil)
-	if !own.Allow || own.SourceKind != SourceOwn || own.SafetyMode != SafetyFull {
-		t.Fatalf("own source must allow full mode, got %+v", own)
-	}
-}
-
 func TestExtractRefsAndAutoLink(t *testing.T) {
 	s, _, _, _ := setupDot(t)
 	ctx := context.Background()
@@ -275,10 +238,7 @@ func TestWorkerPoolMax2SlotsTimeoutAndReport(t *testing.T) {
 	// Queue MaxActiveSlotsPerUser + 1 runs: at most MaxActiveSlotsPerUser must dispatch simultaneously.
 	for i := 0; i < MaxActiveSlotsPerUser+1; i++ {
 		txt := "ci-" + string(rune('a'+i))
-		dec, run, err := s.IngestDelta(ctx, "u1", DeltaEvent{Source: "gitlab", Title: txt, DedupeKey: txt})
-		if err != nil || !dec.Allow || run == nil {
-			t.Fatalf("ingest %d failed: dec=%+v err=%v", i, dec, err)
-		}
+		queueDelta(t, s, DeltaEvent{Source: "gitlab", Title: txt, DedupeKey: txt})
 	}
 	if err := s.DispatchQueued(ctx); err != nil {
 		t.Fatal(err)
@@ -348,9 +308,7 @@ func TestMachineReportRoutesDotRuns(t *testing.T) {
 	s, links, _, _ := setupDot(t)
 	ctx := context.Background()
 	links.online["m1"] = true
-	if _, _, err := s.IngestDelta(ctx, "u1", DeltaEvent{Source: "gitlab", Title: "ci-red", DedupeKey: "ci-red"}); err != nil {
-		t.Fatal(err)
-	}
+	queueDelta(t, s, DeltaEvent{Source: "gitlab", Title: "ci-red", DedupeKey: "ci-red"})
 	if err := s.DispatchQueued(ctx); err != nil || len(links.calls) != 1 {
 		t.Fatalf("dispatch: %v, calls %d", err, len(links.calls))
 	}
@@ -441,5 +399,14 @@ func TestNonUrgentReportRingsBellWithoutTelegram(t *testing.T) {
 	}
 	if len(tg) != 0 {
 		t.Fatalf("non-urgent report must not push to Telegram, got %v", tg)
+	}
+}
+
+// queueDelta puts a run of an event into the owner's queue.
+func queueDelta(t *testing.T, s *Service, ev DeltaEvent) {
+	t.Helper()
+	raw, _ := json.Marshal(ev)
+	if _, err := s.QueueRun(context.Background(), "u1", TriggerDelta, NormalizeSourceKind(ev.Source, ev.SourceKind), ev.DedupeKey, "", string(raw)); err != nil {
+		t.Fatal(err)
 	}
 }

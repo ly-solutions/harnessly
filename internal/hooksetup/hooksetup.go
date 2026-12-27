@@ -72,6 +72,8 @@ type Config struct {
 	StatusHookCLI string
 	// VoiceGuardHook is the voice mode's PreToolUse hook (claude.HookSettingsConfig.VoiceGuardHook); "" for none.
 	VoiceGuardHook string
+	// DesktopHook is the hook that tells the agent its chat's Harnessly Desktop (claude.HookSettingsConfig.DesktopHook).
+	DesktopHook string
 	// DesignHook is the hooks of a chat that edits a design (claude.HookSettingsConfig.DesignHook); "" for none.
 	DesignHook string
 	// BudgetFile is the limits file as the script spells it (`$HOME/.<name>/budget.json`); "" is the data folder's.
@@ -307,7 +309,7 @@ func (c Config) MCPConfig(port int, token string) []byte {
 // HookSettings is the `--settings` file Claude is launched with.
 func (w *Writer) HookSettings() []byte {
 	c := claude.HookSettingsConfig{StatusHook: w.StatusHookPath(), PermissionHook: w.PermissionHookPath(), Statusline: w.StatuslinePath(), Allow: w.cfg.Allow,
-		AppsLiveHook: w.cfg.AppsLiveHook, StatusCLI: w.cfg.StatusHookCLI, VoiceGuardHook: w.cfg.VoiceGuardHook, DesignHook: w.cfg.DesignHook}
+		AppsLiveHook: w.cfg.AppsLiveHook, StatusCLI: w.cfg.StatusHookCLI, VoiceGuardHook: w.cfg.VoiceGuardHook, DesktopHook: w.cfg.DesktopHook, DesignHook: w.cfg.DesignHook}
 	if w.cfg.Budget {
 		c.BudgetHook = w.BudgetHookPath()
 	}

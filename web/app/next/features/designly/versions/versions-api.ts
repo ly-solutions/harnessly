@@ -130,7 +130,7 @@ const projectPath = (p: string) => platformPath(`/design/project${p}` as TPath);
 export const fetchProjectKit = (m: MachineId, artifact: string, signal?: AbortSignal) =>
   runtimeJson<IProjectKit>(m, projectPath(`/kit?${q({ artifact })}`), { signal, cache: 'no-store' });
 
-export const KIT_ACTION = { edit: 'edit', use: 'use', stay: 'stay' } as const;
+export const KIT_ACTION = { edit: 'edit', use: 'use' } as const;
 
 export type TKitAction = (typeof KIT_ACTION)[keyof typeof KIT_ACTION];
 
@@ -250,10 +250,6 @@ export const storeVersionPageHref = (id: string, revision: string, page: string,
       card,
     ) as TPath,
   );
-
-/** A page of the project on another version of its kit, to look before taking it. */
-export const kitPreviewHref = (origin: string, id: string, version: string, page: string): string =>
-  `${origin.replace(/\/+$/, '')}/a/${id}/k/${version}/${encodeSegments(page.split('?')[0] ?? page)}`;
 
 /** The next version's number for a part, as the runtime counts it (Bump). */
 export const nextVersion = (latest: string, part: TKitPart): string => {

@@ -25,17 +25,6 @@
   "next.versions.onDraft": "Показан черновик кита {kit}",
   "next.versions.openDraft": "Открыть черновик",
   "next.versions.backTo": "Вернуться к {version}",
-  "next.versions.hasVersion": "Есть версия {version}",
-  "next.versions.files": {
-    "one": "Изменён {n} файл кита",
-    "few": "Изменено {n} файла кита",
-    "many": "Изменено {n} файлов кита",
-    "other": "Изменено {n} файла кита"
-  },
-  "next.versions.preview": "Посмотреть макет на новой версии",
-  "next.versions.stay": "Остаться",
-  "next.versions.update": "Обновить",
-  "next.versions.editInKit": "Править в ките",
   "next.versions.nameHint": "Название версии",
   "next.versions.save": "Сохранить версию",
   "next.versions.open": "Открыть",

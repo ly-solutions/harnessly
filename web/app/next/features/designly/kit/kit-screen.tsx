@@ -43,6 +43,9 @@ export interface IKitScreenProps {
   liveOrigin: string | null;
   usage: IKitLink[] | null;
   decks: IDeckChoice[] | null;
+  usageFailed: boolean;
+  decksFailed: boolean;
+  onRetryLibrary: () => void;
   onBack: () => void;
   onTheme: (theme: string) => void;
   onNode: (node: string | null) => void;
@@ -376,6 +379,9 @@ const KitScreen = (p: IKitScreenProps) => {
           playSrc={playSrc}
           usage={p.usage}
           decks={p.decks}
+          usageFailed={p.usageFailed}
+          decksFailed={p.decksFailed}
+          onRetryLibrary={p.onRetryLibrary}
           onCopy={p.onCopy}
           onSendToChat={(extra) => selected && p.onSendToChat(selected, extra)}
           onInsert={async (deck) => {

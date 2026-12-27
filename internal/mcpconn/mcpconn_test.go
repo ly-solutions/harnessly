@@ -974,3 +974,477 @@ func TestOnChangeHearsWrites(t *testing.T) {
 		t.Fatalf("heard after stopping: %d", heard)
 	}
 }
+
+// Expiry on page two must restart discovery at page one. Neither a refresh
+// grant nor replay of an already-dispatched tool is needed to do that.
+func TestSessionLossDuringDiscovery(t *testing.T) {
+	for _, path := range []string{"hub", "check", "holder"} {
+		t.Run(path, func(t *testing.T) {
+			var starts, calls atomic.Int32
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var msg struct {
+					ID     json.RawMessage
+					Method string
+					Params struct{ Cursor string }
+				}
+				if json.NewDecoder(r.Body).Decode(&msg) != nil {
+					t.Error("bad request")
+					w.WriteHeader(400)
+					return
+				}
+				sid := r.Header.Get("Mcp-Session-Id")
+				w.Header().Set("Content-Type", "application/json")
+				var result any
+				switch msg.Method {
+				case "initialize":
+					if sid != "" {
+						t.Error("reused a lost session during initialize")
+					}
+					w.Header().Set("Mcp-Session-Id", fmt.Sprint(starts.Add(1)))
+					result = map[string]any{"protocolVersion": protocolVersion}
+				case "notifications/initialized":
+					if sid == "" {
+						t.Error("initialized without session")
+					}
+					w.WriteHeader(202)
+					return
+				case "tools/list":
+					if r.Header.Get("MCP-Protocol-Version") != protocolVersion {
+						t.Error("missing negotiated version")
+					}
+					switch {
+					case sid == "1" && msg.Params.Cursor == "":
+						result = map[string]any{"tools": []Tool{{Name: "obsolete"}}, "nextCursor": "expired-page"}
+					case sid == "1" && msg.Params.Cursor == "expired-page":
+						http.Error(w, "expired", 404)
+						return
+					case sid == "2" && msg.Params.Cursor == "":
+						result = map[string]any{"tools": []Tool{{Name: "current"}}}
+					default:
+						t.Errorf("unexpected discovery session %q, cursor %q", sid, msg.Params.Cursor)
+						w.WriteHeader(400)
+						return
+					}
+				case "tools/call":
+					calls.Add(1)
+					http.Error(w, "lost", 404)
+					return
+				default:
+					t.Errorf("unexpected request %q", msg.Method)
+					w.WriteHeader(400)
+					return
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": msg.ID, "result": result})
+			}))
+			defer ts.Close()
+			s, _ := newService(t)
+			id := "session"
+			c := ctx(t)
+			srv, err := s.keep(Server{ID: id, Name: "Example", Transport: HTTP, Auth: AuthOAuth, Enabled: true, State: StateOK, URL: ts.URL + "/mcp"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = s.writeCred(id, cred{OAuth: &oauthCred{AccessToken: "fixture"}}); err != nil {
+				t.Fatal(err)
+			}
+			call := s.CallTool
+			var got []Tool
+			switch path {
+			case "check":
+				x, e := s.Check(c, id)
+				got, err = x.Tools, e
+			case "holder":
+				b, e := s.BindRemote(id, srv.Name, srv.URL, func(context.Context) (*HeaderInput, error) { return nil, nil })
+				if e != nil {
+					t.Fatal(e)
+				}
+				got, err = toolSummaries(b.ToolSpecs(c, id))
+				call = b.CallTool
+			default:
+				got, err = toolSummaries(s.ToolSpecs(c, id))
+			}
+			if err != nil || len(got) != 1 || got[0].Name != "current" || starts.Load() != 2 {
+				t.Fatalf("discovery = %+v, %v, starts = %d", got, err, starts.Load())
+			}
+			if _, err = call(c, id, "write", nil); !errors.Is(err, ErrOutcomeUnknown) || calls.Load() != 1 || starts.Load() != 3 {
+				t.Fatalf("outcome = %v, calls = %d, starts = %d", err, calls.Load(), starts.Load())
+			}
+		})
+	}
+}
+
+func TestSchemaLifecycle(t *testing.T) {
+	var revision atomic.Int32
+	var lists atomic.Int32
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var msg rpcMsg
+		_ = json.NewDecoder(r.Body).Decode(&msg)
+		w.Header().Set("Content-Type", "application/json")
+		var result any
+		switch msg.Method {
+		case "initialize":
+			result = map[string]any{"protocolVersion": protocolVersion}
+		case "notifications/initialized":
+			w.WriteHeader(202)
+			return
+		case "tools/call":
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		case "tools/list":
+			lists.Add(1)
+			v := revision.Load()
+			if v < 0 {
+				w.WriteHeader(503)
+				return
+			}
+			result = map[string]any{"tools": []any{map[string]any{"name": fmt.Sprintf("lookup%d", v), "inputSchema": map[string]string{"type": "object"}, "annotations": map[string]bool{"readOnlyHint": v == 0}}}}
+		default:
+			t.Error("unexpected dispatch")
+			w.WriteHeader(400)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": msg.ID, "result": result})
+	}))
+	defer ts.Close()
+	s, _ := newService(t)
+	x, err := s.keep(Server{ID: "svc", Name: "Example", Enabled: true, Transport: HTTP, Auth: AuthNone, State: StateOK, URL: ts.URL,
+		Aliases: []string{"old"}, Tools: []Tool{{Name: "lookup0"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := ctx(t)
+	specs, err := s.ToolSpecs(c, "old")
+	if err != nil || len(specs) != 1 || specs[0].Annotations == nil || specs[0].Annotations.ReadOnlyHint == nil {
+		t.Fatalf("schema: %+v %v", specs, err)
+	}
+	*specs[0].Annotations.ReadOnlyHint = false
+	specs[0].InputSchema[0] = '!'
+	if a, e := s.AppTools(c, x.ID); e != nil || len(a) != 1 || !a[0].ReadOnly || !json.Valid(a[0].InputSchema) || lists.Load() != 1 {
+		t.Fatalf("cached app schema: %+v %v, lists %d", a, e, lists.Load())
+	}
+	other, _ := newService(t)
+	if _, e := other.ToolSpecs(c, x.ID); !errors.Is(e, ErrNotFound) {
+		t.Fatalf("schema crossed service boundary: %v", e)
+	}
+	revision.Store(1)
+	if _, err := s.CallTool(c, "old", "lookup0", nil); err == nil {
+		t.Fatal("expected a rejected tool call")
+	}
+	if fresh, err := s.ToolSpecs(c, x.ID); err != nil || len(fresh) != 1 || fresh[0].Name != "lookup1" || lists.Load() != 2 {
+		t.Fatalf("rejected alias kept stale schema: %+v %v, lists %d", fresh, err, lists.Load())
+	}
+	if _, err = s.Check(c, x.ID); err != nil {
+		t.Fatal(err)
+	}
+	if a, e := s.AppTools(c, "old"); e != nil || len(a) != 1 || a[0].ReadOnly || a[0].Name != "lookup1" {
+		t.Fatalf("legacy alias: %+v %v", a, e)
+	}
+	if a, e := s.ToolSpecs(c, x.ID); e != nil || len(a) != 1 || a[0].Name != "lookup1" {
+		t.Fatalf("stale hub schema: %+v %v", a, e)
+	}
+	if _, err = s.SetEnabled(x.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.AppTools(c, "old"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("off: %v", err)
+	}
+	if _, err = s.SetEnabled(x.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.updateCheck(c, x, func(*Server) error { return nil }); !errors.Is(err, ErrAccountChanged) {
+		t.Fatalf("old check accepted: %v", err)
+	}
+	revision.Store(-1)
+	if failed, e := s.Check(c, x.ID); e != nil || failed.State != StateUnreachable || len(failed.Tools) != 0 {
+		t.Fatalf("failed check: %v %+v", e, failed)
+	}
+	revision.Store(2)
+	if _, err = s.ToolSpecsExact(c, x.ID); err != nil {
+		t.Fatal(err)
+	}
+	if recovered, e := s.Get(x.ID); e != nil || recovered.State != StateOK || len(recovered.Tools) != 1 || recovered.Tools[0].Name != "lookup2" {
+		t.Fatalf("stale discovery: %v %+v", e, recovered)
+	}
+	if err = s.Remove(x.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.ToolSpecs(c, "old"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("removed: %v", err)
+	}
+}
+
+// The hub's HTTP entry point must rediscover a rejected alias before the
+// agent asks for a schema. A schema-only test would miss stale search results.
+func TestHubRediscoveryAfterAliasSessionLoss(t *testing.T) {
+	for _, first := range []string{"search_tools", "connections"} {
+		t.Run(first, func(t *testing.T) {
+			s, _ := newService(t)
+			var starts, calls, lists atomic.Int32
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var m struct {
+					ID     json.RawMessage
+					Method string
+					Params struct{ Cursor string }
+				}
+				if err := json.NewDecoder(r.Body).Decode(&m); err != nil {
+					t.Error(err)
+					return
+				}
+				sid := r.Header.Get("Mcp-Session-Id")
+				w.Header().Set("Content-Type", "application/json")
+				var result any
+				switch m.Method {
+				case "initialize":
+					if sid != "" {
+						t.Error("old session re-used for initialize")
+					}
+					w.Header().Set("Mcp-Session-Id", fmt.Sprint(starts.Add(1)))
+					result = map[string]any{"protocolVersion": protocolVersion}
+				case "notifications/initialized":
+					w.WriteHeader(http.StatusAccepted)
+					return
+				case "tools/call":
+					calls.Add(1)
+					if sid != "2" {
+						t.Error("the call was replayed")
+					}
+					http.Error(w, "private-upstream-body", http.StatusNotFound)
+					return
+				case "tools/list":
+					lists.Add(1)
+					switch {
+					case sid == "1" && m.Params.Cursor == "":
+						result = map[string]any{"tools": []ToolSpec{{Name: "lookup_legacy"}}}
+					case sid == "3" && m.Params.Cursor == "":
+						result = map[string]any{"tools": []ToolSpec{{Name: "lookup_partial"}}, "nextCursor": "expired-page"}
+					case sid == "3" && m.Params.Cursor == "expired-page":
+						http.Error(w, "expired", http.StatusNotFound)
+						return
+					case sid == "4" && m.Params.Cursor == "":
+						result = map[string]any{"tools": []ToolSpec{{Name: "lookup_current", InputSchema: json.RawMessage(`{"type":"object","properties":{"query":{"type":"string"}}}`)}}}
+					case sid == "5" && m.Params.Cursor == "":
+						// Replace the sign-in while the old list is in flight.
+						// The tool name stays the same, only its schema changes.
+						for _, enabled := range []bool{false, true} {
+							if _, err := s.SetEnabled("canonical", enabled); err != nil {
+								t.Error(err)
+								w.WriteHeader(500)
+								return
+							}
+						}
+						result = map[string]any{"tools": []ToolSpec{{Name: "lookup_current", InputSchema: json.RawMessage(`{"type":"object","properties":{"old_field":{"type":"number"}}}`)}}}
+					case sid == "6" && m.Params.Cursor == "":
+						result = map[string]any{"tools": []ToolSpec{{Name: "lookup_current", InputSchema: json.RawMessage(`{"type":"object","properties":{"new_field":{"type":"string"}}}`)}}}
+					default:
+						t.Errorf("unexpected list, session %s cursor %s", sid, m.Params.Cursor)
+						w.WriteHeader(http.StatusBadRequest)
+						return
+					}
+				default:
+					t.Errorf("unexpected upstream method %s", m.Method)
+					w.WriteHeader(400)
+					return
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": result})
+			}))
+			defer ts.Close()
+			srv, err := s.keep(Server{ID: "canonical", Name: "Example", URL: ts.URL + "/mcp", Enabled: true, State: StateOK, Auth: AuthNone, Transport: HTTP, Aliases: []string{"retired"}, Tools: []Tool{{Name: "lookup_legacy"}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			c := ctx(t)
+			if old, e := s.AppTools(c, srv.ID); e != nil || len(old) != 1 || old[0].Name != "lookup_legacy" {
+				t.Fatalf("warm: %v %v", old, e)
+			}
+			if _, err := s.CallTool(c, "retired", "lookup_legacy", nil); !errors.Is(err, ErrOutcomeUnknown) {
+				t.Fatalf("lost response: %v", err)
+			}
+			h := &Hub{S: s}
+			request := func(name, args string) string {
+				t.Helper()
+				body := fmt.Sprintf(`{"jsonrpc":"2.0","id":"a&<b>","method":"tools/call","params":{"name":%q,"arguments":%s}}`, name, args)
+				r := httptest.NewRequest(http.MethodPost, "/api/cli/mcp-hub", strings.NewReader(body)).WithContext(c)
+				w := httptest.NewRecorder()
+				h.ServeHTTP(w, r)
+				var out struct {
+					ID     string
+					Result struct {
+						IsError bool
+						Content []struct{ Text string }
+					}
+				}
+				if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &out) != nil || out.ID != "a&<b>" || out.Result.IsError || len(out.Result.Content) == 0 {
+					t.Fatalf("invalid %s reply, status %d", name, w.Code)
+				}
+				return out.Result.Content[0].Text
+			}
+			for _, name := range []string{first, "connections", "search_tools", "tool_schema"} {
+				args := `{"query":"lookup"}`
+				if name == "tool_schema" {
+					args = `{"connection":"retired","tool":"lookup_current"}`
+				}
+				got := request(name, args)
+				if !strings.Contains(got, "lookup_current") || strings.Contains(got, "lookup_legacy") || strings.Contains(got, "lookup_partial") || strings.Contains(got, "private-upstream-body") {
+					t.Fatalf("%s reported a stale catalog", name)
+				}
+				if name == "tool_schema" && !strings.Contains(got, "properties") {
+					t.Fatal("schema missing after refresh")
+				}
+			}
+			if starts.Load() != 4 || lists.Load() != 4 || calls.Load() != 1 {
+				t.Fatalf("starts=%d lists=%d calls=%d", starts.Load(), lists.Load(), calls.Load())
+			}
+			if late, e := s.ToolSpecsExact(c, srv.ID); !errors.Is(e, ErrAccountChanged) || len(late) != 0 {
+				t.Fatalf("old session returned a schema across reconnect: %v", e)
+			}
+			got := request("tool_schema", `{"connection":"retired","tool":"lookup_current"}`)
+			if !strings.Contains(got, "new_field") || strings.Contains(got, "old_field") || starts.Load() != 6 || lists.Load() != 6 || calls.Load() != 1 {
+				t.Fatalf("wrong post-reconnect schema or replay, starts=%d lists=%d calls=%d", starts.Load(), lists.Load(), calls.Load())
+			}
+		})
+	}
+}
+
+// A list begun before a tool rejection cannot republish its old schema.
+// A second search while the replacement is loading must not start another
+// discovery or return the old name from disk.
+func TestHubRediscoveryFencesLatePages(t *testing.T) {
+	s, _ := newService(t)
+	c, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	entered := make(chan int32, 2)
+	release := make(chan struct{}, 2)
+	var lists atomic.Int32
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var m rpcMsg
+		_ = json.NewDecoder(r.Body).Decode(&m)
+		w.Header().Set("Content-Type", "application/json")
+		var result any
+		switch m.Method {
+		case "initialize":
+			result = map[string]string{"protocolVersion": protocolVersion}
+		case "notifications/initialized":
+			w.WriteHeader(202)
+			return
+		case "tools/call":
+			w.WriteHeader(400)
+			return
+		case "tools/list":
+			n := lists.Add(1)
+			if n > 2 {
+				t.Error("duplicate discovery")
+				w.WriteHeader(400)
+				return
+			}
+			entered <- n
+			select {
+			case <-release:
+			case <-c.Done():
+				return
+			}
+			name := "fresh_lookup"
+			if n == 1 {
+				name = "late_lookup"
+			}
+			result = map[string]any{"tools": []ToolSpec{{Name: name}}}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": result})
+	}))
+	defer ts.Close()
+	defer cancel()
+	srv, err := s.keep(Server{ID: "account", Name: "Lookup", URL: ts.URL, Transport: HTTP, Auth: AuthNone, State: StateOK, Enabled: true, Tools: []Tool{{Name: "old_lookup"}}, Aliases: []string{"legacy"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	awaitPage := func(n int32) {
+		t.Helper()
+		select {
+		case got := <-entered:
+			if got != n {
+				t.Fatalf("page %d, want %d", got, n)
+			}
+		case <-c.Done():
+			t.Fatal("discovery stalled")
+		}
+	}
+	finished := make(chan error, 1)
+	go func() { _, e := s.ToolSpecsExact(c, srv.ID); finished <- e }()
+	awaitPage(1)
+	if _, err := s.CallTool(c, "legacy", "old_lookup", nil); !errors.Is(err, ErrBadRequest) {
+		t.Fatalf("unexpected refusal %v", err)
+	}
+	release <- struct{}{}
+	if err := <-finished; !errors.Is(err, ErrAccountChanged) {
+		t.Fatalf("accepted obsolete discovery: %v", err)
+	}
+	h := &Hub{S: s}
+	search := make(chan string, 1)
+	go func() { search <- h.searchTools(c, "lookup", 10) }()
+	awaitPage(2)
+	if found := h.find(c, "lookup"); strings.Contains(found, "old_lookup") || strings.Contains(found, "late_lookup") {
+		t.Fatal("stale list during discovery")
+	}
+	release <- struct{}{}
+	if !strings.Contains(<-search, "fresh_lookup") || lists.Load() != 2 {
+		t.Fatal("did not publish the replacement")
+	}
+}
+
+func TestOverlappingListsKeepNewSchemaWhenNameIsUnchanged(t *testing.T) {
+	s, _ := newService(t)
+	c, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	entered, release := make(chan struct{}), make(chan struct{})
+	var reads atomic.Int32
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var msg rpcMsg
+		_ = json.NewDecoder(r.Body).Decode(&msg)
+		w.Header().Set("Content-Type", "application/json")
+		var result any
+		switch msg.Method {
+		case "initialize":
+			result = map[string]string{"protocolVersion": protocolVersion}
+		case "notifications/initialized":
+			w.WriteHeader(202)
+			return
+		case "tools/list":
+			field := "new"
+			if reads.Add(1) == 1 {
+				close(entered)
+				select {
+				case <-release:
+				case <-c.Done():
+					return
+				}
+				field = "old"
+			}
+			result = map[string]any{"tools": []ToolSpec{{Name: "lookup", InputSchema: json.RawMessage(fmt.Sprintf(`{"type":"object","properties":{"%s":{"type":"string"}}}`, field))}}}
+		default:
+			w.WriteHeader(400)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": msg.ID, "result": result})
+	}))
+	defer ts.Close()
+	defer cancel()
+	srv, err := s.keep(Server{ID: "lookups", Name: "Lookup", URL: ts.URL, Transport: HTTP, Auth: AuthNone, State: StateOK, Enabled: true, Tools: []Tool{{Name: "lookup"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { _, e := s.ToolSpecsExact(c, srv.ID); done <- e }()
+	select {
+	case <-entered:
+	case <-c.Done():
+		t.Fatal("initial read stalled")
+	}
+	if _, err := s.ToolSpecsExact(c, srv.ID); err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+	if err := <-done; !errors.Is(err, ErrAccountChanged) {
+		t.Fatalf("stale read accepted: %v", err)
+	}
+	got, err := s.ToolSpecs(c, srv.ID)
+	if err != nil || len(got) != 1 || !strings.Contains(string(got[0].InputSchema), `"new"`) || reads.Load() != 2 {
+		t.Fatalf("schema: %+v, %v, reads %d", got, err, reads.Load())
+	}
+}

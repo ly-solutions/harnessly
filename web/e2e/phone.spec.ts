@@ -303,14 +303,14 @@ test('4. the tools home: the search field is opaque over the cards, and what the
   // The tools home has not been on screen yet: what it asks of the runtime is answered here.
   await strip().locator('.hx-tab[data-home]').click();
   await expect(pane().locator('.hx-tl__search')).toBeVisible();
-  const cards = pane().locator('.hx-made__card');
+  const cards = pane().locator('.hx-pmade__card');
   // The page is one thing met by two addresses: three cards and the extra ones, not four and those.
   await expect(cards).toHaveCount(3 + EXTRA.length);
   // The lost answers are asked again by themselves: the real titles come.
-  await expect(cards.nth(0).locator('.hx-made__name')).toHaveText(DOCS[0].title);
-  await expect(cards.nth(1).locator('.hx-made__name')).toHaveText(DOCS[1].title);
-  await expect(cards.nth(2).locator('.hx-made__name')).toHaveText('Flow of the clip');
-  await expect(cards.last().locator('.hx-made__name')).toHaveText(EXTRA[EXTRA.length - 1].title);
+  await expect(cards.nth(0).locator('.hx-pmade__name')).toHaveText(DOCS[0].title);
+  await expect(cards.nth(1).locator('.hx-pmade__name')).toHaveText(DOCS[1].title);
+  await expect(cards.nth(2).locator('.hx-pmade__name')).toHaveText('Flow of the clip');
+  await expect(cards.last().locator('.hx-pmade__name')).toHaveText(EXTRA[EXTRA.length - 1].title);
   expect(await cards.allTextContents()).not.toContain('SECRETKEY');
   expect((await pane().locator('.hx-made').textContent()) ?? '').not.toContain('SECRETKEY');
   await page.screenshot({ path: join(shots(), 'tools-phone.png') });

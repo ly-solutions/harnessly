@@ -108,7 +108,7 @@ func (w *World) Git(dir string, input []byte, args []string, extra ...string) st
 	return string(out)
 }
 
-// Apply runs file and git actions; a file action that fails is skipped from where it failed, as gen.mjs skipped it.
+// Apply runs file and git actions; a file action that fails is skipped from where it failed, as the recording skipped it.
 func (w *World) Apply(actions []Action) {
 	for _, a := range actions {
 		if a.Git != nil {

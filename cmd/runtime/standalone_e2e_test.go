@@ -316,9 +316,6 @@ func TestStandaloneMachineEndToEnd(t *testing.T) {
 		_ = second.Process.Kill()
 		t.Fatal("a second runtime on the same data folder kept running")
 	}
-	if code, body := call("GET", "/api/stats/overview", "", true); code != 503 && code != 200 {
-		t.Fatalf("a route not answered here: %d %s", code, body)
-	}
 	if code, body := call("GET", "/api/nothing", "", true); code != 404 || body != `{"error":"Not found"}` {
 		t.Fatalf("an unknown route: %d %s", code, body)
 	}

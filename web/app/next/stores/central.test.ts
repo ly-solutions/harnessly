@@ -7,14 +7,17 @@ vi.mock('@/next/core/net/machine', () => ({ gatewayPath: (p: string) => `/agents
 
 import {
   asOffline,
+  cancelCentralChatRead,
   centralStore,
   forgetCentralList,
   isMachineOff,
   keepsHistory,
+  loadCentralChat,
   movedKey,
   refreshCentral,
   resetCentral,
 } from '@/next/stores/central';
+import { noteCursor, resumeOf } from '@/next/core/realtime/cursors';
 import { connectionStore } from '@/next/stores/connection';
 import { conversationsStore, convsCachedStore, convsLoadedStore } from '@/next/stores/conversations';
 import {
@@ -144,8 +147,10 @@ describe('central history', () => {
       } as unknown as Conversation,
       fromLive('e1'),
     );
+    noteCursor('a', 'convs', { epoch: 'e1', seq: 5 });
     answer(true, ['a'], [chat('tab-1', 'a', 5)]);
     await refreshCentral();
+    expect(resumeOf('a', 'convs').cursor).toBeNull();
     const shown = conversationsStore.get('tab-1')!;
     expect(shown.title).toBe('renamed live');
     expect(shown.state).toEqual({ k: 'stopped', since: 5, resumable: false });
@@ -239,6 +244,24 @@ describe('central history', () => {
     answer(false, [], []);
     await refreshCentral();
     expect(centralStore.get().enabled).toBe(false);
+  });
+
+  it('lets neither a delayed list nor an in-flight feed cross a session change', async () => {
+    answer(true, [], [chat('tab-old', 'a', 30)]);
+    const oldList = refreshCentral();
+    const oldFeed = loadCentralChat('tab-1');
+    resetCentral();
+    let finish!: (value: unknown) => void;
+    page.getPage.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    const newFeed = loadCentralChat('tab-1');
+    expect(oldFeed).not.toBe(newFeed);
+    await oldList;
+    expect(await oldFeed).not.toHaveProperty('ok');
+    expect(centralStore.get().enabled).toBe(false);
+    expect(conversationsStore.has('tab-old')).toBe(false);
+    expect(loadCentralChat('tab-1')).toBe(newFeed);
+    finish({ ok: true, value: { machineId: 'b' } });
+    expect(await newFeed).toMatchObject({ ok: true, value: { machineId: 'b' } });
   });
 
   it('knows the chats continued elsewhere and the machines by name', async () => {
@@ -362,4 +385,29 @@ describe('central history', () => {
       toggleShowTestChats();
     }
   });
+});
+
+it('retries a stalled chat read without reusing it or letting it clear the replacement', async () => {
+  let finish!: (value: unknown) => void;
+  page.getPage.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  const old = loadCentralChat('tab-reload');
+  const signal = page.getPage.mock.calls.at(-1)?.[3] as AbortSignal;
+  cancelCentralChatRead('tab-reload');
+  expect(signal.aborted).toBe(true);
+  let resolveNew!: (value: unknown) => void;
+  page.getPage.mockReturnValueOnce(
+    new Promise((resolve) => {
+      resolveNew = resolve;
+    }),
+  );
+  const next = loadCentralChat('tab-reload');
+  finish({ ok: true, value: {} });
+  expect(await old).toMatchObject({ r: 'failed' });
+  expect(loadCentralChat('tab-reload')).toBe(next);
+  resolveNew({ ok: true, value: {} });
+  expect(await next).toMatchObject({ ok: true });
 });

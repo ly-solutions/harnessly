@@ -15,7 +15,7 @@ func TestRegistryWindowAcrossRoutes(t *testing.T) {
 		t.Fatal("first claim refused")
 	}
 	clock.Advance(12 * time.Second)
-	if reg.Claim("m1", RoutePromptText, "tab-1", "Сделай отчёт") {
+	if reg.Claim("m1", RouteComposer, "tab-1", "Сделай отчёт") {
 		t.Fatal("the same id went in twice within the window")
 	}
 	if !reg.Claim("m2", RouteComposer, "tab-1", "Сделай отчёт") {

@@ -3,11 +3,12 @@ package design
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"math"
 	"net/http"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/jsvalue"
@@ -79,12 +80,7 @@ func cleanPropValue(v any) (any, bool) {
 
 func cleanPropValues(values map[string]SitePropValue) map[string]SitePropValue {
 	out := map[string]SitePropValue{}
-	names := make([]string, 0, len(values))
-	for k := range values {
-		names = append(names, k)
-	}
-	sort.Strings(names)
-	for _, k := range names {
+	for _, k := range slices.Sorted(maps.Keys(values)) {
 		if k == "" || len(k) > sitePropsNameMax || len(out) == sitePropsValuesMax {
 			continue
 		}

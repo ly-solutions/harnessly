@@ -7,7 +7,7 @@ import PageSettings from './page-settings';
 import PageRowMenu from './page-row-menu';
 import '@/next/styles/design-side.css';
 import Icon from '@/next/ui/icon';
-import { t } from '@/next/i18n';
+import { plural, t } from '@/next/i18n';
 
 export interface IPanelPage {
   defaultDevice?: string;
@@ -146,7 +146,7 @@ const PagesTab = ({ pages, current, changed, onPick, hrefOf, actions }: IPagesTa
       <div className="hx-ds-pages__head">
         <span className="hx-ds-pages__count">
           {query.trim() === ''
-            ? t('next.ds.pages.count', { n: pages.length })
+            ? plural(pages.length, 'next.ds.pages.count')
             : t('next.ds.pages.found', { n: found.length, all: pages.length })}
         </span>
         {actions && (

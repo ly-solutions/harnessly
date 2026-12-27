@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -43,12 +45,7 @@ func PrepareEvalPackage(dir string, c EvalCase, bin string) (string, func(), err
 		return "", nil, err
 	}
 	servers := map[string]any{}
-	names := make([]string, 0, len(c.Mocks.MCP))
-	for name := range c.Mocks.MCP {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	for _, name := range names {
+	for _, name := range slices.Sorted(maps.Keys(c.Mocks.MCP)) {
 		p := &Package{Dir: pkg}
 		fixture, err := p.inside(c.Mocks.MCP[name])
 		if err != nil {
@@ -243,12 +240,7 @@ func CheckAppServers(pkgDir string, tr Transcript) error {
 	if pkg == nil || len(tr.MCPServers) == 0 && !tr.sawInit {
 		return nil
 	}
-	names := make([]string, 0, len(pkg.MCP))
-	for name := range pkg.MCP {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	for _, name := range names {
+	for _, name := range slices.Sorted(maps.Keys(pkg.MCP)) {
 		found := false
 		for _, s := range tr.MCPServers {
 			if s.Name != name && !strings.HasSuffix(s.Name, ":"+name) {

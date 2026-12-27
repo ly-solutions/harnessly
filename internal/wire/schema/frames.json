@@ -15,7 +15,7 @@
       "enum": [
         "queue", "steer", "questions", "permissions", "background", "model", "voice", "files", "checkpoints",
         "designly", "search", "vault", "push", "terminal", "machine", "apps", "settings", "drafts", "queue-move", "apps-hub", "terminal-stop", "rewind", "fork", "handoff",
-        "auto-continue", "made", "agent-browser", "snapshot-after", "chat-view"
+        "auto-continue", "made", "agent-browser", "snapshot-after", "chat-view", "desktop-origin", "model-switch"
       ]
     },
     "Reach": {"enum": ["online", "unreachable", "unknown"]},
@@ -1450,6 +1450,8 @@
       "required": ["id", "effort", "since", "applying"],
       "additionalProperties": false,
       "properties": {
+        "provider": {"$ref": "#/$defs/Provider"},
+        "profile": {"$ref": "#/$defs/ProfileId"},
         "id": {"type": "string", "minLength": 1},
         "effort": {"oneOf": [{"$ref": "#/$defs/Effort"}, {"type": "null"}]},
         "ultracode": {"type": "boolean"},
@@ -1483,6 +1485,7 @@
         "at": {"type": "integer", "minimum": 0},
         "from": {"oneOf": [{"$ref": "#/$defs/Model"}, {"type": "null"}]},
         "to": {"$ref": "#/$defs/Model"},
+        "toProvider": {"$ref": "#/$defs/Provider"},
         "refused": {"$ref": "#/$defs/RefuseCode"}
       }
     },
@@ -1586,6 +1589,7 @@
       "additionalProperties": false,
       "properties": {
         "code": {"$ref": "#/$defs/TurnFailureCode"},
+        "exitCause": {"enum": ["terminal-lost", "memory-pressure"]},
         "detail": {"oneOf": [{"type": "string"}, {"type": "null"}]},
         "retryAt": {"oneOf": [{"type": "integer", "minimum": 0}, {"type": "null"}]}
       }
@@ -1736,6 +1740,7 @@
         "bgWait": {"$ref": "#/$defs/BgWait"},
         "terminalStop": {"$ref": "#/$defs/TerminalStop"},
         "notSavedSince": {"type": "integer", "minimum": 1},
+        "historyGone": {"type": "boolean"},
         "terminalFailure": {"$ref": "#/$defs/TerminalFailure"},
         "rewinds": {"type": "array", "maxItems": 10, "items": {"$ref": "#/$defs/RewindMark"}},
         "origin": {"$ref": "#/$defs/Origin"},
@@ -2309,12 +2314,14 @@
       "additionalProperties": false,
       "properties": {
         "turnId": {"$ref": "#/$defs/TurnId"},
+        "phase": {"$ref": "#/$defs/ActivityPhase"},
         "thought": {"oneOf": [{"type": "string"}, {"type": "null"}]},
         "action": {"oneOf": [{"$ref": "#/$defs/NowAction"}, {"type": "null"}]},
         "word": {"oneOf": [{"type": "string"}, {"type": "null"}]},
         "at": {"type": "integer", "minimum": 0}
       }
     },
+    "ActivityPhase": {"enum": ["hooks", "waiting-command", "checking", "preparing", "reading", "searching", "editing", "command"]},
     "Limits": {
       "type": "object",
       "required": [
@@ -2589,6 +2596,7 @@
           "additionalProperties": false,
           "properties": {
             "type": {"const": "now"},
+            "phase": {"$ref": "#/$defs/ActivityPhase"},
             "turnId": {"$ref": "#/$defs/TurnId"},
             "thought": {"oneOf": [{"type": "string"}, {"type": "null"}]},
             "action": {"oneOf": [{"$ref": "#/$defs/NowAction"}, {"type": "null"}]},
@@ -2866,6 +2874,15 @@
         }
       ]
     },
+    "DesktopOrigin": {
+      "type": "object",
+      "required": ["device"],
+      "additionalProperties": false,
+      "properties": {
+        "device": {"type": "string", "pattern": "^dv_[A-Za-z0-9]{6,64}$"},
+        "computer": {"type": "boolean"}
+      }
+    },
     "Cmd_send": {
       "type": "object",
       "required": ["opId", "clientId", "conversationId", "text", "attachmentIds", "mode", "kind"],
@@ -2878,7 +2895,8 @@
         "attachmentIds": {"type": "array", "items": {"type": "string", "minLength": 1}},
         "mode": {"$ref": "#/$defs/MessageMode"},
         "kind": {"$ref": "#/$defs/MessageKind"},
-        "refs": {"type": "array", "maxItems": 10, "items": {"$ref": "#/$defs/MessageRef"}}
+        "refs": {"type": "array", "maxItems": 10, "items": {"$ref": "#/$defs/MessageRef"}},
+        "desktop": {"$ref": "#/$defs/DesktopOrigin"}
       }
     },
     "Cmd_cancel": {
@@ -3025,7 +3043,8 @@
               "properties": {
                 "clientId": {"type": "string", "minLength": 1},
                 "text": {"type": "string"},
-                "attachmentIds": {"type": "array", "items": {"type": "string", "minLength": 1}}
+                "attachmentIds": {"type": "array", "items": {"type": "string", "minLength": 1}},
+                "desktop": {"$ref": "#/$defs/DesktopOrigin"}
               }
             }
           }
@@ -3052,7 +3071,8 @@
               "properties": {
                 "clientId": {"type": "string", "minLength": 1},
                 "text": {"type": "string"},
-                "attachmentIds": {"type": "array", "items": {"type": "string", "minLength": 1}}
+                "attachmentIds": {"type": "array", "items": {"type": "string", "minLength": 1}},
+                "desktop": {"$ref": "#/$defs/DesktopOrigin"}
               }
             }
           }
@@ -3066,7 +3086,7 @@
       "properties": {
         "opId": {"type": "string", "minLength": 1},
         "id": {"$ref": "#/$defs/ConvId"},
-        "title": {"type": "string"}
+        "title": {"type": "string", "minLength": 1}
       }
     },
     "Cmd_conversation_retitle": {
@@ -3298,6 +3318,8 @@
       "properties": {
         "opId": {"type": "string", "minLength": 1},
         "id": {"$ref": "#/$defs/ConvId"},
+        "provider": {"$ref": "#/$defs/Provider"},
+        "profile": {"$ref": "#/$defs/ProfileId"},
         "model": {"type": "string", "minLength": 1},
         "effort": {"oneOf": [{"$ref": "#/$defs/Effort"}, {"type": "null"}]},
         "ultracode": {"type": "boolean"},

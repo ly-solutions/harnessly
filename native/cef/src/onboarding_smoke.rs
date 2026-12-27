@@ -654,7 +654,7 @@ fn run(app: &AppHandle, proof: &std::path::Path) -> Result<Value> {
         &picker,
         "SSO exchange and device permission choices",
         110,
-        "(() => { const modes = [...document.querySelectorAll('[data-step=permissions] [data-permission] select')]; return modes.length === 3 && modes.every(mode => mode.value === 'ask' && !mode.disabled) && document.querySelector('#folder-choices')?.hidden; })()",
+        "(() => { const modes = [...document.querySelectorAll('[data-step=permissions] [data-permission] select')]; return modes.length === 2 && modes.every(mode => mode.value === 'ask' && !mode.disabled) && document.querySelector('#folder-choices')?.hidden; })()",
     )
     .map_err(|error| {
         let picker_state = evaluate(

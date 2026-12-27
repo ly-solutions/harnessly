@@ -287,21 +287,6 @@ export interface EffChannel {
   mrs: number;
 }
 
-/** A person's weekly pulse: three marks 1..5, nobody else sees them. */
-export interface EffPulseMarks {
-  speed: number;
-  quality: number;
-  friction: number;
-}
-
-export interface EffPulse {
-  /** Monday of the current week, YYYY-MM-DD. */
-  week: string;
-  answered: boolean;
-  /** The answer of the current week; null before it is given. */
-  current: EffPulseMarks | null;
-}
-
 export interface AnalyticsApi {
   analyticsFrame(): Promise<AnalyticsFrame>;
   analytics(query: AnalyticsQuery): Promise<AnalyticsData>;
@@ -313,7 +298,4 @@ export interface AnalyticsApi {
   spendBy(query: AnalyticsQuery, by: SpendSplit): Promise<SpendSlice[] | null>;
   /** Where the spend comes from by session start; null: the hub does not serve the efficiency overview. */
   efficiencyChannels(query: AnalyticsQuery): Promise<EffChannel[] | null>;
-  /** The viewer's own pulse; null: the hub does not serve it (the efficiency flag is off). */
-  efficiencyPulse(): Promise<EffPulse | null>;
-  savePulse(marks: EffPulseMarks): Promise<EffPulse>;
 }

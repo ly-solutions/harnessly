@@ -2,7 +2,6 @@ package dot
 
 import (
 	"context"
-	"encoding/json"
 	"testing"
 	"time"
 )
@@ -10,7 +9,6 @@ import (
 // TestUnifiedRailsModelChainHierarchyAndPayer verifies HRN-2100:
 // - System -> Org (allow/deny + budget cap) -> Person (reorders within allowed) -> Routine override
 // - Strict payer isolation (never silently falling back across different payers)
-// - ShouldFallbackError strictly limits fallback to provider_* failures.
 func TestUnifiedRailsModelChainHierarchyAndPayer(t *testing.T) {
 	s, _, now, _ := setupDot(t)
 	ctx := context.Background()
@@ -50,27 +48,14 @@ func TestUnifiedRailsModelChainHierarchyAndPayer(t *testing.T) {
 		t.Fatalf("expected person reorder within allowed (codex -> antigravity), got %+v", res.Steps)
 	}
 
-	// Strict fallback error policy: provider_* = true, task/schema/mid-run timeout = false.
-	if !ShouldFallbackError("quota", true) || !ShouldFallbackError("rate_limit", true) || !ShouldFallbackError("5xx", false) {
-		t.Fatalf("expected provider errors to trigger fallback")
-	}
-	if !ShouldFallbackError("timeout", false) {
-		t.Fatalf("expected zero-output timeout to trigger fallback")
-	}
-	if ShouldFallbackError("timeout", true) || ShouldFallbackError("schema_invalid", false) || ShouldFallbackError("tool_error", false) {
-		t.Fatalf("task errors and mid-run timeouts must NOT trigger provider fallback")
-	}
 	if code, hint := ClassifyRunError("HTTP 429 rate limit exceeded"); code != "rate_limit" || hint == "" {
 		t.Fatalf("unexpected classification: code=%q hint=%q", code, hint)
 	}
 }
 
-// TestUnifiedRailsEvidenceRegistryAndEnvelopeValidation verifies HRN-2101 & HRN-2102:
-// - Hub Evidence Registry blocks fabricated evidenceRef IDs
-// - Strict tech_ops_digest rejects status=ok with empty dataGaps when a trusted source failed
-// - WatcherSlotKey produces identical UTC slot keys across timezones
-// - RoutineStyleCatalog exposes all 10 curated styles.
-func TestUnifiedRailsEvidenceRegistryAndEnvelopeValidation(t *testing.T) {
+// TestUnifiedRailsEvidenceRegistry verifies HRN-2101 & HRN-2102:
+// - the hub keeps the reads of a run, the failed ones too
+func TestUnifiedRailsEvidenceRegistry(t *testing.T) {
 	s, _, now, _ := setupDot(t)
 	ctx := context.Background()
 	*now = time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
@@ -103,46 +88,5 @@ func TestUnifiedRailsEvidenceRegistryAndEnvelopeValidation(t *testing.T) {
 	reg, err := s.ListRunEvidence(ctx, "u1", "dr_ops_1")
 	if err != nil || len(reg) != 2 {
 		t.Fatalf("expected 2 evidence rows, got %d err=%v", len(reg), err)
-	}
-
-	// Fabricated evidenceRef + hidden failed read MUST be rejected.
-	badEnv := RoutineEnvelope{
-		SchemaKind:   "tech_ops_digest",
-		Status:       "ok",
-		Summary:      "Всё штатно",
-		Wake:         true,
-		EvidenceRefs: []string{"ev_fake_invented"},
-	}
-	probs := ValidateRoutineEnvelope(badEnv, "tech_ops_digest", reg)
-	if len(probs) < 2 {
-		t.Fatalf("expected >=2 validation errors (fabricated ref + hidden dataGap), got %v", probs)
-	}
-
-	// Valid envelope with verified evidenceRef, explicit dataGap, and linked HTML artifact passes cleanly.
-	goodEnv := RoutineEnvelope{
-		SchemaKind:   "tech_ops_digest",
-		Status:       "partial",
-		Summary:      "pg-main-data 96.4% (критично); PostHog недоступен (503).",
-		Wake:         true,
-		EvidenceRefs: []string{"ev_graf_1", "ev_ph_fail"},
-		DataGaps:     []string{"PostHog 503 timeout"},
-		Artifacts:    []EnvelopeArtifact{{Kind: "html", Ref: "art_ops_1", Title: "Ops Digest"}},
-		Data:         json.RawMessage(`{"incidents":1}`),
-	}
-	if probs := ValidateRoutineEnvelope(goodEnv, "tech_ops_digest", reg); len(probs) != 0 {
-		t.Fatalf("expected valid envelope, got problems: %v", probs)
-	}
-
-	// DST-safe UTC slot key matches regardless of local timezone representation.
-	msk := time.FixedZone("MSK", 3*3600)
-	utc := time.Date(2026, 12, 9, 6, 0, 42, 0, time.UTC)
-	if WatcherSlotKey("w_1", utc) != WatcherSlotKey("w_1", utc.In(msk)) {
-		t.Fatalf("slot keys diverged across timezones")
-	}
-
-	// All 10 routine styles must be present in catalog.
-	styles := RoutineStyleCatalog()
-	if len(styles) != 10 {
-		t.Fatalf("expected 10 routine styles, got %d", len(styles))
 	}
 }

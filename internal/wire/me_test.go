@@ -291,6 +291,18 @@ func TestMeProviderAccounts(t *testing.T) {
 	}
 }
 
+// An account with nothing to upgrade is marked at its first look, so an "ask" picked later stays an "ask".
+func TestPermissionAskPickedLaterStays(t *testing.T) {
+	st := wire.DefaultSettings()
+	st.Prefs.Synced = true
+	wire.NormalizeSettings(&st)
+	st.Prefs.Values["hx-next-new-chat-choice"] = `{"provider":"claude","model":"opus","permission":"ask"}`
+	wire.NormalizeSettings(&st)
+	if got := st.Prefs.Values["hx-next-new-chat-choice"]; !strings.Contains(got, `"permission":"ask"`) {
+		t.Fatalf("an explicit ask became %s", got)
+	}
+}
+
 func TestPermissionDefaultMigration(t *testing.T) {
 	st := wire.DefaultSettings()
 	st.Prefs.Values["hx-next-new-chat-choice"] = `{"provider":"claude","model":"opus","permission":"ask"}`

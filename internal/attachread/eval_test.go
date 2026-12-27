@@ -3,9 +3,10 @@ package attachread
 import (
 	"context"
 	"encoding/json"
-	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -101,11 +102,7 @@ func TestAttachmentsEval(t *testing.T) {
 				byKind[r.Kind] = append(byKind[r.Kind], r)
 			}
 		}
-		var kinds []string
-		for k := range byKind {
-			kinds = append(kinds, k)
-		}
-		sort.Strings(kinds)
+		kinds := slices.Sorted(maps.Keys(byKind))
 		t.Logf("=== arm %s", name)
 		var total, totalCost float64
 		var all int
@@ -177,5 +174,4 @@ func TestScoreNormalizes(t *testing.T) {
 	if hit != 2 || of != 3 {
 		t.Fatalf("%d/%d", hit, of)
 	}
-	_ = fmt.Sprint()
 }

@@ -1,5 +1,5 @@
-// The digest of the day read out by voice: the page's own phrases go to the voice by the machine's
-// ChatGPT subscription (voice-live/use-digest-voice.ts). «Послушать» first asks whether the voice can start; when it
+// The digest of the day read out by voice: the page's own phrases go to the machine's voice provider
+// (voice-live/use-digest-voice.ts). «Послушать» first asks whether the voice can start; when it
 // cannot, a notice says how to turn it on and leads to Settings. The page draws the phrases and the item talked about.
 import { useEffect, useRef, type ReactNode } from 'react';
 import type { IDayPhrase } from '@/next/features/day/digest-phrases';
@@ -8,10 +8,10 @@ import DigestLine from '@/next/features/voice-live/digest-line';
 import DigestListen, { DIGEST_VOICE, type TDigestVoice } from '@/next/features/voice-live/digest-listen';
 import { useDigestVoice, type IDigestVoice } from '@/next/features/voice-live/use-digest-voice';
 import { VOICE_FAIL, type TVoiceFail } from '@/next/features/voice-live/use-voice-call';
+import { voiceFailureAction, voiceSetup } from '@/next/features/voice-live/voice-setup';
 import { HEAD, type THead } from '@/next/features/voice-live/voice-head';
 import { t } from '@/next/i18n';
 import type { MachineId } from '@/next/protocol/v2';
-import { goTo, ROUTE } from '@/next/routes/routes';
 import { PRESENCE, usePresence } from '@/next/ui/presence';
 import { toast } from '@/next/ui/toast';
 
@@ -27,17 +27,8 @@ const HEAD_OF: Record<TDigestVoice, THead> = {
   barged: HEAD.barged,
 };
 
-/** A notice that tells how to turn the voice on leads to the accounts of Settings. */
-const toSettings = (fail: TVoiceFail) =>
-  fail === VOICE_FAIL.off || fail === VOICE_FAIL.noLogin
-    ? {
-        label: t(fail === VOICE_FAIL.noLogin ? 'next.chatgpt.voice.signIn' : 'next.chatgpt.voice.settings'),
-        onClick: () => goTo({ kind: ROUTE.settings, section: 'models' }),
-      }
-    : undefined;
-
 const tell = (fail: TVoiceFail) =>
-  toast(t(`next.chatgpt.voice.fail.${fail}`), { tone: 'warning', action: toSettings(fail) });
+  toast(t(`next.chatgpt.voice.fail.${fail}`), { tone: 'warning', action: voiceFailureAction(fail) });
 
 export interface IDayVoice {
   voice: IDigestVoice;
@@ -58,7 +49,10 @@ export const useDayVoice = (phrases: readonly IDayPhrase[], machine: MachineId):
     loadVoiceState(machine).then(
       (st) => {
         if (st.ready) play();
-        else tell(st.subscription ? VOICE_FAIL.noLogin : VOICE_FAIL.off);
+        else {
+          const { text, action } = voiceSetup(st);
+          toast(text, { tone: 'warning', action });
+        }
       },
       () => tell(VOICE_FAIL.broken),
     );

@@ -85,7 +85,6 @@ export type CLIStatus = {
   login: 'logged_in' | 'logged_out' | 'unknown';
 };
 
-export type ProxyScope = 'all' | 'claude' | 'codex';
 export type ProxyEntry = { scheme: 'http' | 'https' | 'socks5'; host: string; bridge: string | null };
 export type ProxySummary = { all: ProxyEntry | null; claude: ProxyEntry | null; codex: ProxyEntry | null };
 
@@ -142,14 +141,6 @@ export type Login = {
   expiresAt: number | null;
   error: string | null;
   status: AgentStatus | CLIStatus | null;
-};
-
-export type KeyCheck = {
-  provider: Provider;
-  present: boolean;
-  verdict: 'accepted' | 'rejected' | 'network' | 'absent';
-  status: number | null;
-  saved?: boolean;
 };
 
 export type Envelope = { v: 1; epk: string; nonce: string; ct: string };
@@ -301,11 +292,3 @@ export type Me = {
 };
 
 export type MachineCode = { code: string; expiresAt: string; profile: Profile; command: string };
-
-/** An event of a space's SSE stream (docs/hub/api.md, "Space events"). */
-export type SpaceEvent =
-  | { type: 'machine'; data: { machine: Machine } }
-  | { type: 'machineRemoved'; data: { machineId: string } }
-  | { type: 'job'; data: { machineId: string; job: Job } }
-  | { type: 'login'; data: { machineId: string; login: Login } }
-  | { type: 'members'; data: Record<string, never> };

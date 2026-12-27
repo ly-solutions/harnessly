@@ -52,7 +52,7 @@ type FleetMachine struct {
 	Tenant     string `json:"tenant"`
 	// Mine: the machine is the person's own (they added it, or it was assigned to them). The others are there because
 	// the person administers their space or organization: they open them on purpose, their chats never join the
-	// person's own list (docs/hub/machines.md, «Personal and administered machines»).
+	// person's own list (docs/hub/machine.md, «Personal and administered machines»).
 	Mine bool `json:"mine"`
 }
 

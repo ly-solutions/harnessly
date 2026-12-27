@@ -3,6 +3,7 @@
 // on its square, and a press asks the picture again. A picture opens full size on a click, where the person can mark
 // it: the marked picture goes into the field, and one that was the field's own attachment takes its place.
 import { createContext, useContext, useState } from 'react';
+import { useImageRetry } from '@/next/ui/use-image-retry';
 import Icon from '@/next/ui/icon';
 import ImageEditView from '@/next/features/image-edit/image-editor';
 import { useMarkupTarget } from '@/next/features/image-edit/to-composer';
@@ -61,11 +62,10 @@ const Viewer = ({ item, set, srcOf, onShow, inField }: IViewerProps) => {
 const AttachmentThumb = ({ item, className, inField = false }: IAttachmentThumbProps) => {
   const remoteSrc = useContext(AttachmentSrc);
   const srcOf = (one: IThumbAttachment) => one.preview ?? remoteSrc(one);
-  const [broken, setBroken] = useState(false);
-  const [round, setRound] = useState(0);
   const set = useContext(ThumbSet);
   const [viewing, setViewing] = useState<IThumbAttachment | null>(null);
   const picture = item.kind === 'image' ? srcOf(item) : null;
+  const { broken, round, fail, retry } = useImageRetry(picture);
   if (picture && broken)
     return (
       <button
@@ -76,8 +76,7 @@ const AttachmentThumb = ({ item, className, inField = false }: IAttachmentThumbP
         title={t('next.load.picture')}
         onClick={(event) => {
           event.stopPropagation();
-          setBroken(false);
-          setRound((n) => n + 1);
+          retry();
         }}
       >
         <Icon name="rotate-ccw" size="sm" />
@@ -102,7 +101,7 @@ const AttachmentThumb = ({ item, className, inField = false }: IAttachmentThumbP
           setViewing(item);
         }}
       >
-        <img key={round} src={src} alt="" loading="lazy" decoding="async" onError={() => setBroken(true)} />
+        <img key={round} src={src} alt="" loading="lazy" decoding="async" onError={fail} />
       </button>
       <Viewer item={viewing} set={set} srcOf={srcOf} onShow={setViewing} inField={inField} />
     </>

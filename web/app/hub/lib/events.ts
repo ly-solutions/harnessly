@@ -160,9 +160,6 @@ export interface FieldProblem {
   problem: string;
 }
 
-/** The scope of a token that only emits events. */
-export const EMIT_SCOPE = 'events:emit';
-
 /** The source of a system's events: "api:" and the name in the hub's alphabet. */
 export const apiSource = (name: string): string =>
   'api:' +

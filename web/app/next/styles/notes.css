@@ -33,26 +33,6 @@
 .hx-notesbar {
   transition: bottom 460ms var(--site-ease);
 }
-@keyframes hx-dl-pop-in {
-  from {
-    opacity: 0;
-    transform: translateY(-6px) scale(0.97);
-    filter: blur(4px);
-  }
-}
-@keyframes hx-dl-pop-out {
-  to {
-    opacity: 0;
-    transform: translateY(-4px) scale(0.98);
-    filter: blur(2px);
-  }
-}
-@keyframes hx-pin-in {
-  from {
-    opacity: 0;
-    transform: scale(0.4);
-  }
-}
 
 /* harnessly — аннотации: карточка с комментарием и прямыми правками элемента, пометки в документе, плашка «N аннотаций» в поле ввода */
 
@@ -478,152 +458,7 @@
   }
 }
 
-/* ── Документ: любой заголовок и абзац можно пометить, правки свойств видны сразу ── */
-.hx-annel {
-  position: relative;
-  border-radius: 10px;
-  background: var(--ann-bg, transparent);
-  opacity: var(--ann-o, 1);
-  outline: 1.5px solid transparent;
-  outline-offset: 5px;
-  transition:
-    background 220ms ease,
-    opacity 220ms ease,
-    outline-color 160ms ease,
-    padding 220ms var(--hx-ease-out),
-    margin 220ms var(--hx-ease-out);
-}
-.hx-annel[data-bg='true'] {
-  margin: 0 -12px 12px;
-  padding: 8px 12px;
-}
-.hx-annel[data-bg='true'] > :is(h1, h2, p) {
-  margin: 0;
-}
-.hx-annel .hx-tabdoc__title {
-  color: var(--ann-c, inherit);
-  font-size: var(--ann-fs, 32px);
-  font-weight: var(--ann-fw, 700);
-  line-height: 1.2;
-  transition:
-    color 200ms ease,
-    font-size 220ms var(--hx-ease-out);
-}
-.hx-annel .hx-tabdoc__h {
-  color: var(--ann-c, inherit);
-  font-size: var(--ann-fs, 18px);
-  font-weight: var(--ann-fw, 600);
-  line-height: 1.35;
-  transition:
-    color 200ms ease,
-    font-size 220ms var(--hx-ease-out);
-}
-.hx-annel .hx-tabdoc__p {
-  color: var(--ann-c, var(--hx-fg-2));
-  font-size: var(--ann-fs, 15px);
-  font-weight: var(--ann-fw, 400);
-  line-height: 1.6;
-  transition:
-    color 200ms ease,
-    font-size 220ms var(--hx-ease-out);
-}
-.hx-tabdoc[data-pick='true'] .hx-annel {
-  cursor: pointer;
-}
-.hx-tabdoc[data-pick='true'] .hx-annel:hover {
-  outline-color: color-mix(in srgb, var(--hx-accent) 70%, transparent);
-}
-.hx-tabdoc[data-pick='true'] .hx-annel::after {
-  content: attr(data-tag);
-  position: absolute;
-  top: -14px;
-  right: -4px;
-  padding: 1px 7px;
-  border-radius: 6px;
-  background: var(--hx-accent);
-  color: #fff;
-  font-family: var(--hx-font-mono);
-  font-size: 10px;
-  line-height: 16px;
-  opacity: 0;
-  transform: translateY(3px);
-  transition:
-    opacity 140ms ease,
-    transform 200ms var(--hx-ease-out);
-  pointer-events: none;
-}
-.hx-tabdoc[data-pick='true'] .hx-annel:hover::after {
-  opacity: 1;
-  transform: none;
-}
-.hx-annel[data-state='noted'] {
-  outline: 1.5px dashed color-mix(in srgb, var(--hx-accent) 60%, transparent);
-}
-.hx-annel[data-state='sel'] {
-  z-index: 6;
-  outline: 2px solid var(--hx-accent);
-}
-.hx-annel[data-state='sel']::after {
-  display: none;
-}
-.hx-annel .hx-note {
-  left: var(--nx);
-  top: calc(var(--ny) + 14px);
-  cursor: default;
-}
-
 /* ── Скриншот страницы: живой предпросмотр поверх блока ── */
-.hx-site__doc {
-  container-type: inline-size;
-}
-.hx-npin__patch {
-  position: absolute;
-  inset: 0;
-  border-radius: calc(var(--p-r) * 100cqw / var(--pw));
-  animation: hx-ann-patch 260ms ease backwards;
-}
-@keyframes hx-ann-patch {
-  from {
-    opacity: 0;
-  }
-}
-.hx-npin__patch[data-kind='btn'] {
-  background: var(--p-under);
-}
-.hx-npin__patch[data-kind='btn'] .hx-npin__ptext {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  border-radius: inherit;
-  background: var(--p-bg);
-  color: var(--p-c);
-  font-size: calc(var(--p-fs) * 100cqw / var(--pw));
-  font-weight: var(--p-fw);
-  opacity: var(--p-o);
-  transition:
-    background 200ms ease,
-    color 200ms ease,
-    opacity 200ms ease;
-}
-.hx-npin__patch:is([data-kind='box'], [data-kind='box-tint'])::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: var(--hx-bg-app);
-  opacity: calc(1 - var(--p-o));
-  transition: opacity 200ms ease;
-}
-.hx-npin__patch[data-kind='box-tint']::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: var(--p-bg);
-  opacity: 0.38;
-  transition: background 200ms ease;
-}
 
 /* ── Плашка «N аннотаций» в поле ввода и список над полем ── */
 .hx-anns {
@@ -718,20 +553,7 @@
   animation: hx-anns-out 200ms cubic-bezier(0.4, 0, 1, 1) both;
   pointer-events: none;
 }
-@keyframes hx-anns-in {
-  from {
-    opacity: 0;
-    transform: translateY(8px) scale(0.97);
-    filter: blur(4px);
-  }
-}
-@keyframes hx-anns-out {
-  to {
-    opacity: 0;
-    transform: translateY(6px) scale(0.98);
-    filter: blur(2px);
-  }
-}
+
 .hx-anns__item {
   display: grid;
   grid-template-columns: 56px minmax(0, 1fr) auto;
@@ -889,18 +711,12 @@
   .hx-ann__prop {
     grid-template-columns: 100px minmax(0, 1fr);
   }
-  .hx-annel .hx-note.hx-ann {
-    left: -8px;
-    width: calc(100% + 16px);
-    max-width: 344px;
-  }
   .hx-anns__list {
     left: -4px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
   .hx-ann__props,
-  .hx-annel,
   .hx-anns__list,
   .hx-anns__item {
     transition: none;

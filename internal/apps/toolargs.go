@@ -3,6 +3,7 @@ package apps
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"sort"
@@ -113,11 +114,7 @@ func argIssues(schema, args json.RawMessage) []string {
 			issues = append(issues, n+" is required")
 		}
 	}
-	names := make([]string, 0, len(got))
-	for n := range got {
-		names = append(names, n)
-	}
-	sort.Strings(names)
+	names := slices.Sorted(maps.Keys(got))
 	closed := s.Additional == false
 	for _, n := range names {
 		p, known := s.Properties[n]

@@ -12,7 +12,9 @@ import (
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/filestore"
+	"github.com/ly-solutions/harnessly/internal/hub/httpx"
 	"github.com/ly-solutions/harnessly/internal/hub/store"
+	"github.com/ly-solutions/harnessly/internal/thumbnail"
 	"github.com/ly-solutions/harnessly/internal/wire"
 )
 
@@ -144,7 +146,8 @@ func (s *Service) libraryRoute(w http.ResponseWriter, r *http.Request, u store.U
 		return err
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, out)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	httpx.WriteJSONFor(w, r, http.StatusOK, out)
 	return nil
 }
 
@@ -478,6 +481,9 @@ func (s *Service) coverRoute(w http.ResponseWriter, r *http.Request, u store.Use
 	}
 	if len(b) == 0 {
 		return fail("not_found", "Обложки нет")
+	}
+	if r.URL.Query().Get("preview") == "small" {
+		b = thumbnail.Small(b)
 	}
 	w.Header().Set("Content-Type", "image/jpeg")
 	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")

@@ -1,6 +1,5 @@
 {
   "next.assistant.title": "Assistant",
-  "next.assistant.empty": "Say what to do — the assistant will start chats and keep an eye on them",
   "next.assistant.chats": "Chats",
   "next.assistant.newChat": "New chat",
   "next.assistant.untitled": "New chat",
@@ -26,9 +25,9 @@
   "next.assistant.suggestions": "Suggestions",
   "next.assistant.newChatDraft": "Start a new chat: ",
   "next.assistant.chatsEmpty": "No chats yet. Ask the assistant to start one.",
-  "next.assistant.mark": "Assistant",
   "next.assistant.unsent": "Could not send. Your text is still in the field, try again.",
   "next.assistant.offline": "No connection to the machine, showing the latest known.",
   "next.assistant.loadFailed": "Could not load the talk.",
-  "next.assistant.retry": "Try again"
+  "next.assistant.retry": "Try again",
+  "next.assistant.newChatFailed": "A new chat could not be opened."
 }

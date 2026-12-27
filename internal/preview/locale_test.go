@@ -23,7 +23,7 @@ func TestEnglishPreviewPages(t *testing.T) {
 	u, _ := weburl.Parse("https://stand.example/app")
 	pages := map[string]string{
 		"status":  statusPage(502, "x"),
-		"offer":   offerPage(u, "https://host.example", "nonce"),
+		"offer":   offerPage(u, "https://host.example", "nonce", ""),
 		"sign-in": signInPage("https://stand.example/login", "https://host.example", "nonce"),
 		"failed":  failedPage(504, "stand.example did not respond in time", "https://host.example", "nonce"),
 	}

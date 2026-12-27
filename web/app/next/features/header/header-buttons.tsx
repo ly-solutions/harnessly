@@ -22,6 +22,7 @@ export interface IHeaderBackground {
 }
 
 export interface IHeaderToggle {
+  project?: boolean;
   open: boolean;
   onToggle: () => void;
 }
@@ -41,12 +42,12 @@ export const TerminalButton = ({ terminal }: { terminal: IHeaderToggle }) => (
     type="button"
     className="hx-head-btn hx-tipped hx-header__term"
     aria-pressed={terminal.open}
-    aria-label={t('next.term.label')}
+    aria-label={t(terminal.project ? 'next.term.project' : 'next.term.label')}
     onClick={terminal.onToggle}
   >
     <Icon name="square-terminal" size="sm" />
     <span className="hx-tip" data-pos="below" data-align="end">
-      {t('next.term.label')}
+      {t(terminal.project ? 'next.term.project' : 'next.term.label')}
       <kbd>⌃</kbd>
       <kbd>`</kbd>
     </span>

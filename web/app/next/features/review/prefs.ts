@@ -1,6 +1,7 @@
 // The review screen's view settings this browser remembers: two columns or one, and whether whitespace counts.
 import { useSyncExternalStore } from 'react';
 import { DIFF_LAYOUT, type TDiffLayout } from '@/next/features/pane/editor/diff-view';
+import { followStorage } from '@/next/core/pref-write';
 
 export interface IReviewPrefs {
   layout: TDiffLayout;
@@ -61,3 +62,11 @@ const subscribe = (listener: () => void) => {
 };
 
 export const useReviewPrefs = (): IReviewPrefs => useSyncExternalStore(subscribe, read, () => DEFAULT_PREFS);
+
+followStorage(
+  (key) => key === KEY,
+  () => {
+    current = null;
+    for (const listener of [...listeners]) listener();
+  },
+);

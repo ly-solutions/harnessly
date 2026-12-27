@@ -310,10 +310,9 @@ again; a hub's runtime counts the terminal as off until it has been told). While
 - **Claude's and Codex's own shell mode.** A message that starts with `!` (spaces and invisible characters in front do not
   hide it) is a command to the agent's shell mode, run without asking. It is refused as a message, as a queued message
   (also one queued before the terminal was switched off) and as «send now».
-- **Approving a tool call or a plan.** `POST /api/v2/cmd/decide` is refused by the filter, and so is a key of the menu
-  mirror (`/api/platform/commands/screen`) while the agent's screen asks to approve something. An agent that asks to run
-  a command and is told yes has run it, which is what a terminal is. A message that makes the agent ask is not refused,
-  the question just stays open for the owner at the machine.
+- **Approving a tool call or a plan.** `POST /api/v2/cmd/decide` is refused by the filter. An agent
+  that asks to run a command and is told yes has run it, which is what a terminal is. A message that makes the agent ask
+  is not refused, the question just stays open for the owner at the machine.
 
 **`terminal = false` is not a boundary against running code while the agents run in a permissive mode.** An agent started
 with its permission checks off (Claude's `--dangerously-skip-permissions` or `bypassPermissions` mode, Codex's `--yolo`)

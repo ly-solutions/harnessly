@@ -18,6 +18,8 @@ covers:
   - 'internal/routinetools/watchers.go'
   - 'internal/hub/dot/watchers*.go'
   - 'internal/hlcli/dot_watch.go'
+  - 'internal/agentskills/agentskills.go'
+  - 'skills/upstream/agent-skills/plugins/harnessly/skills/watchers/**'
 prompt: |-
   Я спросил в рабочем чате, кто берёт релиз в пятницу. Скажи, когда кто-то ответит.
 variants:

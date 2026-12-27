@@ -113,7 +113,7 @@
   padding-inline-start: 6px;
   border-inline-start: 1px solid var(--cm-hl);
 }
-@keyframes hx-sub-in {
+@keyframes hx-bar-sub-in {
   from {
     opacity: 0;
     transform: translateY(-6px);

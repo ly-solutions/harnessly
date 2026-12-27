@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"time"
+
+	"github.com/ly-solutions/harnessly/internal/locale"
 )
 
 // LiveDir is where, under the runtime's data folder, a chat with a voice call on is marked: one empty file named by
@@ -79,14 +81,15 @@ func (in HookInput) Command() string {
 func Answer(raw []byte, codex bool) []byte {
 	var in HookInput
 	// While a call is on, a call the hook could not read (no input, cut short, not JSON) is asked about, not let go.
-	v := Verdict{Class: External, What: "вызов, который не разобрать"}
+	v := Verdict{Class: External, What: locale.Pick("a call that cannot be read", "вызов, который не разобрать")}
 	if json.Unmarshal(raw, &in) == nil && in.ToolName != "" {
 		v = Classify(in.ToolName, in.Command())
 	}
 	if v.Class != External {
 		return nil
 	}
-	decision, reason := "ask", "Разговор голосом: это действие уходит наружу ("+v.What+"), нужно «да» человека."
+	decision, reason := "ask", locale.Pick("A voice call is on: this reaches outside ("+v.What+") and needs the person's yes.",
+		"Разговор голосом: это действие уходит наружу ("+v.What+"), нужно «да» человека.")
 	if codex {
 		decision = "deny"
 		reason = "The person is talking to this chat by voice, and this call reaches outside (" + v.What + "). " +

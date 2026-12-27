@@ -26,7 +26,6 @@ func TestRunStageOfEveryTrigger(t *testing.T) {
 		{WorkerRun{TriggerKind: triggerWatchReview}, StageWatch},
 		{WorkerRun{TriggerKind: TriggerWake}, StageCase},
 		{WorkerRun{TriggerKind: TriggerUserReply}, StageReply},
-		{WorkerRun{TriggerKind: triggerDraftRewrite}, StageReply},
 		{WorkerRun{TriggerKind: TriggerScout}, StageUpkeep},
 		{WorkerRun{TriggerKind: triggerRoutine}, StageUpkeep},
 		{WorkerRun{ID: replayWorkerPrefix + "x", TriggerKind: "other"}, StageReplay},
@@ -143,9 +142,9 @@ func TestRunCostFromTheReportThenFromUsageCalls(t *testing.T) {
 		t.Fatal(err)
 	}
 	cost := 0.0400
-	s.recordRunCost(ctx, sortRun.ID, &cost, "sess-sort")
-	s.recordRunCost(ctx, wake.ID, nil, "sess-wake")
-	s.recordRunCost(ctx, old.ID, nil, "") // an old machine: nothing to record
+	s.recordRunCostWithTelemetry(ctx, sortRun.ID, &cost, "sess-sort", "", "")
+	s.recordRunCostWithTelemetry(ctx, wake.ID, nil, "sess-wake", "", "")
+	s.recordRunCostWithTelemetry(ctx, old.ID, nil, "", "", "") // an old machine: nothing to record
 	got := costRows(t, s, "user_id = ?", "u1")
 	if len(got) != 2 || got[costRunPref+sortRun.ID][2] != 40000 || got[costRunPref+wake.ID][2] != 0 {
 		t.Fatalf("rows %v", got)
@@ -166,7 +165,7 @@ func TestRunCostFromTheReportThenFromUsageCalls(t *testing.T) {
 		t.Fatalf("sorting after usage %v", r)
 	}
 	// A late report does not overwrite what usage_calls priced.
-	s.recordRunCost(ctx, sortRun.ID, &cost, "sess-sort")
+	s.recordRunCostWithTelemetry(ctx, sortRun.ID, &cost, "sess-sort", "", "")
 	if r := costRows(t, s, "id = ?", costRunPref+sortRun.ID)[costRunPref+sortRun.ID]; r[2] != 42000 {
 		t.Fatalf("usage row overwritten: %v", r)
 	}

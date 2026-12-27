@@ -322,6 +322,9 @@ func (s *Service) place(ctx context.Context, c connRow, exclude []string, count 
 		}
 	}
 	rows.Close()
+	if rows.Err() != nil {
+		return "", "the owner's machines are not read"
+	}
 	var cands []string
 	for _, id := range ids {
 		if slices.Contains(exclude, id) {

@@ -33,7 +33,7 @@ func effectsOf(t *testing.T, slide string) []effectOn {
 	for _, s := range shapeOf.FindAllString(slide, -1) {
 		id := regexp.MustCompile(`<p:cNvPr id="(\d+)" name="([^"]*)"`).FindStringSubmatch(s)
 		names[id[1]] = id[2]
-		if words := linesOf(s); len(words) > 0 {
+		if words := linesOf(s); len(words) > 0 && words[0] != "" {
 			names[id[1]] = words[0]
 		}
 	}

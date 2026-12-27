@@ -12,7 +12,7 @@ import {
   type IFleetMachine,
 } from '@/next/features/settings/peers';
 import { Group, Note, SegRow, SetButton, Spin, SwitchRow } from '@/next/features/settings/rows';
-import { t } from '@/next/i18n';
+import { locale, t } from '@/next/i18n';
 import { formatAgo } from '@/next/i18n/format';
 import Icon from '@/next/ui/icon';
 import LoadFailed from '@/next/ui/load-failed';
@@ -122,7 +122,7 @@ const PeersSection = ({ view, failed = null, fleet, now, busy, onChange, onDecid
                 </div>
                 <div className="hx-peers-log__text">{h.text}</div>
                 <div className="hx-peers-log__why">
-                  {t('next.settings.peers.heldUntil', { when: new Date(h.expires).toLocaleString() })}
+                  {t('next.settings.peers.heldUntil', { when: new Date(h.expires).toLocaleString(locale()) })}
                 </div>
                 <div className="hx-peers-set__add">
                   <SetButton

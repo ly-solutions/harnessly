@@ -417,11 +417,6 @@
 .hx-ltip__big--out {
   color: var(--hx-danger, #e5484d);
 }
-.hx-ltip__sub {
-  font-size: 11.5px;
-  opacity: 0.55;
-  margin-top: -6px;
-}
 .hx-ltip__top {
   display: flex;
   justify-content: space-between;
@@ -884,12 +879,6 @@
 .hx-perm__hint[data-pending='true'] {
   color: var(--hx-accent);
 }
-.hx-pk__scope {
-  margin: 0 6px 4px;
-  font-size: 11px;
-  line-height: 14px;
-  color: var(--hx-fg-3);
-}
 
 /* Effort pill slider (Sinopia board #141): stretchy purple pill with cross-fading text, soft accent-soft fill, stop dots */
 .hx-esl {
@@ -1259,15 +1248,6 @@
 }
 
 /* Limits footer inside main pane */
-.hx-picker__limits {
-  padding: 6px 8px 4px;
-}
-.hx-picker__limits .hx-gauge {
-  padding: 4px 0;
-}
-.hx-picker__limits .hx-lim__others li {
-  gap: 10px;
-}
 
 @media (max-width: 900px) {
   .hx-pk__row {

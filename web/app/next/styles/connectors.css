@@ -166,13 +166,6 @@
     flex-direction: column;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .hx-cx-card__head,
-  .hx-cx-card__chev,
-  .hx-cx-choice {
-    transition: none;
-  }
-}
 
 /* The card of an action an agent proposes: every argument as it will be used. */
 .hx-cx-args {

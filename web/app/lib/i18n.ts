@@ -3,9 +3,9 @@
 // can be worked on separately. Keys are `<namespace>.<component>.<name>`; a missing Russian text falls back to the
 // English one, a missing English text to the key itself.
 //
-//   t('timeline.toolGroup.oneError')                       → "1 with an error"
-//   t('timeline.toolGroup.errors', { n: 3 })                → "{n} with an error" with {n} filled in
-//   plural(3, 'timeline.toolGroup.actions')                 → picks one/few/many/other by the language's plural rules
+//   t(key)               → the text
+//   t(key, { n: 3 })     → the text with {n} filled in
+//   plural(3, key)       → picks one/few/many/other by the language's plural rules
 import { appConfig } from '@/platform/config';
 import type { TLanguage } from '@/platform/languages';
 

@@ -10,10 +10,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -766,12 +768,7 @@ func kitRoot(manifest []byte) string {
 	if json.Unmarshal(manifest, &all) != nil {
 		return ""
 	}
-	names := make([]string, 0, len(all))
-	for name := range all {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	for _, name := range names {
+	for _, name := range slices.Sorted(maps.Keys(all)) {
 		var own struct {
 			ID      string `json:"id"`
 			Version string `json:"version"`
@@ -801,12 +798,7 @@ func kitTokenPrefix(manifest []byte) string {
 	if json.Unmarshal(manifest, &all) != nil {
 		return ""
 	}
-	names := make([]string, 0, len(all))
-	for name := range all {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	for _, name := range names {
+	for _, name := range slices.Sorted(maps.Keys(all)) {
 		var own struct {
 			ID          string `json:"id"`
 			Version     string `json:"version"`
@@ -825,12 +817,7 @@ func kitPackageStrict(manifest []byte) (string, bool) {
 	if json.Unmarshal(manifest, &all) != nil {
 		return "", false
 	}
-	names := make([]string, 0, len(all))
-	for name := range all {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	for _, name := range names {
+	for _, name := range slices.Sorted(maps.Keys(all)) {
 		var own struct {
 			ID      string `json:"id"`
 			Version string `json:"version"`
@@ -869,12 +856,7 @@ func kitReact(manifest []byte) string {
 	if json.Unmarshal(manifest, &all) != nil {
 		return ""
 	}
-	names := make([]string, 0, len(all))
-	for name := range all {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	for _, name := range names {
+	for _, name := range slices.Sorted(maps.Keys(all)) {
 		var own struct {
 			ID      string `json:"id"`
 			Version string `json:"version"`

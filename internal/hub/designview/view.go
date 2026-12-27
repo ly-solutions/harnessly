@@ -498,7 +498,10 @@ func (v *View) evictLocked() {
 		project := parts[2]
 		safego.Go("designview prune", func() {
 			<-s.ready
-			_ = os.RemoveAll(filepath.Join(s.base, project))
+			v.mu.Lock()
+			gone := retire(filepath.Join(s.base, project), v.snaps[old] != nil)
+			v.mu.Unlock()
+			_ = os.RemoveAll(gone)
 			if entries, err := os.ReadDir(s.base); err == nil && len(entries) == 0 {
 				_ = os.Remove(s.base)
 			}

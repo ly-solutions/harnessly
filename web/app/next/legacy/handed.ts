@@ -2,6 +2,8 @@
 // and a document or a board that an app shows (one document never stands in two views of the pane).
 import type { TPaneTabKind } from '@/lib/hl-pane-tabs';
 
+export { OPEN_PANE_TAB_EVENT, type IPaneTabRequest } from '@/lib/hl-pane-tabs';
+
 /** Legacy's tabs the new pane has tools of its own for: what Legacy's pane gets for them is handed over. */
 const HANDED: ReadonlySet<TPaneTabKind> = new Set(['browser', 'plan', 'side-chat']);
 

@@ -4,6 +4,7 @@
 // the slot meanwhile (another preview, another window) or its cookie nearing its end opens it anew on the next switch.
 import { useMe, personKey } from '@/next/stores/me';
 import { useEditLease } from '@/next/features/designly/use-edit-lease';
+import { useDataSaver } from '@/next/core/net/data-saver';
 import { preloadDesign } from '@/next/features/designly/offline-download';
 import OfflineDesign from '@/next/features/designly/offline-design';
 import { useOffline } from '@/next/offline/net';
@@ -99,6 +100,7 @@ import {
   type ISinopiaActions,
   type ISinopiaBoard,
 } from '@/next/features/app-views/sinopia/page-tools';
+import { writeClipboard } from '@/next/core/clipboard';
 
 /** The slot the open design's page lives in; «open outside» takes the next one so the two do not fight. */
 
@@ -660,12 +662,13 @@ const DesignlySiteInner = ({
     setAttempt((n) => n + 1);
     setReloadKey((n) => n + 1);
   });
+  const saving = useDataSaver();
   const offlineTitle = project?.design.kind === 'scene3d' ? undefined : project?.design.title;
   useEffect(() => {
-    if (!granted || storeRev === null || offlineTitle === undefined || snapshot !== null) return;
+    if (saving || !granted || storeRev === null || offlineTitle === undefined || snapshot !== null) return;
     const timer = setTimeout(() => preloadDesign(machine, id, offlineTitle, storeRev), 5000);
     return () => clearTimeout(timer);
-  }, [granted, storeRev, offlineTitle, snapshot, machine, id]);
+  }, [saving, granted, storeRev, offlineTitle, snapshot, machine, id]);
   const needSlot = !viewing || storeAt.k === STORE_AT.none;
   // The store has nothing of a project that is open from its machine: the machine is asked to put it there at once,
   // so the next look reads the hub.
@@ -816,8 +819,7 @@ const DesignlySiteInner = ({
       toast(t('next.access.claimBeforeCopy'), { tone: 'error' });
       return;
     }
-    navigator.clipboard
-      ?.writeText(shareUrl)
+    writeClipboard(shareUrl)
       .then(() => toast(t('next.site.linkCopied')))
       .catch((failure: Error) =>
         toast(t('next.site.copyFailed'), { tone: 'error', description: failure.message }),
@@ -1137,8 +1139,6 @@ const DesignlySiteInner = ({
         machine={machine}
         id={id}
         info={kitInfo}
-        origin={slotOrigin}
-        page={path}
         mayEdit={mayEdit}
         onOpenProject={(other) => goTo({ kind: ROUTE.site, id: other })}
         onOpenKit={(kit) => goTo({ kind: ROUTE.kit, id: kit, version: KIT_DRAFT_VERSION })}

@@ -42,7 +42,7 @@ func TestEnglishEditorAndPreviewRefusals(t *testing.T) {
 			t.Errorf("read %q: %v, want %q", rel, err, want)
 		}
 	}
-	if _, err := WriteProjectFile(root, "hello.txt", "x", "stale-revision", false); err == nil || cyrillic.MatchString(err.Text) {
+	if _, err := SaveProjectFile(root, "hello.txt", "x", "stale-revision"); err == nil || cyrillic.MatchString(err.Text) {
 		t.Errorf("write: %v", err)
 	}
 

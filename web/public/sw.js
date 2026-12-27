@@ -235,10 +235,8 @@ self.addEventListener('push', (event) => {
         const focused = (await windows()).find(
           (c) => isTop(c) && c.focused && c.visibilityState === 'visible',
         );
-        if (focused) {
-          focused.postMessage({ type: 'hl:push-message', message });
-          return;
-        }
+        // The page tells of a chat itself (next/bindings/notices.ts); of anything else it knows nothing.
+        if (focused && message.tabId) return;
       }
       const quiet = message.kind === 'settled';
       const actions = Array.isArray(message.actions)

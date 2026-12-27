@@ -165,7 +165,8 @@ func TestLaunchSliceStartsAConversation(t *testing.T) {
 		t.Fatalf("the layout does not hold the tab: %s", jsvalue.Stringify(tab, ""))
 	}
 
-	// A tmux reset resumes the agent that was working, here: the tab's session is made again and the resume line typed.
+	// A start after a restart resumes the agent that was working: the tab's session is made again and the resume line
+	// typed.
 	const sid = "425055ec-bbc8-4e3c-87d0-36fa74c1cccb"
 	if err := c.store.UpdateTabAgentSessionID(info.TmuxSession, "claude", sid); err != nil {
 		t.Fatal(err)
@@ -173,11 +174,9 @@ func TestLaunchSliceStartsAConversation(t *testing.T) {
 	if err := c.store.UpdateTabCliStatus(info.TmuxSession, "busy", nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	req, _ := http.NewRequest("POST", srv.URL+"/api/tmux/reset", nil)
-	req.Header.Set("x-test-token", "tok")
-	if res, err := http.DefaultClient.Do(req); err != nil || res.StatusCode != 200 {
-		t.Fatalf("reset: %v %v", res, err)
-	}
+	c.launcher.RememberStartStates()
+	tm.KillSession(info.TmuxSession)
+	ag.AutoResume()
 	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
 		screen, _ = tm.Capture(info.TmuxSession)
 		if strings.Contains(paneText(screen), paneText("fake agent started: --resume "+sid)) {
@@ -188,7 +187,7 @@ func TestLaunchSliceStartsAConversation(t *testing.T) {
 	screen, _ = tm.Capture(info.TmuxSession)
 	if flat := paneText(screen); !strings.Contains(flat, paneText(`exec env DISABLE_AUTOUPDATER=1 CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1 '\''`+agentBin+`'\'' --resume `+sid+" --settings")) ||
 		!strings.Contains(flat, paneText("fake agent started: --resume "+sid)) || !strings.Contains(flat, paneText("key=[it's secret]")) {
-		t.Fatalf("the reset did not resume the agent:\n%s", screen)
+		t.Fatalf("the restart did not resume the agent:\n%s", screen)
 	}
 
 	route := platformAPI + "/conversations/opus-first"

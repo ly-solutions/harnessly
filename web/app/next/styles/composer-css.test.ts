@@ -70,3 +70,14 @@ describe('the context ring', () => {
     expect(rule).not.toMatch(/border|padding/);
   });
 });
+
+it('lets a suggestion use the full line on both pointer and touch layouts', () => {
+  const hints = css.slice(
+    css.indexOf('.hx-composer__field[data-next='),
+    css.indexOf('@keyframes hx-composer-next'),
+  );
+  expect(hints).toContain('overflow-wrap: anywhere');
+  expect(hints).toContain('white-space: pre-wrap');
+  expect(hints).toContain('overflow-y: auto');
+  expect(hints).not.toMatch(/line-clamp|text-overflow|overflow: hidden/);
+});

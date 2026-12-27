@@ -3,9 +3,11 @@ package formats
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -292,12 +294,7 @@ func readComponentManifest(raw []byte, comps map[string]*sbComponent, order *[]s
 		}
 		if len(props) > 0 {
 			c.Props = nil
-			names := make([]string, 0, len(props))
-			for k := range props {
-				names = append(names, k)
-			}
-			sort.Strings(names)
-			for _, k := range names {
+			for _, k := range slices.Sorted(maps.Keys(props)) {
 				if p, ok := propFromArgType(k, props[k]); ok {
 					c.Props = append(c.Props, p)
 				}
@@ -727,12 +724,7 @@ func cardOf(id, namespace string, c *sbComponent, props []designkit.Prop, sample
 func exampleMarkup(ns, id string, sample map[string]any) string {
 	var attrs []string
 	inner := ""
-	keys := make([]string, 0, len(sample))
-	for k := range sample {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
+	for _, k := range slices.Sorted(maps.Keys(sample)) {
 		switch v := sample[k].(type) {
 		case string:
 			if k == "children" {

@@ -3,7 +3,9 @@ package usagefeed
 import (
 	"crypto/sha256"
 	"fmt"
+	"maps"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -236,11 +238,7 @@ func percentile(xs []float64, p float64) float64 {
 // last written. A session with no keys has the signature it had before keys existed, so only sessions that have some are
 // written once more.
 func signature(v map[string]float64, mrKeys []string, extra ...string) string {
-	keys := make([]string, 0, len(v))
-	for k := range v {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
+	keys := slices.Sorted(maps.Keys(v))
 	var b strings.Builder
 	for _, k := range keys {
 		fmt.Fprintf(&b, "%s=%g;", k, v[k])

@@ -662,7 +662,7 @@
   color: var(--hx-toast-warn-icon);
 }
 /* A view of its own (slot-body.tsx SlotView): plain layout and buttons, drawn with the plate's tokens and this kit
-   only — the app's own styles never reach it (docs/build-apps/11-notices.md lists them). */
+   only — the app's own styles never reach it (docs/build-apps/12-notices.md lists them). */
 .hx-sn__view {
   --ink-bg: var(--hx-toast-bg);
   --ink-fg: var(--hx-toast-fg);

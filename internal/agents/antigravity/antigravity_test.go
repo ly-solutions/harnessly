@@ -185,20 +185,6 @@ func TestProcessAndResume(t *testing.T) {
 	}
 }
 
-func TestModelsBounded(t *testing.T) {
-	for _, input := range []string{`[{"id":"gemini-3-pro","label":"Gemini 3 Pro"}]`, `{"models":[{"id":"gemini-3-pro","name":"Gemini 3 Pro"}]}`, "gemini-3-pro  Gemini 3 Pro\n"} {
-		models, err := ParseModels([]byte(input))
-		if err != nil || len(models) != 1 || models[0].Label != "Gemini 3 Pro" {
-			t.Fatalf("%+v %v", models, err)
-		}
-	}
-	for _, input := range []string{"", `[{"id":"bad;command"}]`, strings.Repeat("x", MaxModelsOutput+1)} {
-		if _, err := ParseModels([]byte(input)); err == nil {
-			t.Fatal("invalid listing accepted")
-		}
-	}
-}
-
 func TestNativeSnapshotDoesNotFinishOnStepDone(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

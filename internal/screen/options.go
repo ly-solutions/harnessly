@@ -338,22 +338,6 @@ func ParsePermissionOptions(pane string) Options {
 // HasPermissionPrompt: the pane shows a permission prompt.
 func HasPermissionPrompt(pane string) bool { return len(ParsePermissionOptions(pane).Options) > 0 }
 
-// PromptOptions is what the permission-options route answers for a pane.
-type PromptOptions struct {
-	Options
-	// BypassPrompt: the pane is Claude's "Bypass Permissions" warning.
-	BypassPrompt bool `json:"isBypassPrompt,omitempty"`
-}
-
-// ReadPromptOptions is a permission prompt when there is one, otherwise any choice menu.
-func ReadPromptOptions(pane string) PromptOptions {
-	parsed := ParsePermissionOptions(pane)
-	if len(parsed.Options) == 0 {
-		parsed = ParseChoiceOptions(pane)
-	}
-	return PromptOptions{Options: parsed, BypassPrompt: strings.Contains(pane, "Bypass Permissions")}
-}
-
 var (
 	planIndicatorRE = re(`^` + sp + `*(?:[❯›>]` + sp + `+)?(?:\d+\.` + sp + `+)?(` + dot + `+)$`)
 	planMarkerRE    = re(`^` + sp + `*[❯›>]`)

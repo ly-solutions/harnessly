@@ -4,8 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
-	"sort"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -132,12 +133,7 @@ func TestQuestionQueueEval(t *testing.T) {
 			failures = append(failures, fmt.Sprintf("%s/%d: %s", v.Scenario, i, strings.Join(bad, "; ")))
 		}
 	}
-	var names []string
-	for n := range total {
-		names = append(names, n)
-	}
-	sort.Strings(names)
-	for _, n := range names {
+	for _, n := range slices.Sorted(maps.Keys(total)) {
 		t.Logf("%-22s %d/%d", n, pass[n], total[n])
 	}
 	for i, f := range failures {

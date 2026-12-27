@@ -28,7 +28,7 @@ type goldenRequest struct {
 	Answer        string
 }
 
-// sequentialIDs is testdata/gen/stub-nanoid.mjs: id0001, id0002, …
+// sequentialIDs gives the ids the goldens were recorded with: id0001, id0002, …
 func sequentialIDs() func() string {
 	n := 0
 	return func() string {
@@ -38,7 +38,7 @@ func sequentialIDs() func() string {
 	}
 }
 
-// The requests of testdata/gen/gen.mjs, answered by the previous runtime's own dispatcher and handlers
+// The requests of testdata/golden.json, answered by the previous runtime's own dispatcher and handlers
 // (testdata/golden.json), must be answered alike: status, the headers a caller acts on, body, and the files left.
 func TestGoldenAgainstPreviousRuntime(t *testing.T) {
 	raw, err := os.ReadFile("testdata/golden.json")
@@ -80,7 +80,7 @@ func TestGoldenAgainstPreviousRuntime(t *testing.T) {
 	d := &Deps{
 		Store: store, Tmux: tm, Sync: sy,
 		Intents: paneintents.New(filepath.Join(data, "pane-intents.json"), nil, false),
-		Panel:   panel.NewBridge(publish, sy.ClientCount), Vault: vault.NewBridge(publish, sy.ClientCount),
+		Panel:   panel.NewLimiter(), Vault: vault.NewBridge(publish, sy.ClientCount),
 		Session: func(r *http.Request) bool {
 			c, err := r.Cookie("session-token")
 			return err == nil && c.Value == "good"

@@ -8,8 +8,8 @@ title = "harnessly"
 [extend]
 useDefault = true
 
-# The preview and share golden tests mint and verify JWTs signed with fixture secrets the generators set
-# (testdata/gen: "s3cret-for-golden" and friends); the goldens record those tokens. They grant nothing anywhere.
+# The preview and share golden tests mint and verify JWTs signed with fixture secrets the recordings set
+# ("s3cret-for-golden" and friends); the goldens record those tokens. They grant nothing anywhere.
 # generic-api-key is listed too because it also fires on such a JWT (or its first characters) under a "token" key.
 [[allowlists]]
 description = "JWT fixtures in the preview and share goldens"
@@ -23,7 +23,7 @@ regexes = ['''^eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]*)?$''']
 # - BTBZMqHH6r4Tts7J_aSIgg and kyrL1jIIOHEzg3sM2ZWRHDRB62YACZhhSlknJ672kSs are the auth secret and shared secret of the
 #   published Web Push encryption example in RFC 8291 section 5;
 # - 0123456789abcdef x4 is the hook token of the hooksetup tests;
-# - s3cret-for-golden and k3y-Fixture-7781 are the fixture secrets the golden generators feed the old runtime;
+# - s3cret-for-golden and k3y-Fixture-7781 are the fixture secrets the goldens were recorded with;
 # - 13b2048f...71ff55 is the asset cache key the preview golden derives from fixture inputs (a hash, not a secret).
 # - glpat-abcdefgh12345678 is the made-up GitLab token the agent config tests copy between files (too short for a real
 #   one), tok_12345678 the made-up Designly invite token of the page's tests.

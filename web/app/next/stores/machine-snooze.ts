@@ -3,6 +3,7 @@
 // shared by every window of the app here: the cluster keeps no «read» of the person a machine's card could use, so
 // another device of the same person asks again once.
 import { useSyncExternalStore } from 'react';
+import { followStorage } from '@/next/core/pref-write';
 
 /** How long «Не сейчас» keeps a machine's card away while what it says holds. */
 export const SNOOZE_MS = 6 * 60 * 60_000;
@@ -106,17 +107,18 @@ export const snoozeMachine = (machine: string, level: string, now: number = Date
 
 const subscribe = (listener: () => void) => {
   listeners.add(listener);
-  const onStorage = (event: StorageEvent) => {
-    if (event.key !== key()) return;
-    current = null;
-    listener();
-  };
-  window.addEventListener('storage', onStorage);
   return () => {
     listeners.delete(listener);
-    window.removeEventListener('storage', onStorage);
   };
 };
 
 export const useMachineSnoozes = (): TSnoozes =>
   useSyncExternalStore(subscribe, snoozesSnapshot, () => EMPTY);
+
+followStorage(
+  (written) => written === key(),
+  () => {
+    current = null;
+    for (const listener of [...listeners]) listener();
+  },
+);

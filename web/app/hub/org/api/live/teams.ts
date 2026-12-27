@@ -289,8 +289,6 @@ export const buildTeamsView = (input: TeamsInput): TeamsView => {
       createTeam: scope.kind !== 'team' && manageable,
       invite: scope.kind !== 'team' && manageable,
     },
-    // The hub has no machines-per-person limit, shared accounts or secrets per team.
-    supports: { teamExtras: false },
     spendKnown: spend !== null,
   };
 };
@@ -426,24 +424,6 @@ export const liveTeams = (): TeamsApi => {
       } else {
         await http.put(orgPath(org, '/limits'), moneyRule(target, person, amount, input.currency));
       }
-      return load(org, slug);
-    },
-    setRuleAmount: async (org, slug, ruleId, amount) => {
-      const input = await read(org, slug);
-      const rule = input.rules.find((r) => r.id === ruleId);
-      if (!rule) throw new OrgApiError('not_found', 'Такого лимита нет');
-      const body: PutLimitRequest = {
-        scope: rule.scope,
-        userId: rule.userId,
-        accountId: rule.accountId,
-        modelPattern: rule.modelPattern,
-        forbid: rule.forbid,
-        period: rule.period,
-        unit: rule.unit,
-        amount: toUsd(amount, input.currency),
-        warnPct: rule.warnPct,
-      };
-      await http.put(orgPath(org, '/limits'), body);
       return load(org, slug);
     },
     setRole: async (org, slug, personId, role) => {

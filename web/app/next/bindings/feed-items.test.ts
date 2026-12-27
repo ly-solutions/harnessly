@@ -17,11 +17,15 @@ import type {
 } from '@/next/features/chat/types';
 import {
   applyConvSnapshot,
+  applyNow,
   applyPermission,
   applyStep,
   applyTurn,
   dropConversationData,
   fedStore,
+  importCentralFeed,
+  nowStore,
+  resetFeed,
 } from '@/next/stores/conversation';
 import {
   applyMessage,
@@ -109,6 +113,41 @@ const loaded = (messages: Message[]) =>
     1,
   );
 
+it('keeps old steps by identity on live progress, then respects reconnect and end-of-turn changes', () => {
+  loaded([]);
+  applyStep(CONV, prompt0, null);
+  applyStep(CONV, readEntry, null);
+  const builder = new ItemsBuilder(CONV, 'local');
+  const first = builder.snapshot();
+  const initial = first?.find((row) => row.kind === 'turn');
+  const progress = {
+    turnId: TURN,
+    at: 400,
+    action: null,
+    thought: null,
+    word: null,
+    phase: 'hooks' as const,
+  };
+  applyNow(CONV, progress);
+  builder.invalidateNow();
+  const active = builder.snapshot();
+  const row = active?.find((entry) => entry.kind === 'turn');
+  expect(row?.now).toMatchObject({ phase: 'hooks' });
+  expect(row?.steps).toBe(initial?.steps);
+  expect(initial?.now).toBeNull();
+  expect(builder.snapshot()).toBe(active);
+  nowStore.delete(CONV);
+  builder.invalidateNow();
+  expect(builder.snapshot()?.find((e) => e.kind === 'turn')?.now).toBeNull();
+  applyNow(CONV, { ...progress, at: 410 });
+  builder.invalidateNow();
+  applyTurn(CONV, { ...turn, status: 'done', endedAt: 420 });
+  builder.invalidate();
+  const done = builder.snapshot()?.find((e) => e.kind === 'turn');
+  expect(done?.turn.status).toBe('done');
+  expect(done?.now).toBeNull();
+});
+
 const steered = (state: Message['state'], rev: number): Message => ({
   clientId: 'm-steer',
   conversationId: CONV,
@@ -120,6 +159,31 @@ const steered = (state: Message['state'], rev: number): Message => ({
   attempts: 0,
   state,
   rev,
+});
+
+describe('restoring chat history', () => {
+  it('keeps waiting through an empty copy and draws the runtime history when it arrives', () => {
+    const builder = new ItemsBuilder(CONV, 'local');
+    expect(builder.snapshot()).toBeNull();
+    importCentralFeed(CONV, 'local', { turns: [], entries: [], beforeTurnId: null });
+    builder.invalidate();
+    expect(builder.snapshot()).toBeNull();
+    loaded([]);
+    builder.invalidate();
+    expect(builder.snapshot()?.[0]?.kind).toBe('turn');
+  });
+
+  it('lets an empty page fetch older history and accepts an empty live snapshot', () => {
+    importCentralFeed(CONV, 'local', { turns: [], entries: [], beforeTurnId: TURN });
+    expect(new ItemsBuilder(CONV, 'local').snapshot()).toEqual([]);
+    resetFeed(CONV, [], [], null);
+    expect(new ItemsBuilder(CONV, 'local').snapshot()).toEqual([]);
+  });
+
+  it('shows cached messages before the runtime answers', () => {
+    importCentralFeed(CONV, 'local', { turns: [turn], entries: [prompt0], beforeTurnId: null });
+    expect(new ItemsBuilder(CONV, 'local').snapshot()?.[0]?.kind).toBe('turn');
+  });
 });
 
 describe('a steered message', () => {

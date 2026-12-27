@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -384,14 +385,25 @@ func meet(a, b hubproto.Policy) hubproto.Policy {
 			out.DenyRoutes = append(out.DenyRoutes, r)
 		}
 	}
+	for _, h := range a.OAuthHosts {
+		if slices.Contains(b.OAuthHosts, h) {
+			out.OAuthHosts = append(out.OAuthHosts, h)
+		}
+	}
 	return out
 }
 
-// Narrowed says the new policy allows less than the old one did: something was switched off or a route denied.
+// Narrowed says the new policy allows less than the old one did: something was switched off, a route denied or an OAuth
+// host taken away.
 func Narrowed(old, now hubproto.Policy) bool {
 	if (old.Terminal && !now.Terminal) || (old.AgentLogin && !now.AgentLogin) || (old.Keys && !now.Keys) ||
 		(old.Env && !now.Env) || (old.Install && !now.Install) || (old.RuntimeSession && !now.RuntimeSession) || (old.Setup && !now.Setup) || (old.Peers && !now.Peers) {
 		return true
+	}
+	for _, h := range old.OAuthHosts {
+		if !slices.Contains(now.OAuthHosts, h) {
+			return true
+		}
 	}
 	have := map[string]bool{}
 	for _, r := range old.DenyRoutes {

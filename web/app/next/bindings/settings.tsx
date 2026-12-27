@@ -4,7 +4,15 @@
 // System: Virtual machines (with per-machine health & tools page), Advanced (Beta, Review, Extensions, Updates, Dev, Sandbox, Help, Account).
 import { useEffect, useState } from 'react';
 import { BrowserPage } from '@/next/bindings/settings-browser';
-import { mergedSettingsAgents, providerMachineOf } from '@/next/features/composer/fleet-agents';
+import { Group, MenuRow, Note } from '@/next/features/settings/rows';
+import { useAgentSettings } from '@/next/bindings/settings-data';
+import {
+  codexMachineOf,
+  isOwnOnlineMachine,
+  type IProviderMachineTarget,
+  mergedSettingsAgents,
+  providerMachineOf,
+} from '@/next/features/composer/fleet-agents';
 import {
   AgentPage,
   agentMarkOfExtProvider,
@@ -92,6 +100,28 @@ export interface ISettingsScreenProps {
   onLeave: () => void;
 }
 
+// Key the hook as well as the card: settings and outstanding requests belong to one VM.
+const CodexMachinePage = ({
+  target,
+  pending,
+}: {
+  target: IProviderMachineTarget;
+  pending: ReturnType<typeof usePendingList>;
+}) => {
+  const handle = useAgentSettings(target.machine, 'codex', true);
+  return (
+    <AgentPage
+      machine={target.machine}
+      machineName={target.name}
+      provider="codex"
+      handle={handle}
+      agent={target.agent}
+      models={target.agent?.models ?? []}
+      pending={pending}
+    />
+  );
+};
+
 const SettingsScreen = ({
   hubUrl,
   machine,
@@ -109,7 +139,9 @@ const SettingsScreen = ({
   const me = useMe();
   const now = useClock();
   const pending = usePendingList();
-  const changes = useSettingChanges(machine, now);
+  const selected = active === 'codex' ? codexMachineOf(item ?? machine, machines) : null;
+  const settingsMachine = selected?.machine ?? machine;
+  const changes = useSettingChanges(settingsMachine, now);
   const hasExtensions = useHasExtensions(machine);
   const phone = usePhone();
   // «Приложение» is Harnessly Desktop's own: a browser (and the page until the shell answers) does not list it.
@@ -128,7 +160,7 @@ const SettingsScreen = ({
     },
     {
       claude: active === 'claude' || active === 'models' || active === 'env',
-      codex: active === 'codex' || active === 'models' || active === 'env',
+      codex: active === 'models' || active === 'env',
       antigravity: antigravity?.status === 'ready' && active === 'antigravity',
     },
   );
@@ -217,6 +249,7 @@ const SettingsScreen = ({
     if (active === 'connections' && item) return openSection('connections');
     if (active === 'models' && item) return openModels();
     if (active === 'hosts' && item) return openHosts();
+    if (active === 'codex' && item) return openSection('hosts', item);
     if (active === 'claude' || active === 'codex' || active === 'antigravity' || active === 'smart')
       return openModels();
     if (active === 'themes' || active === 'voice' || active === 'takes' || active === 'keys')
@@ -273,12 +306,51 @@ const SettingsScreen = ({
         onLimitReset={(limitReset) =>
           void pending.run('limitReset', t('next.settings.failed'), () => savePerson({ limitReset }))
         }
-        onOpenAgent={(provider) => openSection(provider)}
+        onOpenAgent={(provider) =>
+          openSection(provider, provider === 'codex' ? codexTarget.machine : undefined)
+        }
         onOpenSmart={() => openSection('smart')}
         onOpenItem={(nextItem) => openSection('models', nextItem)}
       />
     );
-  else if (active === 'claude' || active === 'codex' || active === 'antigravity') {
+  else if (active === 'codex') {
+    const choices = (machines ?? []).filter(isOwnOnlineMachine).map(({ machine: vm }) => {
+      const status = vm.agents.find((agent) => agent.provider === 'codex')?.status;
+      return {
+        value: vm.id,
+        label: vm.name,
+        sub:
+          status === 'login-required'
+            ? t('next.settings.accounts.off')
+            : status === 'missing'
+              ? t('next.settings.agent.missing')
+              : status === 'ready'
+                ? t('next.settings.apps.ready')
+                : null,
+      };
+    });
+    body = (
+      <>
+        <Group>
+          <MenuRow
+            label={t('next.settings.navGroup.machine')}
+            hint={t('next.settings.agentPage.codexMachine')}
+            value={selected?.machine ?? null}
+            choices={choices}
+            off={choices.length === 0}
+            onPick={(id) => {
+              if (typeof id === 'string') openSection('codex', id);
+            }}
+          />
+        </Group>
+        {selected ? (
+          <CodexMachinePage key={selected.machine} target={selected} pending={pending} />
+        ) : (
+          machines && <Note>{t('next.settings.machines.off')}</Note>
+        )}
+      </>
+    );
+  } else if (active === 'claude' || active === 'antigravity') {
     const providerTarget = targetOf(active);
     body = (
       <AgentPage
@@ -299,7 +371,11 @@ const SettingsScreen = ({
         machine={machine}
         changes={changes}
         now={now}
-        agentModels={{ claude: modelsOf('claude'), codex: modelsOf('codex') }}
+        agentModels={{
+          claude: modelsOf('claude'),
+          codex: modelsOf('codex'),
+          antigravity: modelsOf('antigravity'),
+        }}
       />
     );
   else if (active === 'connections')
@@ -372,7 +448,7 @@ const SettingsScreen = ({
         changes={changes}
         onOpenHost={(id) => openSection('hosts', id)}
         onBack={openHosts}
-        onOpenAgent={(provider) => openSection(provider)}
+        onOpenAgent={(provider) => openSection(provider, provider === 'codex' ? item : undefined)}
       />
     );
   else body = <MoreSettingsPage machine={machine} name={name} phone={phone} hasExtensions={hasExtensions} />;
@@ -393,7 +469,11 @@ const SettingsScreen = ({
       onBack={onBack}
       onLearn={onLearn}
       onLeave={onLeave}
-      island={<SettingsAgent machine={machine} changes={changes} />}
+      island={
+        active === 'codex' && !selected ? undefined : (
+          <SettingsAgent key={settingsMachine} machine={settingsMachine} changes={changes} />
+        )
+      }
     >
       {body}
     </SettingsShell>

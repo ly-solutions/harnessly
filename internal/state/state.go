@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/jsvalue"
-	"github.com/ly-solutions/harnessly/internal/machine"
 	"github.com/ly-solutions/harnessly/internal/tmux"
 )
 
@@ -22,21 +21,15 @@ import (
 type Tmux interface {
 	CreateSession(name string, cols, rows int, cwd string) error
 	KillSession(name string)
-	HasSession(name string) bool
 	SendKeys(name, line string) error
 	ListSessions() []string
 	Names() tmux.Names
 	SessionName(wsID, paneID, tabID string) string
 	ParseSessionName(name string) (wsID, paneID, tabID string, ok bool)
 	ResolveExistingDir(preferred string) string
-	// SessionCwd is the folder of the session's shell, else tmux's idea of the pane, "" when neither is known.
-	SessionCwd(name string) string
-	PaneCurrentCommand(name string) string
 }
 
 type tmuxAdapter struct{ *tmux.Tmux }
-
-func (t tmuxAdapter) SessionCwd(name string) string { return machine.SessionDir(t.Tmux, name) }
 
 // FromTmux is the runtime's tmux layer as the stores use it.
 func FromTmux(t *tmux.Tmux) Tmux { return tmuxAdapter{t} }
@@ -51,7 +44,6 @@ type Broadcaster interface {
 // layout is removed, none.
 type Reconciler interface {
 	ReconcileWorkspaceTabs(wsID string, tabIDs []string)
-	RemoveWorkspaceTabs(wsID string)
 }
 
 // Prompts writes the agent CLIs' per-workspace prompt files after a workspace is created, renamed or changes folders.

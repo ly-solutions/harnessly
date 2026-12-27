@@ -197,7 +197,7 @@ func TestBoardEventMirrorsOnceAndDelivers(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.s.links = r.links
-	r.s.deliver(context.Background(), id, false)
+	r.s.deliver(context.Background(), id)
 	if len(r.links.calls) != 1 {
 		t.Fatalf("deliveries: %d", len(r.links.calls))
 	}
@@ -213,7 +213,7 @@ func TestBoardEventMirrorsOnceAndDelivers(t *testing.T) {
 		t.Errorf("target: %v", call)
 	}
 	// Once handed over, it is not sent again.
-	r.s.deliver(context.Background(), id, false)
+	r.s.deliver(context.Background(), id)
 	if len(r.links.calls) != 1 {
 		t.Errorf("delivered twice: %d", len(r.links.calls))
 	}

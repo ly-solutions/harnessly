@@ -34,9 +34,6 @@ export const taskKeyRe = (): RegExp => new RegExp(`^(?:${appConfig().taskKeyPatt
 
 export const gitlabHosts = (): string[] => appConfig().gitlabHosts;
 
-/** The documents service (ly-solutions/artifacts) and the boards service (ly-solutions/boards). */
-export const artifactsHost = (): string | null => hostOf(appConfig().artifactsUrl);
-export const boardsHost = (): string | null => hostOf(appConfig().boardsUrl);
 const originOf = (url: string | null): string | null => {
   if (!url) return null;
   try {

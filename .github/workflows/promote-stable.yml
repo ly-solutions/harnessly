@@ -1,4 +1,4 @@
-# Makes a published release the stable one (docs/update-channels.md). Started by hand only: Actions → promote-stable →
+# Makes a published release the stable one (docs/self-host/update-channels.md). Started by hand only: Actions → promote-stable →
 # Run workflow, with the version. Nothing here runs on a schedule or on a merge.
 #
 # The stable pointer is one small file, stable.json, an asset of the release "channels" (a release of its own that is
@@ -76,6 +76,6 @@ jobs:
           set -eu
           if ! gh release view channels >/dev/null 2>&1; then
             gh release create channels --latest=false --title "Update channels" \
-              --notes "Holds stable.json, the pointer the stable update channel reads. Not a version: see docs/update-channels.md."
+              --notes "Holds stable.json, the pointer the stable update channel reads. Not a version: see docs/self-host/update-channels.md."
           fi
           gh release upload channels stable.json --clobber

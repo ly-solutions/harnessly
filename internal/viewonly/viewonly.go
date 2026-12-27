@@ -70,7 +70,7 @@ var api = []string{
 	"auth/preflight", "auth/setup", "capabilities", "check-agent", "check-claude", "config", "health", "keybindings",
 	"layout", "layout/cwd", "manifest", "message-history", "preflight/runtime", "push/vapid-key", "quick-prompts",
 	"sidebar-items", "stats/**", "timeline/entries", "timeline/message-counts", "timeline/sessions", "uploads/**",
-	"voice/assets/**", "workspace",
+	"workspace",
 
 	"v2/apps", "v2/designly/**", "v2/hello", "v2/machine/stats", "v2/machines", "v2/me", "v2/me/looks/**",
 	"v2/me/settings", "v2/runtime-settings", "v2/search", "v2/sessions", "v2/uploads/*",

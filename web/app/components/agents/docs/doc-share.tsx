@@ -9,6 +9,7 @@ import { DocShareDialog } from '@/next/features/app-main/doc-share-dialog';
 import { ACCESS, useProjectAccess } from '@/next/features/designly/access/use-access';
 import { usePortalContainer } from '@/next/ui/portal';
 import { toast } from '@/next/ui/toast';
+import { writeClipboard } from '@/next/core/clipboard';
 
 const DocShareHost = lazy(() => import('@/components/agents/docs/doc-share-host'));
 
@@ -93,7 +94,7 @@ const LegacyShareMenu = ({ slug }: { slug: string }) => {
 
   const copy = async (url: string) => {
     try {
-      await navigator.clipboard.writeText(url);
+      await writeClipboard(url);
       setCopied(true);
       if (copiedTimer.current) clearTimeout(copiedTimer.current);
       copiedTimer.current = setTimeout(() => setCopied(false), COPIED_MS);

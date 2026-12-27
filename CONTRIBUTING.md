@@ -67,13 +67,10 @@ Much of the runtime replaces an earlier Node.js implementation whose answers oth
 compatibility is byte for byte: status codes, JSON bodies with their key order (`internal/nodejson` writes like
 `JSON.stringify`), headers, ETags and 304s. That is pinned by golden files under the packages' `testdata`: the
 previous implementation's own handlers were run under Node on generated inputs, and the files record what they
-answered. The generators sit next to the goldens (`testdata/gen`, `*.mjs`); they need that implementation's source,
-which is not published, so for most contributors a golden is a fixed contract:
+answered. That implementation is gone, so a golden is a fixed contract:
 
 - a change that alters a golden answer is a behaviour change: say so in the pull request and explain why;
-- new behaviour that has no counterpart there gets ordinary Go tests;
-- a few tests compare against large generated sets that are not committed; they skip unless their variable
-  (`TS_GOLDEN`, `SHARE_RANDOM`, `SOURCES_RANDOM`, `ENTRIES_RANDOM`, `RUNTIME_COVERAGE`) points at one.
+- new behaviour that has no counterpart there gets ordinary Go tests.
 
 Goldens that record file modes set the umask they were taken with, so the modes match on every machine.
 

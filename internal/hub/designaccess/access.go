@@ -4,9 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -895,11 +897,7 @@ func (s *Service) myTeams(ctx context.Context, m store.Machine, email string) (m
 		orgSeen[id] = true
 		orgs = append(orgs, map[string]any{"orgId": id, "name": w.orgName(id), "admin": p.admin[id]})
 	}
-	ids := make([]string, 0, len(p.teams))
-	for id := range p.teams {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
+	ids := slices.Sorted(maps.Keys(p.teams))
 	teams := []map[string]any{}
 	for _, id := range ids {
 		place := p.teams[id]
@@ -910,12 +908,7 @@ func (s *Service) myTeams(ctx context.Context, m store.Machine, email string) (m
 		}
 		teams = append(teams, map[string]any{"teamId": id, "orgId": place.org, "name": name, "lead": place.lead, "primary": place.primary})
 	}
-	admins := make([]string, 0, len(p.admin))
-	for id := range p.admin {
-		admins = append(admins, id)
-	}
-	sort.Strings(admins)
-	for _, id := range admins {
+	for _, id := range slices.Sorted(maps.Keys(p.admin)) {
 		addOrg(id)
 	}
 	return map[string]any{"orgs": orgs, "teams": teams}, nil

@@ -3,6 +3,7 @@ package obsidian
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strconv"
@@ -144,11 +145,7 @@ func (vaultConn) Read(_ context.Context, in connectors.Instance, tool string, ar
 			return connectors.Result{}, fmt.Errorf("%w: query is required", connectors.ErrBadArgs)
 		}
 		limit := limitOf(args, 50, 500)
-		paths := make([]string, 0, len(ix.Notes))
-		for p := range ix.Notes {
-			paths = append(paths, p)
-		}
-		slices.Sort(paths)
+		paths := slices.Sorted(maps.Keys(ix.Notes))
 		var b strings.Builder
 		found := 0
 		for _, p := range paths {

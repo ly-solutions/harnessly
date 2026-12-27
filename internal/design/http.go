@@ -196,8 +196,8 @@ func (a *API) guardLimit(r *http.Request, limit int64, methods ...string) (body 
 	}
 	raw, bad := readBody(r, limit)
 	if bad != nil {
-		if limit != bodyLimit {
-			ans := JSON(r, http.StatusRequestEntityTooLarge, errorBody(locale.Pick("The marks are too large to send: erase some and try again", "Пометки слишком большие, чтобы их отправить: сотрите часть и попробуйте снова")), noStore())
+		if limit != bodyLimit && bad.Status == http.StatusRequestEntityTooLarge {
+			ans := JSON(r, bad.Status, errorBody(locale.Pick("This is too large to send: make it smaller and try again", "Это слишком большое, чтобы отправить: уменьшите и попробуйте снова")), noStore())
 			return nil, &ans
 		}
 		return nil, bad

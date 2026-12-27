@@ -112,6 +112,9 @@ export interface WaveBoardProps<
   readonly renderTooltip?: ((context: WaveTooltipContext<Id, Kind>) => ReactNode) | null;
   readonly renderSummary?: (context: WaveSummaryContext<Id>) => ReactNode;
   readonly renderEffect?: ((context: WaveEffectContext<Id, Kind>) => ReactNode) | null;
+  /** Закреплённое изменение снаружи (строка списка); без него доска держит его сама. */
+  readonly selectedMarker?: string | null;
+  readonly onSelectedMarkerChange?: (id: string | null) => void;
   readonly onZoneDraft?: (range: VizTimeRange | null, done: boolean) => void;
   readonly onZoneRemove?: (id: string) => void;
   /** Полоса «весь период» под графиком. */
@@ -238,7 +241,12 @@ export function VizTimeBoard<
   const target = useVizViewportTarget(viewport);
   const [measure, width] = useElementWidth<HTMLDivElement>();
   const [engine, setEngine] = useState<VizTimeEngine | null>(null);
-  const [selectedMarker, setSelectedMarker] = useState<string | null>(null);
+  const [ownMarker, setOwnMarker] = useState<string | null>(null);
+  const selectedMarker = props.selectedMarker !== undefined ? props.selectedMarker : ownMarker;
+  const setSelectedMarker = (id: string | null) => {
+    setOwnMarker(id);
+    props.onSelectedMarkerChange?.(id);
+  };
 
   const seenLive = useRef(new Set((props.live ?? []).map((e) => e.key)));
   useEffect(() => {

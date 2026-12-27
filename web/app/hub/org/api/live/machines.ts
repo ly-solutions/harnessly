@@ -141,6 +141,12 @@ const groupsOf = (machines: OrgMachine[], ctx: MachinesCtx): MachineGroup[] => {
   });
 };
 
+/** The mean load of the machines that are on and told it; null when none did. */
+const meanCpu = (machines: readonly OrgMachine[]): number | null => {
+  const cpu = machines.flatMap((m) => (m.state !== 'offline' && m.cpu !== null ? [m.cpu] : []));
+  return cpu.length > 0 ? Math.round(cpu.reduce((a, b) => a + b, 0) / cpu.length) : null;
+};
+
 export const buildMachinesList = (raw: HubMachine[], ctx: MachinesCtx): MachinesList => {
   const machines = raw.map((m) => orgMachineOf(m, ctx.view));
   const count = (s: OrgMachine['state']) => machines.filter((m) => m.state === s).length;
@@ -151,7 +157,7 @@ export const buildMachinesList = (raw: HubMachine[], ctx: MachinesCtx): Machines
     offline: count('offline'),
     chatsNow: machines.reduce((n, m) => n + (m.chats ?? 0), 0),
     chatsToday: null,
-    cpuMean: null,
+    cpuMean: meanCpu(machines),
     hottest: null,
     diskHot: null,
     outdatedRunners: machines.filter((m) => m.runnerOutdated).length,

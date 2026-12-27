@@ -7,17 +7,15 @@ import {
   antigravityUsage,
   OtherMachinesLimits,
 } from '@/next/bindings/account-limits';
-import { refreshLimits, useKnownLimits, useMachineLimits } from '@/next/bindings/use-limits';
+import { refreshLimits, useKnownLimits } from '@/next/bindings/use-limits';
 import { useCallback, useEffect, useState } from 'react';
 import { useAccountSpend } from '@/next/bindings/use-account-spend';
-import { loadCodexLogins } from '@/next/features/settings/codex-logins-api';
 import { isRefused } from '@/next/features/settings/platform-answer';
 import {
   useAgentSettings,
   useCatalog,
   useHubEnv,
   type IAgentSettingsHandle,
-  type Loaded,
 } from '@/next/bindings/settings-data';
 import {
   addOwnHubEnv,
@@ -32,12 +30,10 @@ import { useAgentCredentials } from '@/next/bindings/settings-credentials';
 import { useProviders } from '@/next/bindings/settings-providers';
 import { useSpeechKeys } from '@/next/bindings/settings-speech';
 import type { SpeechCards } from '@/next/features/providers/speech-cards';
-import AccountsSection, {
+import {
   AgentConnection,
   VendorKeys,
   gptOf,
-  type AccountCard,
-  type ICodexLoginCard,
   type VendorCards,
 } from '@/next/features/settings/accounts-section';
 import GptSwitch from '@/next/features/providers/gpt-switch';
@@ -91,7 +87,7 @@ import type {
 } from '@/next/protocol/v2';
 import { Button } from '@/next/ui/button';
 import { adoptClaudeProxy } from '@/next/features/settings/ext-providers-api';
-import { patchBundleExtProviders, useSettingsBundle } from '@/next/stores/settings-bundle';
+import { patchBundle, useSettingsBundle } from '@/next/stores/settings-bundle';
 import usePendingList from '@/next/ui/use-pending-list';
 import { Skeleton } from '@/next/ui/skeleton';
 import Swap from '@/next/ui/swap';
@@ -381,57 +377,10 @@ const AgentLoaded = ({
   );
 };
 
-interface IAccountsPageProps {
-  machine: MachineId;
-  pages: AgentPages;
-  antigravity?: MachineAgent;
-  onOpen: (provider: Provider) => void;
-}
-
-const cardOf = (provider: Provider, state: Loaded<AgentSettings>): AccountCard => {
-  if (state.k === 'ready') return { provider, k: 'ready', settings: state.value };
-  if (state.k === 'failed') return { provider, k: 'failed', text: state.text };
-  return { provider, k: 'loading' };
-};
-
 const speechOf = ({ state, onSave, onRemove, retry }: ReturnType<typeof useSpeechKeys>): SpeechCards => {
   if (state.k === 'ready') return { k: 'ready', keys: state.keys, onSave, onRemove };
   if (state.k === 'failed') return { k: 'failed', text: state.text, onRetry: retry };
   return { k: 'loading' };
-};
-
-/** The other sign-ins of Codex, read once for the cards: their limits and spend go on Codex's card. */
-const useCodexLoginCards = (machine: MachineId): readonly ICodexLoginCard[] => {
-  const [logins, setLogins] = useState<readonly ICodexLoginCard[]>([]);
-  useEffect(() => {
-    let live = true;
-    void loadCodexLogins(machine).then((answer) => {
-      if (live && 'ok' in answer && !isRefused(answer.value)) setLogins(answer.value.logins);
-    });
-    return () => {
-      live = false;
-    };
-  }, [machine]);
-  return logins;
-};
-
-export const AccountsPage = ({ machine, pages, antigravity, onOpen }: IAccountsPageProps) => {
-  const limits = useMachineLimits(machine);
-  const spend = useAccountSpend(machine);
-  const codexLogins = useCodexLoginCards(machine);
-  const speech = speechOf(useSpeechKeys(machine));
-  const cards = [cardOf('claude', pages.claude.state), cardOf('codex', pages.codex.state)];
-  if (antigravity) cards.push({ provider: 'antigravity', k: 'native', agent: antigravity });
-  return (
-    <AccountsSection
-      cards={cards}
-      limits={limits}
-      spend={spend}
-      codexLogins={codexLogins}
-      speech={speech}
-      onOpen={onOpen}
-    />
-  );
 };
 
 /** External API providers currently connected on this machine (used in the Models overview and sidebar). */
@@ -444,7 +393,7 @@ export const useConnectedExtProviders = (machine: MachineId, enabled = true): re
     let live = true;
     void loadExtProviders(machine).then((res) => {
       if (live && 'ok' in res && !isRefused(res.value)) {
-        patchBundleExtProviders(machine, res.value);
+        patchBundle(machine, { extProviders: res.value });
         setRead({ machine, providers: res.value.providers });
       }
     });

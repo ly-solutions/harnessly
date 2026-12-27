@@ -165,57 +165,6 @@ func TestEntriesAnswerAsTheOldRuntime(t *testing.T) {
 	}
 }
 
-// TestEntriesOfGeneratedTranscripts compares page reads of generated transcripts with the previous runtime's, from a
-// file the generator writes (GEN_RANDOM): ENTRIES_RANDOM=<that file>.
-func TestEntriesOfGeneratedTranscripts(t *testing.T) {
-	path := os.Getenv("ENTRIES_RANDOM")
-	if path == "" {
-		t.Skip("ENTRIES_RANDOM not set")
-	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var golden struct {
-		Now   float64 `json:"now"`
-		Cases []struct {
-			Codex   bool   `json:"codex"`
-			Content string `json:"content"`
-			Before  int64  `json:"before"`
-			Limit   int    `json:"limit"`
-			Until   int64  `json:"until"`
-			Answer  string `json:"answer"`
-		} `json:"cases"`
-	}
-	if err := json.Unmarshal(raw, &golden); err != nil {
-		t.Fatal(err)
-	}
-	fixNow(t, golden.Now)
-	file := filepath.Join(t.TempDir(), "case.jsonl")
-	failed := 0
-	for i, c := range golden.Cases {
-		if err := os.WriteFile(file, []byte(c.Content), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		var page transcript.Chunk
-		if c.Codex {
-			page = transcript.ReadCodexBefore(file, c.Before, c.Limit, c.Until, transcript.CodexOptions{})
-		} else {
-			page = transcript.ReadBefore(file, c.Before, c.Limit)
-		}
-		got := string(nodejson.Marshal(entriesAnswer(page, c.Codex)))
-		if got != c.Answer {
-			failed++
-			if failed <= 3 {
-				t.Errorf("case %d (codex %v, before %d, limit %d, until %d):\n got %s\nwant %s", i, c.Codex, c.Before, c.Limit, c.Until, clipText(got), clipText(c.Answer))
-			}
-		}
-	}
-	if failed > 0 {
-		t.Fatalf("%d of %d differ", failed, len(golden.Cases))
-	}
-}
-
 func clipText(s string) string {
 	if len(s) > 1500 {
 		return s[:1500] + "…"

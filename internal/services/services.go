@@ -18,7 +18,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/connections"
@@ -65,8 +64,6 @@ type Config struct {
 	ForgeAvatarPath string
 	// IconAgent is the User-Agent of site icon requests.
 	IconAgent string
-	// OrganizerFile is the person's organizer.
-	OrganizerFile string
 	// Transport carries every outgoing request; nil is the default one.
 	Transport http.RoundTripper
 	// Connections are the person's trackers and wikis (internal/connections); nil for none. The tracker app, task cards
@@ -83,14 +80,13 @@ type Service struct {
 	noFollow *http.Client
 	homes    []string
 
-	gitlab   *gitlabState
-	github   *githubState
-	meta     *linkMetaState
-	forge    *forgeAvatars
-	tasks    *taskState
-	icons    *iconState
-	apps     *appsState
-	organize sync.Mutex
+	gitlab *gitlabState
+	github *githubState
+	meta   *linkMetaState
+	forge  *forgeAvatars
+	tasks  *taskState
+	icons  *iconState
+	apps   *appsState
 }
 
 func New(cfg Config) *Service {

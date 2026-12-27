@@ -57,8 +57,3 @@ export function waitsItsTurn(m: MessageView): boolean {
   const first = nextUnsent(m.machineId, m.conversationId);
   return first !== null && first.clientId !== m.clientId;
 }
-
-/** For tests. */
-export function resetSendLine(): void {
-  answered.clear();
-}

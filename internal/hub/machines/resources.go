@@ -37,8 +37,7 @@ type FeatureGate interface {
 
 // Live event kinds this side publishes.
 const (
-	EventMachineOp     = "machine.op"
-	EventMachineStatus = "machine.status"
+	EventMachineOp = "machine.op"
 )
 
 var (

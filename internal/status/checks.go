@@ -416,40 +416,6 @@ func (m *Manager) MarkNeedsInputFromScreen(tabID string) bool {
 	return true
 }
 
-// RecoverUnknown: an unknown tab whose screen shows a permission prompt is waiting for an answer.
-func (m *Manager) RecoverUnknown(tabID string) (bool, string) {
-	m.mu.Lock()
-	e := m.tabs[tabID]
-	if e == nil {
-		m.mu.Unlock()
-		return false, "no-entry"
-	}
-	if e.CliState != Unknown {
-		m.mu.Unlock()
-		return false, "not-unknown"
-	}
-	session := e.TmuxSession
-	m.mu.Unlock()
-	content, ok := m.d.Tmux.CaptureAtWidth(session, 120, 50)
-	if !ok || content == "" {
-		return false, "capture-failed"
-	}
-	if len(screen.ParsePermissionOptions(content).Options) == 0 {
-		return false, "no-options"
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.tabs[tabID] != e {
-		return false, "no-entry"
-	}
-	e.EventSeq++
-	e.LastEvent = Some(LastEvent{Name: EventNotification, At: m.now(), Seq: e.EventSeq})
-	m.applyCliState(tabID, e, NeedsInput, applyOpts{silent: true})
-	m.persistToLayout(e)
-	m.broadcastUpdate(tabID, e, nil)
-	return true, ""
-}
-
 // healInactive: an inactive Claude tab whose agent runs (a wrong "gone", or an idle agent through a restart) gets back
 // the state its transcript shows.
 func (m *Manager) healInactive(tabID string, e *Entry, p Provider) bool {

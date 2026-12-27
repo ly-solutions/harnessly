@@ -3,7 +3,7 @@
 // screen, so the talk goes on while the person is elsewhere; the screen follows through voice-bridge.ts.
 import { useEffect, useRef } from 'react';
 import { appendSpoken, followAnswer, loadChat, sendMessage } from '@/next/features/chatgpt/api';
-import { GPT_VOICE_EVENT, gptPickOf, tellGptScreen } from '@/next/features/chatgpt/voice-bridge';
+import { GPT_VOICE_EVENT, gptConv, gptPickOf, tellGptScreen } from '@/next/features/chatgpt/voice-bridge';
 import { gptChatsChanged, useGptChats } from '@/next/features/chatgpt/store';
 import { VOICE_MODE } from '@/next/features/voice-live/api';
 import { spokenResult, spokenTask } from '@/next/features/voice-live/spoken';
@@ -38,11 +38,11 @@ const VoiceLiveGpt = ({ machine, conv, id }: IVoiceLiveGptProps) => {
       void say('The chat is still writing its previous answer; ask again in a moment.', task.id);
       return;
     }
-    const pick = gptPickOf(id);
+    const pick = gptPickOf(conv);
     sendMessage(machine, id, { text: words, model: pick.model, effort: pick.effort, files: [] }).then(
       () => {
-        gptChatsChanged();
-        tellGptScreen(id, GPT_VOICE_EVENT.sent);
+        gptChatsChanged(machine);
+        tellGptScreen(conv, GPT_VOICE_EVENT.sent);
         unfollow.current = followAnswer(machine, id, {
           onDelta: () => undefined,
           onDone: () => {
@@ -87,14 +87,14 @@ const VoiceLiveGpt = ({ machine, conv, id }: IVoiceLiveGptProps) => {
       onBegin={hands.onBegin}
       onEnd={hands.onEnd}
       context={() => (title ? `ChatGPT chat «${title}»` : '')}
-      primer={() => ({ conv })}
+      primer={() => ({ conv: gptConv(id) })}
       onLine={(line) => {
         hands.onLine(line);
         // Each line said goes to the feed as it is over, the person's and ChatGPT's.
         if (!line.text.trim()) return;
         void appendSpoken(machine, id, [line]).then(() => {
-          gptChatsChanged();
-          tellGptScreen(id, GPT_VOICE_EVENT.kept);
+          gptChatsChanged(machine);
+          tellGptScreen(conv, GPT_VOICE_EVENT.kept);
         });
       }}
     />

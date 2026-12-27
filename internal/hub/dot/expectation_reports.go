@@ -5,9 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"strings"
-
-	"github.com/ly-solutions/harnessly/internal/hub/httpx"
 
 	"github.com/ly-solutions/harnessly/internal/hub/store"
 )
@@ -149,53 +146,4 @@ func (s *Service) expireExpectations(ctx context.Context) error {
 			AND EXISTS (SELECT 1 FROM dot_expectations WHERE item_id = dot_watch_items.id)`,
 		StatusDone, now, StatusActive, now)
 	return err
-}
-
-func (s *Service) rollbackWatch(ctx context.Context, owner, id string, version int64) error {
-	var current int64
-	var plan, script, fixtures string
-	err := s.d.DB.QueryRow(ctx, `SELECT w.version, w.plan, v.script, v.examples
-		FROM dot_expectations w JOIN dot_watch_items i ON i.id = w.item_id
-		JOIN dot_expectation_versions v ON v.item_id = w.item_id AND v.version = ?
-		WHERE i.id = ? AND i.user_id = ? AND i.status = ? AND (i.expires_at = 0 OR i.expires_at > ?)`,
-		version, id, owner, StatusActive, store.Ms(s.d.Now())).Scan(&current, &plan, &script, &fixtures)
-	if errors.Is(err, sql.ErrNoRows) {
-		return httpx.New(404, "not_found", "Версия ожидания не найдена")
-	}
-	if err != nil {
-		return err
-	}
-	var p watchPlan
-	if err := json.Unmarshal([]byte(plan), &p); err != nil {
-		return err
-	}
-	if err := json.Unmarshal([]byte(fixtures), &p.Examples); err != nil {
-		return err
-	}
-	p.Script = script
-	if err := s.checkWatchExamples(ctx, owner, id, p); err != nil {
-		return httpx.Invalid("version", "Версия не проходит примеры")
-	}
-	return s.d.DB.Tx(ctx, func(tx store.Store) error {
-		q := tx.Q()
-		r, err := q.Exec(ctx, `UPDATE dot_expectations SET version = ?, pending_run = '', paused = 0
-			WHERE item_id = ? AND version = ? AND EXISTS (SELECT 1 FROM dot_watch_items i
-				WHERE i.id = dot_expectations.item_id AND i.status = ?)`, version, id, current, StatusActive)
-		if err != nil {
-			return err
-		}
-		n, err := r.RowsAffected()
-		if err != nil {
-			return err
-		}
-		if n == 0 {
-			return httpx.New(409, "watch_changed", "Ожидание уже изменилось")
-		}
-		note := ""
-		if len(p.Connections) != 0 {
-			note = "Подключения для чтения · " + strings.Join(p.Connections, ", ")
-		}
-		_, err = q.Exec(ctx, "UPDATE dot_watch_items SET notes = ?, updated_at = ? WHERE id = ?", note, store.Ms(s.d.Now()), id)
-		return err
-	})
 }

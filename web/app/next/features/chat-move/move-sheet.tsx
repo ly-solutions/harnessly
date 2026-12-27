@@ -14,6 +14,7 @@ import type {
 import { t } from '@/next/i18n';
 import '@/next/styles/handoff.css';
 import '@/next/styles/chat-move.css';
+import { uuidv7 } from '@/next/core/ids';
 
 export interface IMoveChoice {
   target: IMoveTarget;
@@ -55,10 +56,7 @@ export const reasonOf = (target: IMoveTarget): string | null => {
   return t(REASON[code] ?? 'next.moveVm.reason.agent');
 };
 
-export const newOpId = (): string =>
-  typeof crypto !== 'undefined' && 'randomUUID' in crypto
-    ? crypto.randomUUID()
-    : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
+export const newOpId = (): string => uuidv7();
 
 const agentKey = (a: IMoveAgent): string => `${a.provider}/${a.profile}`;
 

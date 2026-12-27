@@ -14,7 +14,7 @@ import (
 
 func tui(t *testing.T, name string) string {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("testdata", "tui", name))
+	raw, err := os.ReadFile(filepath.Join("..", "typist", "testdata", "tui", name))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,9 +195,8 @@ func (p *fakePanes) sent() []string {
 	return append([]string{}, p.calls...)
 }
 
-func (p *fakePanes) HasSession(name string) bool   { return p.exists && name == p.session }
-func (p *fakePanes) IsAppSession(name string) bool { return strings.HasPrefix(name, "hs-") }
-func (p *fakePanes) SocketOf(string) string        { return p.socket }
+func (p *fakePanes) HasSession(name string) bool { return p.exists && name == p.session }
+func (p *fakePanes) SocketOf(string) string      { return p.socket }
 func (p *fakePanes) Capture(string) (string, bool) {
 	p.mu.Lock()
 	f := p.plain
@@ -216,11 +215,7 @@ func (p *fakePanes) CaptureAtWidth(name string, cols, rows int) (string, bool) {
 	p.mu.Unlock()
 	return p.Capture(name)
 }
-func (p *fakePanes) SendRawKeys(_, keys string) error { return p.record("keys:" + keys) }
-func (p *fakePanes) SendKeySequence(_ string, keys ...string) error {
-	return p.record("seq:" + strings.Join(keys, " "))
-}
-func (p *fakePanes) SendLiteral(_, text string) error            { return p.record("literal:" + text) }
+func (p *fakePanes) SendRawKeys(_, keys string) error            { return p.record("keys:" + keys) }
 func (p *fakePanes) SendLiteralThenEnter(_, text string) error   { return p.record("line:" + text) }
 func (p *fakePanes) SendBracketedPasteOnly(_, text string) error { return p.record("paste:" + text) }
 func (p *fakePanes) ExitCopyMode(string)                         {}
@@ -324,9 +319,6 @@ func (e *fakeEvents) add(s string) {
 	e.log = append(e.log, s)
 	e.mu.Unlock()
 }
-func (e *fakeEvents) Interrupted(tabID, session string) {
-	e.add("interrupted:" + tabID + ":" + session)
-}
 func (e *fakeEvents) MenuOnScreen(tabID string) bool {
 	e.add("menu:" + tabID)
 	return e.menuMoves
@@ -396,8 +388,10 @@ func newRig(t *testing.T, screen string, tab Tab) *rig {
 		agents: &fakeAgents{running: true, resume: ResumeResumed}, events: &fakeEvents{}, bc: &fakeBroadcast{}}
 	r.svc = New(Config{
 		Panes: r.panes, Tabs: r.tabs, Agents: r.agents, Events: r.events, Broadcast: r.bc, Clock: r.clock,
-		IsUploadImage: func(p string) bool { return strings.HasPrefix(p, "/uploads/") },
-		Procs:         Procs{Children: func(int) []int { return nil }, Args: func(int) (string, bool) { return "", false }, Environ: func(int) ([]string, bool) { return nil, false }},
+		Procs: Procs{Children: func(int) []int { return nil }, Args: func(int) (string, bool) { return "", false }, Environ: func(int) ([]string, bool) { return nil, false }},
 	})
 	return r
 }
+
+// settleDelay is how long after a turn the keeper asks for the queue.
+const settleDelay = 700 * time.Millisecond

@@ -57,10 +57,3 @@
   overflow-wrap: anywhere;
   text-align: start;
 }
-
-.hx-device-site__frame {
-  flex: 1;
-  min-height: 0;
-  width: 100%;
-  border: 0;
-}

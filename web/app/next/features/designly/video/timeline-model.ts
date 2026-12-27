@@ -54,13 +54,6 @@ export const spanOfRange = (scenes: readonly IVideoScene[], range: IVideoRange):
   return { scene, index, t0, t1: t1 - t0 < RANGE_MIN_MS ? null : t1 };
 };
 
-/** A moment of the playhead as a span: the scene it is in and the time in it. */
-export const spanOfTime = (scenes: readonly IVideoScene[], time: number): ISceneSpan | null => {
-  const index = sceneIndexAt(scenes, time);
-  const scene = scenes[index];
-  return scene ? { scene, index, t0: time - scene.start, t1: null } : null;
-};
-
 export interface ITileBox {
   id: string;
   index: number;

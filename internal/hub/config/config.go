@@ -280,7 +280,7 @@ type Config struct {
 	// turn an outside event or the clock into a conversation on the owner's machine (docs/hub/automations.md). Nothing
 	// opens to the outside by itself: the event doors stay shut until their secrets are set. AutomationsSecret (HUB_AUTOMATIONS_SECRET) is what the sender of an
 	// event puts in X-Automation-Secret; without it the event door stays shut. AutomationsPortEnv (HUB_AUTOMATIONS_PORT_ENV,
-	// default AGENT_REPORT_PORT) is the variable the started conversation finds its machine agent's port in;
+	// default HARNESS_AGENT_REPORT_PORT) is the variable the started conversation finds its machine agent's port in;
 	// AutomationsTokenEnv (HUB_AUTOMATIONS_TOKEN_ENV, default HARNESS_AUTOMATION_RESULT_TOKEN) the one it finds its report
 	// token in. The runtime lets a started conversation set only variables that begin with its own prefix
 	// (RUNTIME_START_ENV_PREFIX, HARNESS_ by default), so a machine with another prefix needs the name set to match.
@@ -797,6 +797,16 @@ func Load(lookup func(string) (string, bool)) (*Config, error) {
 		}
 		return fallback
 	}
+	onOff := func(name, fallback string) bool {
+		switch strings.ToLower(def(name, fallback)) {
+		case "on", "true", "1", "yes":
+			return true
+		case "off", "false", "0", "no":
+		default:
+			bad("%s must be on or off", name)
+		}
+		return false
+	}
 
 	c := &Config{
 		Listen:            def("HUB_LISTEN", "0.0.0.0:8040"),
@@ -879,51 +889,17 @@ func Load(lookup func(string) (string, bool)) (*Config, error) {
 	if c.Signup != SignupOpen && c.Signup != SignupInvite {
 		bad("HUB_SIGNUP must be open or invite, got %q", c.Signup)
 	}
-	switch strings.ToLower(def("HUB_PASSKEY", "on")) {
-	case "on", "true", "1", "yes":
-		c.Passkey = true
-	case "off", "false", "0", "no":
-	default:
-		bad("HUB_PASSKEY must be on or off")
-	}
-	switch strings.ToLower(def("HUB_SSH", "on")) {
-	case "on", "true", "1", "yes":
-		c.SSH = true
-	case "off", "false", "0", "no":
-	default:
-		bad("HUB_SSH must be on or off")
-	}
-	switch strings.ToLower(def("HUB_OIDC_EMAIL_TRUSTED", "off")) {
-	case "on", "true", "1", "yes":
-		c.OIDCEmailTrusted = true
-	case "off", "false", "0", "no":
-	default:
-		bad("HUB_OIDC_EMAIL_TRUSTED must be on or off")
-	}
-	switch strings.ToLower(def("HUB_MACHINE_TRUST", "off")) {
-	case "on", "true", "1", "yes":
-		c.MachineTrust = true
-	case "off", "false", "0", "no":
-	default:
-		bad("HUB_MACHINE_TRUST must be on or off")
-	}
-	switch strings.ToLower(def("HUB_MACHINE_AUTO_TRUST", "off")) {
-	case "on", "true", "1", "yes":
+	c.Passkey = onOff("HUB_PASSKEY", "on")
+	c.SSH = onOff("HUB_SSH", "on")
+	c.OIDCEmailTrusted = onOff("HUB_OIDC_EMAIL_TRUSTED", "off")
+	c.MachineTrust = onOff("HUB_MACHINE_TRUST", "off")
+	if onOff("HUB_MACHINE_AUTO_TRUST", "off") {
 		if !c.MachineTrust || c.SubdomainMode() || c.Signup != SignupInvite {
 			bad("HUB_MACHINE_AUTO_TRUST requires HUB_MACHINE_TRUST=on, HUB_SIGNUP=invite and no HUB_RUNTIME_DOMAIN")
 		}
 		c.MachineAutoTrust = true
-	case "off", "false", "0", "no":
-	default:
-		bad("HUB_MACHINE_AUTO_TRUST must be on or off")
 	}
-	switch strings.ToLower(def("HUB_REPLICAS", "off")) {
-	case "on", "true", "1", "yes":
-		c.Replicas = true
-	case "off", "false", "0", "no":
-	default:
-		bad("HUB_REPLICAS must be on or off")
-	}
+	c.Replicas = onOff("HUB_REPLICAS", "off")
 	c.ReplicaID, c.ReplicaAddr, c.ReplicaSecret = def("HUB_REPLICA_ID", ""), strings.TrimRight(def("HUB_REPLICA_ADDR", ""), "/"), def("HUB_REPLICA_SECRET", "")
 	c.ReplicaListen = def("HUB_REPLICA_LISTEN", "0.0.0.0:8041")
 	if c.Replicas {
@@ -984,34 +960,10 @@ func Load(lookup func(string) (string, bool)) (*Config, error) {
 	default:
 		bad("HUB_ORGS must be off or on, got %q", c.Orgs)
 	}
-	switch strings.ToLower(def("HUB_RESOURCE_ACCESS", "off")) {
-	case "on", "true", "1", "yes":
-		c.ResourceAccess = true
-	case "off", "false", "0", "no":
-	default:
-		bad("HUB_RESOURCE_ACCESS must be on or off")
-	}
-	switch strings.ToLower(def("HUB_DOCS", "off")) {
-	case "on", "true", "1", "yes":
-		c.Docs = true
-	case "off", "false", "0", "no":
-	default:
-		bad("HUB_DOCS must be on or off")
-	}
-	switch strings.ToLower(def("HUB_EVENT_BUS", "off")) {
-	case "on", "true", "1", "yes":
-		c.EventBus = true
-	case "off", "false", "0", "no":
-	default:
-		bad("HUB_EVENT_BUS must be on or off")
-	}
-	switch strings.ToLower(def("HUB_OAUTH_ALLOW_PRIVATE", "off")) {
-	case "on", "true", "1", "yes":
-		c.OAuthAllowPrivate = true
-	case "off", "false", "0", "no":
-	default:
-		bad("HUB_OAUTH_ALLOW_PRIVATE must be on or off")
-	}
+	c.ResourceAccess = onOff("HUB_RESOURCE_ACCESS", "off")
+	c.Docs = onOff("HUB_DOCS", "off")
+	c.EventBus = onOff("HUB_EVENT_BUS", "off")
+	c.OAuthAllowPrivate = onOff("HUB_OAUTH_ALLOW_PRIVATE", "off")
 	switch c.OAuthRoute = strings.ToLower(def("HUB_OAUTH_ROUTE", "auto")); c.OAuthRoute {
 	case "auto", "via_machine":
 	default:
@@ -1045,13 +997,7 @@ func Load(lookup func(string) (string, bool)) (*Config, error) {
 		}
 		*v.rate, *v.burst = rate, burst
 	}
-	switch strings.ToLower(def("HUB_AUTOMATIONS", "on")) {
-	case "on", "true", "1", "yes":
-		c.Automations = true
-	case "off", "false", "0", "no":
-	default:
-		bad("HUB_AUTOMATIONS must be on or off")
-	}
+	c.Automations = onOff("HUB_AUTOMATIONS", "on")
 	c.AutomationsSecret, c.AutomationsPortEnv = get("HUB_AUTOMATIONS_SECRET"), def("HUB_AUTOMATIONS_PORT_ENV", "HARNESS_AGENT_REPORT_PORT")
 	c.AutomationsTokenEnv = def("HUB_AUTOMATIONS_TOKEN_ENV", "HARNESS_AUTOMATION_RESULT_TOKEN")
 	if c.RolloutToken = get("HUB_ROLLOUT_TOKEN"); c.RolloutToken != "" && len(c.RolloutToken) < 32 {
@@ -1117,20 +1063,8 @@ func Load(lookup func(string) (string, bool)) (*Config, error) {
 			bad("HUB_ENV_FEATURES takes env, catalog or all, got %q", f)
 		}
 	}
-	switch strings.ToLower(def("HUB_ENV_RECOMMENDED", "on")) {
-	case "on", "true", "1", "yes":
-		c.EnvRecommended = true
-	case "off", "false", "0", "no":
-	default:
-		bad("HUB_ENV_RECOMMENDED must be on or off")
-	}
-	switch strings.ToLower(def("HUB_ENV_APPS", "on")) {
-	case "on", "true", "1", "yes":
-		c.EnvApps = true
-	case "off", "false", "0", "no":
-	default:
-		bad("HUB_ENV_APPS must be on or off")
-	}
+	c.EnvRecommended = onOff("HUB_ENV_RECOMMENDED", "on")
+	c.EnvApps = onOff("HUB_ENV_APPS", "on")
 	c.BoardsAppRepo, c.BoardsAppBranch = strings.TrimSpace(get("HUB_BOARDS_APP_REPO")), strings.TrimSpace(get("HUB_BOARDS_APP_BRANCH"))
 	c.ArtifactsAppRepo, c.ArtifactsAppBranch = strings.TrimSpace(get("HUB_ARTIFACTS_APP_REPO")), strings.TrimSpace(get("HUB_ARTIFACTS_APP_BRANCH"))
 	for _, u := range []struct{ name, v string }{{"HUB_BOARDS_APP_REPO", c.BoardsAppRepo}, {"HUB_ARTIFACTS_APP_REPO", c.ArtifactsAppRepo}} {
@@ -1138,13 +1072,7 @@ func Load(lookup func(string) (string, bool)) (*Config, error) {
 			bad("%s must be an https address of a repository, got %q", u.name, u.v)
 		}
 	}
-	switch strings.ToLower(def("HUB_HISTORY", "on")) {
-	case "on", "true", "1", "yes":
-		c.History = true
-	case "off", "false", "0", "no":
-	default:
-		bad("HUB_HISTORY must be on or off")
-	}
+	c.History = onOff("HUB_HISTORY", "on")
 	c.HistoryDeletedKeep = 30 * 24 * time.Hour
 	if v := def("HUB_HISTORY_DELETED_DAYS", ""); v != "" {
 		days, err := strconv.Atoi(v)
@@ -1172,41 +1100,11 @@ func Load(lookup func(string) (string, bool)) (*Config, error) {
 			c.AuditKeep = time.Duration(days) * 24 * time.Hour
 		}
 	}
-	switch strings.ToLower(def("HUB_VOICE_TAKES", "off")) {
-	case "on", "true", "1", "yes":
-		c.VoiceTakes = true
-	case "off", "false", "0", "no":
-	default:
-		bad("HUB_VOICE_TAKES must be on or off")
-	}
-	switch strings.ToLower(def("HUB_USAGE_INGEST", "off")) {
-	case "on", "true", "1", "yes":
-		c.UsageIngest = true
-	case "off", "false", "0", "no":
-	default:
-		bad("HUB_USAGE_INGEST must be on or off")
-	}
-	switch strings.ToLower(def("HUB_BUILDERS", "on")) {
-	case "on", "true", "1", "yes":
-		c.Builders = true
-	case "off", "false", "0", "no":
-	default:
-		bad("HUB_BUILDERS must be on or off")
-	}
-	switch strings.ToLower(def("HUB_PEERS", "off")) {
-	case "on", "true", "1", "yes":
-		c.Peers = true
-	case "off", "false", "0", "no":
-	default:
-		bad("HUB_PEERS must be on or off")
-	}
-	switch strings.ToLower(def("HUB_TBOT_JOIN", "off")) {
-	case "on", "true", "1", "yes":
-		c.TbotJoin.On = true
-	case "off", "false", "0", "no":
-	default:
-		bad("HUB_TBOT_JOIN must be on or off")
-	}
+	c.VoiceTakes = onOff("HUB_VOICE_TAKES", "off")
+	c.UsageIngest = onOff("HUB_USAGE_INGEST", "off")
+	c.Builders = onOff("HUB_BUILDERS", "on")
+	c.Peers = onOff("HUB_PEERS", "off")
+	c.TbotJoin.On = onOff("HUB_TBOT_JOIN", "off")
 	c.TbotJoin.Namespace = def("HUB_TBOT_JOIN_NAMESPACE", "teleport-operator")
 	c.TbotJoin.KubeURL = strings.TrimRight(def("HUB_TBOT_JOIN_KUBE_URL", "https://kubernetes.default.svc"), "/")
 	c.TbotJoin.TokenFile = def("HUB_TBOT_JOIN_KUBE_TOKEN_FILE", "/var/run/secrets/kubernetes.io/serviceaccount/token")
@@ -1215,13 +1113,7 @@ func Load(lookup func(string) (string, bool)) (*Config, error) {
 	if c.APNs.Key != "" && (c.APNs.KeyID == "" || c.APNs.TeamID == "") {
 		bad("HUB_APNS_KEY needs HUB_APNS_KEY_ID and HUB_APNS_TEAM_ID")
 	}
-	switch strings.ToLower(def("HUB_MEMORY_SYNC", "off")) {
-	case "on", "true", "1", "yes":
-		c.Memory = true
-	case "off", "false", "0", "no":
-	default:
-		bad("HUB_MEMORY_SYNC must be on or off")
-	}
+	c.Memory = onOff("HUB_MEMORY_SYNC", "off")
 	if u := get("HUB_DESIGN_SHARE_URL"); u != "" {
 		pu, err := url.Parse(u)
 		if err != nil || (pu.Scheme != "http" && pu.Scheme != "https") || pu.Host == "" || (pu.Path != "" && pu.Path != "/") {
@@ -1231,35 +1123,14 @@ func Load(lookup func(string) (string, bool)) (*Config, error) {
 		}
 		c.DesignShareURL = strings.TrimRight(u, "/")
 	}
-	c.RenderToken = strings.TrimSpace(os.Getenv("HUB_RENDER_TOKEN"))
+	c.RenderToken = get("HUB_RENDER_TOKEN")
 	if c.RenderToken != "" && len(c.RenderToken) < 32 {
 		bad("HUB_RENDER_TOKEN must be at least 32 characters")
 	}
-	switch strings.ToLower(def("HUB_DESIGN_DERIVED", "off")) {
-	case "on", "true", "1", "yes":
-		c.DesignDerived = true
-	}
-	switch strings.ToLower(def("HUB_DESIGN_SHARE_DOCS", "off")) {
-	case "on", "true", "1", "yes":
-		c.DesignShareDocs = true
-	case "off", "false", "0", "no":
-	default:
-		bad("HUB_DESIGN_SHARE_DOCS must be on or off")
-	}
-	switch strings.ToLower(def("HUB_DESIGN_SNAPSHOT_LINKS", "off")) {
-	case "on":
-		c.DesignSnapshotLinks = true
-	case "off":
-	default:
-		bad("HUB_DESIGN_SNAPSHOT_LINKS must be on or off")
-	}
-	switch strings.ToLower(def("HUB_CHAT_GUEST_LINKS", "off")) {
-	case "on", "true", "1", "yes":
-		c.ChatGuestLinks = true
-	case "off", "false", "0", "no":
-	default:
-		bad("HUB_CHAT_GUEST_LINKS must be on or off")
-	}
+	c.DesignDerived = onOff("HUB_DESIGN_DERIVED", "off")
+	c.DesignShareDocs = onOff("HUB_DESIGN_SHARE_DOCS", "off")
+	c.DesignSnapshotLinks = onOff("HUB_DESIGN_SNAPSHOT_LINKS", "off")
+	c.ChatGuestLinks = onOff("HUB_CHAT_GUEST_LINKS", "off")
 	if c.DesignShareDocs && c.DesignShareURL == "" {
 		bad("HUB_DESIGN_SHARE_DOCS needs HUB_DESIGN_SHARE_URL")
 	}
@@ -1376,13 +1247,7 @@ func Load(lookup func(string) (string, bool)) (*Config, error) {
 	} else {
 		c.WorkspaceExtension = ui
 	}
-	switch strings.ToLower(def("HUB_SSH_ALLOW_PRIVATE", "off")) {
-	case "on", "true", "1", "yes":
-		c.SSHAllowPrivate = true
-	case "off", "false", "0", "no":
-	default:
-		bad("HUB_SSH_ALLOW_PRIVATE must be on or off")
-	}
+	c.SSHAllowPrivate = onOff("HUB_SSH_ALLOW_PRIVATE", "off")
 	c.VaultKeys, c.VaultSharedMembers, c.VaultSharedEditors = get("HUB_VAULT_KEYS"), get("HUB_VAULT_SHARED_MEMBERS"), get("HUB_VAULT_SHARED_EDITORS")
 	if c.SecretKey = get("HUB_SECRET_KEY"); c.SecretKey != "" && len(c.SecretKey) < 32 {
 		bad("HUB_SECRET_KEY must be at least 32 characters (openssl rand -base64 32)")

@@ -10,8 +10,6 @@ import type { MachineId } from '@/next/protocol/v2';
 export const GEN_SHAPE = { square: 'square', landscape: 'landscape', portrait: 'portrait' } as const;
 export type TGenShape = (typeof GEN_SHAPE)[keyof typeof GEN_SHAPE];
 
-/** The most variants one request draws (the route's own limit). */
-export const GEN_MAX_VARIANTS = 4;
 export const GEN_VARIANTS = [1, 2, 3, 4] as const;
 
 export const JOB_STATE = { running: 'running', done: 'done', failed: 'failed' } as const;

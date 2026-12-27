@@ -2,15 +2,9 @@
 // the dashed line of the comparison. A tile picks the metric of the big chart; its bubble says what the number is.
 import { type CSSProperties, memo, useMemo } from 'react';
 
-import type { Kpi, KpiGroup, KpiId } from '../../../org/api/analytics';
+import type { Kpi, KpiId } from '../../../org/api/analytics';
 import { Count } from '../../live';
 import { deltaOf, formatKpi, sparkPaths, SPARK_H, SPARK_W, wasText } from './calc';
-
-const GROUPS: { id: KpiGroup; title: string }[] = [
-  { id: 'result', title: 'Результат' },
-  { id: 'agent', title: 'Как работает агент' },
-  { id: 'env', title: 'Окружение' },
-];
 
 const NOW_HEX = '#8968f4';
 
@@ -91,40 +85,3 @@ export const Tile = memo(({ kpi, index, selected, nowLabel, prevLabel, onPick, o
   );
 });
 Tile.displayName = 'Tile';
-
-export interface TilesProps {
-  kpis: readonly Kpi[];
-  selected: KpiId;
-  nowLabel: string;
-  prevLabel: string;
-  onPick: (id: KpiId) => void;
-  onHover: (id: KpiId) => void;
-}
-
-export const Tiles = ({ kpis, selected, nowLabel, prevLabel, onPick, onHover }: TilesProps) => (
-  <div className="anm-wrap">
-    {GROUPS.map((g) => {
-      const items = kpis.filter((k) => k.group === g.id);
-      if (items.length === 0) return null;
-      return (
-        <div key={g.id} className="anm-group" data-hx-part={g.id}>
-          <div className="anm-group__h">{g.title}</div>
-          <div className="anm-grid">
-            {items.map((k) => (
-              <Tile
-                key={k.id}
-                kpi={k}
-                index={kpis.indexOf(k)}
-                selected={k.id === selected}
-                nowLabel={nowLabel}
-                prevLabel={prevLabel}
-                onPick={onPick}
-                onHover={onHover}
-              />
-            ))}
-          </div>
-        </div>
-      );
-    })}
-  </div>
-);

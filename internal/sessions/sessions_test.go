@@ -167,12 +167,6 @@ func TestCodexList(t *testing.T) {
 	if list, _, _ := l.List("/w", 2); len(list) != 1 {
 		t.Fatalf("two days: %+v", list)
 	}
-	if id, ok := CodexFirstLine(filepath.Join(today, "rollout-a.jsonl")); !ok || id != "id-a" {
-		t.Fatal("first line")
-	}
-	if _, ok := CodexFirstLine(filepath.Join(today, "rollout-d.jsonl")); ok {
-		t.Fatal("an empty first line is no meta")
-	}
 }
 
 func TestForkIDsRunsClean(t *testing.T) {

@@ -87,11 +87,12 @@ func (c *rpc) call(ctx context.Context, method string, params, out any) error {
 		return ErrCrashed
 	}
 	c.next++
-	key := strconv.Itoa(c.next)
+	id := c.next
+	key := strconv.Itoa(id)
 	ch := make(chan rpcFrame, 1)
 	c.waiting[key] = ch
 	c.mu.Unlock()
-	req := map[string]any{"id": c.next, "method": method}
+	req := map[string]any{"id": id, "method": method}
 	if params != nil {
 		req["params"] = params
 	}

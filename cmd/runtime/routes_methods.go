@@ -70,43 +70,15 @@ func otherMethodRoutes(d deps) []gate.JSONRoute {
 		return func(r *http.Request) bool { return files.RouteIs(r, p) }
 	}
 	const mb = 1 << 20
-	get := func(slice, path string) otherMethod {
-		return otherMethod{slice: slice, match: at(path), methods: []string{http.MethodGet}, allow: "GET", body: methodNotAllowedBody, limit: mb, name: "1mb"}
-	}
-	post := func(path string) otherMethod {
-		return otherMethod{slice: "fswrite", match: at(path), methods: []string{http.MethodPost}, allow: "POST", body: methodNotAllowedBody, limit: mb, name: "1mb"}
-	}
 	forbidden := jsvalue.NewObject("error", "Forbidden")
 	list := []otherMethod{
-		get("fsread", "/api/check-agent"),
-		{slice: "fsread", match: at("/api/codex/sessions"), methods: []string{http.MethodGet}, allow: "GET",
-			body: jsvalue.NewObject("error", "method-not-allowed"), limit: mb, name: "1mb"},
-		{slice: "fsread", match: at("/api/editor/files"), methods: []string{http.MethodGet}, allow: "GET", body: methodNotAllowedBody,
-			limit: mb, name: "1mb", noStore: true},
-		{slice: "fsread", match: at("/api/editor/file"), methods: []string{http.MethodGet, http.MethodPut}, allow: "GET, PUT",
-			body: methodNotAllowedBody, limit: 6 * mb, name: "6mb", noStore: true},
-		get("fsread", "/api/git/branch"),
-		get("fsread", "/api/git/status"),
-		get("fsread", "/api/layout/commit-diff"),
-		get("fsread", "/api/layout/diff"),
-		get("fsread", "/api/layout/file-content"),
-		get("fsread", "/api/layout/git-log"),
-		get("fsread", "/api/timeline/sessions"),
-		{slice: "fsread", match: at("/api/preflight/runtime"), methods: []string{http.MethodGet, http.MethodPost}, allow: "GET, POST",
-			body: methodNotAllowedBody, limit: mb, name: "1mb"},
 		{slice: "fsread", match: at(platformAPI + "/changes"), methods: []string{http.MethodGet, http.MethodPost}, allow: "GET, POST",
 			limit: mb, name: "1mb", session: forbidden, noStore: true},
 		{slice: "fsread", match: at(platformAPI + "/context-files"), methods: []string{http.MethodGet}, allow: "GET",
 			limit: mb, name: "1mb", session: forbidden},
 		{slice: "fsread", match: func(r *http.Request) bool { _, _, ok := uploadsRouteAny(r); return ok }, methods: []string{http.MethodGet},
 			allow: "GET", body: methodNotAllowedBody, limit: mb, name: "1mb"},
-		post("/api/git/sync"),
-		post("/api/uploads/cleanup"),
-		{slice: "fswrite", match: at("/api/upload-file"), methods: []string{http.MethodPost}, allow: "POST", body: methodNotAllowedBody},
-		{slice: "fswrite", match: at("/api/upload-image"), methods: []string{http.MethodPost}, allow: "POST", body: methodNotAllowedBody},
 		{slice: "fswrite", match: at(platformAPI + "/machine/stop"), methods: []string{http.MethodPost}, body: methodNotAllowedBody, limit: mb, name: "1mb"},
-		{slice: "voice", match: func(r *http.Request) bool { _, ok := voiceAssetSegmentsAny(r); return ok }, methods: []string{http.MethodGet},
-			allow: "GET", body: methodNotAllowedBody, limit: mb, name: "1mb"},
 	}
 	out := make([]gate.JSONRoute, 0, len(list))
 	for _, m := range list {
@@ -120,11 +92,4 @@ func uploadsRouteAny(r *http.Request) ([]string, string, bool) {
 	get := *r
 	get.Method = http.MethodGet
 	return uploadsRoute(&get)
-}
-
-// voiceAssetSegmentsAny is voiceAssetSegments for any method.
-func voiceAssetSegmentsAny(r *http.Request) ([]string, bool) {
-	get := *r
-	get.Method = http.MethodGet
-	return voiceAssetSegments(&get)
 }

@@ -2,7 +2,9 @@ package dot
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -92,45 +94,6 @@ func TestScopedWatcherAmbiguousDelivery(t *testing.T) {
 	}
 	if calls != 1 || r.count(`SELECT COUNT(*) FROM dot_worker_runs`) != 0 || r.count(`SELECT COUNT(*) FROM dot_watcher_effects WHERE delivery_state='delivery_unconfirmed'`) != 1 {
 		t.Fatal("ambiguous action replayed or uncertainty lost")
-	}
-}
-
-func TestScopedExperienceRequiresVerifiedReceipt(t *testing.T) {
-	r := newWatcherRig(t)
-	ctx := r.ctx
-	exec := func(q string, args ...any) {
-		t.Helper()
-		if _, err := r.s.d.DB.Exec(ctx, q, args...); err != nil {
-			t.Fatal(err)
-		}
-	}
-	run := WorkerRun{ID: "d", UserID: "u1", SafetyMode: SafetyReadOnlyDraft, TriggerKind: triggerRoutine, RecoverAt: 1, PromptContext: `{"RuleID":"rule","RunID":"slot"}`}
-	exec(`INSERT INTO dot_worker_runs(id,user_id,trigger_kind,safety_mode,status,recover_at,recovery_checkpoint,created_at) VALUES ('d','u1',?,?,'done',1,'read_interrupted',0)`, run.TriggerKind, run.SafetyMode)
-	exec(`INSERT INTO automation_rules(id,owner_id,name,trigger,prompt_template,created_at,updated_at) VALUES ('rule','u1','r','{}','',0,0)`)
-	exec(`INSERT INTO automation_runs(id,rule_id,fingerprint,status,event_payload,created_at,dot_worker_id,outcome) VALUES ('slot','rule','f','done','{}',0,'d','ok')`)
-	for i, raw := range []string{`{"summary":"verified"}`, `{"checks":[{"ok":false}]}`, `{"checks":[{"ok":true}]}`} {
-		exec(`UPDATE automation_runs SET result=? WHERE id='slot'`, raw)
-		if err := r.s.recordScopedEvidence(ctx, run, nil); err != nil {
-			t.Fatal(err)
-		}
-		c, err := r.s.ScopedRecoveryCandidate(ctx, "u1", "d")
-		if err != nil || (c != nil) != (i == 2) || c != nil && c.Evidence != "routine:slot" {
-			t.Fatalf("case %d: candidate=%+v err=%v", i, c, err)
-		}
-		c, err = r.s.ScopedRecoveryCandidate(ctx, "another-owner", "d")
-		if err != nil || c != nil {
-			t.Fatal("wrong owner")
-		}
-
-		exec(`UPDATE dot_worker_runs SET watch_item_id='item' WHERE id='d'`)
-		hint, e := r.s.scopedHandoff(ctx, WorkerRun{ID: "next", UserID: "u1", TriggerKind: triggerRoutine, WatchItemID: "item", CreatedAt: 100})
-		if e != nil || (hint != "") != (i == 2) {
-			t.Fatalf("ordinary routine launch: hint=%q err=%v", hint, e)
-		}
-
-	}
-	if r.count(`SELECT COUNT(*) FROM dot_worker_runs WHERE status='done' AND safety_mode='read_only_draft'`) != 1 {
-		t.Fatal("preparing evidence changed execution rights or queued work")
 	}
 }
 
@@ -308,4 +271,56 @@ func TestPinnedRoutineMachineNotCrossed(t *testing.T) {
 	if len(l.started) != 1 || l.started[0] != "m-tg" {
 		t.Fatalf("expected dispatch on m-tg once online, got %v", l.started)
 	}
+}
+
+func TestScopedExperienceRequiresVerifiedReceipt(t *testing.T) {
+	r := newWatcherRig(t)
+	ctx := r.ctx
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := r.s.d.DB.Exec(ctx, q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run := WorkerRun{ID: "d", UserID: "u1", SafetyMode: SafetyReadOnlyDraft, TriggerKind: triggerRoutine, RecoverAt: 1, PromptContext: `{"RuleID":"rule","RunID":"slot"}`}
+	exec(`INSERT INTO dot_worker_runs(id,user_id,trigger_kind,safety_mode,status,recover_at,recovery_checkpoint,created_at) VALUES ('d','u1',?,?,'done',1,'read_interrupted',0)`, run.TriggerKind, run.SafetyMode)
+	exec(`INSERT INTO automation_rules(id,owner_id,name,trigger,prompt_template,created_at,updated_at) VALUES ('rule','u1','r','{}','',0,0)`)
+	exec(`INSERT INTO automation_runs(id,rule_id,fingerprint,status,event_payload,created_at,dot_worker_id,outcome) VALUES ('slot','rule','f','done','{}',0,'d','ok')`)
+	for i, raw := range []string{`{"summary":"verified"}`, `{"checks":[{"ok":false}]}`, `{"checks":[{"ok":true}]}`} {
+		exec(`UPDATE automation_runs SET result=? WHERE id='slot'`, raw)
+		if err := r.s.recordScopedEvidence(ctx, run, nil); err != nil {
+			t.Fatal(err)
+		}
+		c, err := r.s.ScopedRecoveryCandidate(ctx, "u1", "d")
+		if err != nil || (c != nil) != (i == 2) || c != nil && c.Evidence != "routine:slot" {
+			t.Fatalf("case %d: candidate=%+v err=%v", i, c, err)
+		}
+		c, err = r.s.ScopedRecoveryCandidate(ctx, "another-owner", "d")
+		if err != nil || c != nil {
+			t.Fatal("wrong owner")
+		}
+
+		exec(`UPDATE dot_worker_runs SET watch_item_id='item' WHERE id='d'`)
+		hint, e := r.s.scopedHandoff(ctx, WorkerRun{ID: "next", UserID: "u1", TriggerKind: triggerRoutine, WatchItemID: "item", CreatedAt: 100})
+		if e != nil || (hint != "") != (i == 2) {
+			t.Fatalf("ordinary routine launch: hint=%q err=%v", hint, e)
+		}
+
+	}
+	if r.count(`SELECT COUNT(*) FROM dot_worker_runs WHERE status='done' AND safety_mode='read_only_draft'`) != 1 {
+		t.Fatal("preparing evidence changed execution rights or queued work")
+	}
+}
+
+func (s *Service) ScopedRecoveryCandidate(ctx context.Context, owner, runID string) (*RecoveryCandidate, error) {
+	var c RecoveryCandidate
+	err := s.d.DB.QueryRow(ctx, `SELECT r.trigger_kind,r.recovery_checkpoint,r.report_outcome FROM dot_worker_runs r
+WHERE r.user_id=? AND r.id=? AND `+verifiedScopedResult, owner, runID).Scan(&c.Kind, &c.Checkpoint, &c.Evidence)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &c, nil
 }

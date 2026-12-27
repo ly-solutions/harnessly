@@ -1,6 +1,7 @@
 package agentcfg
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -128,11 +129,7 @@ func (s *Store) antigravityMcp(o *jsvalue.Object) []wire.AgentMcp {
 		}
 	}
 	collect(o.Object("mcpServers"))
-	names := make([]string, 0, len(servers))
-	for n := range servers {
-		names = append(names, n)
-	}
-	slices.Sort(names)
+	names := slices.Sorted(maps.Keys(servers))
 	out := make([]wire.AgentMcp, 0, len(names))
 	for _, n := range names {
 		out = append(out, servers[n])

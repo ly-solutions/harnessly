@@ -25,7 +25,6 @@
   "next.peers.openChat": "Открыть чат",
   "next.peers.reply": "Ответить",
   "next.peers.replyTo": "Ответ для {to}",
-  "next.peers.send": "Отправить",
   "next.peers.cancel": "Отмена",
   "next.peers.replied": "Ответ доставлен",
   "next.peers.delivered": "доставлено",

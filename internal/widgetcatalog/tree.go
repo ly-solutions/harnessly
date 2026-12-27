@@ -4,6 +4,8 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -190,12 +192,7 @@ func (w *treeWalk) node(path string, obj map[string]any, depth int) {
 		w.errs = append(w.errs, Error{CodeUnknownType, join(path, "type"), fmt.Sprintf("%q is neither a primitive nor a block; primitives: %s; blocks: %s", t, strings.Join(PrimitiveTypes(), ", "), strings.Join(Types(), ", "))})
 		return
 	}
-	keys := make([]string, 0, len(obj))
-	for k := range obj {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
+	for _, k := range slices.Sorted(maps.Keys(obj)) {
 		if k != "type" && k != "version" && k != "props" && k != "children" {
 			w.errs = append(w.errs, Error{CodeUnknownProp, join(path, k), "a node has only type, version, props and children"})
 		}

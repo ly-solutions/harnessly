@@ -61,6 +61,9 @@ type HookSettingsConfig struct {
 	// VoiceGuardHook is the command line of the voice mode's PreToolUse hook (`harnessly hook voice-guard`): while the
 	// person talks to the chat by voice, a call that reaches outside asks first. "" adds none.
 	VoiceGuardHook string
+	// DesktopHook is the command line of the hook that tells the agent which Harnessly Desktop the chat is written
+	// from (`harnessly hook desktop-context`, internal/desktoporigin), on UserPromptSubmit and SessionStart; "" adds none.
+	DesktopHook string
 	// DesignHook is the command line of the hooks of a chat that edits a design (`harnessly hook`), which design-work
 	// and design-verify follow. "" adds none.
 	DesignHook string
@@ -156,6 +159,9 @@ func HookSettings(c HookSettingsConfig) []byte {
 		cmds := []hookCommand{{Type: "command", Command: status, Timeout: timeout}}
 		if c.BudgetHook != "" && e.Hook == "UserPromptSubmit" {
 			cmds = append(cmds, budgetCommand(c.BudgetHook, e.Hook, timeout))
+		}
+		if c.DesktopHook != "" && (e.Hook == "UserPromptSubmit" || e.Hook == "SessionStart") {
+			cmds = append(cmds, hookCommand{Type: "command", Command: c.DesktopHook + " 2>/dev/null || true", Timeout: timeout})
 		}
 		if c.AppsLiveHook != "" && e.Hook == "UserPromptSubmit" {
 			cmds = append(cmds, hookCommand{Type: "command", Command: c.AppsLiveHook, Timeout: AppsLiveHookTimeout})

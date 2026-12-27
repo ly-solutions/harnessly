@@ -2,13 +2,7 @@ package dot
 
 import (
 	"context"
-	"net/http"
-	"net/http/httptest"
-	"strings"
 	"testing"
-
-	"github.com/ly-solutions/harnessly/internal/hub/auth"
-	"github.com/ly-solutions/harnessly/internal/hub/store"
 )
 
 func TestDotTopicThreadKeepsRepliesOutOfAgendaAndPublishesConclusion(t *testing.T) {
@@ -22,16 +16,6 @@ func TestDotTopicThreadKeepsRepliesOutOfAgendaAndPublishesConclusion(t *testing.
 	}
 	if _, err := s.openThread(ctx, "other-owner", root.ID, "0"); err == nil {
 		t.Fatal("foreign owner could open thread")
-	}
-	r := httptest.NewRequest(http.MethodPost, "/api/dot/messages/example/thread?topic=0", strings.NewReader(`{"body":"Что с билетами?"}`))
-	r.SetPathValue("id", root.ID)
-	w := httptest.NewRecorder()
-	if err := s.handleWriteThread(w, r, &auth.Principal{User: store.User{ID: "u1"}}); err == nil {
-		t.Fatal("legacy endpoint still accepts input")
-	}
-	var queued int
-	if err := s.d.DB.QueryRow(ctx, "SELECT COUNT(*) FROM dot_worker_runs").Scan(&queued); err != nil || queued != 0 {
-		t.Fatalf("legacy thread opened a feed worker: %d, %v", queued, err)
 	}
 	topicID := root.ID + ":0"
 	person, err := s.AppendMessage(ctx, Message{UserID: "u1", Role: RoleUser, ThreadID: topicID, Body: "Что с билетами?"})

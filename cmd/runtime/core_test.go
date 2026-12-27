@@ -72,19 +72,6 @@ func TestCoreStartsServesTheOldRuntimeAndStops(t *testing.T) {
 	if !tm.HasSession(session) {
 		t.Fatalf("Init did not create the tab's session %q", session)
 	}
-	if code, body := call("/api/internal/core/layout", `{"op":"lastUserMessage","session":"`+session+`","message":"hello"}`); code != 200 {
-		t.Fatalf("%d %v", code, body)
-	}
-	raw, _ := os.ReadFile(filepath.Join(dir, "workspaces", "ws-a", "layout.json"))
-	if !strings.Contains(string(raw), `"lastUserMessage": "hello"`) {
-		t.Fatalf("the operation did not reach the layout:\n%s", raw)
-	}
-	if code, body := call("/api/internal/core/layout", `{"op":"nope"}`); code != 400 {
-		t.Fatalf("%d %v", code, body)
-	}
-	if code, _ := call("/api/internal/core/agent-launch", `{"tabId":"`+tab["tabId"].(string)+`"}`); code != 204 {
-		t.Fatalf("agent-launch %d", code)
-	}
 	c.stop()
 	if code, _ := call("/api/internal/core/tabs", ""); code != http.StatusConflict {
 		t.Fatalf("a stopped core answered %d", code)

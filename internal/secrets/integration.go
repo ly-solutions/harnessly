@@ -48,12 +48,3 @@ func (s *Store) RevealIntegration(integration, name string) (string, error) {
 	}
 	return got[full], nil
 }
-
-// RemoveIntegration forgets an integration's secret.
-func (s *Store) RemoveIntegration(integration, name string) error {
-	full := IntegrationName(integration, name)
-	if full == "" {
-		return refuse(ReasonBadName, nil)
-	}
-	return s.Remove(full)
-}

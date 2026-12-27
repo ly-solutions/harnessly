@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { followsRedirect, makeHops } from '@/next/features/pane/redirect-hop';
+import { followsRedirect, makeHops, needsTeleportBrowser } from '@/next/features/pane/redirect-hop';
 
 const sites = ['admin.example.ru', '*.preview.example.ru'];
 
@@ -81,4 +81,13 @@ describe('a redirect of the pane browser', () => {
       ),
     ).toBe(true);
   });
+});
+
+it('restarts only the matching HTTPS Teleport launch at the application', () => {
+  const app = 'https://app.tl.example.org/a?b=1';
+  const launch = 'https://tl.example.org/web/launch/app.tl.example.org';
+  expect(needsTeleportBrowser(app, launch + '?state=x')).toBe(true);
+  expect(needsTeleportBrowser(app, launch + '.other')).toBe(false);
+  expect(needsTeleportBrowser(app, launch.replace('https:', 'http:'))).toBe(false);
+  expect(needsTeleportBrowser(app, 'https://tl.example.org/web/login')).toBe(false);
 });

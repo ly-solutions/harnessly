@@ -22,12 +22,6 @@ export const DECK_FONT_CSS = {
   serif: '"Source Serif 4", Georgia, "PT Serif", serif',
 } as const satisfies Record<TDeckFont, string>;
 
-export const DECK_SLIDES_MIN = 2;
-export const DECK_SLIDES_MAX = 40;
-export const DECK_MINUTES_CHOICES = [5, 10, 15, 20, 30, 45] as const;
-/** Words a person says in a minute: the settings' «≈ {words} слов текста» and the agent's notes length. */
-export const DECK_WORDS_PER_MINUTE = 130;
-
 export interface IDeckTheme {
   id: string;
   name: string;
@@ -194,13 +188,6 @@ export interface IDeckRecordingInfo {
   retaken: number[];
 }
 
-/** A slide's start in the published video; `t` is ms. */
-export interface IDeckChapter {
-  page: string;
-  title: string;
-  t: number;
-}
-
 export interface IDeckPublished {
   video: boolean;
   pdf: boolean;
@@ -276,23 +263,21 @@ export interface IDeckTidied {
   voice: boolean;
 }
 
-export const DECK_PATCH_OP = {
-  text: 'text',
-  style: 'style',
-  move: 'move',
-  reset: 'reset',
-  image: 'image',
-} as const;
-export type TDeckPatchOp = (typeof DECK_PATCH_OP)[keyof typeof DECK_PATCH_OP];
-
 /**
  * A hand edit written into the board's source; `tpl` is the element's `data-dc-tpl`. A text op's `was` is the text
  * the person saw; a style, move or reset op's `was` is the element's fingerprint from the board's hover, select or
- * drag message. A mismatch is refused as `changed` unless exactly one element matches.
+ * drag message. Text edits require the same slot or a unique source id, plus matching original words.
  */
 export type TDeckPatch =
   /** `style`, when set, goes on the same element in the same write (a hand edit's size and colour). */
-  | { op: 'text'; tpl: number; was: string; html: string; style?: Record<string, string | null> }
+  | {
+      op: 'text';
+      tpl: number;
+      textKey?: string;
+      was: string;
+      html: string;
+      style?: Record<string, string | null>;
+    }
   /** null removes the property. */
   | { op: 'style'; tpl: number; was: string; style: Record<string, string | null> }
   /** Board pixels, written as `translate` in cqw; in px when the board says the block sits in a container (`px`). */
@@ -361,13 +346,6 @@ export type TDeckOpens = (typeof DECK_OPENS)[keyof typeof DECK_OPENS];
 /** «Кто откроет». */
 export const DECK_AUDIENCE = { team: 'team', link: 'link', me: 'me' } as const;
 export type TDeckAudience = (typeof DECK_AUDIENCE)[keyof typeof DECK_AUDIENCE];
-
-/** The deck's flags in a guest link's `view` (the gateway keeps it as is). */
-export interface IDeckLinkView {
-  deck: TDeckOpens;
-  pdf: boolean;
-  stats: boolean;
-}
 
 /** The slide layouts the «Стиль» popover offers. */
 export const DECK_LAYOUT = { cover: 'cover', statement: 'statement', list: 'list', cards: 'cards' } as const;

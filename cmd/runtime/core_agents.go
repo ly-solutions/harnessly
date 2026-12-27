@@ -3,16 +3,18 @@ package main
 import (
 	"encoding/json"
 	"errors"
-	"github.com/ly-solutions/harnessly/internal/apps"
-	"github.com/ly-solutions/harnessly/internal/gate"
-	"github.com/ly-solutions/harnessly/internal/hooksetup"
-	"github.com/ly-solutions/harnessly/internal/hubproto"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"time"
+
+	"github.com/ly-solutions/harnessly/internal/apps"
+	"github.com/ly-solutions/harnessly/internal/gate"
+	"github.com/ly-solutions/harnessly/internal/hooksetup"
+	"github.com/ly-solutions/harnessly/internal/hubproto"
 
 	"github.com/ly-solutions/harnessly/internal/agent"
 	"github.com/ly-solutions/harnessly/internal/agentnet"
@@ -236,7 +238,7 @@ func newCoreAgents(c coreAgentsConfig) *coreAgents {
 		launcherScript: launcherScriptConfig(c),
 		codexArgs: codex.LaunchConfig{
 			Hooks: &codex.HookConfig{Script: filepath.Join(c.DataDir, "codex-hook.sh"), UserConfig: filepath.Join(c.Home, ".codex", "config.toml"),
-				BudgetScript: budgetScript(c.DataDir), RoleGuard: roleGuardCommand(c.DataDir),
+				BudgetScript: budgetScript(c.DataDir), RoleGuard: roleGuardCommand(c.DataDir), DesktopHook: desktopHookCommand(),
 				PermissionScript: filepath.Join(c.DataDir, hooksetup.PermissionHookFile)},
 			MCP:      codexMCP(c),
 			ExtraMCP: mcpCodexServers(mcpEnabled, codexMCP(c), c.Port),
@@ -895,13 +897,6 @@ func withAlwaysApps(provider string, l *agents.Launch, always func() []string) *
 	return &out
 }
 
-// RememberStates keeps the agent tabs' states before a reset ends their sessions, for the AutoResume after it.
-func (a *coreAgents) RememberStates() {
-	if a.launching() && a.starter != nil {
-		a.starter.RememberStartStates()
-	}
-}
-
 // AutoResume resumes the agents that ran before a restart, while the launch slice is on.
 func (a *coreAgents) AutoResume() {
 	if a.launching() && a.resume != nil {
@@ -931,11 +926,7 @@ func withAgentEnv(base []string, dir, provider string) []string {
 	if len(merged) == 0 {
 		return base
 	}
-	names := make([]string, 0, len(merged))
-	for name := range merged {
-		names = append(names, name)
-	}
-	slices.Sort(names)
+	names := slices.Sorted(maps.Keys(merged))
 	out := slices.Clone(base)
 	for _, name := range names {
 		out = append(out, name+"="+merged[name])

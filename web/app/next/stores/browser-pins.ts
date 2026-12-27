@@ -10,6 +10,7 @@ import {
   removePin,
   type IPin,
 } from '@/next/features/pane/pins';
+import { followStorage } from '@/next/core/pref-write';
 
 export interface IPinsState {
   pins: readonly IPin[];
@@ -50,8 +51,16 @@ export const pinsOf = (person: string): IPinsState => {
   return loaded;
 };
 
-const change = (person: string, next: Partial<IPinsState>) => {
-  const now = { ...pinsOf(person), ...next };
+/** What goes on top of the storage as it is now: another tab may have pinned a page since. */
+const change = (person: string, patch: (now: IPinsState) => Partial<IPinsState>) => {
+  const mine = pinsOf(person);
+  const held: IPinsState = {
+    pins: parsePins(read(`${PINS_KEY}:${person}`)) ?? mine.pins,
+    visits:
+      read(`${VISITS_KEY}:${person}`) === null ? mine.visits : parseVisits(read(`${VISITS_KEY}:${person}`)),
+  };
+  const next = patch(held);
+  const now = { ...held, ...next };
   states.set(person, now);
   if (next.pins) write(`${PINS_KEY}:${person}`, next.pins);
   if (next.visits) write(`${VISITS_KEY}:${person}`, next.visits);
@@ -59,14 +68,22 @@ const change = (person: string, next: Partial<IPinsState>) => {
 };
 
 export const pinPage = (person: string, pin: IPin) =>
-  change(person, { pins: addPin(pinsOf(person).pins, pin) });
+  change(person, (now) => ({ pins: addPin(now.pins, pin) }));
 export const unpinPage = (person: string, text: string) =>
-  change(person, { pins: removePin(pinsOf(person).pins, text) });
+  change(person, (now) => ({ pins: removePin(now.pins, text) }));
 export const visitPage = (person: string, text: string) =>
-  change(person, { visits: pushVisit(pinsOf(person).visits, text) });
+  change(person, (now) => ({ visits: pushVisit(now.visits, text) }));
 
 /** Forgets what is held in memory (tests start from the storage again). */
 export const resetPinsMemory = () => states.clear();
+
+followStorage(
+  (key) => key === null || key.startsWith(`${PINS_KEY}:`) || key.startsWith(`${VISITS_KEY}:`),
+  () => {
+    states.clear();
+    for (const listener of [...listeners]) listener();
+  },
+);
 
 const subscribe = (listener: () => void) => {
   listeners.add(listener);

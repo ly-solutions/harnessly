@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { minutesUntil, useDotClock } from './live-time';
+import { minutesUntil } from './live-time';
 import Icon from '@/next/ui/icon';
 import type { IDotProcess } from '@/next/features/dot/api';
+import { useWidgetClock } from '@/next/features/widgetkit/clock';
 
 const metaIcons = { machine: 'cpu', cost: 'coins', time: 'clock', commits: 'git-commit-horizontal' } as const;
 
@@ -14,7 +15,7 @@ export function ProcessCard({
   process: IDotProcess;
   onStop?: () => void;
 }) {
-  const current = useDotClock();
+  const current = useWidgetClock();
   const remaining = process.etaAt ? minutesUntil(process.etaAt, current) : undefined;
   const [failedFrame, setFailedFrame] = useState<string | null>(null);
   const stages = process.stages ?? [];

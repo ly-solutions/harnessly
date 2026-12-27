@@ -6,12 +6,22 @@ import { isMachineOff, keepsHistory, loadCentralChat } from '@/next/stores/centr
 import { getPage, sendBody, sendPage, type PageOutcome } from '@/next/core/net/http';
 import { machineApi } from '@/next/core/net/machine';
 import { batch } from '@/next/core/store';
-import { applyOlderTurns, applyTurnEntries, entryStore, key, turnStore } from '@/next/stores/conversation';
+import {
+  applyOlderTurns,
+  applyTurnEntries,
+  entryStore,
+  feedStore,
+  key,
+  reloadStore,
+  turnStore,
+} from '@/next/stores/conversation';
+import { readGeneration } from '@/next/stores/kept-reads';
 import { limitsOf } from '@/next/stores/machines';
 import {
   CAPS_QUERY,
   parsePage,
   type ConvId,
+  type EntriesPage,
   type EntryId,
   type MachineId,
   type AgentSession,
@@ -22,7 +32,6 @@ import {
   type ConvContext,
   type HandoffDraft,
   type HandoffDraftRequest,
-  type ChatDigest,
   type ChatGlance,
   type MessageSearch,
   type OutputPage,
@@ -35,35 +44,81 @@ import {
 
 const enc = encodeURIComponent;
 
+// Codex can reuse a turn id on the other side of a rewind. Check the original
+// turn's start, not the turn object's identity: live step counts change it too.
+function historyRead(m: MachineId, conv: ConvId, turn?: TurnId) {
+  const session = readGeneration();
+  const reload = reloadStore.get(conv);
+  const feed = feedStore.get(conv);
+  const started = turn && turnStore.get(key(conv, turn))?.turn?.startedAt;
+  return () => {
+    const now = feedStore.get(conv);
+    return (
+      session === readGeneration() &&
+      reload === reloadStore.get(conv) &&
+      (!feed || (feed.machineId === m && !!now)) &&
+      (!now || now.machineId === m) &&
+      (!turn || started === turnStore.get(key(conv, turn))?.turn?.startedAt)
+    );
+  };
+}
+
+const superseded = { r: 'refused', code: 'conflict' } as const;
+const wrongPage = { r: 'failed', code: 'http', status: 200 } as const;
+
+// A duplicate cannot stand in for a missing step. Older runtimes can omit the
+// turn id on an entry, but an explicit id must match the requested page.
+function entriesOf(page: EntriesPage, turn: TurnId): boolean {
+  if (page.turnId !== turn) return false;
+  const seen = new Set<EntryId>();
+  for (const e of page.entries) {
+    if ((e.turnId != null && e.turnId !== turn) || seen.has(e.id)) return false;
+    seen.add(e.id);
+  }
+  return true;
+}
+
 export async function loadOlderTurns(
   m: MachineId,
   conv: ConvId,
   before: TurnId,
   limit = 20,
 ): Promise<PageOutcome<true>> {
+  const current = historyRead(m, conv, before);
+  const cursor = feedStore.get(conv)?.beforeTurnId;
+  const valid = () => current() && cursor === feedStore.get(conv)?.beforeTurnId;
+  if (!valid()) return superseded;
   // the older turns come from the cluster's copy whenever it keeps the machine's chats, on or off; the
   // machine is asked only for a chat the copy does not have yet, and only when it is there to answer.
   if (keepsHistory(m)) {
     const central = await loadCentralChat(conv, before, limit);
+    if (!valid()) return superseded;
     // A page past what the copy keeps of a chat it does not hold whole yet: the rest is the machine's, when it is there.
     const pastCopy = 'ok' in central && central.value.turns.length === 0 && central.value.complete === false;
-    if ('ok' in central && !(pastCopy && !isMachineOff(m))) {
+    const matches =
+      'ok' in central && central.value.machineId === m && central.value.conversation.id === conv;
+    // A repeated cursor would keep the top-of-feed loader requesting the same page forever.
+    if (matches && central.value.beforeTurnId !== before && !(pastCopy && !isMachineOff(m))) {
       const { turns, entries, beforeTurnId } = central.value;
       batch(() => applyOlderTurns(conv, turns, entries, beforeTurnId));
       return { ok: true, value: true };
     }
-    if (!('ok' in central) && isMachineOff(m)) return central;
+    if (isMachineOff(m)) return 'ok' in central ? wrongPage : central;
   }
   const url = machineApi(m).http(
     `/conversations/${enc(conv)}/turns?before=${enc(before)}&limit=${limit}&${CAPS_QUERY}`,
   );
   const res = await getPage(url, parsePage.turns, limitsOf(m).cmdTimeoutMs);
+  if (!valid()) return superseded;
   if (!('ok' in res)) return res;
+  if (res.value.beforeTurnId === before) return wrongPage;
   batch(() => applyOlderTurns(conv, res.value.turns, res.value.entries, res.value.beforeTurnId));
   return { ok: true, value: true };
 }
 
 export async function loadEntries(m: MachineId, conv: ConvId, turn: TurnId): Promise<PageOutcome<true>> {
+  const current = historyRead(m, conv, turn);
+  if (!current()) return superseded;
   // a turn's steps from the cluster's copy first; a turn the copy has no steps of yet (the one under way), or
   // fewer than the turn counts (a chat backfilled by pages without them), is the machine's to tell, when it is there.
   if (keepsHistory(m)) {
@@ -72,17 +127,26 @@ export async function loadEntries(m: MachineId, conv: ConvId, turn: TurnId): Pro
       parsePage.entries,
       limitsOf(m).cmdTimeoutMs,
     );
-    const steps = turnStore.get(key(conv, turn))?.turn?.stepCount ?? 0;
-    const held = 'ok' in central && central.value.entries.length > 0 && central.value.entries.length >= steps;
-    if ('ok' in central && (held || isMachineOff(m))) {
+    if (!current()) return superseded;
+    const record = turnStore.get(key(conv, turn))?.turn;
+    // The opener and steered user messages cannot make up for a missing step.
+    const entries = 'ok' in central ? central.value.entries : [];
+    const held =
+      entries.length > 0 &&
+      (record?.status !== 'live' || entries.some((e) => e.id === turn)) &&
+      entries.filter((e) => e.t !== 'user' && (e.id !== turn || (e.t !== 'peer' && e.t !== 'notice')))
+        .length >= (record?.stepCount ?? 0);
+    if ('ok' in central && entriesOf(central.value, turn) && (held || isMachineOff(m))) {
       batch(() => applyTurnEntries(conv, central.value.turnId, central.value.entries));
       return { ok: true, value: true };
     }
-    if (!('ok' in central) && isMachineOff(m)) return central;
+    if (isMachineOff(m)) return 'ok' in central ? wrongPage : central;
   }
   const url = machineApi(m).http(`/conversations/${enc(conv)}/turns/${enc(turn)}/entries`);
   const res = await getPage(url, parsePage.entries, limitsOf(m).cmdTimeoutMs);
+  if (!current()) return superseded;
   if (!('ok' in res)) return res;
+  if (!entriesOf(res.value, turn)) return wrongPage;
   batch(() => applyTurnEntries(conv, res.value.turnId, res.value.entries));
   return { ok: true, value: true };
 }
@@ -93,6 +157,10 @@ export async function loadOutput(
   conv: ConvId,
   entry: EntryId,
 ): Promise<PageOutcome<OutputPage>> {
+  const original = entryStore.get(key(conv, entry));
+  const current = historyRead(m, conv, original?.turnId ?? undefined);
+  const valid = () => current() && entryStore.get(key(conv, entry)) === original;
+  if (!valid()) return superseded;
   const put = (page: OutputPage) =>
     entryStore.patch(key(conv, entry), (e) => (e && e.t === 'tool' ? { ...e, output: page.output } : e));
   // the cluster's copy keeps a tool's whole output (the agent sends it apart from the stream). The machine is
@@ -103,15 +171,24 @@ export async function loadOutput(
       parsePage.output,
       limitsOf(m).cmdTimeoutMs,
     );
-    if ('ok' in central && (central.value.output.truncated === null || isMachineOff(m))) {
+    if (!valid()) return superseded;
+    if (
+      'ok' in central &&
+      central.value.entryId === entry &&
+      (central.value.output.truncated === null || isMachineOff(m))
+    ) {
       put(central.value);
       return central;
     }
-    if (!('ok' in central) && isMachineOff(m)) return central;
+    if (isMachineOff(m)) return 'ok' in central ? wrongPage : central;
   }
   const url = machineApi(m).http(`/conversations/${enc(conv)}/entries/${enc(entry)}/output`);
   const res = await getPage(url, parsePage.output, limitsOf(m).cmdTimeoutMs);
-  if ('ok' in res) put(res.value);
+  if (!valid()) return superseded;
+  if ('ok' in res) {
+    if (res.value.entryId !== entry) return wrongPage;
+    put(res.value);
+  }
   return res;
 }
 
@@ -219,14 +296,6 @@ export async function searchMessages(
     limitsOf(m).cmdTimeoutMs,
   );
 }
-
-/** A chat cut to the size of a context block for another agent, and the whole of it written to a file on the machine. */
-export const loadChatDigest = (m: MachineId, conv: ConvId): Promise<PageOutcome<ChatDigest>> =>
-  getPage(
-    machineApi(m).http(`/conversations/${enc(conv)}/digest`),
-    parsePage.digest,
-    limitsOf(m).cmdTimeoutMs * 3,
-  );
 
 /** What a chat said last, for the search's preview; nothing is written on the machine. */
 export const loadChatGlance = (m: MachineId, conv: ConvId): Promise<PageOutcome<ChatGlance>> =>

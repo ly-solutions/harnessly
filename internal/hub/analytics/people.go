@@ -364,12 +364,12 @@ func (s *Service) meSeries(w http.ResponseWriter, r *http.Request, p *auth.Princ
 	if err != nil {
 		return err
 	}
-	ks, err := kSessionsOf(ctx, st, loc, ss, false)
+	ks, err := kSessionsOf(ctx, st, d.id, ss, false)
 	if err != nil {
 		return err
 	}
 	out := KpiSeriesResponse{Kpi: d.id, Unit: d.unit, By: by, Points: seriesOf(d, ks, buckets(sp, by)), Markers: []ChangeMarker{}}
-	if out.Markers, err = markersOf(ctx, st, loc, orgID, scopes, cs, d, ks); err != nil {
+	if out.Markers, err = markersOf(ctx, st, loc, orgID, scopes, cs, d, ks, false); err != nil {
 		return err
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)

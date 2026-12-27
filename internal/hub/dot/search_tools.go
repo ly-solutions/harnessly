@@ -5,14 +5,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"github.com/ly-solutions/harnessly/internal/hubproto"
 	"net/http"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 
-	"github.com/ly-solutions/harnessly/internal/hub/auth"
+	"github.com/ly-solutions/harnessly/internal/hubproto"
+
 	"github.com/ly-solutions/harnessly/internal/hub/httpx"
 )
 
@@ -25,9 +25,6 @@ import (
 // SourceSearcher searches one place for a query: the adapter of a connector (a chat on the person's machine, mail, a
 // calendar, a disk, a tracker). The hub keeps one per kind of place; a place with no adapter is told as skipped.
 type SourceSearcher func(ctx context.Context, userID string, src Source, query string, since, until int64) ([]SearchHit, error)
-
-// SetSourceSearcher plugs the adapter that searches places outside the hub. The default adapter only searches unambiguous Telegram chats.
-func (s *Service) SetSourceSearcher(fn SourceSearcher) { s.sourceSearcher = fn }
 
 // Scopes of a federated search.
 const (
@@ -528,7 +525,7 @@ func (s *Service) registerSearchRead(ctx context.Context, userID, runID, caseID 
 		return ""
 	}
 	if status == "ok" {
-		_, _ = s.RecordSourceOutcome(ctx, userID, SourceOutcome{SourceID: src.ID, CaseID: caseID, RunID: runID, EvidenceRef: ev.ID, Hit: sp.Status == "hit"})
+		s.noted(s.RecordSourceOutcome(ctx, userID, SourceOutcome{SourceID: src.ID, CaseID: caseID, RunID: runID, EvidenceRef: ev.ID, Hit: sp.Status == "hit"}))
 	}
 	if sp.Status != "hit" {
 		return ""
@@ -699,133 +696,3 @@ func (s *Service) NoteWithEvidence(ctx context.Context, userID string, req NoteR
 }
 
 // ---- HTTP ----
-
-func (s *Service) mountGraph(mux *http.ServeMux) {
-	mux.Handle("GET /api/dot/sources", s.d.Require(s.withGate(s.handleListGraphSources)))
-	mux.Handle("POST /api/dot/sources", s.d.Require(s.withGate(s.handleUpsertGraphSource)))
-	mux.Handle("POST /api/dot/graph/recall", s.d.Require(s.withGate(s.handleGraphRecall)))
-	mux.Handle("GET /api/dot/graph/context", s.d.Require(s.withGate(s.handleGraphContext)))
-	mux.Handle("POST /api/dot/graph/search", s.d.Require(s.withGate(s.handleGraphSearch)))
-	mux.Handle("POST /api/dot/graph/note", s.d.Require(s.withGate(s.handleGraphNote)))
-	mux.Handle("POST /api/dot/graph/link", s.d.Require(s.withGate(s.handleGraphLink)))
-}
-
-func (s *Service) handleListGraphSources(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
-	var (
-		out any
-		err error
-	)
-	if r.URL.Query().Get("for") == "filter" {
-		out, err = s.ListSourcesForFilter(r.Context(), p.User.ID)
-	} else {
-		out, err = s.ListSources(r.Context(), p.User.ID, 200)
-	}
-	if err != nil {
-		return err
-	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"sources": out})
-	return nil
-}
-
-// handleUpsertGraphSource registers a place. Only the person in the browser names a place as their own (origin user)
-// or marks it sensitive; an agent's token registers learned places.
-func (s *Service) handleUpsertGraphSource(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
-	var in SourceInput
-	if err := readJSON(r, &in); err != nil {
-		return err
-	}
-	if p.Token != nil {
-		in.Origin, in.Sensitive = SourceOriginLearned, nil
-	}
-	src, err := s.UpsertSource(r.Context(), p.User.ID, in)
-	if err != nil {
-		return err
-	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"source": src})
-	return nil
-}
-
-func (s *Service) handleGraphRecall(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
-	var in struct {
-		Query  string `json:"query"`
-		Sphere string `json:"sphere"`
-	}
-	if err := readJSON(r, &in); err != nil {
-		return err
-	}
-	res, err := s.RecallHub(r.Context(), p.User.ID, in.Query, in.Sphere)
-	if err != nil {
-		return err
-	}
-	httpx.WriteJSON(w, http.StatusOK, res)
-	return nil
-}
-
-func (s *Service) handleGraphContext(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
-	q := r.URL.Query()
-	res, err := s.InspectNodeContext(r.Context(), p.User.ID, q.Get("kind"), q.Get("id"))
-	if err != nil {
-		return err
-	}
-	httpx.WriteJSON(w, http.StatusOK, res)
-	return nil
-}
-
-func (s *Service) handleGraphSearch(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
-	var in SearchRequest
-	if err := readJSON(r, &in); err != nil {
-		return err
-	}
-	// Only a machine-authenticated worker can attribute a read to a run.
-	in.RunID = ""
-	res, err := s.FederatedSearch(r.Context(), p.User.ID, in)
-	if err != nil {
-		return err
-	}
-	httpx.WriteJSON(w, http.StatusOK, res)
-	return nil
-}
-
-func (s *Service) handleGraphNote(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
-	var in NoteRequest
-	if err := readJSON(r, &in); err != nil {
-		return err
-	}
-	res, err := s.NoteWithEvidence(r.Context(), p.User.ID, in)
-	if err != nil {
-		return err
-	}
-	httpx.WriteJSON(w, http.StatusOK, res)
-	return nil
-}
-
-// handleGraphLink makes a link, or closes one with {"close": "<edge id>", "why": "..."}.
-func (s *Service) handleGraphLink(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
-	var in struct {
-		Edge
-		Close string `json:"close"`
-		Why   string `json:"why"`
-	}
-	if err := readJSON(r, &in); err != nil {
-		return err
-	}
-	if in.Close != "" {
-		if err := s.CloseEdge(r.Context(), p.User.ID, in.Close, in.Why); err != nil {
-			return err
-		}
-		httpx.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "closed": in.Close})
-		return nil
-	}
-	if strings.TrimSpace(in.EvidenceRef) == "" {
-		return httpx.New(http.StatusBadRequest, "evidence_required", "Связь только с evidenceRef: что показало, что они связаны")
-	}
-	if !s.evidenceKnown(r.Context(), p.User.ID, in.EvidenceRef) {
-		return httpx.New(http.StatusBadRequest, "evidence_unknown", "Неизвестный evidenceRef: передай id события, факта, метки или чтения")
-	}
-	e, err := s.LinkEdge(r.Context(), p.User.ID, in.Edge)
-	if err != nil {
-		return err
-	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "edge": e})
-	return nil
-}

@@ -38,6 +38,7 @@ import MenuPanel, { MenuRoot, useMenuActions } from '@/next/ui/menu-panel';
 import { usePresence, usePresentFlag, type TPresenceState } from '@/next/ui/presence';
 import SecretField from '@/next/ui/secret-field';
 import { Skeleton } from '@/next/ui/skeleton';
+import { toast } from '@/next/ui/toast';
 
 /** The preset of an address of the person's own (extproviders.PresetCustom). */
 export const CUSTOM_PRESET = 'custom';
@@ -1028,7 +1029,7 @@ const ExtProvidersSection = ({
               <div className="hx-mc-sec">
                 <div className="hx-mc-sec__head">
                   <div className="hx-set__group-title" style={{ margin: 0 }}>
-                    {`Модели · ${p.models.length}`}
+                    {`${t('next.extProviders.modelsTitle')} · ${p.models.length}`}
                   </div>
                   <div className="hx-mc-sec__acts">
                     <SetButton
@@ -1037,17 +1038,21 @@ const ExtProvidersSection = ({
                       busy={refreshingModels}
                       onClick={() => {
                         setRefreshingModels(true);
-                        void onRefresh(p.id).finally(() => setRefreshingModels(false));
+                        void onRefresh(p.id)
+                          .then((failed) => {
+                            if (failed) toast(failed, { tone: 'error' });
+                          })
+                          .finally(() => setRefreshingModels(false));
                       }}
                     >
-                      Обновить
+                      {t('next.extProviders.refreshShort')}
                     </SetButton>
                     <SetButton
                       tone="ghost"
                       icon="sliders-horizontal"
                       onClick={() => setOpen({ k: 'edit', id: p.id, mode: EDIT_MODE.edit })}
                     >
-                      Настроить
+                      {t('next.extProviders.setUp')}
                     </SetButton>
                   </div>
                 </div>
@@ -1056,7 +1061,7 @@ const ExtProvidersSection = ({
                     <Icon name="search" size="sm" />
                     <input
                       type="search"
-                      placeholder="Найти модель"
+                      placeholder={t('next.extProviders.findModel')}
                       value={modelQuery}
                       onChange={(e) => setModelQuery(e.target.value)}
                     />
@@ -1064,7 +1069,7 @@ const ExtProvidersSection = ({
                       <button
                         type="button"
                         className="hx-lk__srch-x"
-                        aria-label="Очистить"
+                        aria-label={t('next.settings.clearSearch')}
                         onClick={() => setModelQuery('')}
                       >
                         <Icon name="x" size="sm" />
@@ -1105,7 +1110,7 @@ const ExtProvidersSection = ({
                   })}
                   {filtered.length === 0 && (
                     <div className="hx-lk__empty">
-                      <span>Ничего не нашли</span>
+                      <span>{t('next.extProviders.nothingFound')}</span>
                     </div>
                   )}
                 </div>
@@ -1115,7 +1120,9 @@ const ExtProvidersSection = ({
                     className="hx-extp__toggle"
                     onClick={() => setShowAllModels((v) => !v)}
                   >
-                    {showAllModels ? 'Свернуть список' : `Показать все ${filtered.length}`}
+                    {showAllModels
+                      ? t('next.extProviders.foldList')
+                      : t('next.extProviders.showAll', { n: filtered.length })}
                     <Icon name={showAllModels ? 'chevron-up' : 'chevron-down'} size="sm" />
                   </button>
                 )}

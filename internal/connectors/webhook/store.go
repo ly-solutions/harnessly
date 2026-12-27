@@ -187,5 +187,3 @@ func (st store) get(key string) (body, error) {
 	}
 	return b, nil
 }
-
-func sortedKeys(m map[string]string) []string { return slices.Sorted(maps.Keys(m)) }

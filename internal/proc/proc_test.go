@@ -170,11 +170,6 @@ func TestEnvironAndStartTime(t *testing.T) {
 	}
 }
 
-func TestNewestChild(t *testing.T) {
-	sh := start(t, "sh", "-c", "sleep 30 & sleep 0.2; sleep 31 & wait")
-	waitFor(t, func() string { a, _ := Cmdline(NewestChild(sh.Process.Pid)); return a }, func(a string) bool { return a == "sleep 31" })
-}
-
 func TestListeningPorts(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

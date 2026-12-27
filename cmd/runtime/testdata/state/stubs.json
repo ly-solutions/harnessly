@@ -1,7 +1,0 @@
-{
-  "lib/tmux": "stub-tmux.mjs",
-  "lib/auth": "stub-auth.mjs",
-  "lib/logger": "stub-logger.mjs",
-  "lib/sync-server": "stub-sync.mjs",
-  "nanoid": "stub-nanoid.mjs"
-}

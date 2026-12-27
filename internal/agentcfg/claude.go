@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"path/filepath"
 	"slices"
@@ -247,12 +248,7 @@ func (s *Store) claudeMcp(rules *wire.AgentRules) []wire.AgentMcp {
 	if json.Unmarshal(raw, &file) != nil {
 		return out
 	}
-	names := make([]string, 0, len(file.McpServers))
-	for name := range file.McpServers {
-		names = append(names, name)
-	}
-	slices.Sort(names)
-	for _, name := range names {
+	for _, name := range slices.Sorted(maps.Keys(file.McpServers)) {
 		server := file.McpServers[name]
 		m := wire.AgentMcp{Name: name, Kind: wire.McpStdio, Target: filepath.Base(server.Command), Enabled: !slices.Contains(rules.Deny, "mcp__"+name)}
 		if server.URL != "" {

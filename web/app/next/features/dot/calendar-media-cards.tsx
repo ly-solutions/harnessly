@@ -3,9 +3,10 @@ import { createPortal } from 'react-dom';
 import Icon from '@/next/ui/icon';
 import type { IDotAgendaEntry, IDotFile, IDotMedia, IDotMeeting } from './api';
 
-import { meetingPhase, minutesUntil, useDotClock } from './live-time';
+import { meetingPhase, minutesUntil } from './live-time';
 
 import './calendar-media-cards.css';
+import { relativeTime, useWidgetClock } from '@/next/features/widgetkit/clock';
 
 const clock = new Intl.DateTimeFormat('ru', { hour: '2-digit', minute: '2-digit' });
 
@@ -25,7 +26,7 @@ export function MeetingCard({
   onChoice?: (value: string) => void;
 }) {
   const [allArtifacts, setAllArtifacts] = useState(false);
-  const now = useDotClock();
+  const now = useWidgetClock();
   const phase = meetingPhase(meeting, now);
   const past = phase === 'past';
   const joinUrl = meeting.joinUrl;
@@ -44,7 +45,7 @@ export function MeetingCard({
               идёт
             </span>
           )}
-          {phase === 'soon' && `через ${minutesUntil(meeting.startsAt, now)} мин`}
+          {phase === 'soon' && relativeTime(meeting.startsAt, now)}
           {phase === 'live' && meeting.endsAt && `ещё ${minutesUntil(meeting.endsAt, now)} мин`}
           {phase === 'past' && 'закончилась'}
           {phase === 'started' && 'началась'}
@@ -151,7 +152,7 @@ export function MeetingCard({
 }
 
 export function AgendaCard({ entries }: { entries: IDotAgendaEntry[] }) {
-  const now = useDotClock();
+  const now = useWidgetClock();
   return (
     <ol className="hx-dot-day" aria-label="Повестка дня">
       {entries.map((row, index) => (

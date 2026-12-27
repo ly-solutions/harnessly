@@ -23,14 +23,17 @@ import (
 // and gets the Opus frames over one WebSocket on the page's usual HTTPS way to the machine. Nothing is transcoded: a
 // frame the page encoded goes out as one RTP packet, a packet that came in goes to the page as it is.
 //
-// The socket carries binary messages, one Opus packet each (20 ms, 48 kHz), both ways, and text messages: the page's
+// For Gemini Live the page uses the same socket with mono PCM16 LE (16 kHz in, 24 kHz out) and relay.interrupted
+// clears any queued playback. Its upstream socket handles both audio and control (gemini.go).
+//
+// For OpenAI the socket carries binary messages, one Opus packet each (20 ms, 48 kHz), both ways, and text messages: the page's
 // go to the call's data channel (oai-events, the key route's cancels), the data channel's come to the page, and the
 // machine's own say how the sound is: {"type":"relay.state","state":"connected"|"failed"|"closed"}.
 
 const (
 	// relayFrame is the length of one Opus frame the page sends.
 	relayFrame = 20 * time.Millisecond
-	// relayOutQueue frames wait for a slow page; older ones are dropped so the sound never lags behind.
+	// relayOutQueue bounds each page's backlog. Only the real-time Opus stream drops late packets.
 	relayOutQueue = 64
 	relayMaxFrame = 4 << 10
 )
@@ -48,11 +51,14 @@ type relayOut struct {
 	data []byte
 }
 
-// relay is the machine's peer connection of one call.
+// relay joins the page to a WebRTC peer or to a Gemini PCM stream.
 type relay struct {
 	pc     *webrtc.PeerConnection
 	mic    *webrtc.TrackLocalStaticSample
 	events *webrtc.DataChannel
+	// pcm sends only microphone samples to Gemini. Never proxy arbitrary JSON from the page to the vendor.
+	pcm    func([]byte)
+	joined sync.Once
 
 	// note tells the runtime's journal how the machine's connection goes (Config.Relayed); never the sound.
 	note  func(level, text string)
@@ -62,8 +68,9 @@ type relay struct {
 
 	mu    sync.Mutex
 	state string
-	out   chan relayOut // to the page that holds the socket now; nil while none does
-	drop  func()        // ends the socket of that page
+	out   chan relayOut   // to the page that holds the socket now; nil while none does
+	gone  <-chan struct{} // the socket closed or another page took over
+	drop  func()          // ends the socket of that page
 	done  bool
 }
 
@@ -257,7 +264,7 @@ func (r *relay) setState(s string) {
 	r.send(websocket.MessageText, stateFrame(s))
 }
 
-// send queues a message for the page; a page that does not keep up loses the oldest sound, never the newest.
+// send queues a state change or a live Opus packet, dropping the oldest when the page falls behind.
 func (r *relay) send(kind websocket.MessageType, data []byte) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -278,8 +285,36 @@ func (r *relay) send(kind websocket.MessageType, data []byte) {
 	}
 }
 
+// sendPCM waits for space because Gemini can generate an entire sentence faster than the page can play it.
+// The single upstream reader owns the samples and sends nil on interruption to discard only the old reply.
+func (r *relay) sendPCM(samples []byte) {
+	r.mu.Lock()
+	out, gone, drop := r.out, r.gone, r.drop
+	r.mu.Unlock()
+	if out == nil {
+		return
+	}
+	msg := relayOut{kind: websocket.MessageBinary, data: samples}
+	if samples == nil {
+		for len(out) > 0 {
+			select {
+			case <-out:
+			default:
+			}
+		}
+		msg = relayOut{kind: websocket.MessageText, data: []byte(`{"type":"relay.interrupted"}`)}
+	}
+	select {
+	case out <- msg:
+	case <-gone:
+	case <-time.After(10 * time.Second):
+		// A stalled page must not keep a billable session open indefinitely.
+		drop()
+	}
+}
+
 // attach makes the page's socket the one the sound goes to; a page that comes again takes it over.
-func (r *relay) attach(drop func()) (<-chan relayOut, string, bool) {
+func (r *relay) attach(ctx context.Context, drop func()) (<-chan relayOut, string, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.done {
@@ -289,21 +324,31 @@ func (r *relay) attach(drop func()) (<-chan relayOut, string, bool) {
 		r.drop()
 	}
 	r.out = make(chan relayOut, relayOutQueue)
+	r.gone = ctx.Done()
 	r.drop = drop
 	r.note("info", fmt.Sprintf("page joined after %s, state=%s", r.since(), r.state))
 	return r.out, r.state, true
 }
 
-func (r *relay) detach(out <-chan relayOut) {
+func (r *relay) detach(out <-chan relayOut) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.out == out {
-		r.out, r.drop = nil, nil
+		r.out, r.drop, r.gone = nil, nil, nil
+		return true
 	}
+	return false
 }
 
 // fromPage takes one message of the page: an Opus frame for the call, or an event for its data channel.
 func (r *relay) fromPage(kind websocket.MessageType, data []byte) {
+	if r.pcm != nil {
+		if kind == websocket.MessageBinary && len(data) > 0 && len(data) <= relayMaxFrame && len(data)%2 == 0 {
+			r.fromPageN.Add(1)
+			r.pcm(data)
+		}
+		return
+	}
 	if kind == websocket.MessageBinary {
 		if len(data) > 0 && len(data) <= relayMaxFrame {
 			r.fromPageN.Add(1)
@@ -332,7 +377,9 @@ func (r *relay) close() {
 	if drop != nil {
 		drop()
 	}
-	_ = r.pc.Close()
+	if r.pc != nil {
+		_ = r.pc.Close()
+	}
 }
 
 // serveAudio joins the page to the call's sound over the machine.
@@ -351,12 +398,20 @@ func serveAudio(w http.ResponseWriter, r *http.Request, c *Call) {
 	ws.SetReadLimit(64 << 10)
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
-	out, state, ok := rl.attach(cancel)
+	out, state, ok := rl.attach(ctx, cancel)
 	if !ok {
 		_ = ws.Close(websocket.StatusNormalClosure, RelayClosed)
 		return
 	}
-	defer rl.detach(out)
+	defer func() {
+		if rl.detach(out) && rl.pcm != nil {
+			c.end("audio disconnected")
+		}
+	}()
+	if rl.pcm != nil {
+		// A greeting triggered by ready must have a listener, even when SSE opened before the audio socket.
+		rl.joined.Do(func() { c.push(Event{Type: "ready"}) })
+	}
 	go func() {
 		defer cancel()
 		_ = ws.Write(ctx, websocket.MessageText, stateFrame(state))

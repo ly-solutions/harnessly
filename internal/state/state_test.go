@@ -77,83 +77,6 @@ func mustParse(t *testing.T, doc string) *jsvalue.Object {
 	return v.(*jsvalue.Object)
 }
 
-const threePanes = `{"root":{"type":"split","orientation":"horizontal","ratio":50,"children":[` +
-	`{"type":"pane","id":"pane-a","tabs":[{"id":"tab-a","sessionName":"tk-ws-x-pane-a-tab-a","name":"","order":0}],"activeTabId":"tab-a"},` +
-	`{"type":"split","orientation":"vertical","ratio":50,"children":[` +
-	`{"type":"pane","id":"pane-b","tabs":[{"id":"tab-b","sessionName":"tk-ws-x-pane-b-tab-b","name":"","order":0}],"activeTabId":"tab-b"},` +
-	`{"type":"pane","id":"pane-c","tabs":[{"id":"tab-c","sessionName":"tk-ws-x-pane-c-tab-c","name":"","order":0,"panelType":"web-browser"}],"activeTabId":"tab-c"}]}]},` +
-	`"activePaneId":"pane-b","updatedAt":"2026-01-01T00:00:00.000Z"}`
-
-func TestCloseMovesFocusToTheNeighbour(t *testing.T) {
-	for _, c := range []struct{ close, active, wantActive string }{
-		{"pane-a", "pane-a", "pane-b"}, // a left child: the first pane of its right sibling
-		{"pane-b", "pane-b", "pane-c"}, // left child of the inner split
-		{"pane-c", "pane-c", "pane-b"}, // a right child: the last pane of its left sibling
-		{"pane-c", "pane-a", "pane-a"}, // focus elsewhere stays
-	} {
-		r := newRig(t)
-		r.writeLayout("ws-x", strings.Replace(threePanes, `"activePaneId":"pane-b"`, `"activePaneId":"`+c.active+`"`, 1))
-		l, err := r.s.ClosePane("ws-x", c.close)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := l.String("activePaneId"); got != c.wantActive {
-			t.Errorf("close %s with %s active: focus %s, want %s", c.close, c.active, got, c.wantActive)
-		}
-		if findPane(root(l), c.close) != nil || len(panes(root(l))) != 2 {
-			t.Errorf("close %s: %s", c.close, jsvalue.Stringify(l, ""))
-		}
-		var killed []string
-		for _, call := range r.tm.calls {
-			killed = append(killed, call[1].(string))
-		}
-		if c.close == "pane-c" && len(killed) != 0 {
-			t.Errorf("a web browser has no session to end: %v", killed)
-		}
-	}
-	r := newRig(t)
-	r.writeLayout("ws-x", `{"root":{"type":"pane","id":"pane-a","tabs":[],"activeTabId":null},"activePaneId":"pane-a","updatedAt":"x"}`)
-	var e *Error
-	if _, err := r.s.ClosePane("ws-x", "pane-a"); !errors.As(err, &e) || e.Status != 404 || e.Message != "Pane not found" {
-		t.Fatalf("the last pane closed: %v", err)
-	}
-}
-
-func TestEqualize(t *testing.T) {
-	r := newRig(t)
-	// The inner vertical split has two panes and the outer horizontal one counts it as one unit: 50/50 outside.
-	r.writeLayout("ws-x", strings.ReplaceAll(threePanes, `"ratio":50`, `"ratio":10`))
-	l, err := r.s.PatchLayout("ws-x", LayoutPatch{Equalize: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, _ := root(l).Number("ratio"); got != 50 {
-		t.Fatalf("outer %v", got)
-	}
-	// Splitting a pane of an equalized row keeps it equal: three panes side by side are 33.33 / 66.67 / 50.
-	r2 := newRig(t)
-	r2.writeLayout("ws-x", `{"root":{"type":"pane","id":"pane-a","tabs":[{"id":"tab-a","sessionName":"s","name":"","order":0,"cwd":"/w"}],"activeTabId":"tab-a"},"activePaneId":"pane-a","updatedAt":"x"}`)
-	l, _ = r2.s.SplitPane("ws-x", "pane-a", "horizontal", "", "")
-	l, _ = r2.s.SplitPane("ws-x", l.String("activePaneId"), "horizontal", "", "")
-	ra, _ := root(l).Number("ratio")
-	_, inner, _ := children(root(l))
-	rb, _ := inner.Number("ratio")
-	if ra != 33.33 || rb != 50 {
-		t.Fatalf("ratios %v %v: %s", ra, rb, jsvalue.Stringify(l, ""))
-	}
-	_, _ = r2.s.PatchLayout("ws-x", LayoutPatch{RatioUpdate: &RatioUpdate{Path: []int{1}, Ratio: float64(80)}})
-	l, _ = r2.s.SplitPane("ws-x", "pane-a", "vertical", "", "")
-	if isEqualized(root(l)) {
-		t.Fatal("a tree that was not equal must not be equalized by a split")
-	}
-	if mathRound(2.5) != 3 || mathRound(-2.5) != -2 || mathRound(0.49999999999999994) != 0 {
-		t.Fatal("Math.round")
-	}
-	if got := mathRound(2.0/3*10000) / 100; got != 66.67 {
-		t.Fatal(got)
-	}
-}
-
 func TestVisualOrderOnWrite(t *testing.T) {
 	r := newRig(t)
 	doc := `{"workspaces":[{"id":"ws-1","name":"a","directories":["/a"]},{"id":"ws-2","name":"b","directories":["/b"],"groupId":"grp-2"},` +
@@ -171,39 +94,10 @@ func TestVisualOrderOnWrite(t *testing.T) {
 	if !reflect.DeepEqual(order, []string{"ws-3", "ws-2", "ws-4", "ws-1"}) {
 		t.Fatal(order)
 	}
-	if err := r.s.ReorderWorkspaces([]ReorderItem{{ID: "ws-1"}, {ID: "ws-1"}, {ID: "ws-2"}, {ID: "ws-3"}}); err == nil {
-		t.Fatal("a reorder naming a workspace twice drops another")
-	}
-	if err := r.s.ReorderGroups([]string{"grp-2", "grp-2"}); err == nil {
-		t.Fatal("a group named twice")
-	}
-	if l, err := r.s.ReorderTabs("ws-x", "pane-a", nil); err == nil || l != nil {
-		t.Fatal("empty tab order")
-	}
-}
-
-func TestReorderTabsMustCoverEachTabOnce(t *testing.T) {
-	r := newRig(t)
-	r.writeLayout("ws-x", `{"root":{"type":"pane","id":"pane-a","tabs":[{"id":"t1","sessionName":"s1","name":"","order":0},{"id":"t2","sessionName":"s2","name":"","order":1},{"id":"t3","sessionName":"s3","name":"","order":2}],"activeTabId":"t1"},"activePaneId":"pane-a","updatedAt":"x"}`)
-	if _, err := r.s.ReorderTabs("ws-x", "pane-a", []string{"t1", "t1", "t2"}); err == nil {
-		t.Fatal("a duplicate id would drop a tab")
-	}
-	l, err := r.s.ReorderTabs("ws-x", "pane-a", []string{"t3", "zz", "t1", "t2"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got []string
-	for _, tab := range tabsOf(root(l)) {
-		o, _ := tab.Number("order")
-		got = append(got, tab.String("id")+":"+strconv.Itoa(int(o)))
-	}
-	if !reflect.DeepEqual(got, []string{"t3:0", "t1:1", "t2:2"}) {
-		t.Fatal(got)
-	}
 }
 
 // Ported from the previous runtime's layout-state tests (the parts the runtime runs).
-func TestTabStateDiffAndOps(t *testing.T) {
+func TestTabStateDiff(t *testing.T) {
 	before := mustParse(t, `{"id":"tab-a","sessionName":"s-a","name":"","order":0,"cliState":"idle","lastUserMessage":"старое","agentState":{"providerId":"claude","sessionId":"s1","jsonlPath":null,"summary":null}}`)
 	after := jsvalue.Clone(before).(*jsvalue.Object)
 	after.Set("cliState", "busy")
@@ -215,48 +109,6 @@ func TestTabStateDiffAndOps(t *testing.T) {
 	}
 	if s2, u2 := tabStateDiff(before, jsvalue.Clone(before).(*jsvalue.Object)); s2 != nil || u2 != nil {
 		t.Fatal("no change must be nil")
-	}
-	layout := jsvalue.NewObject("root", jsvalue.NewObject("type", "pane", "id", "pane-p", "tabs", []any{jsvalue.Clone(before)}, "activeTabId", "tab-a"))
-	if !applyTabState(layout, "s-a", set, unset) || !jsvalue.Equal(tabsOf(root(layout))[0], after) {
-		t.Fatal(jsvalue.Stringify(layout, ""))
-	}
-	if applyTabState(layout, "s-zz", set, nil) {
-		t.Fatal("no such tab")
-	}
-	// An operation whose target is gone changes nothing.
-	one := mustParse(t, `{"root":{"type":"pane","id":"pane-p","tabs":[{"id":"tab-a","sessionName":"s","name":"","order":0}],"activeTabId":"tab-a"},"activePaneId":"pane-p"}`)
-	b := "tab-b"
-	if patchPaneData(one, "pane-p", &b) || patchTabViewData(one, "pane-p", "tab-b", TabPatch{"name": "x"}) || reorderTabsData(one, "pane-p", []string{"tab-b"}) {
-		t.Fatal("applied to a missing target")
-	}
-	if root(one).String("activeTabId") != "tab-a" {
-		t.Fatal("changed")
-	}
-}
-
-func TestRequestParsing(t *testing.T) {
-	for body, want := range map[string]string{
-		`{"name":5}`:                            "name must be a string",
-		`{"terminalRatio":"x"}`:                 "terminalRatio must be a number",
-		`{"terminalCollapsed":1}`:               "terminalCollapsed must be a boolean",
-		`{"other":1}`:                           "No fields to update",
-		`{"name":"  Имя ","terminalRatio":140}`: "",
-	} {
-		p, err := ParseTabPatch(mustParse(t, body))
-		if want == "" {
-			if err != nil || p["name"] != "Имя" || p["terminalRatio"] != float64(100) {
-				t.Errorf("%s: %v %v", body, p, err)
-			}
-			continue
-		}
-		var e *Error
-		if !errors.As(err, &e) || e.Status != 400 || e.Message != want {
-			t.Errorf("%s: %v", body, err)
-		}
-	}
-	p := ParseLayoutPatch(mustParse(t, `{"activePaneId":null,"ratioUpdate":{"path":[1,0],"ratio":30},"equalize":1,"diffSettings":{"viewMode":"split"}}`))
-	if p.ActivePaneID == nil || *p.ActivePaneID != "" || !reflect.DeepEqual(p.RatioUpdate.Path, []int{1, 0}) || p.RatioUpdate.Ratio != float64(30) || !p.Equalize || p.DiffSettings == nil {
-		t.Fatalf("%+v", p)
 	}
 }
 
@@ -271,21 +123,6 @@ func TestTitleAndTabName(t *testing.T) {
 	}
 	if formatTabTitle("node|/x", "codex-cli") != "Codex" {
 		t.Error("codex title")
-	}
-	for _, c := range []struct {
-		name     string
-		from, to any
-		want     string
-	}{
-		{"", "terminal", "web-browser", "Web Browser"},
-		{"Web Browser", "web-browser", "terminal", ""},
-		{"Session List", "agent-sessions", "terminal", ""},
-		{"Mine", "web-browser", "terminal", "Mine"},
-		{"", "terminal", "claude-code", ""},
-	} {
-		if got := tabNameForPanelTypeChange(c.name, c.from, c.to); got != c.want {
-			t.Errorf("%+v: %q", c, got)
-		}
 	}
 }
 
@@ -452,7 +289,8 @@ func TestBrokenFiles(t *testing.T) {
 func TestWritesAreAtomicPrivateAndUnchangedOnesSkipped(t *testing.T) {
 	r := newRig(t)
 	r.writeLayout("x1", `{"root":{"type":"pane","id":"pane-a","tabs":[{"id":"t1","sessionName":"s1","name":"","order":0}],"activeTabId":"t1"},"activePaneId":"pane-a","updatedAt":"x"}`)
-	l, err := r.s.PatchPane("x1", "pane-a", nil)
+	activate := func(l *jsvalue.Object) bool { root(l).Set("activeTabId", "t1"); return true }
+	l, err := r.s.mutate("x1", activate)
 	if err != nil || l == nil {
 		t.Fatal(err)
 	}
@@ -471,13 +309,13 @@ func TestWritesAreAtomicPrivateAndUnchangedOnesSkipped(t *testing.T) {
 		t.Fatalf("events %v", r.rec.events)
 	}
 	r.rec.events = nil
-	if _, err := r.s.PatchPane("x1", "pane-a", nil); err != nil || len(r.rec.events) != 0 {
+	if _, err := r.s.mutate("x1", activate); err != nil || len(r.rec.events) != 0 {
 		t.Fatalf("an unchanged layout was written again: %v", r.rec.events)
 	}
 	// The cluster's change clears the cache, so the next write goes out.
 	r.s.LayoutChangedByCluster("x1")
 	r.rec.events = nil
-	if _, err := r.s.PatchPane("x1", "pane-a", nil); err != nil || len(r.rec.events) != 1 {
+	if _, err := r.s.mutate("x1", activate); err != nil || len(r.rec.events) != 1 {
 		t.Fatalf("after a cluster change: %v", r.rec.events)
 	}
 	if err := r.s.StateChanged("workspaces/x1/layout.json"); err != nil {
@@ -556,6 +394,11 @@ func (a *fakeAgent) start(t *testing.T, data string) {
 	_ = os.WriteFile(filepath.Join(data, "state-mode.json"), []byte(`{"owned":true,"headless":false,"at":"x"}`+"\n"), 0o600)
 }
 
+// setDiff is a layout change of the whole document.
+func setDiff(v *jsvalue.Object) func(*jsvalue.Object) bool {
+	return func(l *jsvalue.Object) bool { l.Set("diffSettings", v); return true }
+}
+
 func TestOwnedCommitAdoptsTheClustersCopy(t *testing.T) {
 	r := newRig(t)
 	agent := &fakeAgent{answer: func(route string, body map[string]any) (int, string) {
@@ -568,7 +411,7 @@ func TestOwnedCommitAdoptsTheClustersCopy(t *testing.T) {
 	}}
 	agent.start(t, r.data)
 	r.writeLayout("ws-x", `{"root":{"type":"pane","id":"pane-a","tabs":[{"id":"t1","sessionName":"tk-ws-x-pane-a-t1","name":"","order":0}],"activeTabId":"t1"},"activePaneId":"pane-a","updatedAt":"x","stateVersion":5}`)
-	l, err := r.s.PatchLayout("ws-x", LayoutPatch{DiffSettings: jsvalue.NewObject("viewMode", "split")})
+	l, err := r.s.mutate("ws-x", setDiff(jsvalue.NewObject("viewMode", "split")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -584,7 +427,7 @@ func TestOwnedCommitAdoptsTheClustersCopy(t *testing.T) {
 		t.Fatalf("%s", jsvalue.Stringify(stored, ""))
 	}
 	// Unchanged after the adopted copy: nothing goes to the cluster.
-	if _, err := r.s.PatchLayout("ws-x", LayoutPatch{DiffSettings: jsvalue.NewObject("viewMode", "split")}); err != nil || len(agent.requests) != 1 {
+	if _, err := r.s.mutate("ws-x", setDiff(jsvalue.NewObject("viewMode", "split"))); err != nil || len(agent.requests) != 1 {
 		t.Fatalf("%d requests", len(agent.requests))
 	}
 }
@@ -600,7 +443,7 @@ func TestOwnedCommitFailureMarksDirty(t *testing.T) {
 		r := newRig(t)
 		(&fakeAgent{answer: answer}).start(t, r.data)
 		r.writeLayout("ws-x", `{"root":{"type":"pane","id":"pane-a","tabs":[],"activeTabId":null},"activePaneId":"pane-a","updatedAt":"x"}`)
-		if _, err := r.s.PatchLayout("ws-x", LayoutPatch{Equalize: true, DiffSettings: jsvalue.NewObject("a", 1)}); err != nil {
+		if _, err := r.s.mutate("ws-x", setDiff(jsvalue.NewObject("a", 1))); err != nil {
 			t.Fatal(err)
 		}
 		if d, _ := r.readFile("workspaces/ws-x/layout.json").Get("stateDirty"); d != true {
@@ -657,25 +500,6 @@ func TestOwnedTabChangeGoesAsAPatch(t *testing.T) {
 	}
 }
 
-func TestRemoveLayoutCommitsDeletion(t *testing.T) {
-	r := newRig(t)
-	agent := &fakeAgent{answer: func(string, map[string]any) (int, string) { return 200, `{"ok":true,"version":0,"content":null}` }}
-	agent.start(t, r.data)
-	r.writeLayout("ws-x", `{"root":{"type":"pane","id":"p","tabs":[],"activeTabId":null},"activePaneId":"p","updatedAt":"x"}`)
-	if err := r.s.RemoveLayout("ws-x"); err != nil {
-		t.Fatal(err)
-	}
-	if req := agent.requests[0]; req["_raw"] != `{"name":"workspaces/ws-x/layout.json","base":0,"content":null}` {
-		t.Fatalf("%v", req["_raw"])
-	}
-	if _, err := os.Stat(filepath.Join(r.data, "workspaces", "ws-x")); err == nil {
-		t.Fatal("folder kept")
-	}
-	if !reflect.DeepEqual(r.rec.reconciles, []any{[]any{"removed", "ws-x"}}) {
-		t.Fatal(r.rec.reconciles)
-	}
-}
-
 func TestMigrationFromTheSingleLayout(t *testing.T) {
 	r := newRig(t)
 	_ = os.MkdirAll(r.data, 0o755)
@@ -722,22 +546,12 @@ func TestWithRealTmux(t *testing.T) {
 	if !tm.HasSession(session) || !strings.HasPrefix(session, "hs-"+ws.String("id")+"-pane-") {
 		t.Fatalf("session %s", session)
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for s.cfg.Tmux.SessionCwd(session) != home && time.Now().Before(deadline) {
-		time.Sleep(50 * time.Millisecond)
-	}
-	if got := s.cfg.Tmux.SessionCwd(session); got != home {
-		t.Fatalf("live folder %q", got)
-	}
 	tab, err := s.AddTab(ws.String("id"), root(l).String("id"), TabOptions{Cwd: home})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := s.RemoveTab(ws.String("id"), root(l).String("id"), tab.String("id")); err != nil || tm.HasSession(tab.String("sessionName")) {
 		t.Fatalf("remove: %v", err)
-	}
-	if err := s.DeleteWorkspace(ws.String("id")); err != nil || tm.HasSession(session) {
-		t.Fatalf("delete: %v", err)
 	}
 }
 

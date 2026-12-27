@@ -812,15 +812,6 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .hx-deckm-cap,
-  .hx-deckm-prompt,
-  .hx-deckm-cam,
-  .hx-deckm-side {
-    animation: none;
-  }
-}
-
 /* ---- guest link and video (WP9) ---- */
 /* «По ссылке»: what a guest sees of a deck (and the owner's «Как видит гость»): the bar, the stage with the slide and the
    pager, the full screen with its capsule, the recording with its chapters. */

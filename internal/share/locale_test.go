@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/ly-solutions/harnessly/internal/jsvalue"
+	"github.com/ly-solutions/harnessly/internal/share/redact"
 )
 
 func TestMain(m *testing.M) {
@@ -19,14 +20,14 @@ func TestMain(m *testing.M) {
 
 func TestPlaceholderFollowsTheLocale(t *testing.T) {
 	t.Setenv("RUNTIME_LOCALE", "en")
-	if got := placeholder("known-secret"); got != "[hidden: known-secret]" {
+	if got := redact.Placeholder("known-secret"); got != "[hidden: known-secret]" {
 		t.Errorf("en: %q", got)
 	}
 	if got := truncatedMark(); !strings.Contains(got, "[truncated: entry longer than 20,000 characters]") {
 		t.Errorf("en mark: %q", got)
 	}
 	t.Setenv("RUNTIME_LOCALE", "ru")
-	if got := placeholder("known-secret"); got != "[скрыто: known-secret]" {
+	if got := redact.Placeholder("known-secret"); got != "[скрыто: known-secret]" {
 		t.Errorf("ru: %q", got)
 	}
 }

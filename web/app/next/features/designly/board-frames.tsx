@@ -1,3 +1,4 @@
+import { useDataSaver } from '@/next/core/net/data-saver';
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 
 export const PROTOTYPE_FRAME_CAPACITY = 32;
@@ -13,6 +14,7 @@ interface Props {
 
 // DOM order must stay stable. Moving a live iframe between siblings reloads its browsing context.
 export default function BoardFrames({ src, title, frameRef, ready, capacity, nextFrame }: Props) {
+  const saving = useDataSaver();
   const [recent, setRecent] = useState([src]);
   const [order, setOrder] = useState([src]);
   if (recent.at(-1) !== src) {
@@ -21,7 +23,7 @@ export default function BoardFrames({ src, title, frameRef, ready, capacity, nex
     setOrder([...order.filter((url) => next.includes(url)), ...(order.includes(src) ? [] : [src])]);
   }
   const [drawn, setDrawn] = useState<string | null>(null);
-  if (drawn === src && nextFrame && !order.includes(nextFrame) && nextFrame !== src) {
+  if (!saving && drawn === src && nextFrame && !order.includes(nextFrame) && nextFrame !== src) {
     // Keep the active page most recent. Warm one adjacent immutable revision after the current document loads.
     const kept = [...recent.filter((url) => url !== src), nextFrame, src].slice(-capacity);
     setRecent(kept);

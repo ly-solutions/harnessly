@@ -6,7 +6,7 @@ import Modal from '@/next/features/shell/modal';
 import Segmented from '@/next/ui/segmented';
 import { Skeleton } from '@/next/ui/skeleton';
 import { HANDOFF_TEXT_MAX, type HandoffDraft } from '@/next/protocol/v2';
-import { plural, t } from '@/next/i18n';
+import { locale, plural, t } from '@/next/i18n';
 import '@/next/styles/handoff.css';
 
 export const SHEET_MODE = { excerpt: 'excerpt', note: 'note', result: 'result', history: 'history' } as const;
@@ -53,10 +53,10 @@ const tokensOf = (text: string): number => Math.ceil([...text].length / 4);
 /** «≈ 3 200 токенов · 6 ходов» of the text as it stands now. */
 const sizeOf = (state: Extract<TDraftState, { k: 'ready' }>): string => {
   if (state.draft.mode === SHEET_MODE.history) {
-    return t('next.handoff.historySize', { n: state.draft.artifact.bytes.toLocaleString() });
+    return t('next.handoff.historySize', { n: state.draft.artifact.bytes.toLocaleString(locale()) });
   }
   const tokens = state.text === state.draft.text ? state.draft.tokens : tokensOf(state.text);
-  const parts = [t('next.handoff.tokens', { n: tokens.toLocaleString() })];
+  const parts = [t('next.handoff.tokens', { n: tokens.toLocaleString(locale()) })];
   if (state.draft.turns > 0) parts.push(plural(state.draft.turns, 'next.handoff.turns'));
   return parts.join(' · ');
 };

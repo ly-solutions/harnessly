@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -339,11 +340,7 @@ func TestPluginEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var paths []string
-	for p := range ix.Notes {
-		paths = append(paths, p)
-	}
-	slices.Sort(paths)
+	paths := slices.Sorted(maps.Keys(ix.Notes))
 	if strings.Join(paths, ",") != "Inbox.md,Projects/alpha.md" || ix.Vault != "Work" || ix.Device != "MacBook" || !ix.Learned {
 		t.Fatalf("machine has %v (%+v)", paths, ix)
 	}

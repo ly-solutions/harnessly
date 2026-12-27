@@ -210,9 +210,11 @@ func TestComputerPlanCodexStreamToDeltas(t *testing.T) {
 	st := &codexPlanStream{}
 	for _, l := range []string{
 		`{"type":"thread.started","thread_id":"x"}`,
+		`{"type":"error","message":"429 retrying"}`,
 		`{"type":"item.updated","item":{"id":"item_0","type":"agent_message","text":"click"}}`,
 		`{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"click 4 5"}}`,
 		`{"type":"item.completed","item":{"id":"item_1","type":"reasoning","text":"secret"}}`,
+		`{"type":"turn.completed"}`,
 	} {
 		st.line([]byte(l), func(s string) { deltas = append(deltas, s) })
 	}

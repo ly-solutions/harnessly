@@ -313,13 +313,3 @@ button.hx-vq__item:hover,
     max-height: min(320px, 50dvh);
   }
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .hx-pop-pos > .hx-vq,
-  .hx-vq__bar > i,
-  .hx-vq__headbtn,
-  button.hx-vq__item,
-  .hx-vq__option {
-    transition: none;
-  }
-}

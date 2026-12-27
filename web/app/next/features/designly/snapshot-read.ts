@@ -3,6 +3,7 @@
 // answers from the project's last revision in the store. Editing never takes this road: a save goes to the machine.
 import { runtimeJson } from '@/next/core/net/runtime-json';
 import type { MachineId } from '@/next/protocol/v2';
+import { locale } from '@/next/i18n';
 
 /** How long the machine is waited for before the hub's snapshot is asked, ms. */
 export const SNAPSHOT_WAIT_MS = 2500;
@@ -21,4 +22,4 @@ export const readOrSnapshot = async <T>(m: MachineId, path: `/${string}`, init?:
 
 /** «версия от ЧЧ:ММ»: the time of a snapshot in the person's clock. */
 export const snapshotTime = (at: number): string =>
-  new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  new Date(at).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });

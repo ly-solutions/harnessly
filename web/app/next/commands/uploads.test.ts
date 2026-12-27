@@ -1,9 +1,10 @@
 // The chunked upload against a runtime that is faked in memory: the same rules as internal/wire/uploads_resumable.go
 // (offset = the bytes the machine has, a wrong offset is answered with the right one, nothing is final before complete).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setDataSaver } from '@/next/core/net/data-saver';
 import { newUploadSession, uploadFile } from '@/next/commands/uploads';
 
-const CHUNK = 4;
+let chunkSize = 4;
 
 interface IFake {
   size: number;
@@ -55,7 +56,7 @@ class FakeXhr {
         return;
       }
       machine = { size: asked.size, have: 0, done: false };
-      this.reply(201, { id: 'up_AAAAAAAAAAAAAAAA', offset: 0, chunkSize: CHUNK });
+      this.reply(201, { id: 'up_AAAAAAAAAAAAAAAA', offset: 0, chunkSize });
       return;
     }
     if (!machine) {
@@ -103,6 +104,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  chunkSize = 4;
+  setDataSaver(false);
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -116,6 +119,18 @@ describe('uploadFile', () => {
     expect(outcome.ok).toBe(true);
     expect(calls.filter((c) => c === 'PATCH')).toHaveLength(3);
     expect(Math.max(...seen)).toBe(10);
+  });
+
+  it('bounds retransmission on a slow link and resumes a partial upload', async () => {
+    chunkSize = 8 * 1024 * 1024;
+    setDataSaver(true);
+    plan = ['ok', 'break'];
+    const pending = uploadFile('m1', file(1300000), () => {});
+    await vi.advanceTimersByTimeAsync(5000);
+    expect((await pending).ok).toBe(true);
+    expect(calls.filter((c) => c === 'PATCH')).toHaveLength(3);
+    expect(calls).toContain('HEAD');
+    expect(machine?.have).toBe(1300000);
   });
 
   it('goes on from the offset the machine has after a break in the middle of a chunk', async () => {

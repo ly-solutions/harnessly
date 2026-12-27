@@ -32,13 +32,19 @@ const SpendPanel = () => {
   );
 };
 
+const deferred = <T,>() => {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => (resolve = done));
+  return { promise, resolve };
+};
+
 afterEach(cleanup);
 
 it('waits for the selected tenant before loading spend and isolates outstanding shell reads', async () => {
   const tenants = ['alpha', 'beta', 'gamma'].map((slug) => ({ id: slug, slug, name: slug }));
   const shell = { tenants } as ShellData;
-  const betaReady = Promise.withResolvers<void>();
-  const gammaReady = Promise.withResolvers<void>();
+  const betaReady = deferred<void>();
+  const gammaReady = deferred<void>();
   const reads: string[] = [];
   vi.mocked(createOrgApi).mockImplementation(() => {
     let loaded = '';

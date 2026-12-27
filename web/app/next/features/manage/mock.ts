@@ -1,5 +1,4 @@
-// The only place of «Управление» with made-up numbers: the hub's answers for the gallery and the tests.
-import type { ManageHub } from '@/next/features/manage/api';
+// The hub's answers with made-up numbers, for the tests of «Управление».
 import type { HubMe } from '@/next/features/manage/hub-types';
 
 const DAY = 86_400_000;
@@ -15,8 +14,6 @@ export const mockMe = (now = Date.now()): HubMe => {
       currency: 'RUB',
       mode: 'stop',
       measuredUntil: at,
-      askTo: null,
-      pendingRequest: null,
       limits: [
         {
           id: 'l-person',
@@ -48,7 +45,6 @@ export const mockMe = (now = Date.now()): HubMe => {
         { model: 'Sonnet 5.5', cost: 3_100 },
         { model: 'Haiku 5.5', cost: 400 },
       ],
-      forecast: 17_400,
     },
     sessions: {
       sessions: [
@@ -69,23 +65,6 @@ export const mockMe = (now = Date.now()): HubMe => {
         { id: 'timeToMr', value: 130, previous: 153 },
         { id: 'mrPerMonth', value: 6.6, previous: 6.1 },
       ],
-    },
-  };
-};
-
-export const mockHub = (): ManageHub => {
-  let asked = false;
-  const later = <T>(v: T): Promise<T> => new Promise((r) => setTimeout(() => r(v), 350));
-  return {
-    load: async () => {
-      const me = mockMe();
-      return later(
-        asked ? { ...me, limits: { ...me.limits, pendingRequest: { at: new Date().toISOString() } } } : me,
-      );
-    },
-    askMore: async () => {
-      await later(null);
-      asked = true;
     },
   };
 };

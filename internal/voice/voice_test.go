@@ -25,7 +25,7 @@ import (
 )
 
 // testdata/golden.json: what the page got from the previous runtime's voice socket in each scenario
-// (testdata/gen, under node), with the same audio, ffmpeg and fake recognition service.
+// (under node), with the same audio, ffmpeg and fake recognition service.
 
 type fakeService struct {
 	mu   sync.Mutex

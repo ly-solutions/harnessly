@@ -2,7 +2,7 @@
 // can do with it, how to connect it step by step with the fields right there, links worth keeping, and for a connected
 // server its state with the buttons to manage it and its tools. Nothing is kept until the person presses the button of
 // the step; connecting is the same call the catalog's form always made.
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { McpGlyph } from '@/next/features/connections/glyphs';
 import {
   DEFAULT_HEADER,
@@ -115,7 +115,6 @@ const ConnectFields = ({
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const alive = useRef(true);
   const auth = anotherAccountOf?.auth ?? entry.auth;
   const usingManagedOAuth = hasManagedOAuth && authMode === 'oauth';
   const needsCustomOAuthClient = usingManagedOAuth && entry.oauthManaged !== true;
@@ -166,7 +165,6 @@ const ConnectFields = ({
     );
     setToken('');
     const refused = await pending;
-    if (!alive.current) return;
     setBusy(false);
     setError(refused);
   };

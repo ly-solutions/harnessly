@@ -104,24 +104,8 @@
   width: 16px;
   height: 16px;
 }
-.hxa__mail {
-  display: flex;
-  gap: 8px;
-}
-.hxa__mail > input {
-  flex: 1;
-  min-width: 0;
-}
 .hxa__center-note {
   text-align: center;
-}
-.hxa__row {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.hxa__row > .hx-btn {
-  flex: 1 1 140px;
 }
 .hxa__or {
   display: flex;

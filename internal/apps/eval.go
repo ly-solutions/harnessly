@@ -7,9 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -571,12 +573,7 @@ func mockNotes(pkg *Package, c EvalCase) []string {
 			notes = append(notes, fmt.Sprintf("the package's MCP server %q has no mock in mocks.mcp of this scenario: the agent runs without its tools", name))
 		}
 	}
-	mocked := make([]string, 0, len(c.Mocks.MCP))
-	for name := range c.Mocks.MCP {
-		mocked = append(mocked, name)
-	}
-	sort.Strings(mocked)
-	for _, name := range mocked {
+	for _, name := range slices.Sorted(maps.Keys(c.Mocks.MCP)) {
 		if _, ok := pkg.MCP[name]; !ok {
 			notes = append(notes, fmt.Sprintf("mocks.mcp names the server %q, which the package's .mcp.json does not have: the agent is not given it", name))
 		}

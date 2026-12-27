@@ -6,10 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/evanw/esbuild/pkg/api"
@@ -159,9 +160,7 @@ func bundle(dir, module, namespace string, css []string, extra string) (js, styl
 		Define:   map[string]string{"process.env.NODE_ENV": `"production"`},
 		LogLevel: api.LogLevelSilent,
 		Outfile:  "bundle.js",
-		Loader: map[string]api.Loader{".woff": api.LoaderDataURL, ".woff2": api.LoaderDataURL, ".ttf": api.LoaderDataURL,
-			".otf": api.LoaderDataURL, ".eot": api.LoaderDataURL, ".png": api.LoaderDataURL, ".jpg": api.LoaderDataURL,
-			".jpeg": api.LoaderDataURL, ".gif": api.LoaderDataURL, ".webp": api.LoaderDataURL, ".svg": api.LoaderDataURL},
+		Loader:   assetLoaders,
 		Plugins: []api.Plugin{{Name: "kit-page-react", Setup: func(b api.PluginBuild) {
 			b.OnResolve(api.OnResolveOptions{Filter: `^react(-dom)?(/.*)?$`}, func(a api.OnResolveArgs) (api.OnResolveResult, error) {
 				if !reactSpecRe.MatchString(a.Path) {
@@ -185,20 +184,41 @@ func bundle(dir, module, namespace string, css []string, extra string) (js, styl
 		if len(missing) == len(res.Errors) {
 			return nil, nil, &missingError{pkgs: missing}
 		}
-		var msgs []string
-		for i, m := range res.Errors {
-			if i == 8 {
-				msgs = append(msgs, fmt.Sprintf("… and %d more", len(res.Errors)-i))
-				break
-			}
-			at := ""
-			if m.Location != nil {
-				at = fmt.Sprintf("%s:%d: ", m.Location.File, m.Location.Line)
-			}
-			msgs = append(msgs, at+m.Text)
-		}
-		return nil, nil, fmt.Errorf("the bundle does not build:\n  %s", strings.Join(msgs, "\n  "))
+		return nil, nil, fmt.Errorf("the bundle does not build:\n  %s", buildErrors(res.Errors))
 	}
+	js, styles = bundleOutput(res)
+	return js, styles, nil
+}
+
+// assetLoaders put the fonts and pictures a package imports into the bundle itself.
+var assetLoaders = map[string]api.Loader{".woff": api.LoaderDataURL, ".woff2": api.LoaderDataURL, ".ttf": api.LoaderDataURL,
+	".otf": api.LoaderDataURL, ".eot": api.LoaderDataURL, ".png": api.LoaderDataURL, ".jpg": api.LoaderDataURL,
+	".jpeg": api.LoaderDataURL, ".gif": api.LoaderDataURL, ".webp": api.LoaderDataURL, ".svg": api.LoaderDataURL}
+
+func buildErrors(errs []api.Message) string {
+	var msgs []string
+	for i, m := range errs {
+		if i == 8 {
+			msgs = append(msgs, fmt.Sprintf("… and %d more", len(errs)-i))
+			break
+		}
+		at := ""
+		if m.Location != nil {
+			at = fmt.Sprintf("%s:%d: ", m.Location.File, m.Location.Line)
+		}
+		msgs = append(msgs, at+m.Text)
+	}
+	return strings.Join(msgs, "\n  ")
+}
+
+var (
+	scriptEndRe  = regexp.MustCompile(`(?i)</script`)
+	exportLineRe = regexp.MustCompile(`(?m)^(\s*)export(\s)`)
+	importLineRe = regexp.MustCompile(`(?m)^(\s*)import(\s)`)
+)
+
+// bundleOutput is the script, made safe to inline into a board, and the stylesheet of a build.
+func bundleOutput(res api.BuildResult) (js, styles []byte) {
 	for _, f := range res.OutputFiles {
 		switch filepath.Ext(f.Path) {
 		case ".js":
@@ -208,12 +228,12 @@ func bundle(dir, module, namespace string, css []string, extra string) (js, styl
 		}
 	}
 	// A literal </script would end the script when a board inlines it; <\/script means the same in strings and regexps.
-	js = regexp.MustCompile(`(?i)</script`).ReplaceAll(js, []byte(`<\/script`))
+	js = scriptEndRe.ReplaceAll(js, []byte(`<\/script`))
 	// A line of a template string that starts with "export " (a code sample in a package's warning) would read as a module
 	// statement to the kit check; \u0065 is the same letter in a string, and the bundle has no real module statements.
-	js = regexp.MustCompile(`(?m)^(\s*)export(\s)`).ReplaceAll(js, []byte(`${1}\u0065xport${2}`))
-	js = regexp.MustCompile(`(?m)^(\s*)import(\s)`).ReplaceAll(js, []byte(`${1}\u0069mport${2}`))
-	return js, styles, nil
+	js = exportLineRe.ReplaceAll(js, []byte(`${1}\u0065xport${2}`))
+	js = importLineRe.ReplaceAll(js, []byte(`${1}\u0069mport${2}`))
+	return js, styles
 }
 
 // packageCSS is the stylesheets a package publishes: the "style" field and the .css paths of "exports".
@@ -356,7 +376,7 @@ func themeCSS(vars map[string]map[string]string) string {
 			continue
 		}
 		b.WriteString(mode.sel + " {\n")
-		for _, k := range sortedKeys(vs) {
+		for _, k := range slices.Sorted(maps.Keys(vs)) {
 			fmt.Fprintf(&b, "  --%s: %s;\n", k, vs[k])
 		}
 		b.WriteString("}\n")
@@ -374,11 +394,11 @@ func tailwindInput(b *shadcnBuild) string {
 	cssJSON(&rest, b.styleCSS, 0, &s)
 	s.WriteString("@custom-variant dark (&:is(.dark *, [data-theme=\"dark\"] *));\n")
 	s.WriteString("@theme inline {\n")
-	for _, k := range sortedKeys(b.cssVars["theme"]) {
+	for _, k := range slices.Sorted(maps.Keys(b.cssVars["theme"])) {
 		fmt.Fprintf(&s, "  --%s: %s;\n", k, b.cssVars["theme"][k])
 	}
 	light := b.cssVars["light"]
-	for _, k := range sortedKeys(light) {
+	for _, k := range slices.Sorted(maps.Keys(light)) {
 		if k == "radius" {
 			s.WriteString("  --radius-sm: calc(var(--radius) - 4px);\n  --radius-md: calc(var(--radius) - 2px);\n  --radius-lg: var(--radius);\n  --radius-xl: calc(var(--radius) + 4px);\n")
 			continue
@@ -453,15 +473,6 @@ func orderedKeys(raw json.RawMessage) []string {
 	return keys
 }
 
-func sortedKeys[V any](m map[string]V) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
-}
-
 // rootSource is the provider a shadcn kit gets: shadcn has none, the kit's pages need one to switch light and dark.
 const rootSource = `import * as React from "react"
 
@@ -515,12 +526,7 @@ func styleSpecifier(dir, pkg string) string {
 }
 
 func sortedKeysRaw(m map[string]json.RawMessage) []string {
-	var ks []string
-	for k := range m {
-		ks = append(ks, k)
-	}
-	sort.Strings(ks)
-	return ks
+	return slices.Sorted(maps.Keys(m))
 }
 
 var tailwindSourceRe = regexp.MustCompile(`@import\s+["']tailwindcss["']|@tailwind\s`)

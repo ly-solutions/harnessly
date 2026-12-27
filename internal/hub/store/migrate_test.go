@@ -456,8 +456,10 @@ func TestMigrateLockTimeout(t *testing.T) {
 
 func TestDBURLErrorsDoNotLeakThePassword(t *testing.T) {
 	_, err := OpenWith(context.Background(), "postgres://u:s3cret-pass@127.0.0.1:1/db?sslmode=bogus%zz", Options{})
-	if err != nil && strings.Contains(err.Error(), "s3cret-pass") {
+	if err == nil {
+		t.Fatal("a broken address opened")
+	}
+	if strings.Contains(err.Error(), "s3cret-pass") {
 		t.Fatal("the error echoes the password:", err)
 	}
-	_ = url.URL{}
 }

@@ -149,6 +149,18 @@ func TestAChatPageIsTheMachinesOwnShape(t *testing.T) {
 	if len(page.Entries) != 3*3+30*2 {
 		t.Errorf("entries %d", len(page.Entries))
 	}
+	compact, err := ReadCompact(ctx, db, "u-sergey", "tab-a", []string{"m-1"}, "", 8)
+	if err != nil || len(compact.Turns) != 8 || len(compact.Entries) != 7*2+3 || compact.BeforeTurnID == nil || *compact.BeforeTurnID != "c:t32#0" {
+		t.Fatalf("data saver: %d turns %d entries, before %v, %v", len(compact.Turns), len(compact.Entries), compact.BeforeTurnID, err)
+	}
+	_, unfolded, err := TurnEntries(ctx, db, "u-sergey", "tab-a", "c:t38#0", []string{"m-1"})
+	if err != nil || len(unfolded) != 3 {
+		t.Fatalf("folded turn did not open: %d entries, %v", len(unfolded), err)
+	}
+	previous, err := ReadCompact(ctx, db, "u-sergey", "tab-a", []string{"m-1"}, *compact.BeforeTurnID, 20)
+	if err != nil || len(previous.Turns) != 20 || ids(t, previous.Turns)[19] != "c:t31#0" {
+		t.Fatalf("data saver page before cursor: %d turns, %v", len(previous.Turns), err)
+	}
 	older, _ := Read(ctx, db, "u-sergey", "tab-a", []string{"m-1"}, *page.BeforeTurnID, 33)
 	// a page without the walk's mark does not make the chat whole: its oldest page still offers more, and
 	// past it the page is empty and says the copy is not complete, for the page to ask the machine.
@@ -265,7 +277,7 @@ func TestListVersionMovesWithEveryChangeOfTheList(t *testing.T) {
 	ctx, db := context.Background(), openDB(t)
 	version := func(user string) string {
 		t.Helper()
-		v, err := ListVersion(ctx, db, user)
+		v, err := ListVersionFiltered(ctx, db, user, true)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -18,14 +18,8 @@ export const VIDEO_SIZE = {
   '9:16': { w: 1080, h: 1920 },
 } as const satisfies Record<TVideoFormat, { w: number; h: number }>;
 
-export const VIDEO_SECONDS_MIN = 15;
-export const VIDEO_SECONDS_MAX = 300;
 /** The create screen's lengths, s; null is «Не важно». */
 export const VIDEO_SECONDS_CHOICES = [null, 15, 30, 60, 180] as const;
-export const VIDEO_SCENE_DUR_MIN = 1000;
-export const VIDEO_SCENE_DUR_MAX = 60000;
-export const VIDEO_TRANSITION_MS_MAX = 2000;
-export const VIDEO_FPS = 30;
 
 /** meta/video.json. */
 export interface IVideoSettings {
@@ -239,9 +233,6 @@ export interface IVideoState {
   /** The queued or running render; null when none. */
   job: IVideoRenderJob | null;
 }
-
-/** The body of PUT /design/video/settings: only the keys that change. */
-export type TVideoSettingsPatch = Partial<Pick<IVideoSettings, 'formats' | 'subs' | 'seconds'>>;
 
 /** The body of POST /design/video/comments, less the artifact. */
 export interface IVideoCommentDraft {

@@ -21,8 +21,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -240,12 +242,7 @@ func (l *Library) migrateBoard(project, dir, board string, opt TSXMigrateOptions
 		if m.HasProps {
 			out[pagesDirname+"/"+name+pageFixtureEx+".ts"] = m.Fixtures
 		}
-		keys := make([]string, 0, len(out))
-		for k := range out {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		for _, f := range keys {
+		for _, f := range slices.Sorted(maps.Keys(out)) {
 			if err := writeFileAtomic(filepath.Join(dir, filepath.FromSlash(f)), []byte(out[f])); err != nil {
 				return err
 			}

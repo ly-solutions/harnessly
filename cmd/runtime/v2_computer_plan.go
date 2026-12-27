@@ -273,6 +273,8 @@ type planCall struct {
 	ChatModel string
 	// Alone takes Codex's own tools, hooks and MCP servers from the run (livesession.CodexAlone).
 	Alone bool
+	// Hint consumes a final answer instead of deltas, which may be revised.
+	Hint bool
 	// Env is added to the environment of Claude Code.
 	Env []string
 }
@@ -459,61 +461,6 @@ func claudePlanInput(req planRequest) []byte {
 	return append(raw, '\n')
 }
 
-// claudePlanStream reads Claude Code's stream-json output: each text delta goes to onDelta as it comes (or the whole
-// text of a message when the CLI sent no deltas); the result says how it ended.
-type claudePlanStream struct {
-	sawDelta bool
-	result   *struct {
-		isError bool
-		text    string
-	}
-}
-
-func (s *claudePlanStream) line(raw []byte, onDelta func(string)) {
-	var ev struct {
-		Type  string `json:"type"`
-		Event struct {
-			Type  string `json:"type"`
-			Delta struct {
-				Type string `json:"type"`
-				Text string `json:"text"`
-			} `json:"delta"`
-		} `json:"event"`
-		Message struct {
-			Content []struct {
-				Type string `json:"type"`
-				Text string `json:"text"`
-			} `json:"content"`
-		} `json:"message"`
-		IsError bool   `json:"is_error"`
-		Result  string `json:"result"`
-	}
-	if json.Unmarshal(raw, &ev) != nil {
-		return
-	}
-	switch ev.Type {
-	case "stream_event":
-		if ev.Event.Type == "content_block_delta" && ev.Event.Delta.Type == "text_delta" && ev.Event.Delta.Text != "" {
-			s.sawDelta = true
-			onDelta(ev.Event.Delta.Text)
-		}
-	case "assistant":
-		if s.sawDelta {
-			return
-		}
-		for _, c := range ev.Message.Content {
-			if c.Type == "text" && c.Text != "" {
-				onDelta(c.Text)
-			}
-		}
-	case "result":
-		s.result = &struct {
-			isError bool
-			text    string
-		}{ev.IsError, ev.Result}
-	}
-}
-
 func (p *v2ComputerPlan) askClaude(ctx context.Context, c planCall, onDelta func(string)) error {
 	rt := sidechat.ReadRuntime(p.runtimeFile)
 	systemFile := filepath.Join(c.Dir, "system.txt")
@@ -532,12 +479,15 @@ func (p *v2ComputerPlan) askClaude(ctx context.Context, c planCall, onDelta func
 	cmd.Dir = c.Dir
 	cmd.Env = append(sidechat.Env(withAgentEnv(os.Environ(), p.envDir, agents.Claude), rt), c.Env...)
 	cmd.Stdin = strings.NewReader(string(claudePlanInput(c.Req)))
-	st := &claudePlanStream{}
+	st := &claudePlanStream{finalOnly: c.Hint}
 	stderr, err := runPlanCLI(ctx, cmd, func(line []byte) { st.line(line, onDelta) })
 	switch {
 	case ctx.Err() != nil:
 		return ctx.Err()
 	case st.result != nil && !st.result.isError:
+		if c.Hint && err == nil {
+			onDelta(st.result.text)
+		}
 		return nil
 	case st.result != nil:
 		return planCLIError("Claude", st.result.text+" "+stderr)
@@ -632,50 +582,6 @@ func codexPlanInput(req planRequest, dir string) (string, []string, error) {
 	return b.String(), images, nil
 }
 
-// codexPlanStream reads `codex exec --json`: an agent message's text as it is told (exec says a message whole when it
-// is done), and the error a turn failed with.
-type codexPlanStream struct {
-	sent    map[string]int
-	failure string
-}
-
-func (s *codexPlanStream) line(raw []byte, onDelta func(string)) {
-	var ev struct {
-		Type string `json:"type"`
-		Item struct {
-			ID   string `json:"id"`
-			Type string `json:"type"`
-			Text string `json:"text"`
-		} `json:"item"`
-		Message string `json:"message"`
-		Error   struct {
-			Message string `json:"message"`
-		} `json:"error"`
-	}
-	if json.Unmarshal(raw, &ev) != nil {
-		return
-	}
-	switch ev.Type {
-	case "item.updated", "item.completed":
-		if ev.Item.Type != "agent_message" {
-			return
-		}
-		if s.sent == nil {
-			s.sent = map[string]int{}
-		}
-		// An update repeats the message so far: only what is new goes on.
-		have := s.sent[ev.Item.ID]
-		if len(ev.Item.Text) > have && strings.HasPrefix(ev.Item.Text, ev.Item.Text[:have]) {
-			onDelta(ev.Item.Text[have:])
-			s.sent[ev.Item.ID] = len(ev.Item.Text)
-		}
-	case "turn.failed":
-		s.failure = ev.Error.Message
-	case "error":
-		s.failure = ev.Message
-	}
-}
-
 func (p *v2ComputerPlan) askCodex(ctx context.Context, c planCall, onDelta func(string)) error {
 	prompt, images, err := codexPlanInput(c.Req, c.Dir)
 	if err != nil {
@@ -721,7 +627,7 @@ func (p *v2ComputerPlan) askCodex(ctx context.Context, c planCall, onDelta func(
 	cmd.Dir = c.Dir
 	cmd.Env = env
 	cmd.Stdin = strings.NewReader(prompt)
-	st := &codexPlanStream{}
+	st := &codexPlanStream{finalOnly: c.Hint}
 	stderr, err := runPlanCLI(ctx, cmd, func(line []byte) { st.line(line, onDelta) })
 	switch {
 	case ctx.Err() != nil:
@@ -730,6 +636,9 @@ func (p *v2ComputerPlan) askCodex(ctx context.Context, c planCall, onDelta func(
 		return planCLIError("Codex", st.failure+" "+stderr)
 	case err != nil:
 		return planCLIError("Codex", stderr+" "+err.Error())
+	}
+	if c.Hint && st.final != "" {
+		onDelta(st.final)
 	}
 	return nil
 }
@@ -774,8 +683,8 @@ func (p *v2ComputerPlan) askAntigravity(ctx context.Context, c planCall, onDelta
 	}
 	// Antigravity says a limit of the subscription as the answer's text, and ends the turn as if it answered.
 	var limit string
-	err := acpbridge.Ask(ctx, acpbridge.OneShot{Agy: agy, Cwd: c.Dir, Env: withAgentEnv(os.Environ(), p.envDir, agents.Antigravity),
-		System: c.Req.System, Prompt: blocks}, func(text string) {
+	err := acpbridge.Ask(ctx, acpbridge.OneShot{Agy: agy, Model: c.Model, Cwd: c.Dir, Env: withAgentEnv(os.Environ(), p.envDir, agents.Antigravity),
+		System: c.Req.System, Prompt: blocks, RequireComplete: c.Hint}, func(text string) {
 		if limit != "" || agyLimitRe.MatchString(text) {
 			limit += text
 			return

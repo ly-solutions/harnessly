@@ -1,8 +1,6 @@
 import { appConfig } from '@/platform/config';
 import { useCallback, useEffect, useState } from 'react';
 import { homeFetch as appFetch } from '@/lib/app-path';
-import type { IEvalRuns } from '@/types/efficiency';
-import { mineOpenAlerts } from '@/components/agents/efficiency/runs-math';
 import { t } from '@/lib/i18n';
 
 export type TEfficiencyStatus = 'loading' | 'ready' | 'pending' | 'error';
@@ -69,7 +67,6 @@ const request = async (path: string, init?: RequestInit): Promise<Response> => {
 };
 /** The backend answers these until the efficiency scanner is deployed: not a failure, the data is just not there yet. */
 const NOT_DEPLOYED = new Set([404, 501]);
-const ALERTS_POLL_MS = 300_000;
 
 export const EFFICIENCY_ALERTS_EVENT = 'hl:efficiency-alerts-changed';
 
@@ -134,31 +131,4 @@ export const postEfficiency = async (path: string, body: unknown): Promise<strin
   } catch {
     return t('hooks.useEfficiency.saveFailed');
   }
-};
-
-/** Whether a regression addressed to the viewer is still open; drives the dot in the sidebar. Quiet on any failure. */
-export const useMineAlert = (): boolean => {
-  const [mine, setMine] = useState(false);
-  const [round, setRound] = useState(0);
-
-  useEffect(() => {
-    if (!appConfig().features.efficiency) return;
-    const controller = new AbortController();
-    appFetch(`${BASE}/runs`, { signal: controller.signal })
-      .then(async (res) => setMine(res.ok && mineOpenAlerts((await res.json()) as IEvalRuns).length > 0))
-      .catch(() => undefined);
-    const timer = window.setTimeout(() => setRound((n) => n + 1), ALERTS_POLL_MS);
-    return () => {
-      controller.abort();
-      window.clearTimeout(timer);
-    };
-  }, [round]);
-
-  useEffect(() => {
-    const onChange = () => setRound((n) => n + 1);
-    window.addEventListener(EFFICIENCY_ALERTS_EVENT, onChange);
-    return () => window.removeEventListener(EFFICIENCY_ALERTS_EVENT, onChange);
-  }, []);
-
-  return mine;
 };

@@ -738,12 +738,6 @@ html[data-theme='dark'] .hx-conn-glyph[data-tone='dark'] {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .hx-svc {
-    animation: none;
-  }
-}
-
 /* «Свой сервис»: the agent's way first, the manual forms folded under it. */
 .hx-own__lead {
   margin: 0 0 12px;

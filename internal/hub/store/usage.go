@@ -779,7 +779,8 @@ const sessionSumsSelect = `SELECT org_key, provider, session_key, model, COUNT(*
 	FROM usage_calls WHERE %s GROUP BY org_key, provider, session_key, model`
 
 const (
-	sessionSumsCols = `org_key, provider, session_key, model, calls, list_cost_micros, input, output, cache_read, cache_write, long_calls,
+	sessionSumsCut  = `provider, session_key, model`
+	sessionSumsCols = `org_key, ` + sessionSumsCut + `, calls, list_cost_micros, input, output, cache_read, cache_write, long_calls,
 	long_list_micros, long_input, long_output, long_cache_read, long_cache_write`
 	sessionSumsInsert = `INSERT INTO usage_session_sums (` + sessionSumsCols + `) `
 )
@@ -799,13 +800,14 @@ func (s Store) ResumSessions(ctx context.Context, orgKey string) error {
 // resum sums the organization's sessions the condition picks anew and writes those whose sums changed.
 func (s Store) resum(ctx context.Context, orgKey, cond string, args ...any) error {
 	args = append([]any{orgKey}, args...)
-	stale, err := s.staleKeys(ctx, `provider, session_key`, sessionSumsCols, fmt.Sprintf(sessionSumsSelect, `org_key = ?`+cond),
+	// A session can use several models. Repricing one must leave the other rows untouched.
+	stale, err := s.staleKeys(ctx, sessionSumsCut, sessionSumsCols, fmt.Sprintf(sessionSumsSelect, `org_key = ?`+cond),
 		`usage_session_sums WHERE org_key = ?`+cond, slices.Concat(args, args)...)
 	if err != nil {
 		return err
 	}
 	return eachChunk(stale, func(in string, keys []any) error {
-		of := `org_key = ? AND (provider, session_key) IN (` + in + `)`
+		of := `org_key = ? AND (` + sessionSumsCut + `) IN (` + in + `)`
 		keys = append([]any{orgKey}, keys...)
 		if _, err := s.q.Exec(ctx, `DELETE FROM usage_session_sums WHERE `+of, keys...); err != nil {
 			return err

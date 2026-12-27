@@ -73,7 +73,9 @@ func CodexAlone(home string) []string {
 	for _, f := range codexOff {
 		args = append(args, "-c", "features."+f+"=false")
 	}
-	args = append(args, "-c", `web_search="disabled"`, "-c", "include_apply_patch_tool=false", "-c", "tools.view_image=false",
+	// Codex 0.180 rejects obsolete -c fields before reading the prompt.
+	// The caller supplies --sandbox read-only and approval_policy=never.
+	args = append(args, "-c", `web_search="disabled"`, "-c", "features.view_image=false",
 		"-c", "notify=[]", "-c", "project_doc_max_bytes=0")
 	for _, name := range personsMCPServers(home) {
 		args = append(args, "-c", "mcp_servers."+tomlKey(name)+".enabled=false")

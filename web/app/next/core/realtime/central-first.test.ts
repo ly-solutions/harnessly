@@ -10,9 +10,10 @@ vi.mock('@/next/core/net/machine', () => ({
   machineApi: (m: string) => ({ http: (p: string) => `/m/${m}${p}` }),
 }));
 
+import { setDataSaver } from '@/next/core/net/data-saver';
 import { noteCentralCursor, waitsForCentral } from '@/next/core/realtime/central-first';
 import { forgetResume, noteLastEntry, resumeOf } from '@/next/core/realtime/cursors';
-import { centralStore, loadCentralChat } from '@/next/stores/central';
+import { centralStore, loadCentralChat, resetCentral } from '@/next/stores/central';
 import { connectionStore } from '@/next/stores/connection';
 import { machinesStore } from '@/next/stores/machines';
 
@@ -41,6 +42,7 @@ const chat = (ids: string[]) => ({
 describe('the machine channel of a chat the copy keeps', () => {
   beforeEach(() => {
     net.getPage.mockReset();
+    resetCentral();
     forgetResume('a', 'conv:tab-1');
     for (const m of [...connectionStore.keys()]) connectionStore.delete(m);
     machinesStore.set('a', { features: ['snapshot-after'] } as never);
@@ -54,6 +56,15 @@ describe('the machine channel of a chat the copy keeps', () => {
     await noteCentralCursor('a', 'tab-1');
     expect(resumeOf('a', 'conv:tab-1').lastEntryId).toBe('c:e2#0');
     expect(waitsForCentral('a', 'tab-1')).toBe(false);
+  });
+
+  it('never resumes another machine from a namesake chat in the copy', async () => {
+    keep();
+    const other = chat(['c:e1#0']);
+    other.value.machineId = 'b';
+    net.getPage.mockResolvedValue(other);
+    await noteCentralCursor('a', 'tab-1');
+    expect(resumeOf('a', 'conv:tab-1').lastEntryId).toBeNull();
   });
 
   it('does not wait for a runtime whose snapshot after an entry leaves out the turns it does not touch', () => {
@@ -94,5 +105,22 @@ describe('the machine channel of a chat the copy keeps', () => {
     expect(net.getPage).toHaveBeenCalledTimes(1);
     await loadCentralChat('tab-2', 'c:t1#0');
     expect(net.getPage).toHaveBeenCalledTimes(2);
+  });
+  it('shares a small first page, keeps the explicit older cursor and restores normal reads', async () => {
+    keep();
+    net.getPage.mockResolvedValue(chat(['c:e1#0']));
+    setDataSaver(true);
+    try {
+      await Promise.all([loadCentralChat('tab-1'), noteCentralCursor('a', 'tab-1')]);
+      expect(net.getPage).toHaveBeenCalledTimes(1);
+      expect(net.getPage.mock.calls[0][0]).toContain('?limit=8&saveData=1&');
+      expect(resumeOf('a', 'conv:tab-1').lastEntryId).toBe('c:e1#0');
+      await loadCentralChat('tab-1', 'c:t1#0', 20);
+      expect(net.getPage.mock.calls[1][0]).toContain('?limit=20&saveData=1&before=c%3At1%230');
+    } finally {
+      setDataSaver(false);
+    }
+    await loadCentralChat('tab-1');
+    expect(net.getPage.mock.calls[2][0]).toContain('?limit=33&caps=');
   });
 });

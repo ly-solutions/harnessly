@@ -84,15 +84,8 @@ func isTestRecord(record string) bool {
 	return json.Unmarshal([]byte(record), &head) == nil && head.Test
 }
 
-// ListVersion tells one state of the person's chat list from another without reading a record: how many rows the
-// person has and how many of them are deleted, when the newest of them changed, and the sums of their revisions and
-// sequence numbers (two changes within one millisecond still differ). Every write that changes what List returns
-// moves at least one of them.
-func ListVersion(ctx context.Context, db *store.DB, userID string) (string, error) {
-	return ListVersionFiltered(ctx, db, userID, true)
-}
-
-// ListVersionFiltered is ListVersion scoped to the same visibility as ListFiltered so updates to hidden test chats do
+// ListVersionFiltered tells one state of the person's chat list from another without reading a record: how many rows
+// the person has, how many are deleted and when they last changed. It has the same visibility as ListFiltered, so updates to hidden test chats do
 // not invalidate the ETag of the default chat list.
 func ListVersionFiltered(ctx context.Context, db *store.DB, userID string, includeTests bool) (string, error) {
 	var rows, deleted, changed, revs, seqs int64
@@ -161,6 +154,16 @@ func head(ctx context.Context, db *store.DB, userID, conv string, machines []str
 
 // Read is a page of a chat: up to limit turns ending right before the turn `before` ("" for the newest).
 func Read(ctx context.Context, db *store.DB, userID, conv string, machines []string, before string, limit int) (Page, error) {
+	return readPage(ctx, db, userID, conv, machines, before, limit, FullTurns)
+}
+
+// ReadCompact returns the same cursors and answers. Only the newest turn's work travels
+// with the page. Unfolding any other turn reads it in full through TurnEntries as usual.
+func ReadCompact(ctx context.Context, db *store.DB, userID, conv string, machines []string, before string, limit int) (Page, error) {
+	return readPage(ctx, db, userID, conv, machines, before, limit, 1)
+}
+
+func readPage(ctx context.Context, db *store.DB, userID, conv string, machines []string, before string, limit, fullTurns int) (Page, error) {
 	machine, record, complete, err := head(ctx, db, userID, conv, machines)
 	if err != nil {
 		return Page{}, err
@@ -222,11 +225,11 @@ func Read(ctx context.Context, db *store.DB, userID, conv string, machines []str
 	if len(found) == 0 {
 		return page, nil
 	}
-	// found is newest first: the newest FullTurns come whole, the rest by their face.
+	// found is newest first: the newest fullTurns come whole, the rest by their face.
 	var full, faces []string
 	first := found[len(found)-1].started
 	for i, t := range found {
-		if i < FullTurns {
+		if i < fullTurns {
 			full = append(full, t.id)
 			continue
 		}

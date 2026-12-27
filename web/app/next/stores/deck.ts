@@ -46,8 +46,3 @@ export const putGuestResolved = (artifact: string, id: string, resolved: boolean
     const rest = d.guestResolved.filter((x) => x !== id);
     return { ...d, guestResolved: resolved ? [...rest, id] : rest };
   });
-
-export const dropDeck = (artifact: string): void => {
-  deckStore.delete(artifact);
-  flush();
-};

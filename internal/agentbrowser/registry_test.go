@@ -121,3 +121,21 @@ func TestDiagnosticSkipsHarmlessWebGLAndDbusWarnings(t *testing.T) {
 		t.Fatalf("expected timeout fallback, got %q", reason)
 	}
 }
+
+func TestTabCapacityControl(t *testing.T) {
+	m := New(Config{DataDir: t.TempDir(), MaxTabs: 2})
+	defer m.Close()
+	i := newInstance(m, DefaultProfile)
+	defer i.cancel()
+	i.pages["held"] = newPage(Tab{ID: "held", Conversation: "chat", Control: "person"})
+	i.pages["internal"] = newPage(Tab{ID: "internal", URL: "chrome-extension://private"})
+	err := i.reserveTab(t.Context(), "chat")
+	if err == nil || strings.Contains(err.Error(), "chrome_close_tab") || !strings.Contains(err.Error(), "internal: 1") {
+		t.Fatal(err)
+	}
+	i.pages["held"].Control = "agent"
+	err = i.reserveTab(t.Context(), "chat")
+	if err == nil || !strings.Contains(err.Error(), "chrome_close_tab") || !strings.Contains(err.Error(), "closable: 1") {
+		t.Fatal(err)
+	}
+}

@@ -275,3 +275,62 @@ func TestAConversationOfALaunchWorksInAWorktreeOfItsOwn(t *testing.T) {
 		t.Fatalf("a tree that could not be made is no reason to share the folder: %+v", res)
 	}
 }
+
+func TestCodexPromptPreviewIsNotRename(t *testing.T) {
+	r := newRig(t)
+	text := "Братан, привет! Почини ошибку загрузки картинки и верни возможность её отправить в чат"
+	preview := string([]rune(text)[:59]) + "…"
+	r.named(text)
+	r.settle(wire.StateReady)
+	r.turn(text, "Проверил загрузку")
+	calls := 0
+	r.rt.d.Titler = func(a TitleAsk) (string, error) {
+		calls++
+		return "Загрузка изображений в чат", nil
+	}
+	r.rt.d.SessionName = func(wire.Conversation) (string, time.Time) { return preview, time.Time{} }
+	err := r.rt.call(context.Background(), r.id, func(c *conv, now time.Time) {
+		c.rec.Provider = wire.ProviderCodex
+		c.rec.AgentSessionID = "codex-1"
+		c.rec.Title, c.rec.TitleSource = string([]rune(text)[:80]), wire.TitleFromAgent
+		c.titles = titleMemo{Native: preview, Person: true}
+		c.armTitle(now)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.tick(time.Second)
+	r.tick(nameEvery)
+	if got := r.record(); got.Title != "Загрузка изображений в чат" || calls != 1 {
+		t.Fatalf("title %s calls %d", got.Title, calls)
+	}
+	r.rt.d.SessionName = func(wire.Conversation) (string, time.Time) { return "Личное имя", time.Time{} }
+	r.tick(nameEvery)
+	if got := r.record().Title; got != "Личное имя" {
+		t.Fatal(got)
+	}
+}
+
+func TestGreetingWaitsForSubject(t *testing.T) {
+	r := newRig(t)
+	calls := 0
+	r.rt.d.Titler = func(a TitleAsk) (string, error) {
+		calls++
+		if a.First != "Почини карту" {
+			t.Errorf("first=%s", a.First)
+		}
+		return "Ремонт карты", nil
+	}
+	r.named("Привет")
+	r.settle(wire.StateReady)
+	r.turn("Братан, привет!", "Привет")
+	r.tick(titleWait)
+	r.turn("Почини карту", "Карта исправлена")
+	r.tick(titleWait)
+	if got := r.record().Title; calls != 1 || got != "Ремонт карты" {
+		t.Fatal(calls, got)
+	}
+	if got := ruleTitle("Бро, привет! поправь форму оплаты"); got != "Поправь форму оплаты" {
+		t.Fatal(got)
+	}
+}

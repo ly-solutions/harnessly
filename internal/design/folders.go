@@ -295,15 +295,13 @@ func (l *Library) LayoutFor(person string) (Layout, error) {
 		m.Unlock()
 	}
 	out := Layout{Folders: f.Folders, Placed: f.Placed, Systems: map[string]System{}}
+	// A project the person cannot see (or that is gone) is not placed for them.
+	seen := map[string]bool{}
 	for _, a := range l.VisibleToFor(l.ListArtifacts(), person) {
+		seen[a.ID] = true
 		if s, ok := l.ReadSystem(a.ID); ok {
 			out.Systems[a.ID] = s
 		}
-	}
-	// A project the person cannot see (or that is gone) is not placed for them.
-	seen := map[string]bool{}
-	for _, a := range l.ListArtifacts() {
-		seen[a.ID] = true
 	}
 	for p := range out.Placed {
 		if !seen[p] {

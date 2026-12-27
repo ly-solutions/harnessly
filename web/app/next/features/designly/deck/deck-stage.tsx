@@ -6,6 +6,7 @@
 // back. The frames keep their order in the page (an iframe moved in the DOM loads again), which of them is on top is the
 // stylesheet's (`data-top`). The slot's width is the stylesheet's (`--sw`); a ResizeObserver hands the scale to CSS as
 // `--deck-k`.
+import { useDataSaver } from '@/next/core/net/data-saver';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { readDeckMessage } from '@/next/features/designly/deck/bridge';
 import { t } from '@/next/i18n';
@@ -146,6 +147,7 @@ const DeckStage = ({
   stageRef,
 }: IDeckStageProps) => {
   const slotRef = useRef<HTMLDivElement>(null);
+  const saving = useDataSaver();
   const [frames, setFrames] = useState<IFrame[]>([]);
   const fresh = (address: string, isAhead: boolean): IFrame => ({
     src: address,
@@ -173,7 +175,7 @@ const DeckStage = ({
     next = turned.map((f) => (f.src === seenSrc ? { ...f, ahead: true } : f));
   } else if (src !== null && !cur) {
     next = [...frames, fresh(src, false)];
-  } else if (onScreen && warm) {
+  } else if (onScreen && warm && !saving) {
     const missing = nextToWarm(ahead, frames, src);
     if (missing.length > 0) next = [...frames, ...missing.map((a) => fresh(a, true))];
   }
@@ -228,6 +230,8 @@ const DeckStage = ({
   useEffect(() => {
     const away = prevSrc.current;
     prevSrc.current = src;
+    // B → a still loading C → B needs a new live message even though C was never promoted.
+    if (away !== src) promoted.current = null;
     const left = away === null ? undefined : elements.current.get(away);
     if (left && away !== null && away !== src) {
       onAway?.(left, away);

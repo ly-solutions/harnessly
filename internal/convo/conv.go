@@ -142,9 +142,15 @@ func (c *conv) resting() bool {
 // on the test's, which plays the actor).
 type conv struct {
 	lastWroteAt wire.Ms // the newest real message of the person the feed showed; 0 until one (see personWroteAt)
-	d           *Deps
-	rec         wire.Conversation
-	box         *outbox.Box
+	// desktop is the Harnessly Desktop the person's last prompt came from (nil: another device), desktopKnown that
+	// one came since the runtime started: the session is marked with it, again when its agent gets a new session.
+	desktop      *wire.DesktopOrigin
+	desktopKnown bool
+	d            *Deps
+	rec          wire.Conversation
+	box          *outbox.Box
+	switchTo     *switchTarget
+	previous     []previousTranscript
 	// promptHash is the prompt the prompt-submit hook being applied names, "" outside one or when it named none.
 	promptHash string
 	fd         *feed.Feed
@@ -174,7 +180,8 @@ type conv struct {
 	bootPlain    string
 	bootAt       time.Time
 	bootFirst    time.Time
-	startupMenus bool // a newly launched CLI has not yet reached its input box or first turn
+	launchAt     wire.Ms // retained across a timeout: a late transcript can predate the failure
+	startupMenus bool    // a newly launched CLI has not yet reached its input box or first turn
 	probe        Probe
 	looked       bool // a look has come back: probe is what it saw, not the zero value
 
@@ -315,6 +322,8 @@ type conv struct {
 	titleDueAt time.Time
 	titling    bool
 	titleTries int
+	// A person's newer edit supersedes an in-flight retitle even if they typed the same name again.
+	titleEdits uint64
 	// titles is what the automatic titles remember over a restart; titlePrompts counts the person's messages since the
 	// one titles.At names; nameReading and nameAt pace the reads of the name the agent keeps elsewhere (watchName).
 	titles       titleMemo
@@ -408,7 +417,7 @@ func (c *conv) transcriptRead() bool {
 		return false
 	}
 	st, ok := stampFile(c.rec.TranscriptPath)
-	return ok && st.Size <= c.fd.Size()
+	return ok && st.Size+previousBytes(c.previous) <= c.fd.Size()
 }
 
 func (c *conv) openFeed() {
@@ -422,6 +431,12 @@ func (c *conv) openFeed() {
 		src = &feed.AntigravitySource{Path: c.rec.TranscriptPath, Index: c.d.Transcripts}
 	default:
 		src = &feed.ClaudeSource{Path: c.rec.TranscriptPath, Index: c.d.Transcripts}
+	}
+	if len(c.previous) > 0 {
+		src = &continuedSource{Source: src, previous: c.previous, base: previousBytes(c.previous)}
+	}
+	if c.fd != nil {
+		c.resetHintSource()
 	}
 	c.fd = feed.New(c.rec.ID, c.rec.Provider, src)
 	if c.onProfile() {
@@ -555,6 +570,9 @@ func (c *conv) flush(now time.Time, force bool) {
 // channel names the same revision when its coalesced event goes. A page that reads both keeps the later of the two.
 func (c *conv) setState(st wire.AgentState) {
 	c.rec.State = st
+	if c.rec.HistoryGone && (st.K == wire.StateStarting || agentUp(st.K)) {
+		c.rec.HistoryGone, c.recDirty = false, true // the agent goes on after all: on a new session, or its file is back
+	}
 	c.rec.Rev++
 	c.stateGen++
 	c.stateDirty, c.dirty = true, true
@@ -594,6 +612,9 @@ func (c *conv) input(in agentstate.Input, now time.Time) {
 	}
 	st, effects := agentstate.Next(before, in)
 	if !sameState(st, before) {
+		if st.K == wire.StateStarting {
+			c.launchAt = st.Since
+		}
 		c.setState(st)
 		if st.K != wire.StateUnknown {
 			c.stoppedAtRestart = false
@@ -709,6 +730,12 @@ func (c *conv) effects(effects []agentstate.Effect, before wire.AgentState, now 
 			c.endTurn(e.ID, wire.TurnInterrupted, nil, at, now)
 		case agentstate.TurnFailed:
 			failure := &wire.TurnFailure{Code: e.Turn}
+			if e.Turn == wire.TurnFailedAgentExited && c.lostTmux() {
+				failure.ExitCause = wire.ExitTerminalLost
+				if c.probe.OOMDuringLoss {
+					failure.ExitCause = wire.ExitMemoryPressure
+				}
+			}
 			if e.Detail != "" {
 				failure.Detail = &e.Detail
 			}
@@ -1002,7 +1029,14 @@ func (c *conv) recapStands(r *wire.Recap) bool {
 func (c *conv) promptsOf(u feed.Update) {
 	for _, st := range u.Steps {
 		if st.Entry.T == wire.EntryUser {
+			c.firstTitle(st.Entry.Text)
 			c.promptedAt(st.Entry.At)
+			if c.rec.TitleSource == wire.TitleFromFirstMessage && (c.rec.Title == "" || greetingOnly(c.rec.Title)) {
+				if subject := firstMessageTitle(st.Entry.Text); subject != "" && !greetingOnly(subject) {
+					c.rec.Title = ruleTitle(subject)
+					c.touch()
+				}
+			}
 			if st.Entry.At > c.lastWroteAt {
 				c.hintAnswered(st.Entry.Text)
 			}
@@ -1023,6 +1057,17 @@ func (c *conv) feedUpdate(u feed.Update, live bool, now time.Time) {
 func (c *conv) feedUpdateOf(u feed.Update, live, past bool, now time.Time) {
 	defer c.paneRead(u)
 	c.promptsOf(u)
+	// A long first turn can take minutes. Use the first meaningful
+	// response as soon as it arrives, without waiting for the final tool.
+	if live && !past && c.titleTries == 0 && !c.titling && c.titleDueAt.IsZero() &&
+		(c.rec.Provider == wire.ProviderCodex || c.rec.Provider == wire.ProviderAntigravity) && c.rec.TitleSource == wire.TitleFromFirstMessage {
+		for _, step := range u.Steps {
+			if step.Entry.T == wire.EntrySay {
+				c.armTitle(now)
+				break
+			}
+		}
+	}
 	c.indexUpdate(u)
 	// The user entries first: an entry that is our message goes out carrying its client id.
 	var signals []feed.Signal
@@ -1177,7 +1222,8 @@ func (c *conv) signal(s feed.Signal, now time.Time) {
 	switch s.K {
 	case feed.SignalTurnOpened:
 		c.answeredByTurn(s.TurnID, now)
-		c.input(agentstate.Input{K: agentstate.TurnOpened, TurnID: s.TurnID, At: s.At}, now)
+		c.input(agentstate.Input{K: agentstate.TurnOpened, TurnID: s.TurnID, At: s.At,
+			AfterLaunch: c.launchAt != 0 && s.At >= c.launchAt}, now)
 	case feed.SignalQuestion:
 		q := *s.Question
 		if c.addGate(&gate{q: &q}) {
@@ -2110,6 +2156,9 @@ func (c *conv) updateNow(now time.Time) {
 		word = c.look.Word
 	}
 	n := c.fd.Now(word, ms(now))
+	if n != nil && c.rec.Provider == wire.ProviderCodex && c.look != nil && c.look.Readable && c.look.Busy && !c.look.Cut() {
+		n.Phase = screen.CodexActivity(c.look.Plain)
+	}
 	if n != nil && c.liveNow != nil {
 		if n.Action == nil && c.liveNow.Action != nil {
 			n.Action = c.liveNow.Action
@@ -2143,7 +2192,7 @@ func (c *conv) pump(now time.Time) {
 	}
 	c.liftInterrupt(nil, now)
 	// A model change asked while the agent was away or at work goes in before the next message.
-	if c.applyPending(now) {
+	if c.applyPending(now) && (c.switchTo == nil || c.box.InFlight() == "") {
 		return
 	}
 	if c.relaunchAtRest(now) {
@@ -2197,7 +2246,7 @@ func (c *conv) handOverTool() bool {
 }
 
 func (c *conv) pumpWith(pane typist.Pane, look *typist.Screen, now time.Time) {
-	if c.typing || c.switching || c.busyGate || c.deletedAt != 0 {
+	if c.typing || c.switching || c.busyGate || c.deletedAt != 0 || c.switchTo != nil && c.box.InFlight() == "" {
 		return
 	}
 	if c.antigravityStructured() {
@@ -2348,7 +2397,7 @@ func (c *conv) resume(now time.Time) {
 // would never be. nil when the chat's model is still there or no other that fits waits.
 func (c *conv) goneModelsHeir() *wire.Model {
 	cur, p := c.rec.Model, c.rec.PendingModel
-	if cur == nil || cur.Profile == "" || p == nil || c.d.Profiles == nil {
+	if c.switchTo != nil || cur == nil || cur.Profile == "" || p == nil || c.d.Profiles == nil {
 		return nil
 	}
 	if _, listed := c.d.Profiles.Model(cur.Profile, cur.ID); listed {
@@ -2676,7 +2725,15 @@ func (c *conv) permissions() []wire.Permission {
 }
 
 func (c *conv) snapshot(now time.Time) wire.ConvSnapshot {
+	if !c.bgOpened && c.rec.LastTurn != nil && c.rec.LastTurn.Status == wire.TurnDone && c.titleTries == 0 {
+		c.armTitle(now)
+	}
 	c.bgOpened = true
+	if len(c.previous) > 0 {
+		// A new transcript can contain only the handoff so far. Fill the
+		// visible page from the previous transcript without replaying signals.
+		c.fd.Turns("", snapshotTurns)
+	}
 	ts, es, before := c.fd.Snapshot(snapshotTurns)
 	return wire.ConvSnapshot{Turns: ts, Entries: es, BeforeTurnID: before, Queue: c.box.Queue(), Messages: c.box.Messages(now),
 		Questions: c.questions(), Permissions: c.permissions(), Background: c.background(), Shots: slices.Clone(c.shots), Pictures: slices.Clone(c.pics.list), Now: c.nowVal,
@@ -2704,4 +2761,12 @@ func agentUp(k wire.AgentStateKind) bool {
 		return true
 	}
 	return false
+}
+
+// markDesktop marks the chat's session with where the person's last prompt came from (Deps.DesktopMark); before the
+// agent has a session it waits for Attach.
+func (c *conv) markDesktop() {
+	if c.desktopKnown && c.d.DesktopMark != nil && c.rec.Session != "" {
+		c.d.DesktopMark(c.rec.Session, c.desktop)
+	}
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/hub/eventbus"
 	"github.com/ly-solutions/harnessly/internal/hub/httpx"
 	"github.com/ly-solutions/harnessly/internal/hub/store"
+	"github.com/ly-solutions/harnessly/internal/textcut"
 	"github.com/ly-solutions/harnessly/internal/watchspec"
 )
 
@@ -191,31 +192,41 @@ func (s *Service) saveBudget(ctx context.Context, r watcherRow, b *watcherBudget
 
 // tellWatcher says something about a watcher once per key: to the chat that made it, else in the feed.
 func (s *Service) tellWatcher(ctx context.Context, r watcherRow, key, text string) {
-	if !s.effectOnce(ctx, r.owner, "tell|"+r.id+"|"+key, r.id) {
+	first, err := s.effectOnce(ctx, r.owner, "tell|"+r.id+"|"+key, r.id)
+	if err != nil {
+		s.d.Log.Warn("dot watcher: an effect not recorded", "watcher", r.id, "error", err)
+	}
+	if !first {
 		return
 	}
 	if r.origin.Chat != "" && r.origin.Machine != "" && s.deliverToChat(ctx, r, text) == nil {
 		return
 	}
-	_, _ = s.AppendMessage(ctx, Message{UserID: r.owner, Role: RoleDot, SourceKind: SourceOwn, Body: text, WatchItemID: r.id,
-		Importance: 2, ImportanceWhy: "состояние наблюдателя"})
+	s.noted(s.AppendMessage(ctx, Message{UserID: r.owner, Role: RoleDot, SourceKind: SourceOwn, Body: text, WatchItemID: r.id,
+		Importance: 2, ImportanceWhy: "состояние наблюдателя"}))
 }
 
 // ---- the journal of effects
 
-// effectOnce records an effect by its key and says whether it is the first time.
-func (s *Service) effectOnce(ctx context.Context, owner, key, item string) bool {
-	if len(key) > 200 {
-		sum := sha256.Sum256([]byte(key))
-		key = key[:120] + "#" + hex.EncodeToString(sum[:12])
+// shortKey is an effect's key as it is kept: a long one by its start and its hash.
+func shortKey(key string) string {
+	if len(key) <= 200 {
+		return key
 	}
+	sum := sha256.Sum256([]byte(key))
+	return textcut.Bytes(key, 120) + "#" + hex.EncodeToString(sum[:12])
+}
+
+// effectOnce records an effect by its key and says whether it is the first time.
+func (s *Service) effectOnce(ctx context.Context, owner, key, item string) (bool, error) {
+	key = shortKey(key)
 	res, err := s.d.DB.Exec(ctx, `INSERT INTO dot_watcher_effects (user_id, key, item_id, created_at) VALUES (?, ?, ?, ?)
 		ON CONFLICT DO NOTHING`, owner, key, item, store.Ms(s.d.Now()))
 	if err != nil {
-		return false
+		return false, err
 	}
-	n, _ := res.RowsAffected()
-	return n > 0
+	n, err := res.RowsAffected()
+	return n > 0, err
 }
 
 // effectKey is the key of an action's effect: its case (or the watcher), the action and the event it answers.

@@ -2,7 +2,6 @@
 import { useAppsFeed, useSignIn } from '@/next/bindings/settings-data';
 import type { ISettingChangesHandle } from '@/next/bindings/settings-changes';
 import type { Pending } from '@/next/bindings/settings-agents';
-import AppearanceSection from '@/next/features/settings/appearance-section';
 import InterfacePage from '@/next/features/settings/interface-page';
 import { HostDetailPage, HostsListPage } from '@/next/features/settings/hosts-page';
 import MorePage from '@/next/features/settings/more-page';
@@ -13,7 +12,6 @@ import { DesignPage } from '@/next/bindings/settings-design';
 import { useMachineChecks } from '@/next/bindings/use-machine-checks';
 import { useMachineInstall } from '@/next/bindings/use-machine-install';
 import { fetchEngine } from '@/next/features/designly/api';
-import { patchBundleDesign } from '@/next/stores/settings-bundle';
 import { PluginsPage } from '@/next/bindings/settings-plugins';
 import { ChromeSandboxGroup } from '@/next/bindings/settings-browser';
 import { ExtensionsPage } from '@/next/features/app-views/slot-pages';
@@ -24,7 +22,6 @@ import { useInstalledApps } from '@/next/features/app-views/api';
 import { menuApps } from '@/next/features/app-main/chat-apps';
 import AppsSection from '@/next/features/settings/apps-section';
 import BetaSection from '@/next/features/settings/beta-section';
-import GeneralSection from '@/next/features/settings/general-section';
 import UpdateGroup from '@/next/features/settings/update-group';
 import MachineMoveCard from '@/next/bindings/machine-move-card';
 import ChecksGroup from '@/next/features/settings/checks-group';
@@ -33,7 +30,6 @@ import { askBaseSkip, loadBase, type IBaseItem } from '@/next/features/setup/api
 import { applyMachineUpdate, loadUpdateInfo, type TUpdateInfo } from '@/next/features/update/machine-update';
 import { machineRows } from '@/next/features/settings/machines';
 import { ObjectActions } from '@/next/features/app-views/slot-pages';
-import MachinesSection from '@/next/features/settings/machines-section';
 import ThisComputerCard from '@/next/features/settings/this-computer-card';
 import { loadRuntimeSettings, saveRuntimeSettings, signOut } from '@/next/features/settings/api';
 import { useEffect, useState } from 'react';
@@ -76,8 +72,9 @@ import {
 } from '@/next/stores/pane-sites';
 import PaneSitesGroup from '@/next/features/settings/pane-sites-group';
 import { setFeedKind, useFeedKinds } from '@/next/stores/feed-kinds';
-import { patchBundleRuntime, patchBundleUpdate, useSettingsBundle } from '@/next/stores/settings-bundle';
+import { patchBundle, useSettingsBundle } from '@/next/stores/settings-bundle';
 import { useTheme } from '@/platform/theme';
+import { writeClipboard } from '@/next/core/clipboard';
 
 /** The words for a change of the person's settings that did not go through. */
 const patchError = (res: Exclude<PatchResult, { r: 'accepted' }>): string =>
@@ -107,7 +104,7 @@ const useRuntimeSettings = (machine: MachineId, stamp: string) => {
     let live = true;
     void loadRuntimeSettings(machine).then((res) => {
       if (live && 'ok' in res) {
-        patchBundleRuntime(machine, res.value);
+        patchBundle(machine, { runtimeSettings: res.value });
         setRead({ machine, value: res.value });
       }
     });
@@ -127,7 +124,7 @@ const useRuntimeSettings = (machine: MachineId, stamp: string) => {
     if (!value) return;
     const res = await saveRuntimeSettings(machine, { ...value, ...patch });
     if (!('ok' in res)) throw new Error(pageText(res));
-    patchBundleRuntime(machine, res.value);
+    patchBundle(machine, { runtimeSettings: res.value });
     setRead({ machine, value: res.value });
   };
   return { value, save };
@@ -142,7 +139,7 @@ const useUpdateInfo = (machine: MachineId) => {
     let live = true;
     void loadUpdateInfo(machine).then((value) => {
       if (live && value) {
-        patchBundleUpdate(machine, value);
+        patchBundle(machine, { update: value });
         setRead({ machine, value });
       }
     });
@@ -161,7 +158,7 @@ const useUpdateInfo = (machine: MachineId) => {
     }
     const before = value?.kind === 'hub' ? value.machine : null;
     const updated: TUpdateInfo = { kind: 'hub', machine: next };
-    patchBundleUpdate(machine, updated);
+    patchBundle(machine, { update: updated });
     setRead({ machine, value: updated });
     // Programs were replaced: the runtime restarts by itself and the page comes back to it.
     if (before && before.checked && !before.upToDate && next.upToDate && !next.error)
@@ -169,7 +166,7 @@ const useUpdateInfo = (machine: MachineId) => {
   };
   const copy = () => {
     if (value?.kind !== 'hub') return;
-    void navigator.clipboard.writeText(value.machine.command).then(
+    void writeClipboard(value.machine.command).then(
       () => toast(t('next.settings.update.copied')),
       () => toast(t('next.shellData.noClipboard'), { tone: 'error' }),
     );
@@ -240,198 +237,6 @@ const NavMenuPage = ({ machine, pending }: { machine: MachineId; pending: Pendin
       onSave={save}
       onReset={() => void save(DEFAULT_SETTINGS.nav)}
     />
-  );
-};
-
-export const AppearancePage = ({ machine, pending }: { machine: MachineId; pending: Pending }) => {
-  const me = useMe();
-  const { theme, resolvedTheme, setTheme, palette, setPalette } = useTheme();
-  const settings = me.k === 'ready' ? me.me.settings : DEFAULT_SETTINGS;
-  const { run, pending: waiting } = pending;
-  return (
-    <>
-      <AppearanceSection
-        theme={theme}
-        mode={resolvedTheme}
-        palette={palette}
-        textSize={settings.textSize}
-        textBusy={waiting.has('textSize')}
-        onTheme={setTheme}
-        onPalette={setPalette}
-        onTextSize={(textSize) =>
-          void run('textSize', t('next.settings.failed'), () => savePerson({ textSize }))
-        }
-      />
-      <NavMenuPage machine={machine} pending={pending} />
-    </>
-  );
-};
-
-interface IGeneralPageProps {
-  machine: MachineId;
-  /** The name the sidebar shows for the person. */
-  name: string;
-  pending: Pending;
-  /** The journal of the settings' changes: the rows an agent has just changed are lit. */
-  changes: ISettingChangesHandle;
-}
-
-export const GeneralPage = ({ machine, name, pending, changes }: IGeneralPageProps) => {
-  const me = useMe();
-  const password = useSignIn(machine);
-  const topTabs = useTopTabs();
-  const paneAuto = usePaneAutoState();
-  const paneSites = usePaneSites();
-  const feedKinds = useFeedKinds();
-  const runtime = useRuntimeSettings(machine, changes.stampOf('runtime.'));
-  const update = useUpdateInfo(machine);
-  const machineChecks = useMachineChecks(machine);
-  const baseSkipped = useBaseSkipped(machine);
-  const installer = useMachineInstall(machine);
-  const installingIds = new Set([
-    ...installer.installing,
-    ...(machineChecks.fixing ? [machineChecks.fixing] : []),
-  ]);
-  const onInstallItem = (id: string, fallbackCommand?: string) => {
-    if (!id.startsWith('install:')) {
-      void machineChecks.fix(id);
-      return;
-    }
-    void installer.install(id, { fallbackCommand });
-  };
-  const settings = me.k === 'ready' ? me.me.settings : DEFAULT_SETTINGS;
-  const email = me.k === 'ready' ? me.me.email : null;
-  const { run, pending: waiting } = pending;
-  const failure = t('next.settings.failed');
-  const hubUrl = appConfig().hubUrl;
-
-  const hint = email ?? (password ? t('next.settings.general.byPassword') : null);
-  return (
-    <GeneralSection
-      marks={changes.marks}
-      enterSends={settings.enterSends}
-      sendImmediately={settings.sendImmediately}
-      onSendImmediately={(sendImmediately) =>
-        void run('sendImmediately', failure, () => savePerson({ sendImmediately }))
-      }
-      dayStartHour={settings.dayStartHour}
-      topTabs={topTabs}
-      paneAuto={paneAuto.on}
-      paneAutoKinds={paneAuto.kinds}
-      links={
-        <PaneSitesGroup
-          sites={paneSites}
-          changed={paneSitesChanged()}
-          onAdd={(site) => void addPaneSite(site)}
-          onRemove={removePaneSite}
-          onReset={resetPaneSites}
-        />
-      }
-      feedKinds={feedKinds}
-      language={locale()}
-      languages={offeredLanguages(appConfig().features.languages)}
-      onLanguage={changeLanguage}
-      account={{ name, hint, canSignOut: password || hubUrl !== null }}
-      idleStop={runtime.value?.idleStop ?? null}
-      limitContinue={runtime.value?.limitContinue ?? null}
-      restartContinue={runtime.value?.restartContinue ?? null}
-      delegation={runtime.value ? (runtime.value.delegation ?? DEFAULT_DELEGATION) : null}
-      busy={new Set(waiting.keys())}
-      onEnterSends={(enterSends) => void run('enterSends', failure, () => savePerson({ enterSends }))}
-      onDayStartHour={(dayStartHour) => void run('dayStartHour', failure, () => savePerson({ dayStartHour }))}
-      onTopTabs={setTopTabs}
-      onPaneAuto={setPaneAuto}
-      onPaneAutoKind={setPaneAutoKind}
-      onFeedKind={setFeedKind}
-      onIdleStop={(idleStop) => void run('idleStop', failure, () => runtime.save({ idleStop }))}
-      onLimitContinue={(on) =>
-        void run('limitContinue', failure, () => runtime.save({ limitContinue: on ? 'on' : 'off' }))
-      }
-      onRestartContinue={(on) =>
-        void run('restartContinue', failure, () => runtime.save({ restartContinue: on ? 'on' : 'off' }))
-      }
-      onDelegation={(delegation: DelegationSettings) =>
-        void run('delegation', failure, () => runtime.save({ delegation }))
-      }
-      updates={
-        update.value ? (
-          <UpdateGroup
-            info={update.value}
-            busy={update.busy}
-            onUpdate={() => void update.apply()}
-            onCopy={update.copy}
-          />
-        ) : null
-      }
-      checks={
-        <>
-          <ChecksGroup
-            checks={machineChecks.checks}
-            fixing={machineChecks.fixing}
-            installingIds={installingIds}
-            onCopy={machineChecks.copy}
-            onFix={(id) => void machineChecks.fix(id)}
-            onInstall={onInstallItem}
-          />
-          <BaseSkipped
-            items={baseSkipped.items}
-            busy={baseSkipped.busy}
-            onBack={(id) => void baseSkipped.back(id)}
-          />
-        </>
-      }
-      onSignOut={() => {
-        void signOut(machine).then((res) => {
-          if ('ok' in res) {
-            // Behind a hub the session is the hub's: signing out lands on its sign-in page.
-            if (hubUrl) window.location.assign(`${hubUrl}/signin`);
-            else window.location.reload();
-          } else toast(t('next.settings.general.signOutFailed'), { tone: 'error' });
-        });
-      }}
-    />
-  );
-};
-
-interface IMachinesPageProps {
-  now: number;
-  pending: Pending;
-}
-
-export const MachinesPage = ({ now, pending }: IMachinesPageProps) => {
-  const me = useMe();
-  const machines = useMachines();
-  const { run, pending: waiting } = pending;
-  const defaultMachine = me.k === 'ready' ? me.me.settings.defaultMachine : null;
-  const rows = machines === null ? null : machineRows(machines, defaultMachine, now);
-  // The fleet comes with the start; a start that does not finish says so with a retry instead of «Загрузка» for ever.
-  const wait = useDeadline(rows === null);
-  const failed = wait.expired
-    ? {
-        reason: t('next.load.noAnswer'),
-        onRetry: () => shutdownNext().then(() => bootNext()),
-      }
-    : null;
-  return (
-    <>
-      <MachinesSection
-        rows={rows}
-        failed={failed}
-        busy={new Set(waiting.keys())}
-        onMakeMain={(id) => void run(id, t('next.settings.failed'), () => savePerson({ defaultMachine: id }))}
-        below={(row) => <MachineMoveCard machine={row.id} name={row.name} online={row.online} />}
-      />
-      <ThisComputerCard
-        machines={(rows ?? []).filter((row) => row.online).map((row) => ({ id: row.id, name: row.name }))}
-      />
-      {(rows ?? []).map((row) => (
-        <ObjectActions
-          key={row.id}
-          machine={row.id}
-          object={{ kind: 'machine', id: row.id, name: row.name }}
-        />
-      ))}
-    </>
   );
 };
 
@@ -559,7 +364,7 @@ const HostDetailBinding = ({
       fallbackCommand,
       onDone: () => {
         void fetchEngine(targetMachine)
-          .then((eng) => patchBundleDesign(targetMachine, eng))
+          .then((eng) => patchBundle(targetMachine, { designEngine: eng }))
           .catch(() => undefined);
       },
     });

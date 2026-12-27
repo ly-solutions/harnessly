@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"math"
+	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -170,7 +171,7 @@ func saveBody(r *http.Request, file string) (int64, error) {
 		return n, err
 	}
 	if n > LimitUploadBytes {
-		return n, importErr(locale.Pick("The archive is over 300 MB", "Архив больше 300 МБ"))
+		return n, errUploadTooLarge
 	}
 	return n, nil
 }
@@ -186,10 +187,11 @@ func (a *API) Import(r *http.Request) Answer {
 	if !a.Session(r) {
 		return JSON(r, http.StatusForbidden, errorBody("Forbidden"), h)
 	}
-	if !strings.HasPrefix(strings.ToLower(r.Header.Get("Content-Type")), "application/zip") {
+	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || (mediaType != "application/zip" && mediaType != "application/x-zip-compressed") {
 		return JSON(r, http.StatusUnsupportedMediaType, errorBody(locale.Pick("A zip archive is expected", "Ожидается zip-архив")), h)
 	}
-	if declared, ok := jsNumber(r.Header.Get("Content-Length")); ok && r.Header.Get("Content-Length") != "" && declared > LimitUploadBytes {
+	if declared, ok := jsNumber(r.Header.Get("Content-Length")); r.ContentLength > LimitUploadBytes || (ok && declared > LimitUploadBytes) {
 		return JSON(r, http.StatusRequestEntityTooLarge, errorBody(locale.Pick("The archive is over 300 MB", "Архив больше 300 МБ")), h)
 	}
 	parts := pathSep.Split(decodeHeader(r.Header.Get("X-Design-Filename")), -1)
@@ -211,19 +213,18 @@ func (a *API) Import(r *http.Request) Answer {
 		if n == 0 {
 			return ImportResult{}, errEmptyUpload
 		}
-		title := jscompat.Trim(zipSuffix.ReplaceAllString(name, ""))
-		if title == "" {
-			title = "design"
-		}
 		for attempt := 1; ; attempt++ {
 			id := SlugifyArtifactID(name, a.L.TakenArtifactIDs())
-			res, err := a.L.ImportProject(ImportOptions{Source: temp, ID: id, Title: &title, SourceName: &name})
+			res, err := a.L.ImportProject(ImportOptions{Source: temp, ID: id, SourceName: &name})
 			var ie *ImportError
 			if err == nil || !errors.As(err, &ie) || !ie.Conflict || attempt >= 3 {
 				return res, err
 			}
 		}
 	}()
+	if errors.Is(err, errUploadTooLarge) {
+		return JSON(r, http.StatusRequestEntityTooLarge, errorBody(locale.Pick("The archive is over 300 MB", "Архив больше 300 МБ")), h)
+	}
 	if errors.Is(err, errEmptyUpload) {
 		return JSON(r, http.StatusBadRequest, errorBody(locale.Pick("The file is empty", "Пустой файл")), h)
 	}
@@ -243,3 +244,4 @@ func (a *API) Import(r *http.Request) Answer {
 }
 
 var errEmptyUpload = errors.New("empty upload")
+var errUploadTooLarge = errors.New("project upload too large")

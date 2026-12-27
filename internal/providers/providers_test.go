@@ -154,7 +154,7 @@ func TestAKeyIsKeptInAFileOfTheOwnerAndShownByItsTail(t *testing.T) {
 	if _, err := s.Remove("kimi"); err != nil {
 		t.Fatalf("remove again: %v", err)
 	}
-	for _, id := range []string{"gemini", "../kimi"} {
+	for _, id := range []string{"unknown-vendor", "../kimi"} {
 		if _, err := s.Set(id, fakeKey); err != wire.ErrProfileUnknown {
 			t.Errorf("%s: %v", id, err)
 		}

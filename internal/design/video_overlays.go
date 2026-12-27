@@ -122,38 +122,6 @@ func (o VideoOverlay) Place() VideoOverlayPlace {
 	return VideoOverlayPlace{X: o.X, Y: o.Y, W: o.W, H: o.H, TX: o.TX, TY: o.TY}
 }
 
-// videoSafe is a format's safe zone: the margins (fractions) that text keeps clear of. The 9:16 bottom is wide: the
-// players of short videos put their own buttons and captions there.
-type videoSafe struct{ l, t, r, b float64 }
-
-func videoSafeZone(f VideoFormat) videoSafe {
-	if f == VideoPortrait {
-		return videoSafe{0.06, 0.08, 0.06, 0.17}
-	}
-	return videoSafe{0.04, 0.06, 0.04, 0.06}
-}
-
-// VideoOverlayPlaceIn is where the overlay stands in f: 16:9 is its own place; 9:16 is its Portrait place, or the base
-// place moved into the safe zone (a highlight is an area of the picture and is not moved).
-func VideoOverlayPlaceIn(o VideoOverlay, f VideoFormat) VideoOverlayPlace {
-	if f != VideoPortrait {
-		return o.Place()
-	}
-	if o.Portrait != nil {
-		return *o.Portrait
-	}
-	p := o.Place()
-	if o.Kind == VideoOverlayHighlight {
-		return p
-	}
-	z := videoSafeZone(f)
-	p.W = math.Min(p.W, 1-z.l-z.r)
-	p.H = math.Min(p.H, 1-z.t-z.b)
-	p.X = math.Min(math.Max(p.X, z.l), 1-z.r-p.W)
-	p.Y = math.Min(math.Max(p.Y, z.t), 1-z.b-p.H)
-	return p
-}
-
 var videoOverlayIDRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
 
 func inList[T comparable](list []T, v T) bool {

@@ -1,18 +1,21 @@
-// The voice mode's routes on a machine (cmd/runtime/routes_voice_live.go). The machine makes the call with its
-// Codex sign-in and keeps the control socket; the page holds only the WebRTC media. No token comes here.
+// The machine makes the voice call with its Codex sign-in or a saved API key. No credential comes back to the page.
 import { flashQuickEdit } from '@/next/features/app-views/quick-edit-flash';
 import { platformPath, runtimePath, runtimeSocket } from '@/next/core/net/machine';
 import { postJson, runtimeJson } from '@/next/core/net/runtime-json';
 import type { MachineId } from '@/next/protocol/v2';
 
-export const VOICE_ROUTE = { subscription: 'subscription', key: 'key' } as const;
+export const VOICE_ROUTE = { subscription: 'subscription', gemini: 'gemini', key: 'key' } as const;
 export type TVoiceRoute = (typeof VOICE_ROUTE)[keyof typeof VOICE_ROUTE];
 
 export interface IVoiceState {
+  /** An explicit choice. Empty or absent keeps the original subscription → OpenAI key fallback. */
+  provider?: TVoiceRoute | '';
   subscription: boolean;
   signedIn: boolean;
   /** The machine keeps an OpenAI key: the key route works without the subscription. */
   hasKey: boolean;
+  /** Absent on machines that only support the subscription switch. */
+  hasGeminiKey?: boolean;
   /** The route a call takes now; '' when there is none. */
   route: TVoiceRoute | '';
   ready: boolean;
@@ -54,6 +57,7 @@ export const VOICE_TALK = { text: 'text', voice: 'voice' } as const;
 export type TVoiceTalk = (typeof VOICE_TALK)[keyof typeof VOICE_TALK];
 
 export interface IVoiceSettings {
+  provider?: TVoiceRoute | '';
   subscription: boolean;
   voice: string;
   model: string;
@@ -68,6 +72,7 @@ export interface IVoiceSettings {
 
 /** What the machine keeps now, as the whole body a save sends back (a change goes in over it). */
 export const settingsOf = (state: IVoiceState): IVoiceSettings => ({
+  provider: state.provider,
   subscription: state.subscription,
   voice: state.voice,
   model: state.model,
@@ -101,14 +106,21 @@ export const loadVoiceState = (m: MachineId) => runtimeJson<IVoiceState>(m, path
 const voiceChanges = new EventTarget();
 const VOICE_CHANGED = 'voice-state';
 
+const publishVoiceState = (m: MachineId, st: IVoiceState) => {
+  voiceChanges.dispatchEvent(new CustomEvent(VOICE_CHANGED, { detail: { m, st } }));
+  return st;
+};
+
+/** Key changes return the list of keys. Ask the machine which route is ready now. */
+export const refreshVoiceState = async (m: MachineId) => publishVoiceState(m, await loadVoiceState(m));
+
 export const saveVoiceSettings = async (m: MachineId, body: IVoiceSettings) => {
   const st = await runtimeJson<IVoiceState>(m, path('/settings'), {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
-  voiceChanges.dispatchEvent(new CustomEvent(VOICE_CHANGED, { detail: { m, st } }));
-  return st;
+  return publishVoiceState(m, st);
 };
 
 /** Calls fn with each state of machine m saved from now on; the answer stops it. */
@@ -131,14 +143,15 @@ export const saveVoiceWake = async (m: MachineId, body: IVoiceWake) => {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
-  voiceChanges.dispatchEvent(new CustomEvent(VOICE_CHANGED, { detail: { m, st } }));
-  return st;
+  return publishVoiceState(m, st);
 };
 
 export const startCall = (
   m: MachineId,
   body: {
     sdp: string;
+    /** The route shown before starting the call, including when the provider was chosen automatically. */
+    provider?: TVoiceRoute | '';
     mode: TVoiceMode;
     voice: string;
     model: string;

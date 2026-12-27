@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   getSettingsBundle,
   parseSettingsBundle,
-  patchBundleExtProviders,
+  patchBundle,
   prefetchSettingsBundle,
   resetSettingsBundlesForTest,
 } from '@/next/stores/settings-bundle';
@@ -92,11 +92,13 @@ describe('settings-bundle store', () => {
     expect(got?.extProviders?.providers[0]?.name).toBe('Qwen Cloud');
     expect(getSettingsBundle('m2')?.extProviders?.providers[0]?.id).toBe('qwen-cloud');
 
-    patchBundleExtProviders('m2', {
-      providers: [],
-      presets: [],
-      accounts: true,
-      launch: false,
+    patchBundle('m2', {
+      extProviders: {
+        providers: [],
+        presets: [],
+        accounts: true,
+        launch: false,
+      },
     });
     expect(getSettingsBundle('m2')?.extProviders?.providers).toHaveLength(0);
   });

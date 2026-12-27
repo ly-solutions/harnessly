@@ -8,12 +8,12 @@ package designkit
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
-	"sort"
 	"strings"
 )
 
@@ -145,12 +145,7 @@ func CheckIn(root, dir string) (*CheckReport, error) {
 		folders["default"] = ""
 	}
 	k.themes = len(folders)
-	ids := make([]string, 0, len(folders))
-	for id := range folders {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
-	for _, id := range ids {
+	for _, id := range slices.Sorted(maps.Keys(folders)) {
 		k.rep.Themes = append(k.rep.Themes, id)
 		k.theme(folders[id])
 	}
@@ -756,12 +751,7 @@ func Identity(root string) (id, version string, err error) {
 	if err := json.Unmarshal(raw, &all); err != nil {
 		return "", "", fmt.Errorf("%s: %w", ManifestFile, err)
 	}
-	names := make([]string, 0, len(all))
-	for n := range all {
-		names = append(names, n)
-	}
-	sort.Strings(names)
-	for _, n := range names {
+	for _, n := range slices.Sorted(maps.Keys(all)) {
 		var own struct {
 			ID      string `json:"id"`
 			Version string `json:"version"`

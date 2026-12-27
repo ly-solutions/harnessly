@@ -20,6 +20,7 @@ import type { MachineId } from '@/next/protocol/v2';
 import { usePresence } from '@/next/ui/presence';
 import { toast } from '@/next/ui/toast';
 import { t } from '@/next/i18n';
+import { writeClipboard } from '@/next/core/clipboard';
 
 export const SETUP_POLL_MS = 4000;
 /** Once setup is complete or hidden, check only rarely instead of polling every 4 s forever. */
@@ -159,7 +160,7 @@ export const MachineSetup = ({
     const line = card.value.line;
     if (kind === ACTION.copy) {
       try {
-        await navigator.clipboard.writeText(line.command);
+        await writeClipboard(line.command);
         toast(t('next.setup.copied'));
       } catch {
         toast(line.command);

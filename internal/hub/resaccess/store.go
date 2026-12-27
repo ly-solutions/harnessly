@@ -145,6 +145,9 @@ func (t *txn) legacy(ref Ref) (resource, []member, []teamGrant, error) {
 			people = append(people, m)
 		}
 		rows.Close()
+		if err := rows.Err(); err != nil {
+			return r, nil, nil, err
+		}
 		var grants []teamGrant
 		rows, err = t.q.Query(t.ctx, `SELECT team_id, role, can_share, granted_by, granted_at, expires_at FROM design_team_grants WHERE machine_id = ? AND project_id = ?`, machine, project)
 		if err != nil {

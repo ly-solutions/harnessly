@@ -14,6 +14,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/jsvalue"
 	"github.com/ly-solutions/harnessly/internal/locale"
 	"github.com/ly-solutions/harnessly/internal/nodejson"
+	"github.com/ly-solutions/harnessly/internal/thumbnail"
 )
 
 const (
@@ -289,6 +290,9 @@ func (a *API) Thumb(w http.ResponseWriter, r *http.Request) {
 	cache := "private, no-cache"
 	if current {
 		cache = immutableShot
+	}
+	if QueryString(r, "preview") == "small" {
+		data = thumbnail.Small(data)
 	}
 	image(w, r, data, cache)
 }

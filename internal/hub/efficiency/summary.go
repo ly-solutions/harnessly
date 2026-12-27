@@ -82,7 +82,7 @@ func Compute(ctx context.Context, st store.Store, from, to time.Time, loc *time.
 	}
 	days := map[string]*Day{}
 	var order []string
-	for d := from.In(loc).Truncate(24 * time.Hour); d.Before(to); d = d.AddDate(0, 0, 1) {
+	for d := midnight(from, loc); d.Before(to); d = d.AddDate(0, 0, 1) {
 		k := d.Format("2006-01-02")
 		if _, ok := days[k]; !ok {
 			days[k] = &Day{Day: k}

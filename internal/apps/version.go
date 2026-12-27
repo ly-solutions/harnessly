@@ -147,21 +147,6 @@ func compare(a, b [3]int) int {
 	return 0
 }
 
-// CompareVersions orders two app versions (1.2.0 < 1.10.0); a version that does not parse sorts first.
-func CompareVersions(a, b string) int {
-	va, _, ea := parseVersion(a)
-	vb, _, eb := parseVersion(b)
-	switch {
-	case ea != nil && eb != nil:
-		return strings.Compare(a, b)
-	case ea != nil:
-		return -1
-	case eb != nil:
-		return 1
-	}
-	return compare(va, vb)
-}
-
 // lowest is the least version the range asks for ("1.2.0"), "" when no alternative bounds it from below.
 func (r Range) lowest() string {
 	var best [3]int

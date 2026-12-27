@@ -89,18 +89,15 @@ func (t *Tmux) shellEnv() [][2]string {
 	return out
 }
 
-// ShellLaunchCommand is the command a new session runs: the login shell under `env -i` with the allow-listed
+// shellLaunchCommand is the command a new session runs: the login shell under `env -i` with the allow-listed
 // environment, so neither the tmux server's cached environment nor the runtime's own variables reach the pane. TMUX and
 // TMUX_PANE, set by tmux for the pane, are expanded by the shell tmux runs the command with and so survive `env -i`.
 // With a niceness configured the shell runs under `nice`, so the panes yield the CPU and the server does not. tmux runs
 // the command with its default-shell, which is the person's SHELL: bash and zsh exec a last simple command by
 // themselves, fish does not, so `exec` makes the login shell the pane's own process (the agent CLIs are found among
 // its children) whatever that shell is.
-// Every way of starting a pane shell must go through it.
-func (t *Tmux) ShellLaunchCommand() string { return t.shellLaunchCommand(nil) }
-
-// shellLaunchCommand is ShellLaunchCommand with extra KEY=VALUE variables after the allow-listed ones; an entry that
-// is not a valid variable name is dropped.
+// Every way of starting a pane shell must go through it. extra are KEY=VALUE variables after the allow-listed ones; an
+// entry that is not a valid variable name is dropped.
 func (t *Tmux) shellLaunchCommand(extra []string) string {
 	var b strings.Builder
 	b.WriteString("exec ")
@@ -152,6 +149,16 @@ func ParseNiceness(raw string, set bool) int {
 // server; then the config is re-read on that server. The server this may start is not niced (the pane shell is): it
 // answers every command of the runtime, each with a few seconds to do it.
 func (t *Tmux) CreateSession(name string, cols, rows int, cwd string) error {
+	return t.createSession(name, name, cols, rows, cwd)
+}
+
+// StageSession starts a detached pane for an existing tab, with that tab's
+// identity. Nothing in the workspace layout points at the temporary session.
+func (t *Tmux) StageSession(name, tabSession, cwd string) error {
+	return t.createSession(name, tabSession, 120, 40, cwd)
+}
+
+func (t *Tmux) createSession(name, tabSession string, cols, rows int, cwd string) error {
 	// A Connect device's folder is not here: the pane's shell starts at home, its agent on the device.
 	if cwd == "" || remote.Is(cwd) {
 		cwd = t.cfg.Home
@@ -161,7 +168,7 @@ func (t *Tmux) CreateSession(name string, cols, rows int, cwd string) error {
 	if t.cfg.ConfigFile != "" {
 		args = append(args, "-f", t.cfg.ConfigFile)
 	}
-	args = append(args, "new-session", "-d", "-s", name, "-x", strconv.Itoa(cols), "-y", strconv.Itoa(rows), t.shellLaunchCommand(append(t.paneEnv(name), "HARNESSLY_SESSION="+name)))
+	args = append(args, "new-session", "-d", "-s", name, "-x", strconv.Itoa(cols), "-y", strconv.Itoa(rows), t.shellLaunchCommand(append(t.paneEnv(tabSession), "HARNESSLY_SESSION="+tabSession)))
 	program := "tmux"
 	// The server this may start, and every pane on it, is what the OOM killer should take before the runtime.
 	program, args = oomguard.Unprotected(program, args...)

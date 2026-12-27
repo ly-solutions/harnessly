@@ -122,7 +122,7 @@ describe('the smart features', () => {
       <SmartSection
         state={{ k: 'ready', view: view() }}
         busy={new Set()}
-        agentModels={{ claude: [], codex: [] }}
+        agentModels={{ claude: [], codex: [], antigravity: [] }}
         marks={{ 'background.memory': { was: 'as now', busy: false, onUndo } }}
         onPick={onPick}
         onOpenProviders={() => {}}
@@ -158,12 +158,52 @@ describe('the smart features', () => {
     expect(onPick).toHaveBeenLastCalledWith('notify-summary', null);
   });
 
+  it('offers the installed Codex and Antigravity models for Tab hints', () => {
+    const onPick = vi.fn();
+    const next = readSmartView({
+      features: [
+        {
+          id: 'next-prompt',
+          title: 'Tab suggestions',
+          description: 'Select a model',
+          live: true,
+          agents: true,
+          provider: null,
+          model: null,
+        },
+      ],
+      providers: [],
+    });
+    if (isRefused(next)) throw new Error('refused');
+    render(
+      <SmartSection
+        state={{ k: 'ready', view: next }}
+        busy={new Set()}
+        marks={{}}
+        onPick={onPick}
+        onOpenProviders={() => {}}
+        agentModels={{
+          claude: [],
+          codex: [{ id: 'gpt-6.1-terra', label: 'Terra' }],
+          antigravity: [{ id: 'claude-sonnet-5-5-low', label: 'Sonnet Low' }],
+        }}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /As now/ }));
+    expect(screen.getByRole('option', { name: /Terra/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole('option', { name: /Antigravity · Sonnet Low/ }));
+    expect(onPick).toHaveBeenLastCalledWith('next-prompt', {
+      provider: 'antigravity',
+      model: 'claude-sonnet-5-5-low',
+    });
+  });
+
   it('shows loading and a failure apart from the list', () => {
     const { rerender, container } = render(
       <SmartSection
         state={{ k: 'loading' }}
         busy={new Set()}
-        agentModels={{ claude: [], codex: [] }}
+        agentModels={{ claude: [], codex: [], antigravity: [] }}
         marks={{}}
         onPick={() => {}}
         onOpenProviders={() => {}}
@@ -174,7 +214,7 @@ describe('the smart features', () => {
       <SmartSection
         state={{ k: 'failed', text: 'No connection', onRetry: () => {} }}
         busy={new Set()}
-        agentModels={{ claude: [], codex: [] }}
+        agentModels={{ claude: [], codex: [], antigravity: [] }}
         marks={{}}
         onPick={() => {}}
         onOpenProviders={() => {}}

@@ -180,8 +180,3 @@ export const itemHoverState = (glowColor?: string, blurOpacity = 0.4) => ({
   },
   blur: { itemStyle: { opacity: blurOpacity } },
 });
-
-export const lineHoverState = () => ({
-  emphasis: { focus: 'series' as const, lineStyle: { width: 3.5 } },
-  blur: { lineStyle: { opacity: 0.16 }, areaStyle: { opacity: 0.04 } },
-});

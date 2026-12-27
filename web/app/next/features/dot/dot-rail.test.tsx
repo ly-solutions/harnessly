@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { IDotRail, IDotRoutine, IDotRoutineRun } from './api';
 import { DotRail } from './dot-rail';
@@ -83,8 +83,8 @@ const runs: IDotRoutineRun[] = [
 describe('DotRail (HRN-2065)', () => {
   it('renders alerts, today timeline, and routines islands with actions', () => {
     const onOpenMessage = vi.fn();
-    const onDismissAlert = vi.fn();
-    const onSnoozeAlert = vi.fn();
+    const onDismissAlert = vi.fn().mockResolvedValue(true);
+    const onSnoozeAlert = vi.fn().mockResolvedValue(true);
     const onOpenRunChat = vi.fn();
 
     render(
@@ -123,7 +123,7 @@ describe('DotRail (HRN-2065)', () => {
 
   it('shows hover Hint tooltip and snoozes an alert', () => {
     vi.useFakeTimers();
-    const onSnoozeAlert = vi.fn();
+    const onSnoozeAlert = vi.fn().mockResolvedValue(true);
     render(
       <DotRail
         rail={baseRail}
@@ -213,6 +213,207 @@ describe('DotRail (HRN-2065)', () => {
     expect(screen.queryByText('Регулярных задач пока нет')).toBeNull();
     rerender(<DotRail {...props} />);
     expect(screen.getByText('Регулярных задач пока нет')).toBeTruthy();
+  });
+
+  it('keeps paused and event tasks visible and opens their details without marking a run', () => {
+    const onOpenRoutine = vi.fn();
+    const props = {
+      rail: baseRail,
+      runs: [],
+      onOpenRoutine,
+      onOpenMessage: vi.fn(),
+      onDismissAlert: vi.fn(),
+      onSnoozeAlert: vi.fn(),
+    };
+    const { rerender } = render(
+      <DotRail {...props} routines={[{ id: 'a', name: 'Проверка', enabled: false }]} />,
+    );
+    expect(screen.queryByText('Регулярных задач пока нет')).toBeNull();
+    fireEvent.click(screen.getByText('На паузе'));
+    expect(onOpenRoutine).toHaveBeenCalledWith('a', undefined);
+    expect(localStorage.getItem('hx-dot-cron-read')).toBeNull();
+    rerender(
+      <DotRail
+        {...props}
+        routines={[
+          { id: 'b', name: 'Изменения', enabled: true, trigger: { source: 'signal' } },
+          { id: 'c', name: 'Расписание', enabled: true, trigger: { source: 'schedule' } },
+        ]}
+      />,
+    );
+    expect(screen.getByText('Ждёт события')).toBeTruthy();
+    expect(screen.getByText('Нет данных о следующем запуске')).toBeTruthy();
+    expect(screen.queryByText(/по расписанию/)).toBeNull();
+  });
+
+  it('opens the first supported report link from history without navigating to an unsafe URL', () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    try {
+      const { container } = render(
+        <DotRail
+          rail={baseRail}
+          routines={routines}
+          runs={[
+            {
+              ...runs[1],
+              outcome: 'ok',
+              summary: 'Отчёт за неделю',
+              result: {
+                artifacts: [
+                  { kind: 'link', title: 'Внешняя ссылка', url: '//other.example.com' },
+                  { kind: 'link', title: 'Отчёт', url: 'https://example.com/report' },
+                ],
+              },
+            },
+          ]}
+          onOpenMessage={vi.fn()}
+          onDismissAlert={vi.fn()}
+          onSnoozeAlert={vi.fn()}
+        />,
+      );
+      fireEvent.click(screen.getByRole('button', { name: /В работе и ждут/ }));
+      const history = within(container.querySelector<HTMLElement>('[data-pane="hist"]')!);
+      fireEvent.keyDown(history.getByText('Отчёт за неделю'), { key: 'Enter' });
+      expect(open).toHaveBeenCalledTimes(1);
+      expect(open).toHaveBeenCalledWith('https://example.com/report', '_blank', 'noopener,noreferrer');
+    } finally {
+      open.mockRestore();
+    }
+  });
+
+  it('shows the latest status in the main pane and retains the previous report in history', () => {
+    const onOpenRoutine = vi.fn();
+    const createdAt = '2026-12-10T07:00:00Z';
+    const { container } = render(
+      <DotRail
+        rail={baseRail}
+        routines={routines}
+        runs={[
+          { id: 'old', ruleId: 'r1', createdAt: '2026-12-09T07:00:00Z', status: 'done', summary: 'Итог' },
+          { id: 'retry', ruleId: 'r1', createdAt, status: 'running', workerStatus: 'retry_wait' },
+          { id: 'uncertain', ruleId: 'r2', createdAt, status: 'failed', errorCode: 'delivery_unknown' },
+          { id: 'extra', ruleId: 'other', createdAt, status: 'done', summary: 'Не показывать' },
+        ]}
+        runsFailed
+        onOpenRoutine={onOpenRoutine}
+        onOpenMessage={vi.fn()}
+        onDismissAlert={vi.fn()}
+        onSnoozeAlert={vi.fn()}
+      />,
+    );
+    expect(screen.getByText('Не удалось загрузить всю историю запусков')).toBeTruthy();
+    const main = within(container.querySelector<HTMLElement>('[data-pane="main"]')!);
+    expect(main.getByText('В очереди')).toBeTruthy();
+    expect(main.getByText('Нужна проверка')).toBeTruthy();
+    expect(main.queryByText('Итог')).toBeNull();
+    expect(screen.queryByText('Не показывать')).toBeNull();
+    expect(screen.queryByText('Готово')).toBeNull();
+    fireEvent.click(main.getByRole('button', { name: /В работе и ждут/ }));
+    fireEvent.keyDown(screen.getByText('Итог'), { key: 'Enter' });
+    expect(onOpenRoutine).toHaveBeenCalledWith('r1', 'old');
+    expect(JSON.parse(localStorage.getItem('hx-dot-cron-read') ?? '{}')).toEqual({ old: true });
+  });
+
+  it('uses the nested report and error hint, including the report body in the tooltip', () => {
+    vi.useFakeTimers();
+    const { container } = render(
+      <DotRail
+        rail={baseRail}
+        routines={routines}
+        runs={[
+          { ...runs[0], result: { summary: 'Кратко\r\nВторая строка', body: 'Подробный отчёт' } },
+          { ...runs[1], errorHint: 'Проверка не пройдена', result: { summary: 'Готово' } },
+        ]}
+        onOpenMessage={vi.fn()}
+        onDismissAlert={vi.fn()}
+        onSnoozeAlert={vi.fn()}
+      />,
+    );
+    const main = within(container.querySelector<HTMLElement>('[data-pane="main"]')!);
+    expect(main.getByText('Ошибка запуска · Проверка не пройдена')).toBeTruthy();
+    fireEvent.mouseEnter(main.getByText('Кратко').closest('.hx-dot-cr')!);
+    act(() => {
+      vi.advanceTimersByTime(400);
+    });
+    const text = screen.getByRole('tooltip').textContent;
+    expect(text).toContain('Вторая строка');
+    expect(text).toContain('Подробный отчёт');
+  });
+
+  it('keeps the visible run anchored when a refresh prepends history and opens its exact session turn', () => {
+    const onOpenRoutine = vi.fn();
+    const turn = {
+      id: 'turn-2',
+      ruleId: 'r1',
+      sessionId: 'shared-session',
+      createdAt: '2026-12-10T12:00:00Z',
+      status: 'done',
+      result: {
+        summary: 'Второй ответ',
+        artifacts: [{ kind: 'link', title: 'Отчёт', url: 'https://example.com/doc' }],
+      },
+    };
+    const props = {
+      rail: baseRail,
+      routines,
+      runs: [turn],
+      onOpenRoutine,
+      onOpenMessage: vi.fn(),
+      onDismissAlert: vi.fn(),
+      onSnoozeAlert: vi.fn(),
+    };
+    const { container, rerender } = render(<DotRail {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: /В работе и ждут/ }));
+    const history = container.querySelector<HTMLElement>('.hx-dot-crh')!;
+    const row = history.querySelector<HTMLElement>('[data-history-id="hist:turn-2"]')!;
+    const geometry = vi.spyOn(row, 'getBoundingClientRect');
+    geometry.mockReturnValue({ top: -10, bottom: 36 } as DOMRect);
+    history.scrollTop = 90;
+    fireEvent.scroll(history);
+    geometry.mockReturnValue({ top: 36, bottom: 82 } as DOMRect);
+    const next = {
+      ...turn,
+      id: 'turn-3',
+      createdAt: '2026-12-10T13:00:00Z',
+      result: { summary: 'Третий ответ' },
+    };
+    rerender(<DotRail {...props} runs={[next, turn]} />);
+    expect(history.scrollTop).toBe(136);
+    expect(container.querySelector('.hx-dot-crv')?.getAttribute('data-hist')).toBe('true');
+    fireEvent.click(row);
+    expect(onOpenRoutine).toHaveBeenCalledWith('r1', 'turn-2');
+  });
+
+  it('does not move the same cards when finishedAt arrives, or share read state with another account', () => {
+    const props = {
+      rail: baseRail,
+      routines,
+      runs: [
+        { id: 'latest', ruleId: 'r1', status: 'done', createdAt: '2026-12-10T08:00:00Z' },
+        { id: 'older', ruleId: 'r2', status: 'done', createdAt: '2026-12-10T07:00:00Z' },
+      ],
+      onOpenRoutine: vi.fn(),
+      onOpenMessage: vi.fn(),
+      onDismissAlert: vi.fn(),
+      onSnoozeAlert: vi.fn(),
+    };
+    const { container, rerender } = render(<DotRail {...props} key="one" storageScope="one" />);
+    const first = () => container.querySelector<HTMLElement>('[data-pane="main"] [data-id]')!;
+    const original = first();
+    expect(original.dataset.id).toBe('r1');
+    rerender(
+      <DotRail
+        {...props}
+        key="one"
+        storageScope="one"
+        runs={[props.runs[0], { ...props.runs[1], finishedAt: '2026-12-10T09:00:00Z' }]}
+      />,
+    );
+    expect(first()).toBe(original);
+    fireEvent.click(original);
+    expect(original.dataset.read).toBe('true');
+    rerender(<DotRail {...props} key="two" storageScope="two" />);
+    expect(first().dataset.read).toBeUndefined();
   });
 
   it('says that the day and the routines are loading or failed, never that there is nothing', () => {

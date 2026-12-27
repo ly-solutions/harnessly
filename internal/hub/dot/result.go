@@ -2,11 +2,12 @@ package dot
 
 import (
 	"encoding/json"
-	"github.com/ly-solutions/harnessly/internal/widgetcatalog"
 	"net/url"
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/ly-solutions/harnessly/internal/widgetcatalog"
 )
 
 var telegramThreadRE = regexp.MustCompile(`^-?[0-9]{1,20}$`)

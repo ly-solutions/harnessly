@@ -3,8 +3,7 @@
 // drawn by CSS, nothing here re-renders while the pointer moves.
 import type { CSSProperties, KeyboardEvent, ReactNode } from 'react';
 
-import type { Change, DetailRow, Peers, Signal, Waste } from '../../../org/api/analytics';
-import { goSignal } from '../../go';
+import type { Change, DetailRow, Peers } from '../../../org/api/analytics';
 import { useLive } from '../../live';
 import { nextSort, readSort, sortRows, useParams } from '../../sort';
 import { Icon } from '../../ui';
@@ -15,15 +14,12 @@ import {
   formatEffect,
   HEAT_NOTE,
   heatOf,
-  money,
   peerCells,
   VERDICT_HINT,
   VERDICT_TONE,
   VERDICT_WORD,
-  wasteLead,
-  wasteView,
 } from './calc';
-import { teamHex, WASTE_HEX } from './colors';
+import { teamHex } from './colors';
 
 const idx = (n: number): CSSProperties => ({ '--i': n }) as CSSProperties;
 
@@ -180,89 +176,6 @@ export const Changes = ({
           </li>
         ))}
       </ol>
-    )}
-  </Card>
-);
-
-export const Attention = ({ signals, base }: { signals: readonly Signal[]; base: string }) => (
-  <Card title="На что обратить внимание" count={signals.length} className="mx-attention">
-    {signals.length === 0 ? (
-      <p className="an-empty">Сейчас ничего не требует внимания</p>
-    ) : (
-      <div className="at-grid" style={{ '--at-cols': 1 } as CSSProperties}>
-        {signals.map((s, n) => {
-          const go = s.action;
-          const Tag = go ? 'button' : 'div'; // no action: a row to read, not a dead click
-          return (
-            <Tag
-              key={s.id}
-              {...(go ? { type: 'button' as const, onClick: () => goSignal(base, go) } : {})}
-              className="at-cell anx-hov"
-              data-tone={s.tone === 'high' ? 'risk' : 'warn'}
-              style={{ '--i': n, '--at-span': 1, '--j': 0, '--jr': 0 } as CSSProperties}
-            >
-              <span className="at-cell__dot" aria-hidden="true" />
-              <span className="at-cell__text">
-                <b className="at-cell__title">{s.title}</b>
-                <span className="at-cell__detail">{s.text}</span>
-              </span>
-              {go && (
-                <span className="at-cell__action">
-                  {go.label}
-                  <Icon i="arrow-up-right" size="sm" />
-                </span>
-              )}
-              {s.detail && s.detail.length > 0 && (
-                <Bubble className="anx-pop--att" title={s.title} rows={s.detail} />
-              )}
-            </Tag>
-          );
-        })}
-      </div>
-    )}
-  </Card>
-);
-
-export const WasteCard = ({ waste }: { waste: Waste }) => (
-  <Card title="Куда уходят деньги впустую" lead={`${wasteLead(waste)}. Наведи на строку — откуда цифра`}>
-    {waste.items.length === 0 ? (
-      <p className="an-empty">Заметных потерь за период нет</p>
-    ) : (
-      <>
-        <div className="anw-bar">
-          {waste.items.map((w, n) => (
-            <span
-              key={w.id}
-              className="anw-seg anx-hov"
-              style={
-                {
-                  '--w': `${wasteView(waste, w.usd).segment.toFixed(2)}%`,
-                  '--c': WASTE_HEX[w.tone],
-                  '--i': n,
-                } as CSSProperties
-              }
-            />
-          ))}
-        </div>
-        <ul className="anw">
-          {waste.items.map((w, n) => (
-            <li key={w.id} className="anw-r anx-hov" style={idx(n)}>
-              <span className="anw-r__sw" style={{ '--c': WASTE_HEX[w.tone] } as CSSProperties} />
-              <span className="anw-r__t">
-                <b>{w.title}</b>
-                <small>{w.text}</small>
-              </span>
-              <span className="anw-r__v">
-                {money(w.usd)}
-                <small>{`${wasteView(waste, w.usd).share}% расхода`}</small>
-              </span>
-              {w.detail && w.detail.length > 0 && (
-                <Bubble title={`${w.title} · ${money(w.usd)}`} rows={w.detail} />
-              )}
-            </li>
-          ))}
-        </ul>
-      </>
     )}
   </Card>
 );

@@ -77,10 +77,9 @@ describe('the person’s tenant in the «all» view', () => {
 });
 
 describe('what the screen may offer', () => {
-  it('can invite and make teams from the «all» view, and says the hub keeps no team extras', () => {
+  it('can invite and make teams from the «all» view', () => {
     const v = buildTeamsView(input());
     expect(v.can).toEqual({ createTeam: true, invite: true });
-    expect(v.supports.teamExtras).toBe(false);
   });
 
   it('says which tenant a team belongs to', () => {

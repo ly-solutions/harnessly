@@ -49,6 +49,7 @@ export interface IConsoleEntry {
   /** `console`: console.*; `exception`: window.onerror; `rejection`: an unhandled promise; `network`: a failed request. */
   source: string;
   text: string;
+  stack?: string;
   /** Identical entries in a row fold into one, as in Chrome. */
   count: number;
 }

@@ -3,6 +3,7 @@
 // down), so a «yes» from the browser is checked with a small request, and a request of the page that found no network
 // asks for that check too. Going offline and back changes this store only: nothing reloads, nothing is thrown away.
 
+import { savingData } from '@/next/core/net/data-saver';
 import { createStore, useStore } from '@/next/core/store';
 import { offlineBase } from '@/next/offline/client';
 
@@ -18,6 +19,9 @@ export const netStore = createStore<INet>({ online: true, since: 0 });
 export const PROBE_EVERY_MS = 10_000;
 /** A probe that has no answer in this long counts as none. */
 export const PROBE_TIMEOUT_MS = 5000;
+const START_PROBE_MS = 1500;
+// Allow a quiet socket one heartbeat (15 s) before declaring the entire device offline.
+const RECENT_MS = 18_000;
 
 export interface INetEnv {
   browserOnline: () => boolean;
@@ -33,11 +37,12 @@ const browserEnv = (): INetEnv => ({
   browserOnline: () => (typeof navigator === 'undefined' ? true : navigator.onLine !== false),
   reach: async () => {
     const ctrl = new AbortController();
-    const cut = setTimeout(() => ctrl.abort(), PROBE_TIMEOUT_MS);
+    const cut = setTimeout(() => ctrl.abort(), savingData() ? 10_000 : PROBE_TIMEOUT_MS);
     try {
       // The query keeps the service worker out of it: only the network answers a probe.
       await fetch(`${offlineBase()}manifest.json?probe=${Date.now()}`, {
         cache: 'no-store',
+        priority: 'high',
         redirect: 'manual',
         credentials: 'same-origin',
         signal: ctrl.signal,
@@ -70,6 +75,8 @@ let env: INetEnv | null = null;
 let timer: unknown = null;
 let probing: Promise<void> | null = null;
 let stops: (() => void)[] = [];
+let lastAnswer = -Infinity;
+let confirmAfter: number | null = null;
 
 const setOnline = (online: boolean) => {
   const was = netStore.get();
@@ -77,60 +84,71 @@ const setOnline = (online: boolean) => {
   netStore.set({ online, since: online ? was.since : (env?.now() ?? Date.now()) });
 };
 
-const plan = () => {
+const plan = (ms: number) => {
   if (!env) return;
   if (timer !== null) env.clearTimeout(timer);
-  timer = null;
-  if (!netStore.get().online) timer = env.setTimeout(() => void checkNet(), PROBE_EVERY_MS);
+  timer = env.setTimeout(() => {
+    timer = null;
+    void checkNet();
+  }, ms);
 };
 
-/**
- * Asks the server now; a second call while one is under way waits for it. A browser that says «offline» is not taken
- * at its word either: Android keeps navigator.onLine false after a VPN or network switch while requests go through,
- * and the pill then stayed for good — «Проверить» included. Only the server's silence keeps the device offline.
- */
+/** A server reply or a live frame beats a browser hint and any older probe, even one still in flight. */
+export function noteAnswer(): void {
+  if (!env) return;
+  lastAnswer = env.now();
+  confirmAfter = null;
+  if (timer !== null) env.clearTimeout(timer);
+  timer = null;
+  probing = null;
+  setOnline(true);
+}
+
+/** Coalesce probes. A slow manifest alone must never put a working chat or design into offline mode. */
 export function checkNet(): Promise<void> {
   const e = env;
   if (!e) return Promise.resolve();
-  if (!e.browserOnline()) setOnline(false);
-  probing ??= e
-    .reach()
-    .then((ok) => {
-      if (env !== e) return;
-      setOnline(ok);
-      plan();
-    })
-    .finally(() => {
-      probing = null;
-    });
-  return probing;
+  if (probing) return probing;
+  const attempt = e.reach().then((ok) => {
+    if (probing !== attempt) return;
+    probing = null;
+    if (ok) return noteAnswer();
+    if (netStore.get().online) {
+      // Even an OS 'offline' event can be a Wi-Fi handover. Require another failed probe
+      // *after* the grace period. A burst of browser events cannot consume it early.
+      const now = e.now();
+      confirmAfter ??= Math.max(now + (savingData() ? 5000 : 3000), lastAnswer + RECENT_MS);
+      if (confirmAfter > now) return plan(confirmAfter - now);
+    }
+    setOnline(false);
+    plan(PROBE_EVERY_MS);
+  });
+  probing = attempt;
+  return attempt;
 }
 
-/**
- * A request of the page failed without an answer (no network): the device may be offline. Checked, not believed: a
- * single lost request of a flaky network must not paint the whole page offline.
- */
+/** One machine going away is not a device outage. Let a recent reply expire before probing the whole site. */
 export function noteNoAnswer(): void {
-  if (env && netStore.get().online) void checkNet();
+  if (!env || !netStore.get().online || timer !== null || probing) return;
+  const left = lastAnswer + RECENT_MS - env.now();
+  if (left > 0) plan(left);
+  else void checkNet();
 }
 
 /** Starts watching the network; returns the stop. Tests pass their own environment. */
 export function startNet(given?: INetEnv): () => void {
   stopNet();
   const e = (env = given ?? browserEnv());
-  if (!e.browserOnline()) setOnline(false);
   stops = [
-    // The browser lost its network: that much it knows for sure, at once.
-    e.on('offline', () => {
-      setOnline(false);
-      plan();
-    }),
+    e.on('offline', () => void checkNet()),
     e.on('online', () => void checkNet()),
     e.on('visible', () => {
       if (!netStore.get().online) void checkNet();
     }),
   ];
-  void checkNet();
+  // During a constrained start give the real bootstrap reads first use of the connection.
+  if (savingData() && e.browserOnline() && netStore.get().online) plan(START_PROBE_MS);
+  else void checkNet();
   return stopNet;
 }
 
@@ -141,6 +159,8 @@ export function stopNet(): void {
   timer = null;
   env = null;
   probing = null;
+  lastAnswer = -Infinity;
+  confirmAfter = null;
 }
 
 /** True while the device does not reach the server. */

@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -55,49 +54,28 @@ func TestStateSliceOnTheWholeGate(t *testing.T) {
 		return strings.TrimSpace(line)
 	}
 
-	// tmux: the sessions, one session's pane.
-	if out, err := exec.Command("tmux", "-L", g.socket, "-f", "/dev/null", "new-session", "-d", "-s", "hs-info", "-x", "90", "-y", "30", "sleep 3600").CombinedOutput(); err != nil {
-		t.Fatalf("tmux: %v %s", err, out)
-	}
-	code, _, body := do("GET", "/api/system/tmux-sessions", "", page)
-	var count struct{ Count int }
-	if code != 200 || json.Unmarshal([]byte(body), &count) != nil || count.Count < 1 {
-		t.Errorf("tmux-sessions: %d %s", code, body)
-	}
-	code, _, body = do("GET", "/api/tmux/info?session=hs-info", "", page)
-	if code != 200 || !strings.HasPrefix(body, `{"cwd":`) || !strings.Contains(body, `"width":90,"height":30,"sessionCreated":`) ||
-		!strings.HasSuffix(body, `"sessionName":"hs-info"}`) {
-		t.Errorf("tmux info: %d %s", code, body)
-	}
-	if code, _, body := do("GET", "/api/tmux/info?session=hs-none", "", page); code != 404 || body != `{"error":"Session not found"}` {
-		t.Errorf("tmux info of no session: %d %s", code, body)
+	sessions := func() int {
+		out, _ := exec.Command("tmux", "-L", g.socket, "list-sessions").Output()
+		return strings.Count(string(out), "\n")
 	}
 	// A terminal socket that names no session gets a new one.
-	before := count.Count
+	before := sessions()
 	if line := socket("/api/terminal", map[string]string{"Cookie": g.cookie}); line != "HTTP/1.1 101 Switching Protocols" {
 		t.Errorf("terminal without a session: %s", line)
 	}
 	for deadline := time.Now().Add(5 * time.Second); ; {
-		_, _, body = do("GET", "/api/system/tmux-sessions", "", page)
-		if json.Unmarshal([]byte(body), &count) == nil && count.Count == before+1 {
+		if sessions() == before+1 {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Errorf("no session was made for the terminal: %s (before %d)", body, before)
+			t.Errorf("no session was made for the terminal (before %d)", before)
 			break
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
 
-	// The core's background feed and the desktop app's browser tabs.
-	if code, h, body := do("GET", platformAPI+"/background", "", page); code != 200 || !strings.HasPrefix(body, `{"tabs":`) || h.Get("Cache-Control") != "no-store" {
-		t.Errorf("background: %d %s", code, body)
-	}
-	if code, _, _ := do("GET", platformAPI+"/background", "", map[string]string{"x-cli-token": "nope"}); code != 401 {
-		t.Errorf("background without a session: %d", code)
-	}
 	// An empty machine's first page load makes its first workspace in the layout store.
-	code, _, body = do("GET", platformAPI+"/bootstrap", "", page)
+	code, _, body := do("GET", platformAPI+"/bootstrap", "", page)
 	var boot struct {
 		InitialWorkspace struct {
 			Workspaces []struct{ ID, Name string } `json:"workspaces"`
@@ -106,31 +84,7 @@ func TestStateSliceOnTheWholeGate(t *testing.T) {
 	if code != 200 || json.Unmarshal([]byte(body), &boot) != nil || len(boot.InitialWorkspace.Workspaces) != 1 {
 		t.Fatalf("bootstrap: %d %s", code, body)
 	}
-	code, _, body = do("GET", "/api/workspace", "", page)
-	var list struct {
-		Workspaces []struct{ ID string } `json:"workspaces"`
-	}
-	if code != 200 || json.Unmarshal([]byte(body), &list) != nil || len(list.Workspaces) == 0 {
-		t.Fatalf("workspaces: %d %s", code, body)
-	}
-	ws := list.Workspaces[0].ID
 	token := map[string]string{"x-cli-token": cliTokenOf(t, g.data)}
-	for path, want := range map[string]string{
-		"/api/cli/tabs/nope/browser/url?workspaceId=" + ws: `404 {"error":"Tab not found"}`,
-		"/api/cli/tabs/nope/browser/url":                   `400 {"error":"workspaceId is required"}`,
-		"/api/cli/tabs/nope/browser/url?workspaceId=ws-x":  `404 {"error":"Tab not found"}`,
-	} {
-		code, _, body := do("GET", path, "", token)
-		if got := strconvItoa(code) + " " + body; got != want {
-			t.Errorf("%s: %s, want %s", path, got, want)
-		}
-	}
-	if code, _, body := do("GET", "/api/cli/tabs/nope/browser/url?workspaceId="+ws, "", nil); code != 403 || body != `{"error":"Forbidden"}` {
-		t.Errorf("browser tab without the token: %d %s", code, body)
-	}
-	if code, h, _ := do("GET", "/api/cli/tabs/nope/browser/eval", "", token); code != 405 || h.Get("Allow") != "POST" {
-		t.Errorf("browser eval by GET: %d", code)
-	}
 
 	// The release's files: the CLI's guide and the app manifest.
 	if code, h, body := do("GET", "/api/cli/api-guide", "", token); code != 200 || body != "# API\n" || h.Get("Content-Type") != "text/markdown; charset=utf-8" || h.Get("ETag") == "" {
@@ -220,5 +174,3 @@ func cliTokenOf(t *testing.T, data string) string {
 	}
 	return strings.TrimSpace(string(raw))
 }
-
-func strconvItoa(n int) string { return strconv.Itoa(n) }

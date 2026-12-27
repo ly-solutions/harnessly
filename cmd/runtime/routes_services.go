@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -20,7 +19,7 @@ import (
 
 // Routes that call external services with the person's tokens (slice "services"; their GETs also under
 // "services-shadow"): a session's GitLab pushes and merge requests, a merge request or commit with its diff, link
-// previews, tracker avatars, project keys and task cards, site icons, and the person's organizer file. A route whose
+// previews, tracker avatars, project keys and task cards, and site icons. A route whose
 // service the deployment does not name stays with the old runtime.
 
 func init() {
@@ -64,7 +63,6 @@ func serviceConfig(d deps) services.Config {
 		AvatarPath:        platformAPI + "/link-meta/avatar",
 		ForgeAvatarPath:   forgeAvatarPath,
 		IconAgent:         os.Getenv("RUNTIME_ICON_USER_AGENT"),
-		OrganizerFile:     os.Getenv("RUNTIME_ORGANIZER_FILE"),
 		StrictConnections: pageFeatures(os.Getenv("RUNTIME_WEB_FEATURES"))["unified-connections"],
 	}
 	if re := os.Getenv("RUNTIME_TASK_KEY_RE"); re != "" {
@@ -73,13 +71,6 @@ func serviceConfig(d deps) services.Config {
 		} else {
 			agent.Log("warn", "RUNTIME_TASK_KEY_RE does not compile", agent.F{K: "error", V: err.Error()})
 		}
-	}
-	// A standalone runtime has nobody behind it to keep the person's pins and projects: it keeps them itself.
-	if cfg.OrganizerFile == "" && d.Standalone {
-		cfg.OrganizerFile = "organizer.json"
-	}
-	if cfg.OrganizerFile != "" && !filepath.IsAbs(cfg.OrganizerFile) {
-		cfg.OrganizerFile = filepath.Join(d.DataDir, cfg.OrganizerFile)
 	}
 	return cfg
 }
@@ -209,7 +200,6 @@ func serviceRoutes(d deps) []gate.JSONRoute {
 	if len(cfg.GitLabHosts) > 0 {
 		out = append(out,
 			gate.JSONRoute{Slice: "services", Match: routeAt(platformAPI + "/gitlab"), Compute: viaMemory(d, h.GitLab)},
-			gate.JSONRoute{Slice: "services", Match: routeAt(platformAPI + "/gitlab-view"), Compute: viaMemory(d, h.GitLabView)},
 		)
 	}
 	out = append(out, gate.JSONRoute{Slice: "services", Match: routeAt(platformAPI + "/change-view"), Compute: viaMemory(d, h.ChangeView)})
@@ -230,9 +220,6 @@ func serviceRoutes(d deps) []gate.JSONRoute {
 		gate.JSONRoute{Slice: "services", Match: whenOwn(linkMetaOn, platformAPI+"/link-meta"), Compute: viaMemory(d, h.LinkMeta)},
 		gate.JSONRoute{Slice: "services", Match: whenOwn(cfg.TrackerURL != "" && cfg.TaskKey != nil, platformAPI+"/task"), Compute: viaMemory(d, h.Task)},
 	)
-	if cfg.OrganizerFile != "" {
-		out = append(out, gate.JSONRoute{Slice: "services", Match: routeAt(platformAPI + "/organizer"), Compute: viaMemory(d, h.Organizer)})
-	}
 	return out
 }
 

@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -295,12 +297,7 @@ func gateReport(run gateRun, prevPath string) string {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "set %s, k=%d, %s\n", run.Set, run.K, run.At)
-	names := make([]string, 0, len(run.Cells))
-	for n := range run.Cells {
-		names = append(names, n)
-	}
-	sort.Strings(names)
-	for _, name := range names {
+	for _, name := range slices.Sorted(maps.Keys(run.Cells)) {
 		cells := run.Cells[name]
 		var p, n int
 		for _, c := range cells {
@@ -317,12 +314,7 @@ func gateReport(run gateRun, prevPath string) string {
 				b.WriteString("    refused " + r + "\n")
 			}
 		}
-		sc := make([]string, 0, len(cells))
-		for s := range cells {
-			sc = append(sc, s)
-		}
-		sort.Strings(sc)
-		for _, s := range sc {
+		for _, s := range slices.Sorted(maps.Keys(cells)) {
 			c := cells[s]
 			lo, hi := Wilson(c.Pass, c.N)
 			cmp := ""

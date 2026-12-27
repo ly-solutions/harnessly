@@ -10,6 +10,7 @@ import { Button } from '@/next/ui/button';
 import Popover from '@/next/ui/popover';
 import Segmented from '@/next/ui/segmented';
 import { plural, t } from '@/next/i18n';
+import LoadFailed from '@/next/ui/load-failed';
 
 export interface IDeckChoice {
   id: string;
@@ -31,6 +32,10 @@ interface IKitPanelProps {
   ) => string | null;
   usage: IKitLink[] | null;
   decks: IDeckChoice[] | null;
+  /** What did not load stays null: the panel says so with a retry of both. */
+  usageFailed: boolean;
+  decksFailed: boolean;
+  onRetryLibrary: () => void;
   onCopy: (text: string) => void;
   onSendToChat: (extra: Record<string, TPropValue>) => void;
   onInsert: (deck: string) => Promise<void>;
@@ -330,7 +335,10 @@ const KitPanel = (p: IKitPanelProps) => {
 
       {(node.kind === NODE.layout || node.kind === NODE.component || node.kind === NODE.asset) && (
         <Section title={t('next.kit.panel.used')}>
-          {p.usage === null && <p className="hx-kit-panel__muted">{t('next.kit.panel.usedLoading')}</p>}
+          {p.usageFailed && <LoadFailed size="inline" onRetry={p.onRetryLibrary} />}
+          {p.usage === null && !p.usageFailed && (
+            <p className="hx-kit-panel__muted">{t('next.kit.panel.usedLoading')}</p>
+          )}
           {p.usage !== null && uses.length === 0 && (
             <p className="hx-kit-panel__muted">{t('next.kit.panel.usedNone')}</p>
           )}
@@ -384,7 +392,10 @@ const KitPanel = (p: IKitPanelProps) => {
             }
           >
             <p className="hx-kit-insert__title">{t('next.kit.panel.insertWhere')}</p>
-            {p.decks === null && <p className="hx-kit-panel__muted">{t('next.kit.panel.usedLoading')}</p>}
+            {p.decksFailed && <LoadFailed size="inline" onRetry={p.onRetryLibrary} />}
+            {p.decks === null && !p.decksFailed && (
+              <p className="hx-kit-panel__muted">{t('next.kit.panel.usedLoading')}</p>
+            )}
             {p.decks !== null && p.decks.length === 0 && (
               <p className="hx-kit-panel__muted">{t('next.kit.panel.noDecks')}</p>
             )}

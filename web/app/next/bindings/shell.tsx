@@ -60,6 +60,8 @@ import { bootNext, bootStore, refreshFleet, shutdownNext, useBoot } from '@/next
 import { interrupt, resumeConversation, setGoal } from '@/next/commands';
 import { useReadWhileVisible } from '@/next/bindings/read-while-visible';
 import { connectionStore } from '@/next/stores/connection';
+import { onBackOnline } from '@/next/offline/net';
+import { savingData, useDataSaver } from '@/next/core/net/data-saver';
 import { prefetchSettingsBundle } from '@/next/stores/settings-bundle';
 import { useAll } from '@/next/core/store';
 import { hub } from '@/next/core/realtime/hub';
@@ -103,15 +105,7 @@ import {
 import { revealMessage } from '@/next/stores/reveal';
 import type { ISearchRow } from '@/next/features/search/search-dialog';
 import AppFrame, { type IAppFrameProps } from '@/next/features/shell/app-frame';
-import {
-  RAIL_MODE,
-  foldRailForPane,
-  toggleRail,
-  useRail,
-  useRailFull,
-  useRailMode,
-} from '@/next/bindings/rail';
-import { usePaneOpen } from '@/next/bindings/pane-open';
+import { toggleRail, useRail } from '@/next/bindings/rail';
 import { useChatScreen } from '@/next/bindings/use-chat-screen';
 import { useChatViewSync } from '@/next/bindings/use-chat-view-sync';
 import ChatStage from '@/next/features/shell/chat-stage';
@@ -203,9 +197,19 @@ import LearnPage from '@/next/features/learn/learn-page';
 import ChatGptScreen from '@/next/features/chatgpt/chat-screen';
 import { askVoiceStart, markWakeStart, voiceNow } from '@/next/features/voice-live/field';
 import VoiceLayer from '@/next/features/voice-live/voice-layer';
-import { gptChatsChanged, useGptChats, useGptSignedIn } from '@/next/features/chatgpt/store';
-import { gptIdOf } from '@/next/features/chatgpt/voice-bridge';
-import { deleteChat as deleteGptChat, renameChat as renameGptChat } from '@/next/features/chatgpt/api';
+import {
+  gptChatsChanged,
+  renameGptChat,
+  useGptChats,
+  useGptSession,
+  useGptSignedIn,
+} from '@/next/features/chatgpt/store';
+import { gptTabKey } from '@/next/features/chatgpt/model';
+import { gptTargetOf } from '@/next/features/chatgpt/voice-bridge';
+import Router from '@/platform/router';
+import { readGeneration } from '@/next/stores/kept-reads';
+import { forgetGptDraft } from '@/next/features/chatgpt/drafts';
+import { deleteChat as deleteGptChat } from '@/next/features/chatgpt/api';
 import AppsIntro from '@/next/features/builtin-apps/apps-intro';
 import LearnWelcome from '@/next/features/learn/learn-welcome';
 import TourOverlay from '@/next/features/tour/tour-overlay';
@@ -225,7 +229,7 @@ import usePaneEdgeSwipe from '@/next/features/shell/use-pane-edge-swipe';
 import { linkReason, useConnection } from '@/next/stores/connection';
 import { patchSettings, useMe, type NavSettings } from '@/next/stores/me';
 import { useHomeMachine, useMachineLoad } from '@/next/stores/machines';
-import { useCentral } from '@/next/stores/central';
+import { refreshCentral, useCentral } from '@/next/stores/central';
 import { useFeed } from '@/next/stores/conversation';
 import {
   newChatMachineStore,
@@ -277,21 +281,7 @@ const CHAT_WAIT_MS = 15_000;
 const CLOCK_MS = 60_000;
 
 /** The frame with the rail read here, so that folding the sidebar draws the frame and not the shell around it. */
-const RailFrame = (props: Omit<IAppFrameProps, 'rail' | 'full'>) => (
-  <AppFrame {...props} rail={useRail()} full={useRailFull()} />
-);
-
-/**
- * The right pane opening on a narrow window folds the open sidebar; its shutting leaves it folded: only the
- * person opens the sidebar. Its own component, so that the pane's opening draws nothing of the shell.
- */
-const RailFollowsPane = () => {
-  const paneOpen = usePaneOpen();
-  useEffect(() => {
-    if (paneOpen && !window.matchMedia(PHONE_QUERY).matches) foldRailForPane(window.innerWidth);
-  }, [paneOpen]);
-  return null;
-};
+const RailFrame = (props: Omit<IAppFrameProps, 'rail'>) => <AppFrame {...props} rail={useRail()} />;
 
 /** The Designly site's stage, which gives its room back to the page when the sidebar is folded. */
 const RailSite = (props: Omit<ComponentProps<typeof DesignlySite>, 'maxed'>) => (
@@ -629,8 +619,10 @@ const IDLE_PAGES: readonly TWarmPage[] = ['settings', 'designly'];
  * when the person points at the item (hover, a touch, focus). A phone fetches only on such an intent: in idle time its
  * parse would cost the frames of whatever moves next.
  */
-const useWarmPages = () => {
+const useWarmPages = (saving: boolean) => {
   useEffect(() => {
+    if (saving) return;
+    let cancelled = false;
     const onIntent = (event: Event) => {
       const name = (event.target as Element | null)?.closest?.<HTMLElement>('[data-warm]')?.dataset.warm;
       if (isWarmPage(name)) warmPage(name);
@@ -647,6 +639,7 @@ const useWarmPages = () => {
         const next = (at: number) => {
           if (at >= IDLE_PAGES.length) return;
           idle(() => {
+            if (cancelled || savingData()) return;
             warmPage(IDLE_PAGES[at]);
             next(at + 1);
           });
@@ -654,10 +647,11 @@ const useWarmPages = () => {
         next(0);
       }, WARM_IDLE_MS);
     return () => {
+      cancelled = true;
       window.clearTimeout(timer);
       for (const type of events) document.removeEventListener(type, onIntent, { capture: true });
     };
-  }, []);
+  }, [saving]);
 };
 
 interface IKeptChat {
@@ -699,12 +693,21 @@ interface IChatCalls {
   openOutput: ComponentProps<typeof ChatView>['onOpenOutput'];
   openRef: ComponentProps<typeof ChatView>['onOpenRef'];
   showBackground: ComponentProps<typeof ChatView>['onShowBackground'];
-  openTerminal: ComponentProps<typeof ChatView>['onOpenTerminal'];
 }
 
 /** One kept chat: its props do not change while it waits hidden, so the shell drawing again leaves it be. */
 const KeptChat = memo(
-  ({ conv, machine, calls }: { conv: ConvId; machine: MachineId; calls: { current: IChatCalls | null } }) => (
+  ({
+    conv,
+    machine,
+    calls,
+    terminal,
+  }: {
+    conv: ConvId;
+    machine: MachineId;
+    calls: { current: IChatCalls | null };
+    terminal: ReturnType<typeof useAgentTerminal>['target'];
+  }) => (
     <ChatView
       conv={conv}
       machine={machine}
@@ -712,11 +715,8 @@ const KeptChat = memo(
       onOpenOutput={(...args) => calls.current?.openOutput?.(...args)}
       onOpenRef={(...args) => calls.current?.openRef?.(...args)}
       onShowBackground={(...args) => calls.current?.showBackground?.(...args)}
-      onOpenTerminal={() => calls.current?.openTerminal?.()}
-      onRetryLoad={() => {
-        // The channel is asked again: the feed's own error is cleared by the next snapshot.
-        hub.client(machine)?.reconnectNow();
-      }}
+      turnTerminal={terminal}
+      onOpenTerminal={terminal?.kind === 'agent' ? terminal.open : null}
     />
   ),
 );
@@ -742,15 +742,12 @@ const paneViewOf = (route: TRoute): string | null => {
   return null;
 };
 
-/** The screens that take the whole window, where the sidebar starts folded. */
-const railModeOf = (route: TRoute) =>
+const isFullScreen = (route: TRoute) =>
   route.kind === ROUTE.app ||
   (route.kind === ROUTE.review && route.url !== undefined) ||
   route.kind === ROUTE.site ||
   route.kind === ROUTE.appDoc ||
-  route.kind === ROUTE.kit
-    ? RAIL_MODE.full
-    : RAIL_MODE.screen;
+  route.kind === ROUTE.kit;
 
 /** Which of the sidebar's screens is on: Designly and its designs, Settings, or the chats. */
 const sidebarView = (route: TRoute) => {
@@ -811,7 +808,8 @@ const Shell = ({ owner }: IShellProps) => {
   // chat with the sidebar flashes, and the address follows.
   // useRoute keeps the object while the address is the same: the address is what moves these.
   const route = useMemo(() => designPlaceOf(asked), [asked]);
-  useWarmPages();
+  const saving = useDataSaver();
+  useWarmPages(saving);
   useEffect(() => {
     if (route !== asked) goTo(route, { replace: true });
   }, [asked, route]);
@@ -828,9 +826,6 @@ const Shell = ({ owner }: IShellProps) => {
   // A new chat the machine is still making opens at once on a screen of its own (starting-chats.ts).
   const startingOpen = currentId === null ? null : startingKeyOf(currentId);
   const placeholder = queuedOpen !== null || startingOpen !== null;
-  // An app, a design, an app's document and a kit take the whole window: the sidebar there keeps its own choice,
-  // folded until the person opens it (rail.ts).
-  useRailMode(railModeOf(route));
   // A chat opens on the full screen it was left on.
   useChatScreen(route);
   // …and keeps its view on the machine, for the person's other devices.
@@ -851,7 +846,8 @@ const Shell = ({ owner }: IShellProps) => {
   // «Hub first» (Settings → Beta): the runtime is a place to work with agents; Tasks, MR and Help are gone, Management
   // lives in the hub.
   const { hubFirst } = useBeta();
-  const tabs = useShellTabs(useTabChats(), useTopTabs() && !phone);
+  const tabChats = useTabChats();
+  const tabs = useShellTabs(tabChats, useTopTabs() && !phone);
   const name = (me.k === 'ready' ? me.me.name : null) ?? appConfig().people[login] ?? null;
 
   // While the profile loads there is no name to show: the footer draws a placeholder, not the login.
@@ -985,7 +981,10 @@ const Shell = ({ owner }: IShellProps) => {
   // A chat's terminal on its page, and on an open design the terminal of the design's chat.
   // A design's chat keeps its terminal in its own column, under its field: the design's view gives the slot.
   const [termSlot, setTermSlot] = useState<HTMLElement | null>(null);
-  const term = useAgentTerminal(route.kind === ROUTE.chat ? (record ?? null) : (designRecord ?? null));
+  const term = useAgentTerminal(
+    route.kind === ROUTE.chat ? (record ?? null) : (designRecord ?? null),
+    route.kind === ROUTE.chat,
+  );
   // The pane is made further down; the column's «Документы» opens through it once it is there.
   const openOutputRef = useRef<((output: TurnOutput) => void) | null>(null);
   const present = stageId !== null && chatMachine !== null;
@@ -1018,13 +1017,14 @@ const Shell = ({ owner }: IShellProps) => {
   // A machine picked in the sidebar while a chat of another one is on screen: the screen goes to the picked machine's
   // start page (its tab, or a new one), so the list, the machine card and the screen are of one machine. Else the open
   // chat would stay with the other machine's list beside it, and the next switch to it would swap the whole list back.
+  const talkMachine = route.kind === ROUTE.chatgpt ? (route.machine ?? model.active) : null;
   const { pickMachine: pickActive } = model;
   const pickMachine = useCallback(
     async (id: string) => {
       await pickActive(id);
-      if (machineSwitchLeavesChat(chatMachine, id)) navigate({ kind: ROUTE.home });
+      if (machineSwitchLeavesChat(talkMachine ?? chatMachine, id)) navigate({ kind: ROUTE.home });
     },
-    [pickActive, chatMachine, navigate],
+    [pickActive, talkMachine, chatMachine, navigate],
   );
 
   // A chat the list does not have: wait for it, then say it is not there instead of a skeleton for ever.
@@ -1293,20 +1293,34 @@ const Shell = ({ owner }: IShellProps) => {
     }
     await refreshFleet();
     const current = bootStore.get();
-    if (current.k === 'ready') for (const id of current.machines) hub.reconnectNow(id);
+    if (current.k === 'ready') {
+      for (const id of current.machines) {
+        const link = hub.client(id)?.connection;
+        if (link?.k === 'offline' || link?.k === 'stale') hub.reconnectNow(id);
+      }
+    }
   }, []);
+  // No cached machines on a cold start: a restored network should also recover the workspace itself.
+  useEffect(() => {
+    if (boot.k !== 'failed' || boot.code === 'http') return;
+    return onBackOnline(() => {
+      if (bootStore.get().k === 'failed') void retryWorkspace();
+    });
+  }, [boot, retryWorkspace]);
   const designMachineId: MachineId | null = model.active ?? (noMachines ? HUB_MACHINE : null);
   const machineName = model.machine?.name ?? '';
   // A list that does not come says so, with a retry, instead of a skeleton for ever; the chats already listed stay
   // whatever the link does.
   const connection = useConnection(model.active);
   useEffect(() => {
-    if (model.active) void prefetchSettingsBundle(model.active);
+    if (model.active && !savingData()) void prefetchSettingsBundle(model.active);
   }, [model.active]);
   const chatsWait = useDeadline(model.chats === null && boot.k === 'ready' && !noMachines);
   const retryChats = () => {
     if (boot.k === 'failed') return shutdownNext().then(() => bootNext());
+    void refreshCentral(true);
     if (model.active) hub.reconnectNow(model.active);
+    else void refreshFleet();
     chatsWait.restart();
   };
   let listFailed: { reason: string; onRetry: () => void | Promise<unknown> } | null = null;
@@ -1345,7 +1359,7 @@ const Shell = ({ owner }: IShellProps) => {
   const pane = useRightPane(
     paneArgs.conv,
     machineName,
-    term.reveal,
+    term.target ?? null,
     paneStrip,
     paneArgs.beside,
     paneArgs.design,
@@ -1371,7 +1385,6 @@ const Shell = ({ owner }: IShellProps) => {
       openOutput: pane.openOutput,
       openRef: pane.openRef,
       showBackground: bg.show,
-      openTerminal: term.reveal,
     };
   });
   // A full-screen design has no chat page around it: its chat opens links, files and cards in the pane beside it.
@@ -1402,7 +1415,7 @@ const Shell = ({ owner }: IShellProps) => {
   // none of the person's machines answers now: a new chat waits in the hub for its machine.
   const noneAnswers = model.startCandidates.length > 0 && model.startCandidates.every((c) => !c.answers);
   const allMachinesOff = model.startMachines.length > 0 && model.startMachines.every((m) => m.off);
-  const silent = useDeadline(noneAnswers, 3000);
+  const silent = useDeadline(noneAnswers, saving ? 12_000 : 3000);
   const offline = boot.k === 'ready' && !noMachines && (allMachinesOff || silent.expired);
   const needsMachine = !(
     [
@@ -1461,24 +1474,37 @@ const Shell = ({ owner }: IShellProps) => {
     route.kind,
   );
   // ChatGPT's plain chats under their own item: it shows once an account is signed in or a chat is kept.
-  const gptChats = useGptChats(noMachines ? null : model.active);
-  const gptMachine = noMachines ? null : model.active;
+  const gptMachine = noMachines ? null : (talkMachine ?? model.active);
+  const gptSession = useGptSession();
+  const gptChats = useGptChats(gptMachine, gptSession);
   const gptOn = useGptSignedIn(gptMachine);
+  const voiceTitle = (id: ConvId) => {
+    const chat = gptTargetOf(id);
+    if (chat) return tabChats.get(gptTabKey(chat.id, chat.machine))?.title ?? null;
+    return model.conversations?.find((c) => c.id === id)?.title ?? null;
+  };
   const sidebarGpt =
     gptMachine && (gptOn || (gptChats !== null && gptChats.length > 0))
       ? {
+          machine: gptMachine,
           rows: gptChats ?? [],
           current: route.kind === ROUTE.chatgpt ? route.id : null,
           onOpen: (id: string) => {
-            navigate({ kind: ROUTE.chatgpt, id });
+            navigate({ kind: ROUTE.chatgpt, id, machine: gptMachine });
             setDrawerOpen(false);
           },
-          onRename: (id: string, title: string) => renameGptChat(gptMachine, id, title).then(gptChatsChanged),
-          onDelete: (id: string) =>
-            deleteGptChat(gptMachine, id).then(() => {
-              gptChatsChanged();
-              if (route.kind === ROUTE.chatgpt && route.id === id) navigate({ kind: ROUTE.home });
-            }),
+          onRename: (id: string, title: string) => renameGptChat(gptMachine, id, title),
+          onDelete: (id: string) => {
+            const generation = readGeneration();
+            return deleteGptChat(gptMachine, id).then(() => {
+              if (generation !== readGeneration()) return;
+              forgetGptDraft(gptMachine, id);
+              gptChatsChanged(gptMachine);
+              const current = parseRoute(Router.asPath);
+              if (current.kind === ROUTE.chatgpt && current.id === id && current.machine === gptMachine)
+                navigate({ kind: ROUTE.home });
+            });
+          },
         }
       : null;
   const openAppScreen = useCallback(
@@ -1849,7 +1875,7 @@ const Shell = ({ owner }: IShellProps) => {
         onOpenChat={openChat}
         onOpenMachine={() => setMachineReveal((n) => n + 1)}
         onOpenSettings={() => openScreen({ kind: ROUTE.settings, section: 'notifications' })}
-        quiet={noticeQuiet(railModeOf(route) === RAIL_MODE.full, phone && drawerOpen)}
+        quiet={noticeQuiet(isFullScreen(route), phone && drawerOpen)}
         onOpenCenter={() => {
           // The bell over the chat, or the one of the side menu when no chat is open.
           const header = document.querySelector<HTMLElement>('.hx-header__bell');
@@ -1889,22 +1915,12 @@ const Shell = ({ owner }: IShellProps) => {
       <TourOverlay />
       <VoiceLayer />
       <Suspense fallback={null}>
-        <VoiceFull
-          titleOf={(id) => {
-            const gpt = gptIdOf(id);
-            if (gpt !== null) return gptChats?.find((c) => c.id === gpt)?.title ?? null;
-            return model.conversations?.find((c) => c.id === id)?.title ?? null;
-          }}
-        />
+        <VoiceFull titleOf={voiceTitle} />
         <VoiceBar
-          titleOf={(id) => {
-            const gpt = gptIdOf(id);
-            if (gpt !== null) return gptChats?.find((c) => c.id === gpt)?.title ?? null;
-            return model.conversations?.find((c) => c.id === id)?.title ?? null;
-          }}
+          titleOf={voiceTitle}
           onBack={(id) => {
-            const gpt = gptIdOf(id);
-            navigate(gpt === null ? { kind: ROUTE.chat, id } : { kind: ROUTE.chatgpt, id: gpt });
+            const gpt = gptTargetOf(id);
+            navigate(gpt === null ? { kind: ROUTE.chat, id } : { kind: ROUTE.chatgpt, ...gpt });
           }}
           at={JSON.stringify(route)}
         />
@@ -1951,6 +1967,7 @@ const Shell = ({ owner }: IShellProps) => {
 
   const frame = (
     <RailFrame
+      full={isFullScreen(route)}
       drawerOpen={drawerOpen}
       onDrawerChange={setDrawerOpen}
       sidebar={sharedSidebar ? null : sidebar}
@@ -2115,10 +2132,17 @@ const Shell = ({ owner }: IShellProps) => {
           {startingOpen !== null && <StartingChatScreen chatKey={startingOpen} />}
           {keptChats.map((kept) => (
             <Activity key={kept.id} mode={kept.id === onStage?.id ? 'visible' : 'hidden'}>
-              <KeptChat conv={kept.id} machine={kept.machine} calls={chatCalls} />
+              <KeptChat
+                conv={kept.id}
+                machine={kept.machine}
+                calls={chatCalls}
+                terminal={
+                  kept.id === record?.id && kept.machine === record.machineId ? term.target : undefined
+                }
+              />
             </Activity>
           ))}
-          {!placeholder && !onStage && !chatMissing && <QuietChat />}
+          {!placeholder && !onStage && !chatMissing && <QuietChat key={stageId} onRetry={retryChats} />}
         </ChatStage>
       )}
       {boot.k !== 'failed' && route.kind === ROUTE.chat && (
@@ -2188,7 +2212,7 @@ const Shell = ({ owner }: IShellProps) => {
         route.kind === ROUTE.chatgpt &&
         (route.machine ?? model.active) && (
           <ChatGptScreen
-            key={`${route.machine ?? model.active}/${route.id}`}
+            key={`${gptSession}/${route.machine ?? model.active}/${route.id}`}
             machine={(route.machine ?? model.active) as MachineId}
             id={route.id}
             onOpenSettings={() => navigate({ kind: ROUTE.settings, section: 'models' })}
@@ -2261,7 +2285,6 @@ const Shell = ({ owner }: IShellProps) => {
         (route.kind === ROUTE.site || route.kind === ROUTE.app) &&
         termSlot &&
         createPortal(term.panel, termSlot)}
-      <RailFollowsPane />
     </RailFrame>
   );
   return <OpenTabContext value={tabs.enabled ? openInNewTab : null}>{frame}</OpenTabContext>;

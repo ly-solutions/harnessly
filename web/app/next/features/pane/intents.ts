@@ -37,7 +37,8 @@ export type TIntentCommand =
       place?: string;
       from?: IIntentFrom;
     }
-  | { kind: 'show' };
+  | { kind: 'show' }
+  | { kind: 'hide' };
 
 export interface IPaneIntent {
   id: string;
@@ -50,6 +51,8 @@ export interface IPaneIntent {
 
 /** An intent nobody came to see for a day is history, not something to throw at the person. */
 export const INTENT_TTL_MS = 24 * 60 * 60_000;
+/** A `hide` no page took soon after it was asked is stale: the pane the person comes to later is not shut on them. */
+export const HIDE_TTL_MS = 60_000;
 /** A burst of requests opens the newest few; the rest are settled unseen. */
 export const INTENTS_AT_ONCE = 3;
 /** How many settled ids a device remembers per conversation (the runtime keeps 20 intents a conversation). */
@@ -65,7 +68,7 @@ const optionalFrom = (v: unknown): boolean =>
 
 const isCommand = (v: unknown): v is TIntentCommand => {
   if (!isRecord(v)) return false;
-  if (v.kind === 'show') return true;
+  if (v.kind === 'show' || v.kind === 'hide') return true;
   return (
     v.kind === 'open' &&
     typeof v.tab === 'string' &&
@@ -170,7 +173,9 @@ export const planIntents = (
   // Generated pages remain available from the chat. An automatic file notice
   // must not open a tab per HTML file or crowd out the server's entry point.
   const live = fresh
-    .filter((intent) => intent.createdAt >= now - INTENT_TTL_MS)
+    .filter(
+      ({ command, createdAt }) => createdAt >= now - (command.kind === 'hide' ? HIDE_TTL_MS : INTENT_TTL_MS),
+    )
     .filter((intent) => seen !== null || intent.appliedAt === null)
     .filter(({ command }) => {
       if (command.kind !== 'open' || !command.auto || command.reload || !command.target) return true;
@@ -223,6 +228,7 @@ export const planIntents = (
  * | the agent's `open <tab> <target>`, `open show`       | its tab in front, the pane comes out (not on phone) |
  * | the same beside a design or an app, the pane shut    | its tab behind, with a dot; the pane stays shut    |
  * | the same `open` again within 10 min                  | nothing: the runtime answers «already opened»      |
+ * | the agent's `panel hide`                             | the pane shuts, its tabs stay                      |
  * | the runtime's own (auto): a design the agent edits,  | its tab behind, with a dot; the pane stays as it is |
  * | a document it publishes, its browser, a file handed  |                                                    |
  * | a reload of a document published again               | the tab that shows it reloads, nothing opens       |
@@ -253,6 +259,10 @@ export const requestsOf = (intents: readonly IPaneIntent[], elsewhere = false): 
   return out;
 };
 
+/** The agent's last word in a look is `hide`: the pane is shut after the rest is placed. Intents come oldest first. */
+export const endsHidden = (intents: readonly IPaneIntent[]): boolean =>
+  intents.findLast((intent) => !isAuto(intent) && !isReload(intent))?.command.kind === 'hide';
+
 /** Where a request goes in the new pane. */
 export type IPaneRequest = { reload: boolean } & (
   | { k: 'show' }
@@ -275,6 +285,7 @@ const isLegacyKind = (tab: string): tab is TLegacyKind => (LEGACY_KINDS as reado
 /** The new pane's place for a command; null for a kind it has none for. */
 export const requestOf = (command: TIntentCommand): IPaneRequest | null => {
   if (command.kind === 'show') return { k: 'show', reload: false };
+  if (command.kind === 'hide') return null;
   const reload = command.reload === true;
   const target = command.target ?? null;
   switch (command.tab) {

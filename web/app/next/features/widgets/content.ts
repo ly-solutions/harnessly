@@ -45,10 +45,12 @@ export const keepContent = (machine: MachineId, appId: string, c: IWidgetContent
   }
 };
 
-/** Forgets what was kept of a widget that is gone. */
-export const forgetContent = (machine: MachineId, appId: string): void => {
+/** Forgets what was kept of the machine's widgets that are gone. */
+export const pruneContent = (machine: MachineId, live: ReadonlySet<string>): void => {
   try {
-    window.localStorage.removeItem(keyOf(machine, appId));
+    const prefix = keyOf(machine, '');
+    for (const key of Object.keys(window.localStorage))
+      if (key.startsWith(prefix) && !live.has(key.slice(prefix.length))) window.localStorage.removeItem(key);
   } catch {
     // Nothing kept to forget.
   }

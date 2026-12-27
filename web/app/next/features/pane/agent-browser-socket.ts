@@ -7,6 +7,7 @@ import {
   type IStatus,
   type ISelectMenu,
 } from './agent-browser-frame';
+import { writeClipboard } from '@/next/core/clipboard';
 
 /** One socket owns its selection and discards frames decoded after a selection change. */
 export function useBrowserSocket(url: string) {
@@ -123,7 +124,7 @@ export function useBrowserSocket(url: string) {
         }
         if (m.t === 'clipboard' && Date.now() < copyUntil.current) {
           copyUntil.current = 0;
-          void navigator.clipboard.writeText(m.text).catch((error: unknown) => {
+          void writeClipboard(m.text).catch((error: unknown) => {
             console.warn('Agent browser clipboard failed:', error);
             setNotice({ key: 'noticeClipboard', at: Date.now() });
           });

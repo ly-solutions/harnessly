@@ -12,8 +12,8 @@ import (
 )
 
 // Codex keeps the names of its sessions beside the rollouts, in session_index.jsonl of its home: a line per naming
-// (/rename in the TUI, thread/name/set of the app-server), {id, thread_name, updated_at}, the last one of a session
-// standing and an empty one taking the name back (codex-rs/rollout/src/session_index.rs).
+// (/rename in the TUI, thread/name/set of the app-server), {id, thread_name, updated_at}. A restored index can
+// contain older lines after newer ones. Equal timestamps and legacy undated rows keep their file order.
 
 // namesTail is how much of the index is read from its end: some thousands of names.
 const namesTail = 1 << 20
@@ -25,9 +25,13 @@ type Names struct {
 }
 
 type namesFile struct {
-	size  int64
-	mod   time.Time
-	names map[string]string
+	info  os.FileInfo
+	names map[string]indexedName
+}
+
+type indexedName struct {
+	text string
+	at   time.Time
 }
 
 // HomeOf is the Codex home a rollout lies in (<home>/sessions/…), "" when its path does not say.
@@ -41,32 +45,40 @@ func HomeOf(rollout string) string {
 
 // Name is the name of a session in a Codex home, "" when it has none.
 func (n *Names) Name(home, session string) string {
+	text, _ := n.Lookup(home, session)
+	return text
+}
+
+// Lookup includes the timestamp of this session's name. The index file's
+// modification time can change because a completely different chat was renamed.
+func (n *Names) Lookup(home, session string) (string, time.Time) {
 	if home == "" || session == "" {
-		return ""
+		return "", time.Time{}
 	}
 	path := filepath.Join(home, "session_index.jsonl")
 	st, err := os.Stat(path)
 	if err != nil || !st.Mode().IsRegular() {
-		return ""
+		return "", time.Time{}
 	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	f, ok := n.byFile[path]
-	if !ok || f.size != st.Size() || !f.mod.Equal(st.ModTime()) {
+	if !ok || !os.SameFile(f.info, st) || f.info.Size() != st.Size() || !f.info.ModTime().Equal(st.ModTime()) {
 		names, err := readNames(path, st.Size())
 		if err != nil {
-			return ""
+			return "", time.Time{}
 		}
 		if n.byFile == nil {
 			n.byFile = map[string]namesFile{}
 		}
-		f = namesFile{size: st.Size(), mod: st.ModTime(), names: names}
+		f = namesFile{info: st, names: names}
 		n.byFile[path] = f
 	}
-	return f.names[session]
+	entry := f.names[session]
+	return entry.text, entry.at
 }
 
-func readNames(path string, size int64) (map[string]string, error) {
+func readNames(path string, size int64) (map[string]indexedName, error) {
 	fh, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -77,17 +89,25 @@ func readNames(path string, size int64) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := map[string]string{}
+	out := map[string]indexedName{}
 	for i, line := range bytes.Split(raw, []byte("\n")) {
 		if i == 0 && from > 0 {
 			continue // cut in the middle
 		}
 		var e struct {
-			ID   string `json:"id"`
-			Name string `json:"thread_name"`
+			ID        string          `json:"id"`
+			Name      *string         `json:"thread_name"`
+			UpdatedAt json.RawMessage `json:"updated_at"`
 		}
-		if json.Unmarshal(line, &e) == nil && e.ID != "" {
-			out[e.ID] = strings.TrimSpace(e.Name)
+		if json.Unmarshal(line, &e) != nil || e.ID == "" || e.Name == nil {
+			continue
+		}
+		var at time.Time
+		if len(e.UpdatedAt) != 0 && json.Unmarshal(e.UpdatedAt, &at) != nil {
+			at = time.Time{}
+		}
+		if !at.Before(out[e.ID].at) {
+			out[e.ID] = indexedName{text: strings.TrimSpace(*e.Name), at: at}
 		}
 	}
 	return out, nil

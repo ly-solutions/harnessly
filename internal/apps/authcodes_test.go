@@ -40,9 +40,6 @@ func TestMCPAuthRefusalsBecomeAuthCodes(t *testing.T) {
 			if !errors.As(err, &be) || be.Code != c.code || be.Message != c.msg {
 				t.Fatalf("want %s %q, got %#v", c.code, c.msg, err)
 			}
-			if !IsAuthCode(be.Code) {
-				t.Fatalf("%s is not an auth code", be.Code)
-			}
 		})
 	}
 }

@@ -3,6 +3,7 @@
 // there are several. A press opens the picture in the viewer; the brief is the caption (one line, all of it on a
 // press). A picture that failed leaves a quiet line. Bytes come from the machine's file viewer (features/pane/delivered).
 import { createContext, memo, useContext, useEffect, useState } from 'react';
+import { useImageRetry } from '@/next/ui/use-image-retry';
 import MediaTranscript from '@/next/features/chat/media-transcript';
 import { previewUrl } from '@/next/features/pane/delivered';
 import {
@@ -104,12 +105,12 @@ const TONES = 4;
 const Tile = ({ src, name, shape, tone, onOpen, onBroken, clip, audio = false }: ITileProps) => {
   const [loaded, setLoaded] = useState(false);
   const [natural, setNatural] = useState<Shape | null>(null);
-  const [broken, setBroken] = useState(false);
+  const { broken, round, fail: failed, retry } = useImageRetry(src);
   const fail = () => {
-    setBroken(true);
-    onBroken?.();
+    failed();
+    if (clip || audio) onBroken?.();
   };
-  if (src !== null && broken) return null;
+  if (src !== null && broken && (clip || audio)) return null;
   const ready = src !== null && loaded;
   const frame = shape ?? natural ?? 'square';
   const media =
@@ -143,6 +144,8 @@ const Tile = ({ src, name, shape, tone, onOpen, onBroken, clip, audio = false }:
         />
       ) : (
         <img
+          key={round}
+          loading="lazy"
           className="hx-img__pic"
           src={src}
           alt=""
@@ -181,10 +184,16 @@ const Tile = ({ src, name, shape, tone, onOpen, onBroken, clip, audio = false }:
       data-ready={ready}
       data-broken={broken || undefined}
       disabled={src === null}
-      aria-label={src === null ? t('next.images.drawing') : t('next.pictures.open', { name })}
-      onClick={onOpen}
+      aria-label={
+        broken
+          ? t('next.load.picture')
+          : src === null
+            ? t('next.images.drawing')
+            : t('next.pictures.open', { name })
+      }
+      onClick={broken ? retry : onOpen}
     >
-      {placeholder}
+      {broken ? t('next.load.picture') : placeholder}
       {media}
     </button>
   );

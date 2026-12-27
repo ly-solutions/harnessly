@@ -6,9 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"net/http"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -284,14 +285,21 @@ func (s *Service) applyFeedbackRule(ctx context.Context, userID string, fb Feedb
 	if fb.Thread == "" {
 		col = "source"
 	}
-	_ = s.d.DB.QueryRow(ctx, `SELECT COUNT(DISTINCT message_id) FROM dot_feedback WHERE user_id = ? AND `+col+` = ? AND reason = ? AND revoked_at = 0 AND created_at >= ?`,
+	// Counts that could not be read decide nothing.
+	err := s.d.DB.QueryRow(ctx, `SELECT COUNT(DISTINCT message_id) FROM dot_feedback WHERE user_id = ? AND `+col+` = ? AND reason = ? AND revoked_at = 0 AND created_at >= ?`,
 		userID, key, FeedbackNotMine, since).Scan(&notMine)
-	_ = s.d.DB.QueryRow(ctx, `SELECT COUNT(*) FROM dot_feedback WHERE user_id = ? AND `+col+` = ? AND reason IN (?, ?) AND revoked_at = 0 AND created_at >= ?`,
-		userID, key, FeedbackImportant, FeedbackMissed, since).Scan(&needed)
+	if err == nil {
+		err = s.d.DB.QueryRow(ctx, `SELECT COUNT(*) FROM dot_feedback WHERE user_id = ? AND `+col+` = ? AND reason IN (?, ?) AND revoked_at = 0 AND created_at >= ?`,
+			userID, key, FeedbackImportant, FeedbackMissed, since).Scan(&needed)
+	}
+	if err != nil {
+		s.d.Log.Warn("dot feedback: marks not counted", "source", key, "error", err)
+		return
+	}
 	if notMine < demoteAfter || needed > 0 {
 		return
 	}
-	_, err := s.UpsertRule(ctx, userID, Rule{
+	_, err = s.UpsertRule(ctx, userID, Rule{
 		PresetKey: preset,
 		Title:     clip("Реже: "+key, maxRuleTitleRunes),
 		Instruction: fmt.Sprintf("События из %s человек %d раза убрал как лишние. Если к нему там прямо не обращаются и не ждут его ответа, "+
@@ -315,20 +323,17 @@ func (s *Service) recheckDemotion(ctx context.Context, userID string, fb Feedbac
 		col = "source"
 	}
 	var notMine int
-	_ = s.d.DB.QueryRow(ctx, `SELECT COUNT(DISTINCT message_id) FROM dot_feedback WHERE user_id = ? AND `+col+` = ? AND reason = ? AND revoked_at = 0 AND created_at >= ?`,
-		userID, key, FeedbackNotMine, store.Ms(s.d.Now().Add(-demoteWindow))).Scan(&notMine)
+	if err := s.d.DB.QueryRow(ctx, `SELECT COUNT(DISTINCT message_id) FROM dot_feedback WHERE user_id = ? AND `+col+` = ? AND reason = ? AND revoked_at = 0 AND created_at >= ?`,
+		userID, key, FeedbackNotMine, store.Ms(s.d.Now().Add(-demoteWindow))).Scan(&notMine); err != nil {
+		s.d.Log.Warn("dot feedback: marks not counted", "source", key, "error", err)
+		return
+	}
 	var id string
 	if notMine < demoteAfter && s.d.DB.QueryRow(ctx, `SELECT id FROM dot_rules WHERE user_id = ? AND preset_key = ? AND enabled = 1`,
 		userID, demotePresetPref+clip(key, 60)).Scan(&id) == nil {
 		off := false
-		_, _ = s.UpdateRule(ctx, userID, id, RulePatch{Enabled: &off})
+		s.noted(s.UpdateRule(ctx, userID, id, RulePatch{Enabled: &off}))
 	}
-}
-
-// demoteRuleOn says whether the demote rule of a source is on (for tests and the report).
-func (s *Service) demoteRuleOn(ctx context.Context, userID, key string) bool {
-	var en int
-	return s.d.DB.QueryRow(ctx, `SELECT enabled FROM dot_rules WHERE user_id = ? AND preset_key = ?`, userID, demotePresetPref+clip(key, 60)).Scan(&en) == nil && en == 1
 }
 
 // CalibrationBin is the share of needed events among the labelled ones whose p fell in [From, To).
@@ -455,12 +460,7 @@ func (s *Service) FeedbackReport(ctx context.Context, userID string, since time.
 		}
 	}
 	cfg := s.FilterConfigForUser(ctx, userID)
-	arms := make([]string, 0, len(byArm))
-	for a := range byArm {
-		arms = append(arms, a)
-	}
-	sort.Strings(arms)
-	for _, a := range arms {
+	for _, a := range slices.Sorted(maps.Keys(byArm)) {
 		rep.Arms = append(rep.Arms, Calibrate(a, byArm[a], cfg.Threshold))
 	}
 	rows, err := s.d.DB.Query(ctx, `SELECT title FROM dot_rules WHERE user_id = ? AND preset_key LIKE ? AND enabled = 1`, userID, demotePresetPref+"%")

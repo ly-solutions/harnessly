@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"reflect"
 	"testing"
 	"time"
 
@@ -63,6 +64,27 @@ func TestKpiSeries(t *testing.T) {
 		t.Errorf("markers = %+v", s.Markers)
 	}
 
+	// The comparison leaves out the markers, never a point or a team. A chart's markers name
+	// the local bucket of a change made at midnight, even when the UTC date is the day before.
+	const period = "?from=2026-10-13&to=2026-10-20&split=team"
+	plain := get(v.anna, period+"&markers=none")
+	detail := get(v.anna, period+"&markers=details")
+	for _, got := range []analytics.KpiSeriesResponse{plain, detail} {
+		if !reflect.DeepEqual(got.Points, s.Points) || !reflect.DeepEqual(got.Splits, s.Splits) {
+			t.Fatalf("series changed with marker options: %+v", got)
+		}
+	}
+	if plain.Markers == nil || len(plain.Markers) != 0 || len(detail.Markers) != 1 {
+		t.Fatalf("markers: plain %+v, detail %+v", plain.Markers, detail.Markers)
+	}
+	if m := detail.Markers[0]; m.Day != "2026-10-16" || m.Kind != "manual" || m.Author == nil || m.Author.UserID != v.anna.ID {
+		t.Fatalf("local marker: %+v", m)
+	}
+	detail.Markers[0].Kind, detail.Markers[0].Day = "", ""
+	if !reflect.DeepEqual(s.Markers, detail.Markers) {
+		t.Fatal("the default markers changed")
+	}
+
 	w := get(v.boris, "?scope=team:"+v.team.ID+"&from=2026-10-13&to=2026-10-20&by=week")
 	if len(w.Points) != 1 || w.Points[0].Day != "2026-10-13" || w.Points[0].N != 5 || w.Splits != nil || len(w.Markers) != 1 {
 		t.Errorf("weekly = %+v", w)
@@ -86,6 +108,9 @@ func TestKpiSeries(t *testing.T) {
 		code int
 	}{
 		{v.vera, "/kpis/completion/series", 403},
+		{v.vera, "/kpis/completion/series?markers=none", 403},
+		{v.vera, "/kpis/completion/series?markers=details", 403},
+		{v.anna, "/kpis/completion/series?markers=unknown", 400},
 		{v.anna, "/kpis/nope/series", 404},
 		{v.anna, "/kpis/completion/series?by=month", 400},
 		{v.anna, "/kpis/completion/series?split=person", 400},

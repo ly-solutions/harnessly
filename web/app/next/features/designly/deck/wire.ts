@@ -11,7 +11,6 @@ import {
   DECK_PART,
   DECK_REC_STATE,
   DECK_TONE,
-  type IDeckChapter,
   type IDeckComment,
   type IDeckEdit,
   type IDeckExportJob,
@@ -263,7 +262,3 @@ export const readDeckTidied = (v: unknown): IDeckTidied[] =>
     const id = text(r.id, 64);
     return id === '' ? [] : [{ id, notes: text(r.notes), seconds: num(r.seconds), voice: bool(r.voice) }];
   });
-
-/** The published video's chapters (the public index's `deck.video.chapters`). */
-export const readDeckChapters = (v: unknown): IDeckChapter[] =>
-  records(v).map((r) => ({ page: text(r.page, 64), title: text(r.title, 200), t: num(r.t) }));

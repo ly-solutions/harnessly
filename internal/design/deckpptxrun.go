@@ -130,7 +130,7 @@ const deckMeasureJS = `(() => {
     for (const c of el.children) if (c.tagName !== 'BR' && !isInline(c)) return false;
     return true;
   };
-  const preserves = (s) => /^pre/.test(s.whiteSpace) || s.whiteSpace === 'break-spaces';
+  const preserves = (s) => ['pre', 'pre-wrap', 'break-spaces'].includes(s.whiteSpace);
   const transform = (text, s) => {
     switch (s.textTransform) {
       case 'uppercase': return text.toUpperCase();
@@ -211,19 +211,25 @@ const deckMeasureJS = `(() => {
       return look;
     };
     const pieces = [];
-    let cur = null, line = 0;
-    const put = (text, el, box) => {
-      const space = !text.trim(), by = apart(el);
+    let cur = null, line = 0, hardBreaks = 0;
+    const put = (text, el, box, afterSoftHyphen = false) => {
+      const space = /^[ \t\r\f\n]*$/.test(text), by = apart(el);
+      if (space && hardBreaks) return;
       if (cur) {
         const h = Math.min(box.height, cur.last.height);
         const down = (box.top + box.bottom) / 2 - (cur.last.top + cur.last.bottom) / 2;
-        const next = (box.left < cur.right - 1 && down > h / 3) || box.top >= cur.last.bottom - 1;
-        if (next) line++;
+        const next = hardBreaks > 0 || (box.left < cur.right - 1 && down > h / 3) || box.top >= cur.last.bottom - 1;
+        if (next) {
+          if (afterSoftHyphen) cur.runs[cur.runs.length - 1].t += '-';
+          line++;
+        }
         if (next || box.left - cur.right > Math.max(2, h * 0.06) || (!space && cur.by !== by)) cur = null;
       }
       if (!cur) {
         if (space) return;
-        cur = { line, by, actor: actorOf(el), left: box.left, right: box.right, end: box.right, top: box.top, bottom: box.bottom, el, runs: [], sizes: new Set() };
+        const breaks = pieces.length && pieces[pieces.length - 1].line < line ? Math.max(1, hardBreaks) : 0;
+        hardBreaks = 0;
+        cur = { line, breaks, by, actor: actorOf(el), left: box.left, right: box.right, end: box.right, top: box.top, bottom: box.bottom, el, runs: [], sizes: new Set() };
         pieces.push(cur);
       }
       cur.last = box;
@@ -247,6 +253,7 @@ const deckMeasureJS = `(() => {
     const texts = [];
     const walk = (node, el) => {
       if (node.nodeType === 1) {
+        if (node.tagName === 'BR' && cur && node.getClientRects().length) hardBreaks++;
         for (const c of node.childNodes) walk(c, node);
         return;
       }
@@ -254,14 +261,19 @@ const deckMeasureJS = `(() => {
       const s = cs(el);
       const pre = preserves(s);
       let at = 0, any = false;
-      for (const word of node.data.split(/(\n|[^\S\n\u00a0]+)/)) {
+      // Split only at collapsible spaces. Keep both no-break spaces (U+00A0 and U+202F) with their words.
+      for (const word of node.data.split(/(\n|[ \t\r\f]+)/)) {
         const from = at;
         at += word.length;
-        if (!word || word === '\n' && pre) continue;
+        if (!word) continue;
+        if (word === '\n' && (pre || s.whiteSpace === 'pre-line')) {
+          if (cur) hardBreaks++;
+          continue;
+        }
         const boxes = boxOf(node, from, at);
         if (!boxes.length) continue;
         any = true;
-        if (/^\s+$/.test(word) && !word.includes('\u00a0')) { put(pre ? word.replace(/\t/g, '    ') : ' ', el, boxes[0]); continue; }
+        if (/^[ \t\r\f\n]+$/.test(word)) { put(pre ? word.replace(/\t/g, '    ') : ' ', el, boxes[0]); continue; }
         const said = transform(word, s);
         if (boxes.length === 1) { put(said.replace(/\u00ad/g, ''), el, boxes[0]); continue; }
         // The word itself was broken: letter by letter.
@@ -270,7 +282,11 @@ const deckMeasureJS = `(() => {
         letters.forEach((g, i) => {
           const b = boxOf(node, k, k + g.length);
           k += g.length;
-          if (b.length && g !== '\u00ad') put(shownAs.length === letters.length ? shownAs[i] : g, el, b[0]);
+          if (!b.length || g === '\u00ad') return;
+          // Chromium includes the preceding discretionary hyphen as
+          // an extra rect for the first letter of the following line.
+          const after = letters[i - 1] === '\u00ad';
+          put(shownAs.length === letters.length ? shownAs[i] : g, el, after ? b[b.length - 1] : b[0], after);
         });
       }
       if (any) texts.push(node);
@@ -285,18 +301,21 @@ const deckMeasureJS = `(() => {
     if (!pieces.every((p) => shown(p, owner))) return;
     const align = { left: 'l', start: 'l', center: 'ctr', right: 'r', end: 'r' }[os.textAlign] || 'l';
     const same = (list, by) => Math.max(...list) - Math.min(...list) <= by;
-    const pitches = pieces.slice(1).map((p, i) => p.top - pieces[i].top);
+    // Measure the line height across an empty line, too. Treating a double break as one line
+    // doubles its pitch and moves the whole text box up.
+    const pitches = pieces.slice(1).map((p, i) => (p.top - pieces[i].top) / (p.breaks || 1));
     const plain = pieces.length > 1 && pieces.every((p) => p.by === pieces[0].by) && pieces.length === pieces[pieces.length - 1].line + 1 &&
       pieces.every((p) => p.sizes.size === 1 && [...p.sizes][0] === [...pieces[0].sizes][0]) && same(pitches, 2) &&
       (align === 'ctr' ? same(pieces.map((p) => p.left + p.end), 6) : align === 'r' ? same(pieces.map((p) => p.end), 3) : same(pieces.slice(1).map((p) => p.left), 2));
     const boxes = [];
     if (plain) {
       const left = Math.min(...pieces.map((p) => p.left)), right = Math.max(...pieces.map((p) => p.end));
-      const first = pieces[0], pitch = (pieces[pieces.length - 1].top - first.top) / (pieces.length - 1);
+      const gaps = pieces.reduce((n, p) => n + p.breaks, 0);
+      const first = pieces[0], pitch = (pieces[pieces.length - 1].top - first.top) / gaps;
       boxes.push({
-        x: left, y: first.top - (pitch - (first.bottom - first.top)) / 2, w: right - left, h: pitch * pieces.length,
+        x: left, y: first.top - (pitch - (first.bottom - first.top)) / 2, w: right - left, h: pitch * (gaps + 1),
         align, lh: pitch, indent: align === 'l' ? first.left - left : 0, actor: first.actor,
-        runs: pieces.flatMap((p, i) => (i ? [{ br: true }, ...p.runs] : p.runs)),
+        runs: pieces.flatMap((p) => [...Array.from({ length: p.breaks }, () => ({ br: true })), ...p.runs]),
       });
     } else {
       for (const p of pieces) {
@@ -349,7 +368,7 @@ const deckMeasureJS = `(() => {
   for (const el of document.querySelectorAll('a[href]')) {
     const href = hrefOf(el), r = el.getBoundingClientRect();
     if (!href || linked.has(el) || hidden(el) || r.width < 2 || r.height < 2) continue;
-    links.push({ x: r.left, y: r.top, w: r.width, h: r.height, href });
+    links.push({ x: r.left, y: r.top, w: r.width, h: r.height, href, step: ` + deckMediaStep + `(el), actor: actorOf(el) });
   }
   return JSON.stringify({ blocks, links: links.slice(0, 100) });
 })()`
@@ -439,45 +458,30 @@ const deckMeasureVideos = `(async () => {
     return { x: v.l, y: v.t, w: v.r - v.l, h: v.b - v.t, radius, crop: [(v.l - c.l) / w, (v.t - c.t) / h, (c.r - v.r) / w, (c.b - v.b) / h] };
   };
   const vids = [...document.querySelectorAll('video')];
-  await Promise.all(vids.map((el) => new Promise((ok) => {
-    if (el.readyState >= 2) return ok();
-    const done = () => ok();
-    el.addEventListener('loadeddata', done, { once: true });
-    el.addEventListener('error', done, { once: true });
-    setTimeout(done, 2500);
-    try { el.load(); } catch (_) {}
-  })));
+  await ` + deckFirstFrames + `(vids);
   const out = [];
-  for (const el of vids) {
+  for (const [index, el] of vids.entries()) {
     const cs = getComputedStyle(el);
     if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0) continue;
     const seen = seenBox(el, el.videoWidth, el.videoHeight);
     if (!seen) continue;
-    let src = el.getAttribute('src') || '';
-    if (!src) {
-      const s = el.querySelector('source[src]');
-      if (s) src = s.getAttribute('src') || '';
-    }
-    if (!src && el.currentSrc) src = el.currentSrc;
+    // A media query or an unsupported codec may have ruled out the first source.
+    const src = el.currentSrc || el.getAttribute('src') || el.querySelector('source[src]')?.getAttribute('src') || '';
     let posterData = '';
     try {
       if (el.videoWidth > 0 && el.videoHeight > 0) {
         const c = document.createElement('canvas');
-        c.width = el.videoWidth;
-        c.height = el.videoHeight;
+        // Bound each fallback PNG in the JSON reply. Keep the uncropped aspect ratio.
+        const scale = Math.min(1, 1920 / Math.max(el.videoWidth, el.videoHeight));
+        c.width = Math.max(1, Math.round(el.videoWidth * scale));
+        c.height = Math.max(1, Math.round(el.videoHeight * scale));
         c.getContext('2d').drawImage(el, 0, 0, c.width, c.height);
         posterData = c.toDataURL('image/png');
       }
     } catch (_) {}
-    let step = 0;
-    for (let n = el; n && n.nodeType === 1; n = n.parentElement) {
-      if (n.hasAttribute('data-step')) {
-        const v = parseInt(n.getAttribute('data-step'), 10);
-        if (v > 0 && v <= 200) { step = v; break; }
-      }
-    }
+    const step = ` + deckMediaStep + `(el);
     out.push({
-      ...seen, index: vids.indexOf(el), vw: el.videoWidth, vh: el.videoHeight,
+      ...seen, index, vw: el.videoWidth, vh: el.videoHeight,
       src, poster: el.getAttribute('poster') || '', posterData,
       autoplay: el.hasAttribute('autoplay'),
       loop: el.hasAttribute('loop'),
@@ -528,13 +532,7 @@ const deckMeasureAnimImages = `(() => {
     if (!/\.(gif|webp)(?:[?#]|$)/i.test(src)) continue;
     const seen = seenBox(el, el.naturalWidth, el.naturalHeight);
     if (!seen) continue;
-    let step = 0;
-    for (let n = el; n && n.nodeType === 1; n = n.parentElement) {
-      if (n.hasAttribute('data-step')) {
-        const v = parseInt(n.getAttribute('data-step'), 10);
-        if (v > 0 && v <= 200) { step = v; break; }
-      }
-    }
+    const step = ` + deckMediaStep + `(el);
     el.setAttribute('data-tk-anim-idx', String(idx));
     out.push({ ...seen, src, alt: el.getAttribute('alt') || '', step, actor: el.closest('[data-tk-actor]') ? Number(el.closest('[data-tk-actor]').getAttribute('data-tk-actor')) : -1 });
     idx++;
@@ -544,7 +542,7 @@ const deckMeasureAnimImages = `(() => {
 
 // deckSlideTransition reads optional data-transition from the slide's DOM.
 const deckSlideTransition = `(() => {
-  const el = document.querySelector('[data-transition]');
+  const el = document.querySelector('#dc-root [data-transition]') || document.querySelector('[data-transition]');
   return el ? (el.getAttribute('data-transition') || '').trim().toLowerCase() : '';
 })()`
 
@@ -721,7 +719,7 @@ func pointInAnyVideo(x, y float64, vids []pptxVideo, scale float64) bool {
 }
 
 func runDeckPPTX(ctx context.Context, run DeckExportRun) error {
-	slides, err := run.L.deckSlides(run.Artifact)
+	slides, err := run.L.runSlides(run)
 	if err != nil {
 		return err
 	}
@@ -834,11 +832,11 @@ func runDeckPPTX(ctx context.Context, run DeckExportRun) error {
 			return step, nil
 		}
 		// ofStep is the click that a data-step of the board is.
-		ofStep := func(v int) int { return slices.Index(steps, v) + 1 }
+		ofStep := func(v int) int { return min(slices.Index(steps, v)+1, pptxStagesMax) }
 		animClips := motion.clips
 		for i, c := range animClips {
 			if i < len(inside) {
-				animClips[i].Step, animClips[i].Enter = come(inside[i], 0, [4]float64{c.X / k, c.Y / k, c.W / k, c.H / k})
+				animClips[i].Step, animClips[i].Enter = come(inside[i], c.Step, [4]float64{c.X / k, c.Y / k, c.W / k, c.H / k})
 			}
 		}
 		ps.Videos = append(ps.Videos, animClips...)
@@ -899,8 +897,9 @@ func runDeckPPTX(ctx context.Context, run DeckExportRun) error {
 		var measured struct {
 			Blocks []deckBlock `json:"blocks"`
 			Links  []struct {
-				X, Y, W, H float64
-				Href       string
+				X, Y, W, H  float64
+				Href        string
+				Step, Actor int
 			} `json:"links"`
 		}
 		if err := json.Unmarshal([]byte(raw), &measured); err != nil {
@@ -917,12 +916,13 @@ func runDeckPPTX(ctx context.Context, run DeckExportRun) error {
 		}
 		for _, l := range measured.Links {
 			if href := hrefOf(l.Href); href != "" {
-				ps.Links = append(ps.Links, pptxLink{X: l.X * k, Y: l.Y * k, W: l.W * k, H: l.H * k, Href: href})
+				step, enter := come(l.Actor, ofStep(l.Step), [4]float64{l.X, l.Y, l.W, l.H})
+				ps.Links = append(ps.Links, pptxLink{X: l.X * k, Y: l.Y * k, W: l.W * k, H: l.H * k, Href: href, Step: step, Enter: enter})
 			}
 		}
 
 		// 7. The picture under the slide, with what comes in and changes cut out of it.
-		taken, err := tab.takeApart(motion, there, min(len(steps), pptxStagesMax), sl, k, boardW, boardH)
+		taken, err := tab.takeApart(motion, there, len(steps), sl, k, boardW, boardH)
 		if err != nil {
 			return fmt.Errorf("%s: %w", sl.Title, err)
 		}

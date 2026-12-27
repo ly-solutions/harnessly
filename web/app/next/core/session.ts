@@ -31,7 +31,13 @@ import { opsStore } from '@/next/stores/ops';
 import { defaultCwdStore, projectsStore } from '@/next/stores/projects';
 import { resetProfileSidebar } from '@/next/stores/profile-sidebar';
 import { resetCentral } from '@/next/stores/central';
-import { automationIntents, newChatMachineStore } from '@/next/stores/new-chat';
+import {
+  automationIntents,
+  newChatChoiceStore,
+  newChatMachineStore,
+  newChatProjectStore,
+} from '@/next/stores/new-chat';
+import { mentionsStore } from '@/next/stores/mentions';
 import { forgetReads } from '@/next/stores/kept-reads';
 
 const clear = <K, V>(s: KeyedStore<K, V>) => {
@@ -61,6 +67,7 @@ export function clearPersonData(): void {
       convMessagesStore,
       opsStore,
       draftsStore,
+      mentionsStore,
       automationIntents,
       draftBaseStore,
     ] as KeyedStore<unknown, unknown>[]) {
@@ -69,14 +76,18 @@ export function clearPersonData(): void {
     machineOrderStore.set(null);
     activeMachineStore.set(null);
     homeMachineStore.set(null);
+    newChatMachineStore.set(null);
+    newChatChoiceStore.set(null);
+    newChatProjectStore.set(null);
     meStore.set({ k: 'loading' });
+    resetResumes();
+    resetLinkGrace();
+    resetCache();
+    resetProfileSidebar();
+    resetCentral();
+    forgetReads();
   });
+  // Forgetting cached reads can dirty stores too. Deliver the entire reset
+  // before the next identity subscribes, even if the old tab lost its frame.
   flush();
-  resetResumes();
-  resetLinkGrace();
-  resetCache();
-  resetProfileSidebar();
-  resetCentral();
-  forgetReads();
-  newChatMachineStore.set(null);
 }

@@ -816,6 +816,7 @@ func reach(ctx context.Context, url string) error {
 		return a.err
 	}
 	reachCache.Unlock()
+	caller := ctx
 	ctx, cancel := context.WithTimeout(ctx, reachTimeout)
 	defer cancel()
 	err := func() error {
@@ -837,9 +838,12 @@ func reach(ctx context.Context, url string) error {
 		}
 		return nil
 	}()
-	reachCache.Lock()
-	reachCache.m[url] = reachAnswer{err, time.Now()}
-	reachCache.Unlock()
+	// A page that closed meanwhile says nothing about the host.
+	if caller.Err() == nil {
+		reachCache.Lock()
+		reachCache.m[url] = reachAnswer{err, time.Now()}
+		reachCache.Unlock()
+	}
 	return err
 }
 

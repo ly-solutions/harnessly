@@ -17,14 +17,6 @@ var sessionID = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-
 // session id from walking out of the folder.
 func ValidSessionID(id string) bool { return sessionID.MatchString(id) }
 
-// SessionIDOfTranscript is the session id a transcript path names, or "".
-func SessionIDOfTranscript(path string) string {
-	if base := strings.TrimSuffix(filepath.Base(path), ".jsonl"); ValidSessionID(base) {
-		return base
-	}
-	return ""
-}
-
 // Stats is session-stats/<id>.json: the statusline figures of one session, merged field by field.
 type Stats struct {
 	Dir   string

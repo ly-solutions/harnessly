@@ -22,6 +22,7 @@ const LABELS: readonly { id: string; section: SettingsSection; label: string }[]
   { id: 'enter', section: 'look', label: 'next.settings.general.enter' },
   { id: 'dayStart', section: 'models', label: 'next.settings.general.dayStart' },
   { id: 'idleStop', section: 'hosts', label: 'next.settings.general.idleStop' },
+  { id: 'dataSaver', section: 'look', label: 'next.settings.general.dataSaver' },
   { id: 'topTabs', section: 'look', label: 'next.settings.general.topTabs' },
   { id: 'paneAuto', section: 'look', label: 'next.settings.general.paneAuto' },
   { id: 'feed', section: 'look', label: 'next.settings.general.feed' },

@@ -248,7 +248,7 @@ const Form = ({
       : []),
     { id: null as string | null, label: 'Не указан' },
   ];
-  const hasAdvanced = ownerItems.length > 2 || (canOrgScope ? tenants.length > 1 : tenants.length > 1);
+  const hasAdvanced = ownerItems.length > 2 || tenants.length > 1;
 
   return (
     <form onSubmit={(e) => void submit(e)}>
@@ -330,7 +330,7 @@ const Form = ({
                 <Seg label="Владелец" items={ownerItems} value={owner} onPick={setOwner} wrap />
               </div>
             )}
-            {(canOrgScope ? tenants.length > 1 : tenants.length > 1) && (
+            {tenants.length > 1 && (
               <div>
                 <div className="mut2 sm" style={{ marginBottom: 6 }}>
                   Где доступен
@@ -413,6 +413,12 @@ const Screen = () => {
   const { data, error, reload } = useLoad((a) => a.accounts(), [], 'accounts');
   const url = useUrl(CARDS);
   const [saved, setSaved] = useState<Record<string, Account>>({});
+  // A list read again is newer than what was saved here before it.
+  const [savedOver, setSavedOver] = useState(data);
+  if (savedOver !== data) {
+    setSavedOver(data);
+    setSaved({});
+  }
   const [notice, setNotice] = useState<string | null>(null);
   const [quickBusy, setQuickBusy] = useState<string | null>(null);
   const canManage = shell.viewer.role === 'admin';

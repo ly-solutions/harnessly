@@ -5,7 +5,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 )
 
 func TestNeedsEditor(t *testing.T) {
@@ -52,30 +51,6 @@ func TestMayDeliverQueue(t *testing.T) {
 	for _, s := range []string{StateIdle, StateBusy, StateInactive, StateReadyForReview} {
 		if MayDeliverQueue(s, true) {
 			t.Errorf("%s takes the queue during a launch", s)
-		}
-	}
-}
-
-func TestLaunchPhase(t *testing.T) {
-	cases := []struct {
-		elapsed              time.Duration
-		running, seen, ready bool
-		want                 string
-	}{
-		{2 * time.Second, true, true, false, PhaseStarting},
-		{LaunchTimeout - time.Millisecond, true, true, false, PhaseStarting},
-		{2 * time.Second, true, true, true, PhaseReady},
-		{LaunchTimeout * 2, true, true, true, PhaseReady},
-		{2 * time.Second, false, true, true, PhaseFailed},
-		{LaunchNoProcess - time.Millisecond, false, false, false, PhaseStarting},
-		{LaunchNoProcess, false, false, false, PhaseFailed},
-		{LaunchTimeout, true, true, false, PhaseFailed},
-		{500 * time.Millisecond, false, false, true, PhaseStarting},
-		{LaunchNoProcess, false, false, true, PhaseFailed},
-	}
-	for i, c := range cases {
-		if got := LaunchPhase(c.elapsed, c.running, c.seen, c.ready); got != c.want {
-			t.Errorf("%d: %s", i, got)
 		}
 	}
 }

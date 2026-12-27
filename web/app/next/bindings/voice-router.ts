@@ -336,8 +336,37 @@ const chatOf = (id: string | undefined) => conversationsByActivity().find((c) =>
 
 const titleOf = (c: Conversation | null) => c?.title || t('next.voice.cards.untitled');
 const short = (text: string, n = 48) => (text.length > n ? `${text.slice(0, n - 1).trimEnd()}…` : text);
-const PAGE_NAME = (page: string | undefined) =>
-  PAGES.find(([id]) => id === page)?.[1].split(' / ')[0] ?? page ?? '';
+// The words above are for the model; the person reads the interface's own.
+const pageName = (page: string | undefined): string => {
+  switch (page) {
+    case 'home':
+      return t('next.appmain.newChat');
+    case 'settings':
+      return t('next.settings.title');
+    case 'tasks':
+      return t('next.sidebar.tasks');
+    case 'apps':
+      return t('next.sidebar.apps');
+    case 'designly':
+      return t('next.sidebar.designly');
+    case 'manage':
+      return t('next.sidebar.manage');
+    case 'stats':
+      return t('next.sidebar.stats');
+    case 'efficiency':
+      return t('next.sidebar.efficiency');
+    case 'review':
+      return t('next.review.tab');
+    case 'help':
+      return t('next.sidebar.help');
+    default:
+      return page ?? '';
+  }
+};
+const sectionName = (section: string): string => {
+  const known = SETTINGS_SECTIONS.find((s) => s === section);
+  return known ? t(`next.settings.section.${known}`) : section;
+};
 
 const runAction = async (a: IRouteAction, h: IPlanHands): Promise<boolean> => {
   switch (a.do) {
@@ -453,8 +482,8 @@ const runAction = async (a: IRouteAction, h: IPlanHands): Promise<boolean> => {
         t('next.voice.acts.open', {
           name:
             a.page === 'settings' && a.section
-              ? `${PAGE_NAME('settings')} · ${SECTION_LABEL[a.section as SettingsSection] ?? a.section}`
-              : PAGE_NAME(a.page),
+              ? `${pageName('settings')} · ${sectionName(a.section)}`
+              : pageName(a.page),
         }),
       );
       return true;

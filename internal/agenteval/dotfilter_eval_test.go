@@ -5,9 +5,10 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -226,11 +227,7 @@ func TestDotFilterScenarios(t *testing.T) {
 				fmt.Fprintf(&report, "  unavailable %s %s run %d\n", v.Scenario, v.Event.Ext, i/len(set)+1)
 			}
 		}
-		names := make([]string, 0, len(byScenario))
-		for k := range byScenario {
-			names = append(names, k)
-		}
-		sort.Strings(names)
+		names := slices.Sorted(maps.Keys(byScenario))
 		total := 0
 		fmt.Fprintf(&report, "\n%s (%s think=%v, prompt %s, k=%d): $%.4f, errors %d, right per run %v of %d\n",
 			name, cfg.model, cfg.think, dotsignal.PromptVersion(), k, cost, failed, runs, len(set))

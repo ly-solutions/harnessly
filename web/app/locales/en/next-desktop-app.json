@@ -48,5 +48,7 @@
   "next.settings.desktop.computerHint": "Agents of your chats can see the windows of this computer's apps and act in them, in the background, while you keep working. Terminals, password managers, system settings and Harnessly itself stay out of reach; sending, deleting or paying waits for your click here. A frame around the screen shows the agent at work; Esc twice stops everything.",
   "next.settings.desktop.computerFailed": "Control of this computer did not start: {error}",
   "next.settings.desktop.computerOn": "On",
-  "next.settings.desktop.computerOff": "Off"
+  "next.settings.desktop.computerOff": "Off",
+  "next.desktop.workspaces": "Workspaces · {name}",
+  "next.desktop.workspacesFailed": "The list of workspaces did not open."
 }

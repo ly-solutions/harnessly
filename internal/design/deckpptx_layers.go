@@ -300,8 +300,13 @@ func (t *deckTab) takeApart(m deckMotion, there []bool, steps int, sl deckSlideS
 		return put(cut, at, name, step, e, false)
 	}
 	var before *img.RGBA
-	for n := range steps + 1 {
-		if _, err := t.step(n, true); err != nil {
+	for n := range min(steps, pptxStagesMax) + 1 {
+		// Overflow shares the last click. Take the final state so those layers aren't dropped.
+		at := n
+		if n == pptxStagesMax {
+			at = steps
+		}
+		if _, err := t.step(at, true); err != nil {
 			return out, err
 		}
 		if _, err := t.eval(fmt.Sprintf(deckHide, "[]")); err != nil {

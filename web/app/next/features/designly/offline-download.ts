@@ -1,3 +1,4 @@
+import { savingData } from '@/next/core/net/data-saver';
 import { copyWriter, offlineBase } from '@/next/offline/client';
 import { boundedBlob } from '@/next/offline/file';
 import { limit, owner, shelf, type Copy } from '@/next/offline/storage';
@@ -38,6 +39,7 @@ async function save(machine: MachineId, artifact: string, title: string, revisio
 }
 export function preloadDesign(machine: MachineId, artifact: string, title: string, revision: number) {
   if (
+    savingData() ||
     !navigator.onLine ||
     document.hidden ||
     !navigator.locks ||

@@ -86,35 +86,25 @@ const providerOf = (account: ConnectionAccount) => {
   return label(`source.${account.source}`);
 };
 
-const groupOf = (account: ConnectionAccount): string => {
-  const raw = `${account.provider} ${account.name} ${account.host}`.toLowerCase();
+type AccountGroup = 'work' | 'comm' | 'data' | 'infra' | 'tools' | 'cli';
+
+/** By the service's own words, whole ones: the host says nothing (localhost is not a calendar). */
+const groupOf = (account: ConnectionAccount): AccountGroup => {
+  const raw = `${account.provider} ${account.name}`.toLowerCase();
   if (
     account.source === 'native' ||
-    /youtrack|gitlab|github|jira|linear|bitbucket|sentry|docs|confluence|notion/.test(raw)
-  ) {
-    return 'Задачи и код';
-  }
-  if (/telegram|slack|mail|gmail|cal|crm|twenty|hubspot|discord|whatsapp|wallet/.test(raw)) {
-    return 'Общение и сервисы';
-  }
-  if (/posthog|grafana|lake|trino|logs|elastic|postgres|clickhouse|metabase|analytics/.test(raw)) {
-    return 'Данные и аналитика';
-  }
-  if (/radar|k8s|kube|docker|cloud|vercel|ssh|server/.test(raw)) {
-    return 'Инфраструктура';
-  }
-  if (account.source === 'cli') return 'CLI на машине';
-  return 'MCP и API';
+    /\b(youtrack|gitlab|github|jira|linear|bitbucket|sentry|docs|confluence|notion)\b/.test(raw)
+  )
+    return 'work';
+  if (/\b(telegram|slack|mail|gmail|cal|calendar|crm|twenty|hubspot|discord|whatsapp|wallet)\b/.test(raw))
+    return 'comm';
+  if (/\b(posthog|grafana|trino|logs|elastic\w*|postgres\w*|clickhouse|metabase|analytics)\b/.test(raw))
+    return 'data';
+  if (/\b(radar|k8s|kube\w*|docker|vercel|ssh)\b/.test(raw)) return 'infra';
+  return account.source === 'cli' ? 'cli' : 'tools';
 };
 
-const GROUP_ORDER = [
-  'Задачи и код',
-  'Общение и сервисы',
-  'Данные и аналитика',
-  'Инфраструктура',
-  'MCP и API',
-  'CLI на машине',
-] as const;
+const GROUP_ORDER: readonly AccountGroup[] = ['work', 'comm', 'data', 'infra', 'tools', 'cli'];
 
 const Grants = ({ grants }: { grants: AccountGrants }) => {
   if (grants.kind === 'scopes') {
@@ -244,24 +234,17 @@ const AccountScreen = ({
   );
 
   const groups = useMemo(() => {
-    const byName = new Map<string, ConnectionAccount[]>();
+    const byGroup = new Map<AccountGroup, ConnectionAccount[]>();
     for (const acc of visible) {
       const g = groupOf(acc);
-      const list = byName.get(g) ?? [];
+      const list = byGroup.get(g) ?? [];
       list.push(acc);
-      byName.set(g, list);
+      byGroup.set(g, list);
     }
-    const ordered: { title: string; items: ConnectionAccount[] }[] = [];
-    for (const title of GROUP_ORDER) {
-      const items = byName.get(title);
-      if (items && items.length > 0) ordered.push({ title, items });
-    }
-    for (const [title, items] of byName) {
-      if (!GROUP_ORDER.includes(title as (typeof GROUP_ORDER)[number]) && items.length > 0) {
-        ordered.push({ title, items });
-      }
-    }
-    return ordered;
+    return GROUP_ORDER.flatMap((id) => {
+      const items = byGroup.get(id);
+      return items ? [{ title: t(`next.connections.accounts.group.${id}`), items }] : [];
+    });
   }, [visible]);
 
   const pickedAccount = picked ? (accounts.find((a) => accountKey(a) === picked) ?? null) : null;

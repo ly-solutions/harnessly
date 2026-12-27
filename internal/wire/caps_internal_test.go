@@ -195,7 +195,7 @@ func TestAppsAtGoesOnlyToAPageThatReadsIt(t *testing.T) {
 	}
 	// Every older form of the page that has the caps before this one is in the hub's list.
 	last := olderCaps[len(olderCaps)-1]
-	if !last.MachineInfo || !last.Antigravity || !last.RunsIn || !last.DesignKey || !last.ProjectRemoved || !last.NextPrompt || last.GateReasons {
+	if !last.MachineInfo || !last.Antigravity || !last.RunsIn || !last.DesignKey || !last.ProjectRemoved || !last.NextPrompt || !last.GateReasons || !last.ModelSwitch || last.HistoryGone {
 		t.Fatalf("the newest older form: %+v", last)
 	}
 	b, err := Marshal(EvFrame{Ch: ChannelMachine, Seq: 1, E: old})
@@ -329,7 +329,17 @@ func TestAPageWithoutProjectRemovedGetsAnEventItReads(t *testing.T) {
 
 // A page that does not read how a gate ended without it is told what it was told before: the agent went on.
 func TestGateReasonsCap(t *testing.T) {
-	older := olderCaps[len(olderCaps)-1]
+	// Exercise the last client before gate reasons, even as later capabilities are added.
+	var older Caps
+	for _, caps := range olderCaps {
+		if caps.GateReasons {
+			break
+		}
+		older = caps
+	}
+	if !older.NextPrompt || older.GateReasons {
+		t.Fatalf("missing client immediately before gate reasons: %+v", older)
+	}
 	for _, reason := range []GateCloseReason{ClosedInTerminal, ClosedExpired} {
 		ev := GateUpdatedEv{ID: "q:toolu_1", State: GateState{K: GateStateClosed, Reason: reason}}
 		old, changed := eventFor(ev, older)

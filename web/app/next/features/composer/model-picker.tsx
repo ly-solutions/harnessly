@@ -284,6 +284,7 @@ export interface IModelPickerProps {
   busy?: boolean;
   blocked?: string | null;
   offersUltracode?: boolean;
+  effortAsked?: Effort | null;
   ultracodeAsked?: boolean | null;
   fastAsked?: boolean | null;
   permissionAsked?: PermissionMode | null;
@@ -292,6 +293,12 @@ export interface IModelPickerProps {
   mediaMachine?: MachineId | null;
   onMediaPick?: (media: ProviderMedia) => void;
   multi?: { chosen: readonly IModelChoice[]; onToggle: (choice: IModelChoice) => void };
+  inPlace?: {
+    chat: string;
+    agents: readonly IPickerAgent[];
+    disabled: boolean;
+    onConfirm: (target: IPickerAgent, model: string, effort: Effort | null) => Promise<void>;
+  };
   handoff?: {
     agents: readonly IPickerAgent[];
     onPick: (target: IPickerAgent, model: AgentModel) => void;
@@ -450,10 +457,10 @@ const LimitRingChip = ({
   const out = minLeft <= 0;
   const warn = !out && minLeft <= 10;
   const reset = top.window.resetUnknown ? '' : formatReset(top.window.resetsAt, nowSec);
-  const label = out ? (reset ? `до ${reset}` : '0%') : `${minLeft}%`;
+  const label = out ? (reset ? t('next.picker.limitsUntil', { time: reset }) : '0%') : `${minLeft}%`;
   const tipParts = windows.map((w) => `${windowName(w.kind)}: ${left(w.window)}%`);
   const tipLabel = `${name} · ${tipParts.join(' · ')}`;
-  const updatedStr = formatTimeHHMM(updatedAt ?? nowSec);
+  const updatedStr = updatedAt === undefined ? '' : formatTimeHHMM(updatedAt);
   const footParts = [
     accountLabel,
     updatedStr ? t('next.picker.limitsUpdatedAt', { time: updatedStr }) : '',
@@ -570,6 +577,7 @@ const ModelPicker = ({
   busy,
   blocked,
   offersUltracode = true,
+  effortAsked,
   ultracodeAsked = null,
   fastAsked = null,
   permissionAsked = null,
@@ -578,6 +586,7 @@ const ModelPicker = ({
   mediaMachine,
   onMediaPick,
   multi,
+  inPlace,
   handoff = null,
   machine = null,
   accounts = null,
@@ -629,6 +638,8 @@ const ModelPicker = ({
     target: IPickerAgent;
     model: AgentModel;
     fromView: TView;
+    here: boolean;
+    effort: Effort | null;
   } | null>(null);
   const [carryMode, setCarryMode] = useState<TQuickHandoffMode>('note');
   const [switchBusy, setSwitchBusy] = useState(false);
@@ -642,13 +653,13 @@ const ModelPicker = ({
   const sliderRef = useRef<HTMLDivElement>(null);
 
   const agent = agents.find((a) => agentKey(a) === choiceAgentKey(value)) ?? agents[0];
-  const listed = useMemo(
-    () =>
-      handoff
-        ? [...agents, ...handoff.agents.filter((a) => !agents.some((own) => agentKey(own) === agentKey(a)))]
-        : agents,
-    [agents, handoff],
-  );
+  const listed = useMemo(() => {
+    const result = [...agents];
+    for (const a of [...(inPlace?.agents ?? []), ...(handoff?.agents ?? [])]) {
+      if (!result.some((own) => agentKey(own) === agentKey(a))) result.push(a);
+    }
+    return result;
+  }, [agents, inPlace, handoff]);
   const groups = useMemo(() => pickerGroups(listed, agentKey, extra ? EXTRA_KEY : null), [listed, extra]);
   const currentGroup = groupOfKey(groups, choiceAgentKey(value));
   const activeGroup: IPickerGroup | undefined =
@@ -694,7 +705,11 @@ const ModelPicker = ({
     { mode: t(`next.picker.permission.${permission}`) },
   );
 
-  const base = waitingChoice(value, { ultracodeAsked, fastAsked, permissionAsked });
+  const base = waitingChoice(effortAsked === undefined ? value : { ...value, effort: effortAsked }, {
+    ultracodeAsked,
+    fastAsked,
+    permissionAsked,
+  });
 
   const along = (i: number) => String(stops.length > 1 ? i / (stops.length - 1) : 0);
   useLayoutEffect(() => {
@@ -711,6 +726,7 @@ const ModelPicker = ({
   const close = () => setOpen(false);
   useOnePopover(open, close);
   const toggle = () => {
+    if (switchBusy) return;
     if (open) {
       close();
       return;
@@ -826,17 +842,28 @@ const ModelPicker = ({
   const onSliderUp = () => setEslDown(false);
 
   const crosses = (target: IPickerAgent) => locked && agentKey(target) !== choiceAgentKey(value);
+  const offersHere = (target: IPickerAgent) =>
+    !!inPlace?.agents.some(
+      (a) => a.provider === target.provider && a.profile === target.profile && a.available && a.canSwitch,
+    );
   const pick = (target: IPickerAgent, next: AgentModel, add = false) => {
-    if (handoff && crosses(target)) {
-      if (handoff.onQuickHandoff) {
-        setPendingSwitch({ target, model: next, fromView: view });
+    if (crosses(target)) {
+      const here = offersHere(target);
+      if (here || handoff?.onQuickHandoff) {
+        setPendingSwitch({
+          target,
+          model: next,
+          fromView: view,
+          here,
+          effort: withModel(value, target, next).effort,
+        });
         setCarryMode(limitOut ? 'history' : 'note');
         setSwitchErr(null);
         navigate(VIEW.switch);
         return;
       }
       close();
-      handoff.onPick(target, next);
+      handoff?.onPick(target, next);
       return;
     }
     if (frozen) return;
@@ -853,8 +880,22 @@ const ModelPicker = ({
     navigate(VIEW.main);
   };
 
+  const applyHere = async () => {
+    if (!pendingSwitch?.here || switchBusy || busy || !inPlace || inPlace.disabled) return;
+    setSwitchBusy(true);
+    setSwitchErr(null);
+    try {
+      await inPlace.onConfirm(pendingSwitch.target, pendingSwitch.model.id, pendingSwitch.effort);
+      close();
+    } catch (failure) {
+      setSwitchErr(failure instanceof Error ? failure.message : t('next.picker.failed'));
+    } finally {
+      setSwitchBusy(false);
+    }
+  };
+
   const confirmSwitch = async () => {
-    if (!pendingSwitch || !handoff?.onQuickHandoff || switchBusy) return;
+    if (!pendingSwitch || pendingSwitch.here || !handoff?.onQuickHandoff || switchBusy) return;
     const mode: TQuickHandoffMode = carryMode === 'note' && limitOut ? 'history' : carryMode;
     setSwitchBusy(true);
     setSwitchErr(null);
@@ -876,7 +917,10 @@ const ModelPicker = ({
   const more = multi ? multi.chosen.length - 1 : 0;
   const startsOn = machine?.choices.find((c) => c.id === machine.current) ?? null;
 
-  const name = [modelName(agent, value.model), agent.profile?.match(/^(gpt-)?cx-/) ? agent.name : null]
+  const name = [
+    modelName(agent, value.model),
+    agent.profile && (locked || /^(gpt-)?cx-/.test(agent.profile)) ? agent.name : null,
+  ]
     .filter(Boolean)
     .join(' · ');
   useGlide(pill, [name, effort ?? '', more, agentMark(agent), ultracode, fast].join('|'), 'width');
@@ -904,7 +948,7 @@ const ModelPicker = ({
     if (!model || model.effortUnknown) return t('next.picker.effortNotReported');
     if (stops.length === 0) return t('next.picker.effortNone');
     if (effort) return effortHint(effort);
-    if (model.defaultEffort)
+    if (model.defaultEffort && stops.includes(model.defaultEffort))
       return t('next.picker.effortProviderDefault', { level: effortLabel(model.defaultEffort) });
     return t('next.picker.effortUnknownHint');
   };
@@ -1100,7 +1144,7 @@ const ModelPicker = ({
       const target = listed.find((a) => agentKey(a) === key);
       if (locked) {
         const same = target?.models.find((m) => m.id === value.model);
-        if (target?.available && same && handoff?.onQuickHandoff) pick(target, same);
+        if (target?.available && same && (offersHere(target) || handoff?.onQuickHandoff)) pick(target, same);
         else openProviderGroup(group, key);
         return;
       }
@@ -1268,7 +1312,12 @@ const ModelPicker = ({
               />
             </span>
           )}
-          {across && (
+          {across && offersHere(target) && (
+            <span title={t('next.picker.applyTitle')} aria-label={t('next.picker.applyTitle')}>
+              <Icon name="arrow-right" size="sm" className="hx-pk__nc" />
+            </span>
+          )}
+          {across && !offersHere(target) && (
             <Tooltip
               label={`${t('next.picker.opensNewChat')} · ${t('next.picker.opensNewChatBody', {
                 from: agent.short,
@@ -1302,6 +1351,7 @@ const ModelPicker = ({
         className="hx-model hx-tipped"
         data-ultracode={ultracode || undefined}
         aria-expanded={open}
+        title={locked ? [agent.provider, agent.profile, name].filter(Boolean).join(' · ') : undefined}
         aria-haspopup="dialog"
         aria-busy={busy || undefined}
         onClick={toggle}
@@ -2339,7 +2389,7 @@ const ModelPicker = ({
                   >
                     <Icon name="chevron-left" size="sm" />
                   </button>
-                  <span>{t('next.picker.switchTitle')}</span>
+                  <span>{t(pendingSwitch.here ? 'next.picker.applyTitle' : 'next.picker.switchTitle')}</span>
                 </div>
                 <div className="hx-pk__swft">
                   <span className="hx-pk__swm">
@@ -2360,115 +2410,219 @@ const ModelPicker = ({
                     <span>{pendingSwitch.model.label}</span>
                   </span>
                 </div>
-                <div className="hx-pk__swwhy">
-                  {t('next.picker.switchWhy', {
-                    from: agent.short,
-                    to: pendingSwitch.target.short,
-                    model: pendingSwitch.model.label,
-                  })}
-                </div>
-                <div className="hx-pk__lbl" style={{ margin: '10px 8px 6px' }}>
-                  {t('next.picker.switchCarryLabel')}
-                </div>
-                <div
-                  className="hx-pk__cards"
-                  role="radiogroup"
-                  aria-label={t('next.picker.switchCarryLabel')}
-                >
-                  {(
-                    [
-                      {
-                        id: 'note' as const,
-                        title: t('next.picker.switchNoteTitle'),
-                        meta: '',
-                        desc: t('next.picker.switchNoteDesc', { model: name }),
-                        ok: !limitOut,
-                        why: limitOut
-                          ? limitResetStr
-                            ? t('next.picker.switchNoteNoLimitReset', {
-                                agent: agent.short,
-                                reset: limitResetStr,
-                              })
-                            : t('next.picker.switchNoteNoLimit', { agent: agent.short })
-                          : '',
-                      },
-                      {
-                        id: 'history' as const,
-                        title: t('next.picker.switchHistoryTitle'),
-                        meta: '',
-                        desc: t('next.picker.switchHistoryDesc'),
-                        ok: true,
-                        why: '',
-                      },
-                      {
-                        id: 'link' as const,
-                        title: t('next.picker.switchLinkTitle'),
-                        meta: t('next.picker.switchLinkMeta'),
-                        desc: t('next.picker.switchLinkDesc'),
-                        ok: true,
-                        why: '',
-                      },
-                    ] as const
-                  ).map((item, idx) => {
-                    const effective = carryMode === 'note' && limitOut ? 'history' : carryMode;
-                    const on = effective === item.id && item.ok;
-                    return (
+                {pendingSwitch.here ? (
+                  <>
+                    <div className="hx-pk__swwhy">
+                      {t('next.picker.applyPrivacy', {
+                        account: [
+                          pendingSwitch.target.provider,
+                          pendingSwitch.target.name,
+                          pendingSwitch.target.profile ?? t('next.picker.mainAccount'),
+                        ].join(' · '),
+                      })}
+                    </div>
+                    <div className="hx-pk__swwhy">
+                      {pendingSwitch.model.label}
+                      {pendingSwitch.model.efforts.length > 1 ? (
+                        <label
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            marginTop: 8,
+                          }}
+                        >
+                          {t('next.picker.effortLabel')}
+                          <select
+                            className="hx-pk__btn"
+                            disabled={switchBusy}
+                            value={pendingSwitch.effort ?? ''}
+                            onChange={(event) => {
+                              const effort =
+                                pendingSwitch.model.efforts.find((level) => level === event.target.value) ??
+                                null;
+                              setPendingSwitch({ ...pendingSwitch, effort });
+                              setSwitchErr(null);
+                            }}
+                          >
+                            {!pendingSwitch.effort && (
+                              <option value="">{t('next.picker.effortUnknown')}</option>
+                            )}
+                            {stopsOf(pendingSwitch.model).map((level) => (
+                              <option key={level} value={level}>
+                                {effortLabel(level)}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      ) : (
+                        pendingSwitch.effort && ' · ' + effortLabel(pendingSwitch.effort)
+                      )}
+                    </div>
+                    {(!inPlace || inPlace.disabled || !offersHere(pendingSwitch.target)) && (
+                      <div role="alert" className="hx-pk__swerr">
+                        {t('next.picker.switchUnavailable')}
+                      </div>
+                    )}
+                    <div className="hx-pk__acts" style={{ flexDirection: 'column' }}>
                       <button
-                        key={item.id}
                         type="button"
-                        role="radio"
-                        className={`hx-pk__card${on ? ' is-on' : ''}`}
-                        style={{ animationDelay: `${idx * 40}ms` }}
-                        aria-checked={on}
-                        disabled={!item.ok || switchBusy}
-                        onClick={() => setCarryMode(item.id)}
+                        className="hx-pk__btn hx-pk__btn--pri"
+                        disabled={
+                          switchBusy ||
+                          busy ||
+                          !inPlace ||
+                          inPlace.disabled ||
+                          !offersHere(pendingSwitch.target)
+                        }
+                        onClick={() => void applyHere()}
                       >
-                        <span className="hx-pk__radio" aria-hidden="true" />
-                        <span className="hx-pk__card-m">
-                          <span className="hx-pk__card-t">
-                            <span>{item.title}</span>
-                            {item.meta && <span className="hx-pk__card-meta">{item.meta}</span>}
-                          </span>
-                          <span className="hx-pk__card-d" style={{ display: 'block' }}>
-                            {item.desc}
-                          </span>
-                          {item.why && (
-                            <span className="hx-pk__card-why">
-                              <Icon name="triangle-alert" size="sm" />
-                              <span>{item.why}</span>
-                            </span>
-                          )}
-                        </span>
+                        {t(switchBusy ? 'next.picker.applyingHere' : 'next.picker.applyHere')}
                       </button>
-                    );
-                  })}
-                </div>
+                      {handoff && (
+                        <button
+                          type="button"
+                          className="hx-pk__btn"
+                          disabled={switchBusy}
+                          onClick={() => {
+                            setSwitchErr(null);
+                            if (handoff.onQuickHandoff) setPendingSwitch({ ...pendingSwitch, here: false });
+                            else {
+                              close();
+                              handoff.onPick(pendingSwitch.target, pendingSwitch.model);
+                            }
+                          }}
+                        >
+                          {t('next.picker.applyNew')}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="hx-pk__btn"
+                        disabled={switchBusy}
+                        onClick={() => navigate(pendingSwitch.fromView)}
+                      >
+                        {t('next.picker.switchCancel')}
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="hx-pk__swwhy">
+                      {offersHere(pendingSwitch.target)
+                        ? t('next.picker.applyCarry')
+                        : t('next.picker.switchWhy', {
+                            from: agent.short,
+                            to: pendingSwitch.target.short,
+                            model: pendingSwitch.model.label,
+                          })}
+                    </div>
+                    <div className="hx-pk__lbl" style={{ margin: '10px 8px 6px' }}>
+                      {t('next.picker.switchCarryLabel')}
+                    </div>
+                    <div
+                      className="hx-pk__cards"
+                      role="radiogroup"
+                      aria-label={t('next.picker.switchCarryLabel')}
+                    >
+                      {(
+                        [
+                          {
+                            id: 'note' as const,
+                            title: t('next.picker.switchNoteTitle'),
+                            meta: '',
+                            desc: t('next.picker.switchNoteDesc', { model: name }),
+                            ok: !limitOut,
+                            why: limitOut
+                              ? limitResetStr
+                                ? t('next.picker.switchNoteNoLimitReset', {
+                                    agent: agent.short,
+                                    reset: limitResetStr,
+                                  })
+                                : t('next.picker.switchNoteNoLimit', { agent: agent.short })
+                              : '',
+                          },
+                          {
+                            id: 'history' as const,
+                            title: t('next.picker.switchHistoryTitle'),
+                            meta: '',
+                            desc: t('next.picker.switchHistoryDesc'),
+                            ok: true,
+                            why: '',
+                          },
+                          {
+                            id: 'link' as const,
+                            title: t('next.picker.switchLinkTitle'),
+                            meta: t('next.picker.switchLinkMeta'),
+                            desc: t('next.picker.switchLinkDesc'),
+                            ok: true,
+                            why: '',
+                          },
+                        ] as const
+                      ).map((item, idx) => {
+                        const effective = carryMode === 'note' && limitOut ? 'history' : carryMode;
+                        const on = effective === item.id && item.ok;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            role="radio"
+                            className={`hx-pk__card${on ? ' is-on' : ''}`}
+                            style={{ animationDelay: `${idx * 40}ms` }}
+                            aria-checked={on}
+                            disabled={!item.ok || switchBusy}
+                            onClick={() => setCarryMode(item.id)}
+                          >
+                            <span className="hx-pk__radio" aria-hidden="true" />
+                            <span className="hx-pk__card-m">
+                              <span className="hx-pk__card-t">
+                                <span>{item.title}</span>
+                                {item.meta && <span className="hx-pk__card-meta">{item.meta}</span>}
+                              </span>
+                              <span className="hx-pk__card-d" style={{ display: 'block' }}>
+                                {item.desc}
+                              </span>
+                              {item.why && (
+                                <span className="hx-pk__card-why">
+                                  <Icon name="triangle-alert" size="sm" />
+                                  <span>{item.why}</span>
+                                </span>
+                              )}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
                 {switchErr && (
                   <div className="hx-pk__swerr" role="alert">
                     {switchErr}
                   </div>
                 )}
-                <div className="hx-pk__acts">
-                  <button
-                    type="button"
-                    className="hx-pk__btn"
-                    disabled={switchBusy}
-                    onClick={() => navigate(pendingSwitch.fromView)}
-                  >
-                    {t('next.picker.switchCancel')}
-                  </button>
-                  <button
-                    type="button"
-                    className="hx-pk__btn hx-pk__btn--pri"
-                    disabled={switchBusy}
-                    onClick={() => void confirmSwitch()}
-                  >
-                    <Icon name="message-square-plus" size="sm" />
-                    <span>
-                      {switchBusy ? t('next.picker.switchOpening') : t('next.picker.switchConfirm')}
-                    </span>
-                  </button>
-                </div>
+                {!pendingSwitch.here && (
+                  <div className="hx-pk__acts">
+                    <button
+                      type="button"
+                      className="hx-pk__btn"
+                      disabled={switchBusy}
+                      onClick={() => navigate(pendingSwitch.fromView)}
+                    >
+                      {t('next.picker.switchCancel')}
+                    </button>
+                    <button
+                      type="button"
+                      className="hx-pk__btn hx-pk__btn--pri"
+                      disabled={switchBusy}
+                      onClick={() => void confirmSwitch()}
+                    >
+                      <Icon name="message-square-plus" size="sm" />
+                      <span>
+                        {switchBusy ? t('next.picker.switchOpening') : t('next.picker.switchConfirm')}
+                      </span>
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>

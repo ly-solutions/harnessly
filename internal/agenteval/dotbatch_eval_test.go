@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -160,7 +162,7 @@ func TestDotBatchScenarios(t *testing.T) {
 			if len(r.bad) == 0 {
 				x[0]++
 				total++
-			} else if i < len(set) || k == 1 || true {
+			} else {
 				misses = append(misses, fmt.Sprintf("  miss %-12s %-34s %s", c.Kind, c.Name, strings.Join(r.bad, "; ")))
 			}
 			byKind[c.Kind] = x
@@ -169,12 +171,7 @@ func TestDotBatchScenarios(t *testing.T) {
 		}
 		sort.Slice(ms, func(i, j int) bool { return ms[i] < ms[j] })
 		fmt.Fprintf(&report, "\n%s (%s, k=%d): right %d/%d, $%.5f per batch, median %dms\n", name, model, k, total, len(res), cost/float64(len(res)), ms[len(ms)/2])
-		kinds := make([]string, 0, len(byKind))
-		for kd := range byKind {
-			kinds = append(kinds, kd)
-		}
-		sort.Strings(kinds)
-		for _, kd := range kinds {
+		for _, kd := range slices.Sorted(maps.Keys(byKind)) {
 			fmt.Fprintf(&report, "  %-14s %d/%d\n", kd, byKind[kd][0], byKind[kd][1])
 		}
 		sort.Strings(misses)

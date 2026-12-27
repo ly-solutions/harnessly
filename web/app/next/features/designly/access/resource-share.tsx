@@ -57,6 +57,7 @@ import type { TAccessFocus } from '@/next/routes/routes';
 import { t } from '@/next/i18n';
 import '@/next/styles/design-access.css';
 import ActionError from './action-error';
+import { writeClipboard } from '@/next/core/clipboard';
 
 const VIEW = { log: 'log', transfer: 'transfer', links: 'links', link: 'link', publish: 'publish' } as const;
 type TView = (typeof VIEW)[keyof typeof VIEW];
@@ -624,8 +625,7 @@ const Loaded = ({
   const anyoneUrl = view.general?.url ?? null;
   const copyLink = () => {
     if (anyoneUrl === null) return onCopyLink();
-    navigator.clipboard
-      ?.writeText(anyoneUrl)
+    writeClipboard(anyoneUrl)
       .then(() => toast(t('next.access.general.copied')))
       .catch((failure: Error) =>
         toast(t('next.site.copyFailed'), { tone: 'error', description: failure.message }),

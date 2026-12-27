@@ -5,6 +5,7 @@ package history
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"math"
 	"os"
 	"strconv"
@@ -171,10 +172,13 @@ type document struct {
 	Entries []Entry `json:"entries"`
 }
 
-func (s *Store) read() []Entry {
+func (s *Store) read() ([]Entry, error) {
 	raw, err := os.ReadFile(s.File)
+	if errors.Is(err, os.ErrNotExist) {
+		return []Entry{}, nil
+	}
 	if err != nil {
-		return []Entry{}
+		return []Entry{}, err
 	}
 	var parsed struct {
 		Entries []json.RawMessage `json:"entries"`
@@ -184,7 +188,7 @@ func (s *Store) read() []Entry {
 		if bak := strings.TrimSuffix(s.File, ".json"); bak != s.File {
 			_ = os.WriteFile(bak+".json.bak", raw, 0o644)
 		}
-		return []Entry{}
+		return []Entry{}, nil
 	}
 	entries := []Entry{}
 	for _, r := range parsed.Entries {
@@ -192,7 +196,7 @@ func (s *Store) read() []Entry {
 			entries = append(entries, *e)
 		}
 	}
-	return entries
+	return entries, nil
 }
 
 func (s *Store) write(entries []Entry) error {
@@ -221,32 +225,21 @@ func (s *Store) write(entries []Entry) error {
 func (s *Store) Add(e Entry) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	entries := append([]Entry{e}, s.read()...)
+	kept, err := s.read()
+	if err != nil {
+		return err // a list that could not be read is not replaced by a list of one
+	}
+	entries := append([]Entry{e}, kept...)
 	if len(entries) > MaxEntries {
 		entries = entries[:MaxEntries]
 	}
 	return s.write(entries)
 }
 
-// Dismiss marks the newest undismissed turn of the tab; nil when there is none.
-func (s *Store) Dismiss(tabID string, at float64) (*Entry, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	entries := s.read()
-	for i := range entries {
-		if entries[i].TabID == tabID && entries[i].DismissedAt == nil {
-			n := Number(at)
-			entries[i].DismissedAt = &n
-			e := entries[i]
-			return &e, s.write(entries)
-		}
-	}
-	return nil, nil
-}
-
 // All is the list, newest first.
 func (s *Store) All() []Entry {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.read()
+	entries, _ := s.read()
+	return entries
 }

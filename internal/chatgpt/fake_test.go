@@ -44,13 +44,6 @@ func (v *memVault) RevealIntegration(i, n string) (string, error) {
 	return val, nil
 }
 
-func (v *memVault) RemoveIntegration(i, n string) error {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	delete(v.m, i+"/"+n)
-	return nil
-}
-
 // fakeOpenAI is OpenAI's auth server and API, enough for the flow.
 type fakeOpenAI struct {
 	t   *testing.T

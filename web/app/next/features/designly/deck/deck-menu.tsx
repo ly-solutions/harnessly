@@ -4,12 +4,9 @@
 // build (no Chrome, no ffmpeg, nothing recorded yet) is shown disabled with the reason in place of its hint.
 import { t } from '@/next/i18n';
 import Icon from '@/next/ui/icon';
-import { toast } from '@/next/features/designly/sdk/toast';
 import { PRESENCE, type TPresenceState } from '@/next/ui/presence';
-import { deckExportHref, startDeckExport } from '@/next/features/designly/deck/api';
-import { downloadDeckFile, followDeckExport } from '@/next/features/designly/deck/exports';
+import { runDeckExport } from '@/next/features/designly/deck/exports';
 import { downloadPdf } from './download-pdf';
-import { deckToast } from '@/next/features/designly/deck/deck-toast';
 import {
   DECK_ARCHIVES,
   DECK_EXPORTS,
@@ -25,39 +22,33 @@ const ITEMS = {
     icon: 'file-text',
     name: 'next.deck.menu.pdf',
     hint: 'next.deck.menu.pdfHint',
-    toast: 'next.deck.menu.pdfToast',
   },
   pptx: {
     icon: 'layers',
     name: 'next.deck.menu.pptx',
     hint: 'next.deck.menu.pptxHint',
-    toast: 'next.deck.menu.pptxToast',
   },
   mp4: {
     icon: 'play',
     name: 'next.deck.menu.mp4',
     hint: 'next.deck.menu.mp4Hint',
-    toast: 'next.deck.toast.videoBuilding',
   },
   png: {
     icon: 'image',
     name: 'next.deck.menu.png',
     hint: 'next.deck.menu.pngHint',
-    toast: 'next.deck.menu.pngToast',
   },
   html: {
     icon: 'download',
     name: 'next.deck.menu.html',
     hint: 'next.deck.menu.htmlHint',
-    toast: 'next.deck.menu.htmlToast',
   },
   bundle: {
     icon: 'files',
     name: 'next.deck.menu.bundle',
     hint: 'next.deck.menu.bundleHint',
-    toast: 'next.deck.menu.bundleToast',
   },
-} as const satisfies Record<TDeckExport, { icon: string; name: string; hint: string; toast: string }>;
+} as const satisfies Record<TDeckExport, { icon: string; name: string; hint: string }>;
 
 /** The newest finished recording: what the MP4 is made of. */
 export const lastRecording = (deck: IDeckState): string | null =>
@@ -73,7 +64,7 @@ export const exportBlocked = (deck: IDeckState, format: TDeckExport): string | n
 };
 
 /**
- * Builds an export and follows its job (deck/exports.ts): the deck's toast says it started, a failure says why, and
+ * Builds an export and follows its job (deck/exports.ts): a toast says it started, a failure says why, and
  * the file is downloaded when it is done (for an MP4 that download is the promised notice).
  */
 export const exportDeck = async (
@@ -83,17 +74,8 @@ export const exportDeck = async (
   rec?: string,
 ): Promise<void> => {
   if (format === 'pdf') return downloadPdf(machine, artifact);
-  try {
-    const first = await startDeckExport(machine, artifact, format, rec);
-    deckToast(t(ITEMS[format].toast));
-    const job = await followDeckExport(machine, artifact, first);
-    downloadDeckFile(deckExportHref(machine, artifact, job.id));
-  } catch (failure) {
-    toast(t('next.deck.menu.failed'), {
-      tone: 'error',
-      description: failure instanceof Error ? failure.message : undefined,
-    });
-  }
+  // It has said itself why it failed.
+  await runDeckExport(machine, artifact, format, { rec, download: true }).catch(() => undefined);
 };
 
 export interface IDeckMenuProps {

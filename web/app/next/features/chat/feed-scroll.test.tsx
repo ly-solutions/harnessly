@@ -176,6 +176,23 @@ describe('the feed away from the bottom', () => {
     expect(container.querySelector('.hx-tonew')?.textContent).toBe('New message');
   });
 
+  it('distinguishes prepended history from a new reply in the same live turn', () => {
+    const live = turnItem('working', 'live', null);
+    const { scroller, show, container } = open([...history, live]);
+    readerScrollsTo(scroller, 900);
+    const down = container.querySelector('.hx-tonew')!;
+    const older = [turnItem('past', 'done', 'older'), ...history];
+    geo.height += 360;
+    show([...older, live]);
+    expect(down.textContent).toBe('Down');
+    expect(geo.top).toBe(1260);
+    show([...older, turnItem('working', 'live', 'Here is an update')]);
+    expect(down.textContent).toBe('New message');
+    expect(geo.top).toBe(1260);
+    fireEvent.click(down);
+    expect(down.getAttribute('data-new')).toBeNull();
+  });
+
   it('keeps the reading position for both queued and manual sends', () => {
     const { scroller, show } = open(history);
     const scrollTo = vi.spyOn(scroller, 'scrollTo');

@@ -2,6 +2,7 @@ package apps
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -135,11 +136,7 @@ func ReadChatStatus(path string) map[string][]string {
 // ChatStatusNotice is what the agent is told of the statuses of the chat's documents: the status, the version, and
 // what the app's rules of that status keep the agent from. names gives an app's name and workflow.
 func ChatStatusNotice(statuses map[string]ChatDocStatus, manifest func(app string) *Manifest) string {
-	keys := make([]string, 0, len(statuses))
-	for k := range statuses {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
+	keys := slices.Sorted(maps.Keys(statuses))
 	var lines []string
 	for _, k := range keys {
 		s := statuses[k]

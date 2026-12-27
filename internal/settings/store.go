@@ -9,7 +9,6 @@ import (
 	"encoding/hex"
 	"io"
 	"os"
-	"path/filepath"
 	"sync"
 	"time"
 	"unicode/utf16"
@@ -25,20 +24,9 @@ type Store struct {
 	Now        func() time.Time
 	// RandomBytes are n random bytes (crypto/rand when nil).
 	RandomBytes func(n int) []byte
-	// NewID is a sent message's id (nanoid's 21 characters when nil).
-	NewID func() string
 
-	config   sync.Mutex // the config lock: every read-change-write of the config file
-	written  string     // what this process last wrote to the config (without updatedAt): the same again is not written
-	files    sync.Mutex
-	fileLock map[string]*sync.Mutex
-	history  sync.Mutex
-	wsLocks  map[string]*wsLock
-}
-
-type wsLock struct {
-	mu    sync.Mutex
-	users int
+	config  sync.Mutex // the config lock: every read-change-write of the config file
+	written string     // what this process last wrote to the config (without updatedAt): the same again is not written
 }
 
 func (s *Store) now() time.Time {
@@ -53,18 +41,6 @@ func (s *Store) random(n int) []byte {
 		return s.RandomBytes(n)
 	}
 	return cryptoRandom(n)
-}
-
-func (s *Store) newID() string {
-	if s.NewID != nil {
-		return s.NewID()
-	}
-	const alphabet = "useandom-26T198340PX75pxJACKVERYMINDBUSHWOLF_GQZbfghjklqvwyzrict"
-	b := s.random(21)
-	for i := range b {
-		b[i] = alphabet[b[i]&63]
-	}
-	return string(b)
 }
 
 func cryptoRandom(n int) []byte {
@@ -116,39 +92,6 @@ func Spread(o *jsvalue.Object, v any) {
 }
 
 func itoa(i int) string { return jscompat.Number(float64(i)) }
-
-// lockFile serializes the writers of one file in this process.
-func (s *Store) lockFile(file string) func() {
-	s.files.Lock()
-	if s.fileLock == nil {
-		s.fileLock = map[string]*sync.Mutex{}
-	}
-	mu := s.fileLock[file]
-	if mu == nil {
-		mu = &sync.Mutex{}
-		s.fileLock[file] = mu
-	}
-	s.files.Unlock()
-	mu.Lock()
-	return mu.Unlock
-}
-
-// writeInPlace is fs.writeFile: the file truncated and written where it is (its mode kept), created with mode when new;
-// the folder is made first as the previous stores did.
-func writeInPlace(file string, data []byte, mode os.FileMode) error {
-	if err := os.MkdirAll(filepath.Dir(file), 0o777); err != nil {
-		return err
-	}
-	f, err := os.OpenFile(file, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, mode)
-	if err != nil {
-		return err
-	}
-	if _, err := f.Write(data); err != nil {
-		_ = f.Close()
-		return err
-	}
-	return f.Close()
-}
 
 // writeAtomic writes beside the file under a fixed temporary name and renames it over, as the config and the message
 // history were written.

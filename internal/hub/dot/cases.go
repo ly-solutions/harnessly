@@ -171,7 +171,32 @@ var undoColumns = map[string]bool{
 	"resolution": true, "close_reason": true, "case_id": true, "item_id": true, "parent_id": true, "watch_item_id": true,
 	"wake_at": true, "card_message_id": true, "importance": true, "waiting_on": true, "role": true, "done_at": true,
 	"at": true, "end_at": true, "title": true, "notes": true, "attention": true, "attention_why": true, "attention_until": true,
-	"disputed_with": true, "removed_at": true, "lifecycle": true, "needs_review": true, "revision": true,
+	"disputed_with": true, "removed_at": true, "lifecycle": true, "needs_review": true, "revision": true, "anchor_mark": true,
+}
+
+// repointAnchors moves the marks anchored on a mark that was replaced to the new one, and says how to undo it.
+func repointAnchors(ctx context.Context, q store.Q, userID, from, to string, now int64) ([]undoRow, error) {
+	rows, err := q.Query(ctx, `SELECT id FROM dot_case_marks WHERE anchor_mark = ? AND user_id = ?`, from, userID)
+	if err != nil {
+		return nil, err
+	}
+	var undo []undoRow
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		undo = append(undo, undoRow{Table: "dot_case_marks", ID: id, Set: map[string]any{"anchor_mark": from}})
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(undo) > 0 {
+		_, err = q.Exec(ctx, `UPDATE dot_case_marks SET anchor_mark = ?, updated_at = ? WHERE anchor_mark = ? AND user_id = ?`, to, now, from, userID)
+	}
+	return undo, err
 }
 
 func (s *Service) isCase(ctx context.Context, q store.Q, userID, caseID string) (WatchItem, error) {
@@ -1106,8 +1131,11 @@ func (s *Service) upsertMark(ctx context.Context, q store.Q, userID, caseID stri
 		if aff, _ := res.RowsAffected(); aff == 0 {
 			return CaseMark{}, false, ErrCaseChanged
 		}
-		_, _ = q.Exec(ctx, `UPDATE dot_case_marks SET anchor_mark = ?, updated_at = ? WHERE anchor_mark = ? AND user_id = ?`, m.ID, now, prev.ID, userID)
-		undo.Restore = append(undo.Restore, undoRow{Table: "dot_case_marks", ID: prev.ID, Set: map[string]any{"status": prev.Status, "superseded_by": ""}})
+		moved, err := repointAnchors(ctx, q, userID, prev.ID, m.ID, now)
+		if err != nil {
+			return CaseMark{}, false, err
+		}
+		undo.Restore = append(moved, undoRow{Table: "dot_case_marks", ID: prev.ID, Set: map[string]any{"status": prev.Status, "superseded_by": ""}})
 		entry.Summary = "отметка перенесена: " + describeMark(*prev, s.d.Now()) + " → " + describeMark(m, s.d.Now())
 	}
 	if _, err := s.appendCaseLog(ctx, q, userID, caseID, entry, undo); err != nil {
@@ -1191,28 +1219,39 @@ func (s *Service) MoveMark(ctx context.Context, userID, oldMarkID string, replac
 			m.Status, "", m.WatcherID, m.CreatedBy, m.ReachedAt, m.DoneAt, m.SeriesID, m.EpisodeID, m.Revision, 0, m.Stakes, m.Effort, m.CreatedAt, m.UpdatedAt); err != nil {
 			return err
 		}
-		// Re-point dependent conditional marks anchored on prev to the moved mark.
-		_, _ = q.Exec(ctx, `UPDATE dot_case_marks SET anchor_mark = ?, updated_at = ? WHERE anchor_mark = ? AND user_id = ?`, m.ID, now, prev.ID, userID)
+		// Dependent conditional marks anchored on prev go with the moved mark.
+		moved, err := repointAnchors(ctx, q, userID, prev.ID, m.ID, now)
+		if err != nil {
+			return err
+		}
 		undo := &undoOp{
 			Delete:  []undoRow{{Table: "dot_case_marks", ID: m.ID}},
-			Restore: []undoRow{{Table: "dot_case_marks", ID: prev.ID, Set: map[string]any{"status": prev.Status, "superseded_by": ""}}},
+			Restore: append(moved, undoRow{Table: "dot_case_marks", ID: prev.ID, Set: map[string]any{"status": prev.Status, "superseded_by": ""}}),
 		}
 		if cascadeReview {
 			rows, err := q.Query(ctx, `SELECT id FROM dot_case_marks WHERE case_id = ? AND user_id = ? AND id NOT IN (?, ?) AND status IN (?, ?)`,
 				prev.CaseID, userID, prev.ID, m.ID, MarkFuture, MarkReached)
-			if err == nil {
-				var depIDs []string
-				for rows.Next() {
-					var id string
-					if rows.Scan(&id) == nil {
-						depIDs = append(depIDs, id)
-					}
+			if err != nil {
+				return err
+			}
+			var depIDs []string
+			for rows.Next() {
+				var id string
+				if err := rows.Scan(&id); err != nil {
+					rows.Close()
+					return err
 				}
-				rows.Close()
-				for _, did := range depIDs {
-					_, _ = q.Exec(ctx, `UPDATE dot_case_marks SET needs_review = 1, updated_at = ? WHERE id = ?`, now, did)
-					undo.Restore = append(undo.Restore, undoRow{Table: "dot_case_marks", ID: did, Set: map[string]any{"needs_review": 0}})
+				depIDs = append(depIDs, id)
+			}
+			rows.Close()
+			if err := rows.Err(); err != nil {
+				return err
+			}
+			for _, did := range depIDs {
+				if _, err := q.Exec(ctx, `UPDATE dot_case_marks SET needs_review = 1, updated_at = ? WHERE id = ?`, now, did); err != nil {
+					return err
 				}
+				undo.Restore = append(undo.Restore, undoRow{Table: "dot_case_marks", ID: did, Set: map[string]any{"needs_review": 0}})
 			}
 		}
 		entry := CaseLogEntry{
@@ -1368,13 +1407,13 @@ func (s *Service) refreshCaseAlarm(ctx context.Context, userID, caseID string) {
 	if wake > 0 && status == StatusFired {
 		status = StatusActive
 	}
-	_, _ = s.d.DB.Exec(ctx, `UPDATE dot_case_state SET alarm_at = ? WHERE case_id = ?`, alarm, caseID)
+	s.noted(s.d.DB.Exec(ctx, `UPDATE dot_case_state SET alarm_at = ? WHERE case_id = ?`, alarm, caseID))
 	if wake == c.WakeAt && status == c.Status {
 		return
 	}
 	// A concurrent close, dismissal or snooze owns the newer state.
-	_, _ = s.d.DB.Exec(ctx, `UPDATE dot_watch_items SET wake_at = ?, status = ?, updated_at = ?
-		WHERE id = ? AND user_id = ? AND status = ? AND wake_at = ?`, wake, status, now, caseID, userID, c.Status, c.WakeAt)
+	s.noted(s.d.DB.Exec(ctx, `UPDATE dot_watch_items SET wake_at = ?, status = ?, updated_at = ?
+		WHERE id = ? AND user_id = ? AND status = ? AND wake_at = ?`, wake, status, now, caseID, userID, c.Status, c.WakeAt))
 }
 
 // TickCaseMarks moves marks whose time passed to «reached» (an overdue deadline, an expired wait, a past event) and
@@ -1415,8 +1454,8 @@ func (s *Service) TickCaseMarks(ctx context.Context) error {
 		case MarkDeadline:
 			summary = "срок прошёл: " + describeMark(m, now)
 		}
-		_, _ = s.appendCaseLog(ctx, s.d.DB, m.UserID, m.CaseID, CaseLogEntry{Kind: "mark", Summary: summary,
-			Ref: m.ID}, &undoOp{Restore: []undoRow{{Table: "dot_case_marks", ID: m.ID, Set: map[string]any{"status": MarkFuture}}}})
+		s.noted(s.appendCaseLog(ctx, s.d.DB, m.UserID, m.CaseID, CaseLogEntry{Kind: "mark", Summary: summary,
+			Ref: m.ID}, &undoOp{Restore: []undoRow{{Table: "dot_case_marks", ID: m.ID, Set: map[string]any{"status": MarkFuture}}}}))
 	}
 	return nil
 }
@@ -1472,7 +1511,7 @@ func (s *Service) afterMarkWritten(ctx context.Context, userID string, m CaseMar
 		}
 		return
 	}
-	_, _ = s.d.DB.Exec(ctx, `UPDATE dot_case_marks SET watcher_id = ? WHERE id = ?`, id, m.ID)
+	s.noted(s.d.DB.Exec(ctx, `UPDATE dot_case_marks SET watcher_id = ? WHERE id = ?`, id, m.ID))
 }
 
 // caseWatchRequest is what a mark asks of a watcher; HRN-2043 maps it onto its CaseWatchSpec.

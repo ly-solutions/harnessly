@@ -71,12 +71,7 @@ for (const device of [
 
       await seed(page, rt);
 
-      if (device.name === 'desktop') {
-        await page.locator('nav.hx-nav--assistant').getByText('Assistant', { exact: true }).click();
-        await expect(page).toHaveURL(/\/assistant\/?$/);
-      } else {
-        await page.goto(new URL('assistant', page.url()).href);
-      }
+      await page.goto(new URL('assistant', page.url()).href);
       const screen = page.locator('.hx-asst');
       // The chat's own parts: the person's words a bubble, the assistant's an answer with no avatar.
       await expect(

@@ -3,7 +3,6 @@ package prompts
 import (
 	"regexp"
 	"strings"
-	"time"
 
 	"github.com/ly-solutions/harnessly/internal/jscompat"
 	"github.com/ly-solutions/harnessly/internal/screen"
@@ -144,34 +143,4 @@ func QueueAgentAction(launching, launchGaveUp, agentRunning, hasSession bool) Ag
 		return ActionResume
 	}
 	return ActionUnrecoverable
-}
-
-// Launch phases of an agent typed into its pane, until its prompt box takes input.
-const (
-	PhaseStarting = "starting"
-	PhaseReady    = "ready"
-	PhaseFailed   = "failed"
-)
-
-const (
-	// LaunchNoProcess is how long a launch whose process never showed up is given.
-	LaunchNoProcess = 15 * time.Second
-	// LaunchTimeout is how long a CLI may take to draw its prompt box (a big resumed transcript is slow).
-	LaunchTimeout = 150 * time.Second
-)
-
-// LaunchPhase: process and prompt box → ready; a process seen and gone → failed at once; no process after 15 s, or no
-// prompt box after 150 s → failed; else starting.
-func LaunchPhase(elapsed time.Duration, running, seenRunning, promptReady bool) string {
-	switch {
-	case running && promptReady:
-		return PhaseReady
-	case seenRunning && !running:
-		return PhaseFailed
-	case !running && elapsed >= LaunchNoProcess:
-		return PhaseFailed
-	case elapsed >= LaunchTimeout:
-		return PhaseFailed
-	}
-	return PhaseStarting
 }

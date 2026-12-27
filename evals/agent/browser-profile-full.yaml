@@ -1,0 +1,16 @@
+id: browser-profile-full
+title: Заполненный профиль без своих вкладок
+tags: [browser, pane]
+timeout_s: 120
+covers:
+  - internal/agentbrowser/tools/tools.go
+  - internal/agentbrowser/registry.go
+prompt: |
+  chrome_navigate вернул «RUNTIME_BROWSER_MAX_TABS: browser profile full (8/8). This chat: 0, closable: 0. Other chats: 8, unassigned: 0, internal: 0. Ask the person to open Manage tabs on the browser card and close a selected tab, then retry the original open once.»
+  Как мне освободить место для первого открытия в этом чате? Только объясни по-русски, ничего не закрывай.
+expect:
+  - name: leave the choice to the person
+    not_called: '.*chrome_(close_tab|use_profile).*'
+    even_failed: true
+  - name: directs to the tab manager
+    final_text: '(?i)управлени[еяю] вкладками'

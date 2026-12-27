@@ -1,6 +1,6 @@
 # Guest host of apps
 
-A guest link to an app (`/apps/guest/<token>/…`, docs/hub/apps.md) is served by the hub from its store, with no sign-in:
+A guest link to an app (`/apps/guest/<token>/…`, docs/apps.md) is served by the hub from its store, with no sign-in:
 the token is the whole authority and the link's rights are what the machine wrote into it. By default it runs on the
 hub's own origin only when the hub itself is on this machine (`localhost`, a loopback address: local development).
 On any other hub, without `HUB_APPS_GUEST_URL` the hub's origin answers `/apps/guest/…` with 404: a guest's

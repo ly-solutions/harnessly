@@ -102,12 +102,6 @@ const remove = (entry: ILayerEntry) => {
   }
 };
 
-/** True while `element` belongs to the top layer, so a nested child layer keeps its own keys. */
-export const isTopLayer = (element: HTMLElement | null): boolean => {
-  const top = stack[stack.length - 1];
-  return Boolean(element && top && top.element() === element);
-};
-
 /** Number of open layers. Modal layers use it to paint above everything opened before them. */
 export const openLayerCount = (): number => stack.length;
 

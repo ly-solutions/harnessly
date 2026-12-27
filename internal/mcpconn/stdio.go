@@ -17,12 +17,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -54,19 +54,19 @@ type localSpec struct {
 // key changes when anything that started the process changes: new keys restart it.
 func (sp localSpec) key() string {
 	h := sha256.New()
+	h.Write([]byte(sp.dir))
+	h.Write([]byte{0})
 	h.Write([]byte(sp.executable))
 	h.Write([]byte{0})
 	for _, c := range sp.command {
 		h.Write([]byte(c))
 		h.Write([]byte{0})
 	}
-	names := make([]string, 0, len(sp.env))
-	for k := range sp.env {
-		names = append(names, k)
-	}
-	sort.Strings(names)
-	for _, k := range names {
+	for _, k := range slices.Sorted(maps.Keys(sp.env)) {
 		h.Write([]byte(k + "=" + sp.env[k]))
+		h.Write([]byte{0})
+		// File-backed keys keep the same path after rotation.
+		h.Write([]byte(sp.keys[k]))
 		h.Write([]byte{0})
 	}
 	return hex.EncodeToString(h.Sum(nil))
@@ -198,12 +198,13 @@ func (m rpcIn) hasID() bool { return len(m.ID) > 0 && string(m.ID) != "null" }
 
 // localProc is one running server.
 type localProc struct {
-	key  string
-	keys map[string]string
-	cmd  *exec.Cmd
-	in   io.WriteCloser
-	wmu  sync.Mutex
-	next atomic.Int64
+	key      string
+	keys     map[string]string
+	cmd      *exec.Cmd
+	in       io.WriteCloser
+	wmu      sync.Mutex
+	stopOnce sync.Once
+	next     atomic.Int64
 
 	mu      sync.Mutex
 	pending map[int64]chan rpcIn
@@ -211,6 +212,8 @@ type localProc struct {
 	dead    bool
 	done    chan struct{}
 
+	// A replacement or a list_changed notification invalidates discovery.
+	toolsChanged atomic.Bool
 	// init is the server's answer to the runtime's initialize, given to every agent's initialize.
 	init json.RawMessage
 	// stderr keeps the last lines the server wrote there, for the runtime's log only: they may carry its keys.
@@ -246,15 +249,17 @@ func startLocal(ctx context.Context, sp localSpec) (*localProc, error) {
 	}
 	out, err := cmd.StdoutPipe()
 	if err != nil {
+		_ = p.in.Close()
 		return nil, err
 	}
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrUnreachable, err)
 	}
-	go p.read(out)
+	// StdoutPipe must be drained before Wait closes it. Otherwise a final
+	// reply immediately followed by exit can be lost.
 	go func() {
+		p.read(out)
 		_ = cmd.Wait()
-		p.die()
 	}()
 	res, err := p.request(ctx, "initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
 		"clientInfo": map[string]any{"name": "harnessly", "version": "1"}})
@@ -265,8 +270,16 @@ func startLocal(ctx context.Context, sp localSpec) (*localProc, error) {
 		}
 		return nil, err
 	}
+	var init struct{ ProtocolVersion string }
+	if json.Unmarshal(res, &init) != nil || init.ProtocolVersion == "" {
+		p.stop()
+		return nil, notMCP("bad local initialize result")
+	}
 	p.init = res
-	_ = p.write(map[string]any{"jsonrpc": "2.0", "method": "notifications/initialized"})
+	if err := p.write(map[string]any{"jsonrpc": "2.0", "method": "notifications/initialized"}); err != nil {
+		p.stop()
+		return nil, fmt.Errorf("%w: local handshake interrupted", ErrUnreachable)
+	}
 	return p, nil
 }
 
@@ -287,8 +300,10 @@ func (p *localProc) read(out io.Reader) {
 			// The server asks the client (sampling, roots, elicitation): we offered none of it.
 			_ = p.write(map[string]any{"jsonrpc": "2.0", "id": m.ID,
 				"error": map[string]any{"code": -32601, "message": "not supported by this client"}})
+		case m.Method == "notifications/tools/list_changed":
+			p.toolsChanged.Store(true)
 		case m.Method != "":
-			// A notification (log, progress, list_changed): agents learn the tools at their next start.
+			// Log and progress notifications do not carry replies.
 		case m.hasID():
 			var id int64
 			if json.Unmarshal(m.ID, &id) != nil {
@@ -297,6 +312,7 @@ func (p *localProc) read(out io.Reader) {
 			p.mu.Lock()
 			ch := p.pending[id]
 			delete(p.pending, id)
+			p.used = time.Now()
 			p.mu.Unlock()
 			if ch != nil {
 				ch <- m
@@ -327,16 +343,21 @@ func (p *localProc) alive() bool {
 }
 
 func (p *localProc) stop() {
-	_ = p.in.Close()
-	killProcGroup(p.cmd)
-	p.die()
+	p.stopOnce.Do(func() {
+		p.die()
+		killProcGroup(p.cmd)
+		_ = p.in.Close()
+	})
 }
 
 // stopUnused stops p unless a request waits for its answer. One that comes at the same moment is refused before it is
 // sent, never cut off after it.
-func (p *localProc) stopUnused() bool {
+func (p *localProc) stopUnused() bool { return p.stopIdle(0) }
+
+// The idle check and the reservation of the stop share send's mutex.
+func (p *localProc) stopIdle(after time.Duration) bool {
 	p.mu.Lock()
-	if len(p.pending) > 0 {
+	if len(p.pending) > 0 || (after > 0 && time.Since(p.used) < after) {
 		p.mu.Unlock()
 		return false
 	}
@@ -362,6 +383,9 @@ func (p *localProc) write(v any) error {
 
 // send writes one request with an id of the runtime's own and waits for its answer.
 func (p *localProc) send(ctx context.Context, method string, params json.RawMessage) (rpcIn, error) {
+	if err := ctx.Err(); err != nil {
+		return rpcIn{}, err
+	}
 	id := p.next.Add(1)
 	ch := make(chan rpcIn, 1)
 	p.mu.Lock()
@@ -418,38 +442,15 @@ func (p *localProc) request(ctx context.Context, method string, params any) (jso
 		_ = json.Unmarshal(m.Error, &refused)
 		return nil, refused.failure(scrubKeys(refused.Message, p.keys))
 	}
+	if len(m.Result) == 0 || string(m.Result) == "null" {
+		return nil, notMCP("local reply without a result")
+	}
 	return m.Result, nil
 }
 
 // tools is tools/list of the process, every page.
 func (p *localProc) tools(ctx context.Context) ([]Tool, error) {
-	var out []Tool
-	cursor := ""
-	for range 20 {
-		var params any
-		if cursor != "" {
-			params = map[string]any{"cursor": cursor}
-		}
-		res, err := p.request(ctx, "tools/list", params)
-		if err != nil {
-			return nil, err
-		}
-		var page struct {
-			Tools      []Tool `json:"tools"`
-			NextCursor string `json:"nextCursor"`
-		}
-		if err := json.Unmarshal(res, &page); err != nil {
-			return nil, fmt.Errorf("%w: tools/list", ErrUnreachable)
-		}
-		for _, t := range page.Tools {
-			out = append(out, Tool{Name: t.Name, Description: oneLine(t.Description)})
-		}
-		if page.NextCursor == "" {
-			break
-		}
-		cursor = page.NextCursor
-	}
-	return out, nil
+	return toolSummaries(readToolSpecs(ctx, localCaller{p}))
 }
 
 // answer is the agent's message answered by the process: the JSON to send back, nil for a notification.
@@ -479,10 +480,17 @@ func (p *localProc) answer(ctx context.Context, m rpcIn) (json.RawMessage, error
 		return reply("error", map[string]any{"code": -32000, "message": "the local server did not answer"})
 	}
 	if len(got.Error) > 0 && string(got.Error) != "null" {
-		return reply("error", got.Error)
+		// An RPC refusal can echo credentials in message or data. Keep the
+		// original code and scrub the text just as the hub does.
+		var refused rpcError
+		if json.Unmarshal(got.Error, &refused) != nil {
+			return reply("error", rpcError{Code: -32000, Message: "invalid local server error"})
+		}
+		refused.Message = oneLine(scrubKeys(refused.Message, p.keys))
+		return reply("error", refused)
 	}
-	if len(got.Result) == 0 {
-		got.Result = json.RawMessage("{}")
+	if len(got.Result) == 0 || string(got.Result) == "null" {
+		return reply("error", map[string]any{"code": -32000, "message": "the local server returned no result"})
 	}
 	return reply("result", got.Result)
 }
@@ -491,49 +499,85 @@ func (p *localProc) answer(ctx context.Context, m rpcIn) (json.RawMessage, error
 type localRunner struct {
 	mu    sync.Mutex
 	procs map[string]*localProc
-	// starting serializes the start of one server.
-	starting map[string]*sync.Mutex
+	// One handshake per server. Waiters and removal can cancel independently.
+	starting map[string]*localLaunch
 	idle     time.Duration
 }
 
-var runner = &localRunner{procs: map[string]*localProc{}, starting: map[string]*sync.Mutex{}, idle: localIdle}
-
-func (r *localRunner) startLock(id string) *sync.Mutex {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	l := r.starting[id]
-	if l == nil {
-		l = &sync.Mutex{}
-		r.starting[id] = l
-	}
-	return l
+type localLaunch struct {
+	done    chan struct{}
+	cancel  context.CancelFunc
+	dropped bool // guarded by the runner mutex
 }
 
-// get is the running process of id started as sp, starting it (again) when it is not running or sp changed.
+var runner = &localRunner{procs: map[string]*localProc{}, starting: map[string]*localLaunch{}, idle: localIdle}
+
+// get never holds the runner lock while waiting for a handshake or stopping a process.
 func (r *localRunner) get(ctx context.Context, id string, sp localSpec) (*localProc, error) {
-	l := r.startLock(id)
-	l.Lock()
-	defer l.Unlock()
-	r.mu.Lock()
-	p := r.procs[id]
-	r.mu.Unlock()
-	if p != nil && p.alive() && p.key == sp.key() {
+	key := sp.key()
+	for {
+		r.mu.Lock()
+		if err := ctx.Err(); err != nil {
+			r.mu.Unlock()
+			return nil, err
+		}
+		if active := r.starting[id]; active != nil {
+			r.mu.Unlock()
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-active.done:
+				if active.dropped {
+					return nil, ErrAccountChanged
+				}
+				continue
+			}
+		}
+		old := r.procs[id]
+		if old != nil && old.key == key {
+			old.mu.Lock()
+			alive := !old.dead
+			if alive {
+				old.used = time.Now()
+			}
+			old.mu.Unlock()
+			if alive {
+				r.mu.Unlock()
+				return old, nil
+			}
+		}
+		delete(r.procs, id)
+		startCtx, cancel := context.WithTimeout(ctx, localStart)
+		launch := &localLaunch{done: make(chan struct{}), cancel: cancel}
+		r.starting[id] = launch
+		r.mu.Unlock()
+		if old != nil {
+			old.stop()
+		}
+		p, err := startLocal(startCtx, sp)
+		r.mu.Lock()
+		if launch.dropped {
+			err = ErrAccountChanged
+		} else if err == nil {
+			err = startCtx.Err()
+		}
+		cancel()
+		if err == nil {
+			p.toolsChanged.Store(true)
+			r.procs[id] = p
+		}
+		delete(r.starting, id)
+		close(launch.done)
+		r.mu.Unlock()
+		if err != nil {
+			if p != nil {
+				p.stop()
+			}
+			return nil, err
+		}
+		go r.reap(id, p)
 		return p, nil
 	}
-	if p != nil {
-		p.stop()
-	}
-	ctx, cancel := context.WithTimeout(ctx, localStart)
-	defer cancel()
-	p, err := startLocal(ctx, sp)
-	if err != nil {
-		return nil, err
-	}
-	r.mu.Lock()
-	r.procs[id] = p
-	r.mu.Unlock()
-	go r.reap(id, p)
-	return p, nil
 }
 
 // reap stops p after it was idle long enough, and forgets it once it stops.
@@ -546,11 +590,7 @@ func (r *localRunner) reap(id string, p *localProc) {
 			r.forget(id, p)
 			return
 		case <-t.C:
-			p.mu.Lock()
-			idle := time.Since(p.used) > r.idle && len(p.pending) == 0
-			p.mu.Unlock()
-			if idle {
-				p.stop()
+			if p.stopIdle(r.idle) {
 				r.forget(id, p)
 				return
 			}
@@ -569,6 +609,10 @@ func (r *localRunner) forget(id string, p *localProc) {
 // drop stops the server of id, if it runs.
 func (r *localRunner) drop(id string) {
 	r.mu.Lock()
+	if launch := r.starting[id]; launch != nil {
+		launch.dropped = true
+		launch.cancel()
+	}
 	p := r.procs[id]
 	delete(r.procs, id)
 	r.mu.Unlock()
@@ -579,13 +623,8 @@ func (r *localRunner) drop(id string) {
 
 // dropUnused stops the server of id unless another request waits for its answer: after a request that was given up, a
 // server that hangs is started anew and one that serves another chat goes on.
-func (r *localRunner) dropUnused(id string) {
-	r.mu.Lock()
-	p := r.procs[id]
-	r.mu.Unlock()
-	if p == nil {
-		return
-	}
+func (r *localRunner) dropUnused(id string, p *localProc) {
+	// A late failure belongs to p, never to its replacement.
 	if p.stopUnused() {
 		r.forget(id, p)
 	}
@@ -764,6 +803,80 @@ func (s *Service) freshEnvOf(ctx context.Context, srv Server) (map[string]string
 	return s.localEnvOf(srv)
 }
 
+// checkLocal may reconnect once for discovery. A disabled connection can
+// still be tested in settings, but must not leave a shared process behind.
+func (s *Service) checkLocal(ctx context.Context, srv Server, env map[string]string) ([]Tool, error) {
+	if !srv.Enabled {
+		return s.inspectLocal(ctx, srv, env)
+	}
+	ctx, cancel := context.WithTimeout(ctx, localStart)
+	defer cancel()
+	spec := s.localSpecOf(srv, env)
+	for attempt := 0; ; attempt++ {
+		p, err := runner.get(ctx, srv.ID, spec)
+		if err == nil {
+			var tools []Tool
+			tools, err = p.tools(ctx)
+			if err == nil {
+				return tools, nil
+			}
+			if ctx.Err() != nil || errors.Is(err, ErrUnreachable) {
+				runner.dropUnused(srv.ID, p)
+			}
+		}
+		if attempt > 0 || ctx.Err() != nil || !errors.Is(err, ErrUnreachable) || errors.Is(err, errBroken) {
+			return nil, err
+		}
+		fresh, e := s.GetExact(srv.ID)
+		if e != nil || !sameConnection(srv, fresh) {
+			return nil, ErrAccountChanged
+		}
+	}
+}
+
+// discovered refreshes running local servers and explicitly invalidated remote
+// catalogs. Never start a process or spend a full call timeout per server.
+func (s *Service) discovered(ctx context.Context, list []Server) []Server {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	for i, srv := range list {
+		if !srv.Enabled || srv.State == StateDenied || srv.State == StateSignIn {
+			continue
+		}
+		if srv.Transport != Stdio {
+			if srv.Transport == HTTP || srv.Transport == SSE {
+				list[i] = s.refreshRemoteList(ctx, srv)
+			}
+			continue
+		}
+		runner.mu.Lock()
+		p := runner.procs[srv.ID]
+		runner.mu.Unlock()
+		if p == nil || p.cmd.Dir != filepath.Join(filepath.Dir(s.file), "mcp-local", srv.ID) || !p.toolsChanged.Swap(false) {
+			continue
+		}
+		tools, err := p.tools(ctx)
+		if err != nil || !p.alive() {
+			p.toolsChanged.Store(true)
+			list[i].Tools = nil
+			continue
+		}
+		if !slices.Equal(tools, srv.Tools) || srv.State == StateUnreachable {
+			fresh, err := s.updateCheck(ctx, srv, func(x *Server) error {
+				s.applyCheck(x, tools, nil)
+				return nil
+			})
+			if err != nil {
+				p.toolsChanged.Store(true)
+				list[i].Tools = nil
+				continue
+			}
+			list[i] = fresh
+		}
+	}
+	return list
+}
+
 // inspectLocal starts the server with env apart from the running ones, lists its tools and stops it.
 func (s *Service) inspectLocal(ctx context.Context, srv Server, env map[string]string) ([]Tool, error) {
 	ctx, cancel := context.WithTimeout(ctx, localStart)
@@ -786,14 +899,25 @@ func (s *Service) ServeLocal(ctx context.Context, id string, body []byte) ([]byt
 	if srv.Transport != Stdio {
 		return nil, fmt.Errorf("%w: not a local server", ErrBadRequest)
 	}
+	if !srv.Enabled {
+		return nil, ErrNotFound
+	}
+	if srv.State == StateSignIn || srv.State == StateDenied {
+		return nil, ErrSignInRequired
+	}
 	env, err := s.freshEnvOf(ctx, srv)
 	if err != nil {
 		return nil, err
 	}
-	p, err := runner.get(ctx, id, s.localSpecOf(srv, env))
+	p, err := runner.get(ctx, srv.ID, s.localSpecOf(srv, env))
 	if err != nil {
 		return nil, err
 	}
+	defer func() {
+		if ctx.Err() != nil {
+			runner.dropUnused(srv.ID, p)
+		}
+	}()
 	body = bytes.TrimSpace(body)
 	if len(body) > 0 && body[0] == '[' {
 		var batch []rpcIn

@@ -15,7 +15,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/nodejson"
 )
 
-// testdata/stop.json: what the previous runtime's stopper answered (testdata/gen/stop.mjs) on the same /proc with the
+// testdata/stop.json: what the previous runtime's stopper answered on the same /proc with the
 // same signals, and what its request reader made of generated bodies.
 
 type stopCase struct {

@@ -1,63 +1,4 @@
 /* «Аккаунты»: the table of accounts, the group of found ones and the register form in the drawer. */
-.hb .ac-head {
-  margin-bottom: 20px;
-}
-.hb .ac-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-}
-.hb .ac-group__t {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 8px;
-  margin: 0 0 8px;
-  font-size: var(--hx-text-sm);
-  font-weight: 600;
-}
-.hb .ac-group__t small {
-  flex-basis: 100%;
-  font-size: var(--hx-text-xs);
-  font-weight: 400;
-  color: var(--hx-fg-3);
-}
-.hb .pt-row.ac-row {
-  grid-template-columns: minmax(220px, 1.7fr) 110px minmax(140px, 1fr) 100px 120px 130px;
-}
-.hb .ac-row .ac-num {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-.hb .ac-row.mt-head > :nth-child(4),
-.hb .ac-row.mt-head > :nth-child(5) {
-  text-align: right;
-}
-.hb .ac-row .ac-who,
-.hb .ac-row .ac-pay {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  color: var(--hx-fg-2);
-}
-.hb .ac-row .ac-go {
-  display: flex;
-  justify-content: flex-end;
-  color: var(--hx-fg-3);
-}
-.hb .ac-row[data-found='1'] .hb-ic {
-  color: #c8830b;
-}
-.hb .ac-cta {
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: var(--hx-accent, #8968f4);
-  color: #fff;
-  font-size: var(--hx-text-xs);
-  font-weight: 600;
-  white-space: nowrap;
-}
 .hb .ac-notice {
   display: flex;
   align-items: center;
@@ -71,10 +12,6 @@
 }
 
 /* the drawer */
-.hb .ac .ac-line {
-  margin: 6px 0 4px;
-  font-size: var(--hx-text-sm);
-}
 .hb .ac .ac-people {
   display: flex;
   flex-wrap: wrap;
@@ -103,21 +40,6 @@
   width: 22px;
   height: 22px;
   font-size: 11px;
-}
-.hb .ac .ac-found {
-  display: flex;
-  gap: 10px;
-  margin: 0;
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: color-mix(in srgb, #c8830b 12%, transparent);
-  font-size: var(--hx-text-sm);
-  line-height: 1.45;
-}
-.hb .ac .ac-found .hx-icon {
-  flex: none;
-  margin-top: 2px;
-  color: #c8830b;
 }
 .hb .ac .ac-chips {
   display: flex;
@@ -162,44 +84,9 @@
   width: 96px;
   margin-top: 0;
 }
-.hb .ac .ac-check {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  margin-top: 10px;
-  font-size: var(--hx-text-sm);
-  color: var(--hx-fg-2);
-  cursor: pointer;
-}
-.hb .ac .ac-check input {
-  margin-top: 3px;
-}
 .hb .ac .ac-actions {
   position: sticky;
   bottom: 0;
   z-index: 1;
   background: var(--hx-bg-raised, #fff);
-}
-
-@container (max-width: 980px) {
-  .hb .pt-row.ac-row {
-    grid-template-columns: minmax(0, 1fr) 110px 120px auto;
-  }
-  .hb .ac-row > :nth-child(3),
-  .hb .ac-row > :nth-child(4) {
-    display: none;
-  }
-}
-@media (max-width: 760px) {
-  .hb .pt-row.ac-row {
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 10px;
-  }
-  .hb .ac-row > :nth-child(2),
-  .hb .ac-row > :nth-child(5) {
-    display: none;
-  }
-  .hb .ac-row.mt-head {
-    display: none;
-  }
 }

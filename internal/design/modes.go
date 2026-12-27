@@ -15,7 +15,6 @@ import (
 // owns, once at start and again as folders appear, keeps the folder shared in fact.
 
 const (
-	stickyBit       = 0o1000
 	modesWalkBudget = 50000
 	modesSettle     = 200 * time.Millisecond
 )

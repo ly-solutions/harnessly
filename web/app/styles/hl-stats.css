@@ -586,21 +586,6 @@
 }
 
 /* Entry points in the shell */
-.tw-nav-link {
-  margin-top: 2px;
-}
-.tw-nav-link svg {
-  width: 16px;
-  height: 16px;
-}
-.tw-nav-link.tw-nav-link-on {
-  background: var(--t-accent-purple-bg);
-  color: var(--t-text);
-}
-.tw-rail-btn.tw-rail-btn-on {
-  background: var(--t-accent-purple-bg);
-  color: var(--t-text);
-}
 .ts-note {
   margin: -6px 0 12px;
   color: var(--t-text-secondary);

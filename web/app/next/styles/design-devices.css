@@ -1263,11 +1263,7 @@
   font-size: 11px;
   line-height: 1.35;
 }
-@media (prefers-reduced-motion: reduce) {
-  .hx-devscale__lock--shake {
-    animation: none;
-  }
-}
+
 .hx-devscale span {
   color: var(--hx-fg-1);
   font-size: var(--hx-text-sm);
@@ -1332,7 +1328,7 @@
   margin: 2px 0 4px 18px;
   padding-left: 8px;
   border-left: 1px solid var(--hx-border);
-  animation: hx-sub-in 240ms var(--hx-ease-out) backwards;
+  animation: hx-bar-sub-in 240ms var(--hx-ease-out) backwards;
 }
 .hx-dgw {
   display: grid;

@@ -221,8 +221,3 @@
     padding-left: 16px;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .hx-nb__chev {
-    transition: none;
-  }
-}

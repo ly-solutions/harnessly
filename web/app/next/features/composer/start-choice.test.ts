@@ -69,6 +69,28 @@ describe('startChoice', () => {
     ).toMatchObject({ model: 'gpt-6', effort: 'medium' });
   });
 
+  it('restores a supported Codex model and Ultra even after CLI settings load', () => {
+    const agent: IPickerAgent = {
+      ...codex,
+      models: [model('other'), { ...model('astra'), efforts: ['medium', 'ultra'], fast: true }],
+    };
+    const last = {
+      provider: 'codex',
+      model: 'astra',
+      effort: 'ultra',
+      fast: true,
+      permission: 'ask',
+      ultracode: false,
+    } as const;
+    const settings = {
+      codex: [
+        { key: 'model', value: 'other' },
+        { key: 'effort', value: 'medium' },
+      ],
+    } as const;
+    expect(startChoice({ ready: [agent], picked: null, last, settings })).toEqual(last);
+  });
+
   it('starts on the settings default, not on the first model', () => {
     const settings = {
       ...NONE,
@@ -178,7 +200,7 @@ describe('ultracode of a new chat', () => {
     const home: IPickerAgent = { ...codex, profile: 'cx-home', name: 'Личный', short: 'Личный' };
     const ready = [codex, work, home];
     const onCodex = { provider: 'codex' as const, model: 'gpt-6', effort: 'high' as const, ultracode: false };
-    expect(startChoice({ ready, picked: null, last: onCodex, settings: NONE })?.profile).toBe('cx-work');
+    expect(startChoice({ ready, picked: null, last: onCodex, settings: NONE })?.profile).toBeUndefined();
     expect(startChoice({ ready, picked: null, last: null, settings: NONE })?.profile).toBe('cx-work');
     // Another sign-in picked last stays; a pick on this page is the person's word.
     expect(

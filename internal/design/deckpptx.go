@@ -50,6 +50,8 @@ type pptxShadow struct {
 type pptxLink struct {
 	X, Y, W, H float64
 	Href       string
+	Step       int
+	Enter      *pptxEffect
 }
 
 // pptxText is a text box: its place in the board's pixels, the text's alignment ("l", "ctr", "r", "just") and line
@@ -121,6 +123,17 @@ type pptxVideo struct {
 	DelayMs   int
 	Step      int
 	Enter     *pptxEffect
+}
+
+// pptxEmbeddedFont is one font family embedded in ppt/presentation.xml (<p:embeddedFont>).
+// Each style slot holds EOT (.fntdata) bytes ready to write into ppt/fonts/fontN.fntdata.
+type pptxEmbeddedFont struct {
+	Family     string
+	PANOSE     string // 20 hex chars (optional)
+	Regular    []byte
+	Bold       []byte
+	Italic     []byte
+	BoldItalic []byte
 }
 
 // pptxThemeSpec defines the presentation's theme colours (6-char uppercase hex) and default typeface.
@@ -284,7 +297,7 @@ func (r pptxRun) props(tag string, scale float64, lang string, linkRID string) s
 	}
 	b.WriteString(` dirty="0">`)
 	b.WriteString(`<a:solidFill><a:srgbClr val="` + strings.ToUpper(r.Color) + `">`)
-	if r.Alpha > 0 && r.Alpha < 0.995 {
+	if r.Alpha >= 0 && r.Alpha < 0.995 {
 		fmt.Fprintf(&b, `<a:alpha val="%d"/>`, int(math.Round(r.Alpha*100000)))
 	}
 	b.WriteString(`</a:srgbClr></a:solidFill>`)
@@ -434,7 +447,7 @@ func (d pptxDeck) slideXML(s pptxSlide, scale float64, cx, cy int, imgRels []str
 	// Pictures of the slide's steps and animated images, under its videos; what covers a video, over them.
 	images := func(over bool) {
 		for i, img := range s.Images {
-			if i >= len(imgRels) || img.Over != over {
+			if i >= len(imgRels) || imgRels[i] == "" || img.Over != over {
 				continue
 			}
 			shapeID := nextID
@@ -455,8 +468,8 @@ func (d pptxDeck) slideXML(s pptxSlide, scale float64, cx, cy int, imgRels []str
 
 	// Embedded videos.
 	for i, v := range s.Videos {
-		if i >= len(vidRels) {
-			break
+		if i >= len(vidRels) || vidRels[i].media == "" {
+			continue
 		}
 		shapeID := nextID
 		nextID++
@@ -473,8 +486,14 @@ func (d pptxDeck) slideXML(s pptxSlide, scale float64, cx, cy int, imgRels []str
 			shapeID, pptxEsc(name), r.video, pptxNSp14, r.media, r.poster, v.fill(),
 			emu(v.X, scale), emu(v.Y, scale), maxInt(emu(v.W, scale), 1), maxInt(emu(v.H, scale), 1), v.geometry(v.W, v.H))
 		comes(shapeID, v.Step, v.Enter, false)
-		if v.Autoplay || v.Step > 0 {
-			anims = append(anims, pptxAnimItem{shapeID: shapeID, step: v.Step, play: true, delayMs: v.DelayMs})
+		// A click reveals a player with manual controls without sending a play command.
+		if v.Autoplay {
+			// A delayed entrance must not consume the opening seconds behind an invisible shape.
+			delay := v.DelayMs
+			if v.Enter != nil && !v.Enter.Shown {
+				delay = max(delay, v.Enter.DelayMs)
+			}
+			anims = append(anims, pptxAnimItem{shapeID: shapeID, step: v.Step, play: true, delayMs: delay})
 		}
 		media = append(media, pptxMedia{shapeID: shapeID, loop: v.Loop, muted: v.Muted})
 	}
@@ -491,6 +510,7 @@ func (d pptxDeck) slideXML(s pptxSlide, scale float64, cx, cy int, imgRels []str
 			`<p:spPr><a:xfrm><a:off x="%d" y="%d"/><a:ext cx="%d" cy="%d"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>`+
 			`<a:solidFill><a:srgbClr val="FFFFFF"><a:alpha val="0"/></a:srgbClr></a:solidFill><a:ln><a:noFill/></a:ln></p:spPr></p:sp>`,
 			nextID, i+1, hlinkXML(l.Href, rid, false), emu(l.X, scale), emu(l.Y, scale), maxInt(emu(l.W, scale), 1), maxInt(emu(l.H, scale), 1))
+		comes(nextID, l.Step, l.Enter, false)
 		nextID++
 	}
 
@@ -861,7 +881,7 @@ func writePPTX(out io.Writer, d pptxDeck) error {
 		}
 
 		// Overlay images (animated GIFs).
-		var imgRels []string
+		imgRels := make([]string, len(s.Images))
 		for ii, img := range s.Images {
 			if len(img.Data) == 0 || img.Ext == "" {
 				continue
@@ -870,14 +890,14 @@ func writePPTX(out io.Writer, d pptxDeck) error {
 			rid := fmt.Sprintf("rId%d", nextRel)
 			nextRel++
 			rels = append(rels, pptxRel{ID: rid, Type: pptxRelBase + "image", Target: "../media/" + imgFile})
-			imgRels = append(imgRels, rid)
+			imgRels[ii] = rid
 			if err := put("ppt/media/"+imgFile, img.Data); err != nil {
 				return err
 			}
 		}
 
 		// Embedded videos.
-		var vidRels []pptxVideoRelIDs
+		vidRels := make([]pptxVideoRelIDs, len(s.Videos))
 		for vi, v := range s.Videos {
 			if len(v.Media) == 0 || v.Ext == "" {
 				continue
@@ -902,7 +922,7 @@ func writePPTX(out io.Writer, d pptxDeck) error {
 				pptxRel{ID: vID, Type: pptxRelBase + "video", Target: "../media/" + vidFile},
 				pptxRel{ID: mID, Type: pptxRelMedia, Target: "../media/" + vidFile},
 			)
-			vidRels = append(vidRels, pptxVideoRelIDs{poster: pID, video: vID, media: mID})
+			vidRels[vi] = pptxVideoRelIDs{poster: pID, video: vID, media: mID}
 			if err := put("ppt/media/"+vidFile, v.Media); err != nil {
 				return err
 			}

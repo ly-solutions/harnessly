@@ -23,5 +23,7 @@
   "next.chatShare.guestLink": "Guest link",
   "next.chatShare.guestCreate": "Create guest link",
   "next.chatShare.guestRevoke": "Revoke guest link",
-  "next.chatShare.activeGuests": "Your active guest snapshots"
+  "next.chatShare.activeGuests": "Your active guest snapshots",
+  "next.chatShare.activeLinks": "Links that are on",
+  "next.chatShare.turnOff": "Turn off"
 }

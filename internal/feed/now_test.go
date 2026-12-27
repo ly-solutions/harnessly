@@ -37,6 +37,23 @@ func TestNowIsWhatTheOpenTurnDoes(t *testing.T) {
 }
 
 // At most two a second, the latest one wins, the same one again goes nowhere.
+func TestNowThrottlePublishesPhaseChanges(t *testing.T) {
+	var throttle NowThrottle
+	at := time.Unix(100, 0)
+	if throttle.Offer(&wire.Now{TurnID: "x:1#0", Phase: "hooks"}, at) == nil {
+		t.Fatal("missing initial phase")
+	}
+	if throttle.Offer(&wire.Now{TurnID: "x:1#0", Phase: "hooks"}, at.Add(time.Second)) != nil {
+		t.Fatal("same phase repeated")
+	}
+	if throttle.Offer(&wire.Now{TurnID: "x:1#0", Phase: "checking"}, at.Add(2*time.Second)) == nil {
+		t.Fatal("new phase lost")
+	}
+	if throttle.Offer(&wire.Now{TurnID: "x:1#0"}, at.Add(3*time.Second)) == nil {
+		t.Fatal("old phase was left visible")
+	}
+}
+
 func TestNowThrottle(t *testing.T) {
 	var th NowThrottle
 	t0 := time.UnixMilli(1_000_000)

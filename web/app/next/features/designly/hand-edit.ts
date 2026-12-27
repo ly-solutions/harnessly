@@ -3,6 +3,7 @@
 // `tk:hand-*`). What was changed by hand is written into the board's source by the runtime's hand edit
 // (POST /design/deck/patch) in one write, which keeps a version «Manual edit».
 import { createContext } from 'react';
+import { validTextKey } from '@/next/features/designly/deck/bridge';
 import { patchDeck } from '@/next/features/designly/deck/api';
 import { readImageAct, type IImageAct } from '@/next/features/designly/image-gen/image-act';
 import type { IPicked } from '@/next/features/designly/page-bridge';
@@ -47,6 +48,7 @@ export interface IHandState {
 /** The words of a block let go of to be saved. */
 export interface ITextSave {
   tpl: number;
+  textKey?: string;
   fp: string;
   /** The element's words as they were, as the source holds them. */
   was: string;
@@ -86,9 +88,15 @@ const readState = (m: Record<string, unknown>): IHandState => ({
 });
 
 const readSave = (m: Record<string, unknown>): ITextSave | null => {
-  if (!isNumber(m.tpl) || typeof m.was !== 'string') return null;
+  if (!isNumber(m.tpl) || typeof m.was !== 'string' || !validTextKey(m.textKey)) return null;
   if (m.html !== null && !(typeof m.html === 'string' && m.html.length <= MAX_HTML)) return null;
-  return { tpl: m.tpl, fp: words(m.fp, 64), was: m.was.slice(0, MAX_HTML), html: m.html };
+  return {
+    tpl: m.tpl,
+    ...(m.textKey ? { textKey: m.textKey } : {}),
+    fp: words(m.fp, 64),
+    was: m.was.slice(0, MAX_HTML),
+    html: m.html,
+  };
 };
 
 /** A message of the board about the person's hand, checked; null for every other message. */
@@ -132,10 +140,11 @@ export const readHandMessage = (data: unknown): THandMessage | null => {
  * or the styles alone (they land by the element as it was); null where nothing is to be written.
  */
 export const patchOf = (
-  { tpl, fp, was, html }: ITextSave,
+  { tpl, textKey, fp, was, html }: ITextSave,
   style: Record<string, string> | null,
 ): TDeckPatch | null => {
-  if (html !== null) return { op: 'text', tpl, was, html, ...(style ? { style } : {}) };
+  if (html !== null)
+    return { op: 'text', tpl, ...(textKey ? { textKey } : {}), was, html, ...(style ? { style } : {}) };
   return style && fp !== '' ? { op: 'style', tpl, was: fp, style } : null;
 };
 

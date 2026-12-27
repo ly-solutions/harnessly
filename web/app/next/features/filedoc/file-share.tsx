@@ -13,6 +13,7 @@ import type { ConvId, MachineId } from '@/next/protocol/v2';
 import { Button } from '@/next/ui/button';
 import { toast } from '@/next/ui/toast';
 import { t } from '@/next/i18n';
+import { writeClipboard } from '@/next/core/clipboard';
 
 export interface IFileShareProps {
   machine: MachineId;
@@ -50,8 +51,7 @@ const Dialog = ({ machine, conv, path, open, onClose, doc, onDoc }: IDialogProps
   if (gate.state.k !== ACCESS.ready) return null;
 
   const copyLink = () => {
-    navigator.clipboard
-      ?.writeText(docAddress(doc.slug))
+    writeClipboard(docAddress(doc.slug))
       .then(() => toast(t('next.site.linkCopied')))
       .catch((failure: Error) =>
         toast(t('next.site.copyFailed'), { tone: 'error', description: failure.message }),

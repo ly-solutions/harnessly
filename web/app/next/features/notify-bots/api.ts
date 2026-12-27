@@ -29,7 +29,6 @@ export const NOTIFY_REASONS = [
   'offline',
   'disabled',
 ] as const;
-export type TNotifyReason = (typeof NOTIFY_REASONS)[number];
 
 export const BINDING_STATES = ['waiting', 'failed'] as const;
 

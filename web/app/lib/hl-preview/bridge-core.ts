@@ -1,5 +1,5 @@
 /**
- * The in-page bridge of a preview slot. The served script (bridge-script.ts) is assembled from these
+ * The in-page bridge of a preview slot. The served script is assembled from these
  * functions' source, so each one must stand alone: no imports, no module-level names, only its arguments and
  * browser globals. Functions that need others take them as `core`.
  */

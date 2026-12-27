@@ -560,7 +560,7 @@ func appRouteList(d deps, reg *apps.Registry, version string, chats appChats) []
 		}
 		warning := ""
 		if b.Dev && b.Archive == "" && apps.SignaturesRequired() {
-			warning = apps.DevUnsignedWarning
+			warning = apps.DevUnsignedWarning.String()
 			_ = reg.Journal(got.ID, apps.JournalEntry{What: "install.dev-unsigned", Class: apps.ClassHigh, OK: true, Detail: "signature not checked: " + got.Version})
 		}
 		byPolicy := !got.WaitsConsent() && got.Grant != nil && got.Grant.Policy
@@ -591,9 +591,7 @@ func appRouteList(d deps, reg *apps.Registry, version string, chats appChats) []
 			return
 		}
 		// The links to the app's views end with it, and the cluster is told.
-		if _, err := guests.RevokeApp(b.ID); err != nil {
-			agent.Log("warn", "apps: links of a removed app not ended", agent.F{K: "id", V: b.ID}, agent.F{K: "error", V: err.Error()})
-		}
+		endGuestLinks(guests, b.ID)
 		agent.Log("info", "apps: removed", agent.F{K: "id", V: b.ID})
 		secretJSON(w, http.StatusOK, map[string]any{"removed": b.ID})
 	}
@@ -630,11 +628,10 @@ func appRouteList(d deps, reg *apps.Registry, version string, chats appChats) []
 			if item.ID != b.ID {
 				continue
 			}
-			server, name, err := pkg.CanCallTool(item.Tool)
-			if err != nil {
+			if _, _, err := pkg.CanCallTool(item.Tool); err != nil {
 				break
 			}
-			result, err := apps.CallTool(r.Context(), pkg.MCP[server], name, nil)
+			result, err := callAppTool(r.Context(), d, reg, b.App, item.Tool, nil)
 			if err != nil {
 				secretJSON(w, http.StatusBadGateway, map[string]string{"error": "tool-failed"})
 				return

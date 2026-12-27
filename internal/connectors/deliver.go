@@ -135,6 +135,15 @@ func (d inboxDest) Deliver(ctx context.Context, batch []Envelope) ([]string, err
 		groups[k] = append(groups[k], e)
 	}
 	var taken []string
+	var refused *RefusedError
+	// done tells the refusals with what stopped the batch after them.
+	done := func(err error) ([]string, error) {
+		if refused == nil {
+			return taken, err
+		}
+		refused.Err = err
+		return taken, refused
+	}
 	for _, k := range order {
 		var body ingestBody
 		body.Source.Kind, body.Source.Label = k.kind, k.label
@@ -144,13 +153,13 @@ func (d inboxDest) Deliver(ctx context.Context, batch []Envelope) ([]string, err
 		raw, _ := json.Marshal(body)
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, bytes.NewReader(raw))
 		if err != nil {
-			return taken, err
+			return done(err)
 		}
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Authorization", "Bearer "+token)
 		res, err := d.client.Do(req)
 		if err != nil {
-			return taken, err
+			return done(err)
 		}
 		_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 64<<10))
 		res.Body.Close()
@@ -161,12 +170,15 @@ func (d inboxDest) Deliver(ctx context.Context, batch []Envelope) ([]string, err
 			}
 		case res.StatusCode == http.StatusBadRequest:
 			// The inbox does not take this kind (an older inbox): the envelopes are dropped for it, not retried forever.
+			if refused == nil {
+				refused = &RefusedError{Reason: "the inbox answered 400"}
+			}
 			for _, e := range groups[k] {
-				taken = append(taken, e.Fingerprint)
+				refused.Fingerprints = append(refused.Fingerprints, e.Fingerprint)
 			}
 		default:
-			return taken, fmt.Errorf("the inbox answered %d", res.StatusCode)
+			return done(fmt.Errorf("the inbox answered %d", res.StatusCode))
 		}
 	}
-	return taken, nil
+	return done(nil)
 }

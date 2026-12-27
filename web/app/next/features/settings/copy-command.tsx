@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { SetButton } from '@/next/features/settings/rows';
 import { t } from '@/next/i18n';
+import { writeClipboard } from '@/next/core/clipboard';
 
 const COPIED_MS = 1200;
 
@@ -15,7 +16,7 @@ const CopyCommand = ({ command }: { command: string }) => {
     [],
   );
   const copy = () => {
-    void navigator.clipboard.writeText(command).then(() => {
+    void writeClipboard(command).then(() => {
       setCopied(true);
       if (timer.current !== null) clearTimeout(timer.current);
       timer.current = setTimeout(() => setCopied(false), COPIED_MS);

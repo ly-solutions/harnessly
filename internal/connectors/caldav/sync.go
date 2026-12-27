@@ -6,7 +6,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -506,11 +508,7 @@ func short(s string) string {
 // diff compares the meetings of each object that moved: one calendar.changed per object and kind of change.
 func diff(old map[string][]kept, oldObjs map[string]objState, occ map[string][]kept, newObjs map[string]objState,
 	touched, exists, created map[string]bool, now time.Time, loc *time.Location, lastSync int64) []connectors.Event {
-	var objs []string
-	for obj := range touched {
-		objs = append(objs, obj)
-	}
-	sort.Strings(objs)
+	objs := slices.Sorted(maps.Keys(touched))
 	future := func(list []kept) []kept {
 		var out []kept
 		for _, k := range list {

@@ -48,5 +48,7 @@
   "next.settings.desktop.computerHint": "Агенты ваших чатов видят окна приложений этого компьютера и действуют в них в фоне, пока вы работаете. Терминалы, менеджеры паролей, системные настройки и сам Harnessly им недоступны; отправка, удаление и оплата ждут вашего щелчка здесь. Пока агент работает, по краю экрана видна рамка; два раза Esc останавливает всё.",
   "next.settings.desktop.computerFailed": "Управление компьютером не запустилось: {error}",
   "next.settings.desktop.computerOn": "Включено",
-  "next.settings.desktop.computerOff": "Выключено"
+  "next.settings.desktop.computerOff": "Выключено",
+  "next.desktop.workspaces": "Пространства · {name}",
+  "next.desktop.workspacesFailed": "Не удалось открыть список пространств."
 }

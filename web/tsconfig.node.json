@@ -21,6 +21,5 @@
     "vite.hub.config.ts",
     "playwright.config.ts",
     "e2e"
-  ],
-  "exclude": ["e2e/parity/viz/page"]
+  ]
 }

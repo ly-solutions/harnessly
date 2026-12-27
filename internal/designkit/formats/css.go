@@ -2,7 +2,6 @@ package formats
 
 import (
 	"fmt"
-	"sort"
 	"strings"
 )
 
@@ -285,14 +284,4 @@ func ExportTailwind(t *Tokens, info KitInfo, v4 bool) ([]byte, *Report) {
 	rep.notCarried("opacity modifiers (bg-accent/50) do not work on var() colours in Tailwind v3; v4 has color-mix for that")
 	rep.notCarried("components, cards, templates and assets: Tailwind takes tokens only")
 	return []byte(b.String()), rep
-}
-
-// sortedKeys is a helper for stable reports.
-func sortedKeys[V any](m map[string]V) []string {
-	ks := make([]string, 0, len(m))
-	for k := range m {
-		ks = append(ks, k)
-	}
-	sort.Strings(ks)
-	return ks
 }

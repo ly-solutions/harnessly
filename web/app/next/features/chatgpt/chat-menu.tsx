@@ -17,17 +17,17 @@ const GptChatMenu = ({ title, onRename, onDelete }: IGptChatMenuProps) => {
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<TView>(VIEW.root);
   const [name, setName] = useState(title);
+  const [original, setOriginal] = useState(title);
   const [busy, setBusy] = useState(false);
+  const canSave = !busy && !!name.trim() && name.trim() !== original && name.trim() !== title;
 
   const toggle = (next: boolean) => {
     setOpen(next);
-    if (next) {
-      setView(VIEW.root);
-      setName(title);
-    }
+    if (next) setView(VIEW.root);
   };
 
   const run = (action: () => Promise<unknown>) => {
+    if (busy) return;
     setBusy(true);
     action().then(
       () => {
@@ -54,7 +54,15 @@ const GptChatMenu = ({ title, onRename, onDelete }: IGptChatMenuProps) => {
     >
       {view === VIEW.root && (
         <>
-          <button type="button" className="hx-gpt-menu__item" onClick={() => setView(VIEW.rename)}>
+          <button
+            type="button"
+            className="hx-gpt-menu__item"
+            onClick={() => {
+              setOriginal(title);
+              setName(title);
+              setView(VIEW.rename);
+            }}
+          >
             <Icon name="pencil" size="sm" />
             {t('next.chatgpt.side.rename')}
           </button>
@@ -74,12 +82,13 @@ const GptChatMenu = ({ title, onRename, onDelete }: IGptChatMenuProps) => {
           className="hx-gpt-menu__rename"
           onSubmit={(e) => {
             e.preventDefault();
-            if (name.trim()) run(() => onRename(name.trim()));
+            if (canSave) run(() => onRename(name.trim()));
           }}
         >
           <input
             className="hx-set__input"
             value={name}
+            disabled={busy}
             maxLength={200}
             aria-label={t('next.chatgpt.side.rename')}
             onChange={(e) => setName(e.target.value)}
@@ -88,7 +97,7 @@ const GptChatMenu = ({ title, onRename, onDelete }: IGptChatMenuProps) => {
             <button type="button" className="hx-gpt-menu__btn" onClick={() => setView(VIEW.root)}>
               {t('next.chatgpt.side.cancel')}
             </button>
-            <button type="submit" className="hx-gpt-menu__btn" disabled={busy || !name.trim()}>
+            <button type="submit" className="hx-gpt-menu__btn" disabled={!canSave}>
               {t('next.chatgpt.side.save')}
             </button>
           </div>

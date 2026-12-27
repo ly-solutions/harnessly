@@ -67,7 +67,7 @@ class Component extends DCLogic { renderVals() { return {}; } }
 `
 
 // Scene3DClipToVideo puts a clip into a video document as a new scene, with its origin kept beside the frames. videoID empty:
-// a new video document of the scene's name is made.
+// a new video document of the scene's name is made. canEdit says whether the caller may change the named video.
 func (l *Library) Scene3DClipToVideo(id, key, videoID string, canEdit func(video string) bool) (Scene3DVideoResult, error) {
 	dir, clip, err := l.Scene3DClipDir(id, key)
 	if err != nil {
@@ -88,7 +88,7 @@ func (l *Library) Scene3DClipToVideo(id, key, videoID string, canEdit func(video
 		}
 		l.AnnounceNew(videoID)
 	} else {
-		if canEdit != nil && !canEdit(videoID) {
+		if !canEdit(videoID) {
 			return Scene3DVideoResult{}, deckErr(403, "You may not change that video", "Нельзя менять это видео")
 		}
 		if err := l.requireVideo(videoID); err != nil {

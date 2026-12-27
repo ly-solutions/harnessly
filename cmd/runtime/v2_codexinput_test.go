@@ -10,16 +10,13 @@ import (
 // other machine starts its Codex chats as ever.
 func TestCodexInputIsOffUnlessFlaggedAndSupported(t *testing.T) {
 	for _, flag := range []string{"", "0", "true", "on"} {
-		if c := newCodexInput(t.TempDir(), flag); c != nil || c.input() != nil {
+		if c := newCodexInput(t.TempDir(), flag); c != nil {
 			t.Fatalf("flag %q turned the channel on", flag)
 		}
 	}
-	if codexInputOf(nil) != nil || codexInputOf(&core{}) != nil || codexInputOf(&core{agents: &coreAgents{}}) != nil {
-		t.Fatal("a core without the channel gives the conversations none")
-	}
 	data, bin := t.TempDir(), t.TempDir()
 	c := newCodexInput(data, "1")
-	if c == nil || c.input() == nil {
+	if c == nil {
 		t.Fatal("the flag did not turn the channel on")
 	}
 	t.Setenv("PATH", bin)

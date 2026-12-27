@@ -19,7 +19,7 @@ func TestParseReport(t *testing.T) {
 }
 
 func TestTheVideoToolsAreCardsOfTheSameKind(t *testing.T) {
-	if !IsGenerate("mcp__harnessly__generate_video") || !IsWait("wait_video") || IsGenerate("cancel_video") {
+	if !IsGenerate("mcp__harnessly__generate_video") || IsGenerate("cancel_video") {
 		t.Fatal("the video tools' names")
 	}
 	got, ok := ParseReport("job_id: ab12\nDone: 1 video(s). Higgsfield · Kling 3.0 Std · 5 s · ≈ $0.42.\n1. /data/media/ab12/video-1.mp4\nThe person already sees it.")

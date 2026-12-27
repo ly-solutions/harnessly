@@ -90,11 +90,10 @@ func codexLineOffsets(lines []string, at textAt) []int64 {
 	return offsets
 }
 
-// parseCodexWithOffsets parses content, which starts at start as the previous runtime counted (in decoded text). The
-// ids name a line by the byte it really starts at: exact is where the text really starts.
-func parseCodexWithOffsets(content string, start, exact int64, s *codexState) codexParse {
+// parseCodexWithOffsets parses content, which starts at the byte start of its file.
+func parseCodexWithOffsets(content string, start int64, s *codexState) codexParse {
 	lines, offsets := splitCodexLines(content, start)
-	return codexParse{codexLinesResult: parseCodexLines(lines, s, offsets, exact-start), lastOffset: start + int64(len(content))}
+	return codexParse{codexLinesResult: parseCodexLines(lines, s, offsets, 0), lastOffset: start + int64(len(content))}
 }
 
 // readCodexBytes reads [from, to) as Buffer.alloc + read: bytes past the end of the file stay zero.
@@ -111,25 +110,23 @@ func readCodexBytes(path string, from, to int64) ([]byte, error) {
 	return buf, nil
 }
 
-// readCodexChunk is readChunk: past a start inside the file, the text begins after the first newline. It answers where
-// the text starts twice, as readChunk does: validFrom in the decoded text, start in the file.
-func readCodexChunk(path string, from, to int64) (content string, validFrom, start int64, err error) {
+// readCodexChunk is readChunk: past a start inside the file, the text begins after the first newline, at the byte start.
+func readCodexChunk(path string, from, to int64) (content string, start int64, err error) {
 	if to-from <= 0 {
-		return "", from, from, nil
+		return "", from, nil
 	}
 	b, err := readCodexBytes(path, from, to)
 	if err != nil {
-		return "", 0, 0, err
+		return "", 0, err
 	}
-	raw := decodeUTF8(b)
 	if from == 0 {
-		return raw, 0, 0, nil
+		return decodeUTF8(b), 0, nil
 	}
-	nl := strings.IndexByte(raw, '\n')
+	nl := bytes.IndexByte(b, '\n')
 	if nl < 0 {
-		return "", to, to, nil
+		return "", to, nil
 	}
-	return raw[nl+1:], from + int64(nl+1), from + int64(bytes.IndexByte(b, '\n')+1), nil
+	return decodeUTF8(b[nl+1:]), from + int64(nl) + 1, nil
 }
 
 func readCodexExact(path string, from, to int64) (string, error) {
@@ -211,7 +208,7 @@ func readCodexRange(path string, fromByte, toByte, displayFrom int64, opts Codex
 	if err != nil {
 		return emptyCodexChunk()
 	}
-	r := parseCodexWithOffsets(content, from, from, newCodexState(opts.ImageURL))
+	r := parseCodexWithOffsets(content, from, newCodexState(opts.ImageURL))
 	entries := []*jsvalue.Object{}
 	for i, e := range r.entries {
 		off := from
@@ -246,7 +243,7 @@ func (p *CodexParser) parseAll() ([]*jsvalue.Object, int64) {
 		panic(codexThrow{})
 	}
 	content := decodeUTF8(b)
-	r := parseCodexWithOffsets(content, 0, 0, p.state)
+	r := parseCodexWithOffsets(content, 0, p.state)
 	p.lastOffset = int64(len(content))
 	return r.entries, p.lastOffset
 }
@@ -266,7 +263,7 @@ func (p *CodexParser) ParseTail(maxEntries int) (out Chunk) {
 		if from < 0 {
 			from = 0
 		}
-		content, validFrom, start, err := readCodexChunk(p.path, from, size)
+		content, start, err := readCodexChunk(p.path, from, size)
 		if err != nil {
 			return emptyCodexChunk()
 		}
@@ -278,15 +275,11 @@ func (p *CodexParser) ParseTail(maxEntries int) (out Chunk) {
 			continue
 		}
 		p.state = newCodexState(p.opts.ImageURL)
-		r := parseCodexWithOffsets(content, validFrom, start, p.state)
+		r := parseCodexWithOffsets(content, start, p.state)
 		if len(r.entries) >= maxEntries || from == 0 {
 			p.lastOffset = size
 			p.pending = ""
-			fallback := validFrom
-			if from == 0 {
-				fallback = 0
-			}
-			return sliceCodexChunk(r, size, fallback, maxEntries)
+			return sliceCodexChunk(r, size, start, maxEntries)
 		}
 		chunk *= 2
 	}
@@ -420,17 +413,13 @@ func ReadCodexBefore(path string, beforeByte int64, maxEntries int, until int64,
 		if from < 0 {
 			from = 0
 		}
-		content, validFrom, exact, err := readCodexChunk(path, from, current)
+		content, start, err := readCodexChunk(path, from, current)
 		if err != nil {
 			return emptyCodexChunk()
 		}
 		if content != "" {
-			r := parseCodexWithOffsets(content, validFrom, exact, newCodexState(opts.ImageURL))
+			r := parseCodexWithOffsets(content, start, newCodexState(opts.ImageURL))
 			if len(r.entries) >= maxEntries || from == 0 {
-				start := validFrom
-				if from == 0 {
-					start = 0
-				}
 				prev := sliceCodexChunk(r, size, start, maxEntries)
 				return readCodexRange(path, start, end, prev.StartByteOffset, opts)
 			}

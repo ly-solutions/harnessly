@@ -348,6 +348,18 @@ describe('deck shell', () => {
     expect(posted).toContainEqual({ type: 'tk:deck-done' });
   });
 
+  it('passes the text key captured before a remote edit to the save request', () => {
+    view();
+    fromBoard({ type: 'tk:deck-text', tpl: 3, textKey: 'slot:button:4:3', was: 'Same', html: 'Next' });
+    expect(patchDeck).toHaveBeenLastCalledWith('m1', 'acme', 'P2', {
+      op: 'text',
+      tpl: 3,
+      textKey: 'slot:button:4:3',
+      was: 'Same',
+      html: 'Next',
+    });
+  });
+
   it('writes an edited text and a move into the board', () => {
     view();
     fromBoard({ type: 'tk:deck-text', tpl: 7, was: 'Old', html: 'New <b>words</b>' });

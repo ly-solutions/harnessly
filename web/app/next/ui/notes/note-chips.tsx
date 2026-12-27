@@ -15,8 +15,6 @@ import { useFitInViewport, useHoverIntent } from '@/next/ui/use-hover-intent';
 
 /** A chip's exit, as long as hx-pagenote-out in composer.css. */
 export const NOTE_EXIT_MS = 200;
-/** The step between chips of one batch coming in, and the most steps the ladder has. */
-export const NOTE_STEP_MS = 45;
 export const NOTE_STEPS_MAX = 6;
 
 export interface INoteChipFact {

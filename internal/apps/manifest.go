@@ -12,11 +12,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"path/filepath"
 	"regexp"
 	"slices"
-	"sort"
 	"strings"
 	"unicode/utf8"
 )
@@ -854,7 +854,7 @@ func (m *Manifest) Check() Problems {
 			}
 		}
 		if r := v.ObjectReport; r != nil {
-			if !strings.HasPrefix(v.Entry, "https://") || !permissions["context.publish"] {
+			if !strings.HasPrefix(v.Entry, "https://") || !seen["context.publish"] {
 				add(path+".objectReport", "requires a remote view and context.publish")
 			}
 			if r.Type == "" || !reportPath.MatchString(r.IDPath) || ((r.MatchPath == "") != (r.MatchValue == "")) || (r.MatchPath != "" && !reportPath.MatchString(r.MatchPath)) {
@@ -912,7 +912,7 @@ func (m *Manifest) Check() Problems {
 	m.checkConnections(add)
 
 	// A target with nothing in it is a mistake: the app would show up where it does nothing.
-	for _, t := range sortedKeys(targets) {
+	for _, t := range slices.Sorted(maps.Keys(targets)) {
 		if !m.contributes(t) {
 			add("targets", "%q has nothing of the app in it: add a view, an agent profile or a contribution for it", t)
 		}
@@ -1140,15 +1140,6 @@ func hasPrefixed(list []string, prefix string) bool {
 		}
 	}
 	return false
-}
-
-func sortedKeys(m map[string]bool) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
 }
 
 // ActivatesOn says whether the manifest's activation lists the value (OnAlways, OnDocument, "command:/x").

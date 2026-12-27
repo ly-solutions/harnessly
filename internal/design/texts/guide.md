@@ -1,4 +1,4 @@
-<!-- {{tag}}-library-guide v18 -->
+<!-- {{tag}}-library-guide v19 -->
 # Sinopia Studio projects: how to edit them
 
 This folder is the shared library of the whole team's designs (on {{host}} it is `{{shared}}`): the agents of several
@@ -42,7 +42,7 @@ Agents of several people edit this folder, often at once. To avoid overwriting e
 ## Before you edit
 
 1. Read the artifact's `artifact.json` (the title, where the project came from, the list of boards) and the README of the
-   project's design system: `project/_ds/*/README.md`. It has the components, the tokens and the rules the design is
+   project's design system: `project/ds/*/README.md` (in an older project `project/_ds/*/README.md`). It has the components, the tokens and the rules the design is
    built by.
 2. The board format and styling techniques are described further down in this file.
 3. Find the board: first the path from `template:`, otherwise search for the element's text in `project/`.
@@ -57,7 +57,7 @@ Agents of several people edit this folder, often at once. To avoid overwriting e
   title is the file name. A board file made by hand shows in a project with `meta/` too, but without an id: register it
   with `{{cli}} design page create <id> --title "<Title>" --file "<file>"`.
 - A new board's markup goes inside `<main class="board">` of the template, the components come from the UI kit
-  (`window.{{kit}}`, README in `project/_ds/*/`).
+  (`window.{{kit}}`, README in `project/ds/*/` or `project/_ds/*/`).
 - The neighbouring projects of this folder are working examples: the same boards, the same kit. Look at the nearest one
   before drawing from scratch.
 - Only its owner deletes a whole project, with `{{cli}} design delete <id>`: the project goes to the library's trash and is

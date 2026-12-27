@@ -177,9 +177,9 @@ const measure = async (
     await p.waitForTimeout(Math.max(0, at - (Date.now() - started)));
     await p.screenshot({ path: join(shots(), `${tag}-${label.replace('.', '_')}.png`) });
     out[label] = await p.evaluate(() => ({
-      cards: document.querySelectorAll('.hx-made__card').length,
-      named: [...document.querySelectorAll('.hx-made__name')].map((x) => x.textContent).length,
-      bars: document.querySelectorAll('.hx-made__name-sk').length,
+      cards: document.querySelectorAll('.hx-pmade__card').length,
+      named: [...document.querySelectorAll('.hx-pmade__name')].map((x) => x.textContent).length,
+      bars: document.querySelectorAll('.hx-pmade__name-sk').length,
     }));
   }
   await p.waitForTimeout(6000);

@@ -31,8 +31,19 @@ export interface IAttachedRead {
 
 const NONE: MessageRef[] = [];
 
+/**
+ * The paragraph Harnessly Desktop put under a prompt before the machines took its device aside (send.desktop):
+ * «[Harnessly Desktop · Local browser. …]». It was the agent's, never the person's words; old messages still carry it.
+ */
+const DESKTOP_HINT_RE = /(?:^|\n+)[ \t]*\[Harnessly Desktop · [^\]\n]*\][ \t]*(?=\n|$)/g;
+
+/** The words of a message without the desktop's paragraph of an older prompt. */
+export const withoutDesktopHint = (text: string): string =>
+  text.includes('[Harnessly Desktop · ') ? text.replace(DESKTOP_HINT_RE, '').trimEnd() : text;
+
 /** The words and the places of a text the runtime wrote; a text without the block is the words alone. */
-export const readAttached = (text: string): IAttachedRead => {
+export const readAttached = (raw: string): IAttachedRead => {
+  const text = withoutDesktopHint(raw);
   const blocks = blocksOf(text);
   if (blocks.length === 0) return { text, refs: NONE };
   const refs = blocks

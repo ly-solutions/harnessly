@@ -10,6 +10,7 @@ import { distinctRefs, useUploads } from '@/next/bindings/use-uploads';
 import { t } from '@/next/i18n';
 import type { AttachmentRef } from '@/next/protocol/v2';
 import type { DraftKey } from '@/next/stores/drafts';
+import { forgetReads } from '@/next/stores/kept-reads';
 
 const picture = (bytes: number[], name: string) =>
   new File([new Uint8Array(bytes)], name, { type: 'image/png' });
@@ -27,6 +28,17 @@ afterEach(() => {
 });
 
 describe('the files of one message', () => {
+  it('does not withdraw a later upload on a delayed acknowledgement but forgets it on sign-out', async () => {
+    const key = draft();
+    const { result } = renderHook(() => useUploads(null, key, []));
+    const previous = result.current.reset;
+    act(() => result.current.onFiles([picture([9], 'later.png')]));
+    await waitFor(() => expect(result.current.attachments[0]?.status).toBe('error'));
+    act(previous);
+    expect(result.current.attachments[0]?.name).toBe('later.png');
+    act(() => forgetReads());
+    await waitFor(() => expect(result.current.attachments).toHaveLength(0));
+  });
   it('shows the image and its size before hashing, and cancels the worker on removal', async () => {
     const terminate = vi.fn();
     const postMessage = vi.fn();

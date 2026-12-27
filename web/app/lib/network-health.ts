@@ -1,6 +1,5 @@
 import { create } from 'zustand';
 import { prefixAppPath } from '@/lib/app-path';
-import { recordSocketState } from '@/lib/net-telemetry';
 
 /**
  * What the link to the server feels like right now, for an honest status in the header:
@@ -48,34 +47,6 @@ export const isSlowNetwork = (
   const recent = samples.slice(-NETWORK_HEALTH.windowSize);
   return recent.length >= minSamples && medianOf(recent) > NETWORK_HEALTH.slowMedianMs;
 };
-
-interface ILinkSignals {
-  gatewaySamples?: readonly number[];
-  gatewayStalled?: boolean;
-}
-
-/** A slow gateway is the network; a slow machine behind a gateway that answers in time is the machine. */
-export const networkQuality = (
-  samples: readonly number[],
-  reconnecting: boolean,
-  stalled = false,
-  { gatewaySamples = [], gatewayStalled = false }: ILinkSignals = {},
-): TNetworkQuality => {
-  if (reconnecting) return 'reconnecting';
-  if (gatewayStalled || isSlowNetwork(gatewaySamples, NETWORK_HEALTH.gatewayMinSamples)) return 'slow';
-  if (stalled || isSlowNetwork(samples)) return 'machine';
-  return 'ok';
-};
-
-export const NETWORK_QUALITIES: readonly TNetworkQuality[] = [
-  'ok',
-  'machine',
-  'slow',
-  'reconnecting',
-] as const;
-
-export const isNetworkQuality = (value: unknown): value is TNetworkQuality =>
-  typeof value === 'string' && (NETWORK_QUALITIES as readonly string[]).includes(value);
 
 interface INetworkHealthState {
   /** Round trips the machine answered. */
@@ -139,25 +110,6 @@ export const useNetworkHealthStore = create<INetworkHealthState>((set) => ({
       return { remote: next };
     }),
 }));
-
-const QUALITY_RANK: Record<TNetworkQuality, number> = { ok: 0, machine: 1, slow: 2, reconnecting: 3 };
-
-export const selectNetworkQuality = (state: INetworkHealthState): TNetworkQuality => {
-  if (state.machineDown) return 'ok';
-  const local = networkQuality(
-    state.samples,
-    Object.keys(state.reconnecting).length > 0,
-    state.stalled,
-    state,
-  );
-  return Object.values(state.remote).reduce(
-    (worst, quality) => (QUALITY_RANK[quality] > QUALITY_RANK[worst] ? quality : worst),
-    local,
-  );
-};
-
-/** The runtime iframe of a remote machine tells the page around it how its link feels; the header chip lives there. */
-export const NETWORK_MESSAGE_TYPE = 'hl:network-quality';
 
 const pageHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
 
@@ -257,26 +209,4 @@ export const startLatencySample = ({
     refreshStalled();
   };
   return { finish: () => settle(true), cancel: () => settle(false) };
-};
-
-const reconnectShownAfter = new Map<string, ReturnType<typeof setTimeout>>();
-
-/** The telemetry counts every drop at once; the page shows only one that lasts past the grace period. */
-export const reportReconnecting = (key: string, reconnecting: boolean) => {
-  recordSocketState(key, reconnecting);
-  const pending = reconnectShownAfter.get(key);
-  if (!reconnecting) {
-    if (pending !== undefined) clearTimeout(pending);
-    reconnectShownAfter.delete(key);
-    useNetworkHealthStore.getState().setReconnecting(key, false);
-    return;
-  }
-  if (pending !== undefined || useNetworkHealthStore.getState().reconnecting[key]) return;
-  reconnectShownAfter.set(
-    key,
-    setTimeout(() => {
-      reconnectShownAfter.delete(key);
-      useNetworkHealthStore.getState().setReconnecting(key, true);
-    }, NETWORK_HEALTH.reconnectGraceMs),
-  );
 };

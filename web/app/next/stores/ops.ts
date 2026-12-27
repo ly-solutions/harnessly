@@ -1,7 +1,7 @@
 // Every command the page sent, by opId: pending the moment it is sent (with «дольше обычного» after slowMs), then
 // done — the runtime answered and the socket has shown the effect — or failed with whether a retry can help.
 
-import { createKeyedStore, useKey } from '@/next/core/store';
+import { createKeyedStore } from '@/next/core/store';
 import type { CmdResult, Channel, MachineId, Ms, Op, RefuseCode } from '@/next/protocol/v2';
 
 export type OpFailure =
@@ -15,8 +15,3 @@ export type OpState =
   | { k: 'failed'; op: Op; machine: MachineId; failure: OpFailure; retryable: boolean; at: Ms };
 
 export const opsStore = createKeyedStore<string, OpState>();
-
-export const useOp = (opId: string | null) => useKey(opsStore, opId);
-
-/** The button of an op is busy while it is pending. */
-export const isBusy = (s: OpState | undefined): boolean => s?.k === 'pending';

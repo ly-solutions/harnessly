@@ -638,10 +638,14 @@ event (`prompt_state`, `message_upsert`); the page never decides that a message 
     `{idleStop: "off" | "1h" | "2h" | "6h"}` (`2h` until set), changed by `PUT` of the same object and kept in
     `<data>/v2/runtime-settings.json`; a bad value is 400 `bad-request`. The runtime logs each stop with the
     conversation, how long it stood idle and the memory freed.
-58. **Naming a chat anew.** `conversation.retitle {opId, id}` asks the cheap model of the chat's agent to name it again
+58. **Naming a chat anew.** `conversation.rename {opId, id, title}` trims the title and refuses a blank one with
+    `bad-request`. Its `accepted` names the revision and sequence of the `convs` upsert with `titleSource: "user"`.
+    `conversation.retitle {opId, id}` asks the cheap model of the chat's agent to name it again
     from its first message and the agent's latest answer. The answer comes when the title is made (the record's `title`,
     `titleSource: "agent"`, replaces even a title the person typed: they asked); a title that takes longer than 8 s
-    is answered `accepted` all the same and arrives with the record when it is made. A title that could not be made is
+    is answered `accepted` all the same and arrives with the record when it is made. A newer manual rename wins even
+    while this call is running (`conflict` if still awaiting an answer, otherwise the late title is discarded).
+    A title that could not be made is
     `refused{internal}`; a chat already being named is `refused{conflict}`, one with no answer of the agent yet `refused{bad-request}`.
 59. **One prompt, several models.** `conversation.create` may carry `worktree: true` and `launch {id, prompt}`. `launch` marks
     the conversation as one of those a prompt started on different models (the same `id` and `prompt`, at most 200
@@ -884,3 +888,10 @@ event (`prompt_state`, `message_upsert`); the page never decides that a message 
     `askUserQuestionTimeout`, a Codex question that does not block). Any other page gets `agent-moved-on` for both, as
     before. A gate answered over a channel that dropped before the answer stays open: the agent still asks in its
     terminal, and the answer goes there.
+83. **A chat whose agent has nothing left to go on from.** `Conversation.historyGone` is true when the transcript the
+    agent resumes from is no longer on the machine: Claude Code erases one untouched for `cleanupPeriodDays`, 30 by
+    default. The runtime looks about once an hour, at the chats nobody runs and nobody touched for a day, and names a
+    chat whose file is neither where it was nor anywhere the agent's CLI keeps its sessions. It is what the disk says,
+    not a mark of the person's: a file that comes back, or an agent that starts anew, takes it away. The chat, its title
+    and its place in the search stay; the sidebar files it under the archive by itself. Only a page that names the cap
+    (`?caps=historygone`) gets the field.

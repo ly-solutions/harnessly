@@ -21,7 +21,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/telemetry"
 )
 
-// productConsent is this machine's yes or no to anonymous product telemetry (docs/telemetry.md): the settings item
+// productConsent is this machine's yes or no to anonymous product telemetry (docs/self-host/telemetry.md): the settings item
 // and every queue that leaves the machine ask it. nil until the runtime starts; then only the environment decides.
 var productConsent *telemetry.Consent
 
@@ -60,7 +60,7 @@ func startProductTelemetry(ctx context.Context, dataDir string, j *journal.Journ
 		agent.Log("info", "telemetry: off", agent.F{K: "by", V: productConsent.Why()})
 	} else {
 		agent.Log("info", "telemetry: anonymous error reports and a daily heartbeat go to harnessly's makers; "+
-			"turn off with HARNESSLY_TELEMETRY=off, DO_NOT_TRACK=1 or Settings → Telemetry (docs/telemetry.md)")
+			"turn off with HARNESSLY_TELEMETRY=off, DO_NOT_TRACK=1 or Settings → Telemetry (docs/self-host/telemetry.md)")
 	}
 	common := jsvalue.NewObject("version", agent.BuildVersion, "os", runtime.GOOS, "arch", runtime.GOARCH, "mode", mode,
 		"$lib", "harnessly-runtime")

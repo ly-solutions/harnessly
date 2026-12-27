@@ -21,7 +21,6 @@
     "other": "{n} коммита"
   },
   "next.review.conflicts": "Конфликты",
-  "next.review.copied": "Скопировано: чата нет, вставьте куда нужно",
   "next.review.copyFailed": "Не удалось скопировать ссылку",
   "next.review.copyLineLink": "Скопировать ссылку на строку",
   "next.review.diff": "Дифф",

@@ -321,3 +321,38 @@ func TestBottomLeavesCopyMode(t *testing.T) {
 		t.Fatal("still in copy mode")
 	}
 }
+
+// No process or websocket is needed. Inspect the entire backing array, including
+// the cells before and after the live slice, since the collector scans them too.
+func TestDetachedClientsLeaveNoReferences(t *testing.T) {
+	s := New(Config{MaxConnections: 3})
+	old := &conn{clientID: "page", buffered: make([]byte, 4096)}
+	first := &conn{clientID: "first"}
+	active := &conn{clientID: "active", web: make(chan []byte, 1)}
+	active.web <- []byte("pending")
+	// The two connections makeRoom closes here have no actual transport.
+	old.once.Do(func() {})
+	first.once.Do(func() {})
+	backing := []*conn{first, active, old}
+	s.conns = backing
+	if !s.makeRoom("page") || len(s.conns) != 2 || backing[2] != nil {
+		t.Fatal("replaced connection retained in the tail")
+	}
+	next := &conn{clientID: "page"}
+	s.conns = append(s.conns, next)
+	s.forget(old)
+	if len(s.conns) != 3 || s.conns[2] != next {
+		t.Fatal("late close removed the replacement")
+	}
+	if !s.makeRoom("") || backing[0] != nil || len(s.conns) != 2 || s.conns[0] != active || s.conns[1] != next {
+		t.Fatal("eviction retained the oldest client or reordered survivors")
+	}
+	s.forget(next)
+	if backing[2] != nil || len(s.conns) != 1 || s.conns[0] != active || len(active.web) != 1 || string(<-active.web) != "pending" {
+		t.Fatal("closing the last client retained its queues or changed another client's input")
+	}
+	s.forget(active)
+	if len(s.conns) != 0 || backing[1] != nil {
+		t.Fatal("closing all clients left stale references")
+	}
+}

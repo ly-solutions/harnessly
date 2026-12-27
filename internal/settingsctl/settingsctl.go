@@ -16,6 +16,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"log/slog"
 	"slices"
 	"strconv"
 	"strings"
@@ -433,7 +434,7 @@ func (s *Service) Apply(key, value string, by Actor, via, why string) (Change, e
 	ch := Change{ID: newID("sc_"), At: s.now().UnixMilli(), Key: key, Title: it.Title, Old: cur.Value, New: value,
 		OldLabel: cur.ValueLabel, NewLabel: said, By: by, Via: via, Why: CleanWhy(why), Note: note}
 	if s.Journal != nil {
-		_ = s.Journal.Append(ch)
+		s.keep(ch)
 	}
 	s.bump()
 	return ch, nil
@@ -446,9 +447,16 @@ func (s *Service) Record(key, old, value string, by Actor, via string) {
 	if !ok || old == value || s.Journal == nil {
 		return
 	}
-	_ = s.Journal.Append(Change{ID: newID("sc_"), At: s.now().UnixMilli(), Key: key, Title: it.Title, Old: old, New: value,
+	s.keep(Change{ID: newID("sc_"), At: s.now().UnixMilli(), Key: key, Title: it.Title, Old: old, New: value,
 		OldLabel: it.label(old), NewLabel: it.label(value), By: by, Via: via})
 	s.bump()
+}
+
+// keep writes a change that was made into the journal; one that did not get there cannot be put back from it.
+func (s *Service) keep(ch Change) {
+	if err := s.Journal.Append(ch); err != nil {
+		slog.Error("settings: the change is not in the journal", "key", ch.Key, "id", ch.ID, "error", err)
+	}
 }
 
 // prune closes what waited too long and drops what was answered long ago; the caller holds mu.

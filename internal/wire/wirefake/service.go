@@ -885,7 +885,7 @@ func (s *Service) Do(ctx context.Context, device string, cmd wire.Command) wire.
 	case wire.ConversationMergeCmd:
 		return s.merge(c)
 	case wire.ConversationRenameCmd:
-		return s.edit(c.ID, func(cv *conv) { cv.rec.Title, cv.rec.TitleSource = c.Title, wire.TitleFromUser })
+		return s.edit(c.ID, func(cv *conv) { cv.rec.Title, cv.rec.TitleSource = strings.TrimSpace(c.Title), wire.TitleFromUser })
 	case wire.ConversationRetitleCmd:
 		return s.edit(c.ID, func(cv *conv) { cv.rec.Title, cv.rec.TitleSource = "Новое название", wire.TitleFromAgent })
 	case wire.ConversationSuggestCmd:

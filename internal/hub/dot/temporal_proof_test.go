@@ -192,7 +192,7 @@ func TestV14TemporalInheritedVersionScopedToMark(t *testing.T) {
 	other = it
 	other.Supersedes = "mk_missing"
 	check(other, false)
-	if err := s.applyMarkItem(ctx, r, c.ID, other, "event", "ev", time.Now()); !errors.Is(err, errAmbiguousMark) {
+	if err := s.applyBoundMarkItem(ctx, r, c.ID, other, "event", "ev", time.Now(), nil); !errors.Is(err, errAmbiguousMark) {
 		t.Fatalf("unknown mark created or matched instead: %v", err)
 	}
 	rep := WorkerReport{RunID: r.ID, RoutineArtifacts: []map[string]any{layersArtifact(dotreport.Layers{Temporal: []dotreport.Item{it}})}}

@@ -12,7 +12,15 @@ import { getPage, sendBody, sendPage } from '@/next/core/net/http';
 import { gatewayPath } from '@/next/core/net/machine';
 import { isMachineOff, keepsHistory } from '@/next/stores/central';
 import { messagesStore, putLocal, type MessageView } from '@/next/stores/messages';
-import type { ClientId, ConvId, MachineId, MessageKind, MessageMode, MessageRef } from '@/next/protocol/v2';
+import type {
+  ClientId,
+  ConvId,
+  DesktopOrigin,
+  MachineId,
+  MessageKind,
+  MessageMode,
+  MessageRef,
+} from '@/next/protocol/v2';
 
 const TIMEOUT_MS = 10_000;
 
@@ -27,6 +35,8 @@ export interface ParkedSend {
   mode: MessageMode;
   kind: MessageKind;
   refs?: MessageRef[];
+  /** The Harnessly Desktop it was written from (send.desktop). */
+  desktop?: DesktopOrigin;
 }
 
 export interface ParkedItem {
@@ -47,6 +57,7 @@ export const sendOf = (m: MessageView & { conversationId: ConvId }): ParkedSend 
   ...(m.keepQueue ? { keepQueue: true } : {}),
   kind: m.kind,
   ...(m.refs && m.refs.length > 0 ? { refs: m.refs } : {}),
+  ...(m.desktop ? { desktop: m.desktop } : {}),
 });
 
 const queuePath = (machine: MachineId, query: string) =>
@@ -70,7 +81,16 @@ const readSend = (v: unknown): ParkedSend | null => {
     ...(s.keepQueue === true ? { keepQueue: true } : {}),
     kind: s.kind as MessageKind,
     ...(Array.isArray(s.refs) && s.refs.length > 0 ? { refs: s.refs as MessageRef[] } : {}),
+    ...(desktopOf(s.desktop) ? { desktop: desktopOf(s.desktop) } : {}),
   };
+};
+
+/** A parked message's desktop, when it names a device as Harnessly Desktop does; anything else is dropped. */
+const desktopOf = (v: unknown): DesktopOrigin | undefined => {
+  if (typeof v !== 'object' || v === null) return undefined;
+  const d = v as Record<string, unknown>;
+  if (typeof d.device !== 'string' || !/^dv_[A-Za-z0-9]{6,64}$/.test(d.device)) return undefined;
+  return { device: d.device, ...(d.computer === true ? { computer: true } : {}) };
 };
 
 const readItem = (v: unknown): ParkedItem => {

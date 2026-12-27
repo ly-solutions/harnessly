@@ -29,7 +29,7 @@ import { FILL_SCREEN, type IBrowserScreen } from '@/next/features/pane/browser-d
 import { parseAddress } from '@/next/features/pane/address';
 import { LINK_PLACE, linkPlace, openOutside } from '@/next/features/chat/pane-sites';
 import { paneSitesSnapshot } from '@/next/stores/pane-sites';
-import { followsRedirect, makeHops } from '@/next/features/pane/redirect-hop';
+import { followsRedirect, makeHops, needsTeleportBrowser } from '@/next/features/pane/redirect-hop';
 import { appConfig } from '@/platform/config';
 import { addDraftAnnotations, draftsStore, setDraft } from '@/next/stores/drafts';
 import { toast } from '@/next/ui/toast';
@@ -40,6 +40,7 @@ import { performVaultLogin, VAULT_OUTCOME, type TVaultOutcome } from '@/next/fea
 import { useDomBridge } from '@/next/features/designly/use-dom-bridge';
 import { DEV_TAB, type TDevTab } from '@/next/features/designly/devtools-data';
 import { openInAgentBrowser } from '@/next/features/browser/open-in-agent-browser';
+import { writeClipboard } from '@/next/core/clipboard';
 
 /** How long the marks fade before the list is cleared by «Отправить». */
 const SEND_FADE_MS = 220;
@@ -102,6 +103,7 @@ const BrowserTab = ({ conv, tab, onChange, onNewTab }: IBrowserTabProps) => {
   const [slot, setSlot] = useState<{
     key: string;
     portSession?: string;
+    byPath?: boolean;
     src: string | null;
     error: string | null;
     slot: number | null;
@@ -200,6 +202,7 @@ const BrowserTab = ({ conv, tab, onChange, onNewTab }: IBrowserTabProps) => {
               setSlot({
                 key: asked,
                 src: opened.enterUrl,
+                byPath: opened.byPath,
                 portSession: opened.byPath ? portSession : undefined,
                 error: null,
                 slot: slotNo,
@@ -279,7 +282,8 @@ const BrowserTab = ({ conv, tab, onChange, onNewTab }: IBrowserTabProps) => {
 
   const bridge = useFrameBridge({
     frame,
-    origin: slot?.origin ?? null,
+    origin: slot?.key === key ? slot.origin : null,
+    byPath: slot?.byPath,
     // A page that changed asks to be loaded again: the tab does it from its own origin, as «Обновить» does.
     onReload: () => setReloadKey((n) => n + 1),
     // A click while annotating puts the next mark and opens its comment; picking goes on.
@@ -299,16 +303,22 @@ const BrowserTab = ({ conv, tab, onChange, onNewTab }: IBrowserTabProps) => {
       const now = latest.current.at;
       if (now?.target.kind === 'url') handOff(`${now.target.origin}${now.path}`);
     },
-    // A redirect to another site: ours opens in this tab, any other in the person's browser.
+    // A manual redirect stays in the pane when the chat has a browser.
     onOpen: (url) => {
       const next = linkPlace(url, paneSitesSnapshot()) === LINK_PLACE.pane ? parseAddress(url) : null;
       if (next) go(next);
+      else if (chat && slot?.byPath && siteUrl) handOff(siteUrl);
       else openOutside(url);
     },
     // Between our sites (a sign-in and back) the tab follows by itself, in place of the page that redirected.
     // A Teleport application's sign-in, the proxy's own sign-in and back go the same way (redirect-hop).
     onRedirect: (url) => {
-      const from = at?.target.kind === 'url' ? at.target.origin : null;
+      const from = siteUrl;
+      // The opaque frame cannot keep the Teleport exchange cookies across origins.
+      if (chat && slot?.byPath && from && needsTeleportBrowser(from, url)) {
+        handOff(from);
+        return true;
+      }
       if (!followsRedirect(url, from, paneSitesSnapshot(), appConfig().standSignInHosts)) return false;
       const next = parseAddress(url);
       if (!next || !hops.current(Date.now())) return false;
@@ -572,7 +582,7 @@ const BrowserTab = ({ conv, tab, onChange, onNewTab }: IBrowserTabProps) => {
                   return;
                 }
                 // No chat to tell: the words are copied for the person to take where they want.
-                void navigator.clipboard.writeText(words).then(
+                void writeClipboard(words).then(
                   () => toast(t('next.fileMenu.copied'), { tone: 'success' }),
                   () => toast(t('next.fileMenu.copyFailed'), { tone: 'error' }),
                 );

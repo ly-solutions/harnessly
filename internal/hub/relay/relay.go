@@ -36,7 +36,6 @@ const (
 	keyTimeout     = 30 * time.Second
 	maxLoginCode   = 1024
 	maxProxyURL    = 2048
-	envNameMax     = 64
 	refreshTimeout = 45 * time.Second
 )
 

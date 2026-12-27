@@ -215,12 +215,7 @@
   color: var(--hx-fg-1);
 }
 .hx-hubhead .hx-head-btn[data-busy] .hx-icon {
-  animation: hx-hub-spin 900ms linear infinite;
-}
-@keyframes hx-hub-spin {
-  to {
-    transform: rotate(360deg);
-  }
+  animation: hx-spin 900ms linear infinite;
 }
 
 /* ── Search, views, filters ── */
@@ -749,7 +744,7 @@
   color: var(--hx-fg-3);
 }
 .hx-hubsig[data-tone='busy'] .hx-icon[data-i='loader-circle'] {
-  animation: hx-hub-spin 1.2s linear infinite;
+  animation: hx-spin 1.2s linear infinite;
 }
 
 /* An epic: its progress, and the subtasks that fold out under it */

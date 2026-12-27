@@ -3,6 +3,7 @@ package screen
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -11,7 +12,64 @@ import (
 
 const composerTailLines = 8
 
-var codexDisabledInputRE = re(`(?m)^` + sp + `*›?` + sp + `*Input disabled\.`)
+var codexDisabledInputRE = re(`(?m)^` + sp + `*[›»]?` + sp + `*Input disabled\.`)
+
+// A Codex composer can use » instead of ›. Unlike › this character is
+// common in prose. Only consider the first row in the last pair of rules.
+// A disabled input or a menu in that position masks older prompts too.
+type codexFrame struct {
+	start, end int // includes the marker, excludes the bottom rule
+	input      bool
+}
+
+func doubleChevronBox(lines []string) *codexFrame {
+	bottom := -1
+	for i := len(lines) - 1; i >= 0; i-- {
+		if !strings.Contains(lines[i], "────────") {
+			continue
+		}
+		border := trim(StripANSI(lines[i]))
+		if strings.Trim(border, "─") != "" {
+			continue
+		}
+		if bottom == -1 {
+			bottom = i
+			continue
+		}
+		if i+1 >= bottom {
+			break
+		}
+		rest, ok := strings.CutPrefix(StripANSI(lines[i+1]), "»")
+		if !ok {
+			break
+		}
+		frame := &codexFrame{start: i + 1, end: bottom}
+		text := trimStart(rest)
+		if !composerLine("›"+rest) || numberedOptionStart(text) || checkboxStart(text) ||
+			codexDisabledInputRE.MatchString("›"+rest) {
+			return frame
+		}
+		// A bare prompt or the standard placeholder also occurs in a short
+		// pane without a footer. For other text require a Codex status row.
+		frame.input = text == "" || trim(text) == codexPlaceholder
+		for _, raw := range lines[bottom+1 : min(len(lines), bottom+6)] {
+			if codexStatusRow(raw) {
+				frame.input = true
+				break
+			}
+		}
+		return frame
+	}
+	return nil
+}
+
+func codexStatusRow(line string) bool {
+	row := strings.ToLower(trim(StripANSI(line)))
+	return strings.Contains(row, "? for shortcuts") || strings.Contains(row, "context left") ||
+		strings.Contains(row, "tab to queue") || strings.HasPrefix(row, "gpt-") && strings.Contains(row, " · ")
+}
+
+const codexPlaceholder = "Ask Codex to do anything"
 
 // composerLine: a line of Codex's composer, "›" alone or followed by text that is not a numbered option ("› 1. Yes")
 // or a checklist item ("› [x] …") of a popup.
@@ -63,6 +121,11 @@ func IsCodexComposerReady(content string) bool {
 	}
 	if end == 0 {
 		return false
+	}
+	if strings.Contains(content, "»") {
+		if frame := doubleChevronBox(lines[:end]); frame != nil {
+			return frame.input && frame.start >= end-composerTailLines
+		}
 	}
 	for _, line := range lines[max(0, end-composerTailLines):end] {
 		for _, part := range strings.Split(lineTerminators.Replace(line), "\n") {
@@ -136,16 +199,45 @@ var (
 // 24 characters, whitespace collapsed, or a "[Pasted Content …]" token. A placeholder or a steer list reads as gone.
 func CodexStillInBox(screen, text string) bool {
 	lines := strings.Split(strings.ReplaceAll(screen, "\r", ""), "\n")
+	if strings.Contains(screen, "»") {
+		if frame := doubleChevronBox(lines); frame != nil {
+			if !frame.input {
+				return false
+			}
+			// Never match a queued message against the project path or
+			// help below the frame, or a substring of somebody else's draft.
+			box := collapse(strings.TrimPrefix(strings.Join(lines[frame.start:frame.end], " "), "»"))
+			if box == "" || box == codexPlaceholder || blank(text) {
+				return false
+			}
+			if strings.HasPrefix(box, "[Pasted Content ") {
+				return box == "[Pasted Content "+strconv.Itoa(utf8.RuneCountInString(text))+" chars]"
+			}
+			return box == collapse(text)
+		}
+	}
 	index := lastIndex(lines, codexInputRE.MatchString)
 	if index < 0 {
 		return false
 	}
-	box := collapse(codexBoxStart.ReplaceAllString(strings.Join(lines[index:min(len(lines), index+6)], " "), ""))
+	// Older single-chevron panes separate the footer with a blank line
+	// or draw it directly below the input. A path is never part of a draft.
+	end := index + 1
+	for end < min(len(lines), index+6) && !blank(lines[end]) && !separatorLine(lines[end]) && !codexStatusRow(lines[end]) {
+		end++
+	}
+	box := collapse(codexBoxStart.ReplaceAllString(strings.Join(lines[index:end], " "), ""))
 	if pastedTokenRE.MatchString(box) {
 		return true
 	}
-	probe := jscompat.Slice(collapse(text), codexProbeChars)
-	return probe != "" && strings.Contains(box, probe)
+	msg := collapse(text)
+	if box == "" || box == codexPlaceholder || msg == "" {
+		return false
+	}
+	if utf8.RuneCountInString(msg) <= codexProbeChars {
+		return box == msg
+	}
+	return strings.HasPrefix(box, jscompat.Slice(msg, codexProbeChars))
 }
 
 var (

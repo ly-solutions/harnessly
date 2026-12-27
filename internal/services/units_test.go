@@ -13,8 +13,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/jsvalue"
 )
 
-// The previous runtime's pure functions on generated inputs (testdata/gen/units.mjs). SERVICES_UNITS names a larger
-// generated file to check instead of the committed sample.
+// The previous runtime's pure functions on generated inputs.
 
 type unitOutput struct {
 	OK     json.RawMessage `json:"ok"`
@@ -69,11 +68,7 @@ func strOrNil(p *string) any {
 }
 
 func TestGoldenUnits(t *testing.T) {
-	file := os.Getenv("SERVICES_UNITS")
-	if file == "" {
-		file = filepath.Join("testdata", "units.json")
-	}
-	raw, err := os.ReadFile(file)
+	raw, err := os.ReadFile(filepath.Join("testdata", "units.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,20 +187,6 @@ func TestGoldenUnits(t *testing.T) {
 			}
 			return shas, true
 		},
-		"organizer": func(in json.RawMessage) (any, bool) {
-			ops, refusal := ParseOrganizerOps(value(in))
-			if refusal != nil {
-				return map[string]any{"error": map[string]any{"status": refusal.Status, "body": refusal.Body}}, true
-			}
-			first, _ := ParseOrganizerOps(value([]byte(`{"ops":[{"op":"project.create","id":"prj-abcdef","name":"Alpha","color":"blue"},{"op":"pin","ref":"agent:tab-2"}]}`)))
-			current, _, _ := applyOrganizerOps(emptyOrganizer(), first, 1000)
-			next, changed, refusal := applyOrganizerOps(current, ops, 2000)
-			if refusal != nil {
-				return map[string]any{"error": map[string]any{"status": refusal.Status, "body": refusal.Body}}, true
-			}
-			return map[string]any{"organizer": next, "changed": changed}, true
-		},
-		"isOrganizer": func(in json.RawMessage) (any, bool) { return isOrganizer(value(in)), true },
 	}
 	failures := 0
 	for name, cases := range units {

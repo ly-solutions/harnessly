@@ -465,6 +465,9 @@ func (g *GPTProxy) killStale(key string) {
 	}
 }
 
+// localClient asks the proxy on this machine, past any proxy of the environment.
+var localClient = &http.Client{Transport: &http.Transport{IdleConnTimeout: 10 * time.Second}}
+
 // proxyAnswers says whether the proxy on port lists its models to the key: it is up, and it is ours.
 func proxyAnswers(ctx context.Context, port int, key string) bool {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
@@ -474,7 +477,7 @@ func proxyAnswers(ctx context.Context, port int, key string) bool {
 		return false
 	}
 	req.Header.Set("Authorization", "Bearer "+key)
-	res, err := (&http.Client{Transport: &http.Transport{Proxy: nil}}).Do(req)
+	res, err := localClient.Do(req)
 	if err != nil {
 		return false
 	}

@@ -1,6 +1,5 @@
 import { memo, useEffect, useRef, type CSSProperties } from 'react';
 import { observeVisibility } from '@/hooks/use-pause-offscreen';
-import { isFrameHidden, subscribeFrameVisibility } from '@/lib/frame-visibility';
 import { cn } from '@/lib/utils';
 
 export type TSparkState = 'thinking' | 'writing';
@@ -81,17 +80,11 @@ const ClaudeSpark = ({ state = 'thinking', className }: { state?: TSparkState; c
     const core = root.querySelector<HTMLElement>('.tw-spark-core');
     const animations = [...beams].map((beam, i) => beam.animate(...motion.ray(i)));
     if (motion.core && core) animations.push(core.animate(...motion.core));
-    let inView = true;
-    const sync = () =>
-      animations.forEach((animation) => (inView && !isFrameHidden() ? animation.play() : animation.pause()));
-    const stopView = observeVisibility(root, (visible) => {
-      inView = visible;
-      sync();
-    });
-    const stopFrame = subscribeFrameVisibility(sync);
+    const stopView = observeVisibility(root, (visible) =>
+      animations.forEach((animation) => (visible ? animation.play() : animation.pause())),
+    );
     return () => {
       stopView();
-      stopFrame();
       animations.forEach((animation) => animation.cancel());
     };
   }, [state]);

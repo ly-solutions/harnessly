@@ -4,7 +4,6 @@ import { plural, t } from '@/lib/i18n';
 
 const MAX_LINES = 80;
 const MAX_LINE = 400;
-const HUNK_HEADER = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/;
 const MARKER = { add: '+', del: '-', ctx: ' ' } as const;
 
 export type TDiffLineKind = keyof typeof MARKER;
@@ -33,36 +32,6 @@ export interface IDiffSpan {
   from: number;
   to: number;
 }
-
-/** Lines of the hunks of one file with their numbers on both sides, as `git diff` counts them. */
-export const parseHunkLines = (hunks: readonly string[]): IDiffLine[] =>
-  hunks.flatMap((hunk) => {
-    const [header, ...body] = hunk.split('\n');
-    const start = header.match(HUNK_HEADER);
-    if (!start) return [];
-    let oldNo = Number(start[1]);
-    let newNo = Number(start[2]);
-    const parsed: IDiffLine[] = [];
-    for (const raw of body) {
-      if (raw === '' || raw.startsWith('\\')) continue;
-      const text = raw.slice(1);
-      if (raw.startsWith('+')) parsed.push({ kind: 'add', oldNo: null, newNo: newNo++, text });
-      else if (raw.startsWith('-')) parsed.push({ kind: 'del', oldNo: oldNo++, newNo: null, text });
-      else if (raw.startsWith(' ')) parsed.push({ kind: 'ctx', oldNo: oldNo++, newNo: newNo++, text });
-    }
-    return parsed;
-  });
-
-export const lineKey = ({ oldNo, newNo }: Pick<IDiffLine, 'oldNo' | 'newNo'>): string =>
-  `${oldNo ?? ''}:${newNo ?? ''}`;
-
-/** Both clicked rows and everything between them, in diff order; empty when either row is not in the diff. */
-export const rangeBetween = (lines: readonly IDiffLine[], fromKey: string, toKey: string): IDiffLine[] => {
-  const from = lines.findIndex((line) => lineKey(line) === fromKey);
-  const to = lines.findIndex((line) => lineKey(line) === toKey);
-  if (from < 0 || to < 0) return [];
-  return lines.slice(Math.min(from, to), Math.max(from, to) + 1);
-};
 
 /** The range the agent can find in the file: new numbers, or the old ones when only deleted lines are selected. */
 export const diffSpan = (lines: readonly IDiffLine[]): IDiffSpan | null => {
@@ -94,12 +63,6 @@ const fenceFor = (fragment: string): string => {
 const labelOf = (file: string, range: string | null, old: boolean): string => {
   const name = file.split('/').at(-1) ?? file;
   return range ? (old ? t('lib.hlDiffComment.oldRange', { name, range }) : `${name}:${range}`) : name;
-};
-
-/** The chip text, the same in the composer and in the sent message: `changes-tab.tsx:12-15`. */
-export const diffCommentLabel = ({ file, lines }: Pick<IDiffComment, 'file' | 'lines'>): string => {
-  const span = diffSpan(lines);
-  return labelOf(file, span && spanText(span), span?.side === 'old');
 };
 
 /** One comment as the agent reads it: where, the diff fragment as `git diff` shows it, then what the person wants. */
@@ -134,13 +97,6 @@ export const formatDiffComment = ({ n, file, repo, commit, lines, comment }: IDi
     ...(clean.trim() ? [`comment: ${keepInside(clean.trim())}`] : []),
     '</diff-comment>',
   ].join('\n');
-};
-
-/** The message that goes to the agent: the typed text, then every diff comment of the tab in order. */
-export const appendDiffComments = (text: string, comments: readonly IDiffComment[]): string => {
-  if (!comments.length) return text;
-  const blocks = comments.map(formatDiffComment).join('\n\n');
-  return text.trim() ? `${text}\n\n${blocks}` : blocks;
 };
 
 /** A whole block as `formatDiffComment` writes it; an unclosed one is not a comment. */

@@ -3,7 +3,13 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { ItemsBuilder } from '@/next/bindings/feed-items';
 import type { TurnItem } from '@/next/features/chat/types';
-import { applyConvSnapshot, dropConversationData } from '@/next/stores/conversation';
+import {
+  applyConvSnapshot,
+  applyStep,
+  applyTurn,
+  applyTurnEntries,
+  dropConversationData,
+} from '@/next/stores/conversation';
 import type { Entry, Turn } from '@/next/protocol/v2';
 
 const CONV = 'tab-905';
@@ -81,6 +87,16 @@ describe('the steps a finished turn holds', () => {
     expect(item.partial).toBe(true);
   });
 
+  it('recovers the opener and earlier steps while the last tool is still visible', () => {
+    const live = { ...done(2, 1, 'live'), answerEntryId: null, endedAt: null, durationMs: null };
+    expect(turnOf(live, [ran]).partial).toBe(true);
+    applyTurnEntries(CONV, TURN, [prompt, said, ran]);
+    const restored = turnOf(live, [ran]);
+    expect(restored.prompt?.text).toBe('go');
+    expect(restored.steps?.map((e) => e.id)).toEqual([said.id, ran.id]);
+    expect(restored.partial).toBeUndefined();
+  });
+
   it('a turn that holds every step is not', () => {
     const item = turnOf(done(3, 1), [prompt, said, ran, answer]);
     expect(item.steps?.map((e) => e.id)).toEqual(['c:2#0', 'c:3#0']);
@@ -98,5 +114,49 @@ describe('the steps a finished turn holds', () => {
     expect(item.steps?.map((e) => e.id)).toEqual(['c:2#0', 'c:3#0']);
     expect(item.partial).toBeUndefined();
     expect(item.answer?.md).toBe('Done.');
+  });
+});
+
+describe('live replies after reopening a chat', () => {
+  const running = { ...done(1, 0, 'live'), answerEntryId: said.id, endedAt: null, durationMs: null };
+
+  it('keeps older commentary in sequence across tools, newer replies, compaction and completion', () => {
+    expect(turnOf(running, [prompt, said]).answer).toEqual(said);
+    const builder = new ItemsBuilder(CONV, 'local');
+    const current = () => {
+      builder.invalidate();
+      return builder.snapshot()?.[0] as TurnItem;
+    };
+    expect(current().answer).toEqual(said);
+    applyStep(CONV, ran, { toolCount: 1, stepCount: 2 });
+    expect(current()).toMatchObject({ steps: [said, ran], answer: null });
+    const update: Entry = { ...said, id: 'c:3#1', at: 4, md: 'New progress' };
+    applyStep(CONV, update, { toolCount: 1, stepCount: 3 });
+    expect(current()).toMatchObject({ steps: [said, ran], answer: update });
+    const compact: Entry = {
+      t: 'compaction',
+      id: 'c:4#1',
+      at: 4,
+      turnId: TURN,
+      rev: 1,
+      tokensBefore: null,
+      tokensAfter: null,
+      keep: [],
+    };
+    applyStep(CONV, compact, { toolCount: 1, stepCount: 4 });
+    expect(current()).toMatchObject({ steps: [said, ran, update, compact], answer: null });
+    applyStep(CONV, answer, { toolCount: 1, stepCount: 5 });
+    applyTurn(CONV, done(5, 1));
+    expect(current()).toMatchObject({ steps: [said, ran, update, compact], answer });
+  });
+
+  it('does not pull an old snapshot reply past newer work when earlier entries arrive later', () => {
+    const live = { ...running, stepCount: 2, toolCount: 1 };
+    turnOf(live, [ran]);
+    applyTurnEntries(CONV, TURN, [prompt, said, ran]);
+    const item = turnOf(live, [ran]);
+    expect(item.steps).toEqual([said, ran]);
+    expect(item.answer).toBeNull();
+    expect(item.partial).toBeUndefined();
   });
 });

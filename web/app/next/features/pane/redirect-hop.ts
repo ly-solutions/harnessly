@@ -63,6 +63,14 @@ export const followsRedirect = (
   return ours(to, sites, signInHosts) && ours(at, sites, signInHosts);
 };
 
+/** Restart at the original application in a cookie-capable browser. Never send the
+ *  launcher's URL or its state from the sandbox to the other browser. */
+export const needsTeleportBrowser = (from: string, url: string): boolean => {
+  const app = httpsUrl(from);
+  const proxy = httpsUrl(url);
+  return !!app && !!proxy && appOf(app, proxy) && teleportHop(proxy, app);
+};
+
 /** Counts the hops of a tab: true while it may take one more now. */
 export const makeHops = (max = MAX_HOPS, windowMs = HOP_WINDOW_MS) => {
   let times: number[] = [];

@@ -475,7 +475,7 @@ func (c *glClient) OpenMergeRequest(ctx context.Context, project string, in NewM
 	err := c.send(ctx, http.MethodPost, "projects/"+url.PathEscape(project)+"/merge_requests", "",
 		map[string]any{"source_branch": in.Source, "target_branch": in.Target, "title": title,
 			"remove_source_branch": true}, &out)
-	if errors.Is(err, ErrUnreachable) {
+	if errors.Is(err, ErrBadRequest) {
 		// 409: a merge request of the branch is open already.
 		return "", fmt.Errorf("%w: a merge request of %s may be open already", err, in.Source)
 	}

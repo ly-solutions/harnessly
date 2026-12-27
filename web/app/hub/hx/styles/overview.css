@@ -110,23 +110,6 @@
   line-height: normal;
 }
 
-/* The board draws the people list at desktop width only; on a phone the bar drops under the name and the figures stay
-   on the right, so nothing runs past the card */
-@media (max-width: 640px) {
-  .hb .ld-head,
-  .hb .ld-row {
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 6px 12px;
-  }
-  .hb .ld-head > :nth-child(2) {
-    display: none;
-  }
-  .hb .ld-row > .ld-bar {
-    grid-column: 1 / -1;
-    grid-row: 2;
-  }
-}
-
 /* The title link of a card stretches over the whole header; the controls on the right sit above it and stay clickable */
 .mx .viz-card__header > .viz-card__actions {
   position: relative;
@@ -201,13 +184,6 @@
 .hb-dash .mx-attention .at-cell[data-link] {
   cursor: pointer;
 }
-.hb-dash .mx-attention .at-cell__acts {
-  grid-column: 2;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.25rem 1rem;
-}
 .hb-dash .mx-attention button.at-cell__action {
   padding: 0;
   border: 0;
@@ -218,28 +194,7 @@
 .hb-dash .mx-attention button.at-cell__action:hover svg {
   transform: translate(2px, -2px);
 }
-.at-cell__snooze {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  font: var(--t-font-ui-xs);
-  color: var(--t-text-muted);
-}
-.at-cell__snooze button {
-  padding: 0.125rem 0.5rem;
-  border: 0;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--t-text-primary) 6%, transparent);
-  color: var(--t-text-secondary);
-  font: inherit;
-  cursor: pointer;
-}
-.at-cell__snooze button:hover {
-  background: color-mix(in srgb, var(--t-text-primary) 12%, transparent);
-  color: var(--t-text-primary);
-}
-.at-cell__action:focus-visible,
-.at-cell__snooze button:focus-visible {
+.at-cell__action:focus-visible {
   outline: 2px solid var(--t-accent, #7c5cff);
   outline-offset: 2px;
 }

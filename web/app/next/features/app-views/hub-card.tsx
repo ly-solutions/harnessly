@@ -9,6 +9,7 @@ import { runtimeJson } from '@/next/core/net/runtime-json';
 import { sendMessage } from '@/next/commands/messages';
 import { useAppViewHost } from '@/next/features/app-views/host';
 import type { IHubCard } from '@/next/features/app-views/card';
+import { t } from '@/next/i18n';
 
 /** The tallest a card is drawn before «Развернуть». */
 export const HUB_CARD_MAX = 480;
@@ -205,7 +206,7 @@ const HubCard = ({ card, page: given }: { card: IHubCard; page?: string }) => {
       )}
       {tall ? (
         <button type="button" className="hx-hubcard__more" onClick={() => setOpen((o) => !o)}>
-          {open ? 'Свернуть' : 'Развернуть'}
+          {t(open ? 'next.hubCard.less' : 'next.hubCard.more')}
         </button>
       ) : null}
     </div>

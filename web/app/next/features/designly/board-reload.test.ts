@@ -6,12 +6,12 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const cut = (file: string) => {
-  const source = readFileSync(resolve(process.cwd(), `../internal/design/texts/${file}`), 'utf8');
+const cut = () => {
+  const source = readFileSync(resolve(process.cwd(), '../internal/design/texts/client.js'), 'utf8');
   const start = source.indexOf('  var HOST_RELOAD_WAIT');
   const end = source.indexOf('  var applied = function');
   if (start < 0 || end < start)
-    throw new Error(`the reload part of ${file} is not where the test looks for it`);
+    throw new Error('the reload part of client.js is not where the test looks for it');
   return source.slice(start, end);
 };
 
@@ -53,8 +53,8 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe.each(['client.js', 'client.ru.js'])('the board’s reload (%s)', (file) => {
-  const part = cut(file);
+describe('the board’s reload', () => {
+  const part = cut();
 
   it('on an opaque origin in a frame asks the host and does not navigate itself', () => {
     const page = run(part, { origin: 'null', framed: true });

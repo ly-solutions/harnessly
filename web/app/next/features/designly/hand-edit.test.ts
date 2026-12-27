@@ -52,6 +52,27 @@ describe('the board under the person’s hand (HRN-1764, HRN-1770)', () => {
     expect(readHandMessage({ type: 'tk:hand-key', key: 'Tab' })).toBeNull();
   });
 
+  it('sends the original label key on a combined text and style edit', () => {
+    const edit = { type: 'tk:hand-save', tpl: 3, fp: 'p:7', was: 'Same', html: 'New', textKey: 'id:third' };
+    const msg = readHandMessage(edit);
+    if (msg?.k !== 'save') throw new Error('expected a hand edit');
+    expect(patchOf(msg.save, { color: 'red' })).toEqual({
+      op: 'text',
+      tpl: 3,
+      textKey: 'id:third',
+      was: 'Same',
+      html: 'New',
+      style: { color: 'red' },
+    });
+    expect(readHandMessage({ ...edit, textKey: null })).toBeNull();
+    expect(patchOf({ ...msg.save, html: null }, { color: 'red' })).toEqual({
+      op: 'style',
+      tpl: 3,
+      was: 'p:7',
+      style: { color: 'red' },
+    });
+  });
+
   it('writes the words and the block’s styles at once, one version of the history', () => {
     const save = { tpl: 1, fp: 'p:1', was: 'a', html: 'b' };
     const style = { color: '#e5484d' };

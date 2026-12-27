@@ -15,7 +15,6 @@ import { plain } from '@/next/features/day/rich';
 import { t } from '@/next/i18n';
 import Icon from '@/next/ui/icon';
 import type { TPresenceState } from '@/next/ui/presence';
-import { hub } from '@/next/core/realtime/hub';
 
 // The chat comes with the first thing opened that an agent works on: the page of the day does not carry it before.
 const ChatView = lazy(() => import('@/next/bindings/chat-view'));
@@ -209,7 +208,6 @@ const ItemChat = ({
             machine={chat.machine}
             lead={widget}
             onOpenTerminal={terminal.reveal}
-            onRetryLoad={() => hub.client(chat.machine)?.reconnectNow()}
             onShowBackground={() => {
               openAsChat(chat.conv);
               openConversation(chat.conv);

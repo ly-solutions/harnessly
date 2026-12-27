@@ -150,6 +150,7 @@ type recorder struct {
 	tick    int     // frames asked for, hidden or not
 	frames  int     // frames recorded
 	dropped int
+	asked   int // see firstFrameAsks
 	last    []byte
 	rec     bool // frames are recorded now
 
@@ -248,6 +249,9 @@ func (r *recorder) eval(expr string) (any, error) {
 // t is the clip's time in ms at the next recorded frame.
 func (r *recorder) t() int { return int(math.Round(float64(r.frames) * 1000 / float64(r.sc.FPS))) }
 
+// firstFrameAsks is how many times a page is damaged on purpose for its first picture.
+const firstFrameAsks = 60
+
 // frame asks the browser for one frame of the page's time. When it is recorded, the picture goes to the encoder (the
 // previous one again when the page did not change, which is how the browser says nothing was damaged).
 func (r *recorder) frame() error {
@@ -275,8 +279,9 @@ func (r *recorder) frame() error {
 			return err
 		}
 		r.last = png
-	} else if r.last == nil {
+	} else if r.last == nil && r.asked < firstFrameAsks {
 		// the first frame of a page nobody has changed since it was drawn: ask again after a change that damages it
+		r.asked++
 		if _, err := r.eval(`document.documentElement.style.setProperty('--tk-rec', String(Math.random()))`); err == nil {
 			return r.frame()
 		}

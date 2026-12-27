@@ -10,9 +10,7 @@ export const ru = {
   'common.saved': 'Сохранено',
   'common.copy': 'Скопировать',
   'common.retry': 'Повторить',
-  'common.retryAgain': 'Попробовать ещё раз',
   'common.loading': 'Загружаем…',
-  'common.or': 'или',
   // ---- frame and the picture
   'notFound.title': 'Такой страницы нет',
   'notFound.text': 'Проверьте адрес или вернитесь на главную.',
@@ -361,6 +359,9 @@ export const ru = {
   'connect.noCode': 'В ссылке нет кода. Начните подключение в приложении заново.',
   'connect.code': 'Код из приложения',
   'connect.find': 'Продолжить',
+
+  'desktop.workspaces': 'Пространства · {name}',
+  'desktop.workspacesFailed': 'Не удалось открыть список пространств.',
 } as const satisfies Record<string, Entry>;
 
 export type Key = keyof typeof ru;

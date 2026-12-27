@@ -413,7 +413,7 @@ func (s *Service) oldRoute(r *http.Request, u store.User, m store.Machine, parts
 		})
 
 	case section == "shares":
-		return s.sharesRoute(r, m, email, project, parts)
+		return s.sharesRoute(r, m, email, project, isManager, parts)
 
 	case method == http.MethodPost && section == "invites" && n == 2:
 		b, err := body()
@@ -470,7 +470,7 @@ func (s *Service) shareURLOf(token string) string {
 	return s.shareURL + "/s/" + token
 }
 
-func (s *Service) sharesRoute(r *http.Request, m store.Machine, email, project string, parts []string) (any, int, error) {
+func (s *Service) sharesRoute(r *http.Request, m store.Machine, email, project string, manager bool, parts []string) (any, int, error) {
 	ctx := r.Context()
 	if s.shareURL == "" {
 		return nil, 0, fail("unavailable", "Ссылки без входа не настроены")
@@ -547,6 +547,19 @@ func (s *Service) sharesRoute(r *http.Request, m store.Machine, email, project s
 	case n == 3 && (method == http.MethodPatch || method == http.MethodDelete):
 		if !uuidRe.MatchString(third) {
 			return nil, 0, fail("not_found", "Ссылка не найдена")
+		}
+		if !manager {
+			t, err := s.read(ctx, m)
+			if err != nil {
+				return nil, 0, err
+			}
+			link, err := t.shareByID(project, third)
+			if err != nil {
+				return nil, 0, err
+			}
+			if normEmail(link.CreatedBy) != email {
+				return nil, 0, fail("forbidden", deniedLink)
+			}
 		}
 		if method == http.MethodDelete {
 			if err := s.write(ctx, m, func(t *txn) error { return t.revokeShare(project, email, third) }); err != nil {

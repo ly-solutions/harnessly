@@ -9,6 +9,7 @@ import MenuPanel, { MenuRoot, useMenuActions } from '@/next/ui/menu-panel';
 import { toast } from '@/next/ui/toast';
 import { afterTouchClick } from '@/next/ui/use-drag';
 import { t } from '@/next/i18n';
+import { writeClipboard } from '@/next/core/clipboard';
 
 /** A finger held this long on a link opens its menu. */
 export const LINK_HOLD_MS = 450;
@@ -45,7 +46,7 @@ export interface ILinkMenuActions {
 }
 
 export const copyLink = (href: string): void => {
-  void navigator.clipboard.writeText(href).then(
+  void writeClipboard(href).then(
     () => toast(t('next.link.copied')),
     () => toast(t('next.shellData.noClipboard'), { tone: 'error' }),
   );

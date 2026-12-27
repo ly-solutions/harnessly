@@ -37,7 +37,7 @@ import { isRefused } from '@/next/features/settings/platform-answer';
 import { loadSmart, type ISmartView } from '@/next/features/settings/smart-api';
 import { t } from '@/next/i18n';
 import type { MachineId } from '@/next/protocol/v2';
-import { patchBundleExtProviders, patchBundleSmart, useSettingsBundle } from '@/next/stores/settings-bundle';
+import { patchBundle, useSettingsBundle } from '@/next/stores/settings-bundle';
 
 type TLoad =
   | { k: 'loading' }
@@ -75,7 +75,7 @@ const useUsage = (machine: MachineId, stamp: number): Readonly<Record<string, re
     let live = true;
     void loadSmart(machine).then((res) => {
       if (!live || !('ok' in res) || isRefused(res.value)) return;
-      patchBundleSmart(machine, res.value);
+      patchBundle(machine, { smart: res.value });
       const usage = usageOfSmart(res.value);
       if (usage) setRead({ machine, usage });
     });
@@ -172,7 +172,7 @@ export const ExtProvidersPage = ({
       if (!live) return;
       const refused = refusalOf(res);
       if (refused === null && 'ok' in res && !isRefused(res.value)) {
-        patchBundleExtProviders(machine, res.value);
+        patchBundle(machine, { extProviders: res.value });
         setBox({ machine, load: { k: 'ready', ...res.value } });
       } else
         setBox((now) =>
@@ -218,12 +218,14 @@ export const ExtProvidersPage = ({
               : null;
         if (!base) return now;
         const providers = next(base.providers);
-        patchBundleExtProviders(machine, {
-          providers,
-          presets: base.presets,
-          accounts: base.accounts,
-          launch: base.launch,
-          ...(base.sync ? { sync: base.sync } : {}),
+        patchBundle(machine, {
+          extProviders: {
+            providers,
+            presets: base.presets,
+            accounts: base.accounts,
+            launch: base.launch,
+            ...(base.sync ? { sync: base.sync } : {}),
+          },
         });
         return { machine, load: { ...base, providers } };
       });

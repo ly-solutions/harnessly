@@ -500,3 +500,127 @@ func TestFromEnv(t *testing.T) {
 		t.Fatal("no address must be an error")
 	}
 }
+
+func TestRestartDuringDiscovery(t *testing.T) {
+	var n atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		switch n.Add(1) {
+		case 1:
+			_, _ = io.WriteString(w, "data: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\"}\n\n")
+		case 2:
+			_, _ = io.WriteString(w, "data: {\"jsonrpc\":\"2.0\",\"id\":42,\"result\":{}}\n\n")
+		default:
+			_, _ = io.WriteString(w, "data: {\"jsonrpc\":\"2.0\",\"id\":7,\ndata: \"result\":{\"tools\":[]}}\n\n")
+		}
+	}))
+	defer srv.Close()
+	a := start(t, proxyTo(srv.URL))
+	a.send(`{"jsonrpc":"2.0","id":7,"method":"tools/list"}`)
+	if got := a.next(); got["id"] != float64(7) || got["result"] == nil || n.Load() != 3 {
+		t.Fatalf("answer=%v, requests=%d", got, n.Load())
+	}
+}
+
+func TestGatewayTimeoutDoesNotReplayTools(t *testing.T) {
+	for _, keys := range []bool{false, true} {
+		var writes, probes, repeats atomic.Int32
+		var firstKey string
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var msg envelope
+			_ = json.NewDecoder(r.Body).Decode(&msg)
+			switch {
+			case msg.Method == "ping":
+				probes.Add(1)
+				if keys {
+					w.Header().Set(KeysHeader, "1")
+				}
+			case r.Header.Get(RepeatHeader) == "1":
+				repeats.Add(1)
+				if r.Header.Get(KeyHeader) == "" || r.Header.Get(KeyHeader) != firstKey {
+					t.Error("wrong repeat key")
+				}
+			default:
+				firstKey = r.Header.Get(KeyHeader)
+				writes.Add(1)
+				http.Error(w, "private-upstream-body", http.StatusGatewayTimeout)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": msg.ID, "result": map[string]any{"ok": true}})
+		}))
+		p := proxyTo(srv.URL)
+		p.Wait = 500 * time.Millisecond
+		a := start(t, p)
+		a.send(toolCall)
+		got := a.next()
+		srv.Close()
+		res, _ := got["result"].(map[string]any)
+		if writes.Load() != 1 || probes.Load() != 1 || keys != (repeats.Load() == 1) || keys != (res["ok"] == true) || (!keys && res["isError"] != true) {
+			t.Fatalf("keys=%v writes=%d probes=%d repeats=%d result=%v", keys, writes.Load(), probes.Load(), repeats.Load(), res)
+		}
+	}
+}
+
+func TestSameRequestIDComparesDecodedStrings(t *testing.T) {
+	for _, tc := range []struct {
+		a, b string
+		want bool
+	}{
+		{"\"a&b\"", "\"a\\u0026b\"", true},
+		{"\"<id>\"", "\"\\u003cid\\u003e\"", true},
+		{"\"42\"", "42", false}, {"42", "42", true}, {"42", "43", false},
+		{"\"x\"", "\"X\"", false}, {"", "", false},
+	} {
+		if got := SameRequestID(json.RawMessage(tc.a), json.RawMessage(tc.b)); got != tc.want {
+			t.Errorf("SameRequestID(%s, %s) = %t", tc.a, tc.b, got)
+		}
+	}
+}
+
+// Exercise the wire path: no direct calls to the ID matcher. A mismatched
+// numeric response must not consume the string request or cause a replay.
+func TestProxyEscapedIDAfterStreamReconnect(t *testing.T) {
+	var lists, streams atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			openStream(w)
+			if streams.Add(1) > 1 {
+				<-r.Context().Done()
+			}
+			return
+		}
+		var req envelope
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Error(err)
+			return
+		}
+		if req.Method == "notifications/initialized" {
+			w.WriteHeader(202)
+			return
+		}
+		if req.Method != "tools/list" || string(req.ID) != `"new&<id>"` {
+			t.Error("unexpected request")
+			w.WriteHeader(400)
+			return
+		}
+		lists.Add(1)
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, `data: {"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"unrelated"}]}}
+
+data: {"jsonrpc":"2.0","id":"new\u0026\u003cid\u003e","result":{"tools":[{"name":"current"}]}}
+
+`)
+	}))
+	t.Cleanup(srv.Close)
+	a := start(t, proxyTo(srv.URL))
+	a.send(initialized)
+	if got := a.next(); got["method"] != "notifications/tools/list_changed" {
+		t.Fatal("no refresh after reconnect")
+	}
+	a.send(`{"jsonrpc":"2.0","method":"tools/list","id":"new&<id>"}`)
+	got := a.next()
+	raw, _ := json.Marshal(got["result"])
+	if got["id"] != "new&<id>" || !strings.Contains(string(raw), "current") || strings.Contains(string(raw), "unrelated") || lists.Load() != 1 {
+		t.Fatalf("unexpected answer %v or repeated request (%d)", got, lists.Load())
+	}
+}

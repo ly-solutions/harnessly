@@ -64,12 +64,11 @@ func (c *conv) watchSubject(now time.Time) {
 	}, func(r any) {
 		c.titling = false
 		t, _ := r.(string)
-		if c.deletedAt != 0 || c.rec.TitleSource != wire.TitleFromAgent || c.titles.Person || c.rec.Title != ask.Now {
+		if c.deletedAt != 0 || !c.autoTitles() || c.rec.TitleSource != wire.TitleFromAgent || c.titles.Person || c.rec.Title != ask.Now {
 			return // named by somebody meanwhile
 		}
 		if c.setAgentTitle(t) {
-			c.touch()
-			c.flush(c.d.Clock.Now(), true)
+			c.titleResult(c.d.Clock.Now())
 		}
 	})
 }
@@ -179,8 +178,8 @@ const (
 )
 
 var (
-	greetingRE = regexp.MustCompile(`(?i)^(?:привет(?:ствую|ик)?|здравствуй(?:те)?|добр(?:ый|ое|ой)\s+(?:день|вечер|утро|ночи)|hi|hello|hey|good\s+(?:morning|afternoon|evening))` +
-		`(?:\s+(?:всем|там|there|all|everyone|team))?(?:[\s,.!)—–-]+|$)`)
+	greetingRE = regexp.MustCompile(`(?i)^(?:бро|братан|брат|привет(?:ствую|ик)?|здравствуй(?:те)?|добр(?:ый|ое|ой)\s+(?:день|вечер|утро|ночи)|hi|hello|hey|good\s+(?:morning|afternoon|evening))` +
+		`(?:\s+(?:бро|братан|брат|всем|там|there|all|everyone|team))?(?:[\s,.!)—–-]+|$)`)
 	urlRE      = regexp.MustCompile(`https?://(?:www\.)?([^\s/)>\]]+)[^\s)>\]]*`)
 	markRE     = regexp.MustCompile(`^(?:[#>*+•-]+|\d+[.)])\s+`)
 	sentenceRE = regexp.MustCompile(`[.!?…](?:\s|$)`)
@@ -203,8 +202,8 @@ func ruleTitle(text string) string {
 		line = strings.TrimSpace(markRE.ReplaceAllString(line, ""))
 		line = strings.ReplaceAll(strings.ReplaceAll(line, "**", ""), "`", "")
 		line = urlRE.ReplaceAllString(line, "$1")
-		if rest := greetingRE.ReplaceAllString(line, ""); rest != line {
-			line = upperFirst(strings.TrimSpace(rest))
+		for greetingRE.MatchString(line) {
+			line = upperFirst(strings.TrimSpace(greetingRE.ReplaceAllString(line, "")))
 		}
 		if !strings.ContainsFunc(line, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) {
 			continue

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  codexMachineOf,
   mergeFleetAgents,
   mergedSettingsAgents,
   providerMachineOf,
@@ -214,5 +215,24 @@ describe('providerMachineOf & mergedSettingsAgents (Settings → Models)', () =>
     const target = providerMachineOf('claude', 'm-dev2', [dev2, foreign, offline]);
     expect(target.machine).toBe('m-dev2');
     expect(target.agent?.status).toBe('login-required');
+  });
+});
+
+describe('Codex machine sign-in', () => {
+  const other = machineView('other', 'Other', [agent('codex', 'ready')]);
+  it('keeps the selected machine even when another account is ready', () => {
+    const local = machineView('local', 'Local', [agent('codex', 'login-required')]);
+    expect(codexMachineOf('local', [other, local])).toEqual({
+      machine: 'local',
+      name: 'Local',
+      agent: local.machine.agents[0],
+    });
+  });
+  it('never substitutes another account for an unavailable or foreign machine', () => {
+    for (const opts of [{ mine: false }, { reach: 'unreachable' }, { runtime: 'outdated' }] as const) {
+      expect(codexMachineOf('local', [other, machineView('local', 'Local', [], opts)])).toBeNull();
+    }
+    expect(codexMachineOf('local', [other])).toBeNull();
+    expect(codexMachineOf('local', null)).toBeNull();
   });
 });

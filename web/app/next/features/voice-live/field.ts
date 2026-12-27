@@ -169,16 +169,6 @@ export const setWakeListening = (on: boolean) => {
   for (const listen of wakeListeners) listen();
 };
 
-export const useWakeListening = (): boolean =>
-  useSyncExternalStore(
-    (listen) => {
-      wakeListeners.add(listen);
-      return () => wakeListeners.delete(listen);
-    },
-    () => wakeListening,
-    () => false,
-  );
-
 let wakeStart = false;
 
 /** The voice about to start was asked by the phrase, not a button: it ends itself on silence or «пока». */

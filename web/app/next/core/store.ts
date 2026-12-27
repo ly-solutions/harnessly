@@ -26,7 +26,8 @@ const frame: Scheduler = (run) => {
     const once = () => {
       if (done) return;
       done = true;
-      if (rafId) cancelAnimationFrame(rafId);
+      // The timer may outlive the window that scheduled the frame.
+      if (rafId) globalThis.cancelAnimationFrame?.(rafId);
       if (timerId !== null) clearTimeout(timerId);
       run();
     };

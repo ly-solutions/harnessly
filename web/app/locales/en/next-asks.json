@@ -19,7 +19,6 @@
   "next.asks.comment": "Comment",
   "next.asks.reply": "Answer",
   "next.asks.cancel": "Call off",
-  "next.asks.send": "Send",
   "next.asks.commentHint": "A comment for the agent (goes with the button you press)",
   "next.asks.replyHint": "Your answer to the agent",
   "next.asks.readByAgent": "The agent has read it",

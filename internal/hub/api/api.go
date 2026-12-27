@@ -9,13 +9,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/ly-solutions/harnessly/internal/apptoken"
-	"github.com/ly-solutions/harnessly/internal/filestore"
-	"github.com/ly-solutions/harnessly/internal/hub/analytics"
-	"github.com/ly-solutions/harnessly/internal/hub/searchsync"
 	"io"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -26,6 +23,11 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/ly-solutions/harnessly/internal/apptoken"
+	"github.com/ly-solutions/harnessly/internal/filestore"
+	"github.com/ly-solutions/harnessly/internal/hub/analytics"
+	"github.com/ly-solutions/harnessly/internal/hub/searchsync"
 
 	"github.com/ly-solutions/harnessly/internal/extproviders"
 	"github.com/ly-solutions/harnessly/internal/hub/auth"
@@ -914,6 +916,7 @@ func New(o Options) (*Hub, error) {
 	})
 	h.mountSwitches(mux)
 	h.mountConnections(mux)
+	h.mountPromptSuggestions(mux)
 	h.Proxy.Mount(mux)
 	if h.Sites != nil {
 		h.Sites.Mount(mux)
@@ -1143,12 +1146,7 @@ func (h *Hub) collectMetrics(w *metrics.Writer) {
 		"Age of the oldest automation run that waits to be started, in seconds.", q.AutomationRunsStat)
 	w.Counter("background_panics_total", "Panics of background work held since the hub started.", float64(safego.Panics()))
 	services := h.Docs.Services()
-	names := make([]string, 0, len(services))
-	for name := range services {
-		names = append(names, name)
-	}
-	slices.Sort(names)
-	for _, name := range names {
+	for _, name := range slices.Sorted(maps.Keys(services)) {
 		up := 0.0
 		if services[name].Up {
 			up = 1
@@ -1535,9 +1533,10 @@ func docGuestLink(mux *http.ServeMux, r *http.Request) bool {
 // The proxy gets the design service inside a noticehub.Chain: the chain must keep what the proxy asks of the service
 // beyond ServeMachine, or each of these silently does nothing on a hub.
 var (
-	_ proxy.HomeServer = noticehub.Chain{}
-	_ proxy.Anchor     = noticehub.Chain{}
-	_ proxy.KeyedFiles = noticehub.Chain{}
+	_ proxy.HomeServer    = noticehub.Chain{}
+	_ proxy.HubDesignOnly = noticehub.Chain{}
+	_ proxy.Anchor        = noticehub.Chain{}
+	_ proxy.KeyedFiles    = noticehub.Chain{}
 )
 
 // registryLink lets the jobs service reach the machines over the hub's links.

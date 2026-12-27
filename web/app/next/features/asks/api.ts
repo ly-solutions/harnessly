@@ -26,27 +26,6 @@ export const ASK_DECISION = {
 } as const;
 export type TAskDecision = (typeof ASK_DECISION)[keyof typeof ASK_DECISION];
 
-/** The reasons the runtime refuses with, each a key of next.asks.reason.*; anything else is shown by its code. */
-export const ASK_REASONS = [
-  'disabled',
-  'no-bot',
-  'bot-not-found',
-  'unknown-person',
-  'bad-person',
-  'empty',
-  'too-long',
-  'rate-limited',
-  'not-found',
-  'closed',
-  'bad-choice',
-  'bad-settings',
-  'chat-gone',
-  'invalid-token',
-  'unreachable',
-  'rejected',
-  'failed',
-] as const;
-
 export interface IAskPerson {
   name: string;
   username: string;

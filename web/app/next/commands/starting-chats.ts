@@ -6,6 +6,7 @@
 
 import { uuidv7 } from '@/next/core/ids';
 import { createStore, useStore } from '@/next/core/store';
+import { onReadsForgotten } from '@/next/stores/kept-reads';
 import type { ConvId } from '@/next/protocol/v2';
 
 export interface StartingChat {
@@ -19,6 +20,7 @@ export interface StartingChat {
 }
 
 const startingChatsStore = createStore<ReadonlyMap<string, StartingChat>>(new Map());
+onReadsForgotten(() => startingChatsStore.set(new Map()));
 export const useStartingChat = (key: string): StartingChat | null =>
   useStore(startingChatsStore).get(key) ?? null;
 

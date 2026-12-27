@@ -9,10 +9,10 @@ import (
 	"sync"
 	"syscall"
 
+	"github.com/ly-solutions/harnessly/internal/agents/roots"
 	"github.com/ly-solutions/harnessly/internal/gate"
 	"github.com/ly-solutions/harnessly/internal/jscompat"
 	"github.com/ly-solutions/harnessly/internal/jsvalue"
-	"github.com/ly-solutions/harnessly/internal/messagecounts"
 	"github.com/ly-solutions/harnessly/internal/nodejson"
 	"github.com/ly-solutions/harnessly/internal/transcript"
 )
@@ -113,7 +113,7 @@ func (rt *Route) Answer(r *http.Request) (int, any, http.Header) {
 // Read is the sources of a transcript: found is false for a path that is not an allowed transcript file, failed true
 // where the previous runtime's parser threw (it answered 500).
 func (rt *Route) Read(path, cwd string) (res Result, found, failed bool) {
-	if path == "" || strings.Contains(path, "\x00") || !messagecounts.AllowedJsonl(rt.Home, path) {
+	if path == "" || strings.Contains(path, "\x00") || !roots.Allowed(rt.Home, path) {
 		return Result{}, false, false
 	}
 	st, err := os.Stat(path)
@@ -137,7 +137,7 @@ func (idx *index) result(cwd string) Result {
 // and the answer is complete; a larger one is read behind (one reader a transcript, in the background) and the answer
 // is what has been read so far, not complete. Ask again for the rest.
 func (rt *Route) ReadBudget(path, cwd string, budget int64) (res Result, found, failed, complete bool) {
-	if path == "" || strings.Contains(path, "\x00") || !messagecounts.AllowedJsonl(rt.Home, path) {
+	if path == "" || strings.Contains(path, "\x00") || !roots.Allowed(rt.Home, path) {
 		return Result{}, false, false, false
 	}
 	st, err := os.Stat(path)

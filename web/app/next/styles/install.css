@@ -200,12 +200,3 @@
     transform: translate(-50%, 6px) rotate(45deg);
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .hx-install__app,
-  .hx-install__glow,
-  .hx-install__perk,
-  .hx-install__step[data-on] .hx-install__step-ic,
-  .hx-install__arrow {
-    animation: none;
-  }
-}

@@ -14,6 +14,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/connectors"
 	"github.com/ly-solutions/harnessly/internal/dotsignal"
 	"github.com/ly-solutions/harnessly/internal/gate"
+	"github.com/ly-solutions/harnessly/internal/locale"
 	"github.com/ly-solutions/harnessly/internal/secrets"
 	"github.com/ly-solutions/harnessly/internal/sidechat"
 )
@@ -73,7 +74,7 @@ func dotFilterMachine(d deps) dotsignal.Machine {
 		ClaudeEnv:    sidechat.Env(withAgentEnv(os.Environ(), dir, agents.Claude), rt),
 		CodexEnv:     withAgentEnv(os.Environ(), dir, agents.Codex),
 		Key: func(ctx context.Context) (string, error) {
-			values, err := safeFor(d).store.Reveal([]string{dotsignal.OpenRouterKeySecret}, secrets.Use{Title: "Фильтр Метиса"})
+			values, err := safeFor(d).store.Reveal([]string{dotsignal.OpenRouterKeySecret}, secrets.Use{Title: locale.Pick("Metis filter", "Фильтр Метиса")})
 			if err != nil {
 				return "", err
 			}

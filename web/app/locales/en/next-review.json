@@ -19,7 +19,6 @@
     "other": "{n} commits"
   },
   "next.review.conflicts": "Conflicts",
-  "next.review.copied": "Copied: there is no chat, paste it where you need",
   "next.review.copyFailed": "Could not copy the link",
   "next.review.copyLineLink": "Copy a link to the line",
   "next.review.diff": "Diff",

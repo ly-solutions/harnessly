@@ -1,4 +1,4 @@
-import { isPageHidden, subscribeFrameVisibility } from '@/lib/frame-visibility';
+import { isPageHidden } from '@/lib/frame-visibility';
 
 /**
  * Background refresh loop for data a page keeps on screen, tuned for a slow or lossy link:
@@ -31,14 +31,12 @@ export interface IVisibilitySource {
 export const documentVisibility: IVisibilitySource = {
   isHidden: isPageHidden,
   subscribe: (listener) => {
-    const unsubscribeFrame = subscribeFrameVisibility(listener);
-    if (typeof document === 'undefined') return unsubscribeFrame;
+    if (typeof document === 'undefined') return () => {};
     document.addEventListener('visibilitychange', listener);
     window.addEventListener('online', listener);
     return () => {
       document.removeEventListener('visibilitychange', listener);
       window.removeEventListener('online', listener);
-      unsubscribeFrame();
     };
   },
 };

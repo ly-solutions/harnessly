@@ -1,6 +1,6 @@
 // «Бета» (Settings → Beta): features that are not ready for everyone, off until the person turns them on. This
 // browser's, as the theme and the feed's cards are.
-import { notePrefWrite } from '@/next/core/pref-write';
+import { followStorage, notePrefWrite } from '@/next/core/pref-write';
 import { useSyncExternalStore } from 'react';
 
 export const BETA_FLAGS = ['retitle', 'multiModel', 'hubFirst', 'chatNav', 'chatShare'] as const;
@@ -61,17 +61,18 @@ export const useBeta = (): BetaFlags =>
   useSyncExternalStore(
     (listener) => {
       listeners.add(listener);
-      const onStorage = (event: StorageEvent) => {
-        if (event.key !== KEY) return;
-        current = null;
-        listener();
-      };
-      window.addEventListener('storage', onStorage);
       return () => {
         listeners.delete(listener);
-        window.removeEventListener('storage', onStorage);
       };
     },
     betaSnapshot,
     () => DEFAULT_BETA,
   );
+
+followStorage(
+  (key) => key === KEY,
+  () => {
+    current = null;
+    for (const listener of [...listeners]) listener();
+  },
+);

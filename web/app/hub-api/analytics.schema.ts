@@ -56,8 +56,20 @@ export const kpisResponse = obj({
 
 const seriesPoint = obj({ day, value: nullable(num), n: num });
 const effectVerdict = lit('better', 'worse', 'noise', 'mixed', 'too_few');
+const changeKind = lit(
+  'manual',
+  'claude_version',
+  'codex_version',
+  'default_model',
+  'skills',
+  'plugins',
+  'policy',
+  'env',
+);
 const changeMarker = obj({
   changeId: str,
+  kind: opt(changeKind),
+  day: opt(day),
   at: time,
   title: str,
   layer: lit('org', 'tenant', 'team'),
@@ -259,16 +271,7 @@ export const meWeek = obj({ week: period, chats, mrs });
 export const change = obj({
   id: str,
   scope,
-  kind: lit(
-    'manual',
-    'claude_version',
-    'codex_version',
-    'default_model',
-    'skills',
-    'plugins',
-    'policy',
-    'env',
-  ),
+  kind: changeKind,
   title: str,
   at: time,
   author: nullable(personRef),

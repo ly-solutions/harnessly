@@ -10,16 +10,19 @@ import (
 	"strings"
 )
 
-// protocol is how one route's control socket speaks: where it is, how it signs in, what its frames mean and how a
-// result goes back.
-type protocol interface {
-	liveURL(id string) string
-	headers() http.Header
-	// parse is what the page sees of a frame, and the frames to answer it with at once.
-	parse(raw []byte) ([]Event, [][]byte)
+// dialogue turns notes, task results and typed words into provider messages.
+type dialogue interface {
 	say(text, task string, speak bool) [][]byte
 	// typed is what the person typed instead of saying: the voice takes it as their words.
 	typed(text string) [][]byte
+}
+
+// protocol is a WebRTC call's separate control socket. Gemini uses one connection for everything.
+type protocol interface {
+	dialogue
+	liveURL(id string) string
+	headers() http.Header
+	parse(raw []byte) ([]Event, [][]byte)
 }
 
 // subscriptionWire is ChatGPT's voice route of Codex: the call's id goes into the socket's path, a task is a
@@ -93,7 +96,17 @@ func keySession(model, voice, mode, instructions string) map[string]any {
 			"output": map[string]any{"voice": voice},
 		},
 	}
-	// Both modes hand over: a chat with an agent its work and questions, a ChatGPT chat what it writes on screen.
+	// The digest's reader answers itself: no tool to hand over with.
+	if mode == ModeDigest {
+		return sess
+	}
+	sess["instructions"] = instructions + "\n\nTo hand something over, call the hand_over tool."
+	sess["tools"] = []map[string]any{handOverTool(mode, RouteKey)}
+	sess["tool_choice"] = "auto"
+	return sess
+}
+
+func handOverTool(mode, route string) map[string]any {
 	desc := "Hand a task or a question over to the agent of this chat: it thinks, sees the screen, the board, the files and the machine, and acts."
 	if mode == ModeChat {
 		desc = "Hand over what the person wants written or made (a plan, a text, a list): the chat writes it on screen and its answer comes back."
@@ -101,23 +114,21 @@ func keySession(model, voice, mode, instructions string) map[string]any {
 	if mode == ModeAssistant {
 		desc = "Hand a task or a question over to the person's agent chats: the client picks or creates the chat, the agent does the work and its result comes back."
 	}
-	// The digest's reader answers itself: no tool to hand over with.
-	if mode == ModeDigest {
-		return sess
+	tool := map[string]any{"name": handOver, "description": desc}
+	objectType, stringType := "object", "string"
+	if route == RouteGemini {
+		// The Bidi API takes protobuf enum names for schema types.
+		objectType, stringType = "OBJECT", "STRING"
+		tool["behavior"] = "NON_BLOCKING"
+	} else {
+		tool["type"] = "function"
 	}
-	sess["instructions"] = instructions + "\n\nTo hand something over, call the hand_over tool."
-	sess["tools"] = []map[string]any{{
-		"type":        "function",
-		"name":        handOver,
-		"description": desc,
-		"parameters": map[string]any{
-			"type":       "object",
-			"properties": map[string]any{"task": map[string]any{"type": "string", "description": "One clear, self-contained instruction in the person's language."}},
-			"required":   []string{"task"},
-		},
-	}}
-	sess["tool_choice"] = "auto"
-	return sess
+	tool["parameters"] = map[string]any{
+		"type":       objectType,
+		"properties": map[string]any{"task": map[string]any{"type": stringType, "description": "One clear, self-contained instruction in the person's language."}},
+		"required":   []string{"task"},
+	}
+	return tool
 }
 
 // keyCallRequest is the public Realtime API's call: the offer and the session as a form, with the key.

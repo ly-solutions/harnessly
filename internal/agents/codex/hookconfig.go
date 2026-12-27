@@ -29,6 +29,9 @@ type HookConfig struct {
 	// RoleGuard is the command line of the chats' role hook (`harnessly hook role-guard`, internal/chatrole); "" adds
 	// nothing. It runs last on PreToolUse, where it refuses what a planning or coordinating chat may not do.
 	RoleGuard string
+	// DesktopHook is the command line of the hook that tells the agent its chat's Harnessly Desktop (`harnessly hook
+	// desktop-context`, internal/desktoporigin); "" adds nothing. It runs after Script on SessionStart and UserPromptSubmit.
+	DesktopHook string
 	// PermissionScript is the runtime's permission hook script (hooksetup.PermissionHookScript); "" adds nothing. It
 	// runs after Script on PermissionRequest and holds the request until the person answers the chat's card, whose
 	// decision Codex takes; printing nothing leaves the question to Codex's own dialog in the terminal.
@@ -229,6 +232,9 @@ func (h *HookConfig) FlagsWithGuard(guard string) (args []string, parseError boo
 		cmds := []any{command(h.Script)}
 		if h.BudgetScript != "" && (ev == "UserPromptSubmit" || ev == "PreToolUse") {
 			cmds = append(cmds, command(`sh "`+h.BudgetScript+`" codex `+ev))
+		}
+		if h.DesktopHook != "" && (ev == "SessionStart" || ev == "UserPromptSubmit") {
+			cmds = append(cmds, command(h.DesktopHook+" 2>/dev/null || true"))
 		}
 		if h.RoleGuard != "" && ev == "PreToolUse" {
 			cmds = append(cmds, command(h.RoleGuard+" 2>/dev/null || true"))

@@ -15,6 +15,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/hub/httpx"
 	"github.com/ly-solutions/harnessly/internal/hub/store"
 	"github.com/ly-solutions/harnessly/internal/hubproto"
+	"github.com/ly-solutions/harnessly/internal/textcut"
 )
 
 // Linker reaches a machine over the agent link.
@@ -549,11 +550,7 @@ func (s *Service) finish(j *store.HeavyJob, status string, exit *int, errText, l
 }
 
 func tail(s string) string {
-	const max = 8 << 10
-	if len(s) > max {
-		return s[len(s)-max:]
-	}
-	return s
+	return textcut.Tail(s, 8<<10)
 }
 
 // Tick is one look at the queue and the running jobs.

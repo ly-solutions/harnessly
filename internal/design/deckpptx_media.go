@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	pics "image"
@@ -20,8 +19,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ly-solutions/harnessly/internal/designkit"
 	"golang.org/x/image/webp"
+
+	"github.com/ly-solutions/harnessly/internal/designkit"
 )
 
 // Media resolution for PPTX export: local asset paths (including /a/<id>/p/... and /kit/...),
@@ -415,19 +415,21 @@ func convertAnimatedWebPToGIF(ctx context.Context, srcPath string) ([]byte, erro
 // deckAnimRegionDOM describes a looping CSS-animated container on a slide (e.g. an interactive phone mockup)
 // that cannot be represented as a native PowerPoint entrance preset and should be captured as a looping MP4 clip.
 type deckAnimRegionDOM struct {
-	X     float64 `json:"x"`
-	Y     float64 `json:"y"`
-	W     float64 `json:"w"`
-	H     float64 `json:"h"`
-	DurMs float64 `json:"durMs"`
-	Name  string  `json:"name"`
-	Path  []int   `json:"path"`
+	X       float64 `json:"x"`
+	Y       float64 `json:"y"`
+	W       float64 `json:"w"`
+	H       float64 `json:"h"`
+	DurMs   float64 `json:"durMs"`
+	DelayMs int     `json:"delayMs"`
+	Name    string  `json:"name"`
+	Path    []int   `json:"path"`
 }
 
 // deckFindLoopingAnims inspects Web Animations on the slide (when prefers-reduced-motion is no-preference)
 // and groups infinite CSS animations into bounded non-overlapping bounding boxes (e.g. a phone prototype).
 const deckFindLoopingAnims = `(() => {
-  const W = innerWidth, H = innerHeight, pathOf = ` + deckPathOf + `;
+  const W = innerWidth, H = innerHeight, pathOf = ` + deckPathOf + `, stepOf = ` + deckMediaStep + `;
+  const step = STEP_VALUE;
   // Loops of several lengths come round together after their common multiple; past the longest clip, after the longest.
   const gcd = (a, b) => (b ? gcd(b, a % b) : a);
   const together = (a, b) => { const v = (a / gcd(a, b)) * b; return v <= LONGEST ? v : Math.max(a, b); };
@@ -437,7 +439,7 @@ const deckFindLoopingAnims = `(() => {
     const dur = Number(t.duration);
     if (!Number.isFinite(dur) || dur < 200) return false;
     const el = a.effect && a.effect.target;
-    if (!el || el.nodeType !== 1) return false;
+    if (!el || el.nodeType !== 1 || stepOf(el) !== step) return false;
     const cs = getComputedStyle(el);
     return cs.display !== 'none' && cs.visibility !== 'hidden';
   });
@@ -449,6 +451,7 @@ const deckFindLoopingAnims = `(() => {
     let best = el;
     for (let n = el; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
       if (n.classList && (n.classList.contains('slide') || n.classList.contains('board'))) break;
+      if (step && stepOf(n) !== step) break;
       const r = n.getBoundingClientRect();
       if (r.width > W * 0.75 && r.height > H * 0.75) break;
       const cs = getComputedStyle(n);
@@ -467,11 +470,12 @@ const deckFindLoopingAnims = `(() => {
     const t = a.effect.getTiming();
     const dur = Math.round((Number(t.duration) || 4000) * (/^alternate/.test(t.direction) ? 2 : 1));
     const cur = groups.get(box);
-    groups.set(box, { el: box, dur: cur ? together(cur.dur, dur) : dur });
+    const delay = Math.max(cur?.delay || 0, Math.round(t.delay));
+    groups.set(box, { el: box, dur: cur ? together(cur.dur, dur) : dur, delay });
   }
 
   const out = [];
-  for (const { el, dur } of groups.values()) {
+  for (const { el, dur, delay } of groups.values()) {
     const r = el.getBoundingClientRect();
     const x = Math.max(0, Math.floor(r.left));
     const y = Math.max(0, Math.floor(r.top));
@@ -481,21 +485,29 @@ const deckFindLoopingAnims = `(() => {
     // Skip tiny decorations (e.g. a 30px cursor) or full-slide backgrounds.
     if (w < 80 || h < 80 || (w > W * 0.85 && h > H * 0.85)) continue;
     // Do not capture a container that already holds a real <video>.
-    if (el.querySelector('video')) continue;
-    out.push({ x, y, w, h, durMs: dur, name: el.getAttribute('data-block') || 'Animation', path: pathOf(el) });
+    if (el.matches('video') || el.querySelector('video')) continue;
+    const path = pathOf(el);
+    if (path) out.push({ x, y, w, h, durMs: dur, delayMs: delay, name: el.getAttribute('data-block') || 'Animation', path });
   }
-  // Drop regions contained inside another region.
-  const filtered = out.filter((a, i) => !out.some((b, j) => j !== i && b.x <= a.x && b.y <= a.y && b.x + b.w >= a.x + a.w && b.y + b.h >= a.y + a.h));
-  filtered.sort((a, b) => (b.w * b.h) - (a.w * a.h));
-  return JSON.stringify(filtered.slice(0, 2));
+  // Keep the outer region, including when two layers occupy exactly the same rectangle.
+  // Its clip must span both periods, and must not borrow a delay from another part of the slide.
+  out.sort((a, b) => (b.w * b.h) - (a.w * a.h) || a.path.length - b.path.length);
+  const kept = [];
+  for (const a of out) {
+    const parent = kept.find((b) => b.x <= a.x && b.y <= a.y && b.x + b.w >= a.x + a.w && b.y + b.h >= a.y + a.h);
+    if (parent) {
+      parent.durMs = together(parent.durMs, a.durMs);
+      parent.delayMs = Math.max(parent.delayMs, a.delayMs);
+    } else if (kept.length < CLIP_LIMIT) kept.push(a);
+  }
+  return JSON.stringify(kept);
 })()`
 
-// deckLoopAt turns the endless animations to a moment of their turn (%.2f, ms), counted from when the last of them has
-// begun: a clip that held the waits would show them again at every turn. What moves once is at its end.
+// deckLoopAt seeks the board to a frame of the region being recorded. The region's initial delay
+// is a one-off in the slide timeline, outside the repeated video.
 const deckLoopAt = `((ms) => {
   const all = document.getAnimations().filter((a) => a.effect && a.effect.getTiming().iterations === Infinity);
-  const from = Math.max(0, ...all.map((a) => a.effect.getTiming().delay));
-  all.forEach((a) => { try { a.pause(); a.currentTime = from + ms; } catch (e) {} });
+  all.forEach((a) => { try { a.pause(); a.currentTime = ms; } catch (e) {} });
   return true;
 })(%.2f)`
 
@@ -504,27 +516,30 @@ var pptxAnimClipMaxTime = 40 * time.Second
 
 // captureDeckAnimClips records the endless animations of the board in the tab, which stands still under the player
 // (deckHold), frame by frame through their own clock, as looping MP4 clips. It says where in the page each is, and
-// whether an animation was left a picture because drawing it takes too long.
-func captureDeckAnimClips(ctx context.Context, tab *deckTab, scale float64) (videos []pptxVideo, paths [][]int, skipped bool) {
-	ff := DeckFFmpeg()
-	if ff == "" {
-		return nil, nil, false
-	}
-	rawVal, err := tab.eval(strings.Replace(deckFindLoopingAnims, "LONGEST", strconv.Itoa(pptxAnimClipMaxDurMs), 1))
-	if err != nil {
-		return nil, nil, false
-	}
-	rawStr, _ := rawVal.(string)
+// whether a clip was omitted because of a limit or encoding error.
+func captureDeckAnimClips(ctx context.Context, tab *deckTab, scale float64, step, limit int) (videos []pptxVideo, paths [][]int, skipped bool) {
+	// Ask for one extra region to report a skipped animation without scanning an unbounded result.
+	script := strings.NewReplacer("LONGEST", strconv.Itoa(pptxAnimClipMaxDurMs), "STEP_VALUE", strconv.Itoa(step),
+		"CLIP_LIMIT", strconv.Itoa(limit+1)).Replace(deckFindLoopingAnims)
 	var regions []deckAnimRegionDOM
-	if json.Unmarshal([]byte(rawStr), &regions) != nil || len(regions) == 0 {
+	if err := tab.evalJSON(script, &regions); err != nil {
+		return nil, nil, true
+	}
+	if len(regions) == 0 {
 		return nil, nil, false
 	}
-	if len(regions) > pptxAnimClipMaxPerSld {
-		regions = regions[:pptxAnimClipMaxPerSld]
+	ff := DeckFFmpeg()
+	if ff == "" || limit == 0 {
+		return nil, nil, true
+	}
+	if len(regions) > limit {
+		regions, skipped = regions[:limit], true
 	}
 
 	shoot := func(reg deckAnimRegionDOM, ms float64) ([]byte, error) {
-		_, _ = tab.eval(fmt.Sprintf(deckLoopAt, ms))
+		if _, err := tab.eval(fmt.Sprintf(deckLoopAt, ms+float64(reg.DelayMs))); err != nil {
+			return nil, err
+		}
 		shot, err := tab.callLong("Page.captureScreenshot", map[string]any{
 			// A frame is one of a hundred and more: a JPEG is taken several times faster than a PNG.
 			"format": "jpeg", "quality": 92,
@@ -540,7 +555,7 @@ func captureDeckAnimClips(ctx context.Context, tab *deckTab, scale float64) (vid
 		}
 		return pic, err
 	}
-	for idx, reg := range regions {
+	for _, reg := range regions {
 		if ctx.Err() != nil {
 			break
 		}
@@ -562,16 +577,21 @@ func captureDeckAnimClips(ctx context.Context, tab *deckTab, scale float64) (vid
 		// A few frames first: an animation nobody sees (under a dialog, say) needs no clip, and one that takes minutes to
 		// draw stays a picture.
 		began, moves := time.Now(), false
-		var probe []byte
+		probes := make(map[int][]byte, pptxAnimClipProbes)
 		for i := range pptxAnimClipProbes {
-			pic, err := shoot(reg, float64(i)/pptxAnimClipProbes*durMs)
+			if ctx.Err() != nil {
+				return videos, paths, true
+			}
+			f := i * frames / pptxAnimClipProbes
+			pic, err := shoot(reg, float64(f)/float64(frames)*durMs)
 			if err != nil {
+				skipped = true
 				break
 			}
-			moves = moves || (i > 0 && !bytes.Equal(pic, probe))
-			probe = pic
+			moves = moves || (i > 0 && !bytes.Equal(pic, probes[0]))
+			probes[f] = pic
 		}
-		if !moves {
+		if !moves || len(probes) != pptxAnimClipProbes {
 			continue
 		}
 		if time.Since(began)/pptxAnimClipProbes*time.Duration(frames) > pptxAnimClipMaxTime {
@@ -581,19 +601,23 @@ func captureDeckAnimClips(ctx context.Context, tab *deckTab, scale float64) (vid
 
 		tmpDir, err := os.MkdirTemp("", "deck-anim-*")
 		if err != nil {
+			skipped = true
 			continue
 		}
 		var firstFrame []byte
 		ok := true
 		for f := 0; f < frames; f++ {
-			if ctx.Err() != nil {
+			if ctx.Err() != nil || time.Since(began) > pptxAnimClipMaxTime {
 				ok = false
 				break
 			}
-			pic, err := shoot(reg, float64(f)/float64(frames)*durMs)
-			if err != nil {
-				ok = false
-				break
+			pic, probed := probes[f]
+			if !probed {
+				pic, err = shoot(reg, float64(f)/float64(frames)*durMs)
+				if err != nil {
+					ok = false
+					break
+				}
 			}
 			if f == 0 {
 				firstFrame = pic
@@ -603,13 +627,14 @@ func captureDeckAnimClips(ctx context.Context, tab *deckTab, scale float64) (vid
 				break
 			}
 		}
+		before := len(videos)
 		if ok && len(firstFrame) > 0 {
 			outMP4 := filepath.Join(tmpDir, "clip.mp4")
 			tctx, cancel := context.WithTimeout(ctx, pptxAnimClipTimeout)
 			cmd := exec.CommandContext(tctx, ff, "-y",
-				"-framerate", fmt.Sprintf("%d", pptxAnimClipFPS),
+				"-framerate", fmt.Sprintf("%d/%.0f", frames*1000, durMs),
 				"-i", filepath.Join(tmpDir, "f_%04d.jpg"),
-				"-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+				"-c:v", "libx264", "-threads", "2", "-preset", "veryfast", "-crf", "20",
 				"-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
 				"-pix_fmt", "yuv420p", "-movflags", "+faststart",
 				outMP4)
@@ -620,12 +645,14 @@ func captureDeckAnimClips(ctx context.Context, tab *deckTab, scale float64) (vid
 					videos = append(videos, pptxVideo{
 						X: reg.X * scale, Y: reg.Y * scale, W: reg.W * scale, H: reg.H * scale,
 						Ext: "mp4", Media: mp4Bytes, Poster: firstFrame, PosterExt: "jpg",
-						Name: fmt.Sprintf("%s %d.mp4", reg.Name, idx+1), Autoplay: true, Loop: true, Muted: true,
+						Name: fmt.Sprintf("%s %d.mp4", reg.Name, pptxAnimClipMaxPerSld-limit+len(videos)+1), Autoplay: true, Loop: true, Muted: true,
+						DelayMs: reg.DelayMs,
 					})
 					paths = append(paths, reg.Path)
 				}
 			}
 		}
+		skipped = skipped || len(videos) == before
 		_ = os.RemoveAll(tmpDir)
 	}
 	return videos, paths, skipped

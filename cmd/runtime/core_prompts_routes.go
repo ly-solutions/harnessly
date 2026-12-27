@@ -35,11 +35,6 @@ type promptRoute struct {
 	serve    func(svc *prompts.Service, r *http.Request, body []byte) prompts.Response
 }
 
-// queryValue is a query parameter as the previous runtime's handlers took it: several values joined by commas.
-func queryValue(r *http.Request, key string) string {
-	return strings.Join(nodeQuery(r.URL.RawQuery)[key], ",")
-}
-
 // readPromptBody is the request body as JSON for the operations: JSON as it is (empty: {}), a form as an object of
 // strings (arrays for repeated keys), anything else as no fields. A non-nil answer is the refusal to send instead.
 func readPromptBody(r *http.Request) ([]byte, *gateAnswer) {
@@ -112,48 +107,12 @@ func writeTagged(w http.ResponseWriter, r *http.Request, status int, body any, h
 // promptRoutes are the routes of internal/prompts, answered while the core slice is on.
 func (c *core) promptRoutes(sessionOK func(*http.Request) bool, apiRefusal func(*http.Request) (int, any, http.Header, bool)) []gate.Route {
 	post := []string{http.MethodPost}
-	get := []string{http.MethodGet}
 	bodyOp := func(op func(*prompts.Service, []byte) prompts.Response) func(*prompts.Service, *http.Request, []byte) prompts.Response {
 		return func(svc *prompts.Service, _ *http.Request, body []byte) prompts.Response { return op(svc, body) }
 	}
-	queryOp := func(op func(*prompts.Service, string) prompts.Response) func(*prompts.Service, *http.Request, []byte) prompts.Response {
-		return func(svc *prompts.Service, r *http.Request, _ []byte) prompts.Response {
-			return op(svc, queryValue(r, "session"))
-		}
-	}
-	// The composer's routes answer 403 and 405 with no body and no Allow.
-	composer := func(path string, op func(*prompts.Service, []byte) prompts.Response) promptRoute {
-		return promptRoute{path: platformAPI + path, methods: post, person: true, serve: bodyOp(op)}
-	}
-	raw := func(path string, methods []string, serve func(*prompts.Service, *http.Request, []byte) prompts.Response) promptRoute {
-		return promptRoute{path: "/api/tmux/" + path, methods: methods, allow: strings.Join(methods, ", "), methodJSON: true, serve: serve}
-	}
 	defs := []promptRoute{
-		composer("/prompt-queue", (*prompts.Service).PromptQueue),
-		composer("/prompt-text", (*prompts.Service).PromptText),
-		composer("/send-now", (*prompts.Service).SendNowRoute),
-		composer("/interrupt", (*prompts.Service).InterruptRoute),
 		{path: platformAPI + "/switch-model", methods: post, person: true, forbiddenJSON: true, noStore: true, allow: "POST", methodJSON: true,
 			serve: bodyOp((*prompts.Service).SwitchModel)},
-		{path: platformAPI + "/commands/run", methods: post, person: true, forbiddenJSON: true, noStore: true, allow: "POST", methodJSON: true,
-			needJSON: true, serve: bodyOp((*prompts.Service).RunCommandRoute)},
-		{path: platformAPI + "/commands/screen", methods: []string{http.MethodGet, http.MethodPost}, person: true, forbiddenJSON: true, noStore: true,
-			allow: "GET, POST", methodJSON: true, needJSON: true,
-			serve: func(svc *prompts.Service, r *http.Request, body []byte) prompts.Response {
-				if r.Method == http.MethodPost {
-					return svc.CommandScreenKey(body)
-				}
-				vals := nodeQuery(r.URL.RawQuery)["session"]
-				if len(vals) != 1 {
-					return svc.CommandScreen("")
-				}
-				return svc.CommandScreen(vals[0])
-			}},
-		raw("send-input", post, bodyOp((*prompts.Service).SendInput)),
-		raw("answer-question", post, bodyOp((*prompts.Service).AnswerQuestion)),
-		raw("capture", get, queryOp((*prompts.Service).Capture)),
-		raw("permission-options", get, queryOp((*prompts.Service).PermissionOptions)),
-		raw("plan-options", get, queryOp((*prompts.Service).PlanOptions)),
 	}
 	routes := make([]gate.Route, 0, len(defs))
 	for _, d := range defs {

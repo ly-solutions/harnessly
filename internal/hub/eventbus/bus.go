@@ -325,6 +325,19 @@ type Query struct {
 
 // List reads the journal in the order of seq.
 func (b *Bus) List(ctx context.Context, q Query) ([]Event, error) {
+	p, err := b.page(ctx, q)
+	return p.events, err
+}
+
+// page is one read of the journal. The filter is partly applied after it, so a page may hold few events or none while
+// the journal goes on: seen, the last seq looked at, is where the next read starts, and more is whether to read on.
+type page struct {
+	events []Event
+	seen   int64
+	more   bool
+}
+
+func (b *Bus) page(ctx context.Context, q Query) (page, error) {
 	if q.Limit <= 0 {
 		q.Limit = 100
 	}
@@ -365,26 +378,30 @@ func (b *Bus) List(ctx context.Context, q Query) ([]Event, error) {
 			args = append(args, t)
 		}
 	}
-	// The rest of the filter is applied here: a page may then hold fewer than Limit events, and the caller pages on.
+	// The rest of the filter is applied here.
 	order := ` ORDER BY seq LIMIT ?`
 	if back {
 		order = ` ORDER BY seq DESC LIMIT ?`
 	}
 	rows, err := b.db.Query(ctx, sqlq+order, append(args, q.Limit)...)
 	if err != nil {
-		return nil, err
+		return page{}, err
 	}
 	defer rows.Close()
-	out := []Event{}
+	out := page{events: []Event{}}
+	n := 0
 	for rows.Next() {
 		e, err := scanEvent(rows)
 		if err != nil {
-			return nil, err
+			return page{}, err
 		}
+		n++
+		out.seen = e.Seq
 		if q.Filter.Match(e) {
-			out = append(out, e)
+			out.events = append(out.events, e)
 		}
 	}
+	out.more = n == q.Limit
 	return out, rows.Err()
 }
 

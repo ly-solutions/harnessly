@@ -38,7 +38,7 @@ export async function noteCentralCursor(
   });
   const res = await Promise.race([loadCentralChat(conv), late]);
   clearTimeout(timer);
-  if (!res || !('ok' in res) || isMachineOff(m)) return;
+  if (!res || !('ok' in res) || res.value.machineId !== m || isMachineOff(m)) return;
   const ch = `conv:${conv}` as Channel;
   if (resumeOf(m, ch).lastEntryId) return;
   const last = [...res.value.entries].reverse().find((e) => !e.id.startsWith('live:'));

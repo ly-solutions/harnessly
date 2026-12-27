@@ -1,6 +1,6 @@
 // What a transfer looks like to a person: «34% · 1,2 ГБ из 3,4 ГБ · 12 МБ/с · ещё 3 мин». Shared by the files going
 // into a folder of «Файлы» and the files going into a message; what is not known yet is left out.
-import { t } from '@/next/i18n';
+import { locale, t } from '@/next/i18n';
 
 const UNITS = ['b', 'kb', 'mb', 'gb', 'tb'] as const;
 const STEP = 1024;
@@ -21,7 +21,7 @@ export const formatBytes = (bytes: number): string => {
     unit += 1;
   }
   const digits = digitsOf(value, unit);
-  const number = new Intl.NumberFormat(undefined, {
+  const number = new Intl.NumberFormat(locale(), {
     minimumFractionDigits: digits,
     maximumFractionDigits: digits,
     useGrouping: false,

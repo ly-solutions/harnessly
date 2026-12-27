@@ -123,6 +123,9 @@ func mergeModels(got, fallback []string) []string {
 // modelsOf is the list a route offers now. The key route's list is refreshed in the background once it is older than
 // modelsTTL; the call that finds it stale answers with what is kept.
 func (s *Service) modelsOf(r string) []string {
+	if r == RouteGemini {
+		return Models[RouteGemini]
+	}
 	if r == RouteSubscription {
 		live := []string{}
 		if s.cfg.LiveModels != nil {

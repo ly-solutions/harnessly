@@ -11,7 +11,7 @@ harnessly может открыть, и что с каждым делать: о�
 | `install.sh` | `raw.githubusercontent.com`, `github.com/ly-solutions/harnessly/releases` | установщик и архивы релиза | Ставьте с хаба: `curl <хаб>/install \| sh -s -- --token …`, программы приходят с `/dl` хаба. Без хаба — [офлайн-пакет](../../hub/machine.md) (`--offline`) или `--mirror` |
 | установщик | `claude.ai/install.sh` | Claude Code | Поставьте Claude Code сами (из своего источника пакетов); проверка «Claude Code / Codex» в настройках скажет, если его нет |
 | рантайм | `<хаб>/dl/…` | обновление программ машины | Внутри: хаб. `RUNTIME_UPDATE_CHECK_URL` — зеркало GitHub API |
-| рантайм | `huggingface.co`, `cdn.jsdelivr.net` | встроенный голосовой ввод: файлы модели и движок в браузере | Зеркало с теми же путями внутри и `RUNTIME_VOICE_MODEL_HOST`, `RUNTIME_VOICE_RUNTIME_HOST`; либо не включайте голос (пока его не включили, адреса не открываются) |
+| рантайм | `huggingface.co`, `github.com` | встроенный голосовой ввод: файл модели и движок распознавания | Положите файлы (`ggml-….bin`; `whisper-server-<os>-<arch>` и `whisper-server.sha256`) в свои папки и укажите их адреса в `RUNTIME_VOICE_MODEL_BASE` и `RUNTIME_VOICE_BINARY_BASE`; либо не включайте голос (пока его не включили, адреса не открываются) |
 | рантайм | `storage.googleapis.com/chrome-for-testing-public` | Chrome браузера агента | `RUNTIME_BROWSER=off` или свой Chrome и путь в `RUNTIME_BROWSER` |
 | агент | `api.anthropic.com`, `api.openai.com` | модель Claude Code / Codex | Свой шлюз моделей: см. «Провайдер моделей» |
 | дизайн | `unpkg.com` (React, Babel) | скрипты движка дизайна | Ничего: React и Babel отдаются из бинаря, на unpkg идёт только релизный движок других версий |

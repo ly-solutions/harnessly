@@ -144,11 +144,3 @@
   color: var(--hx-fg-2);
   font-size: var(--hx-text-sm);
 }
-@media (prefers-reduced-motion: reduce) {
-  .hx-mv__vm,
-  .hx-mv__model,
-  .hx-mv__knob,
-  .hx-mv__knob::after {
-    transition: none;
-  }
-}

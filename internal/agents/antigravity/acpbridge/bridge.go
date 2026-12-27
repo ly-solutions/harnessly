@@ -17,6 +17,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -125,6 +126,8 @@ type Bridge struct {
 	contextUsed   int64
 	contextWindow int64
 	ttyN          int
+	tools         map[string]LiveNow
+	drawMu        sync.Mutex
 
 	exit chan error
 }
@@ -158,6 +161,9 @@ func Run(ctx context.Context, cfg Config) error {
 	}
 	if cfg.Raw {
 		OnResize(b.redraw)
+		done := make(chan struct{})
+		defer close(done)
+		go b.term.animate(done)
 	}
 	b.redraw()
 	if strings.TrimSpace(cfg.First) != "" {
@@ -263,7 +269,7 @@ func (b *Bridge) start(ctx context.Context) error {
 	if len(sess.ConfigOptions) > 0 {
 		b.options = sess.ConfigOptions
 	}
-	b.mode = ModeBypass
+	b.mode = ModeAsk // A failed initial mode change must not grant bypass.
 	b.mu.Unlock()
 	mode := b.cfg.Mode
 	if mode == "" {
@@ -272,7 +278,7 @@ func (b *Bridge) start(ctx context.Context) error {
 	if err := b.configure(ictx, b.cfg.Model, b.cfg.Effort, mode); err != nil {
 		b.term.log(styleErr("settings not applied: " + err.Error()))
 	}
-	b.term.log(styleDim("Antigravity session " + sess.SessionID + " in " + b.cfg.Cwd))
+	b.term.welcome(b.cfg.Cwd, sess.SessionID)
 	return nil
 }
 
@@ -319,6 +325,14 @@ var leveled = regexp.MustCompile(`^(.+)-(low|medium|high|xhigh)$`)
 // configure sets the model, the effort and the mode; "" leaves one as it is. The model goes first: a model has its
 // own efforts.
 func (b *Bridge) configure(ctx context.Context, model, effort, mode string) error {
+	err := b.configureOptions(ctx, model, effort, mode)
+	b.redraw()
+	b.broadcastState()
+	return err
+}
+
+// configureOptions also serves ephemeral sessions without a terminal.
+func (b *Bridge) configureOptions(ctx context.Context, model, effort, mode string) error {
 	var errs []error
 	set := func(id, want string) {
 		b.mu.Lock()
@@ -384,8 +398,6 @@ func (b *Bridge) configure(ctx context.Context, model, effort, mode string) erro
 			b.mu.Unlock()
 		}
 	}
-	b.redraw()
-	b.broadcastState()
 	return errors.Join(errs...)
 }
 
@@ -469,7 +481,7 @@ func (b *Bridge) prompt(id, text string, images, files []string) error {
 	for _, p := range append(append([]string(nil), images...), files...) {
 		shown += " [" + filepath.Base(p) + "]"
 	}
-	b.term.log(styleUser("› " + shown))
+	b.term.log(styleUser("❯ " + shown))
 	b.send(blocks, false)
 	return nil
 }
@@ -499,6 +511,7 @@ func (b *Bridge) send(blocks []map[string]any, retry bool) {
 	b.outstanding++
 	b.busy = true
 	if started {
+		b.tools = nil
 		b.lastStop, b.lastErr, b.retries, b.cancelled = "", "", 0, false
 	}
 	b.turnTail = ""
@@ -699,7 +712,6 @@ func (b *Bridge) update(params json.RawMessage) {
 	case "tool_call":
 		b.flushText()
 		line := toolLine(u.toolCall)
-		b.term.log(styleTool("● " + line))
 		tool := u.toolCall.Name
 		if tool == "" {
 			tool = u.toolCall.Kind
@@ -707,18 +719,41 @@ func (b *Bridge) update(params json.RawMessage) {
 		if tool == "" {
 			tool = "tool"
 		}
-		b.broadcast(Event{Ev: "now", Now: &LiveNow{Tool: tool, Summary: line}})
-	case "tool_call_update":
-		switch u.Status {
-		case "completed":
-			b.flushText()
-			b.term.log(styleDim("  ✓ " + toolLine(u.toolCall)))
-			b.broadcast(Event{Ev: "now", Now: &LiveNow{}})
-		case "failed":
-			b.flushText()
-			b.term.log(styleErr("  ✗ " + toolLine(u.toolCall)))
-			b.broadcast(Event{Ev: "now", Now: &LiveNow{}})
+		now := LiveNow{Tool: tool, Summary: line}
+		if id := u.ToolCallID; id != "" {
+			b.mu.Lock()
+			if b.tools == nil {
+				b.tools = make(map[string]LiveNow)
+			}
+			b.tools[id] = now
+			b.mu.Unlock()
 		}
+		b.term.log(styleTool("● ") + "\x1b[1m" + singleLine(line) + "\x1b[0m")
+		b.broadcast(Event{Ev: "now", Now: &now})
+	case "tool_call_update":
+		if u.Status != "completed" && u.Status != "failed" {
+			return
+		}
+		b.mu.Lock()
+		line := b.tools[u.ToolCallID].Summary
+		delete(b.tools, u.ToolCallID)
+		// A finished tool need not be the last one running.
+		var next LiveNow
+		for _, active := range b.tools {
+			next = active
+			break
+		}
+		b.mu.Unlock()
+		if line == "" {
+			line = toolLine(u.toolCall)
+		}
+		b.flushText()
+		if u.Status == "failed" {
+			b.term.log(styleErr("  ⎿  ✗ " + singleLine(line)))
+		} else {
+			b.term.log(styleDim("  ⎿  ✓ " + singleLine(line)))
+		}
+		b.broadcast(Event{Ev: "now", Now: &next})
 	case "plan":
 		b.flushText()
 		var lines []string
@@ -775,6 +810,9 @@ func toolLine(t toolCall) string {
 	name := t.Name
 	if name == "" {
 		name = t.Kind
+	}
+	if name == "" {
+		return title
 	}
 	if title == "" || title == name {
 		return name
@@ -850,13 +888,21 @@ func (b *Bridge) requestPermission(params json.RawMessage) (any, error) {
 	var option string
 	switch answer {
 	case "allow":
-		option = pick("allow_once", "allow_always")
+		option = pick("allow_once")
+		if option == "" {
+			b.term.log(styleErr("Allow once unavailable · cancelled"))
+			break
+		}
 		b.term.log(styleDim("  allowed: " + toolLine(p.ToolCall)))
 	case "always":
-		option = pick("allow_always", "allow_once")
+		option = pick("allow_always")
+		if option == "" {
+			b.term.log(styleErr("Always allow unavailable · cancelled"))
+			break
+		}
 		b.term.log(styleDim("  allowed from now on: " + toolLine(p.ToolCall)))
 	case "deny":
-		option = pick("reject_once", "reject_always")
+		option = pick("reject_once")
 		b.term.log(styleDim("  declined: " + toolLine(p.ToolCall)))
 	}
 	b.redraw()
@@ -1054,16 +1100,10 @@ func (b *Bridge) footer() (model string, effort string, busy bool, extra []strin
 }
 
 func (b *Bridge) redraw() {
+	b.drawMu.Lock()
+	defer b.drawMu.Unlock()
 	model, effort, busy, extra := b.footer()
-	var ask string
-	if a := b.oldestAsk(); a != nil {
-		ask = "? allow " + toolLine(toolCall{Name: a.p.Tool, Kind: a.p.Kind, Title: a.p.Title}) + "   y yes"
-		if a.p.Always {
-			ask += " · a always"
-		}
-		ask += " · n no   (or answer in harnessly)"
-	}
-	b.term.frame(model, effort, busy, extra, ask)
+	b.term.frame(model, effort, busy, extra, b.oldestAsk())
 }
 
 // tail keeps the last lines an agent wrote to its error stream.
@@ -1098,5 +1138,9 @@ func (t *tail) Write(p []byte) (int, error) {
 func (t *tail) String() string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	// The last words of a process that died may have no line end.
+	if len(t.part) > 0 {
+		return strings.Join(append(slices.Clone(t.lines), string(t.part)), "\n")
+	}
 	return strings.Join(t.lines, "\n")
 }

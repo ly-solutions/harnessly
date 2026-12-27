@@ -16,7 +16,6 @@ export interface IGalleryImage extends IAttachmentView {
 }
 
 const MARKDOWN_IMAGE = /!\[([^\]\n]{0,200})\]\((https?:\/\/[^)\s]+)\)/g;
-const MAX_THUMBS = 4;
 
 const userImage = (entry: ITimelineUserMessage, src: string, name: string): IGalleryImage => ({
   kind: 'image',
@@ -104,10 +103,4 @@ export const collectConversationImages = (
     }
   }
   return images;
-};
-
-/** How a message of `total` pictures lays out its thumbnails: up to four, the rest folded into a «+N» counter. */
-export const thumbSlots = (total: number): { shown: number; hidden: number } => {
-  const shown = Math.min(total, MAX_THUMBS);
-  return { shown, hidden: total - shown };
 };

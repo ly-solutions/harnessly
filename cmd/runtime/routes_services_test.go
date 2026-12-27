@@ -20,7 +20,7 @@ func TestServiceRoutesThroughTheGate(t *testing.T) {
 	for k, v := range map[string]string{
 		"RUNTIME_GITLAB_HOSTS": "gitlab.example.com,gitlab.com", "RUNTIME_TRACKER_URL": "https://tracker.example.com",
 		"RUNTIME_TRACKER_HOSTS": "tracker.example.com", "RUNTIME_DOCS_HOST": "docs.example.com", "RUNTIME_TASK_KEY_RE": `^(ACME|APP)-[0-9]{1,6}$`,
-		"RUNTIME_ORGANIZER_FILE": "organizer.json", "RUNTIME_SECRET_CONFIG_DIRS": ".config/acme", "YOUTRACK_TOKEN": "", "GITLAB_TOKEN": "", "GITLAB_SELF_TOKEN": "",
+		"RUNTIME_SECRET_CONFIG_DIRS": ".config/acme", "YOUTRACK_TOKEN": "", "GITLAB_TOKEN": "", "GITLAB_SELF_TOKEN": "",
 	} {
 		t.Setenv(k, v)
 	}
@@ -66,17 +66,11 @@ func TestServiceRoutesThroughTheGate(t *testing.T) {
 		status             int
 		answer             string
 	}{
-		{"GET", "/api/platform/organizer", "", nil, 401, `{"error":"Unauthorized"}`},
-		{"GET", "/api/platform/organizer", "", []string{"x-cli-token", "ok"}, 403, `{"error":"Forbidden"}`},
-		{"GET", "/agents/api/platform/organizer/", "", asPerson, 200, `{"organizer":{"version":1,"revision":0,"updatedAt":"1970-01-01T00:00:00.000Z","projects":[],"assignments":{},"pins":[]}}`},
-		{"PATCH", "/api/platform/organizer", `{"ops":[{"op":"pin","ref":"agent:tab-1"}]}`, append([]string{"Content-Type", "application/json"}, asPerson...), 200, ""},
-		{"PATCH", "/api/platform/organizer", `{"ops":`, append([]string{"Content-Type", "application/json"}, asPerson...), 400, "Invalid JSON"},
 		// A well-formed key no connected tracker owns: with unified connections (the default) it is not found.
 		{"GET", "/api/platform/task?key=NOPE-1", "", asPerson, 404, `{"error":"not-found"}`},
 		{"GET", "/api/platform/task?key=APP-1", "", asPerson, 503, `{"error":"no-token"}`},
 		{"POST", "/api/platform/link-meta/projects", "", asPerson, 200, `{"keys":[]}`},
 		{"GET", "/api/platform/link-meta?url=https%3A%2F%2Fexample.com%2F", "", asPerson, 400, `{"error":"Unsupported url"}`},
-		{"GET", "/api/platform/gitlab-view?url=x", "", asPerson, 400, `{"error":"Нужна ссылка на merge request или коммит GitLab"}`},
 		{"GET", "/api/platform/change-view?url=x", "", asPerson, 400, `{"error":"Нужна ссылка на merge request, pull request, коммит или задачу"}`},
 		{"GET", "/api/platform/gitlab-pick?list=x", "", asPerson, 400, `{"error":"Bad list"}`},
 		{"GET", "/api/platform/gitlab-pick?list=mrs&project=..%2Fx", "", asPerson, 400, `{"error":"Bad project"}`},
@@ -94,10 +88,6 @@ func TestServiceRoutesThroughTheGate(t *testing.T) {
 		if strings.HasPrefix(body, "{") && status != 401 && h.Get("ETag") == "" {
 			t.Errorf("%s %s: a JSON answer carries its ETag", c.method, c.path)
 		}
-	}
-	raw, err := os.ReadFile(filepath.Join(dir, "organizer.json"))
-	if err != nil || !strings.Contains(string(raw), `"pins": [`+"\n"+`    "agent:tab-1"`) {
-		t.Errorf("organizer file: %v %s", err, raw)
 	}
 
 	// The page's start data: an empty machine's goes to the old runtime, which creates the first workspace.
@@ -119,14 +109,10 @@ func TestServiceRoutesThroughTheGate(t *testing.T) {
 
 	// A service the deployment does not name keeps its routes with the old runtime.
 	t.Setenv("RUNTIME_TRACKER_URL", "")
-	t.Setenv("RUNTIME_ORGANIZER_FILE", "")
 	for _, r := range serviceRoutes(deps{Home: home, DataDir: dir, CLI: &gate.CLIToken{}, SessionOK: person, APIRefusal: d.APIRefusal}) {
 		req := httptest.NewRequest("GET", "/api/platform/task", nil)
 		if r.Match(req) {
 			t.Error("the task route is served without a tracker")
-		}
-		if r.Match(httptest.NewRequest("GET", "/api/platform/organizer", nil)) {
-			t.Error("the organizer is served without its file")
 		}
 	}
 }

@@ -52,7 +52,6 @@ internal/history 5
 internal/hub/analytics 5
 internal/hub/efficiency 5
 internal/hub/eval 5
-internal/hub/llmimport 5
 internal/sites 5
 internal/agentcfg 4
 internal/delegation 4

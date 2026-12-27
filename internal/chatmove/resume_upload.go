@@ -40,10 +40,11 @@ type ResumeUploader struct {
 const DefaultResumeEvery = 15 * time.Second
 
 type resumeCheck struct {
-	Fence    string `json:"fence"`
-	Status   string `json:"status"`
-	Next     int64  `json:"next,omitempty"`
-	Verified int64  `json:"verified,omitempty"`
+	Fence     string `json:"fence"`
+	TitleHash string `json:"titleHash,omitempty"`
+	Status    string `json:"status"`
+	Next      int64  `json:"next,omitempty"`
+	Verified  int64  `json:"verified,omitempty"`
 }
 
 type resumeState struct {
@@ -95,26 +96,41 @@ func (u *ResumeUploader) Tick(ctx context.Context) {
 			}
 			continue
 		}
-		if old.Fence != fence {
+		info, ok := u.Service.Conv.Info(conv)
+		if !ok {
+			continue
+		}
+		// A rename changes the bundle without writing to the transcript. Track it
+		// locally, keeping the transcript's operation ID for idempotent imports.
+		sum := sha256.Sum256([]byte(info.Title))
+		titleHash := hex.EncodeToString(sum[:])
+		if old.Fence != fence || old.TitleHash != "" && old.TitleHash != titleHash {
 			delete(u.sent, conv)
-			u.checks[conv] = resumeCheck{Fence: fence, Status: "pending"}
+			u.checks[conv] = resumeCheck{Fence: fence, TitleHash: titleHash, Status: "pending"}
 			changed = true
 			continue
+		}
+		if old.TitleHash == "" {
+			// Pre-upgrade checks keep their staggered deadlines. The next verification
+			// compares the actual stored title, even if it changed before the upgrade.
+			old.TitleHash = titleHash
+			u.checks[conv] = old
+			changed = true
 		}
 		if old.Next > now || budget == 0 {
 			continue
 		}
-		if info, ok := u.Service.Conv.Info(conv); ok && info.Busy {
+		if info.Busy {
 			continue
 		}
 		budget--
 		op, cancel := context.WithTimeout(ctx, 60*time.Second)
-		result := u.reconcile(op, conv, fence)
+		result := u.reconcile(op, conv, fence, info.Title)
 		cancel()
 		if ctx.Err() != nil {
 			return
 		}
-		next := resumeCheck{Fence: fence, Status: result, Next: now + 60}
+		next := resumeCheck{Fence: fence, TitleHash: titleHash, Status: result, Next: now + 60}
 		delete(u.sent, conv)
 		switch result {
 		case "verified":
@@ -146,7 +162,7 @@ func (u *ResumeUploader) Tick(ctx context.Context) {
 
 // Reopen the current revision with the same checks as a destination machine.
 // A matching size on disk or even a successful PUT alone cannot prove recovery.
-func (u *ResumeUploader) reconcile(ctx context.Context, conv, fence string) string {
+func (u *ResumeUploader) reconcile(ctx context.Context, conv, fence, title string) string {
 	r := u.Service.Resume
 	key, err := r.Key(ctx)
 	if err != nil {
@@ -154,6 +170,11 @@ func (u *ResumeUploader) reconcile(ctx context.Context, conv, fence string) stri
 	}
 	path := ResumePath(u.Machine, conv)
 	op := resumeOp(u.Machine, conv, fence)
+	unchanged := func() bool {
+		current, found := u.Service.Conv.Fence(conv)
+		info, ok := u.Service.Conv.Info(conv)
+		return found && current == fence && ok && !info.Busy && info.Title == title
+	}
 	valid := func() (bool, error) {
 		e, err := r.Store.Current(ctx, path)
 		if err != nil || e == nil || e.Deleted || e.Sha == "" {
@@ -176,8 +197,8 @@ func (u *ResumeUploader) reconcile(ctx context.Context, conv, fence string) stri
 		if err != nil {
 			return false, err
 		}
-		_, err = decodeBundle(plain, maxResumeHistory)
-		return err == nil, err
+		bundle, err := decodeBundle(plain, maxResumeHistory)
+		return err == nil && bundle.Title == title, err
 	}
 	if ok, err := valid(); err != nil {
 		return "read_failed"
@@ -199,7 +220,7 @@ func (u *ResumeUploader) reconcile(ctx context.Context, conv, fence string) stri
 		if len(data) > filestore.MaxFileSize {
 			return CodeTooBig
 		}
-		if current, _ := u.Service.Conv.Fence(conv); current != fence {
+		if !unchanged() {
 			return CodeBusy
 		}
 		if _, err := r.Store.Put(ctx, path, data, u.Machine); err != nil {
@@ -209,7 +230,7 @@ func (u *ResumeUploader) reconcile(ctx context.Context, conv, fence string) stri
 			return "verify_failed"
 		}
 	}
-	if current, _ := u.Service.Conv.Fence(conv); current != fence {
+	if !unchanged() {
 		return CodeBusy
 	}
 	return "verified"

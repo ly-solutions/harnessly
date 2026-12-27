@@ -92,7 +92,7 @@ func TestLockedBoardPatch(t *testing.T) {
 	if r := l.BoardLockReason(docProject, filepath.Join(l.MetaDir(docProject), MetaPagesDirname, p.ID+".json")); r == "" {
 		t.Error("the record is open to the agent")
 	}
-	// A copy is locked as well; an unbinding frees the board.
+	// A copy is locked as well.
 	if _, err := l.EditBoards(docProject, BoardEdit{Action: "duplicate", Path: strp(pageFileOf(p.File))}); err != nil {
 		t.Fatalf("duplicate: %v", err)
 	}
@@ -104,12 +104,6 @@ func TestLockedBoardPatch(t *testing.T) {
 	}
 	if locked != 2 {
 		t.Errorf("locked pages after a copy: %d", locked)
-	}
-	if err := l.UnbindTemplate(docProject, p.ID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := l.DocPatch(docProject, []DocOp{{Op: "setText", Node: byText["Fixed words"], Value: "Mine"}}, DocActor{Subject: "App"}, now); err != nil {
-		t.Fatalf("after unbinding: %v", err)
 	}
 }
 

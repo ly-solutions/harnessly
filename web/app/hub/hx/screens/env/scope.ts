@@ -1,17 +1,8 @@
 // Which layers the screen shows and which one the person is setting up: the chain organization → tenant → team, the
 // names of a layer in the forms the board uses («в команде Фронт», «из тенанта Продукт»), the picker's list. Pure.
-import type {
-  CatalogKind,
-  EnvEntryRow,
-  EnvLayer,
-  EnvPreset,
-  EnvLayerKind,
-  EnvResponse,
-  MeEnvResponse,
-} from '../../../../hub-api/env';
+import type { EnvLayer, EnvPreset, EnvLayerKind, EnvResponse, MeEnvResponse } from '../../../../hub-api/env';
 import type { Role } from '../../../org/types';
 import { plural } from './format';
-import { GROUP_ORDER } from './model';
 
 /** A layer: its kind and the id of its organization, tenant or team. */
 export interface Target {
@@ -117,22 +108,6 @@ export const firstTarget = (
 };
 
 // ── the rows of a layer ───────────────────────────────────────────────────────────────────────────────────────────
-
-export interface Block {
-  kind: CatalogKind;
-  rows: EnvEntryRow[];
-}
-
-/** The rows of a layer by kind, in the order of the board; a kind with nothing shown is not there. */
-export const blocksOf = (rows: readonly EnvEntryRow[], q: string): Block[] => {
-  const needle = q.trim().toLowerCase();
-  const shown = rows
-    .filter((r) => r.enabled)
-    .filter((r) => needle === '' || `${r.name} ${r.hint}`.toLowerCase().includes(needle));
-  return GROUP_ORDER.map((kind) => ({ kind, rows: shown.filter((r) => r.kind === kind) })).filter(
-    (b) => b.rows.length > 0,
-  );
-};
 
 /** What a member's own layer adds to the view: whether they may add, and which rows are theirs (and shadowed). */
 export interface OwnInfo {

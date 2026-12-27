@@ -3,8 +3,10 @@ package connections
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
@@ -138,7 +140,7 @@ func Detect(ctx context.Context, h *HTTP, raw string) (*Detection, error) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			defer func() { _ = recover() }()
+			defer logPanic(ctx, fmt.Sprintf("%T", pr))
 			d, err := pr.Detect(ctx, p, u)
 			if err == nil && d != nil {
 				found[i] = d
@@ -172,4 +174,11 @@ func answeredAt(res *Response, asked string) bool {
 		return false
 	}
 	return strings.TrimRight(res.URL.Path, "/") == strings.TrimRight(u.Path, "/")
+}
+
+// logPanic keeps a probe's panic from ending the runtime and tells it: silent, it would look like «not recognised».
+func logPanic(ctx context.Context, probe string) {
+	if p := recover(); p != nil {
+		slog.ErrorContext(ctx, "connections: probe panicked", "probe", probe, "panic", p, "stack", string(debug.Stack()))
+	}
 }

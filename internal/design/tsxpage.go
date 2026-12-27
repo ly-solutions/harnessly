@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -194,12 +196,7 @@ func (l *Library) pageKit(project string) (*kitForPages, error) {
 	}
 	_ = json.Unmarshal(raw, &head)
 	k.Namespace = head.Namespace
-	names := make([]string, 0, len(all))
-	for n := range all {
-		names = append(names, n)
-	}
-	sort.Strings(names)
-	for _, n := range names {
+	for _, n := range slices.Sorted(maps.Keys(all)) {
 		var rec struct {
 			ID      string `json:"id"`
 			Version string `json:"version"`
@@ -332,11 +329,7 @@ func (l *Library) pagePlugin(project, projectDir string, kit *kitForPages) api.P
 				"импорт «%s» не разрешён: страница импортирует пакет кита (%s), react и относительные файлы проекта", spec, pkg)
 		})
 		b.OnLoad(api.OnLoadOptions{Filter: ".*", Namespace: pageKitNS}, func(a api.OnLoadArgs) (api.OnLoadResult, error) {
-			names := make([]string, 0, len(kit.byImport[a.Path]))
-			for n := range kit.byImport[a.Path] {
-				names = append(names, n)
-			}
-			sort.Strings(names)
+			names := slices.Sorted(maps.Keys(kit.byImport[a.Path]))
 			var sb strings.Builder
 			sb.WriteString("var __ns = window." + kit.Namespace + " || {};\n")
 			for _, n := range names {

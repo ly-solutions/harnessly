@@ -52,7 +52,7 @@ type Target struct {
 
 var safeShells = map[string]bool{"bash": true, "zsh": true, "fish": true, "sh": true, "dash": true}
 
-// shellStarting are the programs a new pane runs before its shell (tmux.ShellLaunchCommand: `nice -n N env -i … $SHELL
+// shellStarting are the programs a new pane runs before its shell (tmux.shellLaunchCommand: `nice -n N env -i … $SHELL
 // -l`): a pane showing one is a shell on its way, whoever made the session (a tmux reset makes them in Store.Init,
 // before the resume looks).
 var shellStarting = map[string]bool{"nice": true, "env": true}

@@ -364,13 +364,6 @@ func (q *Queue) Fail(tabID, reason string, match func(Item) bool) int {
 	return n
 }
 
-// forget drops a client id the person took out of the queue themselves: a later add with it is a new message.
-func (q *Queue) forget(tabID, clientID string) {
-	q.mu.Lock()
-	delete(q.added, clientKey{tabID, clientID})
-	q.mu.Unlock()
-}
-
 // Retry makes a failed message wait again, in its place (one that waits already is left as it is); false when the tab
 // has no message with that id.
 func (q *Queue) Retry(tabID, id string) (Item, bool) {

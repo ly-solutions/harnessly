@@ -3,8 +3,10 @@ package state
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -16,7 +18,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/tmux"
 )
 
-// fakeTmux is tmux as a set of session names, as testdata/gen/stub-tmux.mjs is for the previous runtime.
+// fakeTmux is tmux as a set of session names.
 type fakeTmux struct {
 	mu       sync.Mutex
 	names    *tmux.Tmux
@@ -53,22 +55,12 @@ func (f *fakeTmux) KillSession(name string) {
 	f.calls = append(f.calls, []any{"kill", name})
 	delete(f.sessions, name)
 }
-func (f *fakeTmux) HasSession(name string) bool {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.sessions[name]
-}
 func (f *fakeTmux) SendKeys(name, line string) error {
 	f.calls = append(f.calls, []any{"send", name, line})
 	return nil
 }
 func (f *fakeTmux) ListSessions() []string {
-	var out []string
-	for s := range f.sessions {
-		out = append(out, s)
-	}
-	sort.Strings(out)
-	return out
+	return slices.Sorted(maps.Keys(f.sessions))
 }
 func (f *fakeTmux) Names() tmux.Names { return f.names.Names() }
 func (f *fakeTmux) SessionName(ws, pane, tab string) string {
@@ -92,13 +84,6 @@ func (f *fakeTmux) ResolveExistingDir(p string) string {
 		c = parent
 	}
 }
-func (f *fakeTmux) SessionCwd(string) string {
-	if f.cwd == nil {
-		return ""
-	}
-	return *f.cwd
-}
-func (f *fakeTmux) PaneCurrentCommand(string) string { return f.command }
 
 type recorder struct {
 	events     []any
@@ -115,11 +100,8 @@ func (r *recorder) ReconcileWorkspaceTabs(id string, tabs []string) {
 	}
 	r.reconciles = append(r.reconciles, []any{"tabs", id, tabs})
 }
-func (r *recorder) RemoveWorkspaceTabs(id string) {
-	r.reconciles = append(r.reconciles, []any{"removed", id})
-}
 
-// sequentialIDs is testdata/gen/stub-nanoid.mjs: id0001, id0002, …
+// sequentialIDs gives the ids the goldens were recorded with: id0001, id0002, …
 func sequentialIDs() func() string {
 	n := 0
 	return func() string {
@@ -159,8 +141,8 @@ func canon(t *testing.T, v any) string {
 	return string(out)
 }
 
-// The same steps as testdata/gen/gen.mjs, through this package; every step must leave the same bytes on disk, return
-// the same value, broadcast the same events and ask the same of tmux as the previous runtime did (testdata/golden.json).
+// Every step must leave the same bytes on disk, return the same value, broadcast the same events and ask the same of
+// tmux as testdata/golden.json holds, which is how the previous runtime did it.
 func TestGoldenAgainstPreviousRuntime(t *testing.T) {
 	raw, err := os.ReadFile("testdata/golden.json")
 	if err != nil {
@@ -222,7 +204,6 @@ func TestGoldenAgainstPreviousRuntime(t *testing.T) {
 		return nil
 	}
 	ids := map[string]string{}
-	str := func(v string) *string { return &v }
 	layoutOf := func(id string) *jsvalue.Object { return s.readLayout(id) }
 
 	steps := []struct {
@@ -251,17 +232,6 @@ func TestGoldenAgainstPreviousRuntime(t *testing.T) {
 			ids["t1"] = tabsOf(root(l))[0].String("id")
 			return errOr(l, err)
 		}},
-		{"split", func() result {
-			l, err := s.SplitPane(ids["w1"], ids["p1"], "horizontal", filepath.Join(A, "sub"), "")
-			ids["p2"] = l.String("activePaneId")
-			return errOr(l, err)
-		}},
-		{"split a browser", func() result {
-			l, err := s.SplitPane(ids["w1"], ids["p2"], "vertical", "", "web-browser")
-			ids["p3"] = l.String("activePaneId")
-			return errOr(l, err)
-		}},
-		{"split a missing pane", func() result { return layoutOrNull(s.SplitPane(ids["w1"], "pane-nope", "vertical", "", "")) }},
 		{"add agent tab", func() result {
 			tab, err := s.AddTab(ids["w1"], ids["p1"], TabOptions{Name: "  Named  ", Cwd: A, PanelType: "claude-code"})
 			ids["tc"], ids["sc"] = tab.String("id"), tab.String("sessionName")
@@ -273,41 +243,6 @@ func TestGoldenAgainstPreviousRuntime(t *testing.T) {
 			return errOr(tab, err)
 		}},
 		{"add tab to a missing pane", func() result { return layoutOrNull(s.AddTab(ids["w1"], "pane-nope", TabOptions{})) }},
-		{"panel type rename to browser", func() result {
-			return layoutOrNull(s.PatchTab(ids["w1"], ids["p1"], ids["t3"], TabPatch{"panelType": "web-browser"}))
-		}},
-		{"panel type rename back", func() result {
-			return layoutOrNull(s.PatchTab(ids["w1"], ids["p1"], ids["t3"], TabPatch{"panelType": "terminal"}))
-		}},
-		{"patch tab view and live fields", func() result {
-			return layoutOrNull(s.PatchTab(ids["w1"], ids["p1"], ids["t1"], TabPatch{
-				"cwd": "/body/cwd", "title": "body title", "terminalRatio": float64(40), "terminalCollapsed": true,
-				"webUrl": "http://localhost:3000", "lastCommand": "npm test", "name": "Main",
-			}))
-		}},
-		{"patch missing tab", func() result {
-			return layoutOrNull(s.PatchTab(ids["w1"], ids["p1"], "tab-nope", TabPatch{"name": "x"}))
-		}},
-		{"ratio", func() result {
-			return layoutOrNull(s.PatchLayout(ids["w1"], LayoutPatch{RatioUpdate: &RatioUpdate{Path: []int{}, Ratio: float64(70)}}))
-		}},
-		{"equalize", func() result { return layoutOrNull(s.PatchLayout(ids["w1"], LayoutPatch{Equalize: true})) }},
-		{"equalize again is no write", func() result { return layoutOrNull(s.PatchLayout(ids["w1"], LayoutPatch{Equalize: true})) }},
-		{"diff settings and active pane", func() result {
-			return layoutOrNull(s.PatchLayout(ids["w1"], LayoutPatch{DiffSettings: jsvalue.NewObject("viewMode", "unified", "panelOpen", true), ActivePaneID: str(ids["p1"])}))
-		}},
-		{"active pane missing", func() result {
-			return layoutOrNull(s.PatchLayout(ids["w1"], LayoutPatch{ActivePaneID: str("pane-nope")}))
-		}},
-		{"pane active tab", func() result { return layoutOrNull(s.PatchPane(ids["w1"], ids["p1"], str(ids["t1"]))) }},
-		{"pane active tab missing", func() result { return layoutOrNull(s.PatchPane(ids["w1"], ids["p1"], str("tab-nope"))) }},
-		{"reorder tabs", func() result {
-			return layoutOrNull(s.ReorderTabs(ids["w1"], ids["p1"], []string{ids["t3"], ids["tc"], ids["t1"]}))
-		}},
-		{"reorder tabs not covering", func() result {
-			return layoutOrNull(s.ReorderTabs(ids["w1"], ids["p1"], []string{ids["t3"], "tab-x"}))
-		}},
-		{"move tab", func() result { return layoutOrNull(s.MoveTab(ids["w1"], ids["t3"], ids["p1"], ids["p2"], 0)) }},
 		{"cli status", func() result { return none(s.UpdateTabCliStatus(ids["sc"], "busy", nil, "prompt-submit")) }},
 		{"cli status unchanged", func() result { return none(s.UpdateTabCliStatus(ids["sc"], "busy", nil, "prompt-submit")) }},
 		{"cli status dismissed", func() result {
@@ -329,65 +264,18 @@ func TestGoldenAgainstPreviousRuntime(t *testing.T) {
 			return none(s.UpdateTabAgentState(ids["sc"], Codex, AgentState{SessionID: Value("c-1"), Summary: Value(nil)}))
 		}},
 		{"writer for a missing session", func() result { return none(s.UpdateTabLastUserMessage("tk-ws-nope-pane-a-tab-b", "x")) }},
-		{"close pane with focus", func() result { return layoutOrNull(s.ClosePane(ids["w1"], ids["p2"])) }},
-		{"close missing pane", func() result { return layoutOrNull(s.ClosePane(ids["w1"], "pane-nope")) }},
 		{"remove tab", func() result { return okOr(s.RemoveTab(ids["w1"], ids["p1"], ids["t1"])) }},
 		{"remove missing tab", func() result { return okOr(s.RemoveTab(ids["w1"], ids["p1"], "tab-nope")) }},
-		{"restart a live tab", func() result { return okOr(s.RestartTab(ids["w1"], ids["p1"], ids["tc"], "claude")) }},
-		{"restart with a lost folder", func() result {
-			tm.cwd = nil
-			if _, err := s.PatchTab(ids["w1"], ids["p1"], ids["tc"], TabPatch{"cwd": filepath.Join(A, "gone", "deeper"), "lastCommand": "npm start"}); err != nil {
-				t.Fatal(err)
-			}
-			cwd := "/live/cwd"
-			tm.cwd = &cwd
-			delete(tm.sessions, ids["sc"])
-			return okOr(s.RestartTab(ids["w1"], ids["p1"], ids["tc"], "npm start"))
-		}},
-		{"restart with its folder", func() result {
-			delete(tm.sessions, ids["sc"])
-			return okOr(s.RestartTab(ids["w1"], ids["p1"], ids["tc"], "claude --resume"))
-		}},
-		{"first pane tabs", func() result {
-			tabs, active := s.FirstPaneTabs(ids["w1"])
-			arr := []any{}
-			for _, tab := range tabs {
-				arr = append(arr, tab)
-			}
-			return jsvalue.NewObject("tabs", arr, "activeTabId", active)
-		}},
-		{"group", func() result {
-			g, err := s.CreateGroup(" Team ")
-			ids["g1"] = g.String("id")
-			return errOr(g, err)
-		}},
-		{"group without a name", func() result {
-			g, err := s.CreateGroup("  ")
-			ids["g2"] = g.String("id")
-			return errOr(g, err)
-		}},
-		{"workspace into a group", func() result { return okOr(s.SetWorkspaceGroup(ids["w2"], str(ids["g1"]))) }},
-		{"reorder workspaces", func() result {
-			return okOr(s.ReorderWorkspaces([]ReorderItem{{ID: ids["w2"]}, {ID: ids["w1"], GroupID: str(ids["g2"]), HasGroup: true}}))
-		}},
-		{"reorder workspaces bad", func() result { return okOr(s.ReorderWorkspaces([]ReorderItem{{ID: ids["w2"]}})) }},
-		{"rename workspace", func() result { return errOr(s.RenameWorkspace(ids["w1"], "Alpha 2")) }},
 		{"active and sidebar", func() result {
 			return none(s.UpdateActive(jsvalue.NewObject("activeWorkspaceId", ids["w2"], "sidebarWidth", 300, "sidebarCollapsed", true)))
 		}},
 		{"active unchanged", func() result { return none(s.UpdateActive(jsvalue.NewObject("activeWorkspaceId", ids["w2"]))) }},
-		{"reorder groups", func() result { return okOr(s.ReorderGroups([]string{ids["g2"], ids["g1"]})) }},
-		{"collapse group", func() result { return okOr(s.SetGroupCollapsed(ids["g1"], true)) }},
-		{"rename group", func() result { return errOr(s.RenameGroup(ids["g2"], " Ops ")) }},
-		{"ungroup", func() result { return okOr(s.UngroupGroup(ids["g1"])) }},
 		{"workspaces view", func() result { return s.Workspaces() }},
 		{"third workspace", func() result {
 			w, err := s.CreateWorkspace(C, "Gamma", "")
 			ids["w3"] = w.String("id")
 			return errOr(w, err)
 		}},
-		{"delete workspace", func() result { return okOr(s.DeleteWorkspace(ids["w2"])) }},
-		{"delete missing workspace", func() result { return okOr(s.DeleteWorkspace("ws-nope")) }},
 		{"legacy workspaces file", func() result {
 			file := filepath.Join(data, "workspaces.json")
 			raw, _ := os.ReadFile(file)
@@ -399,7 +287,7 @@ func TestGoldenAgainstPreviousRuntime(t *testing.T) {
 			list[0].Set("order", 3)
 			list[1].Set("groupId", "grp-gone")
 			list[1].Set("extra", jsvalue.NewObject("kept", []any{float64(1), "two"}))
-			groupsOf(d)[0].Set("order", 1)
+			d.Set("groups", []any{jsvalue.NewObject("id", "grp-old", "name", "Old", "order", 1)})
 			d.Set("custom", "kept")
 			_ = os.WriteFile(file, jsvalue.Stringify(d, "  "), 0o600)
 			s.WorkspacesChangedByCluster()
@@ -409,13 +297,12 @@ func TestGoldenAgainstPreviousRuntime(t *testing.T) {
 			file := filepath.Join(data, "workspaces", ids["w1"], "layout.json")
 			d := layoutOf(ids["w1"])
 			d.Set("custom", jsvalue.NewObject("b", 1, "a", []any{true, nil}))
-			a, _, _ := children(root(d))
-			tabsOf(a)[0].Set("extraField", "kept")
+			tabsOf(root(d))[0].Set("extraField", "kept")
 			d.Set("10", "ten")
 			d.Set("2", "two")
 			_ = os.WriteFile(file, jsvalue.Stringify(d, ""), 0o600)
 			s.LayoutChangedByCluster(ids["w1"])
-			return layoutOrNull(s.PatchPane(ids["w1"], ids["p1"], str(ids["tc"])))
+			return none(s.UpdateTabLastUserMessage(ids["sc"], "again"))
 		}},
 		{"garbled layout", func() result {
 			_ = os.WriteFile(filepath.Join(data, "workspaces", ids["w3"], "layout.json"), []byte(`{"root": `), 0o600)
@@ -431,7 +318,6 @@ func TestGoldenAgainstPreviousRuntime(t *testing.T) {
 			return len(panes(root(l)))
 		}},
 		{"init with tmux", func() result { return none(s.Init()) }},
-		{"remove layout", func() result { return none(s.RemoveLayout(ids["w3"])) }},
 	}
 	if len(steps) != len(golden.Steps) {
 		t.Fatalf("%d steps here, %d in golden.json", len(steps), len(golden.Steps))
@@ -476,9 +362,6 @@ func TestGoldenAgainstPreviousRuntime(t *testing.T) {
 			calls = append(calls, cc)
 		}
 		g, w := canon(t, orEmpty(calls)), canon(t, want.Calls)
-		if st.name == "close pane with focus" { // its sessions end in parallel
-			g, w = sortedJSONList(t, g), sortedJSONList(t, w)
-		}
 		if g != w {
 			t.Errorf("%s: tmux\n got %s\nwant %s", st.name, g, w)
 		}

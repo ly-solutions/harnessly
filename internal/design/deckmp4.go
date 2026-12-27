@@ -10,9 +10,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -33,17 +35,16 @@ func init() {
 
 const (
 	// mp4Version changes when the look of the render does, so the renders kept by an older runtime are made again.
-	mp4Version = 1
+	mp4Version = 2
 	mp4Width   = 1920
 	mp4FPS     = 30
 	// The camera circle, as a share of the video's width, with its border and its distance from the edge.
-	mp4CamShare   = 0.104
-	mp4CamBorder  = 4
-	mp4CamMargin  = 36
-	mp4SubWords   = 9
-	mp4SubMinMs   = 700
-	mp4StepSettle = 350 * time.Millisecond
-	mp4PageWait   = 90 * time.Second
+	mp4CamShare  = 0.104
+	mp4CamBorder = 4
+	mp4CamMargin = 36
+	mp4SubWords  = 9
+	mp4SubMinMs  = 700
+	mp4PageWait  = 90 * time.Second
 	// Progress: the pictures are the first part of the job, the encode the rest.
 	mp4FramesShare = 0.3
 )
@@ -334,11 +335,23 @@ func mp4Args(in, demuxer, frames, graph, out string, total int64) []string {
 
 // ---- the pictures
 
-var stepScript = `(function(n){document.querySelectorAll('[data-step]').forEach(function(el){` +
-	`var s=Number(el.getAttribute('data-step'));el.style.visibility=s>n?'hidden':'';});})(%d)`
-
-const boardReady = `document.fonts.ready.then(function(){return !!document.body&&(document.body.innerText.trim().length>0||` +
-	`!!document.querySelector('img,svg,canvas'));})`
+// A reveal-only board may start with a blank frame. Include CSS artwork in
+// the readiness probe without treating a lone unstyled wrapper as a slide.
+const boardReady = `document.fonts.ready.then(() => {
+  const b = document.body;
+  if (!b) return false;
+  if (b.innerText.trim() || b.querySelector('img,svg,canvas,video')) return true;
+  for (const el of b.querySelectorAll('*')) {
+    if (!el.getClientRects().length) continue;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) continue;
+    const s = getComputedStyle(el);
+    if (s.backgroundImage !== 'none' || s.boxShadow !== 'none' ||
+      (s.backgroundColor !== 'rgba(0, 0, 0, 0)' && s.backgroundColor !== 'transparent') ||
+      ['Top','Right','Bottom','Left'].some(side => parseFloat(s['border'+side+'Width']) > 0)) return true;
+  }
+  return false;
+})`
 
 // captureBoard opens the board once at its size and takes a picture of it for each of the steps. It gives back what the
 // board went without.
@@ -351,7 +364,7 @@ func (l *Library) captureBoard(ctx context.Context, br *browser, base, url strin
 	if err := t.watch(); err != nil {
 		return nil, nil, err
 	}
-	if _, err := t.call("Emulation.setDeviceMetricsOverride", map[string]any{"width": w, "height": h, "deviceScaleFactor": scale, "mobile": false}); err != nil {
+	if err := t.view(w, h, scale); err != nil {
 		return nil, nil, err
 	}
 	if err := t.visit(url); err != nil {
@@ -366,14 +379,17 @@ func (l *Library) captureBoard(ctx context.Context, br *browser, base, url strin
 	} else if ready != true {
 		return nil, nil, errors.New(locale.Pick("the slide is empty", "слайд пустой"))
 	}
+	if _, err := t.eval(deckFirstFrames + `([...document.querySelectorAll('video')])`); err != nil {
+		return nil, nil, err
+	}
 	for i, step := range steps {
-		if _, err := t.eval(fmt.Sprintf(stepScript, step)); err != nil {
+		if err := ctx.Err(); err != nil {
 			return nil, nil, err
 		}
-		select {
-		case <-time.After(mp4StepSettle):
-		case <-ctx.Done():
-			return nil, nil, ctx.Err()
+		// Recordings store ordinal clicks, just like the player and PPTX. A fixed delay
+		// can leave a late entrance invisible and a direct comparison misses sparse steps.
+		if _, err := t.eval(fmt.Sprintf(deckStep, step, true)); err != nil {
+			return nil, nil, err
 		}
 		shot, err := t.callLong("Page.captureScreenshot", map[string]any{"format": "png"})
 		if err != nil {
@@ -402,11 +418,7 @@ func (l *Library) drawBoards(ctx context.Context, run DeckExportRun, id string, 
 	if err != nil {
 		return nil, err
 	}
-	order := make([]string, 0, len(want))
-	for p := range want {
-		order = append(order, p)
-	}
-	sort.Strings(order)
+	order := slices.Sorted(maps.Keys(want))
 	files := map[string]string{}
 	var count int
 	for _, pid := range order {

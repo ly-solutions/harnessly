@@ -97,7 +97,7 @@ test('2. an organization and its tenant', async () => {
   await owner.locator('input.hx-set__input').first().fill('Example Org');
   await owner.locator('input.hx-set__input').nth(1).fill('Main');
   await shot(owner, 'org-new');
-  await owner.getByRole('button', { name: 'Создать организацию' }).click();
+  await owner.getByRole('button', { name: 'Создать пространство' }).click();
   await owner.waitForURL(/\/o\//, { timeout: 20_000 });
   const [orgSlug, firstScope] = owner.url().split('/o/')[1].split(/[/?#]/);
   slug = orgSlug;
@@ -260,7 +260,7 @@ test('9. a second organization and a switch between them', async () => {
   await owner.locator('.hxa__card').waitFor();
   await owner.locator('input.hx-set__input').first().fill('Second Org');
   await owner.locator('input.hx-set__input').nth(1).fill('Side');
-  await owner.getByRole('button', { name: 'Создать организацию' }).click();
+  await owner.getByRole('button', { name: 'Создать пространство' }).click();
   await owner.waitForURL((u) => /\/o\//.test(u.pathname) && !u.pathname.includes(`/o/${slug}`), {
     timeout: 20_000,
   });

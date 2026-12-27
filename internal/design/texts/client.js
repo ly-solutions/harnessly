@@ -1,5 +1,9 @@
 (function () {
   'use strict';
+  // The words a person reads are written here in English; the server puts their Russian (client.ru.json) in on a Russian
+  // deployment.
+  var TEXTS = {}/*texts*/;
+  function T(text) { return TEXTS[text] || text; }
   var script = document.currentScript;
   var id = script && script.getAttribute('data-artifact');
   // A guest link's board (data-guest): the owner's tools — the live log, the live reload, the board bar, the state the agent reads — stay off; the bridge to the framing page stays.
@@ -15,20 +19,48 @@
   // the clock are the browser's. A video scene has a clock of its own (video-runtime.js), which is left alone.
   var setTimeout = window.setTimeout.bind(window), clearTimeout = window.clearTimeout.bind(window);
   var setInterval = window.setInterval.bind(window), clearInterval = window.clearInterval.bind(window);
+  // The host's bridge, input and frame measurements keep real time while the board is held.
+  var requestAnimationFrame = window.requestAnimationFrame.bind(window), cancelAnimationFrame = window.cancelAnimationFrame.bind(window);
+  var realPerf = performance.now.bind(performance), realDate = Date.now.bind(Date);
+  var holdMotion = function () {};
   var setAnimSpeed = (function () {
     if (script.getAttribute('data-video') === '1' || window.tkVideo) return function () {};
-    var rate = 1, slowed = false, sweeping = false;
-    var realPerf = performance.now.bind(performance), realDate = Date.now.bind(Date), realRaf = window.requestAnimationFrame.bind(window);
-    var perfAt = 0, perfPage = 0;
+    var speed = 1, rate = 1, slowed = false, sweeping = false;
+    var perfAt = 0, perfPage = 0, heldDate = 0;
     function pageTime(t) { return slowed ? perfPage + (t - perfAt) * rate : t; }
     performance.now = function () { return pageTime(realPerf()); };
-    Date.now = function () { return slowed ? (function (t) { return Math.round(realDate() - (t - pageTime(t))); })(realPerf()) : realDate(); };
+    Date.now = function () {
+      if (!rate) return heldDate;
+      if (!slowed) return realDate();
+      var t = realPerf();
+      return Math.round(realDate() - (t - pageTime(t)));
+    };
+    // A callback already requested when the edit starts must wait too. Its original id stays cancellable
+    // even after resuming and requesting another frame on its behalf.
+    var deferred = new Map();
     window.requestAnimationFrame = function (callback) {
-      return realRaf(slowed && typeof callback === 'function' ? function (t) { callback.call(window, pageTime(t)); } : callback);
+      if (typeof callback !== 'function') return requestAnimationFrame(callback);
+      var id = requestAnimationFrame(function tick(t) {
+        if (!rate) { deferred.set(id, { tick: tick, next: null }); return; }
+        deferred.delete(id);
+        callback.call(window, pageTime(Math.max(t, perfAt)));
+      });
+      return id;
+    };
+    window.cancelAnimationFrame = function (id) {
+      var pending = deferred.get(Number(id));
+      if (!pending) { cancelAnimationFrame(id); return; }
+      deferred.delete(Number(id));
+      if (pending.next !== null) cancelAnimationFrame(pending.next);
     };
     // A page's timer keeps the id it was given; a change of the speed starts it again for what is left of it.
     var timers = new Map();
     function start(timer) {
+      if (!rate) {
+        // Reserve a browser id for a timer created during the edit, without letting it run yet.
+        if (!timer.id) { timer.id = setTimeout(function () {}, 0); clearTimeout(timer.id); }
+        return;
+      }
       timer.at = realPerf();
       timer.rate = rate;
       timer.now = setTimeout(function () { fire(timer); }, timer.left / rate);
@@ -42,7 +74,8 @@
       var real = every ? setInterval : setTimeout;
       return function (callback, delay) {
         var wait = Number(delay);
-        if (typeof callback !== 'function' || !(wait > 0)) return real.apply(null, arguments);
+        if (typeof callback !== 'function' || (!every && !(wait > 0))) return real.apply(null, arguments);
+        if (!(wait > 0)) wait = 0;
         var timer = { id: 0, now: 0, callback: callback, args: Array.prototype.slice.call(arguments, 2), wait: wait, left: wait, every: every, at: 0, rate: 1 };
         start(timer);
         timers.set(timer.id, timer);
@@ -81,7 +114,7 @@
       });
       svgs.forEach(function (svg) {
         if (svg.ownerDocument !== doc) return;
-        if (!svg.isConnected) svgs.delete(svg); else svg.setCurrentTime(svg.getCurrentTime() + passed * rate / 1000);
+        if (!svg.isConnected) svgs.delete(svg); else if (rate && passed) svg.setCurrentTime(svg.getCurrentTime() + passed * rate / 1000);
       });
     }
     // The page and the frames of its own origin in it (a wrapper board's screen).
@@ -91,30 +124,59 @@
         try { if (frame.contentDocument) visit(frame.contentDocument); } catch (e) {}
       });
     }
+    // During an edit the slide is still. Notice a newly painted element or a new CSS effect
+    // without walking the whole document on every frame of a long pause.
+    function wakeHeld() {
+      if (!rate && !sweeping) { sweeping = true; requestAnimationFrame(sweep); }
+    }
+    var edits = window.MutationObserver && new MutationObserver(wakeHeld);
+    document.addEventListener('animationstart', wakeHeld, true);
+    document.addEventListener('transitionrun', wakeHeld, true);
     function sweep(t) {
       if (rate === 1) { sweeping = false; return; }
       var passed = frameAt ? Math.min(100, Math.max(0, t - frameAt)) : 0;
       frameAt = t;
       eachDoc(function (doc) { try { pace(doc); paceSvg(doc, passed); } catch (e) {} });
-      realRaf(sweep);
+      if (rate) requestAnimationFrame(sweep); else sweeping = false;
     }
-    return function (next) {
-      if (typeof next !== 'number' || !(next >= 0.05 && next <= 1) || next === rate) return;
+    function change(next) {
+      if (next === rate) return;
       var t = realPerf();
       perfPage = pageTime(t);
       perfAt = t;
       slowed = true;
-      timers.forEach(function (timer) {
+      if (rate) timers.forEach(function (timer) {
         clearTimeout(timer.now);
         timer.left = Math.max(0, timer.left - (t - timer.at) * timer.rate);
       });
+      if (!next) heldDate = Math.round(realDate() - (t - perfPage));
       rate = next;
-      timers.forEach(start);
-      eachDoc(function (doc) { try { pace(doc); } catch (e) {} });
+      frameAt = 0;
+      if (rate) {
+        timers.forEach(start);
+        deferred.forEach(function (pending) {
+          if (pending.next === null) pending.next = requestAnimationFrame(pending.tick);
+        });
+      }
+      eachDoc(function (doc) { try { pace(doc); if (!rate) paceSvg(doc, 0); } catch (e) {} });
       if (rate === 1) {
         svgs.forEach(function (svg) { svg.unpauseAnimations(); });
         svgs.clear();
-      } else if (!sweeping) { sweeping = true; frameAt = 0; realRaf(sweep); }
+      } else if (!sweeping) { sweeping = true; requestAnimationFrame(sweep); }
+    }
+    holdMotion = function (held) {
+      if (held === (rate === 0)) return;
+      if (edits) {
+        if (held) edits.observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'style'] });
+        else edits.disconnect();
+      }
+      change(held ? 0 : speed);
+      window.dispatchEvent(new CustomEvent('tk:anim-pause', { detail: { paused: held, rate: speed } }));
+    };
+    return function (next) {
+      if (typeof next !== 'number' || !(next >= 0.05 && next <= 1)) return;
+      speed = next;
+      if (rate) change(speed);
     };
   })();
 
@@ -131,7 +193,7 @@
   }
   window.addEventListener('error', function (event) {
     var error = event.error || {};
-    var message = String(error.message || event.message || 'Script error');
+    var message = String(error.message || event.message || T('Script error'));
     errors.push({ message: message, stack: String(error.stack || '') });
     report('error', (error.stack || message) + (event.filename ? ' @ ' + event.filename + ':' + event.lineno : ''));
     if (onError) onError();
@@ -144,7 +206,7 @@
   });
   try {
     new PerformanceObserver(function (list) {
-      list.getEntries().forEach(function (entry) { if (entry.duration >= 200) report('longtask', 'Main thread busy ' + Math.round(entry.duration) + ' ms'); });
+      list.getEntries().forEach(function (entry) { if (entry.duration >= 200) report('longtask', T('Main thread busy ') + Math.round(entry.duration) + T(' ms')); });
     }).observe({ type: 'longtask', buffered: true });
   } catch (e) {}
   window.addEventListener('load', function () {
@@ -152,8 +214,8 @@
       var nav = performance.getEntriesByType('navigation')[0];
       if (nav && nav.loadEventStart >= 3000) {
         var heavy = performance.getEntriesByType('resource').sort(function (a, b) { return b.duration - a.duration; }).slice(0, 3)
-          .map(function (r) { return r.name.split('/').pop() + ' ' + Math.round(r.duration) + ' ms'; }).join(', ');
-        report('slow', 'Load ' + Math.round(nav.loadEventStart) + ' ms; slowest: ' + heavy);
+          .map(function (r) { return r.name.split('/').pop() + ' ' + Math.round(r.duration) + T(' ms'); }).join(', ');
+        report('slow', T('Load ') + Math.round(nav.loadEventStart) + T(' ms; slowest: ') + heavy);
       }
     }, 0);
   });
@@ -174,7 +236,7 @@
       taken += 1;
       var event = fields || {};
       event.k = kind;
-      event.t = Math.round(at || Date.now());
+      event.t = Math.round(at || realDate());
       queue.push(event);
       if (queue.length > QUEUE_MAX) queue.splice(0, queue.length - QUEUE_MAX);
       if (queue.length >= BATCH_EVENTS) later(0, true); else later(FLUSH_MS, false);
@@ -314,13 +376,13 @@
         var address = input && input.url || input;
         var method = (init && init.method || input && input.method || 'GET').toUpperCase();
         if (ours(address)) return nativeFetch.apply(this, arguments);
-        var began = performance.now();
+        var began = realPerf();
         var result = nativeFetch.apply(this, arguments);
         result.then(function (response) {
-          var took = performance.now() - began;
+          var took = realPerf() - began;
           if (!response.ok || took >= SLOW_REQUEST_MS) note('req', { me: method, u: requestName(address), st: response.status, d: Math.round(took), x: 'fetch' });
         }, function () {
-          note('req', { me: method, u: requestName(address), st: 0, d: Math.round(performance.now() - began), x: 'fetch' });
+          note('req', { me: method, u: requestName(address), st: 0, d: Math.round(realPerf() - began), x: 'fetch' });
         });
         return result;
       };
@@ -330,9 +392,9 @@
       XMLHttpRequest.prototype.open = function (method, address) {
         var request = this, began = 0;
         if (!ours(address)) {
-          request.addEventListener('loadstart', function () { began = performance.now(); });
+          request.addEventListener('loadstart', function () { began = realPerf(); });
           request.addEventListener('loadend', function () {
-            var took = performance.now() - began;
+            var took = realPerf() - began;
             if (request.status === 0 || request.status >= 400 || took >= SLOW_REQUEST_MS) note('req', { me: String(method).toUpperCase(), u: requestName(address), st: request.status, d: Math.round(took), x: 'xhr' });
           });
         }
@@ -381,7 +443,7 @@
 
     // Dropped frames. A frame loop runs only while something moves: after a scroll, a pointer or key event, a resize,
     // a transition or an animation, and stops 0.7 s after the last of them and when no animation is running.
-    var loopOn = false, lastActive = 0, lastFrame = 0, burst = null, jankCount = 0;
+    var loopOn = false, lastActive = 0, lastFrame = 0, burst = null, jankCount = 0, nextProbe = 0;
     function endBurst(now) {
       if (burst && now - burst.began >= 400 && burst.frames > 4) {
         var fps = burst.frames / ((now - burst.began) / 1000);
@@ -402,15 +464,21 @@
         }
       }
       lastFrame = now;
-      var animating = false;
-      try { animating = !!(document.getAnimations && now - lastActive > 200 && document.getAnimations().length); } catch (e) {}
-      if (now - lastActive < ACTIVE_TAIL_MS || animating) { requestAnimationFrame(frame); return; }
+      if (now - lastActive < ACTIVE_TAIL_MS || now < nextProbe) { requestAnimationFrame(frame); return; }
+      // A filled entrance or a paused carousel can stay in getAnimations indefinitely. Avoid a style
+      // flush on every frame of a long-running loop, and stop sampling when nothing advances.
+      nextProbe = now + 250;
+      try {
+        if (document.getAnimations && document.getAnimations().some(function (a) {
+          return a.playState === 'running' && a.playbackRate !== 0;
+        })) { requestAnimationFrame(frame); return; }
+      } catch (e) {}
       endBurst(now);
       lastFrame = 0;
       loopOn = false;
     }
     function active() {
-      lastActive = performance.now();
+      lastActive = realPerf();
       if (loopOn) return;
       loopOn = true;
       lastFrame = 0;
@@ -419,7 +487,7 @@
     ['scroll', 'pointerdown', 'pointermove', 'keydown', 'wheel', 'touchmove', 'resize', 'transitionstart', 'animationstart'].forEach(function (name) {
       var last = 0;
       // A busy stream of moves wakes the loop at most every 100 ms.
-      document.addEventListener(name, function () { var t = performance.now(); if (t - last > 100) { last = t; active(); } }, { capture: true, passive: true });
+      document.addEventListener(name, function () { var t = realPerf(); if (t - last > 100) { last = t; active(); } }, { capture: true, passive: true });
     });
 
     // The queue leaves when the page is hidden or closed, and the vitals with it.
@@ -467,7 +535,7 @@
     };
   }
   var lastBoard = null;
-  // Words were changed by hand on this board (handEnd): its next change loads it whole.
+  // A hand edit changed the markup the engine owns: its next change loads the board whole.
   var handStale = false;
   function fetchBoard() {
     return fetch(location.pathname + location.search, { cache: 'no-store' }).then(function (response) {
@@ -499,7 +567,7 @@
     document.querySelectorAll('link[rel="stylesheet"][href]').forEach(function (link) {
       if (projectPath(link.href) !== file) return;
       var url = new URL(link.href);
-      url.searchParams.set('tkh', String(Date.now()));
+      url.searchParams.set('tkh', String(realDate()));
       var fresh = link.cloneNode();
       fresh.href = url.href;
       fresh.addEventListener('load', function () { link.remove(); });
@@ -517,7 +585,7 @@
           document.querySelectorAll('script[src]').forEach(function (node) { if (projectPath(node.src) === file) old = node; });
           if (!old) { reject(new Error('no script')); return; }
           var url = new URL(old.src);
-          url.searchParams.set('tkh', String(Date.now()));
+          url.searchParams.set('tkh', String(realDate()));
           var fresh = document.createElement('script');
           fresh.src = url.href;
           fresh.onload = function () { old.remove(); resolve(); };
@@ -652,11 +720,11 @@
   }
 
   var LABELS = {
-    Desktop: 'Screen', Mobile: 'Screen', Empty: 'Empty', Loading: 'Loading', ErrorState: 'Error', History: 'History', Blank: 'Blank',
-    Description: 'Description', Cover: 'Cover', Venue: 'Venue', SalesSettings: 'Sales', PageContent: 'Page', Media: 'Media',
-    EventLinks: 'Links', Waves: 'Waves', PromoCodes: 'Promo codes', Blocks: 'Blocks', BlocksLoading: 'Blocks · loading',
-    Highlights: 'Highlights', HighlightsEmpty: 'Highlights · empty', HighlightsLoading: 'Highlights · loading', HighlightsError: 'Highlights · error',
-    Albums: 'Albums', AlbumsEmpty: 'Albums · empty'
+    Desktop: T('Screen'), Mobile: T('Screen'), Empty: T('Empty'), Loading: T('Loading'), ErrorState: T('Error'), History: T('History'), Blank: T('Blank'),
+    Description: T('Description'), Cover: T('Cover'), Venue: T('Venue'), SalesSettings: T('Sales'), PageContent: T('Page'), Media: T('Media'),
+    EventLinks: T('Links'), Waves: T('Waves'), PromoCodes: T('Promo codes'), Blocks: T('Blocks'), BlocksLoading: T('Blocks · loading'),
+    Highlights: T('Highlights'), HighlightsEmpty: T('Highlights · empty'), HighlightsLoading: T('Highlights · loading'), HighlightsError: T('Highlights · error'),
+    Albums: T('Albums'), AlbumsEmpty: T('Albums · empty')
   };
   var ICONS = {"search":"<svg viewBox=\"0 0 24 24\"><circle cx=\"11\" cy=\"11\" r=\"7\"/><path d=\"M20 20l-3.5-3.5\"/></svg>","check":"<svg viewBox=\"0 0 24 24\"><path d=\"M5 12.5l4.5 4.5L19 7\"/></svg>","desktop":"<svg viewBox=\"0 0 24 24\"><rect x=\"3\" y=\"4\" width=\"18\" height=\"12\" rx=\"2\"/><path d=\"M8 20h8M12 16v4\"/></svg>","phone":"<svg viewBox=\"0 0 24 24\"><rect x=\"7\" y=\"2.5\" width=\"10\" height=\"19\" rx=\"2.5\"/><path d=\"M11 18.5h2\"/></svg>","prev":"<svg viewBox=\"0 0 24 24\"><path d=\"M15 18l-6-6 6-6\"/></svg>","next":"<svg viewBox=\"0 0 24 24\"><path d=\"M9 18l6-6-6-6\"/></svg>","down":"<svg viewBox=\"0 0 24 24\"><path d=\"M6 9l6 6 6-6\"/></svg>","sun":"<svg viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"12\" r=\"4\"/><path d=\"M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4\"/></svg>","moon":"<svg viewBox=\"0 0 24 24\"><path d=\"M20 14.5A8 8 0 019.5 4a8 8 0 1010.5 10.5z\"/></svg>","hide":"<svg viewBox=\"0 0 24 24\"><path d=\"M5 12h14\"/></svg>","close":"<svg viewBox=\"0 0 24 24\"><path d=\"M6 6l12 12M18 6L6 18\"/></svg>","sliders":"<svg viewBox=\"0 0 24 24\"><path d=\"M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0\"/><circle cx=\"16\" cy=\"6\" r=\"2\"/><circle cx=\"10\" cy=\"12\" r=\"2\"/><circle cx=\"18\" cy=\"18\" r=\"2\"/></svg>","boards":"<svg viewBox=\"0 0 24 24\"><rect x=\"3\" y=\"3\" width=\"7\" height=\"7\" rx=\"1.5\"/><rect x=\"14\" y=\"3\" width=\"7\" height=\"7\" rx=\"1.5\"/><rect x=\"3\" y=\"14\" width=\"7\" height=\"7\" rx=\"1.5\"/><rect x=\"14\" y=\"14\" width=\"7\" height=\"7\" rx=\"1.5\"/></svg>"};
   var COLLAPSED = 'tk-lib-bar-collapsed';
@@ -727,7 +795,7 @@
   root.appendChild(toast);
   var toastTimer = 0;
   applied = function () {
-    toast.textContent = 'Updated';
+    toast.textContent = T('Updated');
     toast.hidden = false;
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { toast.hidden = true; }, 1200);
@@ -836,31 +904,31 @@
     card.removeAttribute('data-closing');
     var focused = root.activeElement && card.contains(root.activeElement) ? root.activeElement.getAttribute('data-act') : null;
     card.textContent = '';
-    card.appendChild(make('h2', {}, 'The board did not render'));
-    card.appendChild(make('p', {}, state === 'sent' ? 'The error is sent to the chat: the agent is looking into it.' : state === 'local' ? 'The error is in the design\'s own code, not in the panel: it fails the same way in Claude Design.' : 'The error is in the design\'s code. Send it to the chat, and the agent will find the cause and fix it.'));
+    card.appendChild(make('h2', {}, T('The board did not render')));
+    card.appendChild(make('p', {}, state === 'sent' ? T('The error is sent to the chat: the agent is looking into it.') : state === 'local' ? T('The error is in the design\'s own code, not in the panel: it fails the same way in Claude Design.') : T('The error is in the design\'s code. Send it to the chat, and the agent will find the cause and fix it.')));
     card.appendChild(make('pre', {}, first.message + (first.stack ? '\n\n' + first.stack.split('\n').slice(0, 6).join('\n') : '')));
     var actions = make('div', { class: 'actions' });
-    if (state === 'sent') actions.appendChild(make('span', { class: 'done', role: 'status' }, 'In the chat ✓'));
+    if (state === 'sent') actions.appendChild(make('span', { class: 'done', role: 'status' }, T('In the chat ✓')));
     else if (withChat) {
-      var chat = make('button', { type: 'button', class: 'primary', 'data-act': 'chat' }, state === 'pending' ? 'Sending…' : 'Send to the chat');
+      var chat = make('button', { type: 'button', class: 'primary', 'data-act': 'chat' }, state === 'pending' ? T('Sending…') : T('Send to the chat'));
       if (state === 'pending') chat.setAttribute('aria-disabled', 'true');
       chat.addEventListener('click', function () { if (sentErrors[key] !== 'pending') sendToChat(first, key); });
       actions.appendChild(chat);
     }
-    var copy = make('button', { type: 'button', 'data-act': 'copy' }, 'Copy');
+    var copy = make('button', { type: 'button', 'data-act': 'copy' }, T('Copy'));
     copy.addEventListener('click', function () {
       copyText(location.href + '\n' + first.message + '\n' + first.stack, function (ok) {
-        copy.textContent = ok ? 'Copied' : 'Could not copy';
+        copy.textContent = ok ? T('Copied') : T('Could not copy');
         copy.focus();
       });
     });
     actions.appendChild(copy);
     if (boards.length > 1) {
-      var skip = make('button', { type: 'button', 'data-act': 'skip' }, 'Next board');
+      var skip = make('button', { type: 'button', 'data-act': 'skip' }, T('Next board'));
       skip.addEventListener('click', function () { step(1); });
       actions.appendChild(skip);
     }
-    var hide = make('button', { type: 'button', 'data-act': 'hide' }, 'Hide');
+    var hide = make('button', { type: 'button', 'data-act': 'hide' }, T('Hide'));
     hide.addEventListener('click', function () { dismissed[key] = true; drawn = ''; hideCard(); });
     actions.appendChild(hide);
     card.appendChild(actions);
@@ -871,10 +939,12 @@
   }
   onError = function () { setTimeout(showError, 0); };
 
+  var boardAddress = location.pathname + location.search;
   function go(href, push) {
     var target = carryTheme(href);
     if (drawInPlace(target)) {
       if (push !== false) history.pushState(null, '', target);
+      boardAddress = location.pathname + location.search;
       paint();
       setTimeout(showError, 0);
       return;
@@ -888,6 +958,10 @@
     go(boards[index < 0 ? 0 : (index + delta + boards.length) % boards.length].href);
   }
   window.addEventListener('popstate', function () {
+    // A fragment change also fires popstate. Keep the board and its local state mounted.
+    var address = location.pathname + location.search;
+    if (address === boardAddress) return;
+    boardAddress = address;
     if (!drawInPlace(location.href)) { location.reload(); return; }
     paint();
     setTimeout(showError, 0);
@@ -903,11 +977,11 @@
   var PANEL_POS = 'tk-lib-tweaks-pos';
   var PANEL_OPEN = 'tk-lib-tweaks-open';
   var PANEL_FOLDED = 'tk-lib-tweaks-folded';
-  var THEMES = [{ value: 'dark', text: 'Dark' }, { value: 'light', text: 'Light' }];
+  var THEMES = [{ value: 'dark', text: T('Dark') }, { value: 'light', text: T('Light') }];
   // The suffix of a phone board's title in the projects this panel serves: compared with titles, so it stays Russian.
   var MOBILE_SUFFIX = ' · Мобильная';
-  var PROP_LABELS = { variant: 'State', theme: 'Theme', loading: 'Loading', skeleton: 'Skeleton', empty: 'Empty', error: 'Error' };
-  var tweaks = make('section', { class: 'tweaks', 'aria-label': 'Board states', hidden: '' });
+  var PROP_LABELS = { variant: T('State'), theme: T('Theme'), loading: T('Loading'), skeleton: T('Skeleton'), empty: T('Empty'), error: T('Error') };
+  var tweaks = make('section', { class: 'tweaks', 'aria-label': T('Board states'), hidden: '' });
   root.appendChild(tweaks);
   var tweaksOpen = stored(PANEL_OPEN) === '1';
   var tweaksFolded = stored(PANEL_FOLDED) === '1';
@@ -934,7 +1008,7 @@
         items.push({
           name: key,
           label: item.label || PROP_LABELS[key] || key,
-          section: item.section || 'Properties',
+          section: item.section || T('Properties'),
           editor: item.editor || typeof item.default,
           options: (item.options || []).map(function (option) { return { value: option, text: label(String(option)) }; }),
           value: Object.prototype.hasOwnProperty.call(overrides, key) ? overrides[key] : item.default,
@@ -948,10 +1022,10 @@
     var board = currentBoard();
     var tweak = board && board.tweaks;
     if (tweak && tweak.variants && tweak.variants.length > 1) {
-      items.push({ name: 'variant', label: 'State', section: 'Screen', editor: 'enum', value: here().searchParams.get('v') || tweak.variants[0], def: tweak.variants[0],
+      items.push({ name: 'variant', label: T('State'), section: T('Screen'), editor: 'enum', value: here().searchParams.get('v') || tweak.variants[0], def: tweak.variants[0],
         options: tweak.variants.map(function (variant) { return { value: variant, text: label(variant) }; }) });
     }
-    if (tweak && tweak.themes) items.push({ name: 'theme', label: 'Theme', section: 'Screen', editor: 'enum', value: here().searchParams.get('theme') || 'dark', def: 'dark', options: THEMES });
+    if (tweak && tweak.themes) items.push({ name: 'theme', label: T('Theme'), section: T('Screen'), editor: 'enum', value: here().searchParams.get('theme') || 'dark', def: 'dark', options: THEMES });
     return items;
   }
   function setControl(item, value) {
@@ -1003,10 +1077,10 @@
     tweaks.textContent = '';
     tweaks.toggleAttribute('data-folded', tweaksFolded);
     var head = make('header', { class: 'tweaks-head' });
-    head.appendChild(make('span', { class: 'tweaks-title' }, 'States'));
-    var fold = iconButton(tweaksFolded ? 'down' : 'hide', tweaksFolded ? 'Expand' : 'Collapse');
+    head.appendChild(make('span', { class: 'tweaks-title' }, T('States')));
+    var fold = iconButton(tweaksFolded ? 'down' : 'hide', tweaksFolded ? T('Expand') : T('Collapse'));
     fold.addEventListener('click', function () { tweaksFolded = !tweaksFolded; store(PANEL_FOLDED, tweaksFolded ? '1' : ''); renderTweaks(); reportState(); });
-    var close = iconButton('close', 'Close');
+    var close = iconButton('close', T('Close'));
     close.addEventListener('click', function () { showTweaks(false); });
     head.appendChild(fold);
     head.appendChild(close);
@@ -1019,9 +1093,9 @@
     var phone = siblingOf(board, true);
     if (board && desktop && phone) {
       var view = make('div', { class: 'section' });
-      view.appendChild(make('h3', {}, 'View'));
+      view.appendChild(make('h3', {}, T('View')));
       var onPhone = board === phone;
-      view.appendChild(chips([{ value: 'desktop', text: 'Desktop' }, { value: 'phone', text: 'Phone' }],
+      view.appendChild(chips([{ value: 'desktop', text: T('Desktop') }, { value: 'phone', text: T('Phone') }],
         function (option) { return (option.value === 'phone') === onPhone; },
         function (option) { var target = option.value === 'phone' ? phone : desktop; if (target !== board) go(target.href); }));
       body.appendChild(view);
@@ -1038,7 +1112,7 @@
       sections[name].forEach(function (item) { section.appendChild(controlRow(item)); });
       body.appendChild(section);
     });
-    if (!order.length && !(desktop && phone)) body.appendChild(make('p', { class: 'muted' }, 'This board has no settings: ask the agent to add properties to data-props.'));
+    if (!order.length && !(desktop && phone)) body.appendChild(make('p', { class: 'muted' }, T('This board has no settings: ask the agent to add properties to data-props.')));
     tweaks.appendChild(body);
     placeTweaks();
   }
@@ -1851,13 +1925,13 @@
     var text = JSON.stringify(message);
     if (text !== anchorLast) { anchorLast = text; try { parentWin.postMessage(message, hostOrigin); } catch (e) {} }
     // While something animates, every frame is looked at; a lost end event stops it after a while.
-    if (anchorRunning > 0 && Date.now() < anchorBusyUntil) anchorQueue(); else anchorRunning = 0;
+    if (anchorRunning > 0 && realDate() < anchorBusyUntil) anchorQueue(); else anchorRunning = 0;
   }
   function anchorQueue() { if (!anchorFrame && anchorItems.length) anchorFrame = requestAnimationFrame(anchorLook); }
   window.addEventListener('scroll', anchorQueue, { capture: true, passive: true });
   window.addEventListener('resize', anchorQueue);
   ['transitionrun', 'animationstart'].forEach(function (type) {
-    window.addEventListener(type, function () { anchorRunning += 1; anchorBusyUntil = Date.now() + 3000; anchorQueue(); }, true);
+    window.addEventListener(type, function () { anchorRunning += 1; anchorBusyUntil = realDate() + 3000; anchorQueue(); }, true);
   });
   ['transitionend', 'transitioncancel', 'animationend', 'animationcancel'].forEach(function (type) {
     window.addEventListener(type, function () { anchorRunning = Math.max(0, anchorRunning - 1); anchorQueue(); }, true);
@@ -2149,7 +2223,7 @@
       var y = held.y;
       holdEnd();
       if (!pickable(el)) return;
-      holdQuiet = Date.now() + 900;
+      holdQuiet = realDate() + 900;
       try { if (navigator.vibrate) navigator.vibrate(12); } catch (e) {}
       tellPicked(el, x, y);
     }
@@ -2170,12 +2244,12 @@
     ['pointerup', 'pointercancel', 'scroll'].forEach(function (type) { window.addEventListener(type, holdEnd, true); });
     // A phone gives its menu before the hold is done: the menu is the hold's then, and the block is picked at once.
     window.addEventListener('contextmenu', function (event) {
-      if (!held && Date.now() > holdQuiet) return;
+      if (!held && realDate() > holdQuiet) return;
       event.preventDefault();
       holdFire();
     }, true);
     window.addEventListener('click', function (event) {
-      if (Date.now() > holdQuiet) return;
+      if (realDate() > holdQuiet) return;
       holdQuiet = 0;
       event.preventDefault();
       event.stopPropagation();
@@ -2346,6 +2420,8 @@
   var deckOn = false;
   var deckMode = 'edit';
   var deckStep = null;
+  var deckAway = false, deckPaused = false;
+  var heldVideos = new WeakMap();
   var deckPointer = false;
   var deckCss = null;
   var deckTpl = { src: null, nodes: null };
@@ -2367,8 +2443,9 @@
     return [deckRound(r.left + scrollX), deckRound(r.top + scrollY), deckRound(r.width), deckRound(r.height)];
   }
   function deckNumber(el) {
-    var n = el && el.getAttribute ? Number(el.getAttribute('data-dc-tpl')) : NaN;
-    return isFinite(n) && n >= 0 && n % 1 === 0 && el.getAttribute('data-dc-tpl') !== '' ? n : null;
+    var raw = el && el.getAttribute ? el.getAttribute('data-dc-tpl') : null;
+    // Number(null) is zero, but a node without an address is never the first label.
+    return raw !== null && /^[0-9]+$/.test(raw) && Number.isSafeInteger(Number(raw)) ? Number(raw) : null;
   }
   // The template as the engine numbered it, parsed once per version: what each number's source holds.
   function deckTemplate() {
@@ -2393,6 +2470,24 @@
     var nodes = deckTemplate();
     var n = deckNumber(el);
     return nodes && n !== null ? nodes[n] || null : null;
+  }
+  // Capture identity before editing. A unique static id survives renumbering.
+  // Anonymous labels must keep their slot and the same surrounding template size.
+  function deckTextKey(el) {
+    var source = deckSourceOf(el);
+    if (!source) return undefined;
+    var nodes = deckTemplate(), keys = Object.keys(nodes);
+    var id = source.getAttribute('id') || '';
+    if (id.trim() && id.length <= 256 && id.indexOf('{{') < 0 &&
+        !keys.some(function (key) { return nodes[key] !== source && nodes[key].getAttribute('id') === id; })) {
+      return 'id:' + id;
+    }
+    var slot = 'slot:' + source.localName + ':' + (keys.length - source.querySelectorAll('[data-dc-tpl]').length);
+    for (var n = source; n; n = n.parentElement) {
+      var step = n.getAttribute('data-step');
+      if (/^[0-9]{1,9}$/.test(step)) return slot + ':' + step;
+    }
+    return slot;
   }
   // A text the deck edits in place: text and b strong i em u s br without attributes, nothing filled in by {{ }}.
   var DECK_RAW_TEXT = { script: 1, style: 1, textarea: 1, title: 1, xmp: 1, iframe: 1, noembed: 1, noframes: 1, noscript: 1, plaintext: 1 };
@@ -2534,13 +2629,16 @@
       return tag.charAt(1) === '/' ? '</' + lower + '>' : '<' + lower + '>';
     });
   }
+  function deckStepOf(el) {
+    var n = Math.floor(Number(el.getAttribute('data-step')));
+    return isFinite(n) && n > 0 ? Math.min(n, 200) : 0;
+  }
   function deckStepValues() {
     var seen = Object.create(null);
     var list = [];
     Array.prototype.forEach.call(document.querySelectorAll('#dc-root [data-step]'), function (el) {
-      var n = Math.floor(Number(el.getAttribute('data-step')));
-      if (!isFinite(n) || n <= 0) return;
-      if (n > 200) n = 200;
+      var n = deckStepOf(el);
+      if (!n) return;
       if (!seen[n]) { seen[n] = true; list.push(n); }
     });
     list.sort(function (a, b) { return a - b; });
@@ -2554,15 +2652,69 @@
     var val = el ? String(el.getAttribute('data-transition') || '').trim().toLowerCase() : '';
     return /^(fade|slide|zoom|lift|none)$/.test(val) ? val : '';
   }
+  // The recorder, an edit and a preloaded slide are independent reasons for holding the same clock.
+  // A clip stopped by the person must stay stopped. A presentation's autoplay clip starts over only
+  // on a new entry or reveal, never on a second ready message or on resuming the recording.
+  function motionHeld() {
+    return !!(hand || deckEditing || deckAway || deckPaused);
+  }
+  function syncVideo(video) {
+    if (script.getAttribute('data-video') === '1' || window.tkVideo) return;
+    var behind = deckOn && deckStep !== null && video.closest('[data-step]:not([data-step-on])');
+    var wait = heldVideos.get(video);
+    var source = video.currentSrc || video.src;
+    if (wait && wait.source && source && wait.source !== source) {
+      heldVideos.delete(video);
+      wait = null;
+    }
+    if (motionHeld() || behind) {
+      var restart = video.autoplay && (behind || (deckAway && deckMode !== 'edit'));
+      if (restart || !video.paused || wait) {
+        heldVideos.set(video, { source: source, restart: !!(restart || (wait && wait.restart)) });
+        if (!video.paused) video.pause();
+      }
+      return;
+    }
+    if (!wait) return;
+    heldVideos.delete(video);
+    if (wait.restart) {
+      try { video.currentTime = 0; } catch (e) {}
+    }
+    if (video.paused && (!video.ended || wait.restart)) {
+      var playing = video.play();
+      if (playing) playing.catch(function () {});
+    }
+  }
+  function syncBoardMotion() {
+    holdMotion(motionHeld());
+    document.querySelectorAll('video').forEach(syncVideo);
+  }
+  // Also catch a late autoplay after metadata arrives while the slide is still out of sight.
+  document.addEventListener('play', function (event) {
+    if (event.target.tagName === 'VIDEO' && (deckOn || motionHeld())) syncVideo(event.target);
+  }, true);
+  function deckLive(on, paused) {
+    var entering = on && deckAway;
+    deckAway = !on;
+    deckPaused = on && paused;
+    if (entering && deckOn && deckMode !== 'edit' && document.getAnimations) {
+      document.getAnimations().forEach(function (anim) {
+        if (/^tk-m-/.test(anim.animationName) && anim.playState !== 'paused') anim.currentTime = 0;
+      });
+    }
+    syncBoardMotion();
+    setQuiet(!on);
+  }
   function deckApplySteps() {
     var vals = deckStepValues();
     var limit = deckStep === null ? Infinity : (deckStep <= 0 ? 0 : (vals[Math.min(deckStep, vals.length) - 1] || 0));
     Array.prototype.forEach.call(document.querySelectorAll('#dc-root [data-step]'), function (el) {
-      var n = Math.floor(Number(el.getAttribute('data-step')));
-      var on = deckStep === null || !isFinite(n) || n <= 0 || n <= limit;
+      // A child marked 7 inside a card marked 240 starts when the card appears, not while hidden.
+      var on = deckStepOf(el) <= limit && !el.parentElement.closest('#dc-root [data-step]:not([data-step-on])');
       if (on && !el.hasAttribute('data-step-on')) el.setAttribute('data-step-on', '');
       if (!on && el.hasAttribute('data-step-on')) el.removeAttribute('data-step-on');
     });
+    syncBoardMotion();
   }
   function deckMark() {
     var marked = document.querySelectorAll('[data-tk-deck-text]');
@@ -2688,9 +2840,7 @@
         + '[data-step][data-step-on][data-motion="right"]{animation:tk-m-right 480ms cubic-bezier(.16,1,.3,1) both}'
         + '[data-step][data-step-on][data-motion="zoom"]{animation:tk-m-zoom 480ms cubic-bezier(.16,1,.3,1) both}'
         + '[data-step][data-step-on][data-motion="blur"]{animation:tk-m-blur 520ms cubic-bezier(.16,1,.3,1) both}'
-        + '[data-motion][data-delay="1"]{animation-delay:110ms}[data-motion][data-delay="2"]{animation-delay:220ms}[data-motion][data-delay="3"]{animation-delay:330ms}'
-        + '@media print,[data-tk-print]{[data-motion],[data-step]{animation:none !important;transition:none !important;opacity:1 !important;visibility:visible !important;pointer-events:auto !important;transform:none !important;filter:none !important}}'
-        + '@media (prefers-reduced-motion:reduce){[data-motion],[data-step]{animation:none !important;transition:none !important;transform:none !important;filter:none !important}[data-motion]:not([data-step]){opacity:1 !important}}';
+        + '@media (prefers-reduced-motion:reduce){[data-motion],[data-step]{animation:none !important;transition:none !important}[data-motion]:not([data-step]){opacity:1 !important}}';
     }
     if (deckMode !== 'edit') {
       css += '[data-motion="rise"]:not([data-step]){animation:tk-m-rise 520ms cubic-bezier(.16,1,.3,1) both}'
@@ -2702,12 +2852,21 @@
         + '[data-motion="blur"]:not([data-step]){animation:tk-m-blur 560ms cubic-bezier(.16,1,.3,1) both}'
         + 'html,body{cursor:default}';
     }
+    if (deckMode !== 'edit' || deckStep !== null) {
+      // The shorthand above also sets delay. Match its specificity and set the stagger last.
+      [110, 220, 330].forEach(function (ms, i) {
+        css += '[data-tk-deck] [data-motion][data-delay="' + (i + 1) + '"]{animation-delay:' + ms + 'ms}';
+      });
+      var still = '{animation:none !important;transition:none !important;opacity:1 !important;visibility:visible !important;pointer-events:auto !important}';
+      css += '@media print{html[data-tk-deck] :is([data-motion],[data-step])' + still + '}'
+        + 'html[data-tk-print] :is([data-motion],[data-step])' + still;
+    }
     if (!deckCss) {
       deckCss = document.createElement('style');
       deckCss.setAttribute('data-tk-library-mark', '');
       document.documentElement.appendChild(deckCss);
     }
-    deckCss.textContent = css;
+    if (deckCss.textContent !== css) deckCss.textContent = css;
   }
   function deckSet(on, mode) {
     if (!on) {
@@ -2716,6 +2875,8 @@
       deckPressEnd();
       deckVisualEnd(false);
       deckOn = false;
+      if (deckAway) setQuiet(false);
+      deckAway = deckPaused = false;
       deckStep = null;
       deckPointer = false;
       deckReady = '';
@@ -2728,6 +2889,7 @@
       return;
     }
     if (!deckOn || deckMode !== mode) { deckLeave(true); deckStep = mode === 'edit' ? null : 0; }
+    if (hand) handEnd(false);
     deckOn = true;
     deckMode = mode;
     document.documentElement.setAttribute('data-tk-deck', mode);
@@ -2750,7 +2912,8 @@
     el.setAttribute('data-tk-deck-text', '');
     el.setAttribute('contenteditable', 'true');
     el.setAttribute('spellcheck', 'false');
-    deckEditing = { el: el, tpl: n, was: deckClean(el.innerHTML), raw: el.innerHTML, cancel: false };
+    deckEditing = { el: el, tpl: n, textKey: deckTextKey(el), was: deckClean(el.innerHTML), raw: el.innerHTML, cancel: false };
+    syncBoardMotion();
     el.focus({ preventScroll: true });
     var range = typeof x === 'number' && document.caretRangeFromPoint ? document.caretRangeFromPoint(x, y) : null;
     var selection = getSelection();
@@ -2775,7 +2938,7 @@
     if (!deckEditing || deckEditing.cancel) return;
     var html = deckClean(deckEditing.el.innerHTML);
     if (html === deckEditing.was) return;
-    tellDeck({ type: 'tk:deck-text', tpl: deckEditing.tpl, was: deckEditing.was, html: html });
+    tellDeck({ type: 'tk:deck-text', tpl: deckEditing.tpl, textKey: deckEditing.textKey, was: deckEditing.was, html: html });
     deckEditing.was = html;
   }
   function deckLeave(cancel) {
@@ -2787,6 +2950,7 @@
     editing.el.removeAttribute('spellcheck');
     if (document.activeElement === editing.el) editing.el.blur();
     tellDeck({ type: 'tk:deck-deselect' });
+    syncBoardMotion();
   }
   // Leaving the frame (a button of the host's toolbar) saves the text so far and keeps the edit: the person comes back to
   // it. Focus moved inside the board ends it; so does the host (`tk:deck-done`).
@@ -2872,7 +3036,7 @@
     if (d.frame) cancelAnimationFrame(d.frame);
     document.documentElement.removeAttribute('data-tk-deck-drag');
     if (!d.live) return;
-    deckSwallowClick = Date.now() + 400;
+    deckSwallowClick = realDate() + 400;
     if (quiet) return;
     tellDeck({ type: 'tk:deck-drag', tpl: d.tpl, x: d.x, y: d.y, guides: [], end: true, was: d.was, px: d.px });
     deckHovered = undefined;
@@ -2916,7 +3080,7 @@
         press.held = true;
         press.ringing = false;
         deckPress = null;
-        deckSwallowClick = Date.now() + 900;
+        deckSwallowClick = realDate() + 900;
         try { if (navigator.vibrate) navigator.vibrate(12); } catch (e) {}
         deckLeave(false);
         if (pickable(press.el)) deckPick(press.el, press.x, press.y);
@@ -2931,7 +3095,7 @@
   window.addEventListener('pointermove', function (event) {
     if (!deckOn) return;
     if (deckPointer && event.isPrimary) {
-      var now = Date.now();
+      var now = realDate();
       if (now - deckPointerAt >= 33) {
         deckPointerAt = now;
         tellDeck({ type: 'tk:deck-pointer', x: deckRound(event.clientX + scrollX), y: deckRound(event.clientY + scrollY), down: event.buttons > 0 });
@@ -2958,11 +3122,11 @@
   window.addEventListener('scroll', deckPressEnd, true);
   window.addEventListener('mouseout', function (event) { if (!event.relatedTarget && deckOn && deckMode === 'edit' && !deckDrag) deckHover(null); });
   window.addEventListener('contextmenu', function (event) {
-    if (deckOn && (deckPress || Date.now() < deckSwallowClick)) event.preventDefault();
+    if (deckOn && (deckPress || realDate() < deckSwallowClick)) event.preventDefault();
   }, true);
   window.addEventListener('click', function (event) {
     if (!deckOn || picking) return;
-    if (Date.now() < deckSwallowClick) {
+    if (realDate() < deckSwallowClick) {
       deckSwallowClick = 0;
       event.preventDefault();
       event.stopPropagation();
@@ -3003,7 +3167,7 @@
       return;
     }
     if (data.type === 'tk:deck-live' && typeof data.on === 'boolean') {
-      setQuiet(!data.on);
+      deckLive(data.on, data.paused === true);
       return;
     }
     if (!deckOn) return;
@@ -3122,10 +3286,11 @@
     var text = deckTextAt(el) === el;
     var source = deckSourceOf(el);
     hand = {
-      el: el, tpl: deckNumber(el), fp: deckFingerprint(el), editable: text,
+      el: el, tpl: deckNumber(el), fp: deckFingerprint(el), editable: text, textKey: text ? deckTextKey(el) : undefined,
       dynamic: !text && !!source && deckOwnWords(el) && String(source.textContent).indexOf('{{') >= 0,
       was: deckClean(el.innerHTML), shot: handSnapshot(el)
     };
+    syncBoardMotion();
     if (text) {
       if (!handCss) {
         // The host draws the frame of the held block: here only the caret and the selection are the text's.
@@ -3183,13 +3348,22 @@
       if (selection) selection.removeAllRanges();
     }
     if (save && edit.tpl !== null) {
-      // The words typed are in nodes the engine does not know: the saved board is loaded whole, not drawn over them.
-      if (html !== edit.was) handStale = true;
-      tellHostDom({ type: 'tk:hand-save', tpl: edit.tpl, fp: edit.fp, was: edit.was, html: html === edit.was ? null : html });
+      // A plain caption can keep its original text node even if contenteditable replaced it.
+      // The normal template refresh can then preserve the running scene. A change of markup
+      // still needs the full reload, since the engine owns the previous tree.
+      if (html !== edit.was) {
+        var original = edit.shot.kids.length === 1 && edit.shot.kids[0];
+        if (original && original.value !== null && !el.children.length) {
+          original.node.nodeValue = el.textContent;
+          if (el.firstChild !== original.node || el.childNodes.length !== 1) el.replaceChildren(original.node);
+        } else handStale = true;
+      }
+      tellHostDom({ type: 'tk:hand-save', tpl: edit.tpl, textKey: edit.textKey, fp: edit.fp, was: edit.was, html: html === edit.was ? null : html });
       // After the host has taken its preview off the block.
       if (style) setTimeout(function () { handWear(el, style); }, 150);
     }
     handTell();
+    syncBoardMotion();
   }
   // A colour or a size of the selected words: a span around them, the same property taken off what it holds.
   function handWrap(prop, value) {
@@ -3226,6 +3400,7 @@
     return el;
   }
   if (parentWin) {
+    window.addEventListener('pagehide', function () { handEnd(false); deckLeave(true); });
     window.addEventListener('contextmenu', function (event) {
       if (!handMenu || picking || deckOn) return;
       var target = pickTarget(event);
@@ -3564,7 +3739,7 @@
   // tells the host (`tk:image-act`) which block, what it holds and where it is; the host opens the editor or the generator.
   // A picture whose source is filled in by {{ }} says nothing: a write into it would be refused. A remote picture
   // (another site's) offers only «Generate», which replaces it. The button keeps inside the block and off its text.
-  var IMG_TEXT = { edit: 'Edit', gen: 'Generate', hide: 'Do not show these buttons again' };
+  var IMG_TEXT = { edit: T('Edit'), gen: T('Generate'), hide: T('Do not show these buttons again') };
   var IMG_PATHS = {
     hide: 'M6 6l12 12M18 6L6 18',
     edit: 'M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17v3zM13.5 8.5l3 3',
@@ -3876,13 +4051,13 @@
   // A touch has no hover: a tap on a picture shows the button on it (and stays), a tap elsewhere takes it away.
   window.addEventListener('pointerdown', function (event) {
     if (!imgOn || event.pointerType !== 'touch') return;
-    imgTap = { x: event.clientX, y: event.clientY, at: Date.now(), id: event.pointerId };
+    imgTap = { x: event.clientX, y: event.clientY, at: realDate(), id: event.pointerId };
   }, true);
   window.addEventListener('pointerup', function (event) {
     var tap = imgTap;
     imgTap = null;
     if (!imgOn || event.pointerType !== 'touch' || !tap || tap.id !== event.pointerId) return;
-    if (Math.abs(event.clientX - tap.x) + Math.abs(event.clientY - tap.y) > 10 || Date.now() - tap.at > 500 || imgTips === false || imgBusy()) return;
+    if (Math.abs(event.clientX - tap.x) + Math.abs(event.clientY - tap.y) > 10 || realDate() - tap.at > 500 || imgTips === false || imgBusy()) return;
     var found = imgAt(event.clientX, event.clientY);
     if (found === 'keep') return;
     imgPointer = { x: event.clientX, y: event.clientY, touch: true };
@@ -3990,7 +4165,7 @@
       var base = item.title.split(MOBILE_SUFFIX).join('');
       var cut = base.indexOf(' - ');
       var section = cut < 0 ? base : base.slice(0, cut);
-      var screen = cut < 0 ? 'Main' : base.slice(cut + 3);
+      var screen = cut < 0 ? T('Main') : base.slice(cut + 3);
       if (!bySection[section]) { bySection[section] = { name: section, screens: [], byScreen: {} }; groups.push(bySection[section]); }
       var group = bySection[section];
       if (!group.byScreen[screen]) { group.byScreen[screen] = { name: screen, desktop: null, phone: null }; group.screens.push(group.byScreen[screen]); }
@@ -4006,21 +4181,26 @@
       if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       var link = event.target && event.target.closest ? event.target.closest('a[href]') : null;
       if (!link) return;
-      var page = byWrapper[new URL(link.getAttribute('href'), location.href).pathname];
+      var href = boardHref(link, event);
+      if (!href) return;
+      var url;
+      try { url = new URL(href, location.href); } catch (e) { return; }
+      if (url.origin !== location.origin) return;
+      var page = byWrapper[url.pathname];
       if (!page) return;
       event.preventDefault();
       location.href = carryTheme(page);
     });
 
-    var bar = make('div', { class: 'bar', role: 'toolbar', 'aria-label': 'Boards of the Sinopia Studio project' });
+    var bar = make('div', { class: 'bar', role: 'toolbar', 'aria-label': T('Boards of the Sinopia Studio project') });
     var pill = make('div', { class: 'pill' });
-    var expand = iconButton('boards', 'Show the boards bar');
+    var expand = iconButton('boards', T('Show the boards bar'));
     pill.appendChild(expand);
     var panels = [];
     var closeAll = function () { panels.forEach(function (item) { item.close(); }); };
     var popover = function (trigger, title, searchable, items) {
       var panel = make('div', { class: 'panel', role: 'dialog', 'aria-label': title, hidden: '' });
-      var search = searchable ? make('input', { type: 'search', placeholder: 'Find a board', 'aria-label': 'Find a board', autocomplete: 'off' }) : null;
+      var search = searchable ? make('input', { type: 'search', placeholder: T('Find a board'), 'aria-label': T('Find a board'), autocomplete: 'off' }) : null;
       var rows = make('div', { class: 'list' });
       if (search) panel.appendChild(search);
       panel.appendChild(rows);
@@ -4035,7 +4215,7 @@
           row.addEventListener('click', function () { closeAll(); item.pick(); });
           rows.appendChild(row);
         });
-        if (!found) rows.appendChild(make('div', { class: 'empty' }, 'No such board'));
+        if (!found) rows.appendChild(make('div', { class: 'empty' }, T('No such board')));
       };
       var entry = {
         close: function () { panel.hidden = true; trigger.setAttribute('aria-expanded', 'false'); },
@@ -4064,14 +4244,14 @@
     };
 
     var boardFinder = function (trigger, board) {
-      var panel = make('div', { class: 'panel finder', role: 'dialog', 'aria-label': 'Boards of the project', hidden: '' });
+      var panel = make('div', { class: 'panel finder', role: 'dialog', 'aria-label': T('Boards of the project'), hidden: '' });
       var searchable = boards.length > 6;
       var search = null;
       var rows = make('div', { class: 'list' });
       if (searchable) {
         var box = make('div', { class: 'search' });
         box.innerHTML = ICONS.search;
-        search = make('input', { type: 'search', placeholder: 'Find a board', 'aria-label': 'Find a board', autocomplete: 'off', spellcheck: 'false' });
+        search = make('input', { type: 'search', placeholder: T('Find a board'), 'aria-label': T('Find a board'), autocomplete: 'off', spellcheck: 'false' });
         box.appendChild(search);
         panel.appendChild(box);
       }
@@ -4086,7 +4266,7 @@
           rows.appendChild(make('div', { class: 'group' }, group.name));
           group.screens.forEach(function (screen) {
             var both = !!(screen.desktop && screen.phone);
-            [['desktop', 'Desktop'], ['phone', 'Phone']].forEach(function (pair) {
+            [['desktop', T('Desktop')], ['phone', T('Phone')]].forEach(function (pair) {
               var item = screen[pair[0]];
               if (!item) return;
               var row = make('button', { type: 'button', class: 'item', title: item.title, 'aria-current': String(item === board) });
@@ -4105,7 +4285,7 @@
             });
           });
         });
-        if (!groups.length) rows.appendChild(make('div', { class: 'empty' }, 'No such board'));
+        if (!groups.length) rows.appendChild(make('div', { class: 'empty' }, T('No such board')));
       };
       var entry = {
         close: function () {
@@ -4175,15 +4355,15 @@
       for (var i = 0; i < boards.length; i += 1) if (isBoard(boards[i].href)) { index = i; break; }
       var board = index >= 0 ? boards[index] : null;
 
-      var prev = iconButton('prev', 'Previous board · [');
+      var prev = iconButton('prev', T('Previous board · ['));
       prev.addEventListener('click', function () { step(-1); });
-      var pick = make('button', { type: 'button', title: 'All boards' });
-      pick.appendChild(make('span', { class: 'board' }, board ? board.title : 'Boards'));
+      var pick = make('button', { type: 'button', title: T('All boards') });
+      pick.appendChild(make('span', { class: 'board' }, board ? board.title : T('Boards')));
       if (index >= 0) pick.appendChild(make('span', { class: 'count' }, index + 1 + '/' + boards.length));
       var caret = make('span', {});
       caret.innerHTML = ICONS.down;
       pick.appendChild(caret);
-      var next = iconButton('next', 'Next board · ]');
+      var next = iconButton('next', T('Next board · ]'));
       next.addEventListener('click', function () { step(1); });
       bar.appendChild(prev);
       bar.appendChild(pick);
@@ -4191,12 +4371,12 @@
       boardFinder(pick, board);
 
       bar.appendChild(make('span', { class: 'sep' }));
-      var gear = iconButton('sliders', tweaksOpen ? 'Hide states' : 'Board states: screen, theme, properties');
+      var gear = iconButton('sliders', tweaksOpen ? T('Hide states') : T('Board states: screen, theme, properties'));
       gear.setAttribute('aria-pressed', String(tweaksOpen));
       gear.addEventListener('click', function () { showTweaks(!tweaksOpen); });
       bar.appendChild(gear);
       bar.appendChild(make('span', { class: 'sep' }));
-      var collapse = iconButton('hide', 'Collapse the boards bar');
+      var collapse = iconButton('hide', T('Collapse the boards bar'));
       collapse.addEventListener('click', function () { setCollapsed(true); expand.focus(); });
       bar.appendChild(collapse);
       renderTweaks();
@@ -4227,7 +4407,7 @@
     showError();
   }
 
-  var LINK_MISSING = 'No such page in the project: ';
+  var LINK_MISSING = T('No such page in the project: ');
   // Links between pages. A plain link to another board of the project — `<a href="./Checkout.dc.html">`, with
   // the target's props in its query (`?variant=Mobile&loading=true`) and a block in its hash (`#pay`) — or one that
   // names the page by its title or file (`sinopia:page/Checkout?variant=Mobile#pay`). Framed by the platform, the frame
@@ -4250,9 +4430,13 @@
     });
     return out;
   }
-  function pageLinkOf(link) {
+  // Resolve only actual destinations. Otherwise "#" becomes the current .dc.html file.
+  function boardHref(link, event) {
     var raw = String(link.getAttribute('href') || '').trim();
-    if (!raw) return null;
+    if (!raw || raw === '#') event.preventDefault();
+    return raw.charAt(0) === '#' ? '' : raw;
+  }
+  function pageLinkOf(raw) {
     if (raw.slice(0, PAGE_SCHEME.length).toLowerCase() === PAGE_SCHEME) {
       var rest = raw.slice(PAGE_SCHEME.length);
       var cut = rest.search(/[?#]/);
@@ -4292,7 +4476,8 @@
   window.addEventListener('click', function (event) {
     if (event.defaultPrevented || picking || event.button !== 0) return;
     var link = event.target && event.target.closest ? event.target.closest('a[href]') : null;
-    var target = link && pageLinkOf(link);
+    var href = link && boardHref(link, event);
+    var target = href && pageLinkOf(href);
     if (!target) return;
     event.preventDefault();
     if (deckOn && deckMode === 'edit' && !event.altKey) return;

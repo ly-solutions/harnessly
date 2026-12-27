@@ -22,7 +22,6 @@ const stack: IKeyEntry[] = [];
 
 /** The screens with keys on now, the latest last: the shortcuts sheet lists theirs. */
 export const keyScopesStore = createStore<readonly TKeyScope[]>([]);
-export const useKeyScopes = (): readonly TKeyScope[] => useStore(keyScopesStore);
 
 /** The person's own shortcuts; none until the settings are known. */
 export const keyOverrides = (): TKeyOverrides => {
@@ -40,18 +39,8 @@ export const isTypingTarget = (target: EventTarget | null): boolean => {
   return target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName);
 };
 
-/** A shortcut being recorded in Settings is not run. */
-let paused = 0;
-export const pauseKeys = (): (() => void) => {
-  paused += 1;
-  return () => {
-    paused -= 1;
-  };
-};
-
 /** Runs a press as the latest screen's action; true when one ran. Exported for the keys a board forwards. */
 export const runChord = (chord: string, typing: boolean, scopes?: readonly TKeyScope[]): boolean => {
-  if (paused > 0) return false;
   if (typing && !isCommandChord(chord) && !chord.endsWith('Escape')) return false;
   // `scopes`: only the actions of these screens (a key a frame of an app passes on never runs the host's global ones).
   const ids = commandsOfChord(chord, keyOverrides())

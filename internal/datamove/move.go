@@ -15,12 +15,12 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
-	"path/filepath"
 	"sort"
 	"sync"
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/hubproto"
+	"github.com/ly-solutions/harnessly/internal/privatefile"
 )
 
 // ID is the move this version makes.
@@ -773,15 +773,7 @@ func (m *Mover) save() {
 	if err != nil || m.o.StateFile == "" {
 		return
 	}
-	if err := os.MkdirAll(filepath.Dir(m.o.StateFile), 0o700); err != nil {
+	if err := privatefile.Replace(m.o.StateFile, raw); err != nil {
 		m.o.Log.Warn("move: the journal is not kept on the disk", "err", err)
-		return
-	}
-	tmp := m.o.StateFile + ".tmp"
-	if err := os.WriteFile(tmp, raw, 0o600); err == nil {
-		err = os.Rename(tmp, m.o.StateFile)
-		if err != nil {
-			m.o.Log.Warn("move: the journal is not kept on the disk", "err", err)
-		}
 	}
 }

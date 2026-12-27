@@ -1,9 +1,9 @@
 // The pictures a message names by their path (ConvSnapshot.pictures): the agent's «Скриншот: /tmp/…/home.png», the
 // path of a picture pasted into the old view in the person's words. The runtime lists only the ones it may show, by an
 // id; a message shows each of them as a card under its text (the person's message instead of the path), and a press
-// opens it full size, where the arrows and a swipe step through the pictures of the same message. A picture that does
-// not load leaves no card.
+// opens it full size, where the arrows and a swipe step through the pictures of the same message. An interrupted read can be retried in place.
 import { createContext, useContext, useMemo, useState } from 'react';
+import { useImageRetry } from '@/next/ui/use-image-retry';
 import { ImageHost } from '@/next/features/chat/image-card';
 import { PictureGallery } from '@/next/features/chat/picture-gallery';
 import { useChatEditing } from '@/next/features/image-edit/chat-host';
@@ -108,7 +108,13 @@ const Card = ({
   more?: number;
 }) => {
   const [state, setState] = useState<TLoad>(LOAD.loading);
-  if (state === LOAD.broken) return null;
+  const image = useImageRetry(src);
+  if (image.broken)
+    return (
+      <button className="hx-pic" type="button" data-state={LOAD.broken} onClick={image.retry}>
+        {t('next.load.picture')}
+      </button>
+    );
   const name = nameOf(picture);
   return (
     <button
@@ -120,6 +126,7 @@ const Card = ({
       onClick={onOpen}
     >
       <img
+        key={image.round}
         className="hx-pic__img"
         src={src}
         alt=""
@@ -127,7 +134,7 @@ const Card = ({
         decoding="async"
         draggable={false}
         onLoad={() => setState(LOAD.ready)}
-        onError={() => setState(LOAD.broken)}
+        onError={image.fail}
       />
       {more > 0 && <span className="hx-pic__more">{t('next.turnMade.more', { n: more })}</span>}
     </button>

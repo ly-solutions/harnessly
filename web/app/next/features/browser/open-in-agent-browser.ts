@@ -7,6 +7,7 @@ import type { INativeShell } from '@/next/lib/native/native';
 
 /** The pane view's key of the request: the address and when it was asked, so the same address asked again opens again. */
 export const OPEN_URL_VIEW = 'browser-open-url';
+export const MANAGE_TABS_VIEW = 'browser-manage-tabs';
 export const BROWSER_LOCATION_VIEW = 'desktop-browser-location';
 
 export const supportsNativePane = (native: INativeShell | undefined): native is INativeShell =>
@@ -39,7 +40,7 @@ export function openInAgentBrowser(machine: MachineId, conv: string, url: string
 }
 
 /** Opens the chat's agent browser tab in the right pane without changing its current page. */
-export function focusAgentBrowser(machine: MachineId, conv: string) {
+export function focusAgentBrowser(machine: MachineId, conv: string, manageTabs = false) {
   chatPanes.update(conv, machine, (pane) => {
     const existing = pane.tabs.find((tab) => tab.kind === 'agent-browser');
     const id = existing?.id ?? 'agent-browser';
@@ -48,6 +49,14 @@ export function focusAgentBrowser(machine: MachineId, conv: string) {
       open: true,
       active: id,
       tabs: existing ? pane.tabs : [...pane.tabs, { id, kind: 'agent-browser' }],
+      view: manageTabs
+        ? {
+            ...pane.view,
+            [BROWSER_LOCATION_VIEW]: 'machine',
+            [MANAGE_TABS_VIEW]: true,
+            [OPEN_URL_VIEW]: null,
+          }
+        : pane.view,
       unread: pane.unread.filter((tab) => tab !== id),
     };
   });

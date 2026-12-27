@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -220,7 +222,7 @@ func (h *hub) startJob(st hubproto.JobStart) error {
 	}
 	tools := jobTools()
 	if _, ok := tools[st.Argv[0]]; !ok || strings.ContainsAny(st.Argv[0], `/\`) {
-		return hubproto.Errf(hubproto.CodePolicyDenied, "%s is not a tool this machine runs for jobs (it runs: %s)", st.Argv[0], strings.Join(sortedKeys(tools), ", "))
+		return hubproto.Errf(hubproto.CodePolicyDenied, "%s is not a tool this machine runs for jobs (it runs: %s)", st.Argv[0], strings.Join(slices.Sorted(maps.Keys(tools)), ", "))
 	}
 	running := 0
 	for _, r := range h.jobs.runs {
@@ -239,18 +241,14 @@ func (h *hub) startJob(st hubproto.JobStart) error {
 	return nil
 }
 
-func sortedKeys(m map[string]string) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
-}
-
 // runJob is one job from its input to its result files.
 func (h *hub) runJob(ctx context.Context, r *jobRun, st hubproto.JobStart) {
 	defer r.cancel()
+	defer func() {
+		r.mu.Lock()
+		r.doneAt = time.Now()
+		r.mu.Unlock()
+	}()
 	fail := func(status, msg string, exit *int) {
 		r.set(func(s *hubproto.JobState) { s.Status, s.Error, s.ExitCode = status, msg, exit })
 	}
@@ -311,9 +309,6 @@ func (h *hub) runJob(ctx context.Context, r *jobRun, st hubproto.JobStart) {
 		status, msg = hubproto.HeavyFailed, "the result files did not reach the hub: "+uerr.Error()
 	}
 	r.set(func(s *hubproto.JobState) { s.Status, s.Error, s.ExitCode, s.Outputs = status, msg, &exit, files })
-	r.mu.Lock()
-	r.doneAt = time.Now()
-	r.mu.Unlock()
 }
 
 func (h *hub) jobsCtx() context.Context { return context.Background() }

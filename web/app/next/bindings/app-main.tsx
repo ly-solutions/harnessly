@@ -56,6 +56,7 @@ import ObjectShare, { type TShareKind } from '@/next/features/app-main/object-sh
 import { cardKindOf, cardSlugOf } from '@/next/features/chat/link-card';
 import { t } from '@/next/i18n';
 import { useAppsDebug } from '@/next/features/app-views/debug-mode';
+import { writeClipboard } from '@/next/core/clipboard';
 
 export interface IAppMainPageProps {
   /** The machine of the screen; the chat's own machine wins when the address names a chat. */
@@ -440,7 +441,7 @@ const AppStagePage = ({
       return;
     }
     const link = appLink;
-    navigator.clipboard.writeText(link).then(
+    writeClipboard(link).then(
       () => toast(t('next.appmain.shared'), { description: t('next.appmain.sharedHint') }),
       () => toast(t('next.appmain.shareFailed'), { tone: 'error', description: link }),
     );

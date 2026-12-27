@@ -70,19 +70,6 @@ func DefaultSystemModelChainPolicy() ModelChainPolicy {
 	}
 }
 
-// ShouldFallbackError enforces strict provider-only fallback (Opus/Sol Red-Team rule):
-// task/prompt bugs (schema_invalid, tool_error, mid-run timeout after tokens/tools) NEVER burn budget across 3 providers.
-func ShouldFallbackError(errCode string, hadTokensOrTools bool) bool {
-	switch strings.ToLower(strings.TrimSpace(errCode)) {
-	case "quota", "rate_limit", "no_login", "auth", "5xx":
-		return true
-	case "timeout", "timeout_zero_output":
-		return !hadTokensOrTools
-	default:
-		return false
-	}
-}
-
 // ClassifyRunError maps raw agent/provider error text to a structured errorCode and plain Russian errorHint for UI.
 func ClassifyRunError(errText string) (code, hint string) {
 	low := strings.ToLower(strings.TrimSpace(errText))

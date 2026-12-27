@@ -123,10 +123,6 @@ export interface IDocPeopleResponse {
   people: IDocPerson[];
 }
 
-export interface IDocListResponse {
-  docs: IDocSummary[];
-}
-
 /** A document's public link: `publicUrl` opens it without login, read-only and without comments, while `public` is true. */
 export interface IDocAccess {
   public: boolean;

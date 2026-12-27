@@ -32,8 +32,7 @@
   --hx-field-shadow: var(--hx-shadow-overlay);
 }
 /* Dark: the pane and the islands are the raised surface already, so the field is the next step over it. */
-html[data-theme='dark'] .hx-dock,
-.hx-look[data-mode='dark'] .hx-dock {
+html[data-theme='dark'] .hx-dock {
   --hx-field-bg: var(--hx-bg-bubble);
 }
 /* A card's reply (an agent's question, another agent's message): the same field, lower — a line or two of words. */
@@ -248,17 +247,22 @@ html[data-theme='dark'] .hx-dock,
   color: transparent;
   transition: none;
 }
-/* The hint of the next message (suggestion.tsx): half transparent where the placeholder would be. The field lies over it
-   and keeps its clicks and caret; on a touch screen the hint is a button, and room beside it is left to tap the field. */
+/* The suggestion sizes the field before it becomes a draft. Source and shortcut follow the
+   last word so a narrow column keeps its full line width. Only a short viewport needs scrolling. */
+.hx-dock .hx-composer__field[data-next='true'] {
+  max-height: clamp(4lh, calc(100dvh - var(--hx-kb, 0px) - 164px), 60dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
 .hx-dock .hx-composer__field[data-next='true'] .hx-composer__input {
   position: absolute;
   inset: 0;
+  min-height: 100%;
 }
 .hx-composer__next {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--hx-space-2);
-  max-width: 100%;
+  display: block;
+  width: 100%;
   min-width: 0;
   color: var(--hx-fg-1);
   opacity: 0.5;
@@ -266,17 +270,15 @@ html[data-theme='dark'] .hx-dock,
   animation: hx-composer-next 180ms var(--hx-ease-out) backwards;
 }
 .hx-composer__nexttext {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  min-width: 0;
-  overflow: hidden;
-  white-space: normal;
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.hx-composer__nextsource,
 .hx-composer__next kbd {
-  flex: none;
-  margin-top: 2px;
+  display: inline-block;
+  vertical-align: 1px;
+  margin-inline-start: var(--hx-space-2);
+  white-space: nowrap;
   padding: 0 5px;
   border-radius: 5px;
   background: color-mix(in srgb, currentColor 14%, transparent);
@@ -288,6 +290,7 @@ button.hx-composer__next {
   position: relative;
   z-index: 1;
   max-width: calc(100% - 56px);
+  min-height: 44px;
   padding: 0;
   border: 0;
   background: none;
@@ -295,29 +298,12 @@ button.hx-composer__next {
   text-align: start;
   pointer-events: auto;
 }
-/* A finger needs more than the height of a line. */
-button.hx-composer__next::after {
-  content: '';
-  position: absolute;
-  inset: -10px 0;
-}
-button.hx-composer__next .hx-composer__nexttext {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
 @keyframes hx-composer-next {
   from {
     opacity: 0;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .hx-composer__next {
-    animation: none;
-  }
-}
+
 .hx-composer__sr {
   position: absolute;
   width: 1px;
@@ -951,12 +937,6 @@ button.hx-composer__next .hx-composer__nexttext {
   from {
     opacity: 0;
     transform: translateY(8px);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .hx-dockstat,
-  .hx-dockstat__step[data-state='active'] .hx-dockstat__mark {
-    animation: none;
   }
 }
 
@@ -2234,11 +2214,7 @@ button.hx-composer__next .hx-composer__nexttext {
     opacity: 1;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .hx-ph__row {
-    animation: none;
-  }
-}
+
 /* The palette over the field that «/» (and «$», «@») opens: settings, commands, skills, MCP servers, files. It sits over
    the composer, never over the text being typed; the rows come in one after another by their place (--j). */
 .hx-slash {
@@ -2374,11 +2350,7 @@ button.hx-composer__next .hx-composer__nexttext {
     display: none;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .hx-slash__row {
-    animation: none;
-  }
-}
+
 @keyframes hx-anns-in {
   from {
     opacity: 0;
@@ -3129,12 +3101,7 @@ span.hx-takes__act {
   border: 2px solid var(--hx-bg-active);
   border-top-color: var(--hx-fg-1);
   border-radius: 50%;
-  animation: hx-fold-spin 900ms linear infinite;
-}
-@keyframes hx-fold-spin {
-  to {
-    transform: rotate(360deg);
-  }
+  animation: hx-spin 900ms linear infinite;
 }
 /* The field lies at the bottom of the box: the box grows up to it. */
 .hx-fold__full {
@@ -3162,14 +3129,6 @@ span.hx-takes__act {
 @media (max-width: 600px) {
   .hx-fold__pill {
     width: 100%;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .hx-fold,
-  .hx-fold__pill,
-  .hx-fold__full,
-  .hx-fold[data-open='true'] .hx-fold__full {
-    transition: none;
   }
 }
 

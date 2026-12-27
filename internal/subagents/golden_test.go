@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ly-solutions/harnessly/internal/agents"
 	"github.com/ly-solutions/harnessly/internal/files"
 	"github.com/ly-solutions/harnessly/internal/gate"
 	"github.com/ly-solutions/harnessly/internal/jscompat"
@@ -21,7 +20,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/transcript"
 )
 
-// testdata/golden.json: what the previous runtime's dispatcher and handler answered (testdata/gen, under node) on the
+// testdata/golden.json: what the previous runtime's dispatcher and handler answered (under node) on the
 // same files. Each request must be answered alike: status, the headers a caller acts on, body.
 
 type goldenFile struct {
@@ -181,50 +180,6 @@ func serve(t *testing.T, compute func(*http.Request) (int, any, http.Header)) *h
 	srv := httptest.NewServer(g)
 	t.Cleanup(srv.Close)
 	return srv
-}
-
-// TS_GOLDEN points at summaries the generator made of generated transcripts (GEN_RANDOM): every one must match.
-func TestSummariesOfGeneratedTranscripts(t *testing.T) {
-	file := os.Getenv("TS_GOLDEN")
-	if file == "" {
-		t.Skip("TS_GOLDEN not set")
-	}
-	raw, err := os.ReadFile(file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var set struct {
-		Cases []struct {
-			Raw     string          `json:"raw"`
-			MetaRaw *string         `json:"metaRaw"`
-			MtimeMs float64         `json:"mtimeMs"`
-			Now     float64         `json:"now"`
-			Result  json.RawMessage `json:"result"`
-		} `json:"cases"`
-	}
-	if err := json.Unmarshal(raw, &set); err != nil {
-		t.Fatal(err)
-	}
-	failed := 0
-	for i, c := range set.Cases {
-		var meta any = agents.NewObj()
-		if c.MetaRaw != nil {
-			if v, err := agents.Decode([]byte(*c.MetaRaw)); err == nil {
-				meta = v
-			}
-		}
-		got := "null"
-		if s, ok := Summarize(c.Raw, meta, "id"+jscompat.Number(float64(i)), c.MtimeMs, c.Now); ok {
-			got = string(nodejson.Marshal(s))
-		}
-		if got != string(c.Result) {
-			failed++
-			if failed <= 5 {
-				t.Errorf("case %d\n raw %q meta %v\n got %s\nwant %s", i, c.Raw, c.MetaRaw, got, c.Result)
-			}
-		}
-	}
-	t.Logf("%d cases, %d differ", len(set.Cases), failed)
 }
 
 // A summary made while the agent counted as running is not served once it went quiet: it shows as stalled then. The

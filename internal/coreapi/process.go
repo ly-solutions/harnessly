@@ -4,11 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/agents"
-	"github.com/ly-solutions/harnessly/internal/locale"
 	"github.com/ly-solutions/harnessly/internal/status"
 	"github.com/ly-solutions/harnessly/internal/typist"
 )
@@ -16,64 +14,6 @@ import (
 // ErrResumeLine: the resume line could not be built (a stored id that is no session id, a launcher not written yet);
 // trying again does not help, unlike a tmux call that failed.
 var ErrResumeLine = errors.New("resume line not built")
-
-// The texts sessionProcess answers people with, picked by RUNTIME_LOCALE when the answer is built; the Russian ones
-// are the previous runtime's texts, byte for byte.
-var (
-	msgNeedTabAction = locale.T("tabId and action are required", "Нужны tabId и action")
-	msgNoTab         = locale.T("Conversation not found", "Разговор не найден")
-	resumeNoSession  = locale.T("The conversation has no session to resume", "У разговора нет сессии, которую можно поднять")
-	resumeBusyShell  = locale.T("The tab's terminal is busy; free it first", "Во вкладке занят терминал — сначала освободите его")
-)
-
-// sessionProcess: {tabId, action: kill} stops a conversation's agent and everything it started, keeping the tab and
-// the transcript; {tabId, action: resume} resumes its session in its pane. The dispatcher's authorization is the only
-// one (the previous handler also demanded a page session, refusing the CLI token after the dispatcher let it in).
-func (c *Config) sessionProcess(r *http.Request, body any) (int, any, http.Header) {
-	if r.Method != http.MethodPost {
-		return http.StatusMethodNotAllowed, nil, http.Header{"Allow": {"POST"}}
-	}
-	f := fields(body)
-	tabID, _ := f["tabId"].(string)
-	action := f["action"]
-	if tabID == "" || action != "kill" && action != "resume" {
-		return answer(r, http.StatusBadRequest, errorBody(msgNeedTabAction.String()), nil)
-	}
-	found, ok := c.Tabs.FindTab(tabID)
-	if !ok {
-		return answer(r, http.StatusNotFound, errorBody(msgNoTab.String()), nil)
-	}
-	if action == "kill" {
-		return answer(r, 200, map[string]int{"killed": c.Kill(found.Tab)}, nil)
-	}
-	result, err := c.Resume(found)
-	if err != nil {
-		c.log("error", "api handler failed", "path", r.URL.Path, "err", err.Error())
-		return internalError()
-	}
-	switch result {
-	case "no-session":
-		return answer(r, http.StatusConflict, errorBody(resumeNoSession.String()), nil)
-	case "busy-shell":
-		return answer(r, http.StatusConflict, errorBody(resumeBusyShell.String()), nil)
-	}
-	return answer(r, 200, map[string]string{"result": result}, nil)
-}
-
-// Kill stops the agent of a tab and everything it started, keeping the pane's shell, then marks the agent gone (its
-// launch, if any, ends). It returns how many processes it stopped; 0 without the tmux session or its pane.
-func (c *Config) Kill(t status.Tab) int {
-	if !c.Panes.HasSession(t.SessionName) {
-		return 0
-	}
-	pane := c.Panes.PanePID(t.SessionName)
-	if pane <= 0 {
-		return 0
-	}
-	n := c.KillTree(pane)
-	c.Keeper.MarkAgentGone(t.ID, true)
-	return n
-}
 
 // Resume types the resume line of the tab's session into its pane: "resumed", "running" (the agent already runs),
 // "no-session" (nothing to resume) or "busy-shell" (something else holds the terminal).

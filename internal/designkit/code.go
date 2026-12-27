@@ -13,7 +13,9 @@ package designkit
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -57,12 +59,7 @@ func (k *StrictKit) TransformModule(src, fixtures string) (CodeModule, error) {
 				}
 				edits = append(edits, codeEdit{off: imp.Off, end: end})
 			}
-			locals := make([]string, 0, len(imp.Names))
-			for l := range imp.Names {
-				locals = append(locals, l)
-			}
-			sort.Strings(locals)
-			for _, local := range locals {
+			for _, local := range slices.Sorted(maps.Keys(imp.Names)) {
 				imported := imp.Names[local]
 				id := k.byImport[imp.From][imported]
 				comp := k.comps[id]
@@ -123,11 +120,7 @@ func (k *StrictKit) TransformModule(src, fixtures string) (CodeModule, error) {
 			seen[s.module+"\x00"+item] = true
 			byModule[s.module] = append(byModule[s.module], item)
 		}
-		modules := make([]string, 0, len(byModule))
-		for m := range byModule {
-			modules = append(modules, m)
-		}
-		sort.Strings(modules)
+		modules := slices.Sorted(maps.Keys(byModule))
 		var b strings.Builder
 		for i, m := range modules {
 			items := byModule[m]
@@ -214,16 +207,4 @@ func sameModule(spec, want string) bool {
 		}
 	}
 	return false
-}
-
-// CodeImportOf is how the product imports a component of the kit (its preset target for a preset): module and name.
-func (k *StrictKit) CodeImportOf(id string) (module, export string, ok bool) {
-	comp := k.comps[id]
-	if comp != nil && comp.Preset != nil {
-		comp = k.comps[comp.Preset.Of]
-	}
-	if comp == nil || comp.Code == nil {
-		return "", "", false
-	}
-	return comp.Code.Import, comp.Code.Export, true
 }

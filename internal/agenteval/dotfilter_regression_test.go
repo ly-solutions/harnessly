@@ -7,9 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -272,19 +274,9 @@ func compareRegression(old, now regressionBaseline) (string, []string) {
 	}
 	fmt.Fprintf(&b, "prompts: filter %s (was %s), cutting %s (was %s); k=%d, $%.4f\n", now.FilterPrompt, old.FilterPrompt, now.SegmentPrompt, old.SegmentPrompt, now.K, now.CostUSD)
 	var worse []string
-	roles := make([]string, 0, len(now.Scores))
-	for r := range now.Scores {
-		roles = append(roles, r)
-	}
-	sort.Strings(roles)
-	for _, role := range roles {
+	for _, role := range slices.Sorted(maps.Keys(now.Scores)) {
 		fmt.Fprintf(&b, "%s: %s (was %s)\n", role, now.Models[role], old.Models[role])
-		names := make([]string, 0, len(now.Scores[role]))
-		for n := range now.Scores[role] {
-			names = append(names, n)
-		}
-		sort.Strings(names)
-		for _, n := range names {
+		for _, n := range slices.Sorted(maps.Keys(now.Scores[role])) {
 			v := now.Scores[role][n]
 			was, had := old.Scores[role][n]
 			mark := ""

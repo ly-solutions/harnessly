@@ -106,6 +106,16 @@ func (b *BoundRemote) run(ctx context.Context, id string, dispatchedTool bool, f
 	}
 	ctx, cancel := timeoutCtx(ctx)
 	defer cancel()
+	raw, err := b.runOnce(ctx, dispatchedTool, fn)
+	if errors.Is(err, errSessionExpired) && ctx.Err() == nil {
+		// Start at page one with fresh holder authorization. A dispatched
+		// tool never returns this error: its outcome is unknown.
+		return b.runOnce(ctx, dispatchedTool, fn)
+	}
+	return raw, err
+}
+
+func (b *BoundRemote) runOnce(ctx context.Context, dispatchedTool bool, fn func(context.Context, caller) (json.RawMessage, error)) (json.RawMessage, error) {
 	key, err := b.key(ctx)
 	if pin, ok := ctx.Value(boundReadKey{}).(boundReadPin); ok {
 		err = pin.check(b, key, err)
@@ -170,7 +180,7 @@ func boundError(ctx context.Context, err error) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	for _, class := range []error{ErrDenied, ErrBadRequest, ErrUnreachable, errNotMCP} {
+	for _, class := range []error{ErrDenied, ErrBadRequest, errSessionExpired, ErrUnreachable, errNotMCP} {
 		if errors.Is(err, class) {
 			return class
 		}
@@ -180,6 +190,7 @@ func boundError(ctx context.Context, err error) error {
 
 func readToolSpecs(ctx context.Context, c caller) ([]ToolSpec, error) {
 	var tools []ToolSpec
+	seen := map[string]bool{}
 	cursor := ""
 	for range maxToolPages {
 		var params any
@@ -194,14 +205,26 @@ func readToolSpecs(ctx context.Context, c caller) ([]ToolSpec, error) {
 			Tools      []ToolSpec `json:"tools"`
 			NextCursor string     `json:"nextCursor"`
 		}
-		if err := json.Unmarshal(raw, &page); err != nil {
+		if err := json.Unmarshal(raw, &page); err != nil || page.Tools == nil {
 			return nil, notMCP("bad tools/list result")
 		}
-		tools = append(tools, page.Tools...)
-		if page.NextCursor == "" || page.NextCursor == cursor {
+		for _, tool := range page.Tools {
+			if strings.TrimSpace(tool.Name) == "" {
+				return nil, notMCP("tool without a name")
+			}
+			tools = append(tools, tool)
+			if len(tools) == maxTools {
+				return tools, nil
+			}
+		}
+		if page.NextCursor == "" {
 			return tools, nil
 		}
+		if seen[page.NextCursor] {
+			return nil, notMCP("repeated tools/list cursor")
+		}
+		seen[page.NextCursor] = true
 		cursor = page.NextCursor
 	}
-	return tools, nil
+	return nil, notMCP("too many tools/list pages")
 }

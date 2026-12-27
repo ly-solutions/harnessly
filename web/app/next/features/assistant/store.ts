@@ -153,11 +153,6 @@ export const sendAssistantText = (text: string): void | Promise<void | boolean> 
 
 // The voice button the voice layer puts into the composer of the assistant's screen (the slot).
 let voiceSlot: ReactNode = null;
-/** Registers the voice button for the screen's composer (null takes it away). */
-export const setAssistantVoiceSlot = (node: ReactNode): void => {
-  voiceSlot = node;
-  emit();
-};
 export const useAssistantVoiceSlot = (): ReactNode => useSyncExternalStore(subscribe, () => voiceSlot);
 
 /** Tests: forget everything. */

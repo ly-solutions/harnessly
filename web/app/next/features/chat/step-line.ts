@@ -154,7 +154,26 @@ const foundFact = (entry: ToolEntry, count: string | undefined): string | null =
   return t('next.tool.found', { n });
 };
 
-const toolName = (tool: string): string => tool.replace(/^mcp__\w+?__/, '');
+const toolName = (tool: string): string => tool.replace(/^mcp__\w+?__/, '').replace(/^functions\./, '');
+
+/** Codex code-mode calls often start with the JS used to reach a command.
+ * Classify the wrapper as text. Never evaluate it or treat its output as a title. */
+export const isCodeStep = (tool: string, value: string): boolean =>
+  /^(?:functions\.)?(?:exec|exec_command|shell|bash)$/i.test(tool) &&
+  /^\s*code:\s*(?:(?:await\s+)?(?:eval\(load\(|tools\.)|(?:const|let|var)\s+\w+\s*=|(?:text|image|store)\(|\/\/\s*@exec:)/.test(
+    value,
+  );
+
+function codeStepTitle(value: string): string {
+  const head = value.slice(0, 384);
+  if (/\btools\.apply_patch\(|\bcat\s*>|^code:\s*await eval\(load\(['"]patch/.test(head))
+    return t('next.tool.codeChanges');
+  if (/\b(?:vitest run|go test|pytest|playwright test|tsc --noEmit)\b/.test(head))
+    return t('next.tool.codeCheck');
+  if (/(?:^|[\s"'\x60(])(?:sed -n|grep|rg|cat |head |tail |git diff\b)/.test(head))
+    return t('next.tool.codeRead');
+  return t('next.tool.codeTask');
+}
 
 /** What a step says in its line: the kind of call, its words, its subject and a short fact. */
 export const stepLine = (entry: ToolEntry, detail: string): IStepLine => {
@@ -162,6 +181,15 @@ export const stepLine = (entry: ToolEntry, detail: string): IStepLine => {
   const call = entry.call;
   const mcp = MCP_RE.exec(entry.tool);
   if (/^(bash|shell|exec|local_shell|run)/i.test(name) && !mcp) {
+    if (isCodeStep(entry.tool, detail)) {
+      return {
+        kind: 'run',
+        title: call?.description?.trim() || codeStepTitle(detail),
+        detail: '',
+        fact: null,
+        command: call?.command || detail,
+      };
+    }
     const whole = call?.command ?? detail.replace(/^\$ /, '');
     const lines = LINES_RE.exec(whole);
     const command = lines ? lines[1] : whole;
@@ -273,6 +301,7 @@ const meaningful = (text: string): string[] =>
 /** The last meaningful lines of a finished command (the first line of its error when it failed); null when none. */
 export const stepPreview = (entry: ToolEntry, kind: TStepKind): IStepPreview | null => {
   if (kind !== 'run' || entry.ok === null) return null;
+  if (entry.ok && isCodeStep(entry.tool, entry.summary)) return null;
   const text = entry.output?.text ?? '';
   if (LEGACY_LINES_RE.test(text.trim()) || text.trim() === 'error') return null;
   const all = meaningful(text);

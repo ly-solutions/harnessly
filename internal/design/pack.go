@@ -11,6 +11,7 @@ package design
 
 import (
 	"archive/tar"
+	"bytes"
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
@@ -113,7 +114,7 @@ type packFile struct {
 }
 
 // projectFiles lists what a pack takes of a project, with sizes and hashes, sorted by path: the files «Весь проект»
-// takes (deckZipList), less the agent's instruction files. The folder is opened as a root: a link cannot lead out of it.
+// takes (deckZipList). The folder is opened as a root: a link cannot lead out of it.
 func (l *Library) projectFiles(ctx context.Context, id string) (root string, out []packFile, err error) {
 	root, err = filepath.EvalSymlinks(l.ArtifactDir(id))
 	if err != nil {
@@ -131,12 +132,9 @@ func (l *Library) projectFiles(ctx context.Context, id string) (root string, out
 	for _, e := range list {
 		rel, _ := filepath.Rel(root, e.name)
 		rel = filepath.ToSlash(rel)
-		if packDropped(rel) {
-			continue
-		}
 		n, sum, err := hashInRoot(inside, e.real)
 		if err != nil {
-			continue
+			return "", nil, fmt.Errorf("cannot read project %s file %s: %w", id, rel, err)
 		}
 		out = append(out, packFile{rel: rel, real: e.real, size: n, sum: sum})
 	}
@@ -148,7 +146,7 @@ func (l *Library) projectFiles(ctx context.Context, id string) (root string, out
 }
 
 func hashInRoot(inside *os.Root, real string) (int64, string, error) {
-	f, err := inside.OpenFile(real, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	f, err := inside.OpenFile(real, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return 0, "", err
 	}
@@ -255,8 +253,9 @@ func (l *Library) PackExport(ctx context.Context, opt PackExportOptions, w io.Wr
 		}
 		data[id] = projectData{root, files}
 		pr := PackProject{ID: id, Title: id, Files: len(files)}
-		if model := l.ReadModel(id); model != nil && model.Meta.Title != "" {
-			pr.Title = model.Meta.Title
+		// Projects imported from a design ZIP can still have a legacy artifact.json and no meta/.
+		if artifact := l.ReadArtifact(id); artifact != nil && artifact.Title != "" {
+			pr.Title = artifact.Title
 		}
 		list := make([]designkit.ExportFile, len(files))
 		for i, f := range files {
@@ -324,8 +323,13 @@ func (l *Library) PackExport(ctx context.Context, opt PackExportOptions, w io.Wr
 			file.Close()
 			return nil, err
 		}
-		st, _ := file.Stat()
-		file.Close()
+		st, err := file.Stat()
+		if closeErr := file.Close(); err == nil {
+			err = closeErr
+		}
+		if err != nil {
+			return nil, err
+		}
 		entry := packKitsDir + "/" + ref.ID + "/" + ref.Version + ".kit.tar.gz"
 		archives[entry] = file.Name()
 		sum := hex.EncodeToString(h.Sum(nil))
@@ -431,7 +435,7 @@ func packFromProject(tw *tar.Writer, f designkit.ExportFile, root, rel string, f
 		return err
 	}
 	defer inside.Close()
-	in, err := inside.OpenFile(real, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	in, err := inside.OpenFile(real, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return fmt.Errorf("%s: %w", f.Path, err)
 	}
@@ -516,12 +520,20 @@ func unpackPack(src io.Reader, dir string) error {
 	if err != nil {
 		return packErr("this is not a Sinopia pack: it is not a .tar.gz file")
 	}
+	defer gz.Close()
 	tr := tar.NewReader(gz)
 	var files int
 	var total int64
 	for {
 		h, err := tr.Next()
 		if err == io.EOF {
+			// The tar terminator can arrive before gzip has verified the trailer.
+			// Permit normal tar padding, but not another payload after it.
+			const maxPadding = 1 << 20
+			tail, err := io.ReadAll(io.LimitReader(gz, maxPadding+1))
+			if err != nil || len(tail) > maxPadding || len(bytes.Trim(tail, "\x00")) != 0 {
+				return packErr("the pack is damaged after its last file")
+			}
 			return nil
 		}
 		if err != nil {
@@ -537,7 +549,7 @@ func unpackPack(src io.Reader, dir string) error {
 		if name == "." || strings.HasPrefix(name, "/") || name == ".." || strings.HasPrefix(name, "../") || strings.ContainsAny(name, "\\\x00") || name != h.Name {
 			return packErr("the pack names a path that is not allowed: %q", h.Name)
 		}
-		if h.Size < 0 || h.Size > packMaxFile {
+		if h.Size < 0 || h.Size > packMaxFile || (name == PackManifestName && h.Size > packManifestMx) {
 			return packErr("%s is too large for a pack", name)
 		}
 		if files++; files > packMaxFiles {
@@ -596,8 +608,9 @@ func readPack(dir string) (*PackManifest, error) {
 	}
 	listed := map[string]bool{}
 	for _, f := range m.Files {
-		clean := path.Clean(f.Path)
-		if clean != f.Path || !(strings.HasPrefix(clean, packProjectsDir+"/") || strings.HasPrefix(clean, packKitsDir+"/")) || strings.Contains(clean, "..") {
+		// Reject parent segments, not a valid name like "Фото..лето.png".
+		if !fs.ValidPath(f.Path) || strings.ContainsAny(f.Path, "\\\x00") ||
+			!(strings.HasPrefix(f.Path, packProjectsDir+"/") || strings.HasPrefix(f.Path, packKitsDir+"/")) {
 			return nil, packErr("%s lists a path that is not allowed: %q", PackManifestName, f.Path)
 		}
 		if listed[f.Path] {
@@ -645,10 +658,14 @@ func readPack(dir string) (*PackManifest, error) {
 			return nil, packErr("the pack names a project with an invalid id %q", p.ID)
 		}
 		files := byProject[p.ID]
+		delete(byProject, p.ID)
 		sort.Slice(files, func(i, j int) bool { return files[i].Path < files[j].Path })
 		if len(files) == 0 || packTreeSum(files) != p.SHA256 {
 			return nil, packErr("the project %s does not match its hash in the manifest: the pack was changed", p.ID)
 		}
+	}
+	if len(byProject) != 0 {
+		return nil, packErr("the manifest lists files of an unknown project")
 	}
 	for _, k := range m.Kits {
 		if !designkit.ValidID(k.ID) || !designkit.ValidVersion(k.Version) || !listed[k.File] || k.File != packKitsDir+"/"+k.ID+"/"+k.Version+".kit.tar.gz" {
@@ -714,20 +731,18 @@ func kitOrder(kits []PackKit) ([]PackKit, error) {
 // packOriginsFile remembers which project of this library a pack's project became, by the project's content hash: the
 // same pack imported again finds its projects even after they were edited here, and changes nothing.
 func (l *Library) packOrigins() map[string]string {
-	out := map[string]string{}
-	if raw, err := os.ReadFile(filepath.Join(l.Root(), packOrigins)); err == nil {
-		_ = json.Unmarshal(raw, &out)
+	var out map[string]string
+	raw, err := readFileLimited(filepath.Join(l.Root(), packOrigins), packManifestMx)
+	if err != nil || json.Unmarshal(raw, &out) != nil || out == nil {
+		return map[string]string{}
 	}
 	return out
 }
 
 func (l *Library) savePackOrigins(m map[string]string) error {
 	raw, _ := json.MarshalIndent(m, "", "  ")
-	tmp := filepath.Join(l.Root(), packOrigins+".tmp")
-	if err := os.WriteFile(tmp, append(raw, '\n'), 0o666); err != nil {
-		return err
-	}
-	return os.Rename(tmp, filepath.Join(l.Root(), packOrigins))
+	_, err := writeIfChanged(filepath.Join(l.Root(), packOrigins), append(raw, '\n'))
+	return err
 }
 
 // sameProject is whether the library's project id holds exactly the files of the pack's project.
@@ -839,13 +854,22 @@ func (l *Library) PackImport(src io.Reader, opt PackImportOptions) (PackImportRe
 			}
 			kept = append(kept, f)
 		}
+		if len(kept) == 0 {
+			return res, packErr("project %s has no importable files", pr.ID)
+		}
 		pl := placement{pr: pr, files: kept}
 		status := "added"
-		switch local := origins[pr.SHA256]; {
-		case local != "" && exists(l.ArtifactDir(local)):
+		local := origins[pr.SHA256]
+		haveOrigin := IsLibraryID(local) && isRealDir(l.ArtifactDir(local)) && isRealDir(l.ProjectDir(local))
+		switch {
+		case haveOrigin && local == pr.ID:
 			pl.as, pl.skip, status = local, true, "unchanged"
-		case taken[pr.ID] && len(res.Dropped) == 0 && l.sameProject(pr.ID, kept):
+		case taken[pr.ID] && isRealDir(l.ArtifactDir(pr.ID)) && l.sameProject(pr.ID, kept):
+			// Identical projects can share a hash. Prefer the actual project under its own name.
 			pl.as, pl.skip, status = pr.ID, true, "unchanged"
+		case haveOrigin:
+			// Keep local edits, but never let a stale mapping to a file or damaged folder hide a restore.
+			pl.as, pl.skip, status = local, true, "unchanged"
 		case taken[pr.ID]:
 			pl.as, status = SlugifyArtifactID(pr.ID, taken), "renamed"
 			taken[pl.as] = true

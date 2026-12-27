@@ -153,3 +153,9 @@ func TestCostReportCountsDislikes(t *testing.T) {
 }
 
 func time24h() time.Duration { return 24 * time.Hour }
+
+// demoteRuleOn says whether the demote rule of a source is on.
+func (s *Service) demoteRuleOn(ctx context.Context, userID, key string) bool {
+	var en int
+	return s.d.DB.QueryRow(ctx, `SELECT enabled FROM dot_rules WHERE user_id = ? AND preset_key = ?`, userID, demotePresetPref+clip(key, 60)).Scan(&en) == nil && en == 1
+}

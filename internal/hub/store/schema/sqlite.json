@@ -11603,6 +11603,162 @@
         "effective_from"
       ]
     },
+    "prompt_suggestions": {
+      "columns": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "user_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "machine_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "conversation_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "turn_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "project_id",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "surface",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "source",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "provider",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "model",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "source_ref",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "suggested_text",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "actual_text",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "confidence",
+          "type": "DOUBLE PRECISION"
+        },
+        {
+          "name": "safety_class",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "skip_reason",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "outcome",
+          "type": "TEXT",
+          "notNull": true
+        },
+        {
+          "name": "dwell_ms",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "time_to_action_ms",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "edit_ratio",
+          "type": "DOUBLE PRECISION"
+        },
+        {
+          "name": "generated_at",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "shown_at",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "resolved_at",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "created_at",
+          "type": "BIGINT",
+          "notNull": true
+        },
+        {
+          "name": "updated_at",
+          "type": "BIGINT",
+          "notNull": true
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "indexes": [
+        {
+          "name": "idx_prompt_suggestions_user_conv",
+          "columns": [
+            "user_id",
+            "conversation_id",
+            "created_at"
+          ]
+        },
+        {
+          "name": "idx_prompt_suggestions_user_outcome",
+          "columns": [
+            "user_id",
+            "surface",
+            "outcome",
+            "created_at"
+          ]
+        },
+        {
+          "name": "idx_prompt_suggestions_user_time",
+          "columns": [
+            "user_id",
+            "created_at"
+          ]
+        }
+      ]
+    },
     "provider_ops": {
       "columns": [
         {

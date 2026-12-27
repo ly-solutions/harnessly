@@ -162,25 +162,23 @@ func readRangeBytes(path string, from, to int64) ([]byte, error) {
 }
 
 // readChunk is the whole lines of [from, to): a chunk not starting the file drops what precedes its first newline.
-// It answers where the text starts twice: validFrom as the previous runtime counted it (in the decoded text, so a
-// broken character in the dropped part counts three bytes), and start, the byte the first line really begins at.
-func readChunk(path string, from, to int64) (content string, validFrom, start int64, err error) {
+// start is the byte its first line begins at.
+func readChunk(path string, from, to int64) (content string, start int64, err error) {
 	if to-from <= 0 {
-		return "", from, from, nil
+		return "", from, nil
 	}
 	buf, err := readRangeBytes(path, from, to)
 	if err != nil {
-		return "", 0, 0, err
+		return "", 0, err
 	}
-	raw := claudeDecode(buf)
 	if from == 0 {
-		return raw, 0, 0, nil
+		return claudeDecode(buf), 0, nil
 	}
-	i := strings.IndexByte(raw, '\n')
+	i := bytes.IndexByte(buf, '\n')
 	if i < 0 {
-		return "", to, to, nil
+		return "", to, nil
 	}
-	return raw[i+1:], from + int64(i+1), from + int64(bytes.IndexByte(buf, '\n')+1), nil
+	return claudeDecode(buf[i+1:]), from + int64(i) + 1, nil
 }
 
 // wholeLines leaves a line still being written for the next read.
@@ -189,19 +187,19 @@ func wholeLines(content string) (string, int64) {
 	return content[:end], int64(len(content) - end)
 }
 
-func (r claudeResult) chunk(max int, validFrom int64, fromStart bool) Chunk {
+func (r claudeResult) chunk(max int, from int64, fromStart bool) Chunk {
 	entries := r.entries
 	var start int64
 	sliced := len(entries) > max
 	switch {
 	case sliced:
 		cut := len(entries) - max
-		start = validFrom + r.offsets[cut]
+		start = from + r.offsets[cut]
 		entries = entries[cut:]
 	case fromStart:
 		start = 0
 	default:
-		start = validFrom
+		start = from
 	}
 	return Chunk{Entries: entries, StartByteOffset: start, HasMore: start > 0, ErrorCount: r.errorCount}
 }
@@ -228,7 +226,7 @@ func readTail(path string, max int) Chunk {
 	}
 	for chunkSize := int64(claudeChunk); chunkSize < size*2; chunkSize *= 2 {
 		from := max64(0, size-chunkSize)
-		raw, validFrom, start, err := readChunk(path, from, size)
+		raw, start, err := readChunk(path, from, size)
 		if err != nil {
 			return empty
 		}
@@ -238,7 +236,7 @@ func readTail(path string, max int) Chunk {
 		}
 		r := parseClaude(content, textAt{start: start, firstLine: -1})
 		if len(r.entries) >= max || from == 0 {
-			c := r.chunk(max, validFrom, from == 0)
+			c := r.chunk(max, start, from == 0)
 			c.FileSize = size - partial
 			c.Summary, c.CustomTitle, c.Carry = r.summary, r.customTitle, r.carry
 			return c
@@ -258,14 +256,14 @@ func readBefore(path string, beforeByte int64, max int) Chunk {
 	}
 	for chunkSize := int64(claudeChunk); ; chunkSize *= 2 {
 		from := max64(0, beforeByte-chunkSize)
-		content, validFrom, start, err := readChunk(path, from, beforeByte)
+		content, start, err := readChunk(path, from, beforeByte)
 		if err != nil {
 			return empty
 		}
 		if content != "" {
 			r := parseClaude(content, textAt{start: start, firstLine: -1})
 			if len(r.entries) >= max || from == 0 {
-				c := r.chunk(max, validFrom, from == 0)
+				c := r.chunk(max, start, from == 0)
 				c.FileSize = st.Size()
 				return c
 			}
@@ -324,7 +322,7 @@ func readWindow(path string, from, to int64) (r claudeResult, partial int64, ok 
 	if ctx > 0 && ctx < from {
 		readFrom = ctx - 1 // its newline: readChunk drops what precedes the first one, so the text starts at ctx
 	}
-	raw, validFrom, start, err := readChunk(path, readFrom, to)
+	raw, start, err := readChunk(path, readFrom, to)
 	if err != nil {
 		return claudeResult{}, 0, false
 	}
@@ -335,7 +333,7 @@ func readWindow(path string, from, to int64) (r claudeResult, partial int64, ok 
 	r = parseClaude(content, textAt{start: start, firstLine: -1})
 	keep := len(r.entries)
 	for i := range r.offsets {
-		r.offsets[i] += validFrom
+		r.offsets[i] += start
 		if keep == len(r.entries) && r.offsets[i] >= from {
 			keep = i
 		}

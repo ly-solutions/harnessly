@@ -8,6 +8,7 @@ import { Modal } from '@/next/features/designly/sdk/ui';
 import {
   exportPack,
   importPack,
+  importProjectZip,
   saveBlob,
   PACK_EXPORT,
   PACK_STATUS,
@@ -23,6 +24,8 @@ import type { MachineId } from '@/next/protocol/v2';
 const EXIT_MS = 240;
 /** Names shown in a list before «и ещё». */
 const SHOWN = 6;
+/** The project import endpoint accepts a single body up to LimitUploadBytes. */
+const ZIP_MAX_BYTES = 300 * 1024 * 1024;
 
 const Names = ({ names }: { names: readonly string[] }) => (
   <ul className="hx-pack__list">
@@ -151,6 +154,7 @@ export const IMPORT_STEP = {
   sending: 'sending',
   checking: 'checking',
   review: 'review',
+  zip: 'zip',
   same: 'same',
   importing: 'importing',
   done: 'done',
@@ -161,8 +165,9 @@ export type TImportState =
   | { at: typeof IMPORT_STEP.sending; done: number; total: number }
   | { at: typeof IMPORT_STEP.checking }
   | { at: typeof IMPORT_STEP.review; upload: string; plan: IPackPlan }
+  | { at: typeof IMPORT_STEP.zip; file: File }
   | { at: typeof IMPORT_STEP.same; plan: IPackPlan }
-  | { at: typeof IMPORT_STEP.importing; plan: IPackPlan }
+  | { at: typeof IMPORT_STEP.importing }
   | { at: typeof IMPORT_STEP.done; plan: IPackPlan }
   | { at: typeof IMPORT_STEP.failed; message: string; conflict: string[] };
 
@@ -233,6 +238,7 @@ export const PackImportDialog = ({ state, onImport, onClose, onOpen }: IImportDi
         )}
         {shown?.at === IMPORT_STEP.checking && <Note>{t('next.pack.checking')}</Note>}
         {shown?.at === IMPORT_STEP.review && <Plan plan={shown.plan} future />}
+        {shown?.at === IMPORT_STEP.zip && <Note>{t('next.pack.zipConfirm', { file: shown.file.name })}</Note>}
         {shown?.at === IMPORT_STEP.same && <Note>{t('next.pack.allHere')}</Note>}
         {shown?.at === IMPORT_STEP.importing && <Note>{t('next.pack.importing')}</Note>}
         {shown?.at === IMPORT_STEP.done && (
@@ -263,7 +269,7 @@ export const PackImportDialog = ({ state, onImport, onClose, onOpen }: IImportDi
         )}
       </div>
       <div className="hx-modal__foot">
-        {shown?.at === IMPORT_STEP.review ? (
+        {shown?.at === IMPORT_STEP.review || shown?.at === IMPORT_STEP.zip ? (
           <>
             <Button variant="ghost" onClick={onClose}>
               {t('next.pack.cancel')}
@@ -297,6 +303,14 @@ export const usePackImport = (
 
   const check = async (file: File) => {
     if (machine === null) return;
+    if (
+      /\.zip$/i.test(file.name) ||
+      ['application/zip', 'application/x-zip-compressed'].includes(file.type)
+    ) {
+      if (file.size > ZIP_MAX_BYTES) failed(t('next.pack.zipTooLarge'));
+      else setState({ at: IMPORT_STEP.zip, file });
+      return;
+    }
     setState({ at: IMPORT_STEP.sending, done: 0, total: file.size });
     try {
       const sent = await uploadFile(machine, file, (done, total) =>
@@ -322,11 +336,13 @@ export const usePackImport = (
   };
 
   const install = async () => {
-    if (machine === null || state?.at !== IMPORT_STEP.review) return;
-    const { upload, plan } = state;
-    setState({ at: IMPORT_STEP.importing, plan });
+    if (machine === null || (state?.at !== IMPORT_STEP.review && state?.at !== IMPORT_STEP.zip)) return;
+    setState({ at: IMPORT_STEP.importing });
     try {
-      const r = await importPack(machine, upload);
+      const r =
+        state.at === IMPORT_STEP.zip
+          ? await importProjectZip(machine, state.file)
+          : await importPack(machine, state.upload);
       if (!r.ok) {
         failed(r.message, r.conflict.map(kitName));
         return;
@@ -343,7 +359,7 @@ export const usePackImport = (
       <input
         ref={input}
         type="file"
-        accept=".gz,.tgz,application/gzip"
+        accept=".zip,.gz,.tgz,application/zip,application/x-zip-compressed,application/gzip"
         className="hx-pack__file"
         aria-label={t('next.pack.importPick')}
         tabIndex={-1}

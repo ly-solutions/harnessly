@@ -2,8 +2,19 @@
 // work folds into «Worked 4 min · 12 actions» with the answer below, and what it made stays at the bottom. A turn
 // that ended without an answer says how: «Turn interrupted» with the reason and Continue / Retry turn, «Stopped by
 // you», or that it stopped on the usage limit.
-import { Fragment, memo, useContext, useEffect, useState, type ReactNode } from 'react';
-import { keepsWork } from '@/next/ui/flight';
+import {
+  Fragment,
+  memo,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
+import { canAnimate, FLIGHT_EASE, keepsWork } from '@/next/ui/flight';
+import { lastWords } from '@/next/features/chat/feed-updates';
 import { useSeen } from '@/next/ui/presence';
 import Md from '@/next/features/chat/md';
 import NowBlock from '@/next/features/chat/now';
@@ -19,6 +30,7 @@ import { LinkCardsInline } from '@/next/features/chat/link-card';
 import { BigPictures } from '@/next/features/chat/pictures';
 import DelegationCards from '@/next/features/chat/delegation-card';
 import type {
+  ChatTerminal,
   Entry,
   FeedDensity,
   FeedItem,
@@ -44,8 +56,12 @@ const FAILURE_KEYS: Record<TurnFailureCode, string> = {
 
 export interface ITurnHandlers {
   onToggle: (turnId: string) => void;
-  /** Loads a finished turn's steps; resolves true once they are in the store, false when the load failed. */
+  /** A reconnect can make more steps available than the offline copy had. */
+  stepsVersion?: string;
+  /** Loads the turn's steps; resolves true once they are in the store, false when the load failed. */
   onLoadSteps?: (turnId: string) => Promise<boolean>;
+  /** The current chat's terminal, independent of which historical turn failed. */
+  turnTerminal?: ChatTerminal;
   onContinueTurn: (turnId: string) => Promise<unknown>;
   onRetryTurn: (turnId: string) => Promise<unknown>;
   onRetryMessage: (clientId: string) => Promise<unknown>;
@@ -138,7 +154,19 @@ const TurnEnd = ({ item, handlers }: { item: TurnItem; handlers: ITurnHandlers }
     );
   }
   const error = parseErrorText(turn.failure?.detail);
-  const compactTimeout = /automatic compaction failed.*timed out/i.test(turn.failure?.detail ?? '');
+  const exited = code === 'agent-exited';
+  const cause = exited ? turn.failure?.exitCause : undefined;
+  const terminal = exited ? handlers.turnTerminal : undefined;
+  const at = exited && turn.endedAt !== null ? ` · ${clock(turn.endedAt)}` : '';
+  const compactTimeout =
+    !exited && /automatic compaction failed.*timed out/i.test(turn.failure?.detail ?? '');
+  let headline = compactTimeout ? t('next.now.compactTimeout') : failureHeadline(code, error);
+  let step = compactTimeout ? null : errorStep(error);
+  if (exited) {
+    if (cause === 'memory-pressure') headline = t('next.turnEnd.memoryPressure');
+    if (cause === 'terminal-lost') headline = t('next.turnEnd.terminalLost');
+    step = t(cause === 'memory-pressure' ? 'next.turnEnd.checkMemory' : 'next.turnEnd.checkFiles');
+  }
   // A request that never reached the model is cured by sending it again: «Retry turn» comes first then.
   const retryFirst = compactTimeout || (MODEL_CALL.includes(code) && isRetryable(error.kind));
   const actions = retryFirst ? [...TURN_ACTIONS].reverse() : TURN_ACTIONS;
@@ -147,21 +175,18 @@ const TurnEnd = ({ item, handlers }: { item: TurnItem; handlers: ITurnHandlers }
     retry: () => handlers.onRetryTurn(turn.id),
   };
   return (
-    <div className="hx-turnend" data-kind="failed" role="status">
+    <div className="hx-turnend" data-kind="failed" data-exited={exited || undefined} role="status">
       <Icon name="circle-alert" size="sm" className="hx-turnend__ic" />
       <span className="hx-turnend__text">
-        <span className="hx-turnend__title">{t('next.turnEnd.failed')}</span>
+        <span className="hx-turnend__title">{t('next.turnEnd.failed') + at}</span>
         <span className="hx-turnend__why">
           {action.phase === PENDING.failed ? (
             t('next.turnEnd.actionFailed')
           ) : (
-            <ErrorLine
-              error={error}
-              headline={compactTimeout ? t('next.now.compactTimeout') : failureHeadline(code, error)}
-              step={compactTimeout || code === 'agent-exited' ? null : errorStep(error)}
-            />
+            <ErrorLine error={error} headline={headline} step={step} />
           )}
         </span>
+        {terminal?.kind === 'project' && <span className="hx-err__step">{t('next.term.projectHint')}</span>}
       </span>
       <span className="hx-turnend__acts">
         {actions.map((key, index) => (
@@ -179,6 +204,18 @@ const TurnEnd = ({ item, handlers }: { item: TurnItem; handlers: ITurnHandlers }
             <Spinner />
           </button>
         ))}
+        {terminal && (
+          <button
+            type="button"
+            className="hx-btn"
+            data-size="sm"
+            data-variant="ghost"
+            onClick={terminal.open}
+          >
+            <Icon name="square-terminal" size="sm" />
+            <span>{t(terminal.kind === 'project' ? 'next.term.project' : 'next.term.label')}</span>
+          </button>
+        )}
       </span>
     </div>
   );
@@ -234,12 +271,55 @@ interface ITurnViewProps {
   handlers: ITurnHandlers;
 }
 
+// A new reply usually lands inside an existing row. Animate only its text: translating the row
+// would move the reading anchor and replay the prompt, controls and cards. Learn the first paint
+// without motion, including a virtual row remount or an older turn opened to read its steps.
+const useReplyEntrance = (item: TurnItem) => {
+  const block = useRef<HTMLDivElement>(null);
+  const words = lastWords(item);
+  const previous = useRef<{ key: string; live: boolean; words: typeof words; at: number } | null>(null);
+  const at = item.answer?.at ?? item.steps?.at(-1)?.at ?? item.turn.startedAt;
+  const live = item.turn.status === 'live';
+  const key = item.key;
+  useLayoutEffect(() => {
+    const before = previous.current;
+    previous.current = { key, live, words, at };
+    if (
+      !before?.live ||
+      before.key !== key ||
+      !words ||
+      before.words?.id === words.id ||
+      words.at < before.at
+    )
+      return;
+    if (words.t === 'say' && before.words?.t === 'say' && before.words.md === words.md) return;
+    const root = block.current;
+    if (!root || document.hidden || !canAnimate(root)) return;
+    const text =
+      words.t === 'user'
+        ? root.previousElementSibling?.querySelector('.hx-bubble')
+        : words.t === 'say'
+          ? (root.querySelector('.hx-answer > .hx-md') ??
+            [...root.querySelectorAll('.hx-work__inner > .hx-md')].at(-1))
+          : null;
+    text?.animate(
+      [
+        { opacity: 0, transform: 'translateY(7px)' },
+        { opacity: 1, transform: 'translateY(0)' },
+      ],
+      { duration: 300, easing: FLIGHT_EASE },
+    );
+  }, [key, live, words, at]);
+  return block;
+};
+
 const TurnView = ({ item, open, machineName, handlers }: ITurnViewProps) => {
   const { turn, steps } = item;
+  const replyBlock = useReplyEntrance(item);
   const live = turn.status === 'live' && !item.settled;
   // The messages steered into the turn are messages of the feed, as any: the work is cut where each of them stands.
-  const { parts, messages: steered } = splitAtMessages(steps ?? []);
-  const worked = parts.flat();
+  const { parts, messages: steered } = useMemo(() => splitAtMessages(steps ?? []), [steps]);
+  const worked = useMemo(() => (live ? [] : parts.flat()), [parts, live]);
   // A finished turn keeps its dynamic workflows in view under the folded work: they run on after the turn.
   const flows = live ? [] : worked.filter(isWorkflowCall);
   // A finished turn shows what it drew under its answer (Outputs); the work keeps only the cards not shown there.
@@ -249,7 +329,12 @@ const TurnView = ({ item, open, machineName, handlers }: ITurnViewProps) => {
   const seen = useSeen(expanded);
   // Once the turn's page has loaded, what it holds is all there is: a turn whose steps loaded empty has nothing to
   // unfold (no «0 actions» header over a skeleton that never fills), and a partial one is not asked for again.
-  const [loaded, setLoaded] = useState(false);
+  // A partial page is final for this connection only. A new live snapshot, a
+  // replacement turn after rewind or a final answer gives it one more chance.
+  // Do not request it on every step as the turn grows.
+  const page = `${handlers.stepsVersion ?? ''}/${turn.id}/${turn.startedAt}/${turn.status}`;
+  const [loadedPage, setLoadedPage] = useState<string | null>(null);
+  const loaded = loadedPage === page;
   const syncing = item.settled === true && turn.durationMs === null;
   // The answer is drawn under the work, not in it: a turn whose only step is its answer has no work to unfold.
   const unshown = turn.stepCount - (item.woke ? 1 : 0) - (item.answer ? 1 : 0);
@@ -258,17 +343,17 @@ const TurnView = ({ item, open, machineName, handlers }: ITurnViewProps) => {
   const toggle = () => handlers.onToggle(turn.id);
   // Steps load whenever the turn is unfolded without them all: by a tap, or open from the start (the last turn).
   const { onLoadSteps } = handlers;
-  const needSteps = expanded && hasWork && !loaded && (steps === null || item.partial === true);
+  const needSteps = expanded && !loaded && ((hasWork && steps === null) || item.partial === true);
   useEffect(() => {
     if (!needSteps || !onLoadSteps) return;
     let gone = false;
     void onLoadSteps(turn.id).then((ok) => {
-      if (ok && !gone) setLoaded(true);
+      if (ok && !gone) setLoadedPage(page);
     });
     return () => {
       gone = true;
     };
-  }, [needSteps, onLoadSteps, turn.id]);
+  }, [needSteps, onLoadSteps, turn.id, page]);
   let label = '';
   if (!live && !syncing && turn.toolCount === 0)
     label = t('next.work.thought', { time: duration(turn.durationMs ?? 0) });
@@ -370,7 +455,7 @@ const TurnView = ({ item, open, machineName, handlers }: ITurnViewProps) => {
   );
   return (
     <>
-      <div className="hx-msg" data-kind="turn">
+      <div className="hx-msg" data-kind="turn" ref={steered.length === 0 ? replyBlock : undefined}>
         {turn.author.role && (
           <div className="hx-author">
             <span className="hx-author__name">{t(`next.agent.${turn.author.provider}`)}</span>
@@ -395,7 +480,11 @@ const TurnView = ({ item, open, machineName, handlers }: ITurnViewProps) => {
             onResend={handlers.onResendMessage}
             onDelete={handlers.onDeleteMessage}
           />
-          <div className="hx-msg" data-kind="turn">
+          <div
+            className="hx-msg"
+            data-kind="turn"
+            ref={index === steered.length - 1 ? replyBlock : undefined}
+          >
             {work(parts[index + 1], index + 1)}
             {index === steered.length - 1 && ends}
           </div>

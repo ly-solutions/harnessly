@@ -43,6 +43,7 @@ import GuestFull, { useTouch } from '@/next/features/designly/guest/guest-full';
 import type { IPicked } from '@/next/features/designly/page-bridge';
 import { t } from '@/next/i18n';
 import Icon from '@/next/ui/icon';
+import { writeClipboard } from '@/next/core/clipboard';
 
 const SEED_TABS = 6;
 let tabSeq = 0;
@@ -328,7 +329,7 @@ const GuestBody = ({
         }
         onReload={() => setReloadKey((n) => n + 1)}
         onOpenOutside={openOutside}
-        onCopyLink={() => void navigator.clipboard?.writeText(location.href).catch(none)}
+        onCopyLink={() => void writeClipboard(location.href).catch(none)}
         onRetry={() => setReloadKey((n) => n + 1)}
         onOpenDrawer={none}
         stage={commenting ? stage : undefined}

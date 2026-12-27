@@ -56,7 +56,7 @@ func TestProtectedWriteFollowsLinks(t *testing.T) {
 		{"proj/main.go", false},
 		{"proj/self/main.go", false},
 	} {
-		for _, route := range []string{"/api/editor/file", "/api/upload-file", "/api/v2/uploads"} {
+		for _, route := range []string{"/api/v2/conversations/c1/file", "/api/v2/uploads"} {
 			r, _ := http.NewRequest("PUT", route+"?path="+tc.path, nil)
 			got := f.protectedWrite(r, []string{route}) != ""
 			if got != tc.deny {
@@ -79,8 +79,8 @@ func TestRealTargetLoopFailsClosed(t *testing.T) {
 		t.Error("a link loop was followed to an end")
 	}
 	f := &routeFilter{roots: []string{dir}}
-	r, _ := http.NewRequest("PUT", "/api/editor/file?path=a/x", nil)
-	if f.protectedWrite(r, []string{"/api/editor/file"}) == "" {
+	r, _ := http.NewRequest("PUT", "/api/v2/conversations/c1/file?path=a/x", nil)
+	if f.protectedWrite(r, []string{"/api/v2/conversations/c1/file"}) == "" {
 		t.Error("a write through a link loop was let through")
 	}
 	// A chain longer than the cap.
@@ -116,8 +116,8 @@ func TestCandidateCapFailsClosed(t *testing.T) {
 	if _, complete := f.candidates("x", nil); complete {
 		t.Error("a cut-off list was taken as complete")
 	}
-	r, _ := http.NewRequest("PUT", "/api/editor/file?path=x", nil)
-	if f.protectedWrite(r, []string{"/api/editor/file"}) == "" {
+	r, _ := http.NewRequest("PUT", "/api/v2/conversations/c1/file?path=x", nil)
+	if f.protectedWrite(r, []string{"/api/v2/conversations/c1/file"}) == "" {
 		t.Error("a write whose places could not all be looked at was let through")
 	}
 	maxCandidates = 4000
@@ -161,9 +161,9 @@ func TestUploadBodyNamesAreJudged(t *testing.T) {
 		fw, _ := w.CreateFormFile("file", name)
 		_, _ = fw.Write([]byte("DATA"))
 		_ = w.Close()
-		r, _ := http.NewRequest("POST", "/api/upload-image", bytes.NewReader(buf.Bytes()))
+		r, _ := http.NewRequest("POST", "/api/v2/uploads", bytes.NewReader(buf.Bytes()))
 		r.Header.Set("Content-Type", w.FormDataContentType())
-		reason := f.protectedWrite(r, []string{"/api/upload-image"})
+		reason := f.protectedWrite(r, []string{"/api/v2/uploads"})
 		got := new(bytes.Buffer)
 		_, _ = got.ReadFrom(r.Body)
 		return reason, got.Bytes()
@@ -178,9 +178,9 @@ func TestUploadBodyNamesAreJudged(t *testing.T) {
 	if reason != "" || !bytes.Contains(body, []byte("DATA")) {
 		t.Errorf("a plain upload: %q, body kept: %v", reason, bytes.Contains(body, []byte("DATA")))
 	}
-	r, _ := http.NewRequest("POST", "/api/upload-image", bytes.NewReader([]byte("garbage")))
+	r, _ := http.NewRequest("POST", "/api/v2/uploads", bytes.NewReader([]byte("garbage")))
 	r.Header.Set("Content-Type", "multipart/form-data; boundary=zz")
-	if f.protectedWrite(r, []string{"/api/upload-image"}) == "" {
+	if f.protectedWrite(r, []string{"/api/v2/uploads"}) == "" {
 		t.Error("a multipart body that does not parse was let through")
 	}
 }
@@ -195,11 +195,11 @@ func TestUploadContentTypesFailClosed(t *testing.T) {
 	f.protected = func() []string { return []string{policy} }
 	f.protectedTrees = func() []string { return []string{policy} }
 	do := func(ct, body string) string {
-		r, _ := http.NewRequest("POST", "/api/upload-file", bytes.NewReader([]byte(body)))
+		r, _ := http.NewRequest("POST", "/api/v2/uploads", bytes.NewReader([]byte(body)))
 		if ct != "" {
 			r.Header.Set("Content-Type", ct)
 		}
-		return f.protectedWrite(r, []string{"/api/upload-file"})
+		return f.protectedWrite(r, []string{"/api/v2/uploads"})
 	}
 	for _, tc := range []struct {
 		name, ct, body string
@@ -249,9 +249,9 @@ func TestUploadMultipartAndQueryAreJudgedWhole(t *testing.T) {
 		return w.FormDataContentType(), buf.String()
 	}
 	do := func(query, ct, body string) string {
-		r, _ := http.NewRequest("POST", "/api/upload-image"+query, bytes.NewReader([]byte(body)))
+		r, _ := http.NewRequest("POST", "/api/v2/uploads"+query, bytes.NewReader([]byte(body)))
 		r.Header.Set("Content-Type", ct)
-		return f.protectedWrite(r, []string{"/api/upload-image"})
+		return f.protectedWrite(r, []string{"/api/v2/uploads"})
 	}
 	ct, body := multi(func(w *multipart.Writer) { _ = w.WriteField("note", strings.Repeat("a", 5000)) })
 	if do("", ct, body) == "" {

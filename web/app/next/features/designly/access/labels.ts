@@ -1,5 +1,5 @@
 // The words of roles and levels, and the menus they are chosen from.
-import type { TGrantRole, TInviteRole, TRole, TTeamLevel } from '@/next/features/designly/access/api';
+import type { TGrantRole, TInviteRole, TRole } from '@/next/features/designly/access/api';
 import { locale, t } from '@/next/i18n';
 
 export const roleLabel = (role: TRole): string => t(`next.access.role.${role}`);
@@ -15,11 +15,6 @@ export const grantRoles = (mayManage: boolean): readonly TGrantRole[] =>
   mayManage ? MAY_MANAGE : MAY_NOT_MANAGE;
 
 export const INVITE_ROLES = ['view', 'comment', 'edit'] as const satisfies readonly TInviteRole[];
-
-export const TEAM_LEVELS = ['none', 'view', 'comment', 'edit'] as const satisfies readonly TTeamLevel[];
-
-/** One line under «Общий доступ»: who opens the design at this level. */
-export const teamHint = (level: TTeamLevel): string => t(`next.access.general.${level}.hint`);
 
 const RU_MONTHS = [
   'янв',

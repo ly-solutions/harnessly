@@ -115,6 +115,9 @@ func (s *Service) KitView(ctx context.Context, spaceID string, a Actor) (map[str
 		ids = append(ids, id)
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	out := make(map[string]KitGrant, len(ids))
 	for _, id := range ids {
 		if !strings.HasPrefix(id, prefix) {

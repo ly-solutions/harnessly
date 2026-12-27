@@ -151,9 +151,8 @@ func (s *Service) pendingComment(ctx context.Context, id string) (*pending, erro
 	return &p, nil
 }
 
-// deliver hands one comment to its conversation. From the sweep (local) it skips a machine linked to another replica:
-// that replica's sweep takes it.
-func (s *Service) deliver(ctx context.Context, id string, local bool) {
+// deliver hands one comment to its conversation; links.Do reaches a machine linked to another replica.
+func (s *Service) deliver(ctx context.Context, id string) {
 	if s.links == nil || !s.flight.take(id) {
 		return
 	}
@@ -165,11 +164,6 @@ func (s *Service) deliver(ctx context.Context, id string, local bool) {
 	}
 	if p == nil {
 		return
-	}
-	if local {
-		if l := s.links.Get(p.machine); l == nil || l.Remote() {
-			return
-		}
 	}
 	msg, err := s.message(ctx, p)
 	if err != nil {
@@ -234,7 +228,7 @@ func (s *Service) Deliver(commentID string) {
 	safego.Go("docs Deliver", func() {
 		ctx, cancel := context.WithTimeout(context.Background(), deliverTimeout+10*time.Second)
 		defer cancel()
-		s.deliver(ctx, commentID, false)
+		s.deliver(ctx, commentID)
 	})
 }
 
@@ -278,19 +272,20 @@ func (s *Service) sweep(ctx context.Context) {
 		"Машина не была на связи сутки", now.Add(-deliverGiveUp).UnixMilli()); err != nil {
 		s.log.Warn("doc comments not expired", "error", err)
 	}
-	rows, err := q.Query(ctx, `SELECT c.id FROM doc_comments c JOIN doc_threads t ON t.id = c.thread_id LEFT JOIN doc_meta m ON m.slug = t.slug
+	rows, err := q.Query(ctx, `SELECT c.id, COALESCE(m.machine_id, b.machine_id) FROM doc_comments c JOIN doc_threads t ON t.id = c.thread_id LEFT JOIN doc_meta m ON m.slug = t.slug
 			LEFT JOIN board_bindings b ON b.slug = t.slug
 		WHERE c.delivered_at IS NULL AND c.delivery_error IS NULL AND c.author_kind = 'person' AND c.created_at < ?
 			AND COALESCE(m.bound_at, b.bound_at) IS NOT NULL AND COALESCE(m.machine_id, b.machine_id) IS NOT NULL
-		ORDER BY c.created_at LIMIT 50`, now.Add(-sweepAfter).UnixMilli())
+		ORDER BY c.created_at LIMIT 2000`, now.Add(-sweepAfter).UnixMilli())
 	if err != nil {
 		s.log.Warn("pending doc comments not read", "error", err)
 		return
 	}
+	// The comments of machines that are away do not take the place of the others.
 	var ids []string
-	for rows.Next() {
-		var id string
-		if rows.Scan(&id) == nil {
+	for rows.Next() && len(ids) < 50 {
+		var id, machine string
+		if rows.Scan(&id, &machine) == nil && s.links.Get(machine) != nil {
 			ids = append(ids, id)
 		}
 	}
@@ -300,7 +295,7 @@ func (s *Service) sweep(ctx context.Context) {
 			return
 		}
 		c, cancel := context.WithTimeout(ctx, deliverTimeout+10*time.Second)
-		s.deliver(c, id, true)
+		s.deliver(c, id)
 		cancel()
 	}
 }

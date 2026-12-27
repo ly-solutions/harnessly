@@ -8,6 +8,7 @@ covers:
   - 'cmd/runtime/agent_skills*.go'
   - 'skills/upstream/agent-skills/plugins/harnessly/skills/design-kit/**'
   - 'internal/hlcli/design*.go'
+  - 'internal/agentskills/agentskills.go'
   - 'internal/hlcli/help.go'
   - 'internal/design/kitproject.go'
   - 'internal/design/kittools.go'

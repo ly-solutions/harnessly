@@ -155,13 +155,13 @@ it('keeps state changes personal to the viewer and the page, never written for e
   expect(Object.keys(window.localStorage).filter((k) => k.startsWith('hx-design-state:'))).toHaveLength(0);
 });
 
-const renderPageWithOpeningDevice = (mode?: ISiteViewProps['mode']) => {
+const renderPageWithOpeningDevice = (mode?: ISiteViewProps['mode'], defaultDevice = 'fill') => {
   const sidebar = { tab: 'versions' as const, open: vi.fn() };
   const ui = render(
     <SiteView
       title="Board"
       mode={mode}
-      pages={[{ name: 'Page', path: 'page', defaultDevice: 'fill' }]}
+      pages={[{ name: 'Page', path: 'page', defaultDevice }]}
       tabs={[{ id: 'tab', hist: ['page'], hi: 0 }]}
       tab="tab"
       src="/page"
@@ -215,6 +215,32 @@ it('hides zoom and guards history until the new board draws', () => {
   expect(undo.textContent).toContain(t('next.undo.backTip'));
   fireEvent.click(undo);
   expect(back).toHaveBeenCalledOnce();
+});
+
+it('removes phone controls and their open menu while the 440 × 956 board loads or rebuilds', () => {
+  const { container } = renderPageWithOpeningDevice({ editing: true, state: 'Edit', action: null }, 'ip16');
+  const frame = container.querySelector<HTMLIFrameElement>('.hx-site__iframe')!;
+  const tell = (type: string) =>
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent('message', { source: frame.contentWindow, origin: location.origin, data: { type } }),
+      );
+    });
+  const pill = () => container.querySelector('.hx-phonepill');
+  expect(container.querySelector('.hx-site-load')).toBeTruthy();
+  expect(pill()).toBeNull();
+  tell('tk:lib-ready');
+  fireEvent.load(frame);
+  expect(pill()).toBeNull();
+  tell('tk:drawn');
+  expect(screen.getByRole('button', { name: t('next.site.rotate') })).toBeTruthy();
+  fireEvent.click(pill()!.querySelector('[data-item="browser"]')!);
+  expect(pill()?.getAttribute('data-browsers')).toBe('true');
+  tell('tk:board-building');
+  expect(pill()).toBeNull();
+  expect(document.querySelector('.hx-brpop')).toBeNull();
+  tell('tk:drawn');
+  expect(pill()?.getAttribute('data-browsers')).toBe('false');
 });
 
 it('keeps the saved opening device when the frame reports a different viewport', () => {

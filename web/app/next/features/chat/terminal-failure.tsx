@@ -1,7 +1,7 @@
 // A terminal provider failure at the end of a chat. It never starts work by itself: the person retries the current
 // model or opens the existing manual handoff picker.
 import { useState } from 'react';
-import type { FeedItem } from '@/next/features/chat/types';
+import type { FeedItem, UserEntry } from '@/next/features/chat/types';
 import type { TerminalFailure } from '@/next/protocol/v2';
 import { Button } from '@/next/ui/button';
 import Icon from '@/next/ui/icon';
@@ -17,11 +17,11 @@ interface ITerminalFailureCardProps {
 
 /** What «Попробовать снова» sends again: the stopped turn's own message, unless messages wait in the queue — resuming
  *  the queue sends those. */
-export const retryText = (items: readonly FeedItem[] | null, queued: number): string | null => {
+export const retryPrompt = (items: readonly FeedItem[] | null, queued: number): UserEntry | null => {
   if (queued > 0) return null;
   for (let i = (items?.length ?? 0) - 1; i >= 0; i -= 1) {
     const item = items?.[i];
-    if (item?.kind === 'turn') return item.prompt?.text || null;
+    if (item?.kind === 'turn') return item.prompt ?? null;
   }
   return null;
 };

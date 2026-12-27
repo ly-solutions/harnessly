@@ -101,19 +101,25 @@ func (s *Service) AddCardTag(ctx context.Context, userID, msgID, rawTag, note, i
 		Note:      clip(strings.TrimSpace(note), 300),
 		CreatedAt: now,
 	}
+	// The command goes before the tag: a tag that is there is answered as done, so one whose command failed would never
+	// be carried out.
+	switch ct.Tag {
+	case "hide":
+		err = s.ApplyCardAction(ctx, userID, msgID, CardActionHide, "", nil)
+	case "pin":
+		_, err = s.d.DB.Exec(ctx, `UPDATE dot_messages SET pinned = 1 WHERE id = ? AND user_id = ?`, msgID, userID)
+	case "mute_source":
+		_, err = s.SetFeedback(ctx, userID, msgID, FeedbackNotMine, "muted via card tag")
+	default:
+		err = nil
+	}
+	if err != nil {
+		return CardTag{}, err
+	}
 	if _, err := s.d.DB.Exec(ctx, `INSERT INTO dot_card_tags (id, user_id, message_id, case_id, tag_id, layer, reason, card_version, idempotency_key, created_at, revoked_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
 		ct.ID, userID, msgID, msg.WatchItemID, ct.Tag, ct.Layer, ct.Note, msg.CaseVersion, clip(strings.TrimSpace(idempotencyKey), 120), ct.CreatedAt); err != nil {
 		return CardTag{}, err
-	}
-	// Execute immediate Layer-3 card commands cleanly.
-	switch ct.Tag {
-	case "hide":
-		_ = s.ApplyCardAction(ctx, userID, msgID, CardActionHide, "", nil)
-	case "pin":
-		_, _ = s.d.DB.Exec(ctx, `UPDATE dot_messages SET pinned = 1 WHERE id = ? AND user_id = ?`, msgID, userID)
-	case "mute_source":
-		_, _ = s.SetFeedback(ctx, userID, msgID, FeedbackNotMine, "muted via card tag")
 	}
 	return ct, nil
 }
@@ -131,10 +137,10 @@ func (s *Service) RemoveCardTag(ctx context.Context, userID, msgID, rawTag strin
 		return err
 	}
 	if tag == "pin" {
-		_, _ = s.d.DB.Exec(ctx, `UPDATE dot_messages SET pinned = 0 WHERE id = ? AND user_id = ?`, msgID, userID)
+		s.noted(s.d.DB.Exec(ctx, `UPDATE dot_messages SET pinned = 0 WHERE id = ? AND user_id = ?`, msgID, userID))
 	}
 	if tag == "hide" {
-		_, _ = s.d.DB.Exec(ctx, `UPDATE dot_messages SET card_hidden = 0, card_action = '' WHERE id = ? AND user_id = ?`, msgID, userID)
+		s.noted(s.d.DB.Exec(ctx, `UPDATE dot_messages SET card_hidden = 0, card_action = '' WHERE id = ? AND user_id = ?`, msgID, userID))
 	}
 	return nil
 }
@@ -206,15 +212,6 @@ func (s *Service) PendingSleepTimeTagSignals(ctx context.Context, userID string,
 		out = append(out, ct)
 	}
 	return out, rows.Err()
-}
-
-func (s *Service) handleListCardTags(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
-	tags, err := s.ListCardTags(r.Context(), p.User.ID, r.PathValue("id"))
-	if err != nil {
-		return err
-	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"tags": tags})
-	return nil
 }
 
 func (s *Service) handleAddCardTag(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {

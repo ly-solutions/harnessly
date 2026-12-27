@@ -219,9 +219,7 @@ func Routes(cfg Config) []gate.JSONRoute {
 	routes := []gate.JSONRoute{machines, load, health, manifest,
 		route("/api/push/vapid-key", false, s.vapidKey),
 		route("/api/push/subscribe", false, s.subscribe),
-		route("/api/push/register-session", false, s.registerSession),
 		route("/api/push/diagnostic", false, s.diagnostic),
-		route("/api/push/viewport", false, s.viewport),
 		sending("/api/push/test", s.pushTest),
 		sending(cfg.PlatformAPI+"/release-notice", s.releaseNotice),
 	}

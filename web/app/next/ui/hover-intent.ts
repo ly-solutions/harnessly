@@ -47,9 +47,6 @@ export const cornersOf = (r: IRect): IPoint[] => [
   { x: r.left, y: r.bottom },
 ];
 
-export const pointInRect = (p: IPoint, r: IRect, pad = 0): boolean =>
-  p.x >= r.left - pad && p.x <= r.right + pad && p.y >= r.top - pad && p.y <= r.bottom + pad;
-
 const cross = (o: IPoint, a: IPoint, b: IPoint) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
 
 /** The convex hull of the points (monotone chain), counter-clockwise in screen terms; collinear points dropped. */

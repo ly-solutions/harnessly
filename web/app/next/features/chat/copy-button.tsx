@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Icon from '@/next/ui/icon';
 import { t } from '@/next/i18n';
+import { writeClipboard } from '@/next/core/clipboard';
 
 export const COPIED_MS = 1200;
 
@@ -22,8 +23,7 @@ const CopyButton = ({ text, caption }: { text: string; caption?: CopyCaption }) 
     [],
   );
   const copy = () => {
-    void navigator.clipboard
-      ?.writeText(text)
+    void writeClipboard(text)
       .then(() => {
         setCopied(true);
         if (timer.current !== null) clearTimeout(timer.current);

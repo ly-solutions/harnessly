@@ -2,10 +2,13 @@ package screen
 
 import (
 	"encoding/json"
+	"errors"
+	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
-	"sort"
+	"slices"
 	"testing"
 )
 
@@ -97,12 +100,7 @@ func compareRecords(t *testing.T, goldenPath string, text func(name string) stri
 	for _, w := range want {
 		name := w["name"].(string)
 		got := record(name, text(name))
-		keys := make([]string, 0, len(w))
-		for k := range w {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		for _, k := range keys {
+		for _, k := range slices.Sorted(maps.Keys(w)) {
 			if !reflect.DeepEqual(got[k], w[k]) {
 				g, _ := json.Marshal(got[k])
 				e, _ := json.Marshal(w[k])
@@ -121,9 +119,13 @@ func TestGoldenScreens(t *testing.T) {
 	})
 }
 
+// fixture is a capture of a CLI's screen: those the typist needs too are kept in its folder, once.
 func fixture(t *testing.T, name string) string {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join("testdata", "tui", name))
+	if errors.Is(err, fs.ErrNotExist) {
+		raw, err = os.ReadFile(filepath.Join("..", "typist", "testdata", "tui", name))
+	}
 	if err != nil {
 		t.Fatal(err)
 	}

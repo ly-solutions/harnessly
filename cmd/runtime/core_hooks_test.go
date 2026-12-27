@@ -15,7 +15,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 
@@ -213,33 +212,6 @@ func TestCoreHooksPushSleepAndKill(t *testing.T) {
 	}
 	t.Setenv("HOST", "")
 
-	// session-process kill stops what runs under the tab's shell and keeps the shell.
-	pane := tm.PanePID(shSession)
-	if err := tm.SendKeys(shSession, "sleep 300 & sleep 301 &"); err != nil {
-		out, _ := exec.Command("tmux", "-L", socket, "ls").CombinedOutput()
-		t.Fatalf("%v; has %v; sessions:\n%s", err, tm.HasSession(shSession), out)
-	}
-	for deadline := time.Now().Add(5 * time.Second); len(proc.ChildPIDs(pane)) < 2; time.Sleep(20 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatalf("no background sleeps under %d", pane)
-		}
-	}
-	kids := proc.ChildPIDs(pane)
-	if code, body := post(platformAPI+"/session-process", `{"tabId":"tab-sh","action":"kill"}`); code != 200 || body != `{"killed":2}` {
-		t.Fatalf("kill %d %s", code, body)
-	}
-	for _, k := range kids {
-		for deadline := time.Now().Add(3 * time.Second); syscall.Kill(k, 0) == nil && !zombie(k); time.Sleep(20 * time.Millisecond) {
-			if time.Now().After(deadline) {
-				t.Fatalf("pid %d survived", k)
-			}
-		}
-	}
-	if syscall.Kill(pane, 0) != nil {
-		t.Fatal("the tab's shell must stay")
-	}
-	waitState("tab-sh", "inactive")
-
 	// One sleep sweep: the Claude tab, quiet for two days, has its agent stopped.
 	clPane := tm.PanePID(clSession)
 	if err := tm.SendKeys(clSession, "bash -c 'exec -a claude sleep 300'"); err != nil {
@@ -273,14 +245,4 @@ func TestCoreHooksPushSleepAndKill(t *testing.T) {
 	if sl.Activity.Len() != 0 {
 		t.Fatal("not forgotten")
 	}
-}
-
-func zombie(pid int) bool {
-	raw, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
-	if err != nil {
-		return true
-	}
-	s := string(raw)
-	i := strings.LastIndexByte(s, ')')
-	return i > 0 && len(s) > i+2 && s[i+2] == 'Z'
 }

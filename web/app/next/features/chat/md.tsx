@@ -3,7 +3,28 @@
 import { lazy, memo, Suspense, useContext } from 'react';
 import { BigPictures, PictureCards, useNamedPictures, withoutPaths } from '@/next/features/chat/pictures';
 
-const Markdown = lazy(() => import('@/next/features/chat/markdown'));
+type MarkdownModule = typeof import('@/next/features/chat/markdown');
+let loading: Promise<MarkdownModule> | undefined;
+let loaded: MarkdownModule | undefined;
+const load = () => {
+  loading ??= import('@/next/features/chat/markdown').then(
+    (module) => {
+      loaded = module;
+      return module;
+    },
+    (error: unknown) => {
+      loading = undefined;
+      throw error;
+    },
+  );
+  return loading;
+};
+const LazyMarkdown = lazy(load);
+
+/** A speculative load must not fail the chat or keep a rejected promise. */
+export const warmMarkdown = () => {
+  if (!loaded && !loading) void load().catch(() => undefined);
+};
 
 const Plain = ({ md }: { md: string }) => (
   <div className="hx-md" data-plain="true">
@@ -18,6 +39,9 @@ const Md = ({ md, paths = false }: { md: string; paths?: boolean }) => {
   const pictures = useNamedPictures(md);
   const big = useContext(BigPictures);
   const text = pictures.named.length > 0 ? withoutPaths(md, pictures.named) : md;
+  // A preloaded renderer is already synchronous. Don't flash a plain fallback
+  // just to wait for React.lazy to unwrap an already resolved promise.
+  const Markdown = loaded?.default ?? LazyMarkdown;
   return (
     <>
       <Suspense fallback={<Plain md={text} />}>

@@ -8,8 +8,10 @@ import (
 	"embed"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -218,12 +220,7 @@ func (s *Schema) check(path string, v any) []Error {
 			return []Error{{CodeType, path, "must be an object"}}
 		}
 		var errs []Error
-		keys := make([]string, 0, len(m))
-		for k := range m {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		for _, k := range keys {
+		for _, k := range slices.Sorted(maps.Keys(m)) {
 			p, known := s.Properties[k]
 			if !known {
 				if s.AdditionalProperties != nil && !*s.AdditionalProperties {

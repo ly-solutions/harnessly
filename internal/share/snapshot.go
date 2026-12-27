@@ -24,7 +24,7 @@ const (
 	noteChars          = 600
 )
 
-// truncatedMark closes an entry cut at entryChars; hl-share-snapshot.ts builds the same text.
+// truncatedMark closes an entry cut at entryChars.
 func truncatedMark() string {
 	return locale.Pick("\n\n…[truncated: entry longer than 20,000 characters]", "\n\n…[обрезано: запись длиннее 20 000 символов]")
 }

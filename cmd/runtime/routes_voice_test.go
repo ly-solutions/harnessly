@@ -34,10 +34,6 @@ func TestVoiceRoutesMatchAndRefuse(t *testing.T) {
 		{req("GET", "/api/voice", true), 0},
 		{req("GET", "/agents/api/voice", true), 0},
 		{req("GET", "/api/voice", false), -1},
-		{req("GET", "/api/voice/assets/hf/x", false), 1},
-		{req("GET", "/agents/api/voice/assets/ort/1.2.3/f/", false), 1},
-		{req("POST", "/api/voice/assets/hf/x", false), -1},
-		{req("GET", "/api/voice/assets", false), -1},
 	} {
 		if got := matches(c.r); got != c.want {
 			t.Errorf("%s %s: route %d, want %d", c.r.Method, c.r.URL.Path, got, c.want)
@@ -47,10 +43,5 @@ func TestVoiceRoutesMatchAndRefuse(t *testing.T) {
 	routes[0].Handler.ServeHTTP(w, req("GET", "/api/voice", true))
 	if w.Code != 401 {
 		t.Fatalf("socket without a session: %d", w.Code)
-	}
-	w = httptest.NewRecorder()
-	routes[1].Handler.ServeHTTP(w, req("GET", "/api/voice/assets/x", false))
-	if w.Code != 401 || w.Body.String() != `{"error":"Unauthorized"}` {
-		t.Fatalf("assets without a session: %d %s", w.Code, w.Body)
 	}
 }

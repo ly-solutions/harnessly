@@ -110,9 +110,3 @@
   opacity: 0.5;
   cursor: default;
 }
-@media (prefers-reduced-motion: reduce) {
-  .hx-codes,
-  .hx-codeask {
-    animation: none;
-  }
-}

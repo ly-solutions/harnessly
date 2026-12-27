@@ -3,6 +3,8 @@
 // choice «auto» is the empty string: the hub then picks the least loaded builder that has the labels the job needs.
 // HRN-1683, docs/hub/builders.md.
 
+import { t } from '@/next/i18n';
+
 export interface Builder {
   id: string;
   name: string;
@@ -39,12 +41,17 @@ export function builderOptions(pool: BuilderPool, caps: readonly string[] = []):
   const ready = fitting(pool.builders, caps).filter((b) => b.ready).length;
   const auto: BuilderOption = {
     value: AUTO,
-    label: ready > 0 ? `Авто · свободный билдер (${ready})` : 'Авто · на этой машине (билдеров нет)',
+    label: ready > 0 ? t('next.builders.autoFree', { n: ready }) : t('next.builders.autoHere'),
     disabled: false,
   };
   const rest = fitting(pool.builders, caps).map((b) => ({
     value: b.id,
-    label: `${b.name} · ${b.running} из ${b.slots}${b.ready ? '' : ` · ${b.note ?? 'не готов'}`} · ${b.caps.join(', ') || 'без меток'}`,
+    label: [
+      b.name,
+      t('next.builders.load', { n: b.running, of: b.slots }),
+      ...(b.ready ? [] : [b.note ?? t('next.builders.notReady')]),
+      b.caps.join(', ') || t('next.builders.noLabels'),
+    ].join(' · '),
     disabled: !b.ready,
   }));
   return [auto, ...rest];

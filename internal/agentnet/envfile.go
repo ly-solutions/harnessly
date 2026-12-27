@@ -6,8 +6,10 @@ package agentnet
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -163,11 +165,7 @@ func (e *EnvDir) Set(scope string, vars map[string]string) error {
 	if err != nil {
 		return err
 	}
-	names := make([]string, 0, len(vars))
-	for name := range vars {
-		names = append(names, name)
-	}
-	sort.Strings(names)
+	names := slices.Sorted(maps.Keys(vars))
 	kept := entries[:0:0]
 	for _, en := range entries {
 		if _, replaced := vars[en.name]; !replaced {

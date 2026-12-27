@@ -72,27 +72,48 @@ func Apply(p Policy) {
 
 // CgroupMax is memory.max of the cgroup v2 group a /proc/<pid>/cgroup file names, 0 when there is none or it is "max".
 func CgroupMax(selfCgroup string) int64 {
-	raw, err := os.ReadFile(selfCgroup)
+	raw, err := os.ReadFile(cgroupFile(selfCgroup, "memory.max"))
 	if err != nil {
 		return 0
+	}
+	n, err := strconv.ParseInt(strings.TrimSpace(string(raw)), 10, 64)
+	if err != nil {
+		return 0
+	}
+	return n
+}
+
+// OOMKills reads the number of tasks the kernel killed for lack of memory in
+// this profile. A missing counter is unknown, not a clean sample of zero.
+// The counter does not identify which process the kernel chose.
+func OOMKills() (uint64, bool) {
+	raw, err := os.ReadFile(cgroupFile(selfCgroup, "memory.events"))
+	if err != nil {
+		return 0, false
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 2 && fields[0] == "oom_kill" {
+			n, err := strconv.ParseUint(fields[1], 10, 64)
+			return n, err == nil
+		}
+	}
+	return 0, false
+}
+
+func cgroupFile(selfCgroup, name string) string {
+	raw, err := os.ReadFile(selfCgroup)
+	if err != nil {
+		return ""
 	}
 	for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
 		// cgroup v2: "0::/system.slice/x.service"
 		rest, ok := strings.CutPrefix(line, "0::")
-		if !ok {
-			continue
+		if ok && strings.HasPrefix(rest, "/") {
+			return filepath.Join(cgroupRoot, filepath.Clean("/"+rest), name)
 		}
-		v, err := os.ReadFile(filepath.Join(cgroupRoot, filepath.Clean("/"+rest), "memory.max"))
-		if err != nil {
-			return 0
-		}
-		n, err := strconv.ParseInt(strings.TrimSpace(string(v)), 10, 64)
-		if err != nil {
-			return 0
-		}
-		return n
 	}
-	return 0
+	return ""
 }
 
 // MachineTotal is MemTotal of a /proc/meminfo file in bytes, 0 when it cannot be read (as on a system without one).

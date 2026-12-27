@@ -50,7 +50,6 @@
   "next.extProviders.key.none": "No key: enter one for the provider to work",
   "next.extProviders.key.moved": "Another server has its own key: the kept one is dropped on save, enter the new one",
   "next.extProviders.modelsTitle": "Models",
-  "next.extProviders.modelsEmpty": "The list is empty. Press “Refresh models”",
   "next.extProviders.models": {
     "one": "{n} model",
     "other": "{n} models"
@@ -129,5 +128,11 @@
   "next.extProviders.model.default": "By default",
   "next.extProviders.model.defaultOwn": "the model's own",
   "next.extProviders.proxy": "Proxy",
-  "next.extProviders.proxy.hint": "This account's requests go through it: checks, chats and models. Empty uses the machine's network."
+  "next.extProviders.proxy.hint": "This account's requests go through it: checks, chats and models. Empty uses the machine's network.",
+  "next.extProviders.refreshShort": "Refresh",
+  "next.extProviders.setUp": "Set up",
+  "next.extProviders.findModel": "Find a model",
+  "next.extProviders.nothingFound": "Nothing found",
+  "next.extProviders.foldList": "Fold the list",
+  "next.extProviders.showAll": "Show all {n}"
 }

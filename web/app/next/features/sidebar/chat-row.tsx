@@ -1,8 +1,9 @@
 import { formatWhen } from '@/next/i18n/format';
 import { archiveAction, changeMark, Snooze, wakeLabel } from './inbox-actions';
+import { isGone } from './inbox-state';
 import ChatOffline from '@/next/features/sidebar/chat-offline';
 import type { ConvId } from '@/next/protocol/v2';
-import { memo, useState, type KeyboardEvent } from 'react';
+import { memo, useRef, useState, type KeyboardEvent } from 'react';
 import { openLookEditor } from '@/next/features/looks/store';
 import Icon from '@/next/ui/icon';
 import { menuPointOf, wantsSystemMenu, type IMenuPoint } from '@/next/ui/context-menu';
@@ -55,19 +56,26 @@ export const RenameField = ({
   label?: string;
   onDone: (title: string | null) => void;
 }) => {
+  const [original] = useState(title);
   const [value, setValue] = useState(title);
-  const commit = () => {
+  const finished = useRef(false);
+  const commit = (cancel = false) => {
+    // Disabling or removing a focused field can blur it in the same turn as Enter or Escape.
+    if (finished.current || saving) return;
+    finished.current = true;
     const next = value.trim();
-    onDone(next && next !== title ? next : null);
+    // An untouched field must not undo another device's rename while it was open.
+    onDone(!cancel && next && next !== original && next !== title ? next : null);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.nativeEvent.isComposing) return;
     if (event.key === 'Enter') {
       event.preventDefault();
       commit();
     }
     if (event.key === 'Escape') {
       event.preventDefault();
-      onDone(null);
+      commit(true);
     }
   };
   return (
@@ -83,9 +91,7 @@ export const RenameField = ({
       onFocus={(event) => event.currentTarget.select()}
       onChange={(event) => setValue(event.target.value)}
       onKeyDown={onKeyDown}
-      onBlur={() => {
-        if (!saving) commit();
-      }}
+      onBlur={() => commit()}
     />
   );
 };
@@ -190,16 +196,20 @@ const ChatRow = ({
 }: IChatRowProps) => {
   const [snooze, setSnooze] = useState(0);
   const inbox = inboxNow !== undefined;
-  const archive = archiveAction(chat, inbox, !!stored);
+  // A chat that cannot go on is in the archive by itself: there is no bringing it back.
+  const gone = isGone(chat) && stored !== 'later' && !due;
+  const archive = gone ? null : archiveAction(chat, inbox, !!stored);
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuMount, setMenuMount] = useState<TMenuMount>(MENU_MOUNT.none);
   /** A right click opened the menu at this point; null when «…» did. */
   const [menuAt, setMenuAt] = useState<IMenuPoint | null>(null);
   const look = chat.status === CHAT_STATUS.none ? null : statusLookOf(chat.status, chat);
   const busy = pending !== undefined;
-  const label = pending === PENDING.slow ? t('next.chatRow.slow') : (chat.waitsFor ?? look?.label);
+  const said = gone ? t('next.sidebar.inbox.gone') : (chat.waitsFor ?? look?.label);
+  const label = pending === PENDING.slow ? t('next.chatRow.slow') : said;
   const { copyLink, openInNewTab, terminal, stopTerminal, fork, continueIn, moveVm, connect } = handlers;
   const showMenu = !busy && rename === RENAME.off;
+  const rowTitle = chat.launch && !chat.launch.named ? chat.launch.model : chat.title;
   const rowClass = enter ? `${ROW_CLASS[variant]} hx-enter` : ROW_CLASS[variant];
   const voice = useRowVoice(chat.id);
   const mascot = useVoiceMascot();
@@ -272,7 +282,7 @@ const ChatRow = ({
           {inbox ? (
             <span className="hx-inbox-copy">
               <span className="hx-inbox-line">
-                <span className="hx-item__title">{chat.launch?.model ?? chat.title}</span>
+                <span className="hx-item__title">{rowTitle}</span>
                 <span className="hx-inbox-time">
                   {formatWhen(Math.max(chat.lastActivityAt, chat.lastPromptAt), inboxNow)}
                 </span>
@@ -291,7 +301,7 @@ const ChatRow = ({
             </span>
           ) : (
             <>
-              <span className="hx-item__title">{chat.launch?.model ?? chat.title}</span>
+              <span className="hx-item__title">{rowTitle}</span>
               {chat.hub && <span className="hx-item__hub">{chat.hub}</span>}
             </>
           )}
@@ -317,7 +327,7 @@ const ChatRow = ({
       )}
       {/* In the folders the archive is an item of «…»: a button of its own came up under the pointer and took clicks
           meant for the chat. The inbox keeps its quick «settle» and «snooze», an archived row its «restore». */}
-      {showMenu && variant !== ROW_VARIANT.delegated && (inbox || stored) && (
+      {showMenu && archive && variant !== ROW_VARIANT.delegated && (inbox || stored) && (
         <span className="hx-inbox-actions">
           {inbox && !stored && <Snooze id={chat.id} open={snooze} setOpen={setSnooze} />}
           <button
@@ -370,7 +380,7 @@ const ChatRow = ({
               setMenuAt(null);
               handlers.renameStart(chat.id);
             }}
-            extras={variant === ROW_VARIANT.delegated ? undefined : [archive]}
+            extras={variant === ROW_VARIANT.delegated || !archive ? undefined : [archive]}
             onPin={() => handlers.pin(chat)}
             onLook={() => openLookEditor({ k: 'chat', id: chat.id })}
             onPlace={(groupId) => handlers.place(chat, groupId)}

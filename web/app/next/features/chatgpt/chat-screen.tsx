@@ -4,9 +4,13 @@ import { distinctFiles } from '@/next/features/composer/distinct-files';
 // answer back; the model and the depth of thinking are the plan's own.
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import Composer from '@/next/features/composer/composer';
+import { reportChatPromptSent, useTalkPrompt } from '@/next/bindings/next-prompt';
+import { useMachine } from '@/next/stores/machines';
 import KindSwitch, { CHAT_KIND, setChatKind } from '@/next/features/composer/kind-switch';
-import { NEW_CHAT, setDraftText } from '@/next/stores/drafts';
-import type { ComposerAttachment, ComposerMode } from '@/next/features/composer/types';
+import { draftsStore, NEW_CHAT, setDraftText } from '@/next/stores/drafts';
+import { mentionsStore } from '@/next/stores/mentions';
+import { automationIntents } from '@/next/stores/new-chat';
+import type { ComposerMode } from '@/next/features/composer/types';
 import CopyButton from '@/next/features/chat/copy-button';
 import {
   fileUrl,
@@ -16,25 +20,37 @@ import {
   loadModels,
   loadState,
   refusalCode,
-  renameChat,
   sendMessage,
   stopAnswer,
 } from '@/next/features/chatgpt/api';
 import GptChatMenu from '@/next/features/chatgpt/chat-menu';
 import ModelChip from '@/next/features/chatgpt/model-chip';
 import {
+  canSuggestForReply,
   GPT_FILE_TYPES,
   GPT_IMAGE_TYPES,
   GPT_STATUS,
   refusalKey,
   USAGE_URL,
   type IGptChat,
+  type IGptChatSummary,
   type IGptMessage,
   type IGptModel,
   type IGptUpload,
 } from '@/next/features/chatgpt/model';
-import { gptChatsChanged, takeDraft } from '@/next/features/chatgpt/store';
+import {
+  gptChatsChanged,
+  guardGptFailure,
+  noteGptDetail,
+  renameGptChat,
+  useGptChats,
+  useGptDenied,
+  useGptSession,
+} from '@/next/features/chatgpt/store';
+import { forgetGptDraft, useGptDraft, type IPicked } from '@/next/features/chatgpt/drafts';
+import { readGeneration } from '@/next/stores/kept-reads';
 import { t } from '@/next/i18n';
+import { useLinkRestored } from '@/next/stores/connection';
 import { useMe } from '@/next/stores/me';
 import { goTo, HOME } from '@/next/routes/routes';
 import { GPT_VOICE_EVENT, gptConv, onGptVoice, setGptPick } from '@/next/features/chatgpt/voice-bridge';
@@ -54,10 +70,6 @@ const MAX_TEXT = 200_000;
 const FILE_MAX = 20 << 20;
 const FILES_MAX = 8;
 const NOTE_EXIT_MS = 180;
-
-interface IPicked extends ComposerAttachment {
-  upload: IGptUpload | null;
-}
 
 const readBase64 = (file: File): Promise<string> =>
   new Promise((resolve, reject) => {
@@ -164,8 +176,39 @@ interface IChatScreenProps {
 
 type TLoad = { k: 'loading' } | { k: 'failed'; reason: string } | { k: 'ready'; chat: IGptChat };
 
-const ChatScreen = ({ machine, id, onOpenSettings, onOpenDrawer }: IChatScreenProps) => {
+// A list refusal must also retire the detail, stream and hint. Keep the
+// list subscription for recovery, and leave the same person's draft alone.
+const ChatScreen = (props: IChatScreenProps) => {
+  const [owner] = useState(readGeneration);
+  const current = useGptSession();
+  const machine = owner === current ? props.machine : null;
+  const chats = useGptChats(machine);
+  const denied = useGptDenied(machine);
+  if (!machine) return null;
+  if (denied)
+    return (
+      <LoadFailed
+        size={LOAD_FAILED_SIZE.page}
+        title={t('next.chatgpt.loadFailed')}
+        reason={t(refusalKey('Forbidden'))}
+        onRetry={() => gptChatsChanged(machine)}
+      />
+    );
+  return <ChatBody key={gptConv(props.id, machine)} {...props} chats={chats} />;
+};
+
+const ChatBody = ({
+  machine,
+  id,
+  onOpenSettings,
+  onOpenDrawer,
+  chats,
+}: IChatScreenProps & {
+  chats: readonly IGptChatSummary[] | null;
+}) => {
   const me = useMe();
+  const summary = chats?.find((c) => c.id === id);
+  const restored = useLinkRestored(machine);
   const voiceNow = useVoiceNow();
   const myName = me.k === 'ready' ? me.me.name : null;
   const [load, setLoad] = useState<TLoad>({ k: 'loading' });
@@ -173,11 +216,9 @@ const ChatScreen = ({ machine, id, onOpenSettings, onOpenDrawer }: IChatScreenPr
   const [models, setModels] = useState<readonly IGptModel[]>([]);
   // The person's pick of model and depth in this screen; null: the chat's own, else the plan's first.
   const [pick, setPick] = useState<{ model: string; effort: string } | null>(null);
-  const [carried] = useState(() => takeDraft(id));
-  const [text, setText] = useState(carried.text);
-  // Words carried with «send» go once the chat has read: the person asked them on the start page.
-  const sendCarried = useRef(carried.send);
-  const [picked, setPicked] = useState<readonly IPicked[]>([]);
+  const talk = gptConv(id, machine);
+  const [generation] = useState(readGeneration);
+  const { text, picked, setText, setPicked, pending, auto, begin } = useGptDraft(machine, id);
   const [running, setRunning] = useState(false);
   const [live, setLive] = useState('');
   // The last refusal of a send; open while it stands, kept through its exit.
@@ -186,76 +227,138 @@ const ChatScreen = ({ machine, id, onOpenSettings, onOpenDrawer }: IChatScreenPr
   const unfollow = useRef<(() => void) | null>(null);
   const errorFlag = usePresentFlag(failure.open, NOTE_EXIT_MS);
 
+  const mounted = useRef(false);
+  const reading = useRef(0);
+  const newestDetail = useRef(0);
+  const sending = useRef(false);
   const read = useCallback(
-    () =>
-      loadChat(machine, id).then(
-        (answer) => {
-          setLoad({ k: 'ready', chat: answer.chat });
-          return answer;
-        },
-        (failure: unknown) => {
-          setLoad({ k: 'failed', reason: t(refusalKey(refusalCode(failure))) });
-          return null;
-        },
-      ),
-    [machine, id],
+    async (quiet = false) => {
+      const mine = ++reading.current;
+      try {
+        const answer = await loadChat(machine, id);
+        if (!mounted.current || reading.current !== mine || generation !== readGeneration()) return null;
+        if (answer.chat.id !== id) throw new Error('Unexpected chat');
+        if (answer.chat.updatedAt < newestDetail.current) return null;
+        newestDetail.current = answer.chat.updatedAt;
+        noteGptDetail(machine, answer.chat, answer.running);
+        setLoad({ k: 'ready', chat: answer.chat });
+        return answer;
+      } catch (failure) {
+        if (mounted.current && generation === readGeneration() && reading.current === mine) {
+          if (!guardGptFailure(machine, failure) && !quiet)
+            setLoad({ k: 'failed', reason: t(refusalKey(refusalCode(failure))) });
+        }
+        return null;
+      }
+    },
+    [machine, id, generation],
   );
 
-  const follow = useCallback(() => {
-    unfollow.current?.();
-    setRunning(true);
-    setLive('');
-    unfollow.current = followAnswer(machine, id, {
-      onDelta: (delta) => setLive((was) => was + delta),
-      onDone: () => {
-        unfollow.current = null;
-        void read().then(() => {
-          setRunning(false);
-          setLive('');
-          gptChatsChanged();
-        });
-      },
-    });
-  }, [machine, id, read]);
+  const follow = useCallback(
+    function watch() {
+      if (!mounted.current || generation !== readGeneration()) return;
+      unfollow.current?.();
+      setRunning(true);
+      setLive('');
+      unfollow.current = followAnswer(machine, id, {
+        onDelta: (delta) => {
+          if (generation === readGeneration()) setLive((was) => was + delta);
+        },
+        onDone: () => {
+          unfollow.current = null;
+          if (generation !== readGeneration()) return;
+          void read().then((answer) => {
+            if (!mounted.current || unfollow.current) return;
+            // A broken stream ends too. If the machine is still writing, subscribe again: the stream
+            // starts with the complete text so far. Never send the question a second time.
+            if (answer?.running) {
+              const retry = setTimeout(watch, 2000);
+              unfollow.current = () => clearTimeout(retry);
+              return;
+            }
+            setRunning(false);
+            setLive('');
+            gptChatsChanged(machine);
+          });
+        },
+      });
+    },
+    [machine, id, read, generation],
+  );
+
+  const sync = useCallback(
+    async (quiet = false) => {
+      const answer = await read(quiet);
+      if (answer?.running && !unfollow.current && !sending.current) follow();
+    },
+    [read, follow],
+  );
 
   // The voice lives in the app's layer (voice-live-gpt.tsx): what it sends is followed here, what it keeps is read.
   useEffect(
     () =>
-      onGptVoice(id, (event) => {
+      onGptVoice(talk, (event) => {
         void read();
         if (event === GPT_VOICE_EVENT.sent) follow();
       }),
-    [id, follow, read],
+    [talk, follow, read],
   );
 
   useEffect(() => {
     let live = true;
-    void read().then((answer) => {
-      if (live && answer?.running) follow();
-    });
+    mounted.current = true;
+    void sync();
     loadState(machine).then(
       (state) => {
-        if (live) setSignedIn((state.accounts ?? []).some((a) => a.signedIn && a.planUse));
+        if (live && generation === readGeneration())
+          setSignedIn((state.accounts ?? []).some((a) => a.signedIn && a.planUse));
       },
       () => {
-        if (live) setSignedIn(false);
+        if (live && generation === readGeneration()) setSignedIn(false);
       },
     );
     loadModels(machine).then(
       (list) => {
-        if (live) setModels(list);
+        if (live && generation === readGeneration()) setModels(list);
       },
       () => undefined,
     );
     return () => {
       live = false;
+      mounted.current = false;
+      reading.current += 1;
       unfollow.current?.();
       unfollow.current = null;
     };
-  }, [machine, read, follow]);
+  }, [machine, sync, generation]);
 
   // The picked model, else the chat's, else the first of the plan's; the depth goes with it.
   const kept = load.k === 'ready' ? load.chat : null;
+  // The list hears renames from every device, including while our stream is running. A detail read
+  // started before a rename must not put its old title back into the header or the menu.
+  const title =
+    summary && (!kept || summary.updatedAt >= kept.updatedAt) ? summary.title : (kept?.title ?? '');
+  const updated = kept?.updatedAt;
+  const listed = summary?.updatedAt;
+  const writing = summary?.running;
+  // A loaded list can report a deletion made on another device. Recheck the
+  // detail once per disappearance, without clearing the person's local draft.
+  const missing = chats !== null && !summary && kept !== null;
+  useEffect(() => {
+    if (missing && !pending && generation === readGeneration()) void sync();
+  }, [missing, pending, generation, sync]);
+  useEffect(() => {
+    // The first list may arrive after the detail, before a live change is announced.
+    if (generation === readGeneration() && kept && listed !== undefined && kept.updatedAt > listed)
+      noteGptDetail(machine, kept, running);
+  }, [generation, kept, listed, machine, running]);
+  useEffect(() => {
+    if (running || pending || sending.current || updated === undefined || listed === undefined) return;
+    if (listed > updated || (writing && listed === updated)) void sync(true);
+  }, [updated, listed, writing, running, pending, sync]);
+  useEffect(() => {
+    if (restored && !unfollow.current && !sending.current) void sync();
+  }, [restored, sync]);
   const wanted = pick?.model ?? kept?.model ?? '';
   const chosen = models.find((m) => m.slug === wanted) ?? models[0] ?? null;
   let effort = chosen?.defaultEffort ?? '';
@@ -264,8 +367,8 @@ const ChatScreen = ({ machine, id, onOpenSettings, onOpenDrawer }: IChatScreenPr
   // The voice writes with what is picked here.
   const pickedModel = chosen?.slug ?? '';
   useEffect(() => {
-    setGptPick(id, pickedModel ? { model: pickedModel, effort } : null);
-  }, [id, pickedModel, effort]);
+    setGptPick(talk, pickedModel ? { model: pickedModel, effort } : null);
+  }, [talk, pickedModel, effort]);
 
   const messages = load.k === 'ready' ? (load.chat.messages ?? []) : [];
   // The feed follows the answer as it grows, unless the person scrolled up.
@@ -311,42 +414,74 @@ const ChatScreen = ({ machine, id, onOpenSettings, onOpenDrawer }: IChatScreenPr
     });
   };
 
+  const last = messages.at(-1);
+  const machineView = useMachine(machine);
+  const suggestion = useTalkPrompt(
+    generation === readGeneration() &&
+      kept?.id === id &&
+      last?.role === 'assistant' &&
+      last.status === GPT_STATUS.done &&
+      !running &&
+      !pending &&
+      canSuggestForReply(summary, updated, chats !== null) &&
+      !failure.open &&
+      signedIn === true &&
+      machineView &&
+      machineView.machine.mine !== false
+      ? {
+          machine,
+          conv: gptConv(id),
+          turnId: last.id,
+          startedAt: last.at,
+          context: last.model,
+          endedAt: last.at,
+          reply: last.text,
+          provider: 'chatgpt',
+          model: last.model,
+        }
+      : null,
+    !text && !picked.length && !voiceNow,
+  );
+
   const submit = () => {
     const words = text.trim();
     const uploads = picked.filter((p) => p.status === 'ready' && p.upload).map((p) => p.upload as IGptUpload);
     // Before the plan's models come, the machine answers with the plan's first one.
-    if (running || (!words && uploads.length === 0)) return;
+    if (!mounted.current || running || pending || sending.current || (!words && uploads.length === 0)) return;
     if (picked.some((p) => p.status === 'uploading')) return;
+    const finish = begin();
+    if (!finish) return;
     setFailure((f) => ({ ...f, open: false }));
-    const was = { text, picked };
-    setText('');
-    setPicked([]);
+    sending.current = true;
     sendMessage(machine, id, { text: words, model: chosen?.slug ?? '', effort, files: uploads }).then(
       (answer) => {
+        sending.current = false;
+        if (!finish('sent')) return;
+        reportChatPromptSent(machine, gptConv(id), last?.id, words, last?.at, last?.model);
+        gptChatsChanged(machine);
+        if (!mounted.current) return;
+        reading.current += 1;
         setLoad((l) =>
-          l.k === 'ready'
+          l.k === 'ready' && !l.chat.messages?.some((m) => m.id === answer.message.id)
             ? { k: 'ready', chat: { ...l.chat, messages: [...(l.chat.messages ?? []), answer.message] } }
             : l,
         );
-        gptChatsChanged();
         follow();
       },
       (refused: unknown) => {
-        // Nothing was kept: the words and the files come back to the field.
-        setText(was.text);
-        setPicked(was.picked);
+        sending.current = false;
+        if (!finish(mounted.current ? 'refused' : 'away') || !mounted.current) return;
+        if (guardGptFailure(machine, refused)) return;
         setFailure({ code: refusalCode(refused) || 'other', open: true });
       },
     );
   };
 
   useEffect(() => {
-    if (!sendCarried.current || load.k !== 'ready') return;
-    sendCarried.current = false;
-    submit();
+    if (auto && load.k === 'ready') submit();
     // submit reads the field of this render; it runs once, when the chat has read.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [load.k]);
+  }, [auto, load.k]);
 
   let mode: ComposerMode = 'idle';
   if (running) mode = 'working';
@@ -368,22 +503,17 @@ const ChatScreen = ({ machine, id, onOpenSettings, onOpenDrawer }: IChatScreenPr
         <span className="hx-gpt__mark" aria-hidden="true">
           <i className="hx-agent" data-agent="codex" />
         </span>
-        <span className="hx-gpt__title">
-          {load.k === 'ready' && load.chat.title ? load.chat.title : t('next.chatgpt.newChat')}
-        </span>
+        <span className="hx-gpt__title">{title || t('next.chatgpt.newChat')}</span>
         {load.k === 'ready' && (
           <GptChatMenu
-            title={load.chat.title}
-            onRename={(title) =>
-              renameChat(machine, id, title).then(() => {
-                gptChatsChanged();
-                void read();
-              })
-            }
+            title={title}
+            onRename={(next) => renameGptChat(machine, id, next)}
             onDelete={() =>
               deleteChat(machine, id).then(() => {
-                gptChatsChanged();
-                goTo(HOME);
+                if (generation !== readGeneration()) return;
+                forgetGptDraft(machine, id);
+                gptChatsChanged(machine);
+                if (mounted.current) goTo(HOME);
               })
             }
           />
@@ -397,7 +527,7 @@ const ChatScreen = ({ machine, id, onOpenSettings, onOpenDrawer }: IChatScreenPr
                 size={LOAD_FAILED_SIZE.page}
                 title={t('next.chatgpt.loadFailed')}
                 reason={load.reason}
-                onRetry={() => void read()}
+                onRetry={() => void sync()}
               />
             )}
             {load.k === 'ready' && (
@@ -433,7 +563,15 @@ const ChatScreen = ({ machine, id, onOpenSettings, onOpenDrawer }: IChatScreenPr
               onChange={(kind) => {
                 if (kind !== CHAT_KIND.task) return;
                 setChatKind(CHAT_KIND.task);
-                if (text.trim()) setDraftText(NEW_CHAT, text);
+                // Never overwrite another task or mix this talk with its files.
+                // The original words also stay in the talk's own draft.
+                if (
+                  text.trim() &&
+                  !draftsStore.has(NEW_CHAT) &&
+                  !mentionsStore.has(NEW_CHAT) &&
+                  !automationIntents.has(NEW_CHAT)
+                )
+                  setDraftText(NEW_CHAT, text);
                 goTo(HOME);
               }}
             />
@@ -456,6 +594,7 @@ const ChatScreen = ({ machine, id, onOpenSettings, onOpenDrawer }: IChatScreenPr
             onChange={setText}
             onSubmit={submit}
             mode={mode}
+            suggestion={suggestion}
             placeholder={t('next.chatgpt.placeholder')}
             onStop={() => stopAnswer(machine, id)}
             picker={null}
@@ -470,7 +609,7 @@ const ChatScreen = ({ machine, id, onOpenSettings, onOpenDrawer }: IChatScreenPr
                     if (chosen) setPick({ model: chosen.slug, effort: e });
                   }}
                 />
-                <VoiceSlot machine={machine} conv={gptConv(id)} />
+                <VoiceSlot machine={machine} conv={talk} />
               </>
             }
             attachments={[...picked]}

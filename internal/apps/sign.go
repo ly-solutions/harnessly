@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/ly-solutions/harnessly/internal/egress"
+	"github.com/ly-solutions/harnessly/internal/locale"
 )
 
 // The signature of an app package. A package is a .hlapp: the archive of Pack. Its signature is a small JSON file
@@ -38,10 +39,15 @@ type Signature struct {
 
 // Why a package was refused, in words for the person; errors.Is tells the kind.
 var (
-	ErrUnsigned     = errors.New("пакет не подписан")
-	ErrUntrustedKey = errors.New("подпись не от доверенного издателя")
-	ErrBadSignature = errors.New("подпись не сходится с пакетом")
+	ErrUnsigned     error = &textError{locale.T("the package is not signed", "пакет не подписан")}
+	ErrUntrustedKey error = &textError{locale.T("the signature is not of a trusted publisher", "подпись не от доверенного издателя")}
+	ErrBadSignature error = &textError{locale.T("the signature does not match the package", "подпись не сходится с пакетом")}
 )
+
+// textError is a sentinel that speaks the runtime's language when it is shown.
+type textError struct{ text locale.Text }
+
+func (e *textError) Error() string { return e.text.String() }
 
 // GenerateKey makes a publisher's key pair: the private key as base64 of its 64 bytes (to keep in the safe) and the
 // public one as base64 of 32 bytes (to give to the deployment's admin).
@@ -65,7 +71,7 @@ func PublicOf(private string) (string, error) {
 func parsePrivate(s string) (ed25519.PrivateKey, error) {
 	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(s))
 	if err != nil || len(raw) != ed25519.PrivateKeySize {
-		return nil, fmt.Errorf("ключ подписи не ed25519 (base64, 64 байта): создайте его командой harnessly app key")
+		return nil, errors.New(locale.Pick("the signing key is not ed25519 (base64, 64 bytes): make one with harnessly app key", "ключ подписи не ed25519 (base64, 64 байта): создайте его командой harnessly app key"))
 	}
 	return ed25519.PrivateKey(raw), nil
 }
@@ -80,7 +86,7 @@ func Sign(archive []byte, publisher, private string) (Signature, error) {
 	}
 	publisher = strings.TrimSpace(publisher)
 	if publisher == "" {
-		return Signature{}, fmt.Errorf("у подписи нет издателя: укажите --publisher")
+		return Signature{}, errors.New(locale.Pick("the signature has no publisher: pass --publisher", "у подписи нет издателя: укажите --publisher"))
 	}
 	sum := ArchiveSum(archive)
 	return Signature{
@@ -99,7 +105,7 @@ func (s Signature) Marshal() []byte {
 func ParseSignature(raw []byte) (*Signature, error) {
 	var s Signature
 	if err := json.Unmarshal(raw, &s); err != nil || s.Alg != "ed25519" || s.Key == "" || s.Signature == "" {
-		return nil, fmt.Errorf("%w: файл подписи не читается", ErrBadSignature)
+		return nil, fmt.Errorf(locale.Pick("%w: the signature file cannot be read", "%w: файл подписи не читается"), ErrBadSignature)
 	}
 	return &s, nil
 }
@@ -128,18 +134,18 @@ func VerifyArchive(archive []byte, sig *Signature, policy *egress.Policy) (Verif
 	require := policy != nil && policy.RequireSigned
 	if sig == nil {
 		if require {
-			return Verified{}, fmt.Errorf("%w, а в этом контуре устанавливаются только подписанные приложения: попросите издателя подписать пакет (harnessly app pack --sign)", ErrUnsigned)
+			return Verified{}, fmt.Errorf(locale.Pick("%w, and only signed apps are installed here: ask the publisher to sign the package (harnessly app pack --sign)", "%w, а в этом контуре устанавливаются только подписанные приложения: попросите издателя подписать пакет (harnessly app pack --sign)"), ErrUnsigned)
 		}
 		return Verified{}, nil
 	}
 	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(sig.Key))
 	if err != nil || len(raw) != ed25519.PublicKeySize {
-		return Verified{}, fmt.Errorf("%w: в подписи нет ключа ed25519", ErrBadSignature)
+		return Verified{}, fmt.Errorf(locale.Pick("%w: the signature has no ed25519 key", "%w: в подписи нет ключа ed25519"), ErrBadSignature)
 	}
 	got, err := base64.StdEncoding.DecodeString(strings.TrimSpace(sig.Signature))
 	sum := ArchiveSum(archive)
 	if err != nil || sig.SHA256 != sum || !ed25519.Verify(raw, signedBytes(sum), got) {
-		return Verified{}, fmt.Errorf("%w: пакет изменили после подписи или подпись от другого пакета — возьмите файл у издателя заново", ErrBadSignature)
+		return Verified{}, fmt.Errorf(locale.Pick("%w: the package was changed after signing or the signature is of another package; take the file from the publisher again", "%w: пакет изменили после подписи или подпись от другого пакета — возьмите файл у издателя заново"), ErrBadSignature)
 	}
 	if policy != nil {
 		for _, p := range policy.Publishers {
@@ -149,7 +155,7 @@ func VerifyArchive(archive []byte, sig *Signature, policy *egress.Policy) (Verif
 		}
 	}
 	if require {
-		return Verified{}, fmt.Errorf("%w: пакет подписан «%s» (ключ %s), а в контуре доверяют другим издателям — попросите администратора хаба добавить этот ключ",
+		return Verified{}, fmt.Errorf(locale.Pick("%w: the package is signed by “%s” (key %s), and other publishers are trusted here; ask the hub's administrator to add this key", "%w: пакет подписан «%s» (ключ %s), а в контуре доверяют другим издателям — попросите администратора хаба добавить этот ключ"),
 			ErrUntrustedKey, sig.Publisher, KeyID(sig.Key))
 	}
 	return Verified{Publisher: sig.Publisher}, nil
@@ -160,11 +166,15 @@ func SignaturesRequired() bool { return currentNetwork().RequireSigned }
 
 // DevUnsignedWarning is what an install for development says where signatures are required: the folder is not checked
 // (the author's own work), and that is a conscious exception, written in the app's journal.
-const DevUnsignedWarning = "в этом контуре приложения ставятся только с подписью издателя, а установка для разработки (dev) подпись не проверяет: " +
-	"это исключение для автора, оно записано в журнал приложения. Для обычной установки подпишите пакет: harnessly app pack --sign"
+var DevUnsignedWarning = locale.T("only apps signed by their publisher are installed here, and an install for development (dev) does not check the signature: "+
+	"it is an exception for the author, written in the app's journal. For an ordinary install sign the package: harnessly app pack --sign",
+	"в этом контуре приложения ставятся только с подписью издателя, а установка для разработки (dev) подпись не проверяет: "+
+		"это исключение для автора, оно записано в журнал приложения. Для обычной установки подпишите пакет: harnessly app pack --sign")
 
 // refuseUnsigned is the refusal of an install that has no confirmed signature where signatures are required.
 func refuseUnsigned(id string) error {
-	return fmt.Errorf("%w: «%s» ставится без подтверждённой подписи, а в этом контуре устанавливаются только подписанные приложения — "+
-		"возьмите у издателя .hlapp с подписью (harnessly app install файл.hlapp) или попросите администратора отключить требование", ErrUnsigned, id)
+	return fmt.Errorf(locale.Pick("%w: “%s” is installed without a confirmed signature, and only signed apps are installed here; "+
+		"take a signed .hlapp from the publisher (harnessly app install file.hlapp) or ask the administrator to turn the requirement off",
+		"%w: «%s» ставится без подтверждённой подписи, а в этом контуре устанавливаются только подписанные приложения — "+
+			"возьмите у издателя .hlapp с подписью (harnessly app install файл.hlapp) или попросите администратора отключить требование"), ErrUnsigned, id)
 }

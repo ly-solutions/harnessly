@@ -279,19 +279,6 @@ func (s *Service) recordScopedEvidence(ctx context.Context, r WorkerRun, m *Mess
 // This has no execution or policy side effects and exposes no worker text.
 type RecoveryCandidate struct{ Kind, Checkpoint, Evidence string }
 
-func (s *Service) ScopedRecoveryCandidate(ctx context.Context, owner, runID string) (*RecoveryCandidate, error) {
-	var c RecoveryCandidate
-	err := s.d.DB.QueryRow(ctx, `SELECT r.trigger_kind,r.recovery_checkpoint,r.report_outcome FROM dot_worker_runs r
-WHERE r.user_id=? AND r.id=? AND `+verifiedScopedResult, owner, runID).Scan(&c.Kind, &c.Checkpoint, &c.Evidence)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return &c, nil
-}
-
 const verifiedScopedResult = `r.status='done' AND r.recover_at>0 AND (r.recovery_checkpoint='not_dispatched' OR (r.safety_mode='read_only_draft' AND r.recovery_checkpoint IN ('read_interrupted','report_rejected'))) AND (
  (r.trigger_kind='watch_routine' AND EXISTS (SELECT 1 FROM automation_runs a JOIN automation_rules ar ON ar.id=a.rule_id
  WHERE a.dot_worker_id=r.id AND ar.owner_id=r.user_id AND a.status='done' AND a.outcome='ok' AND r.report_outcome='routine:'||a.id)) OR

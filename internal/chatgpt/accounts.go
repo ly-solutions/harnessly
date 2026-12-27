@@ -16,7 +16,6 @@ import (
 type Vault interface {
 	PutIntegration(integration, name, value string) error
 	RevealIntegration(integration, name string) (string, error)
-	RemoveIntegration(integration, name string) error
 }
 
 const (

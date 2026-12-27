@@ -34,7 +34,6 @@ import {
 } from '@/next/features/voice-live/field';
 import ChatHeader from '@/next/features/header/chat-header';
 import NotificationCenter, { type INotification } from '@/next/features/notifications/notification-center';
-import { notificationsFromChats } from '@/next/features/notifications/from-chats';
 import { notificationsFromMachines } from '@/next/features/notifications/from-machines';
 import { alertOf, cardOf, choiceOf } from '@/next/bindings/shell-model';
 import { pinLocale } from '@/next/i18n';
@@ -49,7 +48,7 @@ import type {
 import type { MachineView } from '@/next/stores/machines';
 import { toast, ToastHost } from '@/next/ui/toast';
 import SearchDialog from '@/next/features/search/search-dialog';
-import { CHAT_SCOPES, messageGroups, recentChats, searchChats } from '@/next/features/search/search-chats';
+import { messageGroups, recentChats, searchChats } from '@/next/features/search/search-chats';
 import { foldText } from '@/next/features/search/highlight';
 import AppFrame from '@/next/features/shell/app-frame';
 import { AppStageDemo, type TDemoKind, type TDemoPlace } from '@/next/dev/appstage-demo';
@@ -417,9 +416,9 @@ if (DOT_ROUTE) {
     if (u.includes('/api/dot/read')) return Promise.resolve(new Response(null, { status: 204 }));
     if (u.includes('/api/dot/rail')) return jsonResp(railData);
     if (u.includes('/api/dot/cases/focus')) return jsonResp(railData.focus);
-    if (u.includes('/api/dot/cases/') && u.includes('/attention')) {
-      const m = /\/api\/dot\/cases\/([^/]+)\/attention/.exec(u);
-      if (m) railData = { ...railData, alerts: railData.alerts.filter((a) => a.caseId !== m[1]) };
+    const closed = /\/api\/dot\/cases\/([^/]+)\/attention/.exec(u);
+    if (closed) {
+      railData = { ...railData, alerts: railData.alerts.filter((a) => a.caseId !== closed[1]) };
       return jsonResp(railData.focus);
     }
     if (u.includes('/automations/routines')) return jsonResp(mockRoutines);
@@ -1288,11 +1287,8 @@ const Gallery = () => {
   const listChats = listOf(chats);
   const chat = chats.find((item) => item.id === currentId) ?? null;
   const parentChat = chats.find((item) => item.id === chat?.parentId) ?? null;
-  const fromChats = notificationsFromChats(listChats);
-  const notifications: readonly INotification[] | null = fromChats && [
-    ...notificationsFromMachines(MACHINE_NOTICES),
-    ...fromChats,
-  ];
+  const notifications: readonly INotification[] | null =
+    listChats && notificationsFromMachines(MACHINE_NOTICES);
   const [machineReveal, setMachineReveal] = useState(0);
   useEffect(() => {
     const root = document.documentElement;
@@ -1431,7 +1427,7 @@ const Gallery = () => {
             onClose={() => setSearchOpen(false)}
             query={query}
             onQuery={setQuery}
-            scopes={CHAT_SCOPES}
+            scopes={[]}
             scope={scope}
             onScope={setScope}
             results={[

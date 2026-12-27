@@ -2,7 +2,8 @@ package apps
 
 import (
 	"errors"
-	"sort"
+	"maps"
+	"slices"
 	"strconv"
 )
 
@@ -107,12 +108,7 @@ func (p *Package) checkDataFiles(ps *Problems) {
 	if d == nil {
 		return
 	}
-	froms := make([]string, 0, len(d.Migrations))
-	for from := range d.Migrations {
-		froms = append(froms, from)
-	}
-	sort.Strings(froms)
-	for _, from := range froms {
+	for _, from := range slices.Sorted(maps.Keys(d.Migrations)) {
 		path := "data.migrations." + from
 		raw, err := p.File(d.Migrations[from])
 		if err != nil {
@@ -130,17 +126,4 @@ var (
 	ErrSecretUndeclared = errors.New("apps: the app declares no such secret")
 	// ErrSecretRight is a secret the app has no secrets:<name> permission for.
 	ErrSecretRight = errors.New("apps: the app has no right to this secret")
-	// ErrDisabled is an app that is switched off.
-	ErrDisabled = errors.New("apps: the app is disabled")
 )
-
-// KindsOf is the kind of every installed app, by id.
-func KindsOf(list []Installed) map[string]string {
-	out := make(map[string]string, len(list))
-	for _, a := range list {
-		if a.Manifest != nil {
-			out[a.ID] = a.Manifest.ExtensionKind()
-		}
-	}
-	return out
-}

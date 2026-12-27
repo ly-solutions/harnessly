@@ -2,9 +2,6 @@
 // Drawn inline as a layered SVG so CSS animations can blink the eyes, shift the gaze,
 // and wiggle the mismatched hybrid ears without layout cost.
 
-export const METIS_NAME = 'Metis';
-export const METIS_SECOND = 'Sense';
-export const METIS_FULL_NAME = `${METIS_NAME} ${METIS_SECOND}`;
 export const METIS_RU_NAME = 'Метис';
 
 interface IMetisMarkProps {

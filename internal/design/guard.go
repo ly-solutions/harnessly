@@ -45,6 +45,12 @@ func patchTargets(patch string) []string {
 	return out
 }
 
+// namedPaths are the paths a writing tool's call names.
+func namedPaths(in GuardInput) []string {
+	ti := in.ToolInput
+	return append([]string{ti.FilePath, ti.NotebookPath, ti.Path}, patchTargets(ti.Command)...)
+}
+
 // isLibraryCanvas: file is <project>/project/canvas.json of a design project (relative paths are taken from cwd).
 func isLibraryCanvas(file, cwd string) bool {
 	if file == "" {
@@ -81,7 +87,7 @@ func GuardCanvas(in GuardInput, cli string) (deny bool, reason string) {
 		"project/canvas.json проекта дизайна собирается из meta/ и только для чтения: правка здесь будет перезаписана. "+
 			"Страницы меняются командами `"+cli+" design page create|rename|remove|list <проект> …`; сами доски (*.dc.html) правятся как обычно.")
 	if writingTools[in.ToolName] {
-		for _, f := range []string{in.ToolInput.FilePath, in.ToolInput.NotebookPath, in.ToolInput.Path} {
+		for _, f := range namedPaths(in) {
 			if isLibraryCanvas(f, in.Cwd) {
 				return true, reason
 			}
@@ -164,7 +170,7 @@ func guardLocks(in GuardInput, env GuardEnv) string {
 	var files []string
 	switch {
 	case writingTools[in.ToolName]:
-		files = append([]string{in.ToolInput.FilePath, in.ToolInput.NotebookPath, in.ToolInput.Path}, patchTargets(in.ToolInput.Command)...)
+		files = namedPaths(in)
 	case in.ToolName == "Bash" && shellWrites.MatchString(in.ToolInput.Command):
 		files = shellTokens.FindAllString(in.ToolInput.Command, -1)
 	default:
@@ -387,7 +393,7 @@ func guardAccess(in GuardInput, l *Library, env GuardEnv) string {
 	tool, ti := in.ToolName, in.ToolInput
 	switch {
 	case writingTools[tool]:
-		for _, f := range append([]string{ti.FilePath, ti.NotebookPath, ti.Path}, patchTargets(ti.Command)...) {
+		for _, f := range namedPaths(in) {
 			if f == "" {
 				continue
 			}

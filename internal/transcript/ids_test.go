@@ -417,22 +417,22 @@ func TestCodexIDsOfWindowsInTwoByteText(t *testing.T) {
 			}
 			c = ReadCodexBefore(path, c.StartByteOffset, 40, c.StartByteOffset, codexOpts())
 		}
-		if seen < 800 {
-			t.Errorf("only %d entries seen in the windows", seen)
+		if seen != 1000 {
+			t.Errorf("%d entries of 1000 seen in the windows", seen)
 		}
 	}
 }
 
-// A chunk that starts inside a letter: the previous runtime's count of where its first line starts is two bytes past
-// the line (a broken byte decodes to three), and the ids use the real one.
+// A chunk that starts inside a letter: its first line is where it is in the file, not in the decoded text, where the
+// broken byte takes three.
 func TestChunkStartsInsideALetter(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "case.jsonl")
 	writeFile(t, path, []byte("щщщ\nx\n"))
-	if _, counted, real, err := readChunk(path, 1, 9); err != nil || counted != 9 || real != 7 {
-		t.Errorf("claude: counted %d, real %d, %v", counted, real, err)
+	if text, start, err := readChunk(path, 1, 9); err != nil || text != "x\n" || start != 7 {
+		t.Errorf("claude: %q at %d, %v", text, start, err)
 	}
-	if _, counted, real, err := readCodexChunk(path, 1, 9); err != nil || counted != 9 || real != 7 {
-		t.Errorf("codex: counted %d, real %d, %v", counted, real, err)
+	if text, start, err := readCodexChunk(path, 1, 9); err != nil || text != "x\n" || start != 7 {
+		t.Errorf("codex: %q at %d, %v", text, start, err)
 	}
 }
 

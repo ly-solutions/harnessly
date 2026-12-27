@@ -23,6 +23,7 @@ import (
 
 	"github.com/ly-solutions/harnessly/internal/agentlogin"
 	"github.com/ly-solutions/harnessly/internal/agents"
+	"github.com/ly-solutions/harnessly/internal/locale"
 	"github.com/ly-solutions/harnessly/internal/preflight"
 	"github.com/ly-solutions/harnessly/internal/updatecheck"
 )
@@ -231,7 +232,7 @@ func (u *Updater) runOne(ctx context.Context, c CLI) {
 	if newer, ok := Shadowing(copies); ok {
 		if err := relink(active.Path, newer.Path); err != nil {
 			st.State = StateShadowed
-			st.Detail = fmt.Sprintf("%s %s перекрывает более новую %s %s: %v", active.Path, active.Version, newer.Path, newer.Version, err)
+			st.Detail = fmt.Sprintf(locale.Pick("%s %s hides the newer %s %s: %v", "%s %s перекрывает более новую %s %s: %v"), active.Path, active.Version, newer.Path, newer.Version, err)
 			st.Path, st.Real, st.Version = active.Path, active.Real, active.Version
 			u.set(st)
 			return
@@ -253,7 +254,8 @@ func (u *Updater) runOne(ctx context.Context, c CLI) {
 	if latest != "" && Newer(latest, active.Version) {
 		if !u.own(active) {
 			st.State = StateManaged
-			st.Detail = "есть " + latest + "; эту копию (" + active.Real + ") обновляет администратор машины"
+			st.Detail = fmt.Sprintf(locale.Pick("%s is out; this copy (%s) is updated by the machine's administrator",
+				"есть %s; эту копию (%s) обновляет администратор машины"), latest, active.Real)
 		} else {
 			st.State = StateUpdating
 			u.set(st)
@@ -261,7 +263,7 @@ func (u *Updater) runOne(ctx context.Context, c CLI) {
 			if err != nil {
 				if isPermissionErr(err) {
 					st.State = StateManaged
-					st.Detail = fmt.Sprintf("нет прав на запись при обновлении %s (%s); текущая версия %s продолжает работать (%s)",
+					st.Detail = fmt.Sprintf(locale.Pick("no right to write while updating %s (%s); the current version %s keeps working (%s)", "нет прав на запись при обновлении %s (%s); текущая версия %s продолжает работать (%s)"),
 						c.Label, filepath.Dir(active.Real), active.Version, err.Error())
 				} else {
 					st.State, st.Detail = StateFailed, err.Error()
@@ -433,7 +435,7 @@ func (u *Updater) install(ctx context.Context, c CLI, active Copy, version strin
 		dir := filepath.Join(root, version)
 		bin := filepath.Join(dir, "node_modules", ".bin", c.Name)
 		script := `set -e
-command -v npm >/dev/null 2>&1 || { echo "нужен npm"; exit 127; }
+command -v npm >/dev/null 2>&1 || { echo "` + locale.Pick("npm is needed", "нужен npm") + `"; exit 127; }
 root=` + agents.ShellQuote(root) + `; v=` + agents.ShellQuote(version) + `
 mkdir -p "$root"; rm -rf "$root/$v.tmp"
 npm install --prefix "$root/$v.tmp" --no-save --no-fund --no-audit --loglevel=error ` + agents.ShellQuote(c.Package+"@"+version) + ` 2>&1
@@ -449,7 +451,7 @@ rm -rf "$root/$v"; mv "$root/$v.tmp" "$root/$v"`
 			got = *v
 		}
 		if got != version {
-			return "", fmt.Errorf("установленный Codex напечатал версию %q вместо %s", got, version)
+			return "", fmt.Errorf(locale.Pick("the installed Codex printed version %q instead of %s", "установленный Codex напечатал версию %q вместо %s"), got, version)
 		}
 		if err := relink(active.Path, bin); err != nil {
 			return "", err
@@ -463,10 +465,10 @@ rm -rf "$root/$v"; mv "$root/$v.tmp" "$root/$v"`
 		}
 		now, err := u.copies(ctx, c.Name)
 		if err != nil || len(now) == 0 {
-			return "", errors.New("claude не найден после обновления")
+			return "", errors.New(locale.Pick("claude is not found after the update", "claude не найден после обновления"))
 		}
 		if !Newer(now[0].Version, active.Version) {
-			return "", fmt.Errorf("claude update оставил версию %s", now[0].Version)
+			return "", fmt.Errorf(locale.Pick("claude update left version %s", "claude update оставил версию %s"), now[0].Version)
 		}
 		return now[0].Version, nil
 	}
@@ -481,7 +483,7 @@ func relink(path, target string) error {
 		return err
 	}
 	if st.Mode()&os.ModeSymlink == 0 {
-		return errors.New(path + " не ссылка: замените её ссылкой на новую версию")
+		return errors.New(path + locale.Pick(" is not a link: replace it with a link to the new version", " не ссылка: замените её ссылкой на новую версию"))
 	}
 	tmp := path + ".hl-new"
 	_ = os.Remove(tmp)

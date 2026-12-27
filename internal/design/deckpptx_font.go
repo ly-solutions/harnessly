@@ -24,17 +24,6 @@ import (
 
 const maxPPTXFontFileBytes = 16 << 20
 
-// pptxEmbeddedFont is one font family embedded in ppt/presentation.xml (<p:embeddedFont>).
-// Each style slot holds EOT (.fntdata) bytes ready to write into ppt/fonts/fontN.fntdata.
-type pptxEmbeddedFont struct {
-	Family     string
-	PANOSE     string // 20 hex chars (optional)
-	Regular    []byte
-	Bold       []byte
-	Italic     []byte
-	BoldItalic []byte
-}
-
 // deckFontFaceDOM is one @font-face rule collected from the slide's stylesheets.
 type deckFontFaceDOM struct {
 	Family string `json:"family"`

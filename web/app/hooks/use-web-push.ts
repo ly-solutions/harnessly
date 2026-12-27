@@ -9,8 +9,6 @@ export type TPushState = 'unknown' | 'unsupported' | 'needs-install' | 'denied' 
 
 /** A push was clicked: open the conversation in `detail` (a tab id). */
 export const OPEN_CONVERSATION_EVENT = 'hl:open-conversation';
-/** A push arrived while the page is open; `detail` is its payload. */
-export const PUSH_MESSAGE_EVENT = 'hl:push-message';
 
 interface IPushStore {
   state: TPushState;

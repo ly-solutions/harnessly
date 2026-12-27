@@ -16,6 +16,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"io"
+	"maps"
 	"math/big"
 	"net"
 	"net/http"
@@ -23,7 +24,7 @@ import (
 	"os"
 	"reflect"
 	"regexp"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -34,7 +35,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/preview/devtools"
 )
 
-// proxy.json is the previous runtime's proxy run end to end (testdata/gen/gen-proxy.mjs): the same fixture servers
+// proxy.json is the previous runtime's proxy run end to end: the same fixture servers
 // are started here, the same requests sent through the Go proxy, and every answer and the DevTools log at the end must
 // match.
 
@@ -116,11 +117,7 @@ func (f *fixtureServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if r.ContentLength > 0 {
 			headers["content-length"] = strconv.FormatInt(r.ContentLength, 10)
 		}
-		keys := make([]string, 0, len(headers))
-		for k := range headers {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
+		keys := slices.Sorted(maps.Keys(headers))
 		var b strings.Builder
 		b.WriteString(`{"method":` + jsonString(r.Method) + `,"url":` + jsonString(r.RequestURI) + `,"headers":{`)
 		for i, k := range keys {

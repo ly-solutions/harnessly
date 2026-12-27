@@ -49,25 +49,16 @@ export interface IAppConfig {
   };
   /** The language of the page (RUNTIME_LOCALE): `en` or `ru`. */
   locale: TLanguage;
-  /** Product copy the installation overrides (RUNTIME_WEB_COPY_FILE), by key; see lib/copy.ts. */
+  /** Product copy the installation overrides (RUNTIME_WEB_COPY_FILE), by key. */
   copy: Record<string, unknown>;
   /** The GitHub whose issues and pull requests the page shows (RUNTIME_GITHUB_HOST). */
   githubHost: string;
-  /** Header prefix of the runtime's upload routes (RUNTIME_UPLOAD_HEADER_PREFIXES). */
-  uploadHeaderPrefix: string;
   /** Product name in titles. */
   productName: string;
   /** The design tool's name in the page's texts, `{design}` (RUNTIME_DESIGN_NAME). */
   designName: string;
   /** The product's mark as an image URL (RUNTIME_APP_MARK_URL); none: the harnessly mark. */
   markUrl: string | null;
-  /** Key of the page layout in the runtime's config (RUNTIME_LAYOUT_KEY). */
-  layoutKey: string;
-  /** PostHog project for the page's speed events (none: nothing is sent). */
-  speedPosthogHost: string | null;
-  speedPosthogKey: string | null;
-  /** Key of the remembered launch choice in the runtime's config (RUNTIME_LAUNCH_DEFAULTS_KEY). */
-  launchDefaultsKey: string;
   /** The hub this machine is connected to (RUNTIME_HUB_URL), no trailing slash: the page links back to it and signing out
    *  goes through it. null: the runtime is reached directly. */
   hubUrl: string | null;
@@ -110,7 +101,6 @@ const DEFAULTS: IAppConfig = {
   },
   locale: 'en',
   copy: {},
-  uploadHeaderPrefix: 'x-harnessly-',
   githubHost: 'github.com',
   trackerIssueUrl: null,
   trackerHosts: [],
@@ -120,10 +110,6 @@ const DEFAULTS: IAppConfig = {
   productName: 'harnessly',
   designName: 'Sinopia Studio',
   markUrl: null,
-  speedPosthogHost: null,
-  speedPosthogKey: null,
-  layoutKey: 'layout',
-  launchDefaultsKey: 'launchDefaults',
   hubUrl: null,
   hubLink: null,
   hubAnalytics: false,
@@ -202,10 +188,6 @@ export const appConfig = (): IAppConfig => {
 
 export const appBasePath = (): string => appConfig().basePath;
 export const platformApi = (): string => appConfig().platformApi;
-
-/** The page layout saved in the runtime's config under its configured key. */
-export const savedLayoutOf = <T>(config: Record<string, unknown> | null | undefined): T | undefined =>
-  (config?.[appConfig().layoutKey] as T | undefined) ?? undefined;
 
 // The language the person chose for the interface in Settings → General: this browser's, as the theme is. Until one is
 // chosen the installation's language (RUNTIME_LOCALE) holds.

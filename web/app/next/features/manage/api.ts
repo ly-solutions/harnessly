@@ -1,6 +1,5 @@
-// The hub's side of «Управление»: one interface, a live client over `<hubUrl>/api/me/*` and a mock. The mock is chosen
-// by `?hub=mock` (a gallery, tests); otherwise a configured hub is asked, and without one the screen runs on the local
-// report alone, as it always did.
+// The hub's side of «Управление»: a live client over `<hubUrl>/api/me/*`. Without a configured hub the screen runs on the
+// local report alone, as it always did.
 import { appConfig } from '@/platform/config';
 import {
   type Check,
@@ -15,7 +14,6 @@ import {
 } from '@/next/features/manage/wire';
 import type { HubMe, MeKpis, MeLimit, MeLimits, MeSessions, MeUsage } from '@/next/features/manage/hub-types';
 import { t } from '@/next/i18n';
-import { mockHub } from '@/next/features/manage/mock';
 
 export class HubError extends Error {
   /** `off`: the hub does not serve the organization endpoints (404): not a failure, the feature is just not on. */
@@ -30,7 +28,6 @@ export class HubError extends Error {
 export interface ManageHub {
   load(): Promise<HubMe>;
   /** Asks the person who set the limit for more. Resolves when the hub has taken the request. */
-  askMore(message: string): Promise<void>;
 }
 
 /** 404 and 501: the hub does not serve the person's endpoints (organizations are off, an older hub). */
@@ -84,8 +81,6 @@ export const mapLimits = (wire: MeLimitsResponse, usage: MeUsageResponse): MeLim
     mode: wire.mode,
     measuredUntil: usage.accountedUntil,
     limits,
-    askTo: null,
-    pendingRequest: null,
   };
 };
 
@@ -93,7 +88,6 @@ export const mapUsage = (wire: MeUsageResponse): MeUsage => ({
   currency: wire.currency.code,
   days: wire.byDay.map((d) => ({ day: d.day, cost: d.paid.shown })),
   byModel: wire.byModel.map((m) => ({ model: m.model, cost: m.list.shown })),
-  forecast: null,
 });
 
 export const mapSessions = (wire: MeSessionsResponse): MeSessions => ({
@@ -142,18 +136,10 @@ export const liveHub = (base: string): ManageHub => ({
       kpis: mapKpis(kpis, usage.currency),
     };
   },
-  askMore: async (message) => {
-    await call<unknown>(base, '/api/me/limit-requests', null, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ message }),
-    });
-  },
 });
 
 /** The hub the screen talks to, or null when this runtime has none. */
 export const manageHub = (): ManageHub | null => {
-  if (new URLSearchParams(location.search).get('hub') === 'mock') return mockHub();
   const url = appConfig().hubUrl;
   return url ? liveHub(url) : null;
 };

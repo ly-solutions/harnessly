@@ -1,6 +1,6 @@
 // The earlier states of a file the pane edits, to go back to. A restore keeps what it replaces, so it can be undone the same way.
 import { useState } from 'react';
-import { t } from '@/next/i18n';
+import { locale, t } from '@/next/i18n';
 import Icon from '@/next/ui/icon';
 import Popover from '@/next/ui/popover';
 import { bytes } from '@/next/features/pane/machine/charts';
@@ -16,7 +16,7 @@ interface IFileHistoryProps {
 }
 
 const when = (at: number) =>
-  new Date(at).toLocaleString(undefined, {
+  new Date(at).toLocaleString(locale(), {
     day: 'numeric',
     month: 'short',
     hour: '2-digit',

@@ -140,47 +140,6 @@ func (s *Service) CleanupExpired(ctx context.Context) error {
 	return err
 }
 
-// IngestDelta applies the deterministic 0-token code filter and queues a hidden worker run only when warranted.
-func (s *Service) IngestDelta(ctx context.Context, userID string, ev DeltaEvent) (FilterDecision, *WorkerRun, error) {
-	// The cheap cuts first; the person's open chats are read only for an event that passed them.
-	dec := EvaluateDelta(ev, s.d.Now(), nil)
-	if !dec.Allow {
-		return dec, nil, nil
-	}
-	active, err := s.ActiveChatRefs(ctx, userID)
-	if err != nil {
-		return dec, nil, err
-	}
-	dec = EvaluateDelta(ev, s.d.Now(), active)
-	if !dec.Allow {
-		return dec, nil, nil
-	}
-	paused, err := s.IsPaused(ctx, userID)
-	if err != nil {
-		return dec, nil, err
-	}
-	if paused {
-		dec.Allow = false
-		dec.Reason = "skipped_paused"
-		return dec, nil, nil
-	}
-	dup, err := s.HasActiveDedupe(ctx, userID, dec.DedupeKey)
-	if err != nil {
-		return dec, nil, err
-	}
-	if dup {
-		dec.Allow = false
-		dec.Reason = "skipped_duplicate"
-		return dec, nil, nil
-	}
-	promptCtx, _ := json.Marshal(ev)
-	run, err := s.QueueRun(ctx, userID, TriggerDelta, dec.SourceKind, dec.DedupeKey, "", string(promptCtx))
-	if err != nil {
-		return dec, nil, err
-	}
-	return dec, &run, nil
-}
-
 // QueueRun inserts a queued worker run with Hub-enforced safety mode.
 func (s *Service) QueueRun(ctx context.Context, userID, triggerKind, sourceKind, dedupeKey, watchItemID, promptContext string) (WorkerRun, error) {
 	return s.queueRun(ctx, s.d.DB, userID, triggerKind, sourceKind, dedupeKey, watchItemID, promptContext)
@@ -271,7 +230,7 @@ func (s *Service) FireDueAlarms(ctx context.Context) error {
 		machineID := s.connectedMachineFor(ctx, it.UserID, "")
 		if machineID != "" {
 			payload, _ := json.Marshal(it)
-			_, _ = s.QueueRun(ctx, it.UserID, TriggerWake, it.SourceKind, "wake:"+it.ID, it.ID, string(payload))
+			s.noted(s.QueueRun(ctx, it.UserID, TriggerWake, it.SourceKind, "wake:"+it.ID, it.ID, string(payload)))
 			continue
 		}
 		// Laptop/machine offline: Hub delivers urgent reminder directly so the alarm never misses!
@@ -290,7 +249,7 @@ func (s *Service) remindPlainly(ctx context.Context, it WatchItem) {
 	if s.ringUrgent(ctx, it.UserID, "dot-wake:"+it.ID, it.Title, body) {
 		tgSent = store.Ms(s.d.Now())
 	}
-	_, _ = s.AppendMessage(ctx, Message{
+	s.noted(s.AppendMessage(ctx, Message{
 		UserID:         it.UserID,
 		Role:           RoleDot,
 		Body:           body,
@@ -300,7 +259,7 @@ func (s *Service) remindPlainly(ctx context.Context, it WatchItem) {
 		Actions: []ActionButton{
 			{ID: "ack", Label: "Помню", Primary: true, Kind: "ack", DoneText: "Отметил «Помню»"},
 		},
-	})
+	}))
 }
 
 // remindAfterFailedWake rings the reminder whose worker never reported (13 of 78 alarms of five days went
@@ -488,7 +447,7 @@ func (s *Service) DispatchQueued(ctx context.Context) error {
 		}
 		if r.TriggerKind == triggerRoutine && len(trail) > 0 {
 			b, _ := json.Marshal(trail)
-			_, _ = s.d.DB.Exec(ctx, `UPDATE dot_worker_runs SET fallback_trail_json=? WHERE id=? AND user_id=? AND status=?`, string(b), r.ID, r.UserID, RunQueued)
+			s.noted(s.d.DB.Exec(ctx, `UPDATE dot_worker_runs SET fallback_trail_json=? WHERE id=? AND user_id=? AND status=?`, string(b), r.ID, r.UserID, RunQueued))
 		}
 		if machineID == "" {
 			res, err := s.d.DB.Exec(ctx, `UPDATE dot_worker_runs SET status='wait_route', error='no_ready_machine', machine_id='',recover_at=? WHERE id=? AND status=? AND (accepted_as<>'' OR trigger_kind=? OR (trigger_kind=? AND dedupe_key LIKE 'watcher:%'))`, store.Ms(s.d.Now().Add(strandedRetryEvery)), r.ID, RunQueued, triggerRoutine, TriggerWake)
@@ -610,9 +569,7 @@ func (s *Service) startRunOnMachine(ctx context.Context, run WorkerRun, machineI
 	}
 
 	var prompt string
-	if run.TriggerKind == triggerDraftRewrite {
-		prompt = draftRewritePrompt(run.PromptContext)
-	} else if run.TriggerKind == triggerRoutine {
+	if run.TriggerKind == triggerRoutine {
 		routine, prompt, err = s.routinePrompt(ctx, run)
 		if err != nil && err.Error() == "source_unavailable" {
 			if ok, e := s.retryScopedPreflight(ctx, run, tokHash, "source_unavailable"); ok || e != nil {
@@ -755,7 +712,7 @@ func (s *Service) startRunOnMachine(ctx context.Context, run WorkerRun, machineI
 		params["model"] = chosenStep.Model
 		if backgroundRoute == "antigravity" && chosenStep.Effort != "" {
 			// agy --model takes the native ID, including the family's effort suffix.
-			params["model"] = chosenStep.Model + "-" + chosenStep.Effort
+			params["model"] = strings.TrimSuffix(chosenStep.Model, "-"+chosenStep.Effort) + "-" + chosenStep.Effort
 		} else if chosenStep.Effort != "" {
 			params["effort"] = chosenStep.Effort
 		}
@@ -766,11 +723,7 @@ func (s *Service) startRunOnMachine(ctx context.Context, run WorkerRun, machineI
 		}
 		params["promptOnly"] = true
 	}
-	if backgroundRoute == "antigravity" && chosenStep.Effort != "" && chosenStep.Model != "" {
-		if !strings.HasSuffix(chosenStep.Model, "-"+chosenStep.Effort) {
-			params["model"] = chosenStep.Model + "-" + chosenStep.Effort
-		}
-	}
+
 	actualModel, _ := params["model"].(string)
 	if params["tier"] != nil && backgroundRoute != "claude" {
 		actualModel = ""
@@ -1199,9 +1152,6 @@ func (s *Service) HandleReport(ctx context.Context, rep WorkerReport) (result *M
 			}
 		}
 	}
-	if run.TriggerKind == triggerDraftRewrite {
-		return nil, s.finishDraftRewrite(ctx, run, rep, storedHash)
-	}
 	var replyTo, threadID string
 	var repliedAt int64
 	if run.TriggerKind == TriggerUserReply && strings.HasPrefix(run.DedupeKey, "reply:") {
@@ -1507,7 +1457,7 @@ func (s *Service) HandleReport(ctx context.Context, rep WorkerReport) (result *M
 			continue
 		}
 		doneStatus := StatusDone
-		_, _ = s.UpdateWatchItem(ctx, run.UserID, targetID, WatchPatch{Status: &doneStatus})
+		s.noted(s.UpdateWatchItem(ctx, run.UserID, targetID, WatchPatch{Status: &doneStatus}))
 	}
 	layerCases := map[string]bool{}
 	for id := range upsertedIDs {
@@ -2096,11 +2046,11 @@ func (s *Service) maybeAutoStartTask(ctx context.Context, run WorkerRun, rep *Wo
 	}
 	rep.Actions = []ActionButton{doneAct}
 	if watchItemID != "" && convID != "" {
-		_, _ = s.AddItemLink(ctx, run.UserID, watchItemID, ItemLink{
+		s.noted(s.AddItemLink(ctx, run.UserID, watchItemID, ItemLink{
 			RefKind: RefChat,
 			RefID:   convID,
 			Title:   label,
-		})
+		}))
 	}
 }
 

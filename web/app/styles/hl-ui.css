@@ -924,15 +924,6 @@ html.tw-ui-scroll-lock {
   animation: tw-ui-fade var(--t-duration-fast) ease-out backwards;
 }
 
-/* ─── Editor that grows to N rows, then scrolls ─────────────────────── */
-.tw-ui-editor-rows {
-  --tw-ui-editor-rows: 10;
-  max-height: calc(var(--tw-ui-editor-rows) * 1lh + 12px);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-}
-
 /* ─── Touch: larger targets; phones get bottom sheets ───────────────── */
 @media (pointer: coarse) {
   .tw-ui-menu-item,

@@ -92,15 +92,6 @@ export const outline = (points: number, amp: number, phase: number, detail = 3):
   return out;
 };
 
-/** The label under the orb: one short word. */
-export const ORB_WORD: Record<TOrb, string> = {
-  listening: 'listening',
-  thinking: 'thinking',
-  speaking: 'speaking',
-  waiting: 'waiting',
-  failed: 'failed',
-};
-
 /** The caption's tail: the last words that fit a line or two. */
 export const tailOf = (text: string, max = 90): string => {
   const flat = text.replace(/\s+/g, ' ').trim();

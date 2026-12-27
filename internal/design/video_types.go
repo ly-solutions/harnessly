@@ -17,13 +17,10 @@ import (
 const (
 	VideoSettingsFile = "meta/video.json"
 	// VideoScenesDir holds <pageId>.json (VideoSceneMeta), one per scene that has anything set.
-	VideoScenesDir = "meta/scenes"
-	// VideoCacheDir is the render cache: scenes/<key>.mp4, frames/<key>.jpg, renders/<slug>/<hash>.mp4.
-	VideoCacheDir        = ".media/video"
+	VideoScenesDir       = "meta/scenes"
 	VideoSceneClipsDir   = ".media/video/scenes"
 	VideoFramesDir       = ".media/video/frames"
 	VideoRendersDir      = ".media/video/renders"
-	VideoChaptersFile    = DeckPublishedDir + "/chapters.json"
 	VideoPublishedFile   = DeckPublishedDir + "/video.json"
 	VideoRuntimeVersion  = 4
 	VideoRendersKept     = 3
@@ -284,7 +281,6 @@ const (
 	VideoCheckMotionEnd = "motion-past-end" // the motion runs past the scene's end
 	VideoCheckExternal  = "external"        // the board reaches outside the project and the kit
 	VideoCheckAsset     = "asset"           // a file of the board did not load
-	VideoCheckScript    = "script"          // a script of the board threw
 	VideoCheckEngine    = "engine"          // an engine of the board failed
 )
 

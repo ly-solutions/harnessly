@@ -1,9 +1,6 @@
-// How the strip keeps itself tidy, as rules over the tabs and what their chats say (the owner applies them):
-// — a tab nothing was done in (a new chat's start page, a chat without a message) goes once the person leaves it;
-// — a tab left alone for long goes, unless something there is the person's to see (an agent at work, a question,
-//   a finished turn not read yet, a draft);
-// — a tab that comes to want the person (a question, a permission, a plan; then a finished turn not read) moves to the
-//   front, behind those that want them more. The strip's FLIP slides it there.
+// Chat tabs survive inactivity. Other pages time out, and chats needing attention move to the front.
+import { gptTabKey } from '@/next/features/chatgpt/model';
+import { parseRoute, ROUTE } from '@/next/routes/routes';
 import { CHAT_STATUS, type TChatStatus } from '@/next/features/sidebar/types';
 
 /** A tab left alone this long, with nothing in it for the person, goes. */
@@ -11,25 +8,14 @@ export const TAB_IDLE_MS = 15 * 60_000;
 /** How often the strip looks for such tabs. */
 export const TAB_SWEEP_MS = 60_000;
 
-/** What a chat's tab is: the place it shows. */
-export const TAB_PLACE = { home: 'home', chat: 'chat', other: 'other' } as const;
-export type TTabPlace = (typeof TAB_PLACE)[keyof typeof TAB_PLACE];
-
-/** What the rules read of one tab. */
-export interface ITidyTab {
-  id: string;
-  place: TTabPlace;
-  /** The chat's status; null when the tab is not a chat or its chat has not come yet (it is then left as it is). */
-  status: TChatStatus | null;
-  /** The chat has no message of the person's and nothing on its way (no turn, no queue, the agent not at work). */
-  empty: boolean;
-  /** The chat's composer holds something. */
-  draft: boolean;
-  /** Unix ms the person left the tab; null while it is active or not looked at yet. */
-  leftAt: number | null;
-  /** Unix ms of the chat's last activity; null when not a chat. */
-  activityAt: number | null;
-}
+/** The chat a tab is: a chat's address, or a design edited with its chat. */
+export const tabChatOf = (path: string): string | null => {
+  const r = parseRoute(path);
+  if (r.kind === ROUTE.chat) return r.id;
+  if (r.kind === ROUTE.chatgpt) return gptTabKey(r.id, r.machine);
+  if (r.kind === ROUTE.site && r.chat && r.edit) return r.chat;
+  return null;
+};
 
 /** How much a tab wants the person: 0 an answer, 1 a reading, 2 nothing. */
 export const RANK = { answer: 0, read: 1, none: 2 } as const;
@@ -44,20 +30,8 @@ export const rankOf = (status: TChatStatus | null): TRank => {
   return RANK.none;
 };
 
-/** Nothing was done in the tab: leaving it closes it. */
-export const isUntouched = (tab: ITidyTab): boolean => {
-  if (tab.place === TAB_PLACE.home) return true;
-  return tab.place === TAB_PLACE.chat && tab.status === CHAT_STATUS.none && tab.empty && !tab.draft;
-};
-
-/** The tab has been left alone long enough and holds nothing for the person. */
-export const isIdle = (tab: ITidyTab, now: number): boolean => {
-  if (tab.leftAt === null) return false;
-  const since = Math.max(tab.leftAt, tab.activityAt ?? 0);
-  if (now - since < TAB_IDLE_MS) return false;
-  if (tab.place !== TAB_PLACE.chat) return true;
-  return tab.status === CHAT_STATUS.none && !tab.draft;
-};
+export const isIdle = (tab: { path: string; leftAt: number | null }, now: number): boolean =>
+  tab.leftAt !== null && now - tab.leftAt >= TAB_IDLE_MS && tabChatOf(tab.path) === null;
 
 /**
  * Where a tab whose rank has just risen goes: behind the leading tabs that want the person as much or more. Null when

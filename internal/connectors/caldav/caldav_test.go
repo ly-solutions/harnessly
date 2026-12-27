@@ -4,10 +4,11 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -183,12 +184,7 @@ func (f *fakeDAV) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == "REPORT" && strings.Contains(b, "calendar-query"):
 		f.queries++
 		var out string
-		var hs []string
-		for h := range f.objs {
-			hs = append(hs, h)
-		}
-		sort.Strings(hs)
-		for _, h := range hs {
+		for _, h := range slices.Sorted(maps.Keys(f.objs)) {
 			if strings.HasPrefix(h, r.URL.Path) && !f.hidden[h] {
 				out += obj(h, f.objs[h], true) // a lenient server: every object, the client filters by time
 			}

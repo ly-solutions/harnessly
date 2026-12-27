@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { setDataSaver, useDataSaver } from '@/next/core/net/data-saver';
 import { appConfig } from '@/platform/config';
 import { messageFor, type WorkspaceState } from '@/next/workspace-ui/contract';
 import { WorkspaceCopy } from '@/next/workspace-ui/copy';
@@ -30,6 +31,7 @@ interface Props {
 }
 
 export default function WorkspaceNotice({ problem, onRetry, hubEntry }: Props) {
+  const saving = useDataSaver();
   const { workspaceExtension } = appConfig();
   const url = endpoint(appConfig(), location.origin);
   const [result, setResult] = useState<Access | null>(null);
@@ -203,6 +205,19 @@ export default function WorkspaceNotice({ problem, onRetry, hubEntry }: Props) {
             >
               <Icon name={busy ? 'loader-circle' : showRequest ? 'bell' : 'rotate-cw'} size="sm" />
               {t('next.workspace.' + action)}
+            </button>
+          )}
+          {!showRequest && problem !== 'empty' && (
+            <button
+              className="hx-btn"
+              data-variant="ghost"
+              type="button"
+              aria-pressed={saving}
+              title={t('next.settings.general.dataSaver.hint')}
+              onClick={() => setDataSaver(!saving)}
+            >
+              {saving && <Icon name="check" size="sm" />}
+              {t('next.settings.general.dataSaver')}
             </button>
           )}
           {showRequest && (

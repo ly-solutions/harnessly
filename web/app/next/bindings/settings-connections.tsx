@@ -466,7 +466,11 @@ export const ConnectionsPage = (props: IConnectionsPageProps) => (
   />
 );
 
-type TCliLoad = { k: 'loading' } | { k: 'absent' } | { k: 'ready'; accounts: readonly ICliAccount[] };
+type TCliLoad =
+  | { k: 'loading' }
+  | { k: 'absent' }
+  | { k: 'failed'; text: string }
+  | { k: 'ready'; accounts: readonly ICliAccount[] };
 
 const cliOutcome = <T,>(res: TCliOutcome<T>): { value: T } | { error: string } => {
   if (!('ok' in res)) return { error: pageText(res) };
@@ -476,22 +480,31 @@ const cliOutcome = <T,>(res: TCliOutcome<T>): { value: T } | { error: string } =
 
 const useCliSettings = (machine: MachineId, enabled: boolean) => {
   const [state, setState] = useState<TCliLoad>({ k: enabled ? 'loading' : 'absent' });
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (!enabled) return;
     let live = true;
     void loadCliConnections(machine).then((res) => {
       if (!live) return;
-      if (!('ok' in res) || isConnRefusal(res.value)) {
+      // An older runtime has no such list.
+      if ('r' in res && res.r === 'failed' && res.code === 'http' && res.status === 404) {
         setState((cur) => (cur.k === 'ready' ? cur : { k: 'absent' }));
         return;
       }
-      setState({ k: 'ready', accounts: res.value });
+      const got = cliOutcome(res);
+      if ('value' in got) setState({ k: 'ready', accounts: got.value });
+      else setState((cur) => (cur.k === 'ready' ? cur : { k: 'failed', text: got.error }));
     });
     return () => {
       live = false;
     };
-  }, [machine, enabled]);
+  }, [machine, enabled, attempt]);
+
+  const retry = () => {
+    setState({ k: 'loading' });
+    setAttempt((n) => n + 1);
+  };
 
   const replace = (acc: ICliAccount) =>
     setState((cur) =>
@@ -514,7 +527,7 @@ const useCliSettings = (machine: MachineId, enabled: boolean) => {
     return null;
   };
 
-  return { state: enabled ? state : ({ k: 'absent' } as const), check, login };
+  return { state: enabled ? state : ({ k: 'absent' } as const), retry, check, login };
 };
 
 const ConnectionsSettings = ({
@@ -648,12 +661,13 @@ const ConnectionsSettings = ({
   if (connectors.state.k === 'failed') {
     problems.push({ source: 'connector', reason: connectors.state.text, retry: connectors.retry });
   }
+  if (cli.state.k === 'failed') problems.push({ source: 'cli', reason: cli.state.text, retry: cli.retry });
   return (
     <div className="hx-cn" ref={root} data-service={item !== null || undefined}>
       {syncLine}
       <AccountScreen
         accounts={accounts}
-        pending={[state, mcp.state, connectors.state].some((load) => load.k === 'loading')}
+        pending={[state, mcp.state, connectors.state, cli.state].some((load) => load.k === 'loading')}
         problems={problems}
         hasStart={start !== undefined}
         serviceOpen={item !== null}

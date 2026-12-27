@@ -24,11 +24,14 @@ export interface IMorePageProps {
 }
 
 const HELP_LINKS = [
-  { label: 'Обучение', route: { kind: ROUTE.learn } as const },
-  { label: 'Справка и документация', route: { kind: ROUTE.help, section: null, page: null } as const },
-  { label: 'Горячие клавиши', route: { kind: ROUTE.settings, section: 'keys' } as const },
-  { label: 'Фоновые задачи', route: { kind: ROUTE.settings, section: 'smart' } as const },
-  { label: 'Подключения и MCP', route: { kind: ROUTE.settings, section: 'connections' } as const },
+  { label: 'next.settings.more.learn', route: { kind: ROUTE.learn } as const },
+  { label: 'next.settings.more.docs', route: { kind: ROUTE.help, section: null, page: null } as const },
+  { label: 'next.settings.more.keys', route: { kind: ROUTE.settings, section: 'keys' } as const },
+  { label: 'next.settings.more.background', route: { kind: ROUTE.settings, section: 'smart' } as const },
+  {
+    label: 'next.settings.more.connections',
+    route: { kind: ROUTE.settings, section: 'connections' } as const,
+  },
 ] as const;
 
 const SignOutRow = ({ account, onSignOut }: Pick<IMorePageProps, 'account' | 'onSignOut'>) => {
@@ -81,7 +84,7 @@ const MorePage = ({
       {HELP_LINKS.map((item) => (
         <LinkRow
           key={item.label}
-          label={item.label}
+          label={t(item.label)}
           action={t('next.settings.more.open')}
           onAction={() => goTo(item.route)}
         />

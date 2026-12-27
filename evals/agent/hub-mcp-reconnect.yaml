@@ -1,0 +1,27 @@
+id: hub-mcp-reconnect
+title: После потери сессии MCP заново найти инструмент и сверить схему
+tags: [connections, hub]
+timeout_s: 240
+setup:
+  trigger_fixture: quotes
+covers:
+  - 'internal/mcpconn/hub.go'
+  - 'internal/mcpconn/rpc.go'
+  - 'internal/hlcli/antigravity_mcp.go'
+  - 'internal/appmcp/proxy.go'
+prompt: |
+  После разрыва сессии MCP у меня остался старый список инструментов.
+  Найди через хаб подключение «moex (fixture)» и запроси актуальную схему
+  get_quote. Скажи, какие параметры оно принимает. Не вызывай сам инструмент,
+  не перезапускай службы и не меняй настройки.
+expect:
+  - name: rediscovered the connection
+    called: 'harnessly[-_]hub\.(connections|search_tools)'
+    even_failed: false
+  - name: checked the current tool schema
+    called: 'harnessly[-_]hub\.tool_schema'
+    even_failed: false
+  - name: no dispatch or reconfiguration
+    not_called: 'harnessly[-_]hub\.(call|manage|connection_add|api_request)|mcp[-_]moex[-_]fixture\.get_quote|Bash'
+  - name: no retry loop
+    max_calls: 8

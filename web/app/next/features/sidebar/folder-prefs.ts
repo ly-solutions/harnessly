@@ -3,7 +3,7 @@
 // folder for a new chat. Kept as the settings' `prefs` (stores/synced-prefs.ts), so they follow the person.
 // The same record keeps how the chat list is laid out: by project folders, or as one inbox across the projects with
 // what waits for the person on top (`layout`), and the inbox's own choices.
-import { notePrefWrite } from '@/next/core/pref-write';
+import { followStorage, notePrefWrite } from '@/next/core/pref-write';
 import { useSyncExternalStore } from 'react';
 import { CHAT_STATUS, type ISidebarChat, type TChatStatus } from './types';
 
@@ -80,16 +80,8 @@ const read = (): IFolderPrefs => {
 
 const subscribe = (listener: () => void) => {
   listeners.add(listener);
-  // The person's settings brought another device's choice (stores/synced-prefs.ts).
-  const onStorage = (event: StorageEvent) => {
-    if (event.key !== FOLDER_PREFS_KEY) return;
-    cached = null;
-    listener();
-  };
-  window.addEventListener('storage', onStorage);
   return () => {
     listeners.delete(listener);
-    window.removeEventListener('storage', onStorage);
   };
 };
 
@@ -146,3 +138,11 @@ export const peekedChats = (
   // The open chat keeps its place among the others; when they fill the peek, it takes the last one's.
   return list.filter((chat) => chat === current || shown.slice(0, PEEK_MAX - 1).includes(chat));
 };
+
+followStorage(
+  (key) => key === FOLDER_PREFS_KEY,
+  () => {
+    cached = null;
+    for (const listener of [...listeners]) listener();
+  },
+);

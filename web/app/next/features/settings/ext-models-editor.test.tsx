@@ -93,7 +93,7 @@ describe('the models of a provider', () => {
         failure: null,
       },
       [{ id: 'ds', name: 'DeepSeek', models: [{ id: 'r1', label: 'R1', efforts: ['low', 'high'] }] }],
-      { claude: [], codex: [] },
+      { claude: [], codex: [], antigravity: [] },
     );
     expect(choices.map((c) => c.value)).toEqual([null, 'ds/r1', 'ds/r1#low', 'ds/r1#high']);
     expect(choices[3]?.label).toBe('DeepSeek · R1 · High');
@@ -103,6 +103,7 @@ describe('the models of a provider', () => {
     const agentModels = {
       claude: [{ id: 'haiku', label: 'Haiku' }],
       codex: [{ id: 'gpt-5-mini', label: 'GPT-5 mini' }],
+      antigravity: [],
     };
     const feature = {
       id: 'search-answer',

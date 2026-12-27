@@ -1,12 +1,21 @@
-// Which turns of a long feed are drawn (spec §6): the feed is windowed by turns, not entries; below 300 turns all of
-// them are drawn (a folded turn is light), above it the turns around the viewport ±40, with spacers of the measured (or
-// estimated) heights above and below, so the scrollbar and the position stay true.
+// Window by turn. Even folded answers can contain tables, code and link cards.
+// Keep measured spacers above and below the visible turns.
 
-export const VIRTUAL_FROM = 300;
-export const OVERSCAN = 40;
-/** The drawn range moves only when the viewport comes this close to its edge, so scrolling re-renders every ~20 turns
- *  instead of every turn. */
-export const RESERVE = 20;
+export const VIRTUAL_FROM = 64;
+export const OVERSCAN = 16;
+/** Move the window only when the viewport is getting close to its edge. */
+export const RESERVE = 8;
+
+/** Reconnects and rewinds can replace either edge of a kept window. A
+ * missing key must not turn a small window into the entire transcript. */
+export function rangeForKeys(keys: readonly string[], range: { startKey: string; endKey: string | null }) {
+  const first = keys.indexOf(range.startKey);
+  const last = range.endKey === null ? keys.length : keys.indexOf(range.endKey) + 1;
+  if (first >= 0 && last > first) return { start: first, end: last };
+  if (first >= 0) return { start: first, end: Math.min(keys.length, first + 2 * OVERSCAN) };
+  const end = last || keys.length;
+  return { start: Math.max(0, end - 2 * OVERSCAN), end };
+}
 /** A folded turn with a short answer, before it is measured. */
 export const ESTIMATED_TURN_PX = 160;
 

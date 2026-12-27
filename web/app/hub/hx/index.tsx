@@ -26,7 +26,6 @@ const SCREENS: Record<Section, ReturnType<typeof lazy>> = {
   settings: lazy(() => import('./screens/settings')),
   capabilities: lazy(() => import('./screens/capabilities')),
   extensions: lazy(() => import('./screens/extensions')),
-  map: lazy(() => import('./screens/map')),
   profile: lazy(() => import('./screens/profile')),
 };
 

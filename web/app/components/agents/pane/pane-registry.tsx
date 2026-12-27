@@ -78,25 +78,3 @@ export const TOOL_ORDER: readonly TPaneTabKind[] = ALL_TOOLS.filter(
   (kind) =>
     (kind !== 'design' || appConfig().features.design) && (kind !== 'vault' || appConfig().features.vault),
 );
-
-/** `aria-keyshortcuts` of the tools with a chord: both spellings, the page cannot know which keyboard is used. */
-export const PANE_ARIA_SHORTCUTS: Partial<Record<TPaneTabKind, string>> = {
-  'side-chat': 'Alt+Meta+S Control+Alt+S',
-  terminal: 'Control+`',
-};
-
-/** `userAgentData` where the browser has it (Chromium), `platform` elsewhere (Safari, Firefox). */
-const isMacPlatform = (): boolean => {
-  if (typeof navigator === 'undefined') return false;
-  const platform =
-    (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData?.platform ||
-    navigator.platform;
-  return /mac|iphone|ipad/i.test(platform);
-};
-
-/** The chord as the person types it here: ⌥⌘S on a Mac, Ctrl+Alt+S elsewhere (see `paneShortcutFromEvent`). */
-export const paneShortcutLabel = (kind: TPaneTabKind): string | null => {
-  if (kind === 'side-chat') return isMacPlatform() ? '⌥⌘S' : 'Ctrl+Alt+S';
-  if (kind === 'terminal') return isMacPlatform() ? '⌃`' : 'Ctrl+`';
-  return null;
-};

@@ -3,8 +3,10 @@ package apps
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -315,12 +317,7 @@ func (m *Manifest) WaitingFor(has func(name string) bool) []string {
 // list, or an environment of a server that is not a local one of a trusted app (only trusted apps run local servers).
 func (m *Manifest) secretUseProblems(mcp map[string]MCPServer) []string {
 	var out []string
-	names := make([]string, 0, len(mcp))
-	for n := range mcp {
-		names = append(names, n)
-	}
-	sort.Strings(names)
-	for _, name := range names {
+	for _, name := range slices.Sorted(maps.Keys(mcp)) {
 		srv := mcp[name]
 		for _, n := range srv.Secrets() {
 			if !m.hasSecret(n) {

@@ -12,12 +12,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"os"
 	"path"
 	"path/filepath"
 	"regexp"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -468,12 +469,7 @@ func writeKitThumbs(root string, items []KitRenderItem, jobs []kitRenderJob) err
 		}
 		byFolder[j.folder][j.node] = rel
 	}
-	folders := make([]string, 0, len(byFolder))
-	for f := range byFolder {
-		folders = append(folders, f)
-	}
-	sort.Strings(folders)
-	for _, folder := range folders {
+	for _, folder := range slices.Sorted(maps.Keys(byFolder)) {
 		thumbs := byFolder[folder]
 		file := filepath.Join(root, filepath.FromSlash(folder), designkit.ManifestFile)
 		raw, err := os.ReadFile(file)

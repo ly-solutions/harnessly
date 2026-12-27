@@ -56,6 +56,8 @@ type Env struct {
 	Stderr  io.Writer
 	// CPUs is the number of cores; 0 is runtime.NumCPU.
 	CPUs int
+	// MemoryMax returns the local cgroup's memory cap in bytes, or zero without a known cap.
+	MemoryMax func() int64
 	// Poll is how often a waiting call tries the slots again; 0 is 2 s.
 	Poll time.Duration
 	// Now is the clock; nil is time.Now.
@@ -86,6 +88,14 @@ func (e *Env) fill() {
 	}
 	if e.CPUs <= 0 {
 		e.CPUs = runtime.NumCPU()
+	}
+	if e.MemoryMax == nil {
+		e.MemoryMax = func() int64 {
+			if runtime.GOOS != "linux" {
+				return 0
+			}
+			return cgroupMemoryMax("/proc/self/cgroup", "/sys/fs/cgroup")
+		}
 	}
 	if e.Poll <= 0 {
 		e.Poll = 2 * time.Second
@@ -224,7 +234,7 @@ func runHeavy(tool, real string, argv, base []string, env Env) int {
 	cmd := exec.Command(cmdArgv[0], cmdArgv[1:]...)
 	cmd.Args = cmdArgv
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = env.Stdin, env.Stdout, env.Stderr
-	cmd.Env = childEnv(base, tool, slot)
+	cmd.Env = env.childEnv(base, tool, slot, n)
 	// A signal for the launcher goes on to the tool; the launcher stays until the tool ends, to free the slot. (Caught,
 	// not ignored: an ignored signal would stay ignored in the tool.)
 	fwd := make(chan os.Signal, 4)
@@ -574,8 +584,8 @@ func gentle(env, argv []string, real string) []string {
 	return append(out, argv[1:]...)
 }
 
-// childEnv marks the slot as held and, for go, asks for fewer threads and parallel packages.
-func childEnv(base []string, tool string, slot int) []string {
+// childEnv marks the slot as held and limits local Go workers after any remote attempt.
+func (e Env) childEnv(base []string, tool string, slot, slots int) []string {
 	env := setEnv(base, envSlot, strconv.Itoa(max(slot, 1)))
 	if tool != "go" {
 		return env
@@ -585,7 +595,47 @@ func childEnv(base []string, tool string, slot int) []string {
 	if !hasParallelFlag(flags) {
 		env = setEnv(env, "GOFLAGS", strings.TrimSpace(flags+" -p=2"))
 	}
+	for _, kv := range env {
+		if strings.HasPrefix(kv, "GOMEMLIMIT=") {
+			return env // preserve the caller's choice, including off
+		}
+	}
+	// GOMEMLIMIT applies per process. With the default -p=2, aim for two compilers
+	// together to use a fifth of a slot's share, leaving room for chats and the Go driver.
+	// Keep the runtime's 384 MiB to 2 GiB range, but never exceed half a small slot.
+	shareMiB := (e.MemoryMax() >> 20) / int64(max(slots, 1))
+	if mib := min(shareMiB/2, max(384, shareMiB/10), 2048); mib > 0 {
+		env = setEnv(env, "GOMEMLIMIT", strconv.FormatInt(mib, 10)+"MiB")
+	}
 	return env
+}
+
+// A launcher can be in an uncapped child of a capped profile. Use the tightest
+// visible memory.max. Importing memlimit here would cycle through agent and heavy.
+func cgroupMemoryMax(self, root string) int64 {
+	raw, err := os.ReadFile(self)
+	if err != nil {
+		return 0
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		rel, ok := strings.CutPrefix(line, "0::/")
+		if !ok {
+			continue
+		}
+		var limit int64
+		for dir := filepath.Clean("/" + rel); ; dir = filepath.Dir(dir) {
+			b, err := os.ReadFile(filepath.Join(root, dir, "memory.max"))
+			if err == nil {
+				if n, err := strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64); err == nil && n > 0 && (limit == 0 || n < limit) {
+					limit = n
+				}
+			}
+			if dir == filepath.Dir(dir) {
+				return limit
+			}
+		}
+	}
+	return 0
 }
 
 func hasParallelFlag(flags string) bool {

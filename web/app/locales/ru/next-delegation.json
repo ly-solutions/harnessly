@@ -27,6 +27,7 @@
   "next.delegation.made": "Сделано: {count}",
   "next.delegation.waitingBelow": "Ждёт ответа в «{title}»",
   "next.delegation.standing": "Субагенты этого чата работают на: {model}",
+  "next.delegation.standingMix": "Модели субагентов ({count})",
   "next.delegation.standingReset": "Сбросить",
   "next.delegation.standingDefault": "по умолчанию для новых чатов",
   "next.delegation.standingAbove": "задано в чате выше"

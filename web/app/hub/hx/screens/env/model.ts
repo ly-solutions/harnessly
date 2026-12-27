@@ -21,20 +21,6 @@ export type AddKind = (typeof ADD_KINDS)[number];
 /** What only an organization's admin adds: it works in every chat of the people it reaches. */
 export const ADMIN_KINDS: readonly AddKind[] = ['access', 'app', 'plugin', 'claude-settings', 'provider'];
 
-/** The order of the groups in a layer; a document (made elsewhere) is shown last. */
-export const GROUP_ORDER: readonly CatalogKind[] = [
-  'access',
-  'repo',
-  'script',
-  'skill',
-  'mcp',
-  'plugin',
-  'claude-settings',
-  'provider',
-  'app',
-  'doc',
-];
-
 export const isAddKind = (k: CatalogKind): k is AddKind => (ADD_KINDS as readonly CatalogKind[]).includes(k);
 
 interface KindMeta {

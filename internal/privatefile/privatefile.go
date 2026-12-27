@@ -3,6 +3,7 @@ package privatefile
 
 import (
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -28,3 +29,37 @@ func Write(root *os.Root, name string, data []byte) error {
 	}
 	return nil
 }
+
+// Replace writes the file at path, making its folder when there is none: through a temporary file of its own beside it,
+// so a reader or a crash never sees half of it.
+func Replace(path string, data []byte) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	return Write(root, filepath.Base(path), data)
+}
+
+// ReadJSON reads the file at path into v. A missing file leaves v as it was, and so does one that does not parse, which
+// is set aside; any other failure is returned: the caller must not write over a file it could not read.
+func ReadJSON(path string, v any) error {
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !json.Valid(raw) || json.Unmarshal(raw, v) != nil {
+		return SetAside(path)
+	}
+	return nil
+}
+
+// SetAside keeps a file that does not parse beside its place, so the next write of a fresh one does not destroy it.
+func SetAside(path string) error { return os.Rename(path, path+".broken") }

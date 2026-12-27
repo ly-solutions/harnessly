@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+
+	"github.com/ly-solutions/harnessly/internal/locale"
 )
 
 const (
@@ -27,7 +29,7 @@ const (
 // OpenAI streams the PCM to OpenAI's Realtime transcription API and reports the text through ev.
 func OpenAI(ctx context.Context, opts Options, pcm <-chan []byte, ev Events) {
 	if opts.Key == "" {
-		ev.Fail("Не указан ключ OpenAI: добавьте его в настройках.")
+		ev.Fail(locale.Pick("No OpenAI key: add it in the settings.", "Не указан ключ OpenAI: добавьте его в настройках."))
 		return
 	}
 	url := opts.Endpoint
@@ -90,7 +92,7 @@ func OpenAI(ctx context.Context, opts Options, pcm <-chan []byte, ev Events) {
 	}
 	lost := func() {
 		if ctx.Err() == nil {
-			ev.Fail("Соединение с OpenAI оборвалось.")
+			ev.Fail(locale.Pick("The connection to OpenAI broke.", "Соединение с OpenAI оборвалось."))
 		}
 	}
 
@@ -166,7 +168,7 @@ func OpenAI(ctx context.Context, opts Options, pcm <-chan []byte, ev Events) {
 		case <-ctx.Done():
 			return
 		case <-readyC:
-			ev.Fail("OpenAI не ответил на подключение. Попробуйте ещё раз.")
+			ev.Fail(locale.Pick("OpenAI did not answer. Try again.", "OpenAI не ответил на подключение. Попробуйте ещё раз."))
 			return
 		case <-drainC:
 			finish()
@@ -315,24 +317,24 @@ func openAISession(opts Options) map[string]any {
 func openAIHandshakeMessage(status int) string {
 	switch status {
 	case 0:
-		return "Не удалось подключиться к OpenAI. Проверьте сеть."
+		return locale.Pick("Could not connect to OpenAI. Check the network.", "Не удалось подключиться к OpenAI. Проверьте сеть.")
 	case http.StatusUnauthorized:
-		return "OpenAI не принял ключ. Проверьте его в настройках."
+		return locale.Pick("OpenAI did not accept the key. Check it in the settings.", "OpenAI не принял ключ. Проверьте его в настройках.")
 	case http.StatusTooManyRequests:
-		return "У OpenAI исчерпан лимит или закончились средства на счёте."
+		return locale.Pick("The OpenAI limit is used up or the account is out of money.", "У OpenAI исчерпан лимит или закончились средства на счёте.")
 	}
-	return fmt.Sprintf("OpenAI отказал в подключении (код %d).", status)
+	return fmt.Sprintf(locale.Pick("OpenAI refused the connection (code %d).", "OpenAI отказал в подключении (код %d)."), status)
 }
 
 // openAIErrorMessage maps a server error code to a message; the server's own text is never shown (it may quote the key).
 func openAIErrorMessage(code string) string {
 	switch code {
 	case "invalid_api_key":
-		return "OpenAI не принял ключ. Проверьте его в настройках."
+		return locale.Pick("OpenAI did not accept the key. Check it in the settings.", "OpenAI не принял ключ. Проверьте его в настройках.")
 	case "rate_limit_exceeded", "insufficient_quota":
-		return "У OpenAI исчерпан лимит или закончились средства на счёте."
+		return locale.Pick("The OpenAI limit is used up or the account is out of money.", "У OpenAI исчерпан лимит или закончились средства на счёте.")
 	}
-	return "OpenAI вернул ошибку распознавания."
+	return locale.Pick("OpenAI answered with a recognition error.", "OpenAI вернул ошибку распознавания.")
 }
 
 // resampler converts PCM16 mono 16 kHz to 24 kHz by linear interpolation. Output m sits at input position 2m/3, so

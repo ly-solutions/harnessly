@@ -69,7 +69,3 @@ export const uploadedFilesInText = (text: string): IUploadedFile[] => {
   }
   return [...found.values()];
 };
-
-/** Claude Code puts `[Image #3]` into the text of a message with pasted pictures; the pictures themselves are drawn. */
-export const stripImagePlaceholders = (text: string): string =>
-  text.replace(/[ \t]*\[Image #\d+\]/g, '').trim();

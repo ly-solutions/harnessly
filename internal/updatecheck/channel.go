@@ -10,7 +10,7 @@ import (
 
 // The update channels of an installation. "latest" is every published release. "stable" is the release the stable
 // pointer names: a small file beside the releases that moves only when somebody promotes a release (tools/relchannel,
-// docs/update-channels.md), never by a merge.
+// docs/self-host/update-channels.md), never by a merge.
 const (
 	ChannelStable = "stable"
 	ChannelLatest = "latest"

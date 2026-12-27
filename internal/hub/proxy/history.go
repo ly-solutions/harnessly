@@ -241,7 +241,11 @@ func (s *Service) serveHistory(w http.ResponseWriter, r *http.Request, p *auth.P
 			httpx.WriteError(w, r, httpx.Invalid("before", "a turn id"))
 			return
 		}
-		page, err := history.Read(ctx, s.db, p.User.ID, parts[0], reachable, before, limit)
+		read := history.Read
+		if q.Get("saveData") == "1" {
+			read = history.ReadCompact
+		}
+		page, err := read(ctx, s.db, p.User.ID, parts[0], reachable, before, limit)
 		if errors.Is(err, history.ErrNotFound) {
 			httpx.WriteError(w, r, httpx.ErrNotFound)
 			return

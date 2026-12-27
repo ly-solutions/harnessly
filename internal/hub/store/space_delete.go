@@ -223,6 +223,7 @@ var keptOnSpaceDelete = map[string]string{
 	"dot_rules":              "person: their Dot behaviour rules and preferences",
 	"dot_costs":              "person: what their Metis spent, by stage",
 	"dot_feedback":           "person: their marks on Metis's cards",
+	"prompt_suggestions":     "person: their Tab prompt suggestions, impressions, and outcomes inside this installation",
 	"dot_card_tags":          "person: their multi-reaction tags on Metis's cards",
 	"dot_user_profiles":      "person: their Living Personality v2 world profile",
 	"dot_model_chains":       "person/org/system: model fallback chain policies for Metis",
@@ -329,12 +330,12 @@ func (s Store) addAuditOnce(ctx context.Context, e *AuditEvent, since time.Time,
 	if e.SpaceID != "" {
 		col, val = "space_id", e.SpaceID
 	}
-	var n int
-	if err := s.q.QueryRow(ctx, `SELECT COUNT(*) FROM audit_events WHERE `+col+` = ? AND at > ? AND actor_id = ? AND action = ? AND scope_kind = ?
-		AND scope_id = ? AND target_kind = ? AND target_id = ?`+cond, append([]any{val, Ms(since), e.ActorID, e.Action, e.ScopeKind, e.ScopeID, e.TargetKind, e.TargetID}, args...)...).Scan(&n); err != nil {
+	var seen bool
+	if err := s.q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM audit_events WHERE `+col+` = ? AND at > ? AND actor_id = ? AND action = ? AND scope_kind = ?
+		AND scope_id = ? AND target_kind = ? AND target_id = ?`+cond+`)`, append([]any{val, Ms(since), e.ActorID, e.Action, e.ScopeKind, e.ScopeID, e.TargetKind, e.TargetID}, args...)...).Scan(&seen); err != nil {
 		return false, err
 	}
-	if n > 0 {
+	if seen {
 		return false, nil
 	}
 	return true, s.AddAudit(ctx, e)

@@ -20,6 +20,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/convo"
 	"github.com/ly-solutions/harnessly/internal/filestore"
 	"github.com/ly-solutions/harnessly/internal/machines"
+	"github.com/ly-solutions/harnessly/internal/memlimit"
 	"github.com/ly-solutions/harnessly/internal/preflight"
 	"github.com/ly-solutions/harnessly/internal/safego"
 	"github.com/ly-solutions/harnessly/internal/storelink"
@@ -135,6 +136,8 @@ type v2Tmux struct {
 
 	// probe answers the looks; nil means tm.
 	probe probeTmux
+	// readOOM is sampled once per shared snapshot. nil reads our cgroup.
+	readOOM func() (uint64, bool)
 
 	mu    sync.Mutex
 	doubt map[string]doubt
@@ -151,6 +154,25 @@ type doubt struct {
 	gen              uint64
 	// sure: the shell was confirmed by a listing of its own, see freshPanes.
 	sure bool
+	// Store the last live sample, not the profile's total as a diagnosis.
+	live          oomSample
+	oomDuringLoss bool
+}
+
+// A change in the profile counter is evidence of memory pressure, not of
+// which process was killed. Don't associate an old kill with a later exit,
+// a missing session at startup or a chat we haven't looked at recently.
+type oomSample struct {
+	at    time.Time
+	kills uint64
+}
+
+func (s oomSample) advancedSince(live oomSample) bool {
+	if live.at.IsZero() || s.at.IsZero() || s.kills <= live.kills {
+		return false
+	}
+	gap := s.at.Sub(live.at)
+	return gap >= 0 && gap <= 10*snapEvery
 }
 
 // freshPanes is a tmux whose ReadAllPanes may answer from what its servers' events last said; ReadAllPanesNow lists
@@ -170,6 +192,7 @@ type paneSnap struct {
 	at    time.Time
 	panes map[string]tmux.PaneInfo
 	ok    bool
+	oom   oomSample
 }
 
 // snapEvery is how old a shared snapshot may be: the fastest look (a working agent) is once a second.
@@ -184,14 +207,23 @@ func (m *v2Tmux) prober() probeTmux {
 
 // panes is the shared snapshot, read again when older than snapEvery; the looks that ask while it is read wait for it
 // instead of starting their own.
-func (m *v2Tmux) panes() (map[string]tmux.PaneInfo, bool, uint64) {
+func (m *v2Tmux) panes() paneSnap {
 	m.snapMu.Lock()
 	defer m.snapMu.Unlock()
 	if m.snap.at.IsZero() || time.Since(m.snap.at) >= snapEvery {
 		panes, ok := m.prober().ReadAllPanes()
 		m.snap = paneSnap{gen: m.snap.gen + 1, at: time.Now(), panes: panes, ok: ok}
+		if ok {
+			read := m.readOOM
+			if read == nil {
+				read = memlimit.OOMKills
+			}
+			if n, known := read(); known {
+				m.snap.oom = oomSample{at: m.snap.at, kills: n}
+			}
+		}
 	}
-	return m.snap.panes, m.snap.ok, m.snap.gen
+	return m.snap
 }
 
 func (m *v2Tmux) Pane(session string) typist.Pane {
@@ -240,9 +272,10 @@ func (m *v2Tmux) Probe(session string) convo.Probe {
 	prev := m.doubt[session]
 	m.mu.Unlock()
 	cmd, has := "", true // tmux that did not answer (a loaded machine) said nothing: not gone, not a shell
-	panes, ok, gen := m.panes()
-	if ok {
-		p, found := panes[session]
+	snap := m.panes()
+	gen := snap.gen
+	if snap.ok {
+		p, found := snap.panes[session]
 		cmd, has = p.Command, found
 		if !found && !prev.noSession {
 			has = m.prober().HasSession(session)
@@ -259,20 +292,34 @@ func (m *v2Tmux) Probe(session string) convo.Probe {
 		if f, can := m.prober().(freshPanes); can {
 			if now, listed := f.ReadAllPanesNow(); listed && !tmux.SafeShells[now[session].Command] {
 				m.mu.Lock()
-				m.doubt[session] = doubt{gen: gen}
+				m.doubt[session] = doubt{gen: gen, live: snap.oom}
 				m.mu.Unlock()
 				return convo.Probe{Session: true, Foreground: true}
 			}
 		}
 	}
+	next := doubt{noSession: !has, shell: shell, gen: gen, sure: shell && prev.shell}
+	switch {
+	case !snap.ok:
+		next.live = prev.live // no observation; keep the last known live sample
+	case !has:
+		// The first miss records the evidence. The second confirms the loss;
+		// a kill after the session already disappeared cannot explain it.
+		next.oomDuringLoss = prev.oomDuringLoss
+		if !prev.noSession {
+			next.oomDuringLoss = snap.oom.advancedSince(prev.live)
+		}
+	case !shell:
+		next.live = snap.oom
+	}
 	m.mu.Lock()
-	m.doubt[session] = doubt{noSession: !has, shell: shell, gen: gen, sure: shell && prev.shell}
+	m.doubt[session] = next
 	m.mu.Unlock()
 	switch {
 	case !has && !prev.noSession:
 		return convo.Probe{Session: true, Foreground: true}
 	case !has:
-		return convo.Probe{}
+		return convo.Probe{OOMDuringLoss: next.oomDuringLoss}
 	case shell && !prev.shell:
 		return convo.Probe{Session: true, Foreground: true}
 	case shell:
@@ -289,18 +336,22 @@ var _ convo.StartProber = (*v2Tmux)(nil)
 // as Probe's previous look, so the next look of a missing session confirms it at once. A tmux that did not answer says
 // nothing, as in Probe.
 func (m *v2Tmux) ProbeAtStart(session string) convo.Probe {
-	panes, ok, gen := m.panes()
-	if !ok {
+	snap := m.panes()
+	if !snap.ok {
 		return convo.Probe{Session: true, Foreground: true}
 	}
-	p, found := panes[session]
+	p, found := snap.panes[session]
 	has := found || m.prober().HasSession(session)
 	shell := found && tmux.SafeShells[p.Command]
 	m.mu.Lock()
 	if m.doubt == nil {
 		m.doubt = map[string]doubt{}
 	}
-	m.doubt[session] = doubt{noSession: !has, shell: shell, gen: gen}
+	first := doubt{noSession: !has, shell: shell, gen: snap.gen}
+	if has && !shell {
+		first.live = snap.oom
+	}
+	m.doubt[session] = first
 	m.mu.Unlock()
 	switch {
 	case !has:

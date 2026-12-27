@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -165,11 +167,7 @@ func nonNil(v []string) []string {
 }
 
 func (s *Service) setQuestion(ctx context.Context, db store.Q, id string, set map[string]any) error {
-	keys := make([]string, 0, len(set))
-	for k := range set {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
+	keys := slices.Sorted(maps.Keys(set))
 	parts := make([]string, 0, len(keys)+1)
 	args := make([]any, 0, len(keys)+2)
 	for _, k := range keys {
@@ -295,11 +293,10 @@ func dayStart(t time.Time) time.Time {
 }
 
 // askedMessagesSince counts the separate messages of questions sent since a moment.
-func (s *Service) askedMessagesSince(ctx context.Context, userID string, since time.Time) int {
-	var n int
-	_ = s.d.DB.QueryRow(ctx, `SELECT COUNT(DISTINCT message_id) FROM dot_questions WHERE user_id = ? AND asked_at >= ? AND message_id <> ''`,
+func (s *Service) askedMessagesSince(ctx context.Context, userID string, since time.Time) (n int, err error) {
+	err = s.d.DB.QueryRow(ctx, `SELECT COUNT(DISTINCT message_id) FROM dot_questions WHERE user_id = ? AND asked_at >= ? AND message_id <> ''`,
 		userID, store.Ms(since)).Scan(&n)
-	return n
+	return n, err
 }
 
 // QuestionsDue says whether the queue goes out now and which questions; the rules of the day in one place.
@@ -365,7 +362,11 @@ func (s *Service) FlushQuestions(ctx context.Context, userID string) (*Message, 
 		return nil, err
 	}
 	queued = s.dropSettledConflicts(ctx, queued)
-	due := QuestionsDue(queued, s.askedMessagesSince(ctx, userID, dayStart(now)), now)
+	sent, err := s.askedMessagesSince(ctx, userID, dayStart(now))
+	if err != nil {
+		return nil, err
+	}
+	due := QuestionsDue(queued, sent, now)
 	if len(due) == 0 {
 		return nil, nil
 	}
@@ -821,7 +822,7 @@ func (s *Service) dropSettledConflicts(ctx context.Context, qs []Question) []Que
 		if q.Source == questionSourceCase && q.CaseID != "" {
 			c, err := s.GetCase(ctx, q.UserID, q.CaseID)
 			if _, open := caseQuestion(c); err == nil && !open {
-				_ = s.setQuestion(ctx, s.d.DB, q.ID, map[string]any{"status": QuestionDropped, "reason": "settled in the case"})
+				s.noted(s.setQuestion(ctx, s.d.DB, q.ID, map[string]any{"status": QuestionDropped, "reason": "settled in the case"}))
 				continue
 			}
 		}

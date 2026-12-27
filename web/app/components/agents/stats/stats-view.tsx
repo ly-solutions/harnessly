@@ -518,7 +518,6 @@ const StatsView = () => {
             <p className="ts-sub">{t('stats.statsView.collecting')}</p>
           </div>
         </div>
-        {!comparable && <p className="ts-note">{t('stats.statsView.noComparison')}</p>}
         <div className="ts-tiles">
           {Array.from({ length: 6 }, (_, i) => (
             <div key={i} className="ts-tile ts-skeleton" />

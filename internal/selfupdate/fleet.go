@@ -240,6 +240,8 @@ func (f *Fleet) Stage(in StageInput) (string, error) {
 	// The tarball is packed before the release has a number; the version the services report is the rollout's.
 	rel.Version = in.Version
 	raw, _ := json.Marshal(rel)
+	// Not written in place: in a delta the file may be a hard link to the running release's own.
+	_ = os.Remove(filepath.Join(target, ReleaseFile))
 	if err := os.WriteFile(filepath.Join(target, ReleaseFile), append(raw, '\n'), 0o644); err != nil {
 		return "", err
 	}
@@ -681,7 +683,7 @@ func (f *Fleet) Rollback(ctx context.Context) error {
 		return err
 	}
 	out, _ := json.Marshal(map[string]string{"version": r.Version, "release": rec.Previous, "previous": rec.Release,
-		"activatedAt": time.Now().UTC().Format(time.RFC3339)})
+		"activatedAt": f.now().UTC().Format(time.RFC3339)})
 	_ = os.WriteFile(filepath.Join(f.Root, "deployed.json"), append(out, '\n'), 0o644)
 	f.say("rolled back to %s", r.Version)
 	return nil

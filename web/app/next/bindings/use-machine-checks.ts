@@ -9,8 +9,9 @@ import {
 } from '@/next/features/settings/machine-checks';
 import { t } from '@/next/i18n';
 import type { MachineId } from '@/next/protocol/v2';
-import { patchBundleChecks, useSettingsBundle } from '@/next/stores/settings-bundle';
+import { patchBundle, useSettingsBundle } from '@/next/stores/settings-bundle';
 import { toast } from '@/next/ui/toast';
+import { writeClipboard } from '@/next/core/clipboard';
 
 /** «Проверка машины»: the machine's checks and this browser's, read when the page opens; empty until they come. */
 export const useMachineChecks = (machine: MachineId) => {
@@ -22,7 +23,7 @@ export const useMachineChecks = (machine: MachineId) => {
     let live = true;
     void loadMachineChecks(machine).then((value) => {
       if (live && value) {
-        patchBundleChecks(machine, value);
+        patchBundle(machine, { checks: value });
         setRead({ machine, value });
       }
     });
@@ -45,12 +46,12 @@ export const useMachineChecks = (machine: MachineId) => {
       return;
     }
     const next = res.checks;
-    patchBundleChecks(machine, next);
+    patchBundle(machine, { checks: next });
     setRead({ machine, value: next });
     if (next.find((c) => c.id === id)?.ok) toast(t('next.settings.checks.fixed'));
   };
   const copy = (command: string) => {
-    void navigator.clipboard.writeText(command).then(
+    void writeClipboard(command).then(
       () => toast(t('next.settings.checks.copied')),
       () => toast(t('next.shellData.noClipboard'), { tone: 'error' }),
     );

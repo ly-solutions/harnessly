@@ -41,24 +41,26 @@ type TokenFunc func() (Token, bool)
 // Token implements TokenSource.
 func (f TokenFunc) Token() (Token, bool) { return f() }
 
-// KeyFunc gives the OpenAI API key of the key route; ok is false when the machine keeps none.
+// KeyFunc gives one provider's API key. ok is false when the machine keeps none.
 type KeyFunc func() (string, bool)
 
 // Endpoints are where the calls and their control sockets go.
 type Endpoints struct {
-	Call    string // the subscription route's call base, …/backend-api/codex
-	Live    string // the subscription route's control sockets, wss://…/v1/live
-	KeyCall string // the key route's calls, …/v1/realtime/calls
-	KeyLive string // the key route's control sockets, wss://…/v1/realtime
+	Call       string // the subscription route's call base, …/backend-api/codex
+	Live       string // the subscription route's control sockets, wss://…/v1/live
+	KeyCall    string // the key route's calls, …/v1/realtime/calls
+	KeyLive    string // the key route's control sockets, wss://…/v1/realtime
+	GeminiLive string // BidiGenerateContent, both control and audio
 }
 
-// DefaultEndpoints are OpenAI's own.
+// DefaultEndpoints are the providers' own.
 func DefaultEndpoints() Endpoints {
 	return Endpoints{
-		Call:    "https://chatgpt.com/backend-api/codex",
-		Live:    "wss://api.openai.com/v1/live",
-		KeyCall: "https://api.openai.com/v1/realtime/calls",
-		KeyLive: "wss://api.openai.com/v1/realtime",
+		Call:       "https://chatgpt.com/backend-api/codex",
+		Live:       "wss://api.openai.com/v1/live",
+		KeyCall:    "https://api.openai.com/v1/realtime/calls",
+		KeyLive:    "wss://api.openai.com/v1/realtime",
+		GeminiLive: "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent",
 	}
 }
 
@@ -67,6 +69,7 @@ type Config struct {
 	Dir       string // where the settings live
 	Tokens    TokenSource
 	Key       KeyFunc
+	GeminiKey KeyFunc
 	Endpoints Endpoints
 	Client    *http.Client
 	// Handoff hears every task the voice handed over (step "task") and every result told back for one (step
@@ -114,6 +117,7 @@ const (
 const (
 	RouteSubscription = "subscription" // ChatGPT's voice route of Codex, with the machine's Codex sign-in (unofficial)
 	RouteKey          = "key"          // the public Realtime API, with the machine's OpenAI key
+	RouteGemini       = "gemini"       // Gemini Live API, with the machine's Google AI Studio key
 )
 
 // Model is the subscription route's own model.
@@ -123,6 +127,7 @@ const Model = "gpt-live-1.1-codex"
 var Models = map[string][]string{
 	RouteSubscription: {Model},
 	RouteKey:          {"gpt-realtime-2.1", "gpt-realtime-2", "gpt-realtime", "gpt-realtime-mini"},
+	RouteGemini:       {"gemini-live-1"},
 }
 
 // Voices each route speaks with; the first is the default. The subscription route speaks only ChatGPT's own voices:
@@ -131,18 +136,23 @@ var Models = map[string][]string{
 var Voices = map[string][]string{
 	RouteSubscription: {"cove", "arbor", "breeze", "ember", "juniper", "maple", "sol", "spruce", "vale"},
 	RouteKey:          {"marin", "cedar", "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse"},
+	RouteGemini:       {"Kore", "Puck", "Aoede", "Charon", "Fenrir", "Leda", "Orus", "Zephyr"},
 }
 
 // Errors answered to the page by code.
 const (
-	CodeOff        = "voice_off"          // no route: the subscription route is off and the machine has no OpenAI key
-	CodeNoLogin    = "voice_no_login"     // the subscription route is on, but there is no Codex sign-in and no key
-	CodeRefused    = "voice_refused"      // OpenAI refused the call
-	CodeUnreached  = "voice_unreached"    // OpenAI did not answer
-	CodeNoCall     = "voice_no_call"      // no such call (ended or never made)
-	CodeBadRequest = "voice_bad_request"  // the page sent something malformed
-	CodeEnded      = "voice_call_ended"   // the call is over
-	CodeStore      = "voice_store_failed" // the settings could not be written
+	CodeOff             = "voice_off"          // no route: the subscription route is off and the machine has no OpenAI key
+	CodeNoLogin         = "voice_no_login"     // the subscription route is on, but there is no Codex sign-in and no key
+	CodeRefused         = "voice_refused"      // OpenAI refused the call
+	CodeUnreached       = "voice_unreached"    // OpenAI did not answer
+	CodeNoCall          = "voice_no_call"      // no such call (ended or never made)
+	CodeBadRequest      = "voice_bad_request"  // the page sent something malformed
+	CodeEnded           = "voice_call_ended"   // the call is over
+	CodeStore           = "voice_store_failed" // the settings could not be written
+	CodeProviderChanged = "voice_provider_changed"
+	CodeGeminiKey       = "voice_gemini_key"
+	CodeGeminiQuota     = "voice_gemini_quota"
+	CodeGeminiFailed    = "voice_gemini_failed"
 )
 
 // Error carries a code for the page and the HTTP status it goes with.
@@ -156,9 +166,13 @@ func (e *Error) Error() string { return e.Code + ": " + e.Detail }
 
 // Settings the person keeps.
 type Settings struct {
-	Subscription bool   `json:"subscription"` // the unofficial subscription route is on; always written once saved
-	Voice        string `json:"voice,omitempty"`
-	Model        string `json:"model,omitempty"`
+	// Empty keeps the original subscription → OpenAI key fallback. An explicit provider never falls back.
+	Provider string `json:"provider,omitempty"`
+	// Remember the previous voice and model when the person switches providers.
+	Selections   map[string]selection `json:"selections,omitempty"`
+	Subscription bool                 `json:"subscription"` // the unofficial subscription route is on; always written once saved
+	Voice        string               `json:"voice,omitempty"`
+	Model        string               `json:"model,omitempty"`
 	// Talk is how a call shows in the field: TalkText (the words written on its line) or TalkVoice (nothing written,
 	// only heard, like ChatGPT's voice-only mode). Empty is TalkText.
 	Talk string `json:"talk,omitempty"`
@@ -180,6 +194,11 @@ type Settings struct {
 	Wake *Wake `json:"wake,omitempty"`
 }
 
+type selection struct {
+	Voice string `json:"voice,omitempty"`
+	Model string `json:"model,omitempty"`
+}
+
 // The voice agent's look in the field (Settings.Head).
 const (
 	HeadH    = "h"
@@ -196,6 +215,8 @@ const (
 
 // State is what Settings and the voice button show.
 type State struct {
+	Provider     string   `json:"provider"`
+	HasGeminiKey bool     `json:"hasGeminiKey"`
 	Subscription bool     `json:"subscription"`
 	SignedIn     bool     `json:"signedIn"` // Codex is signed in with ChatGPT on this machine
 	HasKey       bool     `json:"hasKey"`   // the machine keeps an OpenAI key
@@ -242,6 +263,7 @@ func New(cfg Config) *Service {
 	}{
 		{&cfg.Endpoints.Call, def.Call}, {&cfg.Endpoints.Live, def.Live},
 		{&cfg.Endpoints.KeyCall, def.KeyCall}, {&cfg.Endpoints.KeyLive, def.KeyLive},
+		{&cfg.Endpoints.GeminiLive, def.GeminiLive},
 	} {
 		if *p.got == "" {
 			*p.got = p.def
@@ -269,6 +291,33 @@ func (s *Service) Settings() Settings {
 
 // SaveSettings writes the settings.
 func (s *Service) SaveSettings(st Settings) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if st.Provider != "" && Voices[st.Provider] == nil {
+		return &Error{Code: CodeBadRequest, Status: http.StatusBadRequest, Detail: "unknown voice provider"}
+	}
+	old := s.Settings()
+	if st.Wake == nil {
+		st.Wake = old.Wake
+	}
+	st.Selections = old.Selections
+	if st.Provider != "" {
+		st.Subscription = st.Provider == RouteSubscription
+		if old.Provider != st.Provider {
+			// A full save from the settings page can still carry the outgoing provider's voice.
+			if st.Selections == nil {
+				st.Selections = make(map[string]selection)
+			}
+			for r, voices := range Voices {
+				if slices.Contains(voices, old.Voice) {
+					st.Selections[r] = selection{old.Voice, old.Model}
+				}
+			}
+			last := st.Selections[st.Provider]
+			st.Voice = pick(st.Voice, last.Voice, Voices[st.Provider])
+			st.Model = pick(st.Model, last.Model, s.modelsOf(st.Provider))
+		}
+	}
 	raw, _ := json.Marshal(st)
 	if err := os.MkdirAll(s.cfg.Dir, 0o700); err != nil {
 		return &Error{Code: CodeStore, Status: http.StatusInternalServerError, Detail: err.Error()}
@@ -298,13 +347,23 @@ func (s *Service) key() (string, bool) {
 	return k, ok && k != ""
 }
 
-// route is the route a call takes now: the subscription one when it is on and Codex is signed in, else the key one
-// when the machine keeps a key.
-func route(st Settings, signed, hasKey bool) string {
-	if st.Subscription && signed {
+func (s *Service) geminiKey() (string, bool) {
+	if s.cfg.GeminiKey == nil {
+		return "", false
+	}
+	k, ok := s.cfg.GeminiKey()
+	return k, ok && k != ""
+}
+
+// Only installations without an explicit provider retain the automatic OpenAI fallback.
+func route(st Settings, signed, hasKey, hasGeminiKey bool) string {
+	if st.Provider == RouteGemini && hasGeminiKey {
+		return RouteGemini
+	}
+	if (st.Provider == RouteSubscription || st.Provider == "" && st.Subscription) && signed {
 		return RouteSubscription
 	}
-	if hasKey {
+	if (st.Provider == RouteKey || st.Provider == "") && hasKey {
 		return RouteKey
 	}
 	return ""
@@ -327,13 +386,18 @@ func (s *Service) State() State {
 	st := s.Settings()
 	_, signed := s.token()
 	_, hasKey := s.key()
-	r := route(st, signed, hasKey)
+	_, hasGeminiKey := s.geminiKey()
+	r := route(st, signed, hasKey, hasGeminiKey)
 	view := r
+	if view == "" && Voices[st.Provider] != nil {
+		view = st.Provider
+	}
 	if view == "" {
 		view = RouteSubscription
 	}
 	models := s.modelsOf(view)
 	return State{
+		Provider: st.Provider, HasGeminiKey: hasGeminiKey,
 		Subscription: st.Subscription, SignedIn: signed, HasKey: hasKey, Route: r, Ready: r != "",
 		Voice: pick("", st.Voice, Voices[view]), Voices: Voices[view],
 		Model: pick("", st.Model, models), Models: models,
@@ -348,10 +412,12 @@ func (s *Service) State() State {
 
 // CallInput is what the page brings to start a call.
 type CallInput struct {
-	SDP   string `json:"sdp"`
-	Mode  string `json:"mode"`
-	Voice string `json:"voice"`
-	Model string `json:"model"`
+	// Provider pins the destination the page showed before opening the microphone.
+	Provider string `json:"provider,omitempty"`
+	SDP      string `json:"sdp"`
+	Mode     string `json:"mode"`
+	Voice    string `json:"voice"`
+	Model    string `json:"model"`
 	// Context is a few lines about where the voice was opened (the chat's title, the open design), for the voice to
 	// know what "this" means.
 	Context string `json:"context"`
@@ -368,13 +434,13 @@ type CallInput struct {
 	Relay bool `json:"relay"`
 }
 
-// Started is the answer to a call: the page applies the SDP to its peer connection.
+// Started tells the page to apply the answer SDP or join the audio socket.
 type Started struct {
 	ID    string `json:"id"`
 	SDP   string `json:"sdp"`
 	Route string `json:"route"`
 	Model string `json:"model"`
-	// Relay: the machine holds the peer connection; SDP is empty, the page joins calls/<id>/audio.
+	// Relay: SDP is empty, the page joins calls/<id>/audio (PCM for Gemini, Opus for OpenAI).
 	Relay bool `json:"relay,omitempty"`
 }
 
@@ -382,26 +448,33 @@ var callIDRe = regexp.MustCompile(`^(rtc_[A-Za-z0-9_-]+|[0-9a-fA-F]{8}-[0-9a-fA-
 
 const maxSDP = 48 << 10
 
-// Start makes the call with the page's offer and joins its control socket.
+// Start uses the saved provider. The page can detect a stale selection, never redirect a call.
 func (s *Service) Start(ctx context.Context, in CallInput) (*Started, error) {
 	st := s.Settings()
 	tok, signed := s.token()
 	key, hasKey := s.key()
-	r := route(st, signed, hasKey)
+	gemini, hasGemini := s.geminiKey()
+	r := route(st, signed, hasKey, hasGemini)
 	switch {
+	case st.Provider == RouteGemini && !hasGemini:
+		return nil, &Error{Code: CodeGeminiKey, Status: http.StatusConflict, Detail: "missing Gemini API key"}
 	case r == "" && st.Subscription:
-		return nil, &Error{Code: CodeNoLogin, Status: http.StatusConflict, Detail: "no Codex sign-in with ChatGPT and no OpenAI key"}
+		return nil, &Error{Code: CodeNoLogin, Status: http.StatusConflict, Detail: "no Codex sign-in with ChatGPT"}
 	case r == "":
-		return nil, &Error{Code: CodeOff, Status: http.StatusConflict, Detail: "the subscription route is off and there is no OpenAI key"}
+		return nil, &Error{Code: CodeOff, Status: http.StatusConflict, Detail: "no voice provider available"}
+	case in.Provider != r && (in.Provider != "" || r == RouteGemini):
+		return nil, &Error{Code: CodeProviderChanged, Status: http.StatusConflict, Detail: "reload the voice settings"}
+	case r == RouteGemini && (!in.Relay || in.SDP != ""):
+		return nil, &Error{Code: CodeBadRequest, Status: http.StatusBadRequest, Detail: "Gemini requires the PCM relay"}
 	}
 	var rl *relay
-	if in.Relay {
+	note := func(string, string) {}
+	if in.Relay && s.cfg.Relayed != nil {
+		scope := context.WithoutCancel(ctx)
+		note = func(level, text string) { s.cfg.Relayed(scope, level, text) }
+	}
+	if in.Relay && r != RouteGemini {
 		var err error
-		var note func(level, text string)
-		if s.cfg.Relayed != nil {
-			scope := context.WithoutCancel(ctx)
-			note = func(level, text string) { s.cfg.Relayed(scope, level, text) }
-		}
 		if rl, err = newRelay(note); err == nil {
 			in.SDP, err = rl.offer(ctx)
 		}
@@ -417,7 +490,7 @@ func (s *Service) Start(ctx context.Context, in CallInput) (*Started, error) {
 			}
 		}()
 	}
-	if !strings.HasPrefix(in.SDP, "v=0") || len(in.SDP) > maxSDP {
+	if r != RouteGemini && (!strings.HasPrefix(in.SDP, "v=0") || len(in.SDP) > maxSDP) {
 		return nil, &Error{Code: CodeBadRequest, Status: http.StatusBadRequest, Detail: "bad offer"}
 	}
 	voice := pick(in.Voice, st.Voice, Voices[r])
@@ -440,6 +513,13 @@ func (s *Service) Start(ctx context.Context, in CallInput) (*Started, error) {
 	}
 	if s.cfg.Primed != nil {
 		s.cfg.Primed(r, primer.Sizes())
+	}
+	if r != RouteSubscription && !primer.Empty() {
+		instructions += "\n\n" + primer.Text()
+	}
+	if r == RouteGemini {
+		setup := geminiSetup(model, voice, mode, instructions, st.NoBarge)
+		return s.startGemini(ctx, gemini, mode, model, in.Conv, setup, note)
 	}
 	var (
 		proto protocol
@@ -468,9 +548,6 @@ func (s *Service) Start(ctx context.Context, in CallInput) (*Started, error) {
 		}
 		proto = &subscriptionWire{tok: tok, session: session, live: s.cfg.Endpoints.Live}
 	} else {
-		if !primer.Empty() {
-			instructions += "\n\n" + primer.Text()
-		}
 		ks := keySession(model, voice, mode, instructions)
 		if strings.HasPrefix(model, "gpt-realtime-2") {
 			ks["reasoning"] = map[string]any{"effort": reasoningOf[style.Effort]}
@@ -502,26 +579,36 @@ func (s *Service) Start(ctx context.Context, in CallInput) (*Started, error) {
 	}
 	c := &Call{id: id, mode: mode, route: r, model: model, proto: proto, handoff: s.cfg.Handoff, started: time.Now(),
 		wake: make(chan struct{}), relay: rl}
-	c.ctx, c.cancel = context.WithTimeout(context.Background(), maxCall)
-	s.mu.Lock()
-	for _, old := range s.calls {
-		old.end("replaced")
-	}
-	s.calls = map[string]*Call{id: c}
-	s.mu.Unlock()
-	if s.cfg.Live != nil && in.Conv != "" {
-		conv, live := in.Conv, s.cfg.Live
-		live(conv, true)
-		c.mu.Lock()
-		c.over = func() { live(conv, false) }
-		c.mu.Unlock()
-	}
-	go c.run(s)
+	s.keep(c, in.Conv)
+	go c.run(s, proto)
 	if rl != nil {
 		rl = nil // the call keeps it now
 		return &Started{ID: id, Route: r, Model: model, Relay: true}, nil
 	}
 	return &Started{ID: id, SDP: string(raw), Route: r, Model: model}, nil
+}
+
+// keep replaces the previous call and activates the same permission guard for every provider.
+func (s *Service) keep(c *Call, conv string) {
+	c.ctx, c.cancel = context.WithTimeout(context.Background(), maxCall)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, old := range s.calls {
+		old.end("replaced")
+	}
+	if live := s.cfg.Live; live != nil && conv != "" {
+		live(conv, true)
+		c.over = func() { live(conv, false) }
+	}
+	s.calls = map[string]*Call{c.id: c}
+}
+
+func (s *Service) forget(c *Call) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.calls[c.id] == c {
+		delete(s.calls, c.id)
+	}
 }
 
 func setHeaders(h http.Header, tok Token, session string) {
@@ -562,12 +649,9 @@ func (s *Service) Call(id string) (*Call, error) {
 
 // Hang ends a call's control socket; the page closes the peer connection itself.
 func (s *Service) Hang(id string) {
-	s.mu.Lock()
-	c := s.calls[id]
-	delete(s.calls, id)
-	s.mu.Unlock()
-	if c != nil {
+	if c, err := s.Call(id); err == nil {
 		c.end("hung up")
+		s.forget(c)
 	}
 }
 
@@ -593,7 +677,7 @@ type Call struct {
 	mode    string
 	route   string
 	model   string
-	proto   protocol
+	proto   dialogue
 	handoff func(step, mode, task, text string)
 	over    func() // the call's chat is told it ended
 	started time.Time
@@ -602,10 +686,11 @@ type Call struct {
 
 	mu     sync.Mutex
 	events []Event
+	seq    int // absolute event number, including evicted transcript fragments
 	wake   chan struct{}
 	conn   *websocket.Conn
 	done   bool
-	// relay is the machine's peer connection when the call's sound goes over the machine (relay.go).
+	// relay carries the sound when the call goes over the machine (relay.go).
 	relay *relay
 	queue [][]byte // frames written before the socket joined
 }
@@ -614,18 +699,26 @@ type Call struct {
 func (c *Call) ID() string { return c.id }
 
 func (c *Call) push(e Event) {
+	c.mu.Lock()
+	if c.done {
+		c.mu.Unlock()
+		return
+	}
+	c.pushLocked(e)
+	c.mu.Unlock()
 	if e.Type == "task" && c.handoff != nil {
 		c.handoff("task", c.mode, e.ID, e.Text)
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.done && e.Type != "ended" {
-		return
+}
+
+func (c *Call) pushLocked(e Event) {
+	c.seq++
+	e.Seq = c.seq
+	// Streamed transcript deltas can fill the replay buffer long before the call ends.
+	if len(c.events) == maxEvents {
+		c.events = c.events[1:]
 	}
-	e.Seq = len(c.events) + 1
-	if len(c.events) < maxEvents || e.Type == "ended" {
-		c.events = append(c.events, e)
-	}
+	c.events = append(c.events, e)
 	close(c.wake)
 	c.wake = make(chan struct{})
 }
@@ -635,8 +728,10 @@ func (c *Call) Events(since int) ([]Event, <-chan struct{}, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	var out []Event
-	if since < len(c.events) {
-		out = append(out, c.events[since:]...)
+	if since < c.seq {
+		dropped := c.seq - len(c.events)
+		from := max(since, dropped) - dropped
+		out = append(out, c.events[from:]...)
 	}
 	return out, c.wake, c.done
 }
@@ -648,18 +743,16 @@ func (c *Call) end(why string) {
 		return
 	}
 	conn := c.conn
-	c.mu.Unlock()
-	c.push(Event{Type: "ended", Message: why})
-	c.mu.Lock()
+	c.pushLocked(Event{Type: "ended", Message: why})
 	c.done = true
-	over := c.over
+	// A replacement may reuse this chat. Clear its old guard before keep can mark the new call live.
+	if c.over != nil {
+		c.over()
+	}
 	c.mu.Unlock()
 	c.cancel()
 	if c.relay != nil {
 		c.relay.close()
-	}
-	if over != nil {
-		over()
 	}
 	if conn != nil {
 		_ = conn.Close(websocket.StatusNormalClosure, "")
@@ -667,18 +760,13 @@ func (c *Call) end(why string) {
 }
 
 // run joins the control socket and relays it until the call ends; it rejoins a dropped socket.
-func (c *Call) run(s *Service) {
-	defer func() {
-		s.mu.Lock()
-		if s.calls[c.id] == c {
-			delete(s.calls, c.id)
-		}
-		s.mu.Unlock()
-	}()
-	u := c.proto.liveURL(c.id)
+func (c *Call) run(s *Service, proto protocol) {
+	defer s.forget(c)
+	defer c.end("call over")
+	u := proto.liveURL(c.id)
 	backoff := 200 * time.Millisecond
 	for attempt := 0; c.ctx.Err() == nil; attempt++ {
-		conn, status, err := c.dial(u)
+		conn, status, err := c.dial(u, proto.headers())
 		if err != nil {
 			if status == http.StatusGone || status == http.StatusNotFound && attempt >= 3 {
 				c.end("call ended")
@@ -711,7 +799,7 @@ func (c *Call) run(s *Service) {
 		for _, f := range queue {
 			_ = conn.Write(c.ctx, websocket.MessageText, f)
 		}
-		err = c.read(conn)
+		err = c.read(conn, proto)
 		c.mu.Lock()
 		c.conn = nil
 		c.mu.Unlock()
@@ -727,11 +815,9 @@ func (c *Call) run(s *Service) {
 			attempt = 0
 		}
 	}
-	c.end("call over")
 }
 
-func (c *Call) dial(u string) (*websocket.Conn, int, error) {
-	h := c.proto.headers()
+func (c *Call) dial(u string, h http.Header) (*websocket.Conn, int, error) {
 	ctx, cancel := context.WithTimeout(c.ctx, 15*time.Second)
 	defer cancel()
 	conn, resp, err := websocket.Dial(ctx, u, &websocket.DialOptions{HTTPHeader: h})
@@ -746,7 +832,7 @@ func (c *Call) dial(u string) (*websocket.Conn, int, error) {
 	return conn, status, nil
 }
 
-func (c *Call) read(conn *websocket.Conn) error {
+func (c *Call) read(conn *websocket.Conn, proto protocol) error {
 	for {
 		typ, raw, err := conn.Read(c.ctx)
 		if err != nil {
@@ -755,7 +841,7 @@ func (c *Call) read(conn *websocket.Conn) error {
 		if typ != websocket.MessageText {
 			continue
 		}
-		evs, replies := c.proto.parse(raw)
+		evs, replies := proto.parse(raw)
 		for _, e := range evs {
 			c.push(e)
 		}
@@ -866,6 +952,9 @@ func (c *Call) send(frames [][]byte) error {
 	c.mu.Unlock()
 	for _, f := range frames {
 		if err := conn.Write(c.ctx, websocket.MessageText, f); err != nil {
+			if c.route == RouteGemini {
+				return geminiError(0, err)
+			}
 			return &Error{Code: CodeUnreached, Status: http.StatusBadGateway, Detail: scrub(err.Error())}
 		}
 	}

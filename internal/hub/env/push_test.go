@@ -20,7 +20,8 @@ type fakeLink struct {
 	status string // the status every item is reported with
 }
 
-func (f *fakeLink) Online() []string { return []string{f.id} }
+func (f *fakeLink) OnlineHere() []string { return []string{f.id} }
+func (f *fakeLink) Online() []string     { return []string{f.id} }
 
 func (f *fakeLink) DoInto(_ context.Context, machineID, op string, params, out any, _ time.Duration) error {
 	f.mu.Lock()

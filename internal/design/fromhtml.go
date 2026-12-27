@@ -10,9 +10,6 @@ import (
 	"golang.org/x/net/html/atom"
 )
 
-// FromHTMLMax is how long a mockup of a chat's feed may be to become a board.
-const FromHTMLMax = 200 << 10
-
 // MockupKey names a mockup by its source: the same HTML of the same chat is the same board.
 func MockupKey(conv, src string) string {
 	sum := sha256.Sum256([]byte(conv + "\x00" + src))

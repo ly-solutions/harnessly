@@ -37,8 +37,9 @@ export type TDeckHostMessage =
   /** The host draws its own bars: the library's boards bar and tweaks inside the board stay hidden. */
   | { type: 'tk:tweaks-host'; on: true; open: false }
   /** The board is on screen (it follows its files live) or kept loaded out of sight (no stream, no polling: a browser
-   *  has six connections to a host over HTTP/1.1, and a stream per kept slide would take them all). */
-  | { type: 'tk:deck-live'; on: boolean }
+   *  has six connections to a host over HTTP/1.1, and a stream per kept slide would take them all).
+   *  A paused recording still follows files, but holds its slide's clock and videos. */
+  | { type: 'tk:deck-live'; on: boolean; paused?: boolean }
   /** Arms live component picking & highlighting inside the slide iframe while commenting. */
   | { type: 'tk:pick'; on: boolean };
 
@@ -59,6 +60,14 @@ export interface IDeckGen {
   prompt: string;
   job: string;
 }
+
+// A truncated id could identify another element. Reject it instead of clipping it.
+export const validTextKey = (key: unknown): key is string | undefined =>
+  key === undefined ||
+  (typeof key === 'string' &&
+    key.length <= 259 &&
+    ((key.startsWith('id:') && !!key.slice(3).trim() && !key.includes('{{')) ||
+      /^slot:[^:]+:[1-9][0-9]*(?::[0-9]{1,9})?$/.test(key)));
 
 /** Board → host, as read. */
 export type TDeckBoardMessage =
@@ -97,7 +106,7 @@ export type TDeckBoardMessage =
     }
   | { k: 'deselect' }
   /** `html` is already limited by the board to b strong i em u s br and text; it is limited again here. */
-  | { k: 'text'; tpl: number; was: string; html: string }
+  | { k: 'text'; tpl: number; textKey?: string; was: string; html: string }
   /** The person tried to edit interpolated text. */
   | { k: 'dynamic'; tpl: number }
   | {
@@ -240,8 +249,15 @@ export const readDeckMessage = (data: unknown): TDeckBoardMessage | null => {
     case 'tk:deck-deselect':
       return { k: 'deselect' };
     case 'tk:deck-text':
-      if (tpl === null || typeof m.was !== 'string' || typeof m.html !== 'string') return null;
-      return { k: 'text', tpl, was: m.was.slice(0, HTML_MAX), html: cleanDeckHtml(m.html) };
+      if (tpl === null || typeof m.was !== 'string' || typeof m.html !== 'string' || !validTextKey(m.textKey))
+        return null;
+      return {
+        k: 'text',
+        tpl,
+        ...(m.textKey ? { textKey: m.textKey } : {}),
+        was: m.was.slice(0, HTML_MAX),
+        html: cleanDeckHtml(m.html),
+      };
     case 'tk:deck-dynamic':
       return tpl === null ? null : { k: 'dynamic', tpl };
     case 'tk:deck-drag': {

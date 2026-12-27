@@ -287,13 +287,13 @@ func TestFederatedSearchNeedsStopAndSameAs(t *testing.T) {
 		t.Fatal(err)
 	}
 	var asked []string
-	s.SetSourceSearcher(func(_ context.Context, _ string, src Source, q string, _, _ int64) ([]SearchHit, error) {
+	s.sourceSearcher = func(_ context.Context, _ string, src Source, q string, _, _ int64) ([]SearchHit, error) {
 		asked = append(asked, src.ID)
 		if src.ID == channel.ID && strings.Contains(q, "экзамен") {
 			return []SearchHit{{Ref: "tg:-1001/77", Title: "Экзамен по матану 15.01 в 10:00", Link: "https://t.me/c/1001/77"}}, nil
 		}
 		return nil, nil
-	})
+	}
 	req := SearchRequest{Query: "экзамен матан", About: "case:" + study.ID, Need: []string{"дата экзамена"}, Scope: ScopeAuto, RunID: "run-s"}
 	res, err := s.FederatedSearch(ctx, "u1", req)
 	if err != nil {

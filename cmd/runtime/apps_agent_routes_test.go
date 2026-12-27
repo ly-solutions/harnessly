@@ -71,7 +71,6 @@ func TestAgentTokenIsConfinedToItsList(t *testing.T) {
 		{"POST", "/api/cli/tabs/t1/browser/eval", false},
 		{"POST", "/api/tmux/send-input", false},
 		{"GET", "/api/tmux/capture", false},
-		{"POST", "/api/layout/pane/p/tabs", false},
 		{"POST", "/api/workspace", false},
 		{"POST", "/api/cli/peers/send", false},
 		{"POST", "/api/cli/vault", false},

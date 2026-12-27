@@ -19,18 +19,6 @@ export const accessSummary = (d: MachineDetail): string => {
   return 'Только владелец';
 };
 
-/** The names shown under the rule: the owner, the picked people, a few of the team with «+N», or everyone. */
-export const accessNames = (d: MachineDetail): string[] => {
-  const { machine: m, access, audience, candidates } = d;
-  if (access.mode === 'owner') return [m.ownerName ?? 'Владелец'];
-  if (access.mode === 'pick')
-    return access.people.map((p) => (p.level === 'view' ? `${p.name} · смотрит` : p.name));
-  if (access.mode === 'tenant') return ['Все', peopleWord(audience.tenant)];
-  const head = candidates.slice(0, 3).map((p) => p.name);
-  const rest = (audience.team ?? head.length) - head.length;
-  return rest > 0 ? [...head, `+${rest}`] : head;
-};
-
 interface ModeOption {
   id: AccessMode;
   label: string;

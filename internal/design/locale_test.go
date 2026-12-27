@@ -1,6 +1,7 @@
 package design
 
 import (
+	"encoding/json"
 	"os"
 	"regexp"
 	"strings"
@@ -129,7 +130,7 @@ func TestEmbeddedTextsFollowTheLocale(t *testing.T) {
 	l := New(Config{Texts: Texts{CLI: "acme-cli", Host: "acme.example", Tag: "acme", KitGlobal: "AcmeKit", SharedDir: "/srv/shared"}})
 	t.Setenv("RUNTIME_LOCALE", "en")
 	guide, script, css := l.Guide(), l.clientScript(), l.text("library.css")
-	mustContain(t, "English guide", guide, "<!-- acme-library-guide v18 -->", "# Sinopia Studio projects: how to edit them",
+	mustContain(t, "English guide", guide, "<!-- acme-library-guide v19 -->", "# Sinopia Studio projects: how to edit them",
 		"`acme-cli design claim <id>", "`window.AcmeKit`", "(on acme.example it is `/srv/shared`)")
 	if cyrillic.MatchString(guide) {
 		t.Errorf("the English guide has Russian text: %s", cyrillic.FindString(guide))
@@ -141,8 +142,8 @@ func TestEmbeddedTextsFollowTheLocale(t *testing.T) {
 	}
 	t.Setenv("RUNTIME_LOCALE", "ru")
 	ruGuide, ruScript := l.Guide(), l.clientScript()
-	mustContain(t, "Russian guide", ruGuide, "<!-- acme-library-guide v18 -->", "# Макеты Sinopia Studio: как их править")
-	mustContain(t, "Russian client script", ruScript, "'Ошибка скрипта'", "'Найти доску'", "'Десктоп'", "'Телефон'")
+	mustContain(t, "Russian guide", ruGuide, "<!-- acme-library-guide v19 -->", "# Макеты Sinopia Studio: как их править")
+	mustContain(t, "Russian client script", ruScript, `"Script error": "Ошибка скрипта"`, `"Find a board": "Найти доску"`, `"Phone": "Телефон"`)
 	if l.text("library.css") != css {
 		t.Error("the stylesheet differs between languages")
 	}
@@ -150,5 +151,34 @@ func TestEmbeddedTextsFollowTheLocale(t *testing.T) {
 	t.Setenv("RUNTIME_LOCALE", "en")
 	if l.Guide() != guide {
 		t.Error("the English guide changed after the language was switched back")
+	}
+}
+
+// Every word the board script marks for translation has its Russian, and the table holds nothing the script lost.
+func TestClientScriptTexts(t *testing.T) {
+	script, err := textFiles.ReadFile("texts/client.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	table, err := textFiles.ReadFile("texts/client.ru.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ru map[string]string
+	if err := json.Unmarshal(table, &ru); err != nil {
+		t.Fatal(err)
+	}
+	used := map[string]bool{}
+	for _, m := range regexp.MustCompile(`\bT\('((?:\\.|[^'\\])*)'\)`).FindAllStringSubmatch(string(script), -1) {
+		text := strings.ReplaceAll(m[1], `\'`, "'")
+		used[text] = true
+		if ru[text] == "" {
+			t.Errorf("no Russian for %q", text)
+		}
+	}
+	for text := range ru {
+		if !used[text] {
+			t.Errorf("client.ru.json holds %q, which the script does not use", text)
+		}
 	}
 }

@@ -1,5 +1,5 @@
 // Command relchannel decides whether a published release may become the stable one and writes the stable pointer
-// (internal/updatecheck, docs/update-channels.md). It reads files and writes a file: fetching the release and putting
+// (internal/updatecheck, docs/self-host/update-channels.md). It reads files and writes a file: fetching the release and putting
 // the pointer in place is the promote-stable workflow's.
 //
 //	relchannel promote -release release.json [-current stable.json] [-window 168h] [-allow-older] [-now RFC3339] -out stable.json

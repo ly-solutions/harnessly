@@ -150,31 +150,6 @@ func (s *Store) clearLayoutCache(wsID string) {
 	s.cacheMu.Unlock()
 }
 
-// RemoveLayout deletes a workspace's layout folder (in the cluster first when it owns the state) and tells the
-// reconciler and the pages.
-func (s *Store) RemoveLayout(wsID string) error {
-	if !ValidWorkspaceID(wsID) {
-		return notFound("Workspace not found")
-	}
-	m := s.layoutLock(wsID)
-	m.Lock()
-	defer m.Unlock()
-	return s.removeLayout(wsID)
-}
-
-func (s *Store) removeLayout(wsID string) error {
-	if s.owned() {
-		s.commit(layoutName(wsID), float64(0), nil)
-	}
-	err := os.RemoveAll(s.layoutDir(wsID))
-	s.clearLayoutCache(wsID)
-	if s.cfg.Reconciler != nil {
-		s.cfg.Reconciler.RemoveWorkspaceTabs(wsID)
-	}
-	s.broadcastLayout(wsID)
-	return err
-}
-
 // LayoutChangedByCluster: the cluster wrote this layout; the next write starts from it, and the reconciler and the
 // pages follow it.
 func (s *Store) LayoutChangedByCluster(wsID string) {

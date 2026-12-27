@@ -28,6 +28,7 @@ import {
 import type { MachineId } from '@/next/protocol/v2';
 import { setVoicePrefs, useVoicePrefs } from '@/next/stores/voice';
 import { toast } from '@/next/ui/toast';
+import { writeClipboard } from '@/next/core/clipboard';
 
 /** While the model is being downloaded the state is asked again this often. */
 const PREPARING_POLL_MS = 2_000;
@@ -121,7 +122,7 @@ export const VoicePage = ({ machine }: { machine: MachineId }) => {
 
   const onCopyInstall = () => {
     if (!engine) return;
-    void navigator.clipboard?.writeText(engine.install).then(
+    void writeClipboard(engine.install).then(
       () => toast(t('next.settings.voice.copied')),
       () => toast(t('next.shellData.noClipboard'), { tone: 'error' }),
     );

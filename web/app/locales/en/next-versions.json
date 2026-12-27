@@ -21,15 +21,6 @@
   "next.versions.onDraft": "Showing the draft of the kit {kit}",
   "next.versions.openDraft": "Open draft",
   "next.versions.backTo": "Back to {version}",
-  "next.versions.hasVersion": "Version {version} is out",
-  "next.versions.files": {
-    "one": "{n} file of the kit changed",
-    "other": "{n} files of the kit changed"
-  },
-  "next.versions.preview": "See the design on the new version",
-  "next.versions.stay": "Stay",
-  "next.versions.update": "Update",
-  "next.versions.editInKit": "Edit in kit",
   "next.versions.nameHint": "Version name",
   "next.versions.save": "Save version",
   "next.versions.open": "Open",

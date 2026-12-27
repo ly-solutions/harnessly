@@ -1290,7 +1290,7 @@ export class AppBridge {
             : {}),
           ...(p.extraScopes === true ? { extraScopes: true } : {}),
           ...(p.access === undefined ? {} : { access: p.access }),
-          ...(typeof p.why === 'string' && p.why.trim() !== '' ? { why: p.why.trim().slice(300) } : {}),
+          ...(typeof p.why === 'string' && p.why.trim() !== '' ? { why: p.why.trim().slice(0, 300) } : {}),
         });
       case 'harnessly/agents.run':
         return this.need('agentsRun')({

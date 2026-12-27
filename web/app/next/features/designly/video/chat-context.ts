@@ -4,8 +4,6 @@
 import { clockTenths } from '@/next/features/designly/video/comments-model';
 import type { IVideoScene, TVideoFormat } from '@/next/features/designly/video/types';
 
-export const VIDEO_CTX_ID = 'video-context';
-
 const MAX_LINE = 200;
 const MAX_HTML = 300;
 const MAX_COMMENT = 4000;

@@ -19,25 +19,19 @@ import (
 func (s *Service) Mount(mux *http.ServeMux) {
 	s.mountReplay(mux)
 	s.mountCases(mux)
-	s.mountGraph(mux)
 	mux.Handle("POST /api/dot/sources/{id}", s.d.Require(s.withGate(s.handleSourceAction)))
 	mux.Handle("GET /api/dot/state", s.d.Require(s.withGate(s.handleState)))
 	mux.Handle("POST /api/dot/read", s.d.Require(s.withGate(s.handleMarkRead)))
 	mux.Handle("POST /api/dot/messages", s.d.Require(s.withGate(s.handlePostMessage)))
 	mux.Handle("POST /api/dot/messages/{id}/open", s.d.Require(s.withGate(s.handleOpenMessage)))
 	mux.Handle("PATCH /api/dot/messages/{id}", s.d.Require(s.withGate(s.handlePinMessage)))
-	mux.Handle("GET /api/dot/messages/{id}/thread", s.d.Require(s.withGate(s.handleReadThread)))
-	mux.Handle("POST /api/dot/messages/{id}/thread", s.d.Require(s.withGate(s.handleWriteThread)))
 	mux.Handle("POST /api/dot/messages/{id}/thread/conversation", s.d.Require(s.withGate(s.handleOpenThreadConversation)))
 	mux.Handle("POST /api/dot/messages/{id}/thread/summary", s.d.Require(s.withGate(s.handlePublishThreadSummary)))
 	mux.Handle("POST /api/dot/messages/{id}/watch-choice", s.d.Require(s.withGate(s.handleWatchChoice)))
-	mux.Handle("POST /api/dot/messages/{id}/draft", s.d.Require(s.withGate(s.handleRewriteDraft)))
-	mux.Handle("GET /api/dot/messages/{id}/draft/{run}", s.d.Require(s.withGate(s.handleDraftRewriteState)))
 	mux.Handle("POST /api/dot/messages/{id}/action", s.d.Require(s.withGate(s.handleMessageAction)))
 	mux.Handle("POST /api/dot/messages/{id}/prepared-action/confirm", s.d.Require(s.withGate(s.handleConfirmPreparedAction)))
 	mux.Handle("POST /api/dot/messages/{id}/feedback", s.d.Require(s.withGate(s.handleFeedback)))
 	mux.Handle("DELETE /api/dot/messages/{id}/feedback", s.d.Require(s.withGate(s.handleFeedback)))
-	mux.Handle("GET /api/dot/messages/{id}/tags", s.d.Require(s.withGate(s.handleListCardTags)))
 	mux.Handle("POST /api/dot/messages/{id}/tags", s.d.Require(s.withGate(s.handleAddCardTag)))
 	mux.Handle("DELETE /api/dot/messages/{id}/tags/{tag}", s.d.Require(s.withGate(s.handleRemoveCardTag)))
 	mux.Handle("GET /api/dot/profile", s.d.Require(s.withGate(s.handleGetProfile)))
@@ -46,24 +40,15 @@ func (s *Service) Mount(mux *http.ServeMux) {
 	mux.Handle("GET /api/dot/profile/onboarding-prompt", s.d.Require(s.withGate(s.handleOnboardingPrompt)))
 	mux.Handle("GET /api/dot/model-chains", s.d.Require(s.withGate(s.handleGetModelChains)))
 	mux.Handle("PUT /api/dot/model-chains", s.d.Require(s.withGate(s.handlePutModelChains)))
-	mux.Handle("GET /api/dot/routine-styles", s.d.Require(s.withGate(s.handleListRoutineStyles)))
-	mux.Handle("GET /api/dot/runs/{id}/evidence", s.d.Require(s.withGate(s.handleListRunEvidence)))
-	mux.Handle("POST /api/dot/watchers/{id}/schedule", s.d.Require(s.withGate(s.handleUpdateWatcherSchedule)))
 	mux.Handle("POST /api/dot/watch", s.d.Require(s.withGate(s.handleCreateWatch)))
 	mux.Handle("PATCH /api/dot/watch/{id}", s.d.Require(s.withGate(s.handleUpdateWatch)))
 	mux.Handle("DELETE /api/dot/watch/{id}", s.d.Require(s.withGate(s.handleDeleteWatch)))
-	mux.Handle("POST /api/dot/watch/{id}/version", s.d.Require(s.withGate(s.handleWatchVersion)))
-	mux.Handle("POST /api/dot/watch/{id}/links", s.d.Require(s.withGate(s.handleAddLink)))
-	s.mountWatchers(mux)
 	mux.Handle("GET /api/dot/rules", s.d.Require(s.withGate(s.handleListRules)))
 	mux.Handle("POST /api/dot/rules", s.d.Require(s.withGate(s.handleCreateRule)))
 	mux.Handle("PATCH /api/dot/rules/settings", s.d.Require(s.withGate(s.handleUpdateRuleSettings)))
 	mux.Handle("PATCH /api/dot/rules/{id}", s.d.Require(s.withGate(s.handleUpdateRule)))
 	mux.Handle("DELETE /api/dot/rules/{id}", s.d.Require(s.withGate(s.handleDeleteRule)))
 	mux.Handle("POST /api/dot/pause", s.d.Require(s.withGate(s.handlePause)))
-	mux.Handle("POST /api/dot/ingest", s.d.Require(s.withGate(s.handleIngest)))
-	// Worker callback authenticates via its one-time per-run resultToken hash.
-	mux.Handle("POST /api/dot/worker/report", httpx.Handler(s.handleWorkerReport))
 }
 
 func (s *Service) withGate(fn func(http.ResponseWriter, *http.Request, *auth.Principal) error) func(http.ResponseWriter, *http.Request, *auth.Principal) error {
@@ -217,7 +202,7 @@ func (s *Service) handlePostMessage(w http.ResponseWriter, r *http.Request, p *a
 		return nil
 	}
 	// Deterministically link any mentioned issue/MR/board to an existing active case (never silently creates a case).
-	_, _ = s.AutoLinkText(ctx, p.User.ID, RefChat, "dot:"+userMsg.ID, "Чат с Метисом", text, text)
+	s.noted(s.AutoLinkText(ctx, p.User.ID, RefChat, "dot:"+userMsg.ID, "Чат с Метисом", text, text))
 
 	// Include recent chat history plus recent direct user<->Metis exchanges so noisy feed cards never push the
 	// person's own earlier messages out of conversational context.
@@ -342,19 +327,6 @@ func (s *Service) handleDeleteWatch(w http.ResponseWriter, r *http.Request, p *a
 	return nil
 }
 
-func (s *Service) handleAddLink(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
-	var in ItemLink
-	if err := readJSON(r, &in); err != nil {
-		return err
-	}
-	ln, err := s.AddItemLink(r.Context(), p.User.ID, r.PathValue("id"), in)
-	if err != nil {
-		return err
-	}
-	httpx.WriteJSON(w, http.StatusCreated, ln)
-	return nil
-}
-
 func (s *Service) handlePause(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
 	var in struct {
 		Paused bool `json:"paused"`
@@ -366,53 +338,6 @@ func (s *Service) handlePause(w http.ResponseWriter, r *http.Request, p *auth.Pr
 		return err
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"paused": in.Paused})
-	return nil
-}
-
-func (s *Service) handleIngest(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
-	var ev DeltaEvent
-	if err := readJSON(r, &ev); err != nil {
-		return err
-	}
-	dec, run, err := s.IngestDelta(r.Context(), p.User.ID, ev)
-	if err != nil {
-		return err
-	}
-	resp := map[string]any{"decision": dec}
-	if run != nil {
-		resp["run"] = run
-	}
-	httpx.WriteJSON(w, http.StatusOK, resp)
-	return nil
-}
-
-func (s *Service) handleWorkerReport(w http.ResponseWriter, r *http.Request) error {
-	var rep WorkerReport
-	if err := readJSON(r, &rep); err != nil {
-		return err
-	}
-	msg, err := s.HandleReport(r.Context(), rep)
-	if err != nil {
-		return err
-	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "message": msg})
-	return nil
-}
-
-func (s *Service) handleWatchVersion(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
-	var in struct {
-		Version int64 `json:"version"`
-	}
-	if err := readJSON(r, &in); err != nil {
-		return err
-	}
-	if in.Version < 1 {
-		return httpx.Invalid("version", "Укажите номер версии")
-	}
-	if err := s.rollbackWatch(r.Context(), p.User.ID, r.PathValue("id"), in.Version); err != nil {
-		return err
-	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]int64{"version": in.Version})
 	return nil
 }
 

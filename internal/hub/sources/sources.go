@@ -269,6 +269,9 @@ func (s *Service) syncMachines(ctx context.Context, query string, arg string) {
 		}
 	}
 	rows.Close()
+	if rows.Err() != nil {
+		return
+	}
 	for _, id := range ids {
 		if !s.link.Online(id) {
 			continue

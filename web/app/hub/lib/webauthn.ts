@@ -91,8 +91,6 @@ export const passkeysSupported = (): boolean =>
   typeof window.PublicKeyCredential === 'function' &&
   !!navigator.credentials;
 
-export type PasskeyCeremony = 'cancelled' | 'failed';
-
 /** Asks the authenticator to sign the hub's challenge. Resolves null when the person closed the system dialog. */
 export const getPasskey = async (publicKey: unknown): Promise<unknown | null> => {
   try {

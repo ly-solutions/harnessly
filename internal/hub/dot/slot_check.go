@@ -29,12 +29,6 @@ type UTCSlotCheck struct {
 	CalendarCoverage string           `json:"calendarCoverage"` // full | partial_signin | none
 }
 
-// CheckUTCSlotOverlaps inspects all open and dormant cases of userID and detects any live event mark overlapping
-// [startAt, endAt) in UTC milliseconds, regardless of each mark's local IANA timezone.
-func (s *Service) CheckUTCSlotOverlaps(ctx context.Context, userID string, startAt, endAt int64, excludeMarkID string, calendarPartial bool) (UTCSlotCheck, error) {
-	return s.checkUTCSlotOverlapsWithCoverage(ctx, userID, startAt, endAt, excludeMarkID, calendarPartial, false)
-}
-
 func (s *Service) checkUTCSlotOverlapsWithCoverage(ctx context.Context, userID string, startAt, endAt int64, excludeMarkID string, calendarPartial, calendarMissing bool) (UTCSlotCheck, error) {
 	coverage := "full"
 	if calendarPartial {

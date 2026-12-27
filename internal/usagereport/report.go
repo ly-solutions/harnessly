@@ -1,7 +1,6 @@
 package usagereport
 
 import (
-	"errors"
 	"math"
 	"regexp"
 	"sort"
@@ -57,19 +56,12 @@ type Report struct {
 	Collecting                             *Progress
 }
 
-// errModel: a transcript named its model with a value that is not a string; the previous runtime's report failed on it.
-var errModel = errors.New("a transcript's model is not a string")
-
-func costOf(provider string, model any, input, output, cacheRead, write5m, write1h float64) (float64, error) {
-	m, ok := model.(string)
-	if !ok {
-		return 0, errModel
-	}
+func costOf(provider, model string, input, output, cacheRead, write5m, write1h float64) float64 {
 	if provider == "claude" {
-		return pricing.ClaudeCostByFullID(m, input, output, write5m, write1h, cacheRead), nil
+		return pricing.ClaudeCostByFullID(model, input, output, write5m, write1h, cacheRead)
 	}
-	c, _ := pricing.OpenAICost(m, input+cacheRead, cacheRead, output)
-	return c, nil
+	c, _ := pricing.OpenAICost(model, input+cacheRead, cacheRead, output)
+	return c
 }
 
 // Clock is the report's day boundary: an offset from UTC in seconds.
@@ -270,19 +262,17 @@ func BuildWith(files []*Facts, person, machine, timezone string, clock Clock, no
 			if m.Ts < cutoff || seenMsg.seen(m.Key) {
 				continue
 			}
-			var model any = "unknown"
-			if m.Model >= 0 && m.Model < len(f.Models) && f.Models[m.Model] != nil {
-				model = f.Models[m.Model]
+			name := "unknown"
+			if m.Model >= 0 && m.Model < len(f.Models) {
+				if s, ok := f.Models[m.Model].(string); ok {
+					name = s
+				}
 			}
 			project := noProject()
 			if m.Project >= 0 && m.Project < len(f.Projects) {
 				project = f.Projects[m.Project]
 			}
-			cost, err := costOf(f.Provider, model, m.Input, m.Output, m.CacheRead, m.W5m, m.W1h)
-			if err != nil {
-				return nil, err
-			}
-			name := model.(string)
+			cost := costOf(f.Provider, name, m.Input, m.Output, m.CacheRead, m.W5m, m.W1h)
 			day := keys.key(clock, m.Ts)
 			rowKey := day + "|" + f.Provider + "|" + name + "|" + project
 			if account != "" {

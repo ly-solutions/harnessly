@@ -315,9 +315,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.hx-acc-pop--wide {
-  width: 320px;
-}
 .hx-acc-menu {
   display: grid;
 }
@@ -350,11 +347,6 @@
 }
 .hx-acc-mi[data-danger='true'] {
   color: var(--hx-danger);
-}
-.hx-acc-mi--two {
-  min-height: 48px;
-  padding-top: 6px;
-  padding-bottom: 6px;
 }
 .hx-acc-mi--sub {
   min-height: 32px;
@@ -573,14 +565,6 @@
   justify-content: flex-end;
   gap: 4px;
 }
-.hx-acc-gen__pick {
-  justify-self: start;
-  height: 26px;
-  margin-left: -8px;
-  padding-left: 8px;
-  color: var(--hx-fg-1);
-  font-weight: var(--hx-weight-medium);
-}
 
 /* The link settings' form */
 .hx-acc-new {
@@ -645,15 +629,6 @@
   background: var(--hx-bg-app);
   color: var(--hx-fg-1);
   font: inherit;
-}
-.hx-acc-made {
-  display: flex;
-  gap: 8px;
-  animation: hx-acc-in 260ms var(--hx-ease-out) backwards;
-}
-.hx-acc-made .hx-acc-in {
-  flex: 1;
-  min-width: 0;
 }
 
 .hx-acc-line {
@@ -1640,14 +1615,6 @@ button.hx-acc-set:focus-visible,
   flex: 1;
   height: 44px;
   font-size: 15px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .hx-acc-drop,
-  .hx-acc-range__fill,
-  .hx-acc-range__thumb {
-    transition: none;
-  }
 }
 
 /* «Кто откроет по ссылке» and «Ссылки-приглашения» as cards, the new link's form inside its card. */

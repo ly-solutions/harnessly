@@ -9,13 +9,14 @@ package dot
 import (
 	"context"
 	"encoding/json"
-	"github.com/ly-solutions/harnessly/internal/watchspec"
 	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/ly-solutions/harnessly/internal/watchspec"
 
 	"github.com/ly-solutions/harnessly/internal/dotreport"
 	"github.com/ly-solutions/harnessly/internal/hub/auth"
@@ -401,15 +402,6 @@ type DeltaEvent struct {
 	UpdatedAt      int64    `json:"updatedAt,omitempty"` // Unix ms
 	Urgent         bool     `json:"urgent,omitempty"`
 	ActiveChatRefs []string `json:"activeChatRefs,omitempty"`
-}
-
-// FilterDecision is the deterministic 0-token outcome of EvaluateDelta.
-type FilterDecision struct {
-	Allow      bool   `json:"allow"`
-	Reason     string `json:"reason,omitempty"`
-	SourceKind string `json:"sourceKind"`
-	SafetyMode string `json:"safetyMode"`
-	DedupeKey  string `json:"dedupeKey"`
 }
 
 // StateResponse is returned by GET /api/dot/state.

@@ -7,11 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -108,7 +108,7 @@ func ParseFactSchema(raw json.RawMessage) (*FactSchema, []FieldError) {
 		errs = append(errs, FieldError{"schema.properties", fmt.Sprintf("фактов не больше %d", factsMax)})
 	}
 	s.patterns = map[string]*regexp.Regexp{}
-	for _, k := range sortedKeys(s.Properties) {
+	for _, k := range slices.Sorted(maps.Keys(s.Properties)) {
 		p, f := s.Properties[k], "schema.properties."+k
 		if len(k) > factKey || !factRe.MatchString(k) {
 			errs = append(errs, FieldError{f, "имя факта: латиница, цифры и _, с буквы, до 40 символов"})
@@ -153,7 +153,7 @@ func (s *FactSchema) Check(facts map[string]string) []FieldError {
 			errs = append(errs, FieldError{"facts." + k, "обязательный факт не передан"})
 		}
 	}
-	for _, k := range sortedKeys(facts) {
+	for _, k := range slices.Sorted(maps.Keys(facts)) {
 		v, f := facts[k], "facts."+k
 		p, ok := s.Properties[k]
 		if !ok {
@@ -216,15 +216,6 @@ func (p FactProp) check(v string, re *regexp.Regexp) string {
 		}
 	}
 	return ""
-}
-
-func sortedKeys[V any](m map[string]V) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
 }
 
 // validAPIKind checks the source and type of a kind sent by API.

@@ -1,39 +1,24 @@
 // The two small pictures of the screen, drawn in SVG: sizes are attributes, never inline styles.
 import type { LimitTone } from '@/next/legacy/manage/model';
 
-/** A limit's line: spent, the pace to the month's end (hatched) and the mark where the warning comes. */
+/** A limit's line: spent and the mark where the warning comes. */
 export const LimitMeter = ({
   used,
   amount,
-  forecast,
   warnPct,
   tone,
   label,
 }: {
   used: number;
   amount: number;
-  forecast: number | null;
   warnPct: number;
   tone: LimitTone;
   label: string;
 }) => {
   const pct = (v: number) => `${Math.min(100, Math.max(0, amount > 0 ? (v / amount) * 100 : 0))}%`;
-  const to = forecast !== null && forecast > used ? forecast : used;
   return (
     <svg className="hx-mg-meter" data-tone={tone} width="100%" height="14" role="img" aria-label={label}>
-      <defs>
-        <pattern
-          id="hx-mg-hatch"
-          width="6"
-          height="6"
-          patternUnits="userSpaceOnUse"
-          patternTransform="rotate(45)"
-        >
-          <rect width="3" height="6" className="hx-mg-meter__hatch" />
-        </pattern>
-      </defs>
       <rect className="hx-mg-meter__track" width="100%" height="8" y="3" rx="4" />
-      <rect className="hx-mg-meter__pace" width={pct(to)} height="8" y="3" rx="4" fill="url(#hx-mg-hatch)" />
       <rect className="hx-mg-meter__fill" width={pct(used)} height="8" y="3" rx="4" />
       <rect className="hx-mg-meter__warn" x={pct((amount * warnPct) / 100)} width="2" height="14" />
     </svg>

@@ -22,23 +22,6 @@ const item = (id: string, label: string, icon: string, section?: Section): HxNav
   section,
 });
 
-/** The hint each item of the menu shows on hover, word for word from the board (`NAVH`). */
-export const NAV_HINT: Partial<Record<Section, string>> = {
-  overview: 'Что происходит сейчас и что требует действия: по одной кнопке на каждую проблему.',
-  notifications: 'Заявки и события, доступные вам для управления пространством.',
-  teams: 'Команды (вложенные), люди, приглашения, роли. Здесь же лимиты расходов.',
-  team: 'Ваша команда: люди, лимиты, машины.',
-  machines: 'Все машины, на которых работают агенты: чьи они, готовы ли к чатам и что сделать, если нет.',
-  env: 'Что стоит на машинах: репозитории, доступы, MCP, скиллы. Слоями: организация → команда → человек.',
-  analytics: 'Расходы и инструменты: сколько ушло, на что и чем агенты пользуются.',
-  efficiency:
-    'В каком состоянии харнес агентов: цена MR, что чинить первым, скиллы, изменения и что они сдвинули, гипотезы, сессии, прогоны.',
-  accounts: 'Подписки Claude и Codex, ключи API: кто на чём работает и сколько осталось.',
-  settings: 'Вход, политика машин и чатов, ссылки, оплата или лицензия, журнал действий.',
-  capabilities:
-    'Что в хабе включено и что можно включить: регулярные задачи, документы, учёт расходов и другое.',
-};
-
 /**
  * The board's one group «Организация»: Обзор, Люди и команды, Машины, Окружение, Аналитика, Эффективность, Модели и
  * подписки, Настройки организации — in this order. A lead and a member get «Моя команда» in place of the people.
@@ -91,7 +74,6 @@ export const hxSectionsOf = (
         'overview',
         'analytics',
         'machines',
-        'map',
         'profile',
         ...memberLive,
         ...env,
@@ -102,7 +84,6 @@ export const hxSectionsOf = (
         'notifications',
         'analytics',
         'machines',
-        'map',
         'profile',
         'teams',
         'team',

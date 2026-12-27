@@ -6,16 +6,10 @@ import tseslint from 'typescript-eslint';
 
 // What the new interface may import (spec §6); the Sinopia layer below adds its own boundary to the same list.
 const newInterfaceImports = {
-  paths: [
-    'zustand',
-    'swr',
-    'sonner',
-    'socket.io-client',
-    'motion',
-    'lucide-react',
-    'react-icons',
-    'cmdk',
-  ].map((name) => ({ name, message: 'The new interface does not use this library (spec §6).' })),
+  paths: ['zustand', 'sonner', 'lucide-react', 'react-icons'].map((name) => ({
+    name,
+    message: 'The new interface does not use this library (spec §6).',
+  })),
   patterns: [
     {
       regex: '^@/(?!next(/|$)|platform/(config|router|theme|head|languages)$)',
@@ -27,7 +21,7 @@ const newInterfaceImports = {
       message: 'The new interface has its own kit in @/next/ui (spec §6).',
     },
     {
-      group: ['zustand/*', 'swr/*', 'motion/*', 'react-icons/*', 'socket.io-client/*'],
+      group: ['zustand/*', 'react-icons/*'],
       message: 'The new interface does not use this library (spec §6).',
     },
   ],
@@ -64,7 +58,7 @@ export default tseslint.config(
   {
     // The chart module drives canvas engines imperatively (refs read in effects, engine state kept outside React,
     // renders skipped on pointer moves), so the React Compiler purity rules do not apply to it.
-    files: ['viz/**/*.{ts,tsx}', 'e2e/parity/**/*.{ts,tsx}'],
+    files: ['viz/**/*.{ts,tsx}'],
     rules: {
       'react-hooks/refs': 'off',
       'react-hooks/immutability': 'off',

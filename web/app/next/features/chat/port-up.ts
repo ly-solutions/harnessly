@@ -65,9 +65,3 @@ const portUpOf = (machine: MachineId | undefined, port: number | null, _seen: nu
   const ports = reads.get(machine)?.ports ?? null;
   return ports === null ? null : ports.has(port);
 };
-
-/** Forgets every read (tests). */
-export const resetPortUp = (): void => {
-  reads.clear();
-  changed();
-};

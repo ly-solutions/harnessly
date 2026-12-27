@@ -58,7 +58,7 @@
    small buttons inside a row (×, «…», «+») grow their pressable box, not their glyph; the rest grow outright. Scoped to
    .hx-root so it outweighs the components' own sizes. */
 @media (max-width: 900px) {
-  .hx-root :is(.hx-head-btn, .hx-hdr__btn) {
+  .hx-root :is(.hx-head-btn) {
     min-width: 44px;
     min-height: 44px;
   }
@@ -71,7 +71,7 @@
   .hx-root :is(.hx-btn, .hx-gate__btn) {
     min-height: 44px;
   }
-  .hx-root :is(.hx-work__head, .hx-tool__head, .hx-sysnote__head, .hx-pnote__more) {
+  .hx-root :is(.hx-work__head, .hx-tool__head, .hx-sysnote__head) {
     min-height: 40px;
   }
   .hx-root :is(.hx-code__copy, .hx-ask__tab, .hx-dl__tab, .hx-set__seg-item, .hx-tonew, .hx-notechip) {

@@ -1,40 +1,5 @@
-import { createContext, useContext, useSyncExternalStore } from 'react';
+import { useWidgetClock } from '@/next/features/widgetkit/clock';
 import type { IDotMeeting, IDotResult } from './api';
-
-const listeners = new Set<() => void>();
-let now = Date.now();
-let timer: number | undefined;
-
-function tick() {
-  now = Date.now();
-  for (const listener of listeners) listener();
-}
-
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  if (timer === undefined) {
-    tick();
-    timer = window.setInterval(tick, 15_000);
-    document.addEventListener('visibilitychange', tick);
-  }
-  return () => {
-    listeners.delete(listener);
-    if (!listeners.size) {
-      window.clearInterval(timer);
-      timer = undefined;
-      document.removeEventListener('visibilitychange', tick);
-    }
-  };
-}
-
-export const VirtualDotTime = createContext<number | undefined>(undefined);
-
-const subscribeVirtual = () => () => {};
-
-export function useDotClock() {
-  const virtual = useContext(VirtualDotTime);
-  return useSyncExternalStore(virtual === undefined ? subscribe : subscribeVirtual, () => virtual ?? now);
-}
 
 const minute = 60_000;
 const relative = new Intl.RelativeTimeFormat('ru', { numeric: 'auto' });
@@ -46,7 +11,12 @@ export function minutesUntil(at: number, current: number) {
 export function relativeTime(at: number, current: number) {
   const delta = at - current;
   if (delta <= 0 && delta > -minute) return 'только что';
-  return relative.format(Math.ceil(delta / minute), 'minute');
+  const minutes = Math.ceil(delta / minute);
+  if (Math.abs(minutes) < 60) return relative.format(minutes, 'minute');
+  const hours = Math.round(minutes / 60);
+  return Math.abs(hours) < 24
+    ? relative.format(hours, 'hour')
+    : relative.format(Math.round(hours / 24), 'day');
 }
 
 export function meetingPhase(meeting: IDotMeeting, current: number) {
@@ -56,7 +26,7 @@ export function meetingPhase(meeting: IDotMeeting, current: number) {
 }
 
 export function DotLiveHeading({ result }: { result: IDotResult }) {
-  const current = useDotClock();
+  const current = useWidgetClock();
   const meeting = result.kind === 'meeting' ? result.meeting : undefined;
   if (meeting) {
     const phase = meetingPhase(meeting, current);

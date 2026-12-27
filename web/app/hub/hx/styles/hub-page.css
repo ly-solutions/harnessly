@@ -25,18 +25,12 @@ body:has(> #root > .hx-root) {
   margin-inline: auto;
 }
 .hb .hd-card.flat,
-.hb .mt,
-.hb .mo-g {
+.hb .mt {
   overflow: hidden;
 }
 
 .hb .an-heat {
   min-width: 600px;
-}
-
-.hb .ps-stats--grid2 {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px 18px;
 }
 
 /* Calm, compact row-action button (no heavy solid-black blobs inside tables) */
@@ -90,12 +84,6 @@ body:has(> #root > .hx-root) {
 }
 
 /* Compact inline agent status chips (Claude / Codex) */
-.hb .v2-ag-chips {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  flex-wrap: wrap;
-}
 .hb .v2-ag-chip {
   display: inline-flex;
   align-items: center;
@@ -114,17 +102,9 @@ body:has(> #root > .hx-root) {
   border-radius: 50%;
   background: currentColor;
 }
-.hb .v2-ag-chip--ok {
-  background: var(--hx-success-soft);
-  color: var(--hx-success);
-}
 .hb .v2-ag-chip--warn {
   background: var(--hx-warning-soft);
   color: var(--hx-warning);
-}
-.hb .v2-ag-chip--bad {
-  background: color-mix(in srgb, var(--hx-danger) 12%, transparent);
-  color: var(--hx-danger);
 }
 
 /* ── Hub v2 1-in-1 layout primitives (from hab-harnessly-v2) ── */
@@ -529,47 +509,6 @@ body:has(> #root > .hx-root) {
 .hb .v2-chg-row:first-child {
   border-top: 0;
 }
-.hb .v2-alloc-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 10px 14px;
-  border-radius: 12px;
-  border: 1px solid var(--hx-border);
-  background: var(--hx-bg-window);
-}
-
-/* Onboarding choice cards (Solo / Team) */
-.hb .v2-pick {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
-  gap: 10px;
-}
-.hb .v2-pick__c {
-  padding: 14px 16px;
-  border-radius: 16px;
-  border: 1px solid var(--hx-border);
-  background: var(--hx-bg-window);
-  text-align: left;
-  cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  transition:
-    border-color 160ms,
-    box-shadow 160ms,
-    background 160ms;
-}
-.hb .v2-pick__c:hover {
-  border-color: var(--hx-border-strong);
-  background: var(--hx-bg-hover);
-}
-.hb .v2-pick__c.is-on {
-  border-color: var(--hx-fg-1);
-  box-shadow: inset 0 0 0 1px var(--hx-fg-1);
-  background: var(--hx-bg-hover);
-}
 
 /* Card header alignment inside flat v2 cards */
 .hb .hd-card.flat > .ch {
@@ -599,18 +538,7 @@ body:has(> #root > .hx-root) {
 }
 
 /* Phone: the menu button and the sidebar as a drawer, movement through transform and opacity only */
-.hxh-menu,
-.hxh-side-scrim {
-  display: none;
-}
 @media (max-width: 900px) {
-  .hxh-menu {
-    display: inline-flex;
-    position: absolute;
-    z-index: 25;
-    top: 10px;
-    left: 10px;
-  }
   .hb .hx-sidebar {
     display: flex;
     position: absolute;
@@ -627,14 +555,6 @@ body:has(> #root > .hx-root) {
   .hb[data-hxh-side='open'] .hx-sidebar {
     transform: none;
   }
-  .hb[data-hxh-side='open'] .hxh-side-scrim {
-    display: block;
-    position: absolute;
-    inset: 0;
-    z-index: 69;
-    background: rgba(10, 10, 12, 0.32);
-    animation: hx-in-fade 200ms ease;
-  }
   /* The hub has no section list to drill out of: the page is always the one in view (settings.css slides it in only
      when the section list is shown, which the hub does not have) */
   .hb .hx-set__page {
@@ -648,10 +568,6 @@ body:has(> #root > .hx-root) {
   }
   /* The board's phone tiles scroll sideways and bleed past the gutter; the hub's dash tiles are a 2×2 grid there, so the
      scroll padding and the edge fade only pushed them in */
-  .hb .mo-tiles .sx-grid {
-    padding-inline: 0;
-    mask-image: none;
-  }
   .hb .hb-sheet {
     top: auto;
     left: 0;

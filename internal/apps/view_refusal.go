@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+
+	"github.com/ly-solutions/harnessly/internal/locale"
 )
 
 // A refused request of a view (no session, a file that is not there, a file of another app) is answered with a small
@@ -23,7 +25,7 @@ type viewRefusal struct {
 	App, View string
 	// Path is the file asked for inside the app, never the session's token.
 	Path string
-	// Reason is the sentence the page says, in Russian, for the person.
+	// Reason is the sentence the page says for the person, in the runtime's language.
 	Reason string
 }
 
@@ -48,10 +50,10 @@ func refuseView(w http.ResponseWriter, r *http.Request, f viewRefusal) {
 	if r.Method == http.MethodHead {
 		return
 	}
-	_, _ = w.Write([]byte(`<!doctype html><html lang="ru" data-status="` + strconv.Itoa(f.Status) + `" data-code="` + html.EscapeString(f.Code) +
+	_, _ = w.Write([]byte(`<!doctype html><html lang="` + locale.Pick("en", "ru") + `" data-status="` + strconv.Itoa(f.Status) + `" data-code="` + html.EscapeString(f.Code) +
 		`" data-path="` + html.EscapeString(f.Path) + `" data-reason="` + html.EscapeString(f.Reason) +
-		`"><head><meta charset="utf-8"><meta name="color-scheme" content="light dark"><title>Вид не открылся</title><style>` +
+		`"><head><meta charset="utf-8"><meta name="color-scheme" content="light dark"><title>` + locale.Pick("The view did not open", "Вид не открылся") + `</title><style>` +
 		`body{margin:0;padding:24px;font:14px/1.5 system-ui,sans-serif}p{margin:0 0 6px}.s{opacity:.6;font-size:12px}` +
-		`</style></head><body><p>` + html.EscapeString(f.Reason) + `</p><p class="s">Код ` + strconv.Itoa(f.Status) + ", " + html.EscapeString(f.Code) +
+		`</style></head><body><p>` + html.EscapeString(f.Reason) + `</p><p class="s">` + locale.Pick("Code ", "Код ") + strconv.Itoa(f.Status) + ", " + html.EscapeString(f.Code) +
 		`</p><script>` + refusalScript + `</script></body></html>`))
 }

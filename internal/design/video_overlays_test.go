@@ -79,29 +79,6 @@ func TestVideoOverlayValidation(t *testing.T) {
 	}
 }
 
-func TestVideoOverlayPortraitSafeZone(t *testing.T) {
-	o := videoOverlayDefaults(VideoOverlayCaption)
-	o.X, o.Y, o.W, o.H = 0.0, 0.9, 0.9, 0.1
-	p := VideoOverlayPlaceIn(o, VideoPortrait)
-	z := videoSafeZone(VideoPortrait)
-	if p.X < z.l-1e-9 || p.Y+p.H > 1-z.b+1e-9 || p.X+p.W > 1-z.r+1e-9 {
-		t.Errorf("not inside the safe zone: %+v", p)
-	}
-	own := VideoOverlayPlace{X: 0.1, Y: 0.1, W: 0.5, H: 0.1}
-	o.Portrait = &own
-	if got := VideoOverlayPlaceIn(o, VideoPortrait); got != own {
-		t.Errorf("an own place is kept: %+v", got)
-	}
-	if got := VideoOverlayPlaceIn(o, VideoLandscape); got.X != 0 || got.W != 0.9 {
-		t.Errorf("16:9 uses the base place: %+v", got)
-	}
-	hl := videoOverlayDefaults(VideoOverlayHighlight)
-	hl.X, hl.Y, hl.W, hl.H = 0, 0.9, 1, 0.1
-	if got := VideoOverlayPlaceIn(hl, VideoPortrait); got.Y != 0.9 {
-		t.Errorf("a highlight is an area of the picture and is not moved: %+v", got)
-	}
-}
-
 // A scene's meta of the first version reads as it is and the next write makes it the second.
 func TestVideoSceneMetaMigration(t *testing.T) {
 	v := newVideoRig(t)

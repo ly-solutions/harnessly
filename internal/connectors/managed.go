@@ -308,6 +308,10 @@ func (m *Managed) Start(ctx context.Context) {
 		}
 	}
 	m.mu.Unlock()
+	// The tokens of large answers live in memory only: what an earlier run kept nobody can open.
+	if err := os.RemoveAll(filepath.Join(m.dir, "results")); err != nil {
+		m.log.Warn("old large answers not removed", "error", err)
+	}
 	m.wg.Add(1)
 	go func() {
 		defer m.wg.Done()
@@ -546,7 +550,7 @@ func (m *Managed) startLocked(b hubproto.Binding) {
 		c.done.Add(1)
 		go func() {
 			defer c.done.Done()
-			m.refreshTools(ctx, b)
+			m.refreshTools(ctx, c)
 		}()
 	}
 	m.kickLocked()
@@ -755,10 +759,16 @@ func (m *Managed) pollLoop(ctx context.Context, src *msrc) {
 			_, tipMemo := src.ch.tip()
 			src.mu.Unlock()
 			if len(events) > 0 || string(next) != cur || string(memo) != string(tipMemo) {
-				if !m.appendFrames(ctx, src, gen, events, string(next), memo) {
+				if m.appendFrames(ctx, src, gen, events, string(next), memo) {
+					cur = string(next)
+				} else if ctx.Err() != nil {
 					return
+				} else {
+					// The frame was not written (a full disk): the cursor stays, so the next poll finds the events again.
+					src.mu.Lock()
+					src.lastErr = "the events could not be written on this machine"
+					src.mu.Unlock()
 				}
-				cur = string(next)
 			}
 		}
 		interval := src.every

@@ -27,6 +27,8 @@ import {
   messagePhase,
   messagesStore,
 } from '@/next/stores/messages';
+import { conversationsStore } from '@/next/stores/conversations';
+import { limitsOf } from '@/next/stores/machines';
 import { opsStore } from '@/next/stores/ops';
 import { OP_KEPT_MS } from '@/next/commands/run';
 import type {
@@ -307,6 +309,27 @@ describe('commands', () => {
     expect(rt.ring('convs').seq).toBe(seq);
     await settle();
     expect(opsStore.get(h.opId)?.k).toBe('done');
+  });
+
+  it('repairs a missed final rename event with a snapshot without resending the command', async () => {
+    const { rt, m } = await openChat();
+    const before = conversationsStore.get(CONV)!;
+    rt.handlers.set('conversation.rename', (command) => {
+      expect(command.body).toMatchObject({ id: CONV, title: 'Manual' });
+      const conv: Conversation = { ...before, title: 'Manual', titleSource: 'user', rev: before.rev + 1 };
+      rt.silence();
+      const seq = rt.emit('convs', { type: 'conversation_upsert', conv });
+      rt.opened.at(-1)!.silent = false;
+      return { r: 'accepted', ch: 'convs', seq, rev: conv.rev };
+    });
+    const h = renameConversation(m, CONV, 'Manual');
+    await settle();
+    expect(conversationsStore.get(CONV)?.title).toBe(before.title);
+    expect(opsStore.get(h.opId)).toMatchObject({ k: 'pending', stage: 'effect' });
+    await vi.advanceTimersByTimeAsync(limitsOf(m).cmdTimeoutMs);
+    expect((await h.done).k).toBe('done');
+    expect(conversationsStore.get(CONV)).toMatchObject({ title: 'Manual', titleSource: 'user' });
+    expect(rt.commands.filter((c) => c.op === 'conversation.rename')).toHaveLength(1);
   });
 
   it('create with a first message subscribes the new chat from afterSeq 0 and keeps the message', async () => {

@@ -3,7 +3,7 @@
 // this browser as the other switches of the look are: a new site of the installation reaches everyone who did not
 // take it off.
 import { useSyncExternalStore } from 'react';
-import { notePrefWrite } from '@/next/core/pref-write';
+import { followStorage, notePrefWrite } from '@/next/core/pref-write';
 import { defaultSites, siteOf } from '@/next/features/chat/pane-sites';
 
 const KEY = 'hl:pane-sites';
@@ -88,17 +88,18 @@ export const paneSitesChanged = (): boolean => {
 
 const subscribe = (listener: () => void) => {
   listeners.add(listener);
-  const onStorage = (event: StorageEvent) => {
-    if (event.key !== KEY) return;
-    choice = null;
-    listener();
-  };
-  window.addEventListener('storage', onStorage);
   return () => {
     listeners.delete(listener);
-    window.removeEventListener('storage', onStorage);
   };
 };
 
 export const usePaneSites = (): readonly string[] =>
   useSyncExternalStore(subscribe, paneSitesSnapshot, paneSitesSnapshot);
+
+followStorage(
+  (key) => key === KEY,
+  () => {
+    choice = null;
+    for (const listener of [...listeners]) listener();
+  },
+);

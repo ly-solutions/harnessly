@@ -54,4 +54,9 @@ func TestRefusedWithoutSessionSaysSo(t *testing.T) {
 	if rec.Code != http.StatusNotFound || !strings.Contains(string(body), "Сессия вида закончилась") {
 		t.Errorf("%d %s", rec.Code, body)
 	}
+	t.Setenv("RUNTIME_LOCALE", "")
+	page := get(t, s.Handler(), "/nosuchtoken/acme.demo/ui/index.html").Body.String()
+	if !strings.Contains(page, `lang="en"`) || !strings.Contains(page, "The view&#39;s session is over") {
+		t.Errorf("not in English: %s", page)
+	}
 }

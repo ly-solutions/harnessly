@@ -10,6 +10,7 @@ import { Picker } from '../../picker';
 import { Btn, Drawer, Icon } from '../../ui';
 import { newTeam } from './ops';
 import type { Op } from './use-teams';
+import { writeClipboard } from '@/next/core/clipboard';
 
 const NAME_MAX = 60;
 
@@ -366,7 +367,7 @@ export const InviteSheet = ({
   };
   const copy = async (text: string) => {
     try {
-      await navigator.clipboard.writeText(text);
+      await writeClipboard(text);
       setCopied(true);
     } catch {
       setCopied(false);

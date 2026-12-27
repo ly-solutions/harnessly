@@ -119,7 +119,7 @@ export const runKind = (run: TSignal) => {
     run.workerStatus === 'retry_wait'
   )
     return 'queued';
-  return run.status === 'running' ? 'running' : 'review';
+  return run.status === 'running' || run.status === 'dispatched' ? 'running' : 'review';
 };
 export const marks = {
   ok: ['g', 'circle-check', 'good'],
@@ -130,10 +130,13 @@ export const marks = {
   running: ['b', 'clock', ''],
   queued: ['b', 'clock', ''],
 } as const;
+/** The list can already know about a new run while the detailed history still shows its predecessor. */
+export const isCurrentRun = (last: IRun, dot?: IRunDot) =>
+  !dot || dot.id === last.id || Date.parse(last.createdAt) >= Date.parse(dot.at);
+
 export const statusOf = (r: IRoutine, last?: IRun) => {
   const dot = r.last?.[0];
-  const latest =
-    last && (!dot || dot.id === last.id || Date.parse(last.createdAt) >= Date.parse(dot.at)) ? last : dot;
+  const latest = last && isCurrentRun(last, dot) ? last : dot;
   const kind = latest && runKind(latest);
   const busy = kind === 'running' || kind === 'queued';
   const review = kind === 'review';

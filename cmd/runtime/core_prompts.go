@@ -1,17 +1,16 @@
 package main
 
 import (
-	launchpkg "github.com/ly-solutions/harnessly/internal/launch"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync/atomic"
 	"time"
+
+	launchpkg "github.com/ly-solutions/harnessly/internal/launch"
 
 	"github.com/ly-solutions/harnessly/internal/agent"
 	"github.com/ly-solutions/harnessly/internal/agents"
 	"github.com/ly-solutions/harnessly/internal/catalog"
-	"github.com/ly-solutions/harnessly/internal/files"
 	"github.com/ly-solutions/harnessly/internal/jsvalue"
 	"github.com/ly-solutions/harnessly/internal/proc"
 	"github.com/ly-solutions/harnessly/internal/prompts"
@@ -146,8 +145,6 @@ func (w *promptWiring) RecoverSession(tab prompts.Tab) bool { return w.m.Recover
 func (w *promptWiring) Resume(tab prompts.Tab) string       { return w.resume(tab.ID) }
 func (w *promptWiring) GiveUpLaunch(tabID string)           { w.m.LaunchFailed(tabID) }
 
-// Interrupted: the route sent Escape already; only the state settles.
-func (w *promptWiring) Interrupted(_, session string)  { w.m.Interrupted(session) }
 func (w *promptWiring) MenuOnScreen(tabID string) bool { return w.m.MarkNeedsInputFromScreen(tabID) }
 func (w *promptWiring) RecheckStuck(tabID string)      { w.m.RecheckStuck(tabID) }
 func (w *promptWiring) CommandsReloaded(provider string) {
@@ -223,16 +220,13 @@ func (q queueAdapter) Tabs() []string {
 func (c *core) newPrompts(w *promptWiring) *prompts.Service {
 	cfg := c.cfg.Prompts
 	return prompts.New(prompts.Config{
-		Panes:     prompts.TmuxPanes{Tmux: c.cfg.Tmux, Term: c.cfg.Term},
-		Tabs:      w,
-		Agents:    w,
-		Events:    w,
-		Broadcast: w,
-		QueueFile: cfg.QueueFile,
-		Editor:    cfg.Editor,
-		IsUploadImage: func(p string) bool {
-			return isUploadImage(cfg.UploadsDir, p)
-		},
+		Panes:       prompts.TmuxPanes{Tmux: c.cfg.Tmux, Term: c.cfg.Term},
+		Tabs:        w,
+		Agents:      w,
+		Events:      w,
+		Broadcast:   w,
+		QueueFile:   cfg.QueueFile,
+		Editor:      cfg.Editor,
 		TerminalOff: chatGuard.Off,
 		Log:         coreLog,
 	})
@@ -245,25 +239,6 @@ func coreLog(level, msg string, kv ...any) {
 		fs = append(fs, agent.F{K: k, V: kv[i+1]})
 	}
 	agent.Log(level, "core: "+msg, fs...)
-}
-
-var uploadImageExts = map[string]bool{".png": true, ".jpg": true, ".jpeg": true, ".gif": true, ".webp": true}
-
-// isUploadImage: a picture file under the uploads folder (not the folder itself), as the previous runtime checked
-// before pasting a path into an agent's prompt.
-func isUploadImage(dir, p string) bool {
-	if strings.Contains(p, "\x00") {
-		return false
-	}
-	abs := func(s string) string {
-		if !filepath.IsAbs(s) {
-			wd, _ := os.Getwd()
-			s = filepath.Join(wd, s)
-		}
-		return filepath.Clean(s)
-	}
-	root, resolved := abs(dir), abs(p)
-	return resolved != root && strings.HasPrefix(resolved, root+"/") && uploadImageExts[strings.ToLower(files.ExtName(resolved))]
 }
 
 // layoutTab is a tab of the layouts with its workspace.

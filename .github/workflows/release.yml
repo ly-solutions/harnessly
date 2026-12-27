@@ -72,7 +72,7 @@ jobs:
           args: ${{ env.RELEASE_BUILD_ARGS }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # Where anonymous telemetry goes (docs/telemetry.md): repository variables; a fork without them sends nothing.
+          # Where anonymous telemetry goes (docs/self-host/telemetry.md): repository variables; a fork without them sends nothing.
           HARNESSLY_TELEMETRY_URL: ${{ vars.HARNESSLY_TELEMETRY_URL }}
           HARNESSLY_TELEMETRY_KEY: ${{ vars.HARNESSLY_TELEMETRY_KEY }}
       # The attestation names the archives by the digests in checksums.txt, so `gh attestation verify <archive>` finds it.

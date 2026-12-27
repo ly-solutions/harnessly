@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 	"time"
 )
@@ -203,7 +204,7 @@ func Run(ctx context.Context, c *Compiled, in Input, d Deps) Result {
 			res.Trace = append(res.Trace, fmt.Sprintf("%d %s: %s", i+1, st.ID, callName(call)))
 		case st.let != nil:
 			vars := env["vars"].(map[string]any)
-			for _, k := range sortedKeys(st.let) {
+			for _, k := range slices.Sorted(maps.Keys(st.let)) {
 				v, err := st.let[k].Eval(env)
 				if err != nil {
 					return res.fail(&ScriptError{Step: i + 1, StepID: st.ID, Kind: "expr", Message: "let " + k + ": " + err.Error()})
@@ -213,7 +214,7 @@ func Run(ctx context.Context, c *Compiled, in Input, d Deps) Result {
 		case st.set != nil:
 			state := env["state"].(map[string]any)
 			next := map[string]any{}
-			for _, k := range sortedKeys(st.set) {
+			for _, k := range slices.Sorted(maps.Keys(st.set)) {
 				v, err := st.set[k].Eval(env)
 				if err != nil {
 					return res.fail(&ScriptError{Step: i + 1, StepID: st.ID, Kind: "expr", Message: "set " + k + ": " + err.Error()})
@@ -499,19 +500,6 @@ func normalize(v any) any {
 	return out
 }
 
-func sortedKeys[V any](m map[string]V) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	for i := 1; i < len(out); i++ {
-		for j := i; j > 0 && out[j] < out[j-1]; j-- {
-			out[j], out[j-1] = out[j-1], out[j]
-		}
-	}
-	return out
-}
-
 func clipText(s string, n int) string {
 	r := []rune(s)
 	if len(r) <= n {
@@ -531,7 +519,7 @@ func (c *Compiled) Summary() string {
 		keys = append(keys, l.Types...)
 		keys = append(keys, l.Sources...)
 		keys = append(keys, l.Threads...)
-		for _, k := range sortedKeys(l.Keys) {
+		for _, k := range slices.Sorted(maps.Keys(l.Keys)) {
 			keys = append(keys, k+"="+l.Keys[k])
 		}
 		parts = append(parts, "слушаю "+strings.Join(keys, " "))

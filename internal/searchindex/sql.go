@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	_ "modernc.org/sqlite"
+
+	"github.com/ly-solutions/harnessly/internal/textcut"
 )
 
 // SQL is the index over a database with the table search_docs. Postgres is the hub's, SQLite the runtime's own.
@@ -60,9 +62,6 @@ func (d dbQ) Query(ctx context.Context, q string, args ...any) (*sql.Rows, error
 	return d.DB.QueryContext(ctx, q, args...)
 }
 
-// FromSQL is the index over an opened *sql.DB whose table exists.
-func FromSQL(db *sql.DB, postgres bool) *SQL { return &SQL{DB: dbQ{db}, Postgres: postgres} }
-
 // Ensure makes what Postgres needs beyond the migration: the pg_trgm extension and a trigram index on the normalized
 // text, which serve the substring and prefix questions and the look for a mistyped word. It never fails the hub: a
 // database that does not let the role create the extension still answers, by a scan of the space's rows.
@@ -91,7 +90,7 @@ func (s *SQL) put(ctx context.Context, d Doc) error {
 	if d.Kind == "" || d.ID == "" {
 		return nil
 	}
-	title, body := clip(d.Title, maxTitle), clip(d.Body, maxBody)
+	title, body := textcut.Bytes(d.Title, maxTitle), textcut.Bytes(d.Body, maxBody)
 	norm := Normalize(title + " " + d.ID + " " + body)
 	_, err := s.DB.Exec(ctx, upsert, d.Space, d.Kind, d.ID, d.Parent, title, body, norm, d.UpdatedAt)
 	return err

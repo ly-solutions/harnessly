@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { platformPath } from '@/next/core/net/machine';
 import { runtimeJson } from '@/next/core/net/runtime-json';
+import { t } from '@/next/i18n';
 import type { MachineId } from '@/next/protocol/v2';
 import { keepRead, keptRead } from '@/next/stores/kept-reads';
 
@@ -11,9 +12,6 @@ export type TWhen = 'changed' | 'always' | 'failure' | 'never';
 export type TAutonomy = 'read' | 'draft' | 'act';
 export type TChannel = 'notice' | 'telegram' | 'messenger' | 'mail' | 'file' | 'doc';
 
-export const CHANNELS: readonly TChannel[] = ['notice', 'telegram', 'messenger', 'mail', 'file', 'doc'];
-export const WHENS: readonly TWhen[] = ['changed', 'always', 'failure', 'never'];
-export const AUTONOMIES: readonly TAutonomy[] = ['read', 'draft', 'act'];
 export const MODELS = ['', 'sonnet', 'haiku', 'opus'] as const;
 
 export interface ICheck {
@@ -162,7 +160,7 @@ const json = (body: unknown): RequestInit => ({
 const normalizeList = (list: IRoutinesList): IRoutinesList => ({
   ...list,
   defaultModel: list.defaultModel ?? '',
-  routines: (list.routines ?? []).map((r) => ({
+  routines: list.routines.map((r) => ({
     ...r,
     trigger: r.trigger ?? {},
     routine: r.routine ?? { delivery: {} },
@@ -171,10 +169,43 @@ const normalizeList = (list: IRoutinesList): IRoutinesList => ({
   })),
 });
 
-export const listRoutines = (m: MachineId) => runtimeJson<IRoutinesList>(m, base()).then(normalizeList);
+const validRun = (run: IRunDot | IRun, at: string) =>
+  typeof run?.id === 'string' &&
+  !!run.id &&
+  typeof run.status === 'string' &&
+  !!run.status &&
+  typeof at === 'string' &&
+  Number.isFinite(Date.parse(at));
 
-export const routineRuns = (m: MachineId, id: string, limit = 60) =>
-  runtimeJson<{ runs: IRun[] }>(m, `${base()}/${encodeURIComponent(id)}/runs?limit=${limit}` as `/${string}`);
+const validSummary = (r: IRoutine) =>
+  typeof r?.id === 'string' &&
+  !!r.id &&
+  typeof r.name === 'string' &&
+  typeof r.enabled === 'boolean' &&
+  (r.last == null || (Array.isArray(r.last) && r.last.every((run) => validRun(run, run?.at)))) &&
+  (r.next == null || Array.isArray(r.next));
+
+export const listRoutines = async (m: MachineId, signal?: AbortSignal) => {
+  const list = await runtimeJson<IRoutinesList>(m, base(), { signal });
+  // Even an empty list has an explicit array. A different envelope is not a successful empty read.
+  if (!Array.isArray(list?.routines) || !list.routines.every(validSummary)) {
+    throw new Error(t('next.routines.offTitle'));
+  }
+  return normalizeList(list);
+};
+
+export const routineRuns = async (m: MachineId, id: string, limit = 60, signal?: AbortSignal) => {
+  const history = await runtimeJson<{ runs: IRun[] }>(
+    m,
+    `${base()}/${encodeURIComponent(id)}/runs?limit=${limit}` as `/${string}`,
+    { signal },
+  );
+  if (!Array.isArray(history?.runs)) throw new Error(t('next.routines.historyFailed'));
+  // Only the scoped endpoint can supply a missing ruleId. Never reassign a different rule's report.
+  const runs = history.runs.filter((run) => !run?.ruleId || run.ruleId === id);
+  if (!runs.every((run) => validRun(run, run?.createdAt))) throw new Error(t('next.routines.historyFailed'));
+  return { runs: runs.map((run) => (run.ruleId ? run : { ...run, ruleId: id })) };
+};
 
 export interface IRoutinePatch {
   modelChain?: IModelChoice[];
@@ -199,11 +230,6 @@ export const runRoutine = (m: MachineId, id: string) =>
       method: 'POST',
     },
   );
-
-export const deleteRoutine = (m: MachineId, id: string) =>
-  runtimeJson<{ deleted: boolean }>(m, `${base()}/${encodeURIComponent(id)}` as `/${string}`, {
-    method: 'DELETE',
-  });
 
 type TLoad<T> = { k: 'loading' } | { k: 'ready'; v: T } | { k: 'failed'; error: string };
 
@@ -268,7 +294,7 @@ export const useRunHistory = (m: MachineId, id: string | null, tick: unknown) =>
         setGot({
           machine: m,
           id,
-          runs: (v.runs ?? []).filter((run) => !run.ruleId || run.ruleId === id),
+          runs: v.runs,
           failed: false,
         }),
       () =>
@@ -286,6 +312,3 @@ export const useRunHistory = (m: MachineId, id: string | null, tick: unknown) =>
   }, [m, id, tick]);
   return got && got.id === id && got.machine === m ? got : null;
 };
-
-export const useRuns = (m: MachineId, id: string | null, tick: unknown) =>
-  useRunHistory(m, id, tick)?.runs ?? null;

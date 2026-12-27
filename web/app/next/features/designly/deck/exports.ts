@@ -41,7 +41,7 @@ export interface IDeckExportOptions {
   onProgress?: (progress: number) => void;
   /** A guest-facing or background export says nothing and downloads nothing. */
   quiet?: boolean;
-  /** An mp4 is not downloaded when it finishes: the person gets a notification and picks it up in the montage. */
+  /** Whether the file is downloaded when it is done; by default an mp4 is not: the person gets a notification and picks it up in the montage. */
   download?: boolean;
   signal?: AbortSignal;
 }
@@ -123,7 +123,7 @@ export const runDeckExport = async (
     );
     if (!opts.quiet) toast(t(STARTED_TEXT[format]));
     const done = await followDeckExport(m, artifact, first, opts);
-    if (opts.download !== false && format !== DECK_EXPORT.mp4 && !opts.quiet) {
+    if ((opts.download ?? format !== DECK_EXPORT.mp4) && !opts.quiet) {
       downloadDeckFile(deckExportHref(m, artifact, done.id));
     }
     if (done.note && !opts.quiet) toast(t('next.deck.menu.exportNote'), { description: done.note });

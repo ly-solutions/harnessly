@@ -80,5 +80,22 @@ describe('the place of the reader in a chat', () => {
     const scrolled = [...view.container.querySelectorAll<HTMLElement>('*')].map((el) => el.scrollTop);
     // 500 (the row) - 100 (the edge) - 20 (its place under the edge).
     expect(scrolled).toContain(380);
+    expect(view.container.querySelector('.hx-tonew')?.textContent).toBe('Down');
   });
+});
+
+it('resumes restoring an older place after a network error', () => {
+  rememberPlace('tab-1', { k: PLACE.at, key: 'switch:9', offset: 0 });
+  const load = vi.fn();
+  const waiting = { hasOlder: true, onLoadOlder: load, olderFailed: 'Offline' };
+  const view = render(<Feed {...props(waiting)} />);
+  expect(load).not.toHaveBeenCalled();
+  view.rerender(<Feed {...props({ ...waiting, olderFailed: null, loadingOlder: true })} />);
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    const top = this.dataset.key === 'switch:9' ? 350 : 0;
+    return { top, bottom: top + 50 } as DOMRect;
+  });
+  view.rerender(<Feed {...props({ items: [row(9), row(2), row(3)] })} />);
+  const feed = view.container.querySelector<HTMLElement>('.hx-feed')!;
+  expect(feed.scrollTop).toBe(350);
 });

@@ -1,7 +1,6 @@
 package realtime
 
 import (
-	"bufio"
 	"os"
 	"path/filepath"
 	"sort"
@@ -149,32 +148,6 @@ func clip(s string, n int) string {
 	return s[:cut] + "…"
 }
 
-// noteKinds are the memories that say something about the person: who they are and how they want things done. The
-// project's own facts (type project or reference) stay with the agent.
-var noteKinds = map[string]bool{"user": true, "feedback": true}
-
-// MemoryNotes reads the descriptions of the person's memories in an agent's memory folder (Claude Code's
-// <project>/memory, one file per memory with a name, a description and a type in its front matter): only those of type
-// user or feedback, one line each, and never a memory's body. A folder that is not there gives nothing.
-func MemoryNotes(dir string) []string {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil
-	}
-	var out []string
-	for _, e := range entries {
-		name := e.Name()
-		if e.IsDir() || !strings.HasSuffix(name, ".md") || strings.EqualFold(name, "MEMORY.md") {
-			continue
-		}
-		if kind, desc := frontMatter(filepath.Join(dir, name)); noteKinds[kind] && desc != "" {
-			out = append(out, desc)
-		}
-	}
-	sort.Strings(out)
-	return out
-}
-
 // MemoryNotesAll reads personal and pinned memories across one or more memory directories (deduplicated), ordered so
 // user profile notes (with a concise body excerpt) come first, followed by pinned notes, then feedback notes.
 func MemoryNotesAll(dirs ...string) []string {
@@ -297,39 +270,4 @@ func readMemoryMeta(path string) (kind, desc string, pinned bool, body string) {
 		body = strings.TrimSpace(rest[end+4:])
 	}
 	return kind, desc, pinned, body
-}
-
-// frontMatter is a memory's type and description, read from its front matter only.
-func frontMatter(path string) (kind, desc string) {
-	f, err := os.Open(path)
-	if err != nil {
-		return "", ""
-	}
-	defer f.Close()
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 0, 4096), 64<<10)
-	for i := 0; sc.Scan() && i < 40; i++ {
-		line := sc.Text()
-		if i == 0 {
-			if strings.TrimSpace(line) != "---" {
-				return "", ""
-			}
-			continue
-		}
-		if strings.TrimSpace(line) == "---" {
-			break
-		}
-		key, val, ok := strings.Cut(strings.TrimSpace(line), ":")
-		if !ok {
-			continue
-		}
-		val = strings.Trim(strings.TrimSpace(val), `"'`)
-		switch key {
-		case "type":
-			kind = val
-		case "description":
-			desc = val
-		}
-	}
-	return kind, desc
 }

@@ -1,4 +1,4 @@
-// Workspaces, panes and tabs as the runtime keeps them (GET /api/workspace, /api/layout).
+// Workspaces, panes and tabs as the runtime keeps them (GET /api/workspace, the layout files).
 import type { TCliState } from '@/types/timeline';
 
 export type TPanelType =
@@ -56,9 +56,3 @@ export interface ISplitNode {
 }
 
 export type TLayoutNode = IPaneNode | ISplitNode;
-
-export interface ILayoutData {
-  root: TLayoutNode;
-  activePaneId: string;
-  updatedAt?: string;
-}

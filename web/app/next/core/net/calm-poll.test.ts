@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { setDataSaver } from './data-saver';
 import { BUSY_STEP, busyStep, CALM_FACTOR, nextStep } from '@/next/core/net/calm-poll';
 
 describe('calmPoll steps (HRN-1402)', () => {
@@ -17,5 +18,16 @@ describe('calmPoll steps (HRN-1402)', () => {
     expect(busyStep(2000, o)).toBe(2000);
     expect(busyStep(15_000, { base: 9000, max: 30_000 })).toBe(9000);
     expect(BUSY_STEP).toBeGreaterThanOrEqual(6000);
+  });
+  it('calms quiet traffic sooner without delaying a pending approval or exceeding its presence window', () => {
+    setDataSaver(true);
+    try {
+      expect(nextStep(2000, o, false)).toBe(6000);
+      expect(busyStep(15000, o)).toBe(12000);
+      expect(nextStep(12000, o, true)).toBe(o.base);
+      expect(nextStep(6000, { base: 3000, max: 9000 }, false)).toBe(9000);
+    } finally {
+      setDataSaver(false);
+    }
   });
 });

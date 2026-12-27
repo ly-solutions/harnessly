@@ -110,7 +110,5 @@
   "next.scene3d.tlFrame": "кадр {n}",
   "next.scene3d.tlNoCameras": "В сцене нет камер",
   "next.scene3d.toVideo": "В видео",
-  "next.scene3d.tools": "Вид",
-  "next.scene3d.view": "Вид",
-  "next.scene3d.where": "Где рисовать"
+  "next.scene3d.tools": "Вид"
 }

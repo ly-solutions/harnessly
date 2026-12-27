@@ -2,9 +2,10 @@ package agenteval
 
 import (
 	"encoding/json"
+	"maps"
 	"math"
 	"os"
-	"sort"
+	"slices"
 	"testing"
 
 	"github.com/ly-solutions/harnessly/internal/hub/dot"
@@ -92,12 +93,7 @@ func TestDotFeedbackCalibration(t *testing.T) {
 			t.Errorf("variant %d (%s): threshold %.2f → %.2f, lost %d, cut %d/%d, note %q", i, v.Scenario, v.Threshold, c.Suggested, lost, c.CutAtSuggested, notNeeded, c.Note)
 		}
 	}
-	var names []string
-	for k := range total {
-		names = append(names, k)
-	}
-	sort.Strings(names)
-	for _, k := range names {
+	for _, k := range slices.Sorted(maps.Keys(total)) {
 		t.Logf("%-20s %d/%d", k, pass[k], total[k])
 	}
 }

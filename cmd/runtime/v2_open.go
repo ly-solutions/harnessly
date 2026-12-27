@@ -24,7 +24,7 @@ import (
 // agent's open command (internal/panel), so the person's click and the agent's command land in the same tab.
 //
 // A merge request is named `!12`, or with its project in front as the text names it (`harnessly !80`). Which project
-// has it is looked for in v2_mrresolve.go's order: the project the text names, the merge request links the agent and
+// has it is looked for in this order: the project the text names, the merge request links the agent and
 // the person wrote, the checkout of the chat's folder, and, when the folder is no checkout but holds some (a folder of
 // many repositories), those. A candidate is a merge request only once its GitLab says so, so what is answered opens.
 type v2Open struct {

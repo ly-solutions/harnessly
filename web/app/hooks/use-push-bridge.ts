@@ -13,7 +13,6 @@ import {
 } from '@/lib/push-bridge';
 import {
   OPEN_CONVERSATION_EVENT,
-  PUSH_MESSAGE_EVENT,
   enablePush,
   preparePush,
   refreshPushState,
@@ -73,12 +72,8 @@ const connectBrowserPush = (cleanups: Array<() => void>): void => {
     const onMessage = (event: MessageEvent) => {
       const message = readWorkerMessage(event.data);
       if (!message) return;
-      if (message.kind === 'push') {
-        window.dispatchEvent(new CustomEvent(PUSH_MESSAGE_EVENT, { detail: message.message }));
-      } else {
-        void takePushNavigation();
-        openConversation(message.navigation.tabId);
-      }
+      void takePushNavigation();
+      openConversation(message.navigation.tabId);
     };
     navigator.serviceWorker.addEventListener('message', onMessage);
     cleanups.push(() => navigator.serviceWorker.removeEventListener('message', onMessage));
@@ -127,7 +122,7 @@ const connectBrowserPush = (cleanups: Array<() => void>): void => {
 };
 
 /**
- * Connects the page to its service worker (public/sw.js): a push shown in the page, a click that opens a
+ * Connects the page to its service worker (public/sw.js): a click that opens a
  * conversation (also one that happened while the page slept), the push subscription kept valid, and the
  * "looking at the app" signal. Mounted once, after sign-in; a page inside a frame stays out of it.
  */

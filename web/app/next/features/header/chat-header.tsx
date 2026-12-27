@@ -55,7 +55,7 @@ export interface IChatHeaderProps {
   onNewChat?: () => void;
   pane: { open: boolean; onToggle: () => void } | null;
   paneLayout?: 'open' | 'wide';
-  /** The agent's terminal: shown while the chat's agent runs on a machine that serves it. */
+  /** The running agent's terminal or a separate project shell. */
   terminal: IHeaderToggle | null;
   background: IHeaderBackground | null;
   /** The chat's /goal and how to set it; null for an agent that has no such command. */
@@ -143,6 +143,13 @@ const ChatHeader = ({
   const switching = pending.get(MACHINE_KEY);
 
   const extras: IChatMenuExtra[] = [];
+  if (phone && terminal)
+    extras.push({
+      key: 'terminal',
+      icon: 'square-terminal',
+      label: t(terminal.project ? 'next.term.project' : 'next.term.label'),
+      onClick: terminal.onToggle,
+    });
   if (background && compact)
     extras.push({
       key: 'layers',
@@ -200,7 +207,7 @@ const ChatHeader = ({
             }
           : undefined
       }
-      onTerminal={actions.onTerminal ? () => actions.onTerminal?.(chat.id) : undefined}
+      onTerminal={!terminal && actions.onTerminal ? () => actions.onTerminal?.(chat.id) : undefined}
       onStopTerminal={
         actions.onStopTerminal && chat.canStopTerminal
           ? () => {

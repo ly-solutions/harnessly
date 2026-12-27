@@ -2,7 +2,16 @@
 // connection or a slow machine (spec §12): it is rows from the store at any state of the socket, and the only thing
 // that comes of a bad connection is the strip over the field and a live turn that says it waits.
 import SelBar from '@/next/features/chat/selbar';
-import { useCallback, useContext, useEffect, useEffectEvent, useMemo, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import {
   cancelMessage,
   decideLimit,
@@ -26,7 +35,7 @@ import { pageText, settled } from '@/next/bindings/outcome';
 import BeforeTurnGates from '@/next/bindings/before-turn-gates';
 import { useCentralFeed } from '@/next/bindings/use-central';
 import ChatDock, { type IDockExtra } from '@/next/bindings/chat-dock';
-import { uploadSrc } from '@/next/commands/uploads';
+import { resendable, uploadSrc } from '@/next/commands/uploads';
 import { AttachmentSrc } from '@/next/ui/attachment-thumb';
 import { useRecoverFinishedTurn } from '@/next/bindings/use-recover-finished-turn';
 import { useFeedItems, withOrigin } from '@/next/bindings/feed-items';
@@ -44,11 +53,11 @@ import { modelName, pickerAgentOf } from '@/next/features/composer/agents';
 import Feed from '@/next/features/chat/feed';
 import FileShare from '@/next/features/filedoc/file-share';
 import LimitCard from '@/next/features/chat/limit-card';
-import TerminalFailureCard, { retryText } from '@/next/features/chat/terminal-failure';
+import TerminalFailureCard, { retryPrompt } from '@/next/features/chat/terminal-failure';
 import ChatDesktopRequests from '@/next/features/chat/desktop-requests';
 import ChatLiveSession from '@/next/features/chat/live-session';
 import ChatLogin, { loginLostTurn } from '@/next/bindings/chat-login';
-import type { FeedItem } from '@/next/features/chat/types';
+import type { ChatTerminal, FeedItem, UserEntry } from '@/next/features/chat/types';
 import { ChatTerminalContext } from '@/next/features/terminal/chat-terminal';
 import GateCard from '@/next/features/questions/gate-card';
 import type { PermissionScope } from '@/next/features/questions/types';
@@ -104,7 +113,6 @@ import { ReplyMachine } from '@/next/features/composer/reply-field';
 interface IChatViewProps {
   conv: ConvId;
   machine: MachineId;
-  onRetryLoad: () => void;
   /** A file of a turn, in the right pane. */
   onOpenFile?: (path: string) => void;
   /** A thing a turn made (a page, a design, a document, a merge request, a stand), in the right pane. */
@@ -119,6 +127,7 @@ interface IChatViewProps {
   pendingItems?: FeedItem[] | null;
   /** Opens the chat's terminal on the agent's pane (a gate the page could not decide); null while it has none. */
   onOpenTerminal?: (() => void) | null;
+  turnTerminal?: ChatTerminal;
   /** What stands before the first turn and scrolls with them: the thing the chat is about (the day's opened item). */
   lead?: ReactNode;
 }
@@ -172,7 +181,6 @@ const BUSY: ReadonlySet<string> = new Set(['starting', 'working', 'waiting-quest
 const ChatView = ({
   conv,
   machine,
-  onRetryLoad,
   onOpenFile,
   onOpenOutput,
   onOpenRef,
@@ -180,6 +188,7 @@ const ChatView = ({
   dockExtra = null,
   pendingItems = null,
   onOpenTerminal = null,
+  turnTerminal,
   lead,
 }: IChatViewProps) => {
   useConversationChannel(machine, conv);
@@ -233,12 +242,22 @@ const ChatView = ({
   const density = me.k === 'ready' ? me.me.settings.density : 'compact';
   const before = feed?.beforeTurnId ?? null;
 
+  // Search, restoring the reading position and scrolling can ask for the same page in one frame,
+  // before React commits the pending state.
+  const readingOlder = useRef(false);
   const onLoadOlder = useCallback(() => {
-    if (!before || loadingOlder) return;
+    if (!before || loadingOlder || readingOlder.current) return;
+    readingOlder.current = true;
     setLoadingOlder(true);
     void loadOlderTurns(machine, conv, before)
-      .then((res) => setOlderFailed('ok' in res ? null : pageText(res)))
-      .finally(() => setLoadingOlder(false));
+      .then((res) => {
+        if (!('ok' in res) && res.r === 'refused' && res.code === 'conflict') return;
+        setOlderFailed('ok' in res ? null : pageText(res));
+      })
+      .finally(() => {
+        readingOlder.current = false;
+        setLoadingOlder(false);
+      });
   }, [machine, conv, before, loadingOlder]);
 
   // The link came back after an older page failed: it is asked again quietly, the feed on screen stays as it is.
@@ -269,6 +288,8 @@ const ChatView = ({
     (turnId: string) => {
       const attempt = (): Promise<boolean> =>
         loadEntries(machine, conv, turnId).then((res) => {
+          // A rewind or an account switch retired this turn while the page was in flight.
+          if (!('ok' in res) && res.r === 'refused' && res.code === 'conflict') return false;
           if (!('ok' in res))
             toast(t('next.feed.stepsFailed'), {
               tone: 'error',
@@ -284,8 +305,12 @@ const ChatView = ({
 
   /** «Продолжить» and «Повторить» of a turn that ended badly send the person's words again. */
   const resend = useCallback(
-    (text: string) => {
-      sendMessage(machine, { conversationId: conv, text });
+    (prompt: Pick<UserEntry, 'text' | 'attachments'>) => {
+      const attachments = prompt.attachments.flatMap((a) => resendable(a) ?? []);
+      if (attachments.length < prompt.attachments.length)
+        toast(t('next.turnEnd.filesNotResent'), { tone: 'error' });
+      if (prompt.text || attachments.length > 0)
+        sendMessage(machine, { conversationId: conv, text: prompt.text, attachments });
       return Promise.resolve();
     },
     [machine, conv],
@@ -306,9 +331,9 @@ const ChatView = ({
   );
 
   const turnPrompt = useMemo(() => {
-    const byTurn = new Map<string, string>();
+    const byTurn = new Map<string, UserEntry>();
     for (const item of items ?? [])
-      if (item.kind === 'turn' && item.prompt) byTurn.set(item.key, item.prompt.text);
+      if (item.kind === 'turn' && item.prompt) byTurn.set(item.key, item.prompt);
     return byTurn;
   }, [items]);
 
@@ -364,7 +389,7 @@ const ChatView = ({
       canRewind
         ? {
             can: (turnId) => {
-              const text = turnPrompt.get(turnId);
+              const text = turnPrompt.get(turnId)?.text;
               return turnId !== firstTurn && text !== undefined && parsePeer(text) === null;
             },
             busy: agentBusy,
@@ -528,7 +553,7 @@ const ChatView = ({
                                         void checkNet();
                                         return;
                                       }
-                                      onRetryLoad();
+                                      hub.reloadConversation(machine, conv);
                                       wait.restart();
                                     }}
                                     olderFailed={olderFailed}
@@ -565,8 +590,8 @@ const ChatView = ({
                                             handoff.handoff ? () => requestContinue(conv) : null
                                           }
                                           onRetry={() => {
-                                            const text = retryText(items, queue?.items.length ?? 0);
-                                            if (text) sendMessage(machine, { conversationId: conv, text });
+                                            const prompt = retryPrompt(items, queue?.items.length ?? 0);
+                                            if (prompt) void resend(prompt);
                                             return settled(resumeQueue(machine, conv));
                                           }}
                                         />
@@ -577,7 +602,10 @@ const ChatView = ({
                                             provider={provider}
                                             onRetry={
                                               loginLost.prompt
-                                                ? () => resend(loginLost.prompt?.text ?? '')
+                                                ? () =>
+                                                    loginLost.prompt
+                                                      ? resend(loginLost.prompt)
+                                                      : Promise.resolve()
                                                 : null
                                             }
                                           />
@@ -611,10 +639,19 @@ const ChatView = ({
                                           }
                                         : undefined
                                     }
+                                    turnTerminal={turnTerminal}
                                     onLoadSteps={onLoadSteps}
-                                    onContinueTurn={() => resend(t('next.turnEnd.continueText'))}
+                                    stepsVersion={`${machine}/${conv}/${restored}/${feed?.source ?? ''}`}
+                                    onContinueTurn={() =>
+                                      resend({ text: t('next.turnEnd.continueText'), attachments: [] })
+                                    }
                                     onRetryTurn={(turnId) =>
-                                      resend(turnPrompt.get(turnId) ?? t('next.turnEnd.continueText'))
+                                      resend(
+                                        turnPrompt.get(turnId) ?? {
+                                          text: t('next.turnEnd.continueText'),
+                                          attachments: [],
+                                        },
+                                      )
                                     }
                                     onRetryMessage={(clientId) => settled(retryMessage(clientId))}
                                     onResendMessage={(clientId) => {

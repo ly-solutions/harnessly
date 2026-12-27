@@ -28,6 +28,14 @@ export interface ICatalogRow {
   muted: boolean;
 }
 
+/** The words on a row's button. */
+export const ACTION_LABEL = {
+  [ROW_ACTION.install]: 'next.appteam.install',
+  [ROW_ACTION.uninstall]: 'next.appteam.uninstall',
+  [ROW_ACTION.mute]: 'next.appteam.mute',
+  [ROW_ACTION.unmute]: 'next.appteam.unmute',
+} as const satisfies Record<TRowAction, string>;
+
 /**
  * An app of the trusted tier runs code on the machine: it is never installed for a team, so the catalog does not offer
  * it (the runtime refuses it too).

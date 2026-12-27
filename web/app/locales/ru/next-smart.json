@@ -50,7 +50,6 @@
   "next.extProviders.key.none": "Ключа нет: введите его, чтобы провайдер заработал",
   "next.extProviders.key.moved": "У другого сервера ключ свой: после сохранения прежний сбросится, введите новый",
   "next.extProviders.modelsTitle": "Модели",
-  "next.extProviders.modelsEmpty": "Список пуст. Нажмите «Обновить модели»",
   "next.extProviders.models": {
     "one": "{n} модель",
     "few": "{n} модели",
@@ -131,5 +130,11 @@
   "next.extProviders.model.default": "По умолчанию",
   "next.extProviders.model.defaultOwn": "как у модели",
   "next.extProviders.proxy": "Прокси",
-  "next.extProviders.proxy.hint": "Через него идут запросы этого аккаунта: проверка, чаты и модели. Пусто — как вся машина."
+  "next.extProviders.proxy.hint": "Через него идут запросы этого аккаунта: проверка, чаты и модели. Пусто — как вся машина.",
+  "next.extProviders.refreshShort": "Обновить",
+  "next.extProviders.setUp": "Настроить",
+  "next.extProviders.findModel": "Найти модель",
+  "next.extProviders.nothingFound": "Ничего не нашли",
+  "next.extProviders.foldList": "Свернуть список",
+  "next.extProviders.showAll": "Показать все {n}"
 }

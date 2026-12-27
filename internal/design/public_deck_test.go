@@ -61,7 +61,7 @@ func TestPublicDeckIndexAndMedia(t *testing.T) {
 	writeFile(t, filepath.Join(root, "p1", DeckPublishedDir, "video.mp4"), "0123456789")
 	writeFile(t, filepath.Join(root, "p1", DeckPublishedDir, "deck.pdf"), "%PDF-1")
 	writeFile(t, filepath.Join(root, "p1", DeckPublishedDir, "chapters.json"), `[{"page":"A","title":"One","t":0},{"page":"","title":"x","t":5},{"page":"B","title":"Two","t":4000}]`)
-	writeFile(t, filepath.Join(root, "p1", DeckMediaDir, "rec", "r1", "av.webm"), "secret")
+	writeFile(t, filepath.Join(root, "p1", ".media", "rec", "r1", "av.webm"), "secret")
 
 	got = readDeckIndex(t, a, token)
 	if got.Deck == nil || got.Deck.Video == nil || !got.Deck.PDF || len(got.Deck.Video.Chapters) != 2 || got.Deck.Video.Chapters[1].T != 4000 {

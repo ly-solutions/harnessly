@@ -20,7 +20,8 @@ import { FakeRuntime } from '@/next/core/testing/fake-runtime';
 import { bootFake, useFakeTime } from '@/next/core/testing/setup';
 import { t } from '@/next/i18n';
 import type { Command, MachineId } from '@/next/protocol/v2';
-import { clearDraft, NEW_CHAT } from '@/next/stores/drafts';
+import { clearDraft, draftText, NEW_CHAT, setDraftText } from '@/next/stores/drafts';
+import { forgetReads } from '@/next/stores/kept-reads';
 
 let rt: FakeRuntime;
 let machine: MachineId;
@@ -116,6 +117,67 @@ it('a refused chat marks the starting screen failed and keeps the words', async 
 });
 
 const sentCreates = () => rt.commands.filter((command) => command.op === 'conversation.create');
+
+it('keeps a second home draft while the first chat opens in another tab', async () => {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  rt.handlers.set('conversation.create', async (cmd, runtime) => {
+    await held;
+    return runtime.defaultCreate(cmd as Extract<Command, { op: 'conversation.create' }>);
+  });
+  const started = vi.fn();
+  const page = () => (
+    <HomeComposer
+      machine={machine}
+      conversations={rt.conversations}
+      onCreated={vi.fn()}
+      onStarting={started}
+    />
+  );
+  const first = render(page());
+  fireEvent.change(field(), { target: { value: 'First request' } });
+  fireEvent.keyDown(field(), { key: 'Enter' });
+  expect(started).toHaveBeenCalledTimes(1);
+  first.unmount();
+  render(page());
+  fireEvent.change(field(), { target: { value: 'Draft for the next chat' } });
+  release();
+  await act(async () => vi.advanceTimersByTimeAsync(50));
+  expect(sentCreates()).toHaveLength(1);
+  expect(sentCreates()[0].body).toMatchObject({ first: { text: 'First request' } });
+  expect(field().value).toBe('Draft for the next chat');
+  expect(draftText(NEW_CHAT)).toBe('Draft for the next chat');
+});
+
+it('withdraws a pending project resolution before another login can send or lose a draft', async () => {
+  let resolve!: (id: string) => void;
+  const project = new Promise<string>((done) => (resolve = done));
+  const started = vi.fn();
+  const { rerender } = render(
+    <HomeComposer
+      machine={machine}
+      conversations={rt.conversations}
+      projectId="p"
+      resolveProject={() => project}
+      onStarting={started}
+      onCreated={vi.fn()}
+    />,
+  );
+  fireEvent.change(field(), { target: { value: 'Previous account' } });
+  fireEvent.keyDown(field(), { key: 'Enter' });
+  expect(started).toHaveBeenCalledTimes(1);
+  rerender(<Probe k={started.mock.calls[0][0]} />);
+  expect(seen()?.text).toBe('Previous account');
+  act(() => {
+    forgetReads();
+    setDraftText(NEW_CHAT, 'Next account');
+  });
+  resolve('old-project');
+  await act(async () => vi.advanceTimersByTimeAsync(50));
+  expect(seen()).toBeNull();
+  expect(sentCreates()).toHaveLength(0);
+  expect(draftText(NEW_CHAT)).toBe('Next account');
+});
 
 it('sends the original draft once the machine and conversation list arrive', async () => {
   const created = vi.fn();

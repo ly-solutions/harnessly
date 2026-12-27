@@ -161,6 +161,11 @@ func (c *cli) run(args []string) error {
 	rest := make([]string, 0, len(args))
 	for i := 0; i < len(args); i++ {
 		a := args[i]
+		// What follows "--" is another program's command line, and what follows the tab of `tab send` is its text.
+		if a == "--" || len(rest) == 3 && rest[0] == "tab" && rest[1] == "send" {
+			rest = append(rest, args[i:]...)
+			break
+		}
 		switch {
 		case a == "--json" && !(len(rest) > 0 && rest[0] == "browser"):
 			c.json = true
@@ -962,6 +967,12 @@ func (c *cli) tabClose(args []string) error {
 	if c.json {
 		c.printRaw(raw)
 		return nil
+	}
+	var ans struct {
+		OK *bool `json:"ok"`
+	}
+	if json.Unmarshal(raw, &ans) == nil && ans.OK != nil && !*ans.OK {
+		return errors.New("the tab was not closed: it is gone already, or the runtime could not remove it")
 	}
 	c.out("closed\n")
 	return nil

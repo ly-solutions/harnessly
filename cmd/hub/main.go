@@ -107,8 +107,6 @@ func run(ctx context.Context, args []string, lookup func(string) (string, bool),
 		return runDesign(ctx, args, lookup, stdout, stderr)
 	case "env-seed":
 		return runEnvSeed(ctx, args, lookup, stdout, stderr)
-	case "import-llm":
-		return runImportLLM(ctx, args, lookup, stdout, stderr)
 	case "postfilter-recovery":
 		return runRecovery(ctx, args, lookup, stdout, stderr)
 	case "doctor":
@@ -124,7 +122,7 @@ func run(ctx context.Context, args []string, lookup func(string) (string, bool),
 	}
 }
 
-const usage = `usage: hub [serve | check-config | config check|explain|schema | healthcheck | sites | storage migrate [--dry-run] [--remove-source] | store backup|gc|migrate | seed --file seed.yaml [--dry-run] | env-seed --file env.yaml [--dry-run] | design import-gateway [--dry-run] | import-llm [--apply] --persons a@example.org | postfilter-recovery --user ID --from RFC3339 --until RFC3339 [--dry-run | --apply-run ID] | doctor | schema snapshot [--dir d] [--postgres url] | machine-code --space <slug> --owner <email> [--profile p] | version]
+const usage = `usage: hub [serve | check-config | config check|explain|schema | healthcheck | sites | storage migrate [--dry-run] [--remove-source] | store backup|gc|migrate | seed --file seed.yaml [--dry-run] | env-seed --file env.yaml [--dry-run] | design import-gateway [--dry-run] | postfilter-recovery --user ID --from RFC3339 --until RFC3339 [--dry-run | --apply-run ID] | doctor | schema snapshot [--dir d] [--postgres url] | machine-code --space <slug> --owner <email> [--profile p] | version]
 
 The hub is configured by HUB_* environment variables; see docs/hub/deploy.md.
 `
@@ -233,6 +231,9 @@ func serve(ctx context.Context, cfg *config.Config, ready chan<- string, logOut 
 		for _, p := range append(cfg.InstallationWarnings, doc.Check(hubFacts(cfg))...) {
 			log.Warn(p.Text(), "code", p.Code, "todo", p.Hint)
 		}
+	}
+	for _, f := range config.OverdueFlags(time.Now()) {
+		log.Info("temporary switch is past its removal date", "switch", f.Name, "removeAfter", f.RemoveAfter)
 	}
 	if !cfg.SubdomainMode() {
 		log.Warn("no HUB_RUNTIME_DOMAIN: a machine's page runs on the hub's own origin, with the signed-in person's session, so connect only machines you trust as much as the hub (docs/hub/deploy.md)")

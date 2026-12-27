@@ -7,6 +7,7 @@ import { compact, n0, pct, shortDay } from '@/components/agents/efficiency/forma
 import { Card, Chip, Empty, Rich, Skeleton } from '@/components/agents/efficiency/primitives';
 import Gate from '@/components/agents/efficiency/gate';
 import { plural, t } from '@/lib/i18n';
+import { writeClipboard } from '@/next/core/clipboard';
 
 const OWN = t('efficiency.skillsTab.own');
 
@@ -143,7 +144,7 @@ const Body = ({ inv }: { inv: IEffSkillInventory }) => {
   const copy = async () => {
     const text = off.map((r) => r.plugin).join('\n');
     try {
-      await navigator.clipboard.writeText(text);
+      await writeClipboard(text);
       toast.success(t('efficiency.skillsTab.copied'));
     } catch {
       toast.error(t('efficiency.skillsTab.copyFailed'));

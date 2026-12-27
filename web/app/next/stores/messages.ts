@@ -18,6 +18,7 @@ import {
   type Message,
   type MessageKind,
   type MessageRef,
+  type DesktopOrigin,
   type MessageMode,
   type MessageState,
   type Ms,
@@ -35,6 +36,8 @@ export interface MessageView {
   attachments: AttachmentRef[];
   /** The places it points at; once the runtime has it, `text` ends with their block (features/chat/attached.ts). */
   refs?: MessageRef[];
+  /** The Harnessly Desktop it was written from, which goes aside to the machine (send.desktop), not in `text`. */
+  desktop?: DesktopOrigin;
   mode: MessageMode;
   kind: MessageKind;
   /** Set on a message the runtime wrote itself to go on (after a limit's reset, after a restart); absent on the person's. */
@@ -71,15 +74,11 @@ export const messagesStore = createKeyedStore<ClientId, MessageView>();
 export const convMessagesStore = createKeyedStore<ConvId, ClientId[]>();
 
 export const useMessage = (id: ClientId | null) => useKey(messagesStore, id);
-export const useConversationMessages = (conv: ConvId | null): ClientId[] =>
-  useKey(convMessagesStore, conv ?? null) ?? NONE;
-const NONE: ClientId[] = [];
 
 const TERMINAL = new Set<LocalMessageState['k']>(['done', 'cancelled']);
 const LOCAL = new Set<LocalMessageState['k']>(['draft', 'uploading', 'submitting']);
 
 export const isTerminal = (s: LocalMessageState): boolean => TERMINAL.has(s.k);
-export const isLocalOnly = (m: MessageView): boolean => m.rev === 0;
 
 /** What holds a message back by the agent's state; an idle or ready agent takes it at once. */
 export const HOLDS = new Set<AgentStateKind>(['working', 'waiting-permission']);

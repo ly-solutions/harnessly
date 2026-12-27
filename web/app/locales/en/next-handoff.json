@@ -1,5 +1,4 @@
 {
-  "next.handoff.pickNote": "A {agent} model is not a switch: a new chat opens with this one's context",
   "next.handoff.forkHere": "Branch from here",
   "next.handoff.forkFailed": "Could not branch the chat",
   "next.handoff.card.handoff": "Context from “{title}”",
@@ -71,11 +70,6 @@
   "next.moveVm.reason.unsupported": "The machine is not updated yet",
   "next.moveVm.moved": "Continued on {machine}",
   "next.moveVm.open": "Open",
-  "next.moveVm.here.on": "This chat is on “{machine}”",
-  "next.moveVm.here.off": "“{machine}” is off — the history is read-only. You can continue here once it is back.",
-  "next.moveVm.here.moving": "Moving the chat here…",
-  "next.moveVm.here.go": "Continue here",
-  "next.moveVm.here.notTarget": "This machine is not among your connected ones — the chat cannot move here.",
   "next.desktopMode.label": "Chat tools",
   "next.desktopMode.vm": "VM",
   "next.desktopMode.failed": "Could not change where this chat runs tools",

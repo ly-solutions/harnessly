@@ -1,15 +1,6 @@
 // The actions of the team screens as optimistic operations: what the screen shows at once and the call to the hub.
-import { OrgApiError } from '../../../org/api/errors';
 import type { MemberRole } from '../../../org/api/teams';
-import {
-  patchMachines,
-  patchMove,
-  patchNewTeam,
-  patchPersonLimit,
-  patchRename,
-  patchRole,
-  patchTeamLimit,
-} from './model';
+import { patchMove, patchNewTeam, patchPersonLimit, patchRename, patchRole, patchTeamLimit } from './model';
 import type { Op } from './use-teams';
 
 export const personLimit = (id: string, rub: number | null): Op => ({
@@ -58,15 +49,4 @@ export const renameTeam = (id: string, name: string): Op => ({
 export const deleteTeam = (id: string): Op => ({
   patch: (v) => v,
   run: (api, org, scope) => api.deleteTeam(org, scope, id),
-});
-
-export const machinesPerPerson = (teamId: string, n: number): Op => ({
-  patch: (v) => patchMachines(v, teamId, n),
-  run: (api, org, scope) => {
-    if (!api.setMachinesPerPerson)
-      return Promise.reject(
-        new OrgApiError('invalid_request', 'Хаб пока не умеет ограничивать машины на человека.'),
-      );
-    return api.setMachinesPerPerson(org, scope, teamId, n);
-  },
 });

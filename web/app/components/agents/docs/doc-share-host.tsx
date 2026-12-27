@@ -2,6 +2,7 @@
 // for the dialog to take its tokens and type from, and no place for its popups. This host gives it both. It is loaded
 // only there (doc-share.tsx), so its stylesheets never reach the frame, where they would repeat the shell's own.
 import '@/next/styles/tokens.css';
+import '@/next/styles/motion.css';
 import '@/next/styles/base.css';
 import '@/next/styles/icons.css';
 import '@/next/styles/ui.css';

@@ -14,10 +14,9 @@ import (
 	"github.com/ly-solutions/harnessly/internal/jsvalue"
 )
 
-// The golden cases are the previous runtime's own parser run on the same bytes (testdata/claude/gen), ids aside: its
+// The golden cases are the previous runtime's own parser run on the same bytes, ids aside: its
 // random ids became the ones made of the transcript's bytes, and HARNESSLY_UPDATE_GOLDEN=1 rewrote the file;
-// every case had been checked equal id-blind first. The mass runs below (CLAUDE_TRANSCRIPT_MASS) still carry the old
-// counter's ids and cannot pass until the generator is run again.
+// every case had been checked equal id-blind first.
 
 type claudeGolden struct {
 	Now   float64 `json:"now"`
@@ -153,12 +152,6 @@ func checkClaudeGolden(t *testing.T, goldenPath, dir string) {
 		files[name] = b
 		return b
 	}
-	var full []string
-	if p := os.Getenv("CLAUDE_GOLDEN_FULL"); p != "" {
-		if b, err := os.ReadFile(p); err == nil {
-			_ = json.Unmarshal(b, &full)
-		}
-	}
 	path := filepath.Join(t.TempDir(), "case.jsonl")
 	update := updatingGolden()
 	doc, err := jsvalue.Parse(raw)
@@ -198,8 +191,6 @@ func checkClaudeGolden(t *testing.T, goldenPath, dir string) {
 		want := "(hash only)"
 		if c.JSON != nil {
 			want = *c.JSON
-		} else if i < len(full) {
-			want = full[i]
 		}
 		t.Errorf("case %d %s %s cut=%v from=%v to=%v max=%d before=%d steps=%v:\n%s", i, c.Op, c.File, deref(c.Cut), deref(c.From),
 			deref(c.To), c.Max, c.Before, c.Steps, firstDifference(got, want))
@@ -238,15 +229,6 @@ func firstDifference(got, want string) string {
 
 func TestClaudeGolden(t *testing.T) {
 	checkClaudeGolden(t, filepath.Join("testdata", "claude", "golden.json"), filepath.Join("testdata", "claude"))
-}
-
-// TestClaudeMass replays a mass run of the generator (MASS_DIR, uncommitted) when CLAUDE_TRANSCRIPT_MASS names it.
-func TestClaudeMass(t *testing.T) {
-	p := os.Getenv("CLAUDE_TRANSCRIPT_MASS")
-	if p == "" {
-		t.Skip("CLAUDE_TRANSCRIPT_MASS is not set")
-	}
-	checkClaudeGolden(t, p, "")
 }
 
 func TestClaudeDecode(t *testing.T) {

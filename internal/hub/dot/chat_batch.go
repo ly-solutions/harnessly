@@ -217,9 +217,9 @@ func (s *Service) applyBatch(ctx context.Context, items []batchItem, cfg FilterC
 	v.Ms, v.Via, v.Read, v.Machine = ans.Ms, ans.Via, ans.Read, ans.machine
 	// One call for the whole batch: one row of spend, by the batch and its attempt.
 	if ans.CostUSD > 0 || ans.TokensIn > 0 {
-		_ = s.RecordCost(ctx, CostEntry{ID: costFiltPref + "batch:" + batchID + ":" + strconv.Itoa(filterRetryOf(ctx, s, batchID)), UserID: userID,
+		s.noted(s.RecordCost(ctx, CostEntry{ID: costFiltPref + "batch:" + batchID + ":" + strconv.Itoa(filterRetryOf(ctx, s, batchID)), UserID: userID,
 			RunID: batchID, Stage: StageFilter, Arm: dotsignal.ArmChat, Model: model, Via: ans.Via,
-			TokensIn: ans.TokensIn, TokensOut: ans.TokensOut, CostUSD: ans.CostUSD})
+			TokensIn: ans.TokensIn, TokensOut: ans.TokensOut, CostUSD: ans.CostUSD}))
 	}
 	if err == "" {
 		s.filterFails.Store(0)
@@ -230,7 +230,7 @@ func (s *Service) applyBatch(ctx context.Context, items []batchItem, cfg FilterC
 			for _, it := range items {
 				// Back to the batch, judged again later; nothing is let through unjudged yet.
 				raw, _ := json.Marshal(parked{Parked: batchKeyOf(it.e), At: it.at, Retry: retry, RetryAt: store.Ms(s.d.Now().Add(filterBackoff(retry)))})
-				_, _ = s.d.DB.Exec(ctx, `UPDATE dot_worker_runs SET filter_verdict = ? WHERE id = ? AND status = ?`, string(raw), it.run.ID, RunQueued)
+				s.noted(s.d.DB.Exec(ctx, `UPDATE dot_worker_runs SET filter_verdict = ? WHERE id = ? AND status = ?`, string(raw), it.run.ID, RunQueued))
 			}
 			return nil
 		}
@@ -474,7 +474,7 @@ func (s *Service) submitMuted(ctx context.Context, items []batchItem, model, abo
 	now := store.Ms(s.d.Now())
 	for _, it := range items {
 		raw, _ := json.Marshal(orWait{ORBatch: id, Retry: it.retry, Submitted: now, Key: batchKeyOf(it.e), At: it.at, Model: model})
-		_, _ = s.d.DB.Exec(ctx, `UPDATE dot_worker_runs SET filter_verdict = ? WHERE id = ? AND status = ?`, string(raw), it.run.ID, RunQueued)
+		s.noted(s.d.DB.Exec(ctx, `UPDATE dot_worker_runs SET filter_verdict = ? WHERE id = ? AND status = ?`, string(raw), it.run.ID, RunQueued))
 	}
 	return true
 }

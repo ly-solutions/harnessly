@@ -6,15 +6,12 @@
   "next.video.shell.comments": "Комментарии",
   "next.video.shell.crumb": "Сцена {n} · {time}",
   "next.video.shell.current": "Актуально",
-  "next.video.shell.dock": "Закрепить",
   "next.video.shell.download": "Скачать",
   "next.video.shell.draft": "Черновик",
   "next.video.shell.draftRunning": "Собираю черновик…",
   "next.video.shell.failed": "Не удалось прочитать видео",
-  "next.video.shell.float": "Открепить",
   "next.video.shell.format": "Формат",
   "next.video.shell.grab": "Потяните, чтобы изменить размер панели",
-  "next.video.shell.hide": "Скрыть",
   "next.video.shell.layoutAsk": "Перестрой сцену {n} макетом «{layout}»",
   "next.video.shell.live": "Сцены",
   "next.video.shell.loading": "Открываем видео…",
@@ -23,7 +20,6 @@
   "next.video.shell.needsFfmpeg": "На этой машине нет ffmpeg, чтобы собрать видео",
   "next.video.shell.noScenes": "Агент ещё не сделал ни одной сцены",
   "next.video.shell.outdated": "Устарело",
-  "next.video.shell.panel": "Чат и комментарии",
   "next.video.shell.panelLabel": "Чат и комментарии",
   "next.video.shell.progress": "Ход сборки",
   "next.video.shell.reload": "Обновить",
@@ -39,6 +35,6 @@
   "next.video.shell.shareNoMp4": "MP4 ещё не собран: пока его нет, гости увидят заглушку",
   "next.video.shell.source": "Источник",
   "next.video.shell.style": "Стиль",
-  "offerShow": "Показать",
-  "offerDrop": "Не сейчас"
+  "next.video.shell.offerShow": "Показать",
+  "next.video.shell.offerDrop": "Не сейчас"
 }

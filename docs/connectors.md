@@ -5,8 +5,8 @@ connector follows one contract, `internal/connectors`, and adds three things to 
 
 1. **A way to connect.** A `Spec` with the fields of the form; the secret ones are kept in the machine's safe.
 2. **Tools for the agent.** Reads, free (`harnessly connector read`), and actions outward on the person's behalf
-   (`harnessly connector act`), which run directly in read-write mode by default (or wait for the person's yes on a
-   card in the chat when `runtime.connectors.confirmActions` is turned on).
+   (`harnessly connector act`), which run directly in read-write mode. A program that embeds the service can make them
+   wait for the person's yes on a card in the chat (`Service.ConfirmActions`); the runtime has no setting for it.
 3. **A source of events.** A `Poller` or a `Watcher` the runtime runs with a cursor kept on the machine. Its events are
    short envelopes without text, delivered to the hub's rules and to the inbox in the formats they take today.
 
@@ -178,8 +178,8 @@ incoming webhook (`webhook`), RSS (`feed`) and folder (`folder`) send theirs sin
   as untrusted; never put outside text into `Text`.
 - **Actions outward** (send a letter or a message, create or answer a meeting, delete) are `Spec.Actions`. The agent
   runs `harnessly connector act <connection> <action> key=value… --why "…"`. By default, actions run directly in
-  read-write mode and are recorded in the journal of sends (`sent.jsonl`). When `runtime.connectors.confirmActions` is
-  turned on, the runtime keeps the proposal and shows a
+  read-write mode and are recorded in the journal of sends (`sent.jsonl`). Where
+  `Service.ConfirmActions` says yes (no setting of the runtime turns it on today), the proposal is kept and shown as a
   card in that chat with the action's `Title` and every argument as it will be used. The person's yes (a page request
   with their session: no agent can make it) runs `Act` with exactly those args, once; no answer in 30 minutes expires
   it. Every run is a line of the journal of sends: when, which connection, which action, the args, which chat asked,

@@ -632,3 +632,56 @@ func snapshotID(t *testing.T, snapshot, label string) string {
 	t.Fatalf("no node %s", label)
 	return ""
 }
+
+func TestChromeFailedFirstNavigation(t *testing.T) {
+	if testing.Short() {
+		t.Skip("drives isolated Chrome")
+	}
+	chrome, err := agentbrowser.FindChrome()
+	if err != nil {
+		skipWithoutChrome(t, err)
+	}
+	exe, err := os.Executable()
+	must(t, err)
+	data := t.TempDir()
+	m := agentbrowser.New(agentbrowser.Config{DataDir: data, Executable: exe, Chrome: chrome, Mode: "headless", MaxTabs: 1})
+	svc := &Service{Manager: m}
+	t.Cleanup(func() {
+		svc.Close()
+		m.Close()
+		cleanupHost(t, filepath.Join(data, "agent-browser", "profiles", agentbrowser.DefaultProfile))
+	})
+	i, err := m.InstanceFor(t.Context(), "chat")
+	must(t, err)
+	set := Tools{S: svc, Caller: "chat"}
+	var requests atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/stall" {
+			requests.Add(1)
+			<-r.Context().Done()
+			return
+		}
+		fmt.Fprint(w, "<title>ready</title>")
+	}))
+
+	defer srv.Close()
+	defer srv.CloseClientConnections()
+	call := func(name, url string) string {
+		return string(jsvalue.Stringify(set.Call(t.Context(), name, jsvalue.NewObject("url", url, "timeout_ms", float64(2000))), ""))
+	}
+	failed := call("chrome_navigate", srv.URL+"/stall")
+	if !strings.Contains(failed, "deadline exceeded") || requests.Load() != 1 || len(i.Tabs("")) != 0 || i.Current("chat") != "" {
+		t.Fatal(failed, requests.Load(), i.Tabs(""))
+	}
+	if got := call("chrome_navigate", srv.URL); strings.Contains(got, `"isError":true`) || len(i.Tabs("")) != 1 {
+		t.Fatal(got)
+	}
+	id := i.Current("chat")
+	if got := call("chrome_navigate", "http://127.0.0.1:1/"); !strings.Contains(got, `"isError":true`) || i.Current("chat") != id {
+		t.Fatal(got)
+	}
+	set.Caller = "other"
+	if got := call("chrome_navigate", srv.URL); !strings.Contains(got, "RUNTIME_BROWSER_MAX_TABS: browser profile full") || strings.Contains(got, "chrome_close_tab") || strings.Contains(got, id) || strings.Contains(got, srv.URL) {
+		t.Fatal(got)
+	}
+}

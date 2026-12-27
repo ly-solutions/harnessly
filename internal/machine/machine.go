@@ -7,10 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"strings"
-
-	"github.com/ly-solutions/harnessly/internal/proc"
-	"github.com/ly-solutions/harnessly/internal/tmux"
 )
 
 // Peer is a live Claude Code session on this machine, under the name agents message each other by.
@@ -77,58 +73,4 @@ func Peers(home string) []Peer {
 		peers = append(peers, p)
 	}
 	return peers
-}
-
-// processArgs is a process's command line as ps prints it: arguments joined by spaces.
-func processArgs(pid int) (string, bool) { return proc.Cmdline(pid) }
-
-// newestChild is what `pgrep -n -P pid` finds: the most recently started child, or 0.
-func newestChild(parent int) int { return proc.NewestChild(parent) }
-
-var interpreters = map[string]bool{"node": true, "python": true, "python3": true, "ruby": true, "perl": true, "deno": true, "bun": true}
-
-var scriptExt = regexp.MustCompile(`\.(c|m)?js$`)
-
-// cleanCommandLine shortens a command line for a tab title: the program's base name, an interpreter's script instead.
-func cleanCommandLine(raw string) string {
-	parts := regexp.MustCompile(`\s+`).Split(raw, -1)
-	if len(parts) == 0 {
-		return raw
-	}
-	parts[0] = basename(parts[0])
-	if interpreters[parts[0]] && len(parts) > 1 {
-		script := scriptExt.ReplaceAllString(basename(parts[1]), "")
-		parts = append([]string{script}, parts[2:]...)
-	}
-	return strings.Join(parts, " ")
-}
-
-// basename is Node's path.basename: "" stays "", a trailing slash is dropped.
-func basename(p string) string {
-	p = strings.TrimRight(p, "/")
-	if p == "" {
-		return ""
-	}
-	return p[strings.LastIndexByte(p, '/')+1:]
-}
-
-// SessionCwd is a tab session's working folder (its shell's, else tmux's idea of the pane) and the command running in
-// it, or nil.
-func SessionCwd(t *tmux.Tmux, session string) (cwd string, lastCommand *string) {
-	pid := t.PanePID(session)
-	if pid > 0 {
-		cwd = proc.Cwd(pid)
-	}
-	if cwd == "" {
-		cwd = t.PanePath(session)
-	}
-	if pid > 0 {
-		if child := newestChild(pid); child > 0 {
-			if args, ok := processArgs(child); ok && args != "" {
-				cmd := cleanCommandLine(args)
-				lastCommand = &cmd
-			}
-		}
-	}
-	return cwd, lastCommand
 }

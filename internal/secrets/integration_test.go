@@ -35,10 +35,4 @@ func TestIntegrationSecretsStayOutOfTheList(t *testing.T) {
 	if IntegrationName("../x", "a") != "" || IntegrationName("chatgpt", "a/b") != "" {
 		t.Fatal("a bad part passes")
 	}
-	if err := s.RemoveIntegration("chatgpt", "accounts"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.RevealIntegration("chatgpt", "accounts"); ReasonOf(err) != ReasonNotFound {
-		t.Fatalf("after remove: %v", err)
-	}
 }

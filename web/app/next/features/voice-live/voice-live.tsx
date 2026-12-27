@@ -19,21 +19,20 @@ import {
   type IVoiceTurn,
   type TFieldFloor,
 } from '@/next/features/voice-live/field';
-import { useVoiceState } from '@/next/features/voice-live/use-voice-state';
+import { useVoiceState, voiceOffered } from '@/next/features/voice-live/use-voice-state';
+import { voiceFailureAction, voiceSetup } from '@/next/features/voice-live/voice-setup';
 import { useWakeEnd } from '@/next/features/voice-live/wake-end';
 import { WAKE_SILENCE_DEFAULT } from '@/next/features/voice-live/wake';
 import {
   CALL,
   FLOOR,
   useVoiceCall,
-  VOICE_FAIL,
   type IVoiceLine,
   type IVoiceTask,
   type TVoiceFail,
 } from '@/next/features/voice-live/use-voice-call';
 import type { ConvId, MachineId } from '@/next/protocol/v2';
 import { useVoiceMascot } from '@/next/stores/me';
-import { goTo, ROUTE } from '@/next/routes/routes';
 import VoiceQuick, { QUICK_KIND } from '@/next/features/voice-quick/voice-quick';
 import { RoundButton } from '@/next/ui/button';
 import { toast } from '@/next/ui/toast';
@@ -185,7 +184,7 @@ const VoiceLive = ({
           : null;
   }, [controlsRef, call, say, type]);
 
-  // The state is read when the voice is turned on: the switch may have changed in Settings since.
+  // Read again on start in case the provider or credentials changed in Settings.
   // A voice the wake phrase started ends itself on silence or «пока» (wake-end.ts).
   const [byWake, setByWake] = useState(false);
   const begin = async () => {
@@ -201,17 +200,12 @@ const VoiceLive = ({
     }
     if (!st.ready) {
       setOn(false);
-      toast(t(failKey(st.subscription ? VOICE_FAIL.noLogin : VOICE_FAIL.off)), {
-        tone: 'warning',
-        action: {
-          label: t(st.subscription ? 'next.chatgpt.voice.signIn' : 'next.chatgpt.voice.settings'),
-          onClick: () => goTo({ kind: ROUTE.settings, section: st.subscription ? 'models' : 'voice' }),
-        },
-      });
+      const { text, action } = voiceSetup(st);
+      toast(text, { tone: 'warning', action });
       return;
     }
     onBegin?.();
-    void start(st.model, undefined, st.voice);
+    void start(st.model, undefined, st.voice, st);
   };
   const end = () => {
     stop();
@@ -262,9 +256,18 @@ const VoiceLive = ({
   // A refusal says its reason once, with the way out.
   useEffect(() => {
     if (!on || call !== CALL.failed || !fail) return;
+    const setup = voiceFailureAction(fail);
     toast(t(failKey(fail)), {
       tone: 'error',
-      action: { label: t('next.chatgpt.voice.again'), onClick: () => void begin() },
+      action: setup
+        ? {
+            label: setup.label,
+            onClick: () => {
+              end();
+              setup.onClick();
+            },
+          }
+        : { label: t('next.chatgpt.voice.again'), onClick: () => void begin() },
     });
     // begin reads the state of the moment.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -395,11 +398,12 @@ const VoiceLive = ({
     };
   }, [on, moved]);
 
-  if (!state?.ready && !state?.subscription && !on) return null;
-  // Without the Codex sign-in the button stays and says what to do; a click opens the sign-in.
-  let buttonLabel = 'next.chatgpt.voice.button';
-  if (on) buttonLabel = 'next.chatgpt.voice.close';
-  else if (state && !state.ready) buttonLabel = 'next.chatgpt.voice.noLogin';
+  if (!voiceOffered(state) && !on) return null;
+  const buttonLabel = on
+    ? t('next.chatgpt.voice.close')
+    : state && !state.ready
+      ? voiceSetup(state).hint
+      : t('next.chatgpt.voice.button');
   const quiet =
     notesAt && notes.length > 0 && !voiceOnly
       ? createPortal(
@@ -436,7 +440,7 @@ const VoiceLive = ({
             ref={ref}
             icon="audio-lines"
             className="hx-voice-btn"
-            label={t(buttonLabel)}
+            label={buttonLabel}
             note={note}
             keys={on ? ['Esc'] : ['⌥', 'Space']}
             aria-pressed={on}

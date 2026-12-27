@@ -10,11 +10,8 @@ import (
 
 	"github.com/ly-solutions/harnessly/internal/gate"
 	"github.com/ly-solutions/harnessly/internal/launch"
-	"github.com/ly-solutions/harnessly/internal/messagecounts"
-	"github.com/ly-solutions/harnessly/internal/preflight"
 	"github.com/ly-solutions/harnessly/internal/share"
 	"github.com/ly-solutions/harnessly/internal/sources"
-	"github.com/ly-solutions/harnessly/internal/stats"
 	"github.com/ly-solutions/harnessly/internal/transcript"
 	"github.com/ly-solutions/harnessly/internal/usagereport"
 )
@@ -152,23 +149,12 @@ func (c *core) transcriptRoutes(f *gate.Gate, d deps) []gate.Route {
 	authorized := func(r *http.Request) bool { return token(r) || d.SessionOK(r) }
 	src := &sources.Route{Links: sourceLinks(), Home: d.Home, Authorized: authorized, SessionOK: d.SessionOK,
 		Codex: transcript.CodexOptions{ImageURL: transcript.NewCodexImageURL(c.cfg.Timeline.UploadsDir, c.cfg.Timeline.AppBase)}}
-	counts := &messagecounts.Route{Home: d.Home, Authorized: authorized, Lines: c.transcripts.Follower("message-counts", 0)}
 	// With the hub's analytics on, no collector is built or kept fresh: the report is not served from here.
 	usageAnswer := hubAnalyticsUsage(authorized)
 	if !hubAnalytics() {
 		usageAnswer = usageRoute(d, authorized).Answer
 	}
-	pages := &stats.Route{Home: d.Home, DataDir: d.DataDir, ConfigFile: d.ConfigFile, Authorized: authorized,
-		CwdRewrites: stats.ParseCwdRewrites(os.Getenv("RUNTIME_STATS_CWD_REWRITES")), ShellPath: preflight.Shared(d.Home).ShellPath}
-	var routes []gate.JSONRoute
-	for name, answer := range pages.Routes() {
-		routes = append(routes, gate.JSONRoute{
-			Slice:   "transcripts",
-			Match:   func(r *http.Request) bool { return apiPathIs(r, "/api/stats/"+name) },
-			Compute: answer,
-		})
-	}
-	return append(c.shareRoutes(f, d), f.AsRoutes(append(routes,
+	return append(c.shareRoutes(f, d), f.AsRoutes(
 		gate.JSONRoute{
 			Slice:   "transcripts",
 			Match:   func(r *http.Request) bool { return apiPathIs(r, platformAPI+"/sources") },
@@ -176,13 +162,8 @@ func (c *core) transcriptRoutes(f *gate.Gate, d deps) []gate.Route {
 		},
 		gate.JSONRoute{
 			Slice:   "transcripts",
-			Match:   func(r *http.Request) bool { return apiPathIs(r, "/api/timeline/message-counts") },
-			Compute: counts.Answer,
-		},
-		gate.JSONRoute{
-			Slice:   "transcripts",
 			Match:   func(r *http.Request) bool { return apiPathIs(r, platformAPI+"/stats") },
 			Compute: usageAnswer,
 		},
-	)...)...)
+	)...)
 }

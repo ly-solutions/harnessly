@@ -26,12 +26,12 @@ import (
 
 // The voice mode (internal/voice/realtime): a spoken conversation in real time. The subscription route is
 // unofficial and off until the person turns it on in Settings → ChatGPT; it is made with this machine's Codex sign-in.
-// Without it, a call takes the public Realtime API with the machine's OpenAI key, when there is one.
+// A person can also select a key for OpenAI Realtime or Gemini Live. Gemini always requires an explicit choice.
 // Like the ChatGPT integration, only the person's own page gets in, never an agent's cli-token.
 //
 //	GET    <platform>/voice/live                     state
-//	PUT    <platform>/voice/live/settings            {subscription, voice, model}
-//	POST   <platform>/voice/live/calls               {sdp, mode, voice, model, context} -> {id, sdp, route, model}
+//	PUT    <platform>/voice/live/settings            {provider, subscription, voice, model}
+//	POST   <platform>/voice/live/calls               {provider, sdp, relay, mode, voice, model, context} -> {id, sdp, route, model, relay}
 //	GET    <platform>/voice/live/calls/<id>/events   text/event-stream
 //	POST   <platform>/voice/live/calls/<id>/say      {text, task?, speak?}
 //	DELETE <platform>/voice/live/calls/<id>
@@ -50,7 +50,8 @@ func voiceLiveService(d deps) *realtime.Service {
 	s := realtime.New(realtime.Config{
 		Dir:       filepath.Join(d.DataDir, "voice-live"),
 		Tokens:    codexTokens(d.Home),
-		Key:       openAIKey(d.DataDir),
+		Key:       liveVoiceKey(d.DataDir, providers.SpeechOpenAI),
+		GeminiKey: liveVoiceKey(d.DataDir, providers.SpeechGemini),
 		Endpoints: voiceLiveEndpoints(os.Getenv),
 		Handoff:   voiceHandoff,
 		Notes:     voiceNotes(d),
@@ -79,16 +80,15 @@ func codexTokens(home string) realtime.TokenSource {
 	})
 }
 
-// openAIKey is the OpenAI key the machine keeps for speech (Settings → Voice input): the key route's, when the
-// subscription route is off or Codex is not signed in.
-func openAIKey(dataDir string) realtime.KeyFunc {
+// Read on every call so removal and replacement apply immediately.
+func liveVoiceKey(dataDir, provider string) realtime.KeyFunc {
 	return func() (string, bool) {
-		k, err := voiceStore(dataDir).Key(providers.SpeechOpenAI)
+		k, err := voiceStore(dataDir).Key(provider)
 		return k, err == nil && k != ""
 	}
 }
 
-// voiceLiveEndpoints are OpenAI's own, or a test's fake on this machine (RUNTIME_VOICE_CALL_URL and
+// voiceLiveEndpoints are the vendors' own, or a test's fake on this machine (RUNTIME_VOICE_CALL_URL and
 // RUNTIME_VOICE_LIVE_URL, loopback only: a token never goes to another host).
 func voiceLiveEndpoints(getenv func(string) string) realtime.Endpoints {
 	call, live := strings.TrimSpace(getenv("RUNTIME_VOICE_CALL_URL")), strings.TrimSpace(getenv("RUNTIME_VOICE_LIVE_URL"))

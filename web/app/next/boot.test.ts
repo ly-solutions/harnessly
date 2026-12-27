@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setDataSaver } from '@/next/core/net/data-saver';
 import { setFetch } from '@/next/core/net/http';
 import { sendMessage } from '@/next/commands';
 import { memoryKV, startPersistence, type KV } from '@/next/core/persist';
@@ -36,6 +37,28 @@ describe('bootNext', () => {
     await vi.advanceTimersByTimeAsync(300);
     expect(await booting).toEqual({ k: 'failed', code: 'http' });
   });
+  it('keeps a slow fleet request alive past ten seconds on a constrained link', async () => {
+    const rt = new FakeRuntime();
+    await bootFake({ rt, start: false });
+    setDataSaver(true);
+    try {
+      setFetch(async (url, options) => {
+        if (url.endsWith('/machines')) await new Promise((resolve) => setTimeout(resolve, 12_000));
+        return rt.fetch(url, options);
+      });
+      const booting = bootNext({
+        kv: () => memoryKV(),
+        lastPerson: null,
+        hub: { socket: rt.socket, env: fakeEnv(), random: () => 0.5, probe: async () => 'network' },
+      });
+      await settle();
+      await vi.advanceTimersByTimeAsync(12_500);
+      expect(await booting).toEqual({ k: 'ready', machines: [rt.machineId] });
+    } finally {
+      setDataSaver(false);
+    }
+  });
+
   it('a runtime still starting (503) is asked for its machines again, not left failed (HRN-901)', async () => {
     const rt = new FakeRuntime();
     rt.machinesStarting = 2;

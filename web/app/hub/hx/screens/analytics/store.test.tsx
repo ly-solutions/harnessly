@@ -4,11 +4,17 @@ import { afterEach, expect, it, vi } from 'vitest';
 
 import { useAnswer } from './store';
 
+const deferred = <T,>() => {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => (resolve = done));
+  return { promise, resolve };
+};
+
 afterEach(cleanup);
 
 it('completes an unavailable breakdown and keeps a zero-activity breakdown distinct', async () => {
-  const unavailable = Promise.withResolvers<string[] | null>();
-  const empty = Promise.withResolvers<string[] | null>();
+  const unavailable = deferred<string[] | null>();
+  const empty = deferred<string[] | null>();
   const ask = vi.fn().mockReturnValueOnce(unavailable.promise).mockReturnValueOnce(empty.promise);
   const { result, rerender } = renderHook(({ key }: { key: string | null }) => useAnswer(key, ask, vi.fn()), {
     initialProps: { key: null as string | null },

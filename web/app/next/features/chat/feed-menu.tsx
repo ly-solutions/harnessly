@@ -8,6 +8,7 @@ import type { FeedItem } from '@/next/features/chat/types';
 import { MenuGap, MenuItem, PointMenu, type TContextMenu } from '@/next/ui/context-menu';
 import { toast } from '@/next/ui/toast';
 import { t } from '@/next/i18n';
+import { writeClipboard } from '@/next/core/clipboard';
 
 type TTurnItem = Extract<FeedItem, { kind: 'turn' }>;
 
@@ -20,7 +21,7 @@ const turnAt = (target: Element | null, items: readonly FeedItem[]): TTurnItem |
 };
 
 const copyAnswer = (md: string) =>
-  void navigator.clipboard.writeText(md).then(
+  void writeClipboard(md).then(
     () => toast(t('next.keys.copied')),
     () => toast(t('next.shellData.noClipboard'), { tone: 'error' }),
   );

@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -29,7 +31,7 @@ import (
 
 // The golden test plays testdata/scenario.json against this server and compares what every socket received, and what
 // the layout store and the keeper were told, with what the previous runtime's own timeline did on the same scenario
-// (testdata/golden.json, written by testdata/gen/run.mjs). A wait step sleeps as the generator did, then holds until
+// (testdata/golden.json). A wait step sleeps as the generator did, then holds until
 // what its "until" names has arrived, so a slow machine only makes the run longer.
 
 type world struct {
@@ -254,9 +256,6 @@ func TestGoldenScenario(t *testing.T) {
 		return
 	}
 	if got != want {
-		if out := os.Getenv("TIMELINE_GOLDEN_GOT"); out != "" {
-			_ = os.WriteFile(out, []byte(got), 0o644)
-		}
 		t.Fatalf("the Go timeline answered differently from the previous runtime:\n%s", firstDiff(want, got))
 	}
 }
@@ -614,11 +613,7 @@ func normalize(logs map[string]*socketLog, effects []any, home string) string {
 		}
 		return v
 	}
-	names := make([]string, 0, len(logs))
-	for k := range logs {
-		names = append(names, k)
-	}
-	sort.Strings(names)
+	names := slices.Sorted(maps.Keys(logs))
 	sockets := jsvalue.NewObject()
 	for _, name := range names {
 		var kept []any

@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -97,6 +98,9 @@ func (l *Library) pinnedLibrary(project, rev string) (*Library, bool) {
 	if lib := p.libs[key]; lib != nil {
 		return lib, true
 	}
+	if p.libs == nil {
+		p.libs, p.order = map[string]*Library{}, l.pinnedKept()
+	}
 	base := filepath.Join(l.pinnedBase(), rev)
 	if at, isStore := storeRevOf(rev); isStore {
 		r := l.revisions()
@@ -115,19 +119,36 @@ func (l *Library) pinnedLibrary(project, rev string) (*Library, bool) {
 	cfg := l.cfg
 	cfg.LibraryDir, cfg.WorkspaceDir, cfg.AltWorkspaceDir, cfg.WorkspaceConfig = base, "", "", ""
 	lib := New(cfg)
-	if p.libs == nil {
-		p.libs = map[string]*Library{}
-	}
 	p.libs[key] = lib
-	p.order = append(p.order, key)
+	p.order = append(slices.DeleteFunc(p.order, func(k string) bool { return k == key }), key)
 	for len(p.order) > pinnedKeep {
 		old := p.order[0]
 		p.order = p.order[1:]
 		delete(p.libs, old)
 		rev, project, _ := strings.Cut(old, "/")
 		_ = os.RemoveAll(filepath.Join(l.pinnedBase(), rev, project))
+		_ = os.Remove(filepath.Join(l.pinnedBase(), rev)) // refused while another project of the revision is there
 	}
 	return lib, true
+}
+
+// pinnedKept are the snapshots an earlier process extracted, the oldest first.
+func (l *Library) pinnedKept() []string {
+	found, _ := filepath.Glob(filepath.Join(l.pinnedBase(), "*", "*"))
+	at := map[string]time.Time{}
+	var keys []string
+	for _, dir := range found {
+		rev, project := filepath.Base(filepath.Dir(dir)), filepath.Base(dir)
+		st, err := os.Stat(dir)
+		if err != nil || !st.IsDir() || !fullSHA.MatchString(rev) || !IsLibraryID(project) {
+			continue
+		}
+		key := rev + "/" + project
+		at[key] = st.ModTime()
+		keys = append(keys, key)
+	}
+	slices.SortStableFunc(keys, func(a, b string) int { return at[a].Compare(at[b]) })
+	return keys
 }
 
 func (l *Library) pinnedBase() string {

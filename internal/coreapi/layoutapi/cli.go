@@ -371,6 +371,8 @@ func (a *api) cliTab(c *call) {
 			c.fail(404, "Tab not found")
 			return
 		}
+		// The id may be the chat's: the tab is closed by its own.
+		tabID := found.tab.String("id")
 		err := a.d.Store.RemoveTab(ws, found.paneID, tabID)
 		var e *state.Error
 		if err != nil && !errors.As(err, &e) {
@@ -537,7 +539,7 @@ func (a *api) cliTabStatus(c *call) {
 		command = cmd
 	}
 	cliState, _ := found.tab.Get("cliState")
-	hooksMissing := a.d.Status != nil && a.d.Status.HooksMissing(tabID)
+	hooksMissing := a.d.Status != nil && a.d.Status.HooksMissing(found.tab.String("id"))
 	c.reply(200, jsvalue.NewObject("tabId", tabID, "workspaceId", ws, "alive", true, "command", command, "cliState", cliState,
 		"agentProviderId", providerID(p), "agentSessionId", sid, "claudeSessionId", sid, "hooksMissing", hooksMissing))
 }
@@ -614,9 +616,7 @@ func (a *api) cliPanel(c *call) {
 				what+locale.Pick(": already asked for a moment ago, not opened again", ": уже открывалась только что, повторно не открываю")))
 			return
 		}
-		intent := a.d.Intents.Add(tabID, command.JSON())
-		a.d.Sync.Broadcast(jsvalue.NewObject("type", "pane-intents", "tabId", tabID))
-		applied := a.d.Sync.ClientCount() > 0 && a.d.Intents.WaitForApplied(tabID, intent.String("id"), a.d.PanelWait)
+		id, applied := a.askPane(tabID, command)
 		what := locale.Pick("The pane will show", "Панель покажется")
 		if k == "open" {
 			what = locale.Pick("Tab \""+command.Tab+"\"", "Вкладка «"+command.Tab+"»")
@@ -630,52 +630,37 @@ func (a *api) cliPanel(c *call) {
 		} else if command.Tab == panel.NativeBrowserTab {
 			msg = command.Target + locale.Pick(": recorded for the conversation in Harnessly for Mac", ": записано за разговором в Harnessly для Mac")
 		}
-		c.reply(200, jsvalue.NewObject("ok", true, "id", intent.String("id"), "applied", applied, "message", msg))
+		c.reply(200, jsvalue.NewObject("ok", true, "id", id, "applied", applied, "message", msg))
 	case "status":
-		intents := a.d.Intents.List(tabID)
-		live := a.d.Panel.Dispatch(tabID, command, a.d.PanelWait)
-		if live.Kind == "rate-limited" {
+		if !a.d.Panel.RateAllowed(tabID) {
 			c.fail(429, tooOften())
 			return
 		}
-		out := jsvalue.NewObject("ok", true, "message", locale.Pick("The page with this conversation is not open now", "Страница с этим разговором сейчас не открыта"))
-		if live.Kind == "answered" {
-			out.Set("message", live.Result.Message)
-			if live.Result.State != nil {
-				out.Set("state", live.Result.State)
-			}
-		}
-		lines := paneintents.Describe(intents)
+		lines := paneintents.Describe(a.d.Intents.List(tabID))
 		if len(lines) == 0 {
 			lines = []string{locale.Pick("No pane commands in the last day", "Команд панели за сутки не было")}
 		}
-		out.Set("intents", lines)
-		c.reply(200, out)
+		c.reply(200, jsvalue.NewObject("ok", true, "message", strings.Join(lines, "\n"), "intents", lines))
 	default:
-		outcome := a.d.Panel.Dispatch(tabID, command, a.d.PanelWait)
-		switch outcome.Kind {
-		case "no-ui", "timeout":
-			c.reply(200, jsvalue.NewObject("ok", true, "message", locale.Pick("The page with this conversation is not open now: nothing to hide", "Страница с этим разговором сейчас не открыта: скрывать нечего")))
-		case "busy":
-			c.fail(409, locale.Pick("The previous pane command is still running", "Предыдущая команда панели ещё выполняется"))
-		case "rate-limited":
+		if !a.d.Panel.RateAllowed(tabID) {
 			c.fail(429, tooOften())
-		default:
-			r := outcome.Result
-			out := jsvalue.NewObject("ok", r.OK)
-			status := 200
-			if r.OK {
-				out.Set("message", r.Message)
-			} else {
-				out.Set("error", r.Message)
-				status = 409
-			}
-			if r.State != nil {
-				out.Set("state", r.State)
-			}
-			c.reply(status, out)
+			return
 		}
+		id, applied := a.askPane(tabID, command)
+		msg := locale.Pick("The pane closes as soon as the open page of the conversation takes the command; with no page open there is nothing to hide", "Панель закроется, как только команду возьмёт открытая страница разговора; если она не открыта, скрывать нечего")
+		if applied {
+			msg = locale.Pick("The pane is hidden", "Панель скрыта")
+		}
+		c.reply(200, jsvalue.NewObject("ok", true, "id", id, "applied", applied, "message", msg))
 	}
+}
+
+// askPane keeps the command with the conversation and waits a moment for a page to take it: the pages read the
+// intents over HTTP, so whether one is there shows only by the intent coming back applied.
+func (a *api) askPane(tabID string, command panel.Command) (id string, applied bool) {
+	id = a.d.Intents.Add(tabID, command.JSON()).String("id")
+	a.d.Sync.Broadcast(jsvalue.NewObject("type", "pane-intents", "tabId", tabID))
+	return id, a.d.Intents.WaitForApplied(tabID, id, a.d.PanelWait)
 }
 
 // POST /api/cli/deliver: the agent hands a file to the person. The answer carries the record the conversation's card is

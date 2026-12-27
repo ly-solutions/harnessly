@@ -2,7 +2,9 @@ package history
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -122,7 +124,7 @@ func TestTheSameHistorySentTwiceWritesNothing(t *testing.T) {
 		}
 	}
 	send()
-	version, _ := ListVersion(ctx, db, "u-sergey")
+	version, _ := ListVersionFiltered(ctx, db, "u-sergey", true)
 	page := func() string {
 		t.Helper()
 		p, err := Read(ctx, db, "u-sergey", "tab-a", []string{"m-1"}, "", 33)
@@ -159,7 +161,7 @@ func TestTheSameHistorySentTwiceWritesNothing(t *testing.T) {
 	if n := writes(); n != 0 {
 		t.Errorf("the same history sent again wrote %d rows", n)
 	}
-	if v, _ := ListVersion(ctx, db, "u-sergey"); v != version {
+	if v, _ := ListVersionFiltered(ctx, db, "u-sergey", true); v != version {
 		t.Errorf("the list changed: %s, was %s", v, version)
 	}
 	if got := page(); got != was {
@@ -180,4 +182,144 @@ func TestTheSameHistorySentTwiceWritesNothing(t *testing.T) {
 	if n := writes(); n == 0 || !strings.Contains(page(), "edited in place") {
 		t.Errorf("a change was not stored (%d writes)", n)
 	}
+}
+
+// entryQueries counts SQL statements on the real transaction. countWrites counts the
+// rows touched independently, so a single rewrite of a whole page cannot pass as cheap.
+type entryQueries struct {
+	store.Q
+	reads, writes int
+}
+
+func (q *entryQueries) QueryRow(ctx context.Context, query string, args ...any) *sql.Row {
+	q.reads++
+	return q.Q.QueryRow(ctx, query, args...)
+}
+
+func (q *entryQueries) Query(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	q.reads++
+	return q.Q.Query(ctx, query, args...)
+}
+
+func (q *entryQueries) Exec(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	q.writes++
+	return q.Q.Exec(ctx, query, args...)
+}
+
+func TestEntryPageQueriesAndOrder(t *testing.T) {
+	ctx, db := context.Background(), openDB(t)
+	const conv = "tab-batch"
+	page := make([]json.RawMessage, 205)
+	for i := range page {
+		e := entry(fmt.Sprint(i), "t", 10) // equal times: ord must be the wire order
+		if i%2 == 0 {
+			delete(e, "turnId")
+		}
+		page[i] = j(e)
+	}
+	send := func(single bool, entries []json.RawMessage, reads, writes int) {
+		t.Helper()
+		var q entryQueries
+		err := db.Tx(ctx, func(s store.Store) error {
+			q.Q = s.Q()
+			if !single {
+				return storeEntries(ctx, &q, mine, conv, entries...)
+			}
+			for _, e := range entries {
+				if err := storeEntries(ctx, &q, mine, conv, e); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("%d entries, single=%v: %d reads, %d writes", len(entries), single, q.reads, q.writes)
+		if q.reads != reads || q.writes != writes {
+			t.Fatalf("want %d reads, %d writes", reads, writes)
+		}
+	}
+	send(false, page, 3, 3)
+	writes := countWrites(t, db, "history_entries")
+	send(true, page, len(page), 0)
+	send(false, page, 3, 0)
+	if n := writes(); n != 0 {
+		t.Fatalf("replay changed %d rows", n)
+	}
+
+	// The first two copies of 1 disagree at the same revision. The second restores
+	// the original, so comparing both with a snapshot taken before the first loses it.
+	edited := entry("1", "t", 10)
+	edited["text"] = "temporary"
+	newer := entry("3", "t", 10)
+	newer["rev"], newer["text"] = 2, "newer"
+	send(false, []json.RawMessage{j(edited), page[2], page[1], j(newer), page[3], nil}, 3, 2)
+	page[3] = j(newer)
+	send(false, page, 3, 0)
+
+	rows, err := db.Query(ctx, `SELECT body FROM history_entries WHERE machine_id = ? AND conv_id = ? ORDER BY ord`, mine.MachineID, conv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	n := 0
+	for rows.Next() {
+		var body string
+		if err := rows.Scan(&body); err != nil {
+			t.Fatal(err)
+		}
+		if n >= len(page) || body != string(page[n]) {
+			t.Fatalf("entry at %d: %s", n, body)
+		}
+		n++
+	}
+	if err := rows.Err(); err != nil || n != len(page) {
+		t.Fatalf("%d rows: %v", n, err)
+	}
+}
+
+func TestLiveNullEndFollowsCountsWithoutRevivingEndedTurns(t *testing.T) {
+	ctx, db := context.Background(), openDB(t)
+	const conv = "tab-live"
+	open := j(map[string]any{"id": "t1", "startedAt": 10, "status": "live", "endedAt": nil})
+	send := func(raw json.RawMessage, steps int64) {
+		t.Helper()
+		if err := db.Tx(ctx, func(s store.Store) error {
+			if err := storeTurn(ctx, s.Q(), mine, conv, raw); err != nil {
+				return err
+			}
+			return bumpCounts(ctx, s.Q(), mine, conv, "t1", 1, steps)
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(status string, steps int64) {
+		t.Helper()
+		var end sql.NullInt64
+		var b string
+		if err := db.QueryRow(ctx, `SELECT ended_ms, body FROM history_turns WHERE machine_id = ? AND conv_id = ? AND turn_id = 't1'`,
+			mine.MachineID, conv).Scan(&end, &b); err != nil {
+			t.Fatal(err)
+		}
+		body, _ := object(json.RawMessage(b))
+		got, _ := num(body["stepCount"])
+		state, _ := str(body["status"])
+		if got != steps || state != status || end.Valid != (status == "done") {
+			t.Fatalf("want %s with %d steps, got %s, end %+v", status, steps, b, end)
+		}
+	}
+	send(open, 2)
+	check("live", 2)
+	// Replay a row written by an older hub.
+	if _, err := db.Exec(ctx, `UPDATE history_turns SET ended_ms = 0 WHERE machine_id = ? AND conv_id = ?`, mine.MachineID, conv); err != nil {
+		t.Fatal(err)
+	}
+	send(open, 3)
+	check("live", 3)
+	done := turn("t1", 10)
+	done["stepCount"] = 4
+	send(j(done), 5)
+	send(open, 6)
+	check("done", 4)
 }

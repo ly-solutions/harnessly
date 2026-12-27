@@ -23,5 +23,7 @@
   "next.chatShare.guestLink": "Гостевая ссылка",
   "next.chatShare.guestCreate": "Создать гостевую ссылку",
   "next.chatShare.guestRevoke": "Отозвать гостевую ссылку",
-  "next.chatShare.activeGuests": "Ваши активные гостевые снимки"
+  "next.chatShare.activeGuests": "Ваши активные гостевые снимки",
+  "next.chatShare.activeLinks": "Действующие ссылки",
+  "next.chatShare.turnOff": "Отключить"
 }

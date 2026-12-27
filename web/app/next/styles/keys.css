@@ -135,8 +135,3 @@
     opacity: 1;
   }
 }
-/* The dev gallery of the page (?dev=keys). */
-.hx-keys-gallery {
-  max-width: 760px;
-  padding: 24px;
-}

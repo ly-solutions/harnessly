@@ -16,11 +16,14 @@ type OneShot struct {
 	// Agy is the official CLI's executable; Cwd the empty folder the session runs in; Env its environment (nil
 	// inherits).
 	Agy, Cwd string
+	Model    string // optional CLI model ID, including its level
 	Env      []string
 	// System is appended to the session's system prompt where the agent takes that (Antigravity's _meta), else put
 	// before the prompt's first block.
 	System string
 	Prompt []map[string]any
+	// RequireComplete rejects an interrupted stream even if it yielded text.
+	RequireComplete bool
 }
 
 // ErrNoImages: the agent says it does not take images in a prompt.
@@ -40,7 +43,7 @@ func Ask(ctx context.Context, o OneShot, onText func(string)) error {
 	if err != nil {
 		return err
 	}
-	errs := &tail{}
+	errs := &tail{max: 40}
 	cmd.Stderr = errs
 	if err := cmd.Start(); err != nil {
 		return err
@@ -112,7 +115,8 @@ func Ask(ctx context.Context, o OneShot, onText func(string)) error {
 		}
 	}
 	var sess struct {
-		SessionID string `json:"sessionId"`
+		SessionID     string         `json:"sessionId"`
+		ConfigOptions []configOption `json:"configOptions"`
 	}
 	params := map[string]any{"cwd": o.Cwd, "mcpServers": []MCPServer{}}
 	blocks := o.Prompt
@@ -134,6 +138,12 @@ func Ask(ctx context.Context, o OneShot, onText func(string)) error {
 			_ = rpc.call(cctx, "session/close", map[string]string{"sessionId": sess.SessionID}, nil)
 		}()
 	}
+	if o.Model != "" {
+		bridge := Bridge{rpc: rpc, session: sess.SessionID, options: sess.ConfigOptions}
+		if err := bridge.configureOptions(ctx, o.Model, "", ""); err != nil {
+			return err
+		}
+	}
 	var res struct {
 		StopReason string `json:"stopReason"`
 	}
@@ -146,6 +156,9 @@ func Ask(ctx context.Context, o OneShot, onText func(string)) error {
 	}
 	if res.StopReason == "refusal" {
 		return errors.New("acp: the agent refused")
+	}
+	if o.RequireComplete && res.StopReason != "end_turn" {
+		return errors.New("acp: incomplete answer")
 	}
 	return nil
 }

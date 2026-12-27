@@ -4,9 +4,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"go/format"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -79,11 +81,7 @@ func (e *typeEmitter) object(name string, s *Schema) {
 		return
 	}
 	e.seen[name] = true
-	keys := make([]string, 0, len(s.Properties))
-	for k := range s.Properties {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
+	keys := slices.Sorted(maps.Keys(s.Properties))
 	var sb strings.Builder
 	if e.lang == "ts" && len(keys) == 0 {
 		e.decls = append(e.decls, fmt.Sprintf("export type %s = Record<string, never>;\n", name))

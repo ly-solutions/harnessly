@@ -41,10 +41,6 @@ export const muteSlotSource = async (m: MachineId, source: ISlotSource, off: boo
   await runtimeJson<object>(m, platformPath('/notices/mute'), postJson({ source, off }));
 };
 
-/** A call of an app's view (hl.notice.*), made with its view session. */
-export const appNotice = <T>(m: MachineId, body: Record<string, unknown>): Promise<T> =>
-  runtimeJson<T>(m, platformPath('/notices/app'), postJson(body));
-
 export interface ISlotRead {
   /** The open notices the page shows (the queued ones wait behind their source's first). */
   notices: readonly ISlotNotice[];

@@ -19,39 +19,6 @@ func putChat(t *testing.T, s *Service, conv, title string, test bool, active tim
 	}
 }
 
-// an event about a task the person works on in an open chat is cut by the hub's own code, with no worker
-// queued and no caller-supplied activeChatRefs; a check chat of an agent and a chat idle past the window do not count.
-func TestIngestSkipsTaskOfOpenChat(t *testing.T) {
-	s, _, now, _ := setupDot(t)
-	ctx := context.Background()
-	putChat(t, s, "c-open", "HRN-1914: будильник Дота", false, *now)
-	putChat(t, s, "c-test", "Проверка HRN-2001", true, *now)
-	putChat(t, s, "c-old", "HRN-2002 разбор", false, now.Add(-ActiveChatWindow-time.Minute))
-
-	ev := DeltaEvent{Source: "youtrack", ExternalRef: "hrn-1914", ExternalStatus: "In Progress", Title: "Комментарий", UpdatedAt: now.UnixMilli()}
-	dec, run, err := s.IngestDelta(ctx, "u1", ev)
-	if err != nil || dec.Allow || dec.Reason != "skipped_active_chat" || run != nil {
-		t.Fatalf("event of a task in an open chat must be cut by code, got %+v run=%v err=%v", dec, run, err)
-	}
-	// No externalRef: the key in the title is enough.
-	ev = DeltaEvent{Source: "gitlab", Title: "HRN-1914 pipeline", Text: "red", UpdatedAt: now.UnixMilli()}
-	if dec, _, _ := s.IngestDelta(ctx, "u1", ev); dec.Reason != "skipped_active_chat" {
-		t.Fatalf("title key of an open chat must be cut, got %+v", dec)
-	}
-	for _, ref := range []string{"HRN-2001", "HRN-2002"} {
-		ev = DeltaEvent{Source: "youtrack", ExternalRef: ref, ExternalStatus: "Open", Title: "Новая задача", UpdatedAt: now.UnixMilli()}
-		dec, run, err := s.IngestDelta(ctx, "u1", ev)
-		if err != nil || !dec.Allow || run == nil {
-			t.Fatalf("%s: test chat / idle chat must not hold the task, got %+v run=%v err=%v", ref, dec, run, err)
-		}
-	}
-	// Done is cut before any chat is read.
-	ev = DeltaEvent{Source: "youtrack", ExternalRef: "HRN-3000", ExternalStatus: "Done", Title: "x", UpdatedAt: now.UnixMilli()}
-	if dec, run, _ := s.IngestDelta(ctx, "u1", ev); dec.Allow || run != nil {
-		t.Fatalf("Done must be cut, got %+v", dec)
-	}
-}
-
 func TestAutoLinkChatsSweep(t *testing.T) {
 	s, _, now, _ := setupDot(t)
 	ctx := context.Background()

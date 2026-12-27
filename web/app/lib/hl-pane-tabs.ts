@@ -42,21 +42,12 @@ export const isPaneTabKind = (value: unknown): value is TPaneTabKind =>
 const isOptionalText = (value: unknown): boolean =>
   value === undefined || value === null || (typeof value === 'string' && value.length <= TARGET_MAX);
 
-export const isPaneTabRequest = (value: unknown): value is IPaneTabRequest => {
-  if (typeof value !== 'object' || value === null) return false;
-  const { kind, target, title } = value as Record<string, unknown>;
-  return isPaneTabKind(kind) && isOptionalText(target) && isOptionalText(title);
-};
-
 export const paneTabId = (kind: TPaneTabKind, target: string | null): string =>
   SINGLE_PANE_KINDS.includes(kind) || target === null ? kind : `${kind}:${target}`;
 
 const overviewTab = (): IPaneTab => ({ id: OVERVIEW_TAB_ID, kind: 'overview', target: null, title: null });
 
 export const newPaneState = (): IPaneState => ({ tabs: [overviewTab()], activeId: OVERVIEW_TAB_ID });
-
-export const activePaneTab = (state: IPaneState): IPaneTab =>
-  state.tabs.find((tab) => tab.id === state.activeId) ?? state.tabs[0];
 
 const read = (tab: IPaneTab): IPaneTab => {
   if (!tab.unread) return tab;
@@ -134,25 +125,6 @@ export const retitleTab = (state: IPaneState, id: string, title: string): IPaneS
   state.tabs.some((tab) => tab.id === id && tab.title !== title)
     ? { ...state, tabs: state.tabs.map((tab) => (tab.id === id ? { ...tab, title } : tab)) }
     : state;
-
-export const stepTab = (state: IPaneState, offset: number): IPaneState => {
-  const index = state.tabs.findIndex((tab) => tab.id === state.activeId);
-  const count = state.tabs.length;
-  return activateTab(state, state.tabs[(((index + offset) % count) + count) % count].id);
-};
-
-type TPaneKeyInput = Pick<KeyboardEvent, 'code' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'>;
-
-/**
- * ⌥⌘S (Ctrl+Alt+S) and Ctrl+`, as in Codex; read from `code`, so they work on any layout. Nothing here takes Ctrl/⌘+W
- * or another key the browser keeps for its own tabs.
- */
-export const paneShortcutFromEvent = (event: TPaneKeyInput): TPaneTabKind | null => {
-  if (event.shiftKey) return null;
-  if (event.code === 'KeyS' && event.altKey && (event.metaKey || event.ctrlKey)) return 'side-chat';
-  if (event.code === 'Backquote' && event.ctrlKey && !event.metaKey && !event.altKey) return 'terminal';
-  return null;
-};
 
 type TPaneStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 

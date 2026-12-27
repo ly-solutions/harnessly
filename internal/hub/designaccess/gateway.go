@@ -5,7 +5,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -514,7 +516,7 @@ func (s *Service) gatewayTeams(ctx context.Context, spaceID string, projects []G
 	if err := q.QueryRow(ctx, `SELECT slug FROM spaces WHERE id = ?`, spaceID).Scan(&spaceSlug); err != nil {
 		return nil, nil, err
 	}
-	for _, team := range sortedKeys(want) {
+	for _, team := range slices.Sorted(maps.Keys(want)) {
 		if id := named[team]; id != "" {
 			var n int
 			if err := q.QueryRow(ctx, `SELECT COUNT(*) FROM teams WHERE id = ?`, id).Scan(&n); err != nil {
@@ -600,14 +602,5 @@ func planPairs(data GatewayData, machines []spaceMachine, named map[string]strin
 		}
 		out = append(out, l)
 	}
-	return out
-}
-
-func sortedKeys(m map[string]bool) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
 	return out
 }

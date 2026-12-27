@@ -247,10 +247,14 @@ const DeckRec = ({ host, machine, artifact, onFinished, onExit, onPaused }: IDec
     // only a move to another slide is an event
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, index]);
+  // Zero is a real state when the presenter backs up from the first reveal. Two slides
+  // can also have the same nonzero step, so a change of slide needs a fresh step event.
+  const recordedStep = useRef(0);
   useEffect(() => {
-    if (phase !== REC_PHASE.live || step === 0) return;
-    session.current?.event({ k: 'step', n: step });
-  }, [phase, step]);
+    if (phase !== REC_PHASE.live) return;
+    if (step !== 0 || recordedStep.current !== 0) session.current?.event({ k: 'step', n: step });
+    recordedStep.current = step;
+  }, [phase, index, step]);
 
   // ---- the pointer: cursor ≤30 Hz and clicks, in board pixels
   const { setPointer, onPointer } = host;

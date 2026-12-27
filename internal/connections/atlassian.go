@@ -94,7 +94,7 @@ func atlFirst[T any](prefixes []string, probe func(prefix string) *T) *T {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			defer func() { _ = recover() }()
+			defer logPanic(context.Background(), "atlassian")
 			out[i] = probe(pre)
 		}()
 	}

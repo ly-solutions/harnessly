@@ -2,6 +2,7 @@ package apps
 
 import (
 	"fmt"
+	"maps"
 	"net/url"
 	"slices"
 	"strings"
@@ -109,12 +110,7 @@ func AccessOf(m *Manifest, pkg *Package) []Access {
 		}
 	}
 	if pkg != nil {
-		names := make([]string, 0, len(pkg.MCP))
-		for name := range pkg.MCP {
-			names = append(names, name)
-		}
-		slices.Sort(names)
-		for _, name := range names {
+		for _, name := range slices.Sorted(maps.Keys(pkg.MCP)) {
 			s := pkg.MCP[name]
 			if s.Command != "" {
 				add(Access{Key: "server:" + name, Code: ".mcp.json: " + name, Class: ClassHigh,

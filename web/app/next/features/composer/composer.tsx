@@ -609,13 +609,14 @@ const Composer = (props: IComposerProps) => {
   const cancelHint = useKeyHint('composer.cancelDictation');
   const stopHint = useKeyHint('composer.stopAgent');
 
-  // The hint of the next message: in an empty field nothing else speaks from, at rest or while working.
+  // The hint of the next message: in an empty field nothing else speaks from, at rest or in a new chat (never while working).
   const offered =
     props.suggestion &&
+    props.suggestion.text.length <= maxText &&
     value === '' &&
     !hasContent &&
     attachments.length === 0 &&
-    (mode === 'idle' || mode === 'stopped' || mode === 'working') &&
+    (mode === 'idle' || mode === 'stopped' || mode === 'new') &&
     !recording &&
     !bar &&
     !voice &&
@@ -630,6 +631,7 @@ const Composer = (props: IComposerProps) => {
     if (!offered) return;
     taken.current = offered.text;
     onChange(offered.text);
+    offered.onTake?.();
     offered.onDone();
     fieldRef.current?.focus({ preventScroll: true });
   };
@@ -638,8 +640,10 @@ const Composer = (props: IComposerProps) => {
     const { key, shiftKey, ctrlKey, metaKey, altKey, nativeEvent } = event;
     if (!offered || nativeEvent.isComposing || shiftKey || ctrlKey || metaKey || altKey) return false;
     if (key === 'Tab') takeSuggestion();
-    else if (key === 'Escape') offered.onDone();
-    else return false;
+    else if (key === 'Escape') {
+      offered.onDismiss?.();
+      offered.onDone();
+    } else return false;
     event.preventDefault();
     event.stopPropagation();
     return true;
@@ -708,7 +712,7 @@ const Composer = (props: IComposerProps) => {
   // The voice's wave, or the hint of the next message, stands where the placeholder would.
   if (voice || offered) placeholder = '';
   // A recording's own words (getting ready, listen) come at once: they tell a state, not a kind of chat.
-  const hint = useHintSwap(placeholder, calm || !!bar || voice !== null);
+  const hint = useHintSwap(placeholder, calm || !!bar || voice !== null || !!offered);
 
   return (
     <div
@@ -835,7 +839,6 @@ const Composer = (props: IComposerProps) => {
               </button>
             </span>
           ))}
-          {/* The hint cut short is whole in the tooltip: the row's, for a title of the field's own is read at every focus. */}
           <div
             className="hx-composer__field"
             data-next={offered ? 'true' : undefined}
@@ -988,6 +991,15 @@ const Composer = (props: IComposerProps) => {
               <Tuck tucked={tucked}>
                 <span className="hx-composer__held" inert={shownPicker.held || undefined}>
                   <ModelPicker
+                    key={
+                      shownPicker.value.locked
+                        ? JSON.stringify([
+                            shownPicker.value.inPlace?.chat,
+                            shownPicker.value.value.provider,
+                            shownPicker.value.value.profile,
+                          ])
+                        : undefined
+                    }
                     {...shownPicker.value}
                     onMediaPick={(row) => {
                       const header = mediaBrief(row) + '\n\n';

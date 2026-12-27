@@ -381,3 +381,72 @@ let n=0;setInterval(()=>document.body.style.background=n++%2?'red':'blue',80);
 		})
 	}
 }
+
+func TestChromeProfileCapacity(t *testing.T) {
+	m, i := contractBrowserWithLimit(t, "headless", 8)
+	ctx := t.Context()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "<title>PrivateTitle</title>") }))
+	defer server.Close()
+	first, err := i.AgentNewTab(ctx, "first", server.URL+"/private")
+	must(t, err)
+	results := make(chan error, 9)
+	for range 9 {
+		go func() { _, e := i.AgentNewTab(ctx, "first", "about:blank"); results <- e }()
+	}
+	refused := 0
+	for range 9 {
+		if e := <-results; e != nil {
+			if !strings.Contains(e.Error(), "8/8") {
+				t.Fatal(e)
+			}
+			refused++
+		}
+	}
+	if refused != 2 || len(i.AgentTabs("first")) != 8 || len(i.AgentTabs("second")) != 0 || i.Current("second") != "" {
+		t.Fatal("wrong capacity or ownership", refused)
+	}
+	_, err = i.AgentNewTab(ctx, "second", "about:blank")
+	if err == nil || !strings.Contains(err.Error(), "closable: 0. Other chats: 8") {
+		t.Fatal(err)
+	}
+	for _, private := range []string{"chrome_close_tab", first.ID, server.URL, "PrivateTitle"} {
+		if strings.Contains(err.Error(), private) {
+			t.Fatal(err)
+		}
+	}
+	panel := openContractSocket(t, m, "second")
+	before := panel.tabs(t, func(msg TabsMessage) bool { return len(msg.Tabs) == 8 })
+	for _, tab := range before.Tabs {
+		if tab.Owner != "other" {
+			t.Fatal(tab)
+		}
+	}
+	panel.send(t, Input{T: "tab.close", ID: first.ID})
+	panel.tabs(t, func(msg TabsMessage) bool { return len(msg.Tabs) == 7 })
+	// Simulate a missed destruction notification in the local registry.
+	i.mu.Lock()
+	i.pages[first.ID] = newPage(first)
+	i.changedLocked()
+	i.mu.Unlock()
+	opened, err := i.AgentNewTab(ctx, "second", server.URL+"/wanted")
+	must(t, err)
+	after := panel.tabs(t, func(msg TabsMessage) bool { return len(msg.Tabs) == 8 && msg.AgentTab == opened.ID })
+	if len(i.AgentTabs("second")) != 1 || len(i.AgentTabs("first")) != 7 {
+		t.Fatal("duplicate open or lost tabs")
+	}
+	for _, tab := range before.Tabs {
+		if tab.ID != first.ID {
+			must(t, i.AgentCheck("first", tab.ID, ""))
+		}
+	}
+	for _, tab := range after.Tabs {
+		if tab.ID == first.ID {
+			t.Fatal("closed tab retained")
+		}
+	}
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	if i.creating != 0 {
+		t.Fatal("leaked reservation")
+	}
+}

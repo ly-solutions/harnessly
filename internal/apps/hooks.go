@@ -3,11 +3,12 @@ package apps
 import (
 	"encoding/json"
 	"errors"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/ly-solutions/harnessly/internal/privatefile"
 )
 
 // The agent's hooks of an app (hooks.agent): a view of the app hears each tool call of the chat's agent before
@@ -121,17 +122,13 @@ func (r *Registry) hooksOffPath() string { return filepath.Join(r.Root, "hooks-o
 func (r *Registry) HooksOff(id string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return slices.Contains(r.readHooksOff(), id)
+	list, _ := r.readHooksOff()
+	return slices.Contains(list, id)
 }
 
-func (r *Registry) readHooksOff() []string {
-	raw, err := os.ReadFile(r.hooksOffPath())
-	if err != nil {
-		return nil
-	}
-	var list []string
-	_ = json.Unmarshal(raw, &list)
-	return list
+func (r *Registry) readHooksOff() (list []string, err error) {
+	err = privatefile.ReadJSON(r.hooksOffPath(), &list)
+	return list, err
 }
 
 // SetHooksOff turns the app's hook off (or back on) on this machine: its views stop hearing the agent's calls.
@@ -141,17 +138,14 @@ func (r *Registry) SetHooksOff(id string, off bool) error {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	list := slices.DeleteFunc(r.readHooksOff(), func(s string) bool { return s == id })
+	list, err := r.readHooksOff()
+	if err != nil {
+		return err
+	}
+	list = slices.DeleteFunc(list, func(s string) bool { return s == id })
 	if off {
 		list = append(list, id)
 	}
 	raw, _ := json.Marshal(list)
-	if err := os.MkdirAll(r.Root, 0o700); err != nil {
-		return err
-	}
-	tmp := r.hooksOffPath() + ".tmp"
-	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, r.hooksOffPath())
+	return privatefile.Replace(r.hooksOffPath(), raw)
 }

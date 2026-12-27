@@ -8,15 +8,12 @@ import (
 // page's terminal: TmuxPanes adds it.
 type Panes interface {
 	HasSession(name string) bool
-	IsAppSession(name string) bool
 	SocketOf(name string) string
 	Capture(name string) (string, bool)
 	CaptureStyled(name string) (string, bool)
 	// CaptureAtWidth is the screen as a program drawing at least cols×rows shows it (for parsing a TUI's options).
 	CaptureAtWidth(name string, cols, rows int) (string, bool)
 	SendRawKeys(name, keys string) error
-	SendKeySequence(name string, keys ...string) error
-	SendLiteral(name, text string) error
 	SendLiteralThenEnter(name, text string) error
 	SendBracketedPasteOnly(name, text string) error
 	ExitCopyMode(name string)
@@ -87,9 +84,6 @@ type Agents interface {
 
 // Events are what the package reports to the status machine.
 type Events interface {
-	// Interrupted: Stop was pressed (Escape sent); the status machine applies an interrupt hook (→ idle, which flushes
-	// the queue 700 ms later).
-	Interrupted(tabID, session string)
 	// MenuOnScreen: a command left a menu open in the tab; true when the tab, still in a state that can show one, moved
 	// to needs-input.
 	MenuOnScreen(tabID string) bool

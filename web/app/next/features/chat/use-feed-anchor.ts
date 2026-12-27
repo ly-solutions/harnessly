@@ -50,16 +50,16 @@ const blockAt = (scroller: HTMLElement): IAnchor | null => {
   return holdOf(scroller, block);
 };
 
-/** How far the noted block moved from where the reader saw it; 0 when nothing of it is left to measure. */
-export const anchorShift = (scroller: HTMLElement, noted: IAnchor | null): number => {
-  const hold = noted?.find((part) => part.el.isConnected);
-  if (!hold) return 0;
+/** How far the noted block moved from where the reader saw it; fall back to the estimated shift only if no anchor survives. */
+export const anchorShift = (scroller: HTMLElement, noted: IAnchor | null, fallback = 0): number => {
+  const hold = noted?.find((part) => part.el.isConnected && scroller.contains(part.el));
+  if (!hold) return fallback;
   return hold.el.getBoundingClientRect().top - scroller.getBoundingClientRect().top - hold.offset;
 };
 
 /** Moves the feed so the noted block stands where the reader saw it; returns the scroll it made. */
-const scrollBack = (scroller: HTMLElement, noted: IAnchor | null): number => {
-  const shift = anchorShift(scroller, noted);
+const scrollBack = (scroller: HTMLElement, noted: IAnchor | null, fallback: number): number => {
+  const shift = anchorShift(scroller, noted, fallback);
   if (Math.abs(shift) < 1) return 0;
   const before = scroller.scrollTop;
   scroller.scrollTop = before + shift;
@@ -77,7 +77,7 @@ export interface IFeedAnchor {
    * own scroll anchoring is off (Safari has none, and it fights the bottom): this is the one for every browser. Returns
    * the scroll the feed made.
    */
-  keep: () => number;
+  keep: (fallback?: number) => number;
   /** Notes a given block as the place: the answer the feed stood at, kept whole while its markdown is drawn anew. */
   noteAt: (block: Element) => void;
 }
@@ -111,9 +111,9 @@ const useFeedAnchor = (
     if (el) anchor.current = holdOf(el, block);
   };
 
-  const keep = (): number => {
+  const keep = (fallback = 0): number => {
     const el = scroller.current;
-    return el && !atBottom.current ? scrollBack(el, anchor.current) : 0;
+    return el && !atBottom.current ? scrollBack(el, anchor.current, fallback) : 0;
   };
 
   // The feed observes its own viewport alongside the rows, so a resize has a single scroll writer.

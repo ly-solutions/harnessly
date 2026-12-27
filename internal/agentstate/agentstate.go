@@ -16,7 +16,7 @@ import (
 type InputKind string
 
 const (
-	// The launch (internal/launch, prompts.LaunchPhase).
+	// The launch (internal/launch).
 	LaunchRequested InputKind = "launch-requested"
 	LaunchStep      InputKind = "launch-step"
 	LaunchReady     InputKind = "launch-ready"
@@ -61,6 +61,7 @@ type Input struct {
 	Step        wire.LaunchStep      // launch-step
 	Failure     wire.LaunchFailure   // launch-failed
 	TurnID      string               // turn-opened
+	AfterLaunch bool                 // turn-opened: the transcript dates this turn to the latest launch
 	GateID      string               // question-asked, permission-prompt, plan-proposed
 	TurnFailure wire.TurnFailureCode // stop-failure
 	TurnDetail  string               // stop-failure: what the agent said about it, "" nothing
@@ -149,6 +150,12 @@ func newTurn(st wire.AgentState, in Input) bool  { return st.TurnID == nil || *s
 func sinceLaunch(st wire.AgentState, in Input) bool { return in.At >= st.Since }
 func compacting(st wire.AgentState, _ Input) bool   { return st.Compacting }
 
+// The deadline can pass while a busy machine is still attaching the transcript.
+// Only a turn of this launch disproves that timeout. An old turn on resume does not.
+func lateLaunchTurn(st wire.AgentState, in Input) bool {
+	return st.Reason == string(wire.LaunchFailedNoPromptBox) && in.AfterLaunch
+}
+
 // Rules is the table of §4.2 of the spec. Where it was silent the rows say so in their comment.
 var Rules = []Rule{
 	{In: LaunchRequested, From: notWorking, To: wire.StateStarting},
@@ -186,6 +193,8 @@ var Rules = []Rule{
 	// A first message carried by the launch opens its turn with no input box in between: with its hooks lost, only the
 	// transcript says that the agent is up, and a chat left starting takes none of its questions.
 	{In: TurnOpened, From: kinds(wire.StateStarting), Guard: sinceLaunch, To: wire.StateWorking,
+		Effects: []EffectKind{TurnStarted}},
+	{In: TurnOpened, From: kinds(wire.StateLaunchFailed), Guard: lateLaunchTurn, To: wire.StateWorking,
 		Effects: []EffectKind{TurnStarted}},
 
 	{In: QuestionAsked, From: kinds(wire.StateWorking, wire.StateUnknown), To: wire.StateWaitingQuestion,

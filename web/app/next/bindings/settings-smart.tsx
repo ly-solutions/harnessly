@@ -13,7 +13,7 @@ import SmartSection, {
 } from '@/next/features/settings/smart-section';
 import type { MachineId } from '@/next/protocol/v2';
 import { goTo, ROUTE } from '@/next/routes/routes';
-import { patchBundleSmart, useSettingsBundle } from '@/next/stores/settings-bundle';
+import { patchBundle, useSettingsBundle } from '@/next/stores/settings-bundle';
 import { toast } from '@/next/ui/toast';
 
 type TLoad = { k: 'loading' } | { k: 'failed'; text: string } | { k: 'ready'; view: ISmartView };
@@ -38,7 +38,7 @@ export const SmartPage = ({ machine, changes, now, agentModels }: ISmartPageProp
       if (!live) return;
       const refused = refusalOf(res);
       if (refused === null && 'ok' in res && !isRefused(res.value)) {
-        patchBundleSmart(machine, res.value);
+        patchBundle(machine, { smart: res.value });
         setBox({ machine, load: { k: 'ready', view: res.value } });
       } else
         setBox((was) =>

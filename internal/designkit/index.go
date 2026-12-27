@@ -6,7 +6,9 @@ package designkit
 // same rule (web: kit-search.ts).
 
 import (
+	"maps"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -96,11 +98,7 @@ func buildIndex(c *Canvas) []IndexEntry {
 		}
 	}
 	for _, col := range c.Colors {
-		modes := make([]string, 0, len(col.Values))
-		for m := range col.Values {
-			modes = append(modes, m)
-		}
-		sort.Strings(modes)
+		modes := slices.Sorted(maps.Keys(col.Values))
 		var vals []string
 		for _, m := range modes {
 			vals = append(vals, col.Values[m], strings.TrimPrefix(col.Values[m], "#"))

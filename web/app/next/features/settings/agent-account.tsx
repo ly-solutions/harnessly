@@ -188,6 +188,11 @@ export const AgentAccount = ({ settings, credentials, limits, spend, usage }: IA
   const [fold, setFold] = useState<TFold | null>(null);
   const shown = usePresence(fold, FOLD_EXIT_MS);
   const agent = t(`next.settings.section.${provider}`);
+  const renew =
+    provider === 'codex' &&
+    account.signedIn &&
+    account.method === 'subscription' &&
+    (limits?.rejected || credentials.login.k !== 'idle');
   const name = account.signedIn && account.who ? account.who : agent;
   // A sign-in that has just gone through closes its form.
   const [was, setWas] = useState(account.signedIn);
@@ -206,8 +211,8 @@ export const AgentAccount = ({ settings, credentials, limits, spend, usage }: IA
         <ProviderCard
           logo={<i className="hx-agent" data-agent={provider} aria-hidden="true" />}
           name={name}
-          sub={subOf(settings)}
-          state={account.signedIn ? PROVIDER_CARD_STATE.on : PROVIDER_CARD_STATE.off}
+          sub={renew ? t('next.connection.unauthorized') : subOf(settings)}
+          state={account.signedIn && !renew ? PROVIDER_CARD_STATE.on : PROVIDER_CARD_STATE.off}
           accounts={
             account.signedIn
               ? [{ key: 'main', name, plan: account.plan ?? limits?.plan ?? null, limits, spend }]
@@ -232,6 +237,18 @@ export const AgentAccount = ({ settings, credentials, limits, spend, usage }: IA
           }
         >
           {account.signedIn && !open && usage}
+          {renew && !open && (
+            <LoginPanel
+              renew
+              via="subscription"
+              account={account}
+              login={credentials.login}
+              onLogin={credentials.onLogin}
+              onSubmitCode={credentials.onSubmitCode}
+              onCancel={credentials.onCancelLogin}
+              onLogout={credentials.onLogout}
+            />
+          )}
           {open !== null && (
             <Fold state={shown.state}>
               {open === FOLD.signIn ? (

@@ -165,10 +165,7 @@ var callerHolds = map[string]string{
 	"cmd/runtime/selftest_agent.go":                "the self-test's own tmux session, made and killed by the test",
 	"internal/prompts/drivers.go":                  "the drivers of a submit: Service holds the pane (hold) around every one of them",
 	"internal/prompts/editor.go":                   "the editor submit runs inside a submit that holds the pane",
-	"internal/prompts/sendnow.go":                  "send-now runs inside a submit that holds the pane",
-	"internal/prompts/routes.go:Key":               "keyIO answers a question dialog inside AnswerQuestion's hold",
-	"internal/prompts/routes.go:Text":              "keyIO answers a question dialog inside AnswerQuestion's hold",
-	"internal/prompts/routes.go:chatAboutQuestion": "called by AnswerQuestion and by a submit's driver, both inside a hold",
+	"internal/prompts/routes.go:chatAboutQuestion": "called by a submit's driver inside a hold",
 }
 
 // Every key that reaches a pane is typed by a writer that holds the pane's lock: a function that calls one of tmux's

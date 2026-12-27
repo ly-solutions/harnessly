@@ -110,7 +110,5 @@
   "next.scene3d.tlFrame": "frame {n}",
   "next.scene3d.tlNoCameras": "The scene has no cameras",
   "next.scene3d.toVideo": "Add to video",
-  "next.scene3d.tools": "View",
-  "next.scene3d.view": "View",
-  "next.scene3d.where": "Where to draw"
+  "next.scene3d.tools": "View"
 }

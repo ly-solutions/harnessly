@@ -17,6 +17,7 @@ interface IFrameBridgeArgs {
   frame: RefObject<HTMLIFrameElement | null>;
   /** The slot's origin; null before the slot is open. */
   origin: string | null;
+  byPath?: boolean;
   /** The person pressed «Открыть» on the offer of a redirect to another site. */
   onOpen: (url: string) => void;
   /** The site redirected to another one (a sign-in, say): the tab may follow it by itself; true when it does. */
@@ -39,6 +40,7 @@ export const asksReload = (data: unknown): boolean =>
 export const useFrameBridge = ({
   frame,
   origin,
+  byPath = false,
   onOpen,
   onRedirect,
   onFailed,
@@ -95,6 +97,15 @@ export const useFrameBridge = ({
         reload();
         return;
       }
+      // Path slots have an opaque origin. Only the redirect offer may use the slot key,
+      // never the login, inspection or other privileged bridge messages.
+      if (byPath) {
+        if (event.origin !== 'null' || event.data?.slot !== origin) return;
+        const offer = readFrameMessage(event.data);
+        if (offer?.k === 'redirect') redirected(offer.url);
+        else if (offer?.k === 'open') opened(offer.url);
+        return;
+      }
       if (event.origin !== origin) return;
       const message = readFrameMessage(event.data);
       if (!message) return;
@@ -125,7 +136,7 @@ export const useFrameBridge = ({
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [frame, origin, anchors]);
+  }, [frame, origin, byPath, anchors]);
 
   return {
     /** The page asked for a security key or Touch ID; false again with its next document. */

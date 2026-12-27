@@ -57,10 +57,3 @@ export interface IStatusEntry {
   agentProcess?: boolean;
   permissionRequest?: IPermissionRequest | null;
 }
-
-export type TStatusServerMessage =
-  | { type: 'status:sync'; tabs: Record<string, IStatusEntry> }
-  | ({ type: 'status:update'; tabId: string } & IStatusEntry)
-  | { type: 'status:hook-event'; tabId: string; event: ILastEvent }
-  | { type: 'rate-limits:update'; data: unknown }
-  | { type: 'pane-intents'; tabId: string; intents: unknown[] };

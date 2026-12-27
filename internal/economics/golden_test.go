@@ -21,7 +21,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/pricing"
 )
 
-// testdata/golden.json: what the previous runtime's dispatcher and handler answered (testdata/gen, under node) on the
+// testdata/golden.json: what the previous runtime's dispatcher and handler answered (under node) on the
 // same layouts and transcripts, and the cursor files it wrote after each request. Each request must be answered alike,
 // and a cursor it wrote must be the one written here.
 
@@ -234,74 +234,6 @@ func serve(t *testing.T, compute func(*http.Request) (int, any, http.Header)) *h
 	srv := httptest.NewServer(g)
 	t.Cleanup(srv.Close)
 	return srv
-}
-
-// TS_GOLDEN points at transcripts the generator made (GEN_RANDOM), fed in random pieces: the cursor each leaves and
-// the economics summed from them must be the previous runtime's.
-func TestGeneratedTranscripts(t *testing.T) {
-	file := os.Getenv("TS_GOLDEN")
-	if file == "" {
-		t.Skip("TS_GOLDEN not set")
-	}
-	raw, err := os.ReadFile(file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var set struct {
-		Now   float64 `json:"now"`
-		Cases []struct {
-			Provider       string          `json:"provider"`
-			SessionID      json.RawMessage `json:"sessionId"`
-			StatuslineCost json.RawMessage `json:"statuslineCost"`
-			Chunks         []string        `json:"chunks"`
-			SubChunks      [][]string      `json:"subChunks"`
-			State          string          `json:"state"`
-			SubStates      []string        `json:"subStates"`
-			Summary        string          `json:"summary"`
-		} `json:"cases"`
-	}
-	if err := json.Unmarshal(raw, &set); err != nil {
-		t.Fatal(err)
-	}
-	failed := 0
-	fail := func(i int, what, got, want string) {
-		failed++
-		if failed <= 5 {
-			t.Errorf("case %d %s\n got %s\nwant %s", i, what, got, want)
-		}
-	}
-	for i, c := range set.Cases {
-		feed := func(path, provider string, chunks []string) *State {
-			st := NewState(path, provider)
-			for _, ch := range chunks {
-				st.consume(ch)
-			}
-			return st
-		}
-		main := feed("/t/"+c.Provider+".jsonl", c.Provider, c.Chunks)
-		if got := string(nodejson.Marshal(main)); got != c.State {
-			fail(i, "cursor", got, c.State)
-			continue
-		}
-		var subs []*State
-		for j, chunks := range c.SubChunks {
-			st := feed("/t/claude.jsonl", "claude", chunks)
-			if got := string(nodejson.Marshal(st)); got != c.SubStates[j] {
-				fail(i, "subagent cursor", got, c.SubStates[j])
-			}
-			subs = append(subs, st)
-		}
-		var sid any = jsvalue.Undefined
-		if string(c.SessionID) != `"$undefined"` {
-			sid, _ = jsvalue.Parse(c.SessionID)
-		}
-		cost, _ := jsvalue.Parse(c.StatuslineCost)
-		got := string(jsvalue.Stringify(Summarize(Source{Provider: c.Provider, SessionID: sid}, main, subs, cost, set.Now), ""))
-		if got != c.Summary {
-			fail(i, "summary", got, c.Summary)
-		}
-	}
-	t.Logf("%d cases, %d differ", len(set.Cases), failed)
 }
 
 // The price tables answer every model id of the golden file as the previous runtime's did, to the last bit.

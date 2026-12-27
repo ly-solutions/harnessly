@@ -1,5 +1,5 @@
-// One voice call: the page's WebRTC peer connection (or the machine's, machine-sound.ts) with the microphone
-// going out and the voice coming back, the machine's control socket followed for transcripts and tasks, and the loudness of whoever speaks for the orb.
+// One voice call: WebRTC for OpenAI or a PCM socket for Gemini, the machine's events for transcripts
+// and tasks, and the loudness of whoever speaks for the orb.
 import { journal } from '@/next/core/journal';
 import { callStyle, styleFromWords } from '@/next/features/voice-live/style';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -13,6 +13,7 @@ import {
   startCall,
   VOICE_ROUTE,
   type IVoiceEvent,
+  type IVoiceState,
   type TVoiceMode,
 } from '@/next/features/voice-live/api';
 import { BARGE_START, bargeBar, bargeStep } from '@/next/features/voice-live/barge';
@@ -45,6 +46,10 @@ export type TFloor = (typeof FLOOR)[keyof typeof FLOOR];
 export const VOICE_FAIL = {
   off: 'off',
   noLogin: 'noLogin',
+  geminiKey: 'geminiKey',
+  geminiQuota: 'geminiQuota',
+  geminiFailed: 'geminiFailed',
+  providerChanged: 'providerChanged',
   mic: 'mic',
   refused: 'refused',
   broken: 'broken',
@@ -121,6 +126,14 @@ interface IOptions {
   onTurn?: (role: IVoiceLine['role'], text: string) => void;
 }
 
+/** A provider may refuse at setup (HTTP) or during a live call (a final error event). */
+const providerFail = (code?: string): TVoiceFail | undefined => {
+  if (code === 'voice_gemini_key') return VOICE_FAIL.geminiKey;
+  if (code === 'voice_gemini_quota') return VOICE_FAIL.geminiQuota;
+  if (code === 'voice_gemini_failed') return VOICE_FAIL.geminiFailed;
+  if (code === 'voice_provider_changed') return VOICE_FAIL.providerChanged;
+};
+
 const failOf = (error: unknown): TVoiceFail => {
   if (error instanceof DOMException && (error.name === 'NotAllowedError' || error.name === 'NotFoundError'))
     return VOICE_FAIL.mic;
@@ -128,7 +141,7 @@ const failOf = (error: unknown): TVoiceFail => {
   if (code === 'voice_off') return VOICE_FAIL.off;
   if (code === 'voice_no_login') return VOICE_FAIL.noLogin;
   if (code === 'voice_refused' || code === 'voice_unreached') return VOICE_FAIL.refused;
-  return VOICE_FAIL.broken;
+  return providerFail(code) ?? VOICE_FAIL.broken;
 };
 
 /** How long a call may connect before the person is told it did not. */
@@ -136,6 +149,8 @@ const CONNECT_MS = 15_000;
 /** How long a direct call may connect before it is made again over the machine: the direct way connects in a second
  *  where it works at all. */
 const DIRECT_MS = 8_000;
+/** The audio socket and the last SSE (possibly a provider refusal) can finish in either order. */
+const END_EVENT_MS = 500;
 
 /** The candidates of an SDP as kinds only, «udp host ×2, tcp host» — no address leaves the page. */
 export const candidateKinds = (sdp: string | undefined): string => {
@@ -199,6 +214,8 @@ export const addPiece = (
 /** How a call's sound goes: straight between the page and the voice, or over the machine (machine-sound.ts). */
 export const VIA = { direct: 'direct', machine: 'machine' } as const;
 export type TVia = (typeof VIA)[keyof typeof VIA];
+type TCallState = Pick<IVoiceState, 'route' | 'relay' | 'barge'>;
+type TStart = (model?: string, via?: TVia, voice?: string, state?: TCallState) => Promise<void>;
 
 interface ILive {
   id: string | null;
@@ -206,17 +223,15 @@ interface ILive {
   pc: RTCPeerConnection | null;
   /** The sound over the machine; null on the direct way. */
   sound: IMachineSound | null;
-  mic: MediaStream;
+  mic: MediaStream | null;
   ctx: AudioContext;
   audio: HTMLAudioElement;
   unfollow: () => void;
   timer: ReturnType<typeof setTimeout> | undefined;
   frame: number;
   /** The route the call took: the key route takes cancels on its data channel. */
-  route: string;
+  route: IVoiceState['route'];
   via: TVia;
-  /** The machine could carry the sound itself: a direct call that does not connect is made again over it. */
-  relay?: boolean;
 }
 
 export const useVoiceCall = ({
@@ -226,7 +241,7 @@ export const useVoiceCall = ({
   model,
   context,
   primer,
-  barge: bargeOn = true,
+  barge: bargeOn,
   onTask,
   onEnd,
   onReady,
@@ -276,6 +291,7 @@ export const useVoiceCall = ({
     (ended: boolean) => {
       const l = live.current;
       live.current = null;
+      cut.current = () => undefined;
       window.clearTimeout(promiseTimer.current);
       if (!l) return;
       cancelAnimationFrame(l.frame);
@@ -283,7 +299,7 @@ export const useVoiceCall = ({
       l.unfollow();
       l.pc?.close();
       l.sound?.close();
-      for (const track of l.mic.getTracks()) track.stop();
+      for (const track of l.mic?.getTracks() ?? []) track.stop();
       l.audio.srcObject = null;
       void l.ctx.close();
       if (l.id) void hangCall(machine, l.id).catch(() => undefined);
@@ -322,7 +338,8 @@ export const useVoiceCall = ({
         if (e.role) handlers.current.onTurn?.(e.role, e.text ?? '');
         // The voice said it does something («смотрю», «сделаю») but handed nothing over: after PROMISE_WAIT_MS the
         // person's own words go to the agent from here, so a promise is never left empty (15.11, «обещает и не делает»).
-        if (e.role === 'assistant' && promises(e.text ?? '')) {
+        // Gemini hands tasks over explicitly. A delayed tool call must never duplicate a guessed task.
+        if (live.current?.route !== VOICE_ROUTE.gemini && e.role === 'assistant' && promises(e.text ?? '')) {
           const from = taskFrom.current;
           window.clearTimeout(promiseTimer.current);
           promiseTimer.current = window.setTimeout(() => {
@@ -350,10 +367,18 @@ export const useVoiceCall = ({
           handlers.current.onTask?.({ id: e.id, text: e.text ?? '', said }, say);
         }
         break;
-      case 'error':
+      case 'error': {
+        const why = providerFail(e.message);
+        if (why) {
+          teardown(true);
+          setFail(why);
+          setCall(CALL.failed);
+          break;
+        }
         // Not every refusal ends the call: its words stand under the status until the next turn.
         setFailText(e.message ?? '');
         break;
+      }
       case 'ready':
         if (handlers.current.onReady) handlers.current.onReady();
         else void say(GREETING, undefined, true);
@@ -370,41 +395,67 @@ export const useVoiceCall = ({
   };
 
   // The call made again another way (start's own fallback): the start of the moment.
-  const startRef = useRef<(withModel?: string, via?: TVia, withVoice?: string) => Promise<void>>(
-    async () => undefined,
-  );
+  const startRef = useRef<TStart>(async () => undefined);
   /** Starts a call; `withModel` / `withVoice` override the options of the moment (a setting just loaded or picked). `via` is how its
    * sound goes: straight between the page and the voice, or over the machine (machine-sound.ts) for a network that
    * carries no UDP there; left out, the device's last need decides. A direct call that never connects is made again
-   * over the machine. */
-  const start = useCallback(
-    async (withModel?: string, via?: TVia, withVoice?: string) => {
+   * over the machine. Gemini always uses the PCM socket, independently of this device's Opus preference. */
+  const start = useCallback<TStart>(
+    async (withModel, via, withVoice, fromState) => {
       if (live.current) return;
-      const how: TVia = via ?? (prefersMachine() && machineSoundWorks() ? VIA.machine : VIA.direct);
       held.current = false;
       setFail(null);
       setFailText('');
       setSoundHeld(false);
       setMuted(false);
+      setInterrupted(false);
       putLines([]);
       taskFrom.current = 0;
       setFloor(FLOOR.listening);
       setCall(CALL.connecting);
-      let mic: MediaStream | null = null;
-      const pc = how === VIA.direct ? new RTCPeerConnection() : null;
       const ctx = new AudioContext();
       const audio = new Audio();
       audio.autoplay = true;
+      // Own the attempt before asking for permission. A stop while permission is pending must still win.
+      const l: ILive = {
+        id: null,
+        pc: null,
+        sound: null,
+        mic: null,
+        ctx,
+        audio,
+        unfollow: () => undefined,
+        frame: 0,
+        timer: undefined,
+        route: '',
+        via: VIA.direct,
+      };
+      live.current = l;
       try {
+        const st = fromState ?? (await loadVoiceState(machine));
+        if (live.current !== l) return;
+        l.route = st.route;
+        const pcm = st.route === VOICE_ROUTE.gemini;
+        l.via = pcm
+          ? VIA.machine
+          : (via ?? (prefersMachine() && machineSoundWorks() ? VIA.machine : VIA.direct));
+        const pc = l.via === VIA.direct ? new RTCPeerConnection() : null;
+        l.pc = pc;
+        const canBarge = () => handlers.current.bargeOn ?? st.barge ?? true;
         // The microphone picked in the quick settings or the section (stores/voice); a device gone falls back to the system's.
         const sound = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
         const { deviceId } = voicePrefs();
-        mic = await navigator.mediaDevices
+        const mic = await navigator.mediaDevices
           .getUserMedia({ audio: deviceId ? { ...sound, deviceId: { exact: deviceId } } : sound })
           .catch((failure: unknown) => {
-            if (!deviceId) throw failure;
+            if (!deviceId || live.current !== l) throw failure;
             return navigator.mediaDevices.getUserMedia({ audio: sound });
           });
+        if (live.current !== l) {
+          for (const track of mic.getTracks()) track.stop();
+          return;
+        }
+        l.mic = mic;
         let events: { open: () => boolean; send: (s: string) => void } = {
           open: () => false,
           send: () => undefined,
@@ -415,28 +466,15 @@ export const useVoiceCall = ({
           dc.addEventListener('message', (m: MessageEvent<string>) => onServer(m.data));
           events = { open: () => dc.readyState === 'open', send: (s) => dc.send(s) };
         }
-        const l: ILive = {
-          id: null,
-          pc,
-          sound: null,
-          mic,
-          ctx,
-          audio,
-          unfollow: () => undefined,
-          frame: 0,
-          timer: undefined,
-          route: '',
-          via: how,
-        };
-        live.current = l;
         const own = meter(ctx, mic);
         let theirs: (() => number) | null = null;
-        let loudAt = 0;
+        let loudAt = -Infinity;
         const hear = (stream: MediaStream) => {
+          if (live.current !== l) return;
           audio.srcObject = stream;
           audio.play().then(
-            () => setSoundHeld(false),
-            () => setSoundHeld(true),
+            () => live.current === l && setSoundHeld(false),
+            () => live.current === l && setSoundHeld(true),
           );
           theirs = meter(ctx, stream);
         };
@@ -450,7 +488,7 @@ export const useVoiceCall = ({
         /** The sound never came through: a direct call is made again over the machine, where it can be. */
         const broke = (ev: string, text: string, why: TVoiceFail) => {
           if (live.current !== l) return;
-          const again = l.via === VIA.direct && machineSoundWorks() && l.relay;
+          const again = l.via === VIA.direct && machineSoundWorks() && st.relay;
           journal(
             { level: 'warn', src: 'web', ev, text: `${text}${again ? ' → over the machine' : ''}` },
             machine,
@@ -458,11 +496,11 @@ export const useVoiceCall = ({
           if (again) {
             teardown(false);
             preferMachine(true);
-            void startRef.current(withModel, VIA.machine, withVoice);
+            void startRef.current(withModel, VIA.machine, withVoice, st);
             return;
           }
           // Over the machine failed too: the next call tries the direct way first again.
-          if (l.via === VIA.machine) preferMachine(false);
+          if (!pcm && l.via === VIA.machine) preferMachine(false);
           teardown(true);
           setFail(why);
           setCall(CALL.failed);
@@ -487,13 +525,22 @@ export const useVoiceCall = ({
         let barge = BARGE_START;
         cut.current = () => cutAnswer();
         const cutAnswer = () => {
-          if (l.route !== VOICE_ROUTE.key || !events.open()) return;
+          if (live.current !== l || l.route !== VOICE_ROUTE.key || !events.open()) return;
           events.send(JSON.stringify({ type: 'response.cancel' }));
           events.send(JSON.stringify({ type: 'output_audio_buffer.clear' }));
         };
+        const onInterrupted = (cut: boolean) => {
+          if (live.current !== l) return;
+          // The relay already stopped the old PCM. A quick next reply must not stay under the local duck.
+          const now = performance.now();
+          loudAt = -Infinity;
+          barge = { ...barge, over: null, ducked: cut ? now : null, loudAt: cut ? now : -Infinity };
+          audio.muted = cut || held.current;
+          setInterrupted(cut);
+        };
         function onServer(data: string) {
           // The server's own turn detection, when it is quicker than the page's.
-          if (barge.ducked !== null || performance.now() - loudAt >= 350) return;
+          if (pcm || live.current !== l || barge.ducked !== null || performance.now() - loudAt >= 350) return;
           const type = (() => {
             try {
               return (JSON.parse(data) as { type?: string }).type;
@@ -501,7 +548,7 @@ export const useVoiceCall = ({
               return undefined;
             }
           })();
-          if (type !== 'input_audio_buffer.speech_started' || !handlers.current.bargeOn) return;
+          if (type !== 'input_audio_buffer.speech_started' || !canBarge()) return;
           // The server hears speech in a noise too: the page's own bar for this room has the last word (barge.ts).
           if (own() < bargeBar(barge) * 0.8) return;
           barge = { ...barge, over: null, ducked: performance.now(), loudAt };
@@ -515,7 +562,7 @@ export const useVoiceCall = ({
           const now = performance.now();
           if (them > 0.04) loudAt = now;
           const speaking = now - loudAt < 350;
-          const [next, cut] = bargeStep(barge, me, them, now, speaking && handlers.current.bargeOn);
+          const [next, cut] = bargeStep(barge, me, them, now, speaking && canBarge());
           barge = next;
           audio.muted = barge.ducked !== null || held.current;
           setInterrupted(barge.ducked !== null);
@@ -534,8 +581,10 @@ export const useVoiceCall = ({
         if (pc) {
           await pc.setLocalDescription();
           await gathered(pc);
+          if (live.current !== l) return;
         }
         const answer = await startCall(machine, {
+          provider: st.route,
           sdp: pc?.localDescription?.sdp ?? '',
           mode,
           voice: withVoice ?? voice,
@@ -550,42 +599,62 @@ export const useVoiceCall = ({
           return;
         }
         l.id = answer.id;
+        if (pcm !== (answer.route === VOICE_ROUTE.gemini) || (pcm && !answer.relay)) {
+          // An older or switched machine must never get microphone audio in the wrong format.
+          teardown(false);
+          setFail(VOICE_FAIL.providerChanged);
+          setCall(CALL.failed);
+          return;
+        }
         l.route = answer.route;
         if (pc) {
-          // Whether this machine could carry the sound itself, should this way not come through.
-          void loadVoiceState(machine).then(
-            (st) => {
-              l.relay = st.relay === true;
-            },
-            () => undefined,
-          );
           await pc.setRemoteDescription({ type: 'answer', sdp: answer.sdp });
+          if (live.current !== l) return;
         } else {
-          const sound = await joinMachineSound(callAudioSocket(machine, answer.id), mic, {
-            state: (s) => {
-              if (s === MACHINE_STATE.connected) connected();
-              // The machine closes the sound of a call that ended: an end, not a break.
-              if (s === MACHINE_STATE.closed && up) {
-                if (live.current !== l) return;
-                teardown(true);
-                setCall(CALL.ended);
-                return;
-              }
-              if (s === MACHINE_STATE.failed || s === MACHINE_STATE.closed)
-                broke('voice.machine-sound', `${diag()} state=${s}`, VOICE_FAIL.broken);
+          let ending = false;
+          const sound = joinMachineSound(
+            callAudioSocket(machine, answer.id),
+            mic,
+            {
+              state: (s) => {
+                if (live.current !== l || ending) return;
+                if (s === MACHINE_STATE.connected) return connected();
+                if (s !== MACHINE_STATE.failed && s !== MACHINE_STATE.closed) return;
+                ending = true;
+                const finish = () => {
+                  if (live.current !== l) return;
+                  // The machine closes the sound of a call that ended: an end, not a break.
+                  if (s === MACHINE_STATE.closed && up) {
+                    teardown(true);
+                    setCall(CALL.ended);
+                    return;
+                  }
+                  broke(
+                    'voice.machine-sound',
+                    `${diag()} state=${s}`,
+                    pcm ? VOICE_FAIL.geminiFailed : VOICE_FAIL.broken,
+                  );
+                };
+                if (!pcm || !up) return finish();
+                clearTimeout(l.timer);
+                l.timer = setTimeout(finish, END_EVENT_MS);
+              },
+              event: onServer,
+              interrupted: onInterrupted,
             },
-            event: onServer,
-          });
-          if (live.current !== l) {
-            sound.close();
-            return;
-          }
+            pcm ? 'pcm' : 'opus',
+          );
           l.sound = sound;
+          events = sound;
+          sound.hold?.(held.current);
           hear(sound.stream);
         }
-        l.unfollow = followCall(machine, answer.id, onEvent);
+        l.unfollow = followCall(machine, answer.id, (event) => {
+          if (live.current === l) onEvent(event);
+        });
         // Live only when the sound flows; a call that never connects says so instead of listening to nothing.
         if (pc?.connectionState === 'connected') setCall(CALL.live);
+        if (up) return;
         l.timer = setTimeout(
           () => {
             // Over the machine the sound may have come before this timer was set: the machine says connected as soon
@@ -601,17 +670,17 @@ export const useVoiceCall = ({
           pc && machineSoundWorks() ? DIRECT_MS : CONNECT_MS,
         );
       } catch (error) {
-        if (live.current) teardown(false);
-        else {
-          pc?.close();
-          for (const track of mic?.getTracks() ?? []) track.stop();
-          void ctx.close();
-        }
+        if (live.current !== l) return;
+        teardown(false);
         // A machine that can not carry the sound yet: the device goes the direct way again.
-        if (how === VIA.machine && refusalCode(error) === 'voice_bad_request') {
+        if (
+          l.route !== VOICE_ROUTE.gemini &&
+          l.via === VIA.machine &&
+          refusalCode(error) === 'voice_bad_request'
+        ) {
           preferMachine(false);
           if (via === undefined) {
-            void startRef.current(withModel, VIA.direct, withVoice);
+            void startRef.current(withModel, VIA.direct, withVoice, fromState);
             return;
           }
         }
@@ -635,11 +704,11 @@ export const useVoiceCall = ({
 
   const toggleMute = useCallback(() => {
     const l = live.current;
-    if (!l) return;
-    setMuted((m) => {
-      for (const track of l.mic.getAudioTracks()) track.enabled = m;
-      return !m;
-    });
+    if (!l?.mic) return;
+    const tracks = l.mic.getAudioTracks();
+    const mute = tracks.some((track) => track.enabled);
+    for (const track of tracks) track.enabled = !mute;
+    setMuted(mute);
   }, []);
 
   useEffect(() => () => teardown(false), [teardown]);
@@ -661,7 +730,10 @@ export const useVoiceCall = ({
   const hold = useCallback((on: boolean) => {
     held.current = on;
     const l = live.current;
-    if (l) l.audio.muted = on;
+    if (l) {
+      l.audio.muted = on;
+      l.sound?.hold?.(on);
+    }
     if (on) cut.current();
   }, []);
 

@@ -10,6 +10,15 @@ describe('the speech keys the runtime lists', () => {
     });
     expect(keys.openai).toEqual({ configured: true, tail: '…WXYZ' });
     expect(keys.yandex.configured).toBe(false);
+    expect(keys.gemini).toBeUndefined();
+  });
+
+  it('reads a Gemini suffix where supported and never exposes an unmasked value', () => {
+    const keys = { openai: none, yandex: none, 'yandex-folder': none };
+    const gemini = { configured: true, tail: '…WXYZ' };
+    expect(readSpeechKeys({ keys: { ...keys, gemini } }).gemini).toEqual(gemini);
+    const unsafe = { ...gemini, tail: 'unmasked-example' };
+    expect(readSpeechKeys({ keys: { ...keys, gemini: unsafe } }).gemini).toBeUndefined();
   });
 
   it('reads whether Codex is signed in by a plan; an older runtime does not say', () => {

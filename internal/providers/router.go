@@ -255,10 +255,15 @@ func (r *Router) client() *http.Client {
 	if r.Client != nil {
 		return r.Client
 	}
-	return &http.Client{
-		Transport:     &http.Transport{Proxy: http.ProxyFromEnvironment, ResponseHeaderTimeout: 5 * time.Minute, TLSHandshakeTimeout: 15 * time.Second},
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}
+	return vendorClient
+}
+
+// vendorClient is the one client of the router and the relays: its connections are used again. A model may think for
+// minutes before its first byte, and a redirect is passed on, never followed with the credential.
+var vendorClient = &http.Client{
+	Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, ResponseHeaderTimeout: 5 * time.Minute,
+		TLSHandshakeTimeout: 15 * time.Second, IdleConnTimeout: 90 * time.Second, MaxIdleConnsPerHost: 8},
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
 
 // allow: the request carries the router's key, as x-api-key or a bearer token (Claude Code sends the helper's key as

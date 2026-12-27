@@ -2,6 +2,7 @@
 // contract, internal/wire on the Go side) that this view reads; once protocol/v2.ts is on this branch they become
 // re-exports from it and nothing here changes shape. The view types below them are what the stores hand the feed.
 import type {
+  ActivityPhase,
   AutoContinueWhy,
   Effort,
   GateAnswer,
@@ -11,6 +12,7 @@ import type {
   Provider,
   TerminalAside,
   ToolCall,
+  TurnFailure,
   TurnOutput,
 } from '@/next/protocol/v2';
 
@@ -24,14 +26,8 @@ export type { Provider } from '@/next/protocol/v2';
 // ---- wire: turns and entries
 
 export type TurnStatus = 'live' | 'done' | 'interrupted' | 'failed';
-export type TurnFailureCode = 'api-error' | 'rate-limit' | 'context-overflow' | 'agent-exited' | 'unknown';
+export type { TurnFailure, TurnFailureCode } from '@/next/protocol/v2';
 export type FileOp = 'created' | 'edited' | 'read';
-
-export interface TurnFailure {
-  code: TurnFailureCode;
-  detail: string | null; // the agent's raw text: data, not a translation
-  retryAt: Ms | null;
-}
 
 export interface Turn {
   id: EntryId; // the id of the user entry that opened the turn
@@ -155,6 +151,7 @@ export type Entry =
 
 /** What the agent is doing this moment, off its screen (2 Hz at most). */
 export interface Now {
+  phase?: ActivityPhase;
   retry?: { reason: string; attempt: number; total: number };
   turnId: EntryId;
   thought: string | null;
@@ -242,6 +239,11 @@ export interface AutoMark {
 /** Why a live turn stands still: the machine stopped answering, it waits for it rather than failing. */
 export type TurnWait = 'machine' | null;
 
+export interface ChatTerminal {
+  kind: 'agent' | 'project';
+  open: () => void;
+}
+
 export interface TurnItem {
   kind: 'turn';
   key: EntryId;
@@ -257,8 +259,7 @@ export interface TurnItem {
   /** The steps without the answer; null: not loaded yet (older turns arrive with their answer only). */
   steps: Entry[] | null;
   /**
-   * A finished turn holds only some of its steps (the snapshot kept the newest of a long turn): unfolded, the rest
-   * loads. Absent when it holds them all or none.
+   * An incomplete running turn or the tail of a finished turn. Fetch the rest when expanded.
    */
   partial?: boolean;
   /** The agent's last reply, shown under the folded work (turn.answerEntryId). */

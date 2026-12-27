@@ -1,5 +1,4 @@
 import { appFetch } from '@/lib/app-path';
-import type { TSlotTarget } from '@/lib/hl-preview-client';
 import type { IVaultAuditEvent, IVaultEntry, TVaultStatus } from '@/types/vault';
 import { t } from '@/lib/i18n';
 
@@ -104,49 +103,3 @@ export const deleteVaultEntry = (id: string): Promise<void> =>
 
 export const revokeVaultGrants = (id: string): Promise<void> =>
   call(`/entries/${encodeURIComponent(id)}/grants`, { method: 'DELETE' });
-
-export type TFillFor = { for: 'person' } | { for: 'agent'; agent: string; approval?: string };
-
-/** A one-time token for one fill of one document of one slot; the gateway hands the value only to that slot's bridge. */
-export const mintFillToken = async (
-  id: string,
-  origin: string,
-  purpose: TFillFor,
-  fill: { slot: string; nonce: string },
-): Promise<string> => {
-  const { token } = await call<{ token?: unknown }>(`/entries/${encodeURIComponent(id)}/fill`, {
-    method: 'POST',
-    body: { ...purpose, origin, ...fill },
-  });
-  if (typeof token !== 'string') throw new VaultError(t('lib.hlVaultClient.badReply'), 200);
-  return token;
-};
-
-/** The person pressed «Allow»: a one-time approval for this entry, site and agent tab. */
-export const approveVaultEntry = async (id: string, origin: string, agent: string): Promise<string> => {
-  const { approval } = await call<{ approval?: unknown }>(`/entries/${encodeURIComponent(id)}/approve`, {
-    method: 'POST',
-    body: { origin, agent },
-  });
-  if (typeof approval !== 'string') throw new VaultError(t('lib.hlVaultClient.badReply'), 200);
-  return approval;
-};
-
-export const denyVaultEntry = (id: string, agent: string): Promise<void> =>
-  call(`/entries/${encodeURIComponent(id)}/deny`, { method: 'POST', body: { agent } });
-
-/** The gateway of the preview names what the slot's cookie holds now; null when it would not say. */
-export const fetchSlotTarget = async (slotOrigin: string): Promise<TSlotTarget | null> => {
-  try {
-    const response = await fetch(`${slotOrigin}/__tk/target`, { credentials: 'include', cache: 'no-store' });
-    if (!response.ok) return null;
-    const body = (await response.json()) as { target?: TSlotTarget };
-    const target = body?.target;
-    if (target?.kind === 'url' && typeof target.origin === 'string')
-      return { kind: 'url', origin: target.origin };
-    if (target?.kind === 'port' && Number.isInteger(target.port)) return { kind: 'port', port: target.port };
-    return null;
-  } catch {
-    return null;
-  }
-};

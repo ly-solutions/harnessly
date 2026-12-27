@@ -199,6 +199,8 @@ export interface IMcpCatalogEntry {
   /** Goes before a bare token in Authorization instead of «Bearer » («OAuth » for Yandex 360); empty for Bearer. */
   tokenPrefix: string;
   tokenUrl: string;
+  /** Explains what the fields take, for a service that issues no token (a database's connection string). */
+  setupUrl: string;
   docsUrl: string;
   blurb: string;
   blurbRu: string;
@@ -368,6 +370,7 @@ export const readMcpCatalogEntry = (v: unknown): IMcpCatalogEntry => {
     headerName: optStr(o.headerName, 'headerName'),
     tokenPrefix: optStr(o.tokenPrefix, 'tokenPrefix'),
     tokenUrl: optStr(o.tokenUrl, 'tokenUrl'),
+    setupUrl: optStr(o.setupUrl, 'setupUrl'),
     docsUrl: optStr(o.docsUrl, 'docsUrl'),
     blurb: optStr(o.blurb, 'blurb'),
     blurbRu: optStr(o.blurbRu, 'blurbRu'),

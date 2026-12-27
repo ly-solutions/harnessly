@@ -40,25 +40,13 @@ type Tmux interface {
 	SendKeySequence(name string, keys ...string) error
 	PaneCurrentCommand(name string) string
 	CheckTerminalProcess(name string) (safe bool, process string)
-	ListSessions() []string
-	KillServer()
-	ApplyConfig(socket string)
-	CreateSession(name string, cols, rows int, cwd string) error
 	KillSession(name string)
-	PaneShellName(tabID string, legacy bool) (string, bool)
 	SessionCwd(name string) string
-	// CwdAndLastCommand is the session's folder and the newest command its shell runs (nil for none).
-	CwdAndLastCommand(name string) (string, *string)
-	ResolveExistingDir(preferred string) string
 }
 
 type tmuxAdapter struct{ *tmux.Tmux }
 
 func (t tmuxAdapter) SessionCwd(name string) string { return machine.SessionDir(t.Tmux, name) }
-
-func (t tmuxAdapter) CwdAndLastCommand(name string) (string, *string) {
-	return machine.SessionCwd(t.Tmux, name)
-}
 
 // FromTmux is the runtime's tmux layer as the routes use it.
 func FromTmux(t *tmux.Tmux) Tmux { return tmuxAdapter{t} }
@@ -80,8 +68,6 @@ type Status interface {
 	HooksMissing(tabID string) bool
 	// AgentTab is the agent tab (Claude Code or Codex) whose tmux session this is, "" for none.
 	AgentTab(tmuxSession string) string
-	// Rescan rebuilds the tab statuses after a tmux reset.
-	Rescan()
 }
 
 // Unavailable is why an agent CLI cannot start: the 409 answer.
@@ -118,11 +104,6 @@ type Agents interface {
 	LaunchLine(provider, workspaceID string, launch *agents.Launch) (string, error)
 	ResumeLine(provider, sessionID, workspaceID string, launch *agents.Launch) (string, error)
 	Start(StartRequest) StartResult
-	// RememberStates keeps each agent tab's state as it is before a reset ends the sessions: once they are gone the
-	// status keeper settles a working tab to idle, and AutoResume would take it for a quiet one.
-	RememberStates()
-	// AutoResume starts again the agents that ran before a reset.
-	AutoResume()
 }
 
 // DelegateRequest is an agent tab with a first message, asked for by an agent of a chat: the chat the work is handed to
@@ -183,7 +164,7 @@ type Deps struct {
 	ChatTab func(chatID string) string
 	Sync    Sync
 	Intents *paneintents.Store
-	Panel   *panel.Bridge
+	Panel   *panel.Limiter
 	Vault   *vault.Bridge
 	Targets panel.Targets
 	// Deliver reads a file the agent hands over (the rules of the files the pane opens); nil: the machine delivers nothing.
@@ -192,7 +173,7 @@ type Deps struct {
 	// header present decides).
 	Session  func(*http.Request) bool
 	CLIToken func(*http.Request) bool
-	// PlatformAPI is the prefix of the platform's own routes (state-changed, pane-shell, pane intents, bridges).
+	// PlatformAPI is the prefix of the platform's own routes (state-changed, pane intents, bridges).
 	PlatformAPI string
 	Home        string
 	// ShellReady is how long a new tab's shell gets before a resume line is typed (500 ms).
@@ -531,27 +512,10 @@ func (a *api) table() []entry {
 	add := func(pattern string, open, shadow bool, h handler) {
 		t = append(t, entry{segments: segs(pattern), open: open, shadow: shadow, handle: h})
 	}
-	add("/api/layout", false, false, a.layout)
-	add("/api/layout/cwd", false, true, a.layoutCwd)
-	add("/api/layout/pane", false, false, a.pane)
-	add("/api/layout/pane/[paneId]", false, false, a.paneByID)
-	add("/api/layout/pane/[paneId]/tabs", false, false, a.tabs)
-	add("/api/layout/pane/[paneId]/tabs/order", false, false, a.tabsOrder)
-	add("/api/layout/pane/[paneId]/tabs/[tabId]", false, false, a.tab)
-	add("/api/layout/pane/[paneId]/tabs/[tabId]/move", false, false, a.tabMove)
 	add("/api/workspace", false, true, a.workspaces)
-	add("/api/workspace/[workspaceId]", false, false, a.workspace)
 	add("/api/workspace/active", false, false, a.workspaceActive)
-	add("/api/workspace/reorder", false, false, a.workspaceReorder)
-	add("/api/workspace/validate", false, true, a.workspaceValidate)
-	add("/api/workspace/group", false, false, a.groupCreate)
-	add("/api/workspace/group/[groupId]", false, false, a.group)
-	add("/api/workspace/group/reorder", false, false, a.groupReorder)
-	add("/api/tmux/reset", false, false, a.tmuxReset)
 	add(p+"/state-changed", false, false, a.stateChanged)
-	add(p+"/pane-shell", false, false, a.paneShell)
 	add(p+"/pane-intents", false, false, a.paneIntents)
-	add(p+"/panel-result", false, false, a.panelResult)
 	add(p+"/vault-result", false, false, a.vaultResult)
 	add("/api/cli/workspaces", true, true, a.cliWorkspaces)
 	add("/api/cli/tabs", true, false, a.cliTabs)

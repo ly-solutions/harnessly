@@ -2,11 +2,13 @@ package delegation
 
 import (
 	"encoding/json"
+	"errors"
+	"log/slog"
 	"os"
-	"path/filepath"
 	"sync"
 
 	"github.com/ly-solutions/harnessly/internal/chatrole"
+	"github.com/ly-solutions/harnessly/internal/privatefile"
 )
 
 // Book is what the runtime keeps of each delegated chat besides its record: whether its parent asked to be woken when
@@ -78,9 +80,7 @@ func (b *Book) load() {
 	if b.Path == "" {
 		return
 	}
-	if raw, err := os.ReadFile(b.Path); err == nil {
-		_ = json.Unmarshal(raw, &b.chats)
-	}
+	readKept(b.Path, &b.chats)
 	if b.chats == nil {
 		b.chats = map[string]Page{}
 	}
@@ -94,10 +94,27 @@ func (b *Book) save() {
 	if err != nil {
 		return
 	}
-	_ = os.MkdirAll(filepath.Dir(b.Path), 0o700)
-	tmp := b.Path + ".tmp"
-	if os.WriteFile(tmp, raw, 0o600) == nil {
-		_ = os.Rename(tmp, b.Path)
+	writeKept(b.Path, raw)
+}
+
+// readKept reads one of the package's files into v. A file that does not parse is set aside, not overwritten by the
+// next save.
+func readKept(path string, v any) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			slog.Warn("delegation: file not read", "file", path, "error", err)
+		}
+		return
+	}
+	if err := json.Unmarshal(raw, v); err != nil {
+		slog.Warn("delegation: file does not parse, set aside", "file", path, "error", err, "aside", privatefile.SetAside(path) == nil)
+	}
+}
+
+func writeKept(path string, raw []byte) {
+	if err := privatefile.Replace(path, raw); err != nil {
+		slog.Warn("delegation: file not written", "file", path, "error", err)
 	}
 }
 

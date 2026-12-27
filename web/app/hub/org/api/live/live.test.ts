@@ -1,15 +1,18 @@
 import { readFileSync } from 'node:fs';
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type {
+  ChangeMarker,
   EffectResponse,
   HubMachine,
+  KpiSeriesResponse,
   KpisResponse,
   MeSessionsResponse,
   MeUsageResponse,
   OverviewResponse,
 } from '../../../../hub-api/analytics';
+import { kpiSeriesResponse } from '../../../../hub-api/analytics.schema';
 import type { Currency } from '../../../../hub-api/common';
 import type { LimitRule, MeLimitsResponse } from '../../../../hub-api/limits';
 import type { Member, OrgView } from '../../../../hub-api/orgs';
@@ -20,12 +23,14 @@ import {
   chartWindow,
   effectsOf,
   kpiOf,
+  liveAnalytics,
   metaOf,
   peersOf,
   peerScore,
   wasteDetail,
   weeksUpTo,
 } from './analytics';
+import { http } from './http';
 import { buildMyOverview, forecastOf } from './member';
 import { buildOverview } from './overview';
 import { resolveScope, roleIn, viewerTeam } from './shell';
@@ -303,6 +308,81 @@ describe('analytics', () => {
   it('offers whole weeks ending with the current one', () => {
     const weeks = weeksUpTo(new Date('2026-11-04T12:00:00Z'));
     expect(weeks[weeks.length - 1]).toEqual({ from: '2026-11-02', to: '2026-11-08' });
+  });
+});
+
+describe('analytics chart requests', () => {
+  const api = liveAnalytics(() => ({
+    role: 'admin',
+    scope: { kind: 'org', id: 'one' },
+    org: 'example',
+    label: 'Example',
+  }));
+  const query = {
+    period: { from: '2026-03-02', to: '2026-03-08' },
+    compare: { from: '2026-02-23', to: '2026-03-01' },
+    teamId: 'team-one',
+  };
+  const marker: ChangeMarker = {
+    changeId: 'change',
+    at: '2026-03-02T21:00:00Z',
+    title: 'Model',
+    layer: 'org',
+    author: null,
+    icon: 'announce',
+    verdict: 'too_few',
+  };
+  const series: KpiSeriesResponse = {
+    kpi: 'autonomy',
+    unit: 'share',
+    by: 'day',
+    points: [
+      { day: '2026-03-02', value: null, n: 1 },
+      { day: '2026-03-03', value: 0.75, n: 6 },
+    ],
+    splits: null,
+    markers: [{ ...marker, kind: 'default_model', day: '2026-03-03' }],
+  };
+  afterEach(() => vi.restoreAllMocks());
+
+  it('loads four session charts in eight requests, keeping local markers and gaps', async () => {
+    expect(kpiSeriesResponse.check(series, 'series')).toEqual([]);
+    const get = vi.spyOn(http, 'get').mockResolvedValue(series);
+    const ids = ['autonomy', 'waitingP90', 'toolErrors', 'mrSurvival'] as const;
+    const charts = await Promise.all(ids.map((id) => api.analyticsChart(query, id)));
+    expect(get).toHaveBeenCalledTimes(8);
+    expect(get.mock.calls.filter(([, q]) => q?.markers === 'none')).toHaveLength(4);
+    expect(get.mock.calls.filter(([, q]) => q?.markers === 'details')).toHaveLength(4);
+    for (const [path, q] of get.mock.calls) {
+      expect(path).toMatch(/\/series$/);
+      expect(q?.scope).toBe('team:team-one');
+    }
+    expect(charts[0]?.markers).toEqual([
+      { id: 'change', kind: 'model', title: 'Model', index: 1, detail: 'хаб заметил сам' },
+    ]);
+    expect(charts[0]?.total).toEqual([null, 75]);
+    expect(charts[0]?.previous).toEqual([null, 75]);
+  });
+
+  it('gets missing kinds from an older hub within the same team and time window', async () => {
+    const get = vi
+      .spyOn(http, 'get')
+      .mockResolvedValueOnce({ ...series, markers: [marker] })
+      .mockResolvedValueOnce({ ...series, markers: [] })
+      .mockResolvedValueOnce({ changes: [{ id: marker.changeId, kind: 'plugins', author: null }] });
+    const chart = await api.analyticsChart(query, 'autonomy');
+    expect(get).toHaveBeenCalledTimes(3);
+    const { scope, from, to } = get.mock.calls[0]?.[1] ?? {};
+    expect(get).toHaveBeenLastCalledWith('/api/orgs/example/changes', { scope, from, to });
+    expect(chart.markers[0]).toMatchObject({ kind: 'plugins', index: 0 });
+  });
+
+  it('reuses an identical comparison and needs no change list without markers', async () => {
+    const get = vi.spyOn(http, 'get').mockResolvedValue({ ...series, markers: [] });
+    const chart = await api.analyticsChart({ ...query, compare: query.period }, 'autonomy');
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(chart.previous).toEqual(chart.total);
+    expect(chart.markers).toEqual([]);
   });
 });
 

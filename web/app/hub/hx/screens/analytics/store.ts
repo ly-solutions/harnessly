@@ -1,7 +1,7 @@
 // What the screen asks the API for, kept by its question: choosing the same period or the same metric twice does not
 // ask again, and the big chart's series can be fetched while the pointer is still on the tile. Answers that failed are
 // not kept, so a retry asks again.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type {
   AnalyticsApi,
@@ -42,9 +42,6 @@ export const createStore = (api: Pick<AnalyticsApi, 'analytics' | 'analyticsChar
     },
   };
 };
-
-export const useStore = (api: Pick<AnalyticsApi, 'analytics' | 'analyticsChart'>): AnalyticsStore =>
-  useMemo(() => createStore(api), [api]);
 
 interface Slot<T> {
   key: string | null;

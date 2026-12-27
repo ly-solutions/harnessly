@@ -11,8 +11,6 @@ export const DECK_BOARD_H = 1080;
 export const DECK_MARGIN = 0.07;
 /** How close a dragged block's line comes to a guide before it sticks, in screen px. */
 export const DECK_SNAP_PX = 6;
-/** The block frame stands this far outside the block, screen px. */
-export const DECK_FRAME_PAD = 3;
 
 /** Screen px per board px for a board `boardW` wide shown `slotW` wide; 1 while either is unknown. */
 export const deckScale = (slotW: number, boardW: number): number =>

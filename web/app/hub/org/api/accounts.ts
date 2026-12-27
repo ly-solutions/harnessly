@@ -50,16 +50,8 @@ export interface RegisterAccount {
   history: boolean;
 }
 
-export interface CreateAccount extends RegisterAccount {
-  /** The CLI the account is used with. */
-  cli: 'claude' | 'codex';
-  /** As the machine reports it: `claude:<uuid>`, `codex:<id>` or `key:<hash>`. */
-  ref: string;
-}
-
 export interface AccountsApi {
   accounts(): Promise<AccountsView>;
   registerAccount(id: string, body: RegisterAccount): Promise<Account | null>;
   /** Rejects with 409 `account_exists` (`details.id`) when the ref is on the hub already. */
-  createAccount(body: CreateAccount): Promise<Account | null>;
 }

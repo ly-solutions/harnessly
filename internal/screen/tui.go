@@ -322,6 +322,19 @@ func InputLineRow(styled string) int {
 
 func readInputLine(styled string) (string, int) {
 	lines := trimEndLines(styled)
+	if strings.Contains(styled, "»") {
+		if frame := doubleChevronBox(lines); frame != nil {
+			if !frame.input {
+				return "", -1
+			}
+			if trim(strings.TrimPrefix(StripANSI(lines[frame.start]), "»")) == codexPlaceholder &&
+				frame.end == frame.start+1 {
+				return "", frame.start
+			}
+			lines = lines[:frame.start+1]
+			lines[frame.start] = strings.Replace(lines[frame.start], "»", "›", 1)
+		}
+	}
 	for i := len(lines) - 1; i >= 0; i-- {
 		line := lines[i]
 		// Leading attribute changes belong to the previous line's styling.

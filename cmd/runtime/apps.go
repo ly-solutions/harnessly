@@ -94,6 +94,15 @@ func voiceGuardCommand(dataDir string) string {
 	return ""
 }
 
+// desktopHookCommand is the hook of every chat that tells its agent which Harnessly Desktop it is written from
+// (`harnessly hook desktop-context`, internal/desktoporigin); "" adds none.
+func desktopHookCommand() string {
+	if bin := appCLIBin(); bin != "" {
+		return agents.ShellQuote(bin) + " hook desktop-context"
+	}
+	return ""
+}
+
 // designHookCommand is the hooks of a chat that edits a design (`harnessly hook design-work|design-verify`); "" adds none.
 func designHookCommand() string {
 	if bin := appCLIBin(); bin != "" {

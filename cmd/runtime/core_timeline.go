@@ -212,7 +212,7 @@ func (l timelineLayout) Recover(session string) (string, string, bool) {
 	return found.SessionID, found.JSONLPath, true
 }
 
-// timelineRoutes: the socket, for a page session, while the slice and the core run.
+// timelineSocketRoutes: the socket, for a page session, while the slice and the core run.
 func (c *core) timelineSocketRoutes(sessionOK func(*http.Request) bool) []gate.Route {
 	return []gate.Route{{
 		Slice: "timeline",

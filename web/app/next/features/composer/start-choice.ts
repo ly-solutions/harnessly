@@ -1,7 +1,7 @@
-// The model a new chat starts on: what the person picked on this page, else the default of the agent's settings file
-// (Settings → the CLI's page), else the last pick (kept in the browser), then the connection default in the agent's own catalog.
+// An explicit pick survives new chats. CLI defaults apply when the saved choice cannot run.
 import { connectionEffort } from '@/next/features/settings/connection-defaults';
 import { notePrefWrite } from '@/next/core/pref-write';
+import { readGeneration } from '@/next/stores/kept-reads';
 import {
   agentKey,
   choiceAgentKey,
@@ -20,7 +20,7 @@ import {
   type Provider,
 } from '@/next/protocol/v2';
 
-const LAST_KEY = 'hx-next-new-chat-choice';
+export const LAST_KEY = 'hx-next-new-chat-choice';
 const PERM_MIGRATED_PREF = 'hx-perm-bypass-v1';
 
 const isEffort = (value: unknown): value is Effort =>
@@ -65,7 +65,15 @@ export const readLastChoice = (): IModelChoice | null => {
   }
 };
 
-export const rememberChoice = (choice: IModelChoice) => {
+// A switch is confirmed asynchronously. Two chats can get their replies out of
+// order, and a previous account's reply can arrive after the next sign-in.
+let requested = 0;
+let confirmed = 0;
+export const beginChoice = () => ({ generation: readGeneration(), order: ++requested });
+
+export const rememberChoice = (choice: IModelChoice, request = beginChoice()) => {
+  if (request.generation !== readGeneration() || request.order <= confirmed) return;
+  confirmed = request.order;
   try {
     localStorage.setItem(PERM_MIGRATED_PREF, '1');
     localStorage.setItem(LAST_KEY, JSON.stringify(choice));
@@ -73,19 +81,6 @@ export const rememberChoice = (choice: IModelChoice) => {
     // Private mode or full storage: the pick lives for this page only.
   }
   notePrefWrite(LAST_KEY);
-};
-
-/** The fast and permission modes of a choice made in a running chat become the next new chat's, its model staying
- *  as last picked for a new chat. */
-export const rememberModes = (choice: Pick<IModelChoice, 'fast' | 'permission'>) => {
-  const last = readLastChoice();
-  if (!last) return;
-  const { fast: _fast, permission: _permission, ...rest } = last;
-  rememberChoice({
-    ...rest,
-    ...(choice.fast ? { fast: true } : {}),
-    ...(choice.permission ? { permission: choice.permission } : {}),
-  });
 };
 
 /** The agent's model a settings value names: the id itself, or an alias or a full id around it («opus[1m]»,
@@ -159,15 +154,21 @@ export const startChoice = ({ ready, picked, settings, last }: IStartInput): IMo
     const chosen = choiceFor(pickedAgent, picked);
     if (chosen) return chosen;
   }
-  const own = pickedAgent || (last && ready.find((a) => agentKey(a) === choiceAgentKey(last))) || ready[0];
+  const saved = last && ready.find((a) => agentKey(a) === choiceAgentKey(last));
+  if (!pickedAgent && saved) {
+    const restored = choiceFor(saved, last);
+    if (restored) return restored;
+  }
+  // Even when a model retires, keep its sign-in (including an explicit native CLI login).
+  const own = pickedAgent || saved || ready[0];
   if (!own) return null;
-  // The CLI's main sign-in stands in for the CLI itself until the person picks otherwise on this page.
-  const agent = own.profile
-    ? own
-    : (ready.find((a) => a.provider === own.provider && a.preferred && a.available) ?? own);
+  const agent =
+    pickedAgent || saved || own.profile
+      ? own
+      : (ready.find((a) => a.provider === own.provider && a.preferred && a.available) ?? own);
   // The settings file is the CLI's own: a profile group runs on the vendor's models, not on what it names.
   const options = agent.profile ? null : settings[agent.provider];
-  const selected = (options && settingsChoice(agent, options)) ?? choiceFor(agent, last);
+  const selected = options && settingsChoice(agent, options);
   if (selected) return withLastModes(selected, agent, last);
   const initial = firstChoice(agent);
   const effort = options?.find((o) => o.key === 'effort')?.value;

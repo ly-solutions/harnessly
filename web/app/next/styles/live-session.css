@@ -54,11 +54,7 @@
     opacity: 0.35;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .hx-live[data-state='running'] .hx-live__dot {
-    animation: none;
-  }
-}
+
 .hx-live__goal {
   flex: 1 1 240px;
   min-width: 0;

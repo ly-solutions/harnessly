@@ -37,6 +37,10 @@ func (c *conv) model(m wire.ModelCmd, finish func(wire.CmdResult), now time.Time
 		finish(wire.Refused(wire.RefuseNotFound))
 		return
 	}
+	if c.switchTo != nil {
+		finish(wire.Refused(wire.RefuseConflict))
+		return
+	}
 	if c.rec.Provider != wire.ProviderClaude && c.rec.Provider != wire.ProviderCodex && !c.configurable() ||
 		c.rec.Provider == wire.ProviderCodex && m.UltracodeAfter(c.rec.Model) {
 		finish(wire.Refused(wire.RefuseUnsupported))
@@ -165,6 +169,10 @@ func (c *conv) applyPending(now time.Time) bool {
 	p := c.rec.PendingModel
 	if p == nil || c.deletedAt != 0 {
 		return false
+	}
+	if c.switchTo != nil {
+		c.applySwitch(c.switchTo, now)
+		return true
 	}
 	if c.switching {
 		return true
@@ -458,12 +466,19 @@ func (c *conv) restartAgent(next *wire.Model, done func(err error, now time.Time
 // applied puts the model the agent took on the record and in the log the feed draws; a waiting change is done.
 func (c *conv) applied(to *wire.Model, now time.Time) {
 	from := c.rec.Model
+	if from == nil || from.ID != to.ID || from.Profile != to.Profile {
+		c.resetHintSource()
+	}
 	c.rec.Model = to
 	if p := c.rec.PendingModel; p != nil && p.Applying {
 		c.rec.PendingModel = nil
 		c.pendingTries, c.pendingAt = 0, time.Time{}
 	}
-	c.logSwitch(wire.ModelSwitch{At: ms(now), From: from, To: *to})
+	sw := wire.ModelSwitch{At: ms(now), From: from, To: *to}
+	if c.switchTo != nil {
+		sw.ToProvider = c.switchTo.Provider
+	}
+	c.logSwitch(sw)
 }
 
 // logSwitch adds a change, applied or refused, to the log the feed draws, keeping the last ModelLogMax.

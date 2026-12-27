@@ -16,6 +16,7 @@ import (
 
 	"github.com/ly-solutions/harnessly/internal/hub/store"
 	"github.com/ly-solutions/harnessly/internal/hubproto"
+	"github.com/ly-solutions/harnessly/internal/textcut"
 )
 
 const (
@@ -163,15 +164,8 @@ func toRow(m apiMR) (store.MergedMR, bool) {
 	if i := strings.LastIndex(project, "!"); i > 0 {
 		project = project[:i]
 	}
-	return store.MergedMR{Key: key, MergedAt: merged.UnixMilli(), CreatedAt: created.UnixMilli(), Title: trim(m.Title, 500),
-		Author: trim(m.Author.Username, 200), Project: trim(project, 500), WebURL: trim(m.WebURL, 1000)}, true
-}
-
-func trim(s string, n int) string {
-	if len(s) > n {
-		return s[:n]
-	}
-	return s
+	return store.MergedMR{Key: key, MergedAt: merged.UnixMilli(), CreatedAt: created.UnixMilli(), Title: textcut.Bytes(m.Title, 500),
+		Author: textcut.Bytes(m.Author.Username, 200), Project: textcut.Bytes(project, 500), WebURL: textcut.Bytes(m.WebURL, 1000)}, true
 }
 
 // fetch reads one page; next is the number of the next page, 0 at the last.

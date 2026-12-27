@@ -18,6 +18,10 @@ import (
 // Caller sends an operation to a machine over its link (link.Registry).
 type Caller interface {
 	DoInto(ctx context.Context, machineID, op string, params, out any, timeout time.Duration) error
+	// OnlineHere are the machines linked to this replica. One linked to another is that replica's to push to: what is
+	// held of it here is what it said before it moved.
+	OnlineHere() []string
+	// Online are the machines linked to any replica.
 	Online() []string
 }
 
@@ -369,7 +373,7 @@ func (p *Pusher) Push(ctx context.Context) error {
 	defer p.run.Unlock()
 	p.mu.Lock()
 	var ids []string
-	for _, id := range p.reg.Online() {
+	for _, id := range p.reg.OnlineHere() {
 		if _, ok := p.held[id]; ok {
 			ids = append(ids, id)
 		}

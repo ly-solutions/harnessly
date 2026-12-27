@@ -4,7 +4,6 @@ import (
 	"context"
 	"regexp"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -175,29 +174,6 @@ func TestKindsAndUnknown(t *testing.T) {
 	}
 }
 
-func TestParseResult(t *testing.T) {
-	if r := ParseResult(obj("ok", true, "message", "Открыто: localhost:4400")); r == nil || !r.OK || r.Message != "Открыто: localhost:4400" || r.State != nil {
-		t.Fatal(r)
-	}
-	r := ParseResult(obj("ok", false, "message", "bad\u001b[2J"+strings.Repeat("x", 2000)))
-	if r == nil || r.OK || !strings.HasPrefix(r.Message, "bad␛[2J") || len([]rune(r.Message)) > MaxMessage {
-		t.Fatal(r)
-	}
-	for _, body := range []any{nil, obj("ok", "yes", "message", "x"), obj("ok", true), obj("ok", true, "message", float64(5))} {
-		if ParseResult(body) != nil {
-			t.Errorf("%v", body)
-		}
-	}
-	r = ParseResult(obj("ok", true, "message", "s", "state", obj("visible", true, "open", []any{"browser", "bogus", "files"}, "active", "browser", "extra", 1)))
-	if string(jsvalue.Stringify(r.State, "")) != `{"visible":true,"open":["browser","files"],"active":"browser"}` {
-		t.Fatal(string(jsvalue.Stringify(r.State, "")))
-	}
-	r = ParseResult(obj("ok", true, "message", "x", "state", obj("visible", "yes", "open", "no", "active", "nope")))
-	if string(jsvalue.Stringify(r.State, "")) != `{"visible":null,"open":[],"active":null}` {
-		t.Fatal(string(jsvalue.Stringify(r.State, "")))
-	}
-}
-
 func TestRateDecision(t *testing.T) {
 	var stamps []int64
 	for i := int64(0); i < 12; i++ {
@@ -215,89 +191,21 @@ func TestRateDecision(t *testing.T) {
 	}
 }
 
-type harness struct {
-	mu        sync.Mutex
-	published []*jsvalue.Object
-	b         *Bridge
-}
-
-func newHarness(subscribers int) *harness {
-	h := &harness{}
-	h.b = NewBridge(func(e *jsvalue.Object) { h.mu.Lock(); h.published = append(h.published, e); h.mu.Unlock() }, func() int { return subscribers })
-	return h
-}
-
-func (h *harness) waitPublished(t *testing.T, n int) *jsvalue.Object {
-	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		h.mu.Lock()
-		if len(h.published) >= n {
-			e := h.published[n-1]
-			h.mu.Unlock()
-			return e
-		}
-		h.mu.Unlock()
-		time.Sleep(time.Millisecond)
-	}
-	t.Fatalf("not published %d", n)
-	return nil
-}
-
-var status = Command{Kind: "status"}
-
-// Ported from the previous runtime's panel bridge tests.
-func TestBridge(t *testing.T) {
-	h := newHarness(1)
-	done := make(chan Outcome)
-	go func() { done <- h.b.Dispatch("tab-1", status, 2*time.Second) }()
-	e := h.waitPublished(t, 1)
-	if e.String("type") != "panel-command" || e.String("tabId") != "tab-1" || string(jsvalue.Stringify(e.Object("command"), "")) != `{"kind":"status"}` {
-		t.Fatal(string(jsvalue.Stringify(e, "")))
-	}
-	if !regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`).MatchString(e.String("id")) {
-		t.Fatal(e.String("id"))
-	}
-	// One command per tab at a time; another tab is not held up.
-	if o := h.b.Dispatch("tab-1", status, time.Second); o.Kind != "busy" {
-		t.Fatal(o)
-	}
-	if !h.b.Answer(e.String("id"), Result{OK: true, Message: "first"}) || h.b.Answer(e.String("id"), Result{Message: "second"}) {
-		t.Fatal("first answer only")
-	}
-	if o := <-done; o.Kind != "answered" || o.Result.Message != "first" {
-		t.Fatal(o)
-	}
-	if h.b.Answer("00000000-0000-4000-8000-000000000000", Result{}) {
-		t.Fatal("unknown id")
-	}
-	if o := newHarness(0).b.Dispatch("tab-1", status, time.Second); o.Kind != "no-ui" {
-		t.Fatal(o)
-	}
-	h2 := newHarness(1)
-	if o := h2.b.Dispatch("tab-1", status, 20*time.Millisecond); o.Kind != "timeout" {
-		t.Fatal(o)
-	}
-	if h2.b.Answer(h2.published[0].String("id"), Result{OK: true}) {
-		t.Fatal("a timed-out command is forgotten")
-	}
-}
-
-func TestBridgeRateLimit(t *testing.T) {
-	h := newHarness(1)
+func TestLimiter(t *testing.T) {
+	l := NewLimiter()
 	now := time.UnixMilli(1000)
-	h.b.Now = func() time.Time { return now }
-	for i := 0; i < 12; i++ {
-		done := make(chan Outcome)
-		go func() { done <- h.b.Dispatch("tab-1", status, 2*time.Second) }()
-		e := h.waitPublished(t, i+1)
-		h.b.Answer(e.String("id"), Result{OK: true, Message: "ok"})
-		if o := <-done; o.Kind != "answered" {
-			t.Fatal(o)
+	l.Now = func() time.Time { return now }
+	for i := range 12 {
+		if !l.RateAllowed("tab-1") {
+			t.Fatalf("command %d refused", i+1)
 		}
 	}
-	if o := h.b.Dispatch("tab-1", status, time.Second); o.Kind != "rate-limited" || len(h.published) != 12 {
-		t.Fatal(o)
+	if l.RateAllowed("tab-1") || !l.RateAllowed("tab-2") {
+		t.Fatal("the limit is 12 a minute, each tab its own")
+	}
+	now = now.Add(time.Minute)
+	if !l.RateAllowed("tab-1") {
+		t.Fatal("the window did not pass")
 	}
 }
 

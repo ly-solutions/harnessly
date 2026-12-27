@@ -186,22 +186,6 @@ func TestParseChoiceOptions(t *testing.T) {
 	}
 }
 
-func TestReadPromptOptions(t *testing.T) {
-	// The permission-options route: a permission prompt first, any menu otherwise, and Claude's bypass warning flagged.
-	trust := ReadPromptOptions(fixture(t, "claude-trust-folder.txt"))
-	if len(trust.Options.Options) != 2 || trust.BypassPrompt {
-		t.Errorf("trust folder: %#v", trust)
-	}
-	menu := ReadPromptOptions(fixture(t, "codex-model-step2.txt"))
-	if len(menu.Options.Options) < 4 || menu.FocusedIndex != 2 {
-		t.Errorf("codex step 2: %#v", menu)
-	}
-	bypass := ReadPromptOptions(lines("WARNING: Bypass Permissions mode", "", "❯ 1. No, exit", "  2. Yes, I accept"))
-	if !bypass.BypassPrompt || len(bypass.Options.Options) != 2 {
-		t.Errorf("bypass: %#v", bypass)
-	}
-}
-
 func TestParsePlanOptions(t *testing.T) {
 	pane := lines(
 		"Would you like to proceed?",

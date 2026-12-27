@@ -23,6 +23,10 @@ import {
   type TFileFault,
 } from '@/next/features/pane/file-fault';
 import { CHUNK_ROWS, type IRange, type IRangeStats } from '@/next/features/pane/sheet/sheet-model';
+import type { ICellRestore, TBooleanWords, TSheetEdit } from '@/next/features/pane/sheet/sheet-api';
+import { t } from '@/next/i18n';
+
+const booleanWords = (): TBooleanWords => [t('next.sheet.true'), t('next.sheet.false')];
 
 const SAVE_PAUSE_MS = 700;
 /** A file written again and again under the save: past this the person hears of it. */
@@ -93,7 +97,7 @@ export const useSheetFile = ({ machine, conv, path, src, name, kind }: IUseSheet
       const res = await askFile(src, { signal: abort.signal, cache: 'no-store' });
       const bytes = new Uint8Array(await fileBytes(res, abort.signal));
       if (bytes.length === 0 && kind === SHEET_FILE.xlsx) throw new FileFault(FAULT.empty);
-      const opened = await started.ask({ op: 'open', kind, bytes, name });
+      const opened = await started.ask({ op: 'open', kind, bytes, name, booleans: booleanWords() });
       if (abort.signal.aborted) return;
       setSheets(opened.sheets);
       setStyles(opened.styles);
@@ -180,7 +184,12 @@ export const useSheetFile = ({ machine, conv, path, src, name, kind }: IUseSheet
             if (!(failure instanceof FileConflict) || merges >= MAX_MERGES) throw failure;
             merges += 1;
             const rev = await fileRevision(machine, path, undefined, conv);
-            const merged = await worker.ask({ op: 'merge', kind, bytes: await readDisk(), name });
+            const merged = await worker.ask({
+              op: 'merge',
+              kind,
+              bytes: await readDisk(),
+              name,
+            });
             if (!merged.merged) throw failure;
             revision.current = rev;
             over = rev;
@@ -217,7 +226,13 @@ export const useSheetFile = ({ machine, conv, path, src, name, kind }: IUseSheet
       return;
     }
     if (rev === null || rev === revision.current || saving.current || saveTimer.current !== null) return;
-    const opened = await worker.ask({ op: 'open', kind, bytes: await readDisk(), name });
+    const opened = await worker.ask({
+      op: 'open',
+      kind,
+      bytes: await readDisk(),
+      name,
+      booleans: booleanWords(),
+    });
     revision.current = rev;
     setShownRevision(rev);
     chunks.current.clear();
@@ -231,9 +246,9 @@ export const useSheetFile = ({ machine, conv, path, src, name, kind }: IUseSheet
   }, [writeOut]);
 
   const edit = useCallback(
-    async (edits: { row: number; column: number; input: string }[]) => {
+    async (edits: TSheetEdit[]): Promise<ICellRestore[]> => {
       const worker = client.current;
-      if (!worker) return;
+      if (!worker) return [];
       const answer = await worker.ask({ op: 'edit', sheet, edits });
       for (const change of answer.changed) {
         if (change.sheet !== sheet) continue;
@@ -251,6 +266,7 @@ export const useSheetFile = ({ machine, conv, path, src, name, kind }: IUseSheet
         saveTimer.current = null;
         void writeOut(false);
       }, SAVE_PAUSE_MS);
+      return answer.held;
     },
     [sheet, writeOut],
   );

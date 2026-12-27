@@ -11,6 +11,7 @@ import { isResourceView, useResourceView } from '@/next/features/designly/access
 import { ACCESS, useProjectAccess } from '@/next/features/designly/access/use-access';
 import { toast } from '@/next/ui/toast';
 import { t } from '@/next/i18n';
+import { writeClipboard } from '@/next/core/clipboard';
 
 /** What a guest link may allow, a document's and a board's alike: read, or read and comment. */
 const GUEST_RIGHTS: readonly TGuestRights[] = ['view', 'comment'];
@@ -62,8 +63,7 @@ export const DocShareDialog = ({
 
   const ready = gate.state.k === ACCESS.ready ? gate.state.access : null;
   const copyLink = () => {
-    navigator.clipboard
-      ?.writeText(address)
+    writeClipboard(address)
       .then(() => toast(t('next.site.linkCopied')))
       .catch((failure: Error) =>
         toast(t('next.site.copyFailed'), { tone: 'error', description: failure.message }),

@@ -22,6 +22,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/ly-solutions/harnessly/internal/privatefile"
 )
 
 // Root is one folder of the machine the Disk tab may open.
@@ -353,25 +355,14 @@ type favoriteView struct {
 
 func (s *Server) favoritesFile() string { return filepath.Join(s.cfg.StateDir, "disk-favorites.json") }
 
-func (s *Server) loadFavorites() []favorite {
-	data, err := os.ReadFile(s.favoritesFile())
-	var list []favorite
-	if err == nil {
-		_ = json.Unmarshal(data, &list)
-	}
-	return list
+func (s *Server) loadFavorites() (list []favorite, err error) {
+	err = privatefile.ReadJSON(s.favoritesFile(), &list)
+	return list, err
 }
 
 func (s *Server) saveFavorites(list []favorite) error {
-	if err := os.MkdirAll(s.cfg.StateDir, 0o700); err != nil {
-		return err
-	}
 	data, _ := json.Marshal(list)
-	tmp := s.favoritesFile() + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, s.favoritesFile())
+	return privatefile.Replace(s.favoritesFile(), data)
 }
 
 func (s *Server) favoriteViews(list []favorite) []favoriteView {
@@ -399,7 +390,11 @@ func (s *Server) favoriteViews(list []favorite) []favoriteView {
 func (s *Server) favorites(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	list := s.loadFavorites()
+	list, err := s.loadFavorites()
+	if err != nil {
+		fail(w, err)
+		return
+	}
 	switch r.Method {
 	case http.MethodGet:
 	case http.MethodPost, http.MethodDelete:

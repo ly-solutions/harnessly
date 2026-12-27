@@ -93,11 +93,18 @@ func (b *boards) load(path string) {
 	if path == "" {
 		return
 	}
-	if raw, err := os.ReadFile(path); err == nil {
-		_ = json.Unmarshal(raw, &b.teams)
-	}
+	readKept(path, &b.teams)
 	if b.teams == nil {
 		b.teams = map[string]*teamBoard{}
+	}
+	// No check runs when the file is first read: one a restart cut short can be asked for again.
+	for _, team := range b.teams {
+		if team == nil {
+			continue
+		}
+		for _, t := range team.Tasks {
+			t.Checking = false
+		}
 	}
 }
 
@@ -109,11 +116,7 @@ func (b *boards) save() {
 	if err != nil {
 		return
 	}
-	_ = os.MkdirAll(filepath.Dir(b.path), 0o700)
-	tmp := b.path + ".tmp"
-	if os.WriteFile(tmp, raw, 0o600) == nil {
-		_ = os.Rename(tmp, b.path)
-	}
+	writeKept(b.path, raw)
 }
 
 // with runs f on the team's list under the lock and writes it when f says it changed.

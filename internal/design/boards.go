@@ -11,8 +11,8 @@ import (
 const dcSuffix = ".dc.html"
 
 var (
-	innerPageRe    = regexp.MustCompile(`lib/page\.html\?id=([\w-]+)&v='`)
-	innerVariantRe = regexp.MustCompile(`props\.variant\s*\?\?\s*'([\w-]+)'`)
+	innerPageRe    = regexp.MustCompile(`lib/page\.html\?id=([\w-]+)&v=['"]`)
+	innerVariantRe = regexp.MustCompile(`props\.variant\s*\?\?\s*['"]([\w-]+)['"]`)
 	innerMobileRe  = regexp.MustCompile(`&m=1\b`)
 )
 

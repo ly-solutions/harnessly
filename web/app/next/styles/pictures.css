@@ -58,12 +58,7 @@
 .hx-pic[data-state='ready'] .hx-pic__img {
   opacity: 1;
 }
-@media (prefers-reduced-motion: reduce) {
-  .hx-pic,
-  .hx-pic__img {
-    transition: none;
-  }
-}
+
 /* A turn's screenshots large (outputs.tsx, «Скриншоты крупно»): the first big over two rows, up to four beside it,
    «ещё N» over the last. One alone takes the width of the feed. */
 .hx-pics[data-big] {
@@ -131,4 +126,13 @@
     grid-row: auto;
     aspect-ratio: 16 / 10;
   }
+}
+
+.hx-pic[data-state='broken'],
+.hx-img[data-broken] {
+  min-height: 64px;
+  padding: 12px;
+  color: var(--hx-fg-2);
+  background: var(--hx-bg-hover);
+  cursor: pointer;
 }

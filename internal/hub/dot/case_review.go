@@ -297,9 +297,9 @@ func (s *Service) linkCaseEvent(ctx context.Context, run WorkerRun, caseID strin
 	if n, _ := res.RowsAffected(); n == 0 {
 		return
 	}
-	_, _ = s.appendCaseLog(ctx, s.d.DB, run.UserID, caseID, CaseLogEntry{Kind: "event", Summary: "событие: " + clip(ev.title, 300),
-		Why: why, Ref: ref, RunID: run.ID}, nil)
-	_, _ = s.d.DB.Exec(ctx, `UPDATE dot_case_state SET last_event_at = ?, updated_at = ? WHERE case_id = ?`, now, now, caseID)
+	s.noted(s.appendCaseLog(ctx, s.d.DB, run.UserID, caseID, CaseLogEntry{Kind: "event", Summary: "событие: " + clip(ev.title, 300),
+		Why: why, Ref: ref, RunID: run.ID}, nil))
+	s.noted(s.d.DB.Exec(ctx, `UPDATE dot_case_state SET last_event_at = ?, updated_at = ? WHERE case_id = ?`, now, now, caseID))
 }
 
 // casesOfRun are the cases a run sorts inside: its own and the others its event is linked to.
@@ -623,7 +623,7 @@ func (s *Service) applyCaseReport(ctx context.Context, run WorkerRun, rep *Worke
 			id = it.Case
 		}
 		if id != "" {
-			_, _ = s.appendCaseLog(ctx, s.d.DB, run.UserID, id, CaseLogEntry{Actor: "hub", Kind: "rejected", Summary: "правка не принята: " + clip(it.Text, 200), Why: why, RunID: run.ID}, nil)
+			s.noted(s.appendCaseLog(ctx, s.d.DB, run.UserID, id, CaseLogEntry{Actor: "hub", Kind: "rejected", Summary: "правка не принята: " + clip(it.Text, 200), Why: why, RunID: run.ID}, nil))
 		}
 	}
 	caseFor := func(name string, fallbackTitle string) string {
@@ -763,7 +763,9 @@ func (s *Service) applyCaseReport(ctx context.Context, run WorkerRun, rep *Worke
 			continue
 		}
 		reply := l.Attention != nil && l.Attention.Reply && caseID == runCase
-		s.applyCaseOutcome(ctx, run, caseID, o, rep.Body, reply)
+		if err := s.applyCaseOutcome(ctx, run, caseID, o, rep.Body, reply); err != nil {
+			s.d.Log.Error("dot: the outcome of a run is not in its case", "run", run.ID, "case", caseID, "outcome", o.Outcome, "error", err)
+		}
 		// Cross-case isolation: only the run's own case may mutate its feed cardAction / preparedAction.
 		var cardAction string
 		var preparedAction *dotreport.PreparedAction
@@ -792,37 +794,40 @@ func (s *Service) applyCaseReport(ctx context.Context, run WorkerRun, rep *Worke
 			rc.outcome = dotreport.CaseUnchanged
 		}
 		reviewed := store.Ms(now)
-		_, _ = s.patchCaseState(ctx, s.d.DB, runCase, 0, casePatch{ReviewedAt: &reviewed})
+		s.noted(s.patchCaseState(ctx, s.d.DB, runCase, 0, casePatch{ReviewedAt: &reviewed}))
 		out = append(out, rc)
 	}
 	return out
 }
 
-// applyCaseOutcome writes one outcome into its case: members, keys, importance, phase, attention and history.
-func (s *Service) applyCaseOutcome(ctx context.Context, run WorkerRun, caseID string, o dotreport.CaseOutcome, body string, reply bool) {
+// applyCaseOutcome writes one outcome into its case: members, keys, importance, phase, attention and history. When the
+// phase itself could not be written the case is not marked as reviewed, and the error says why.
+func (s *Service) applyCaseOutcome(ctx context.Context, run WorkerRun, caseID string, o dotreport.CaseOutcome, body string, reply bool) error {
 	_, ref := markSourceOf(run)
 	for _, m := range o.Members {
-		_ = s.UpsertCaseMember(ctx, run.UserID, caseID, CaseMember{PersonRef: m.Ref, Name: m.Name, Role: m.Role, Via: ref})
+		s.noted(s.UpsertCaseMember(ctx, run.UserID, caseID, CaseMember{PersonRef: m.Ref, Name: m.Name, Role: m.Role, Via: ref}))
 	}
 	var keys []CaseKey
 	for _, k := range o.Keys {
 		keys = append(keys, CaseKey{Kind: k.Kind, Value: k.Value})
 	}
-	_, _ = s.AddCaseKeys(ctx, run.UserID, caseID, keys)
+	s.noted(s.AddCaseKeys(ctx, run.UserID, caseID, keys))
 	if imp := o.Importance; imp >= 1 && imp <= 5 {
-		_, _ = s.patchCaseState(ctx, s.d.DB, caseID, 0, casePatch{Importance: &imp})
+		s.noted(s.patchCaseState(ctx, s.d.DB, caseID, 0, casePatch{Importance: &imp}))
 	}
 	if lc := strings.ToLower(strings.TrimSpace(o.Lifecycle)); lc == LifecycleFinite || lc == LifecycleOngoing {
-		_, _ = s.patchCaseState(ctx, s.d.DB, caseID, 0, casePatch{Lifecycle: &lc})
+		s.noted(s.patchCaseState(ctx, s.d.DB, caseID, 0, casePatch{Lifecycle: &lc}))
 	}
 	switch o.Outcome {
 	case dotreport.CaseResolved:
-		_ = s.d.DB.Tx(ctx, func(tx store.Store) error {
+		if err := s.d.DB.Tx(ctx, func(tx store.Store) error {
 			return s.setCasePhase(ctx, tx.Q(), run.UserID, caseID, PhaseResolved, o.Resolution, o.Why, "agent", 0, run.ID)
-		})
+		}); err != nil {
+			return err
+		}
 	case dotreport.CaseUnchanged:
-		_, _ = s.appendCaseLog(ctx, s.d.DB, run.UserID, caseID, CaseLogEntry{Actor: "agent", Kind: "unchanged",
-			Summary: "ничего не изменилось: " + clip(firstNonEmpty(o.Why, body), 300), RunID: run.ID}, nil)
+		s.noted(s.appendCaseLog(ctx, s.d.DB, run.UserID, caseID, CaseLogEntry{Actor: "agent", Kind: "unchanged",
+			Summary: "ничего не изменилось: " + clip(firstNonEmpty(o.Why, body), 300), RunID: run.ID}, nil))
 	default:
 		phase := strings.TrimSpace(o.Phase)
 		if phase == "" && o.Outcome == dotreport.CaseNudge {
@@ -832,16 +837,19 @@ func (s *Service) applyCaseOutcome(ctx context.Context, run WorkerRun, caseID st
 		if phase == PhaseOpen || phase == PhaseInProgress || phase == PhaseWaiting || phase == PhaseDormant {
 			p.Phase = &phase
 		}
-		_, _ = s.patchCaseState(ctx, s.d.DB, caseID, 0, p)
-		_, _ = s.appendCaseLog(ctx, s.d.DB, run.UserID, caseID, CaseLogEntry{Actor: "agent", Kind: "decision",
+		if _, err := s.patchCaseState(ctx, s.d.DB, caseID, 0, p); err != nil {
+			return err
+		}
+		s.noted(s.appendCaseLog(ctx, s.d.DB, run.UserID, caseID, CaseLogEntry{Actor: "agent", Kind: "decision",
 			Summary: map[string]string{dotreport.CaseMoved: "сдвинулось: ", dotreport.CaseNudge: "пора пнуть: "}[o.Outcome] + clip(firstNonEmpty(o.Why, body), 300),
-			RunID:   run.ID}, nil)
+			RunID:   run.ID}, nil))
 	}
 	s.attentionFromReport(ctx, run, caseID, o.Outcome, o.Attention, firstNonEmpty(o.AttentionWhy, o.Why), reply)
 	mach, conv := run.MachineID, run.ConversationID
 	reviewed := store.Ms(s.d.Now())
-	_, _ = s.patchCaseState(ctx, s.d.DB, caseID, 0, casePatch{LastMachine: &mach, LastConv: &conv, ReviewedAt: &reviewed})
+	_, err := s.patchCaseState(ctx, s.d.DB, caseID, 0, casePatch{LastMachine: &mach, LastConv: &conv, ReviewedAt: &reviewed})
 	s.refreshCaseAlarm(ctx, run.UserID, caseID)
+	return err
 }
 
 // markSourceOf says where a run's marks come from: the event (and its id), the person's own message, a wake.
@@ -861,11 +869,6 @@ func markSourceOf(run WorkerRun) (string, string) {
 		return "person", run.DedupeKey
 	}
 	return "agent", run.ID
-}
-
-// applyMarkItem turns one Temporal item into a mark of the case (or closes a mark of its key).
-func (s *Service) applyMarkItem(ctx context.Context, run WorkerRun, caseID string, it dotreport.Item, src, ref string, now time.Time) error {
-	return s.applyBoundMarkItem(ctx, run, caseID, it, src, ref, now, nil)
 }
 
 func (s *Service) applyBoundMarkItem(ctx context.Context, run WorkerRun, caseID string, it dotreport.Item, src, ref string, now time.Time, question *journalKey) error {
@@ -954,13 +957,13 @@ func (s *Service) recordUTCSlotOverlapWarning(ctx context.Context, userID, caseI
 	for _, ov := range check.Overlaps {
 		names = append(names, fmt.Sprintf("«%s» (%s)", ov.Label, ov.CaseTitle))
 	}
-	_, _ = s.appendCaseLog(ctx, s.d.DB, userID, caseID, CaseLogEntry{
+	s.noted(s.appendCaseLog(ctx, s.d.DB, userID, caseID, CaseLogEntry{
 		Actor:   "hub",
 		Kind:    "utc_slot_conflict",
 		Summary: "пересечение по времени в UTC: " + strings.Join(names, ", "),
 		Ref:     m.ID,
 		RunID:   runID,
-	}, nil)
+	}, nil))
 }
 
 // closeMarkOfItem closes the live mark an item names: by its id or key, by its label, or the only live mark of its kind.
@@ -1308,9 +1311,9 @@ func (s *Service) markEditsApplied(ctx context.Context, run WorkerRun) {
 	}
 	rows.Close()
 	for _, id := range ids {
-		_, _ = s.d.DB.Exec(ctx, `INSERT INTO dot_case_events (id, case_id, user_id, event_ref, run_id, why, applied_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		s.noted(s.d.DB.Exec(ctx, `INSERT INTO dot_case_events (id, case_id, user_id, event_ref, run_id, why, applied_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT (case_id, event_ref) DO UPDATE SET applied_at = excluded.applied_at, run_id = excluded.run_id`,
-			newID("ce"), id, run.UserID, ev.eventID, run.ID, "правка разбора", now, now)
+			newID("ce"), id, run.UserID, ev.eventID, run.ID, "правка разбора", now, now))
 	}
 }
 
@@ -1322,16 +1325,6 @@ type CaseFixture struct {
 	Cases      []Case            `json:"cases"`
 	Cards      map[string]string `json:"cards,omitempty"` // case id → the card text
 	Wake       bool              `json:"wake,omitempty"`
-}
-
-// RenderCaseReview is the block of cases a sorting inside cases reads, from a fixture: the same text the hub builds
-// from its tables (caseReviewBlock), so an eval checks the real prompt.
-func RenderCaseReview(raw string, now time.Time) (string, error) {
-	var f CaseFixture
-	if err := json.Unmarshal([]byte(fixtureTimes(raw)), &f); err != nil {
-		return "", err
-	}
-	return f.render(now), nil
 }
 
 // RenderCasePrompt sends an alarm through the same path as a real case wake.

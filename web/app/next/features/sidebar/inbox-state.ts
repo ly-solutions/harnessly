@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { notePrefWrite } from '@/next/core/pref-write';
+import { followStorage, notePrefWrite } from '@/next/core/pref-write';
 import type { ISidebarChat } from './types';
 
 const KEY = 'hx-inbox';
@@ -26,15 +26,8 @@ function snapshot(): Marks {
 }
 function subscribe(listener: () => void) {
   listeners.add(listener);
-  const refresh = (e: StorageEvent) => {
-    if (e.key !== KEY && e.key !== null) return;
-    cached = undefined;
-    listener();
-  };
-  window.addEventListener('storage', refresh);
   return () => {
     listeners.delete(listener);
-    window.removeEventListener('storage', refresh);
   };
 }
 export const useInboxMarks = () => useSyncExternalStore(subscribe, snapshot, () => empty);
@@ -57,25 +50,72 @@ export function markChat(id: string, mark: number) {
   return true;
 }
 
+type TPlace = 'active' | 'archived' | 'later';
+
+/** What keeps a delegated chat in sight when the chat above it is put away: it works, or asks the person. */
+const BUSY: ReadonlySet<ISidebarChat['status']> = new Set([
+  'thinking',
+  'background',
+  'delegated',
+  'limited',
+  'waiting-machine',
+  'question',
+  'perm',
+  'plan',
+] as const);
+
+/** The chat is in the archive by itself: it cannot go on. A pinned one stays where the person put it. */
+export const isGone = (chat: ISidebarChat): boolean => !!chat.gone && !chat.pinned;
+
+/**
+ * The chats still in the list, the archived and the snoozed. A chat goes where the person marked it, and one that cannot
+ * go on goes to the archive by itself. The chats it delegated go with it, under it (`kids`), unless they are busy: on
+ * their own they would come up in the list as new rows.
+ */
 export function partitionInbox(chats: readonly ISidebarChat[], marks: Marks, now: number) {
   const active: ISidebarChat[] = [];
   const archived: ISidebarChat[] = [];
   const later: ISidebarChat[] = [];
   const due = new Set<string>();
-  for (const chat of chats) {
+  const kids = new Map<string, ISidebarChat[]>();
+  const byId = new Map(chats.map((chat) => [chat.id, chat]));
+  const parentOf = (chat: ISidebarChat) =>
+    chat.parentId === undefined ? undefined : byId.get(chat.parentId);
+  const places = new Map<string, TPlace>();
+  const marked = (chat: ISidebarChat): TPlace | null => {
     const mark = marks.get(chat.id) ?? 0;
     const activity = Math.max(chat.lastActivityAt, chat.lastPromptAt);
-    if (mark < 0 && activity <= -mark) archived.push(chat);
-    else if (mark > now && chat.lastPromptAt < mark) later.push(chat);
-    else {
-      if (mark > 0 && activity < mark) due.add(chat.id);
-      active.push(chat);
-    }
+    if (mark < 0 && activity <= -mark) return 'archived';
+    if (mark > now && chat.lastPromptAt < mark) return 'later';
+    if (mark > 0 && activity < mark) due.add(chat.id);
+    return due.has(chat.id) ? 'active' : null;
+  };
+  const placeOf = (chat: ISidebarChat): TPlace => {
+    const known = places.get(chat.id);
+    if (known) return known;
+    places.set(chat.id, 'active'); // a parent that names its own child ends here
+    const parent = parentOf(chat);
+    let place = marked(chat);
+    if (place === null && parent) place = BUSY.has(chat.status) ? 'active' : placeOf(parent);
+    place ??= isGone(chat) ? 'archived' : 'active';
+    places.set(chat.id, place);
+    return place;
+  };
+  for (const chat of chats) {
+    const place = placeOf(chat);
+    const parent = parentOf(chat);
+    if (place === 'active') active.push(chat);
+    else if (parent && placeOf(parent) === place) kids.set(parent.id, [...(kids.get(parent.id) ?? []), chat]);
+    else (place === 'archived' ? archived : later).push(chat);
   }
   later.sort((a, b) => (marks.get(a.id) ?? 0) - (marks.get(b.id) ?? 0));
-  const order = new Map([...marks.keys()].map((id, i) => [id, i]));
-  archived.sort((a, b) => (order.get(b.id) ?? 0) - (order.get(a.id) ?? 0));
-  return { active, archived, later, due };
+  // What the person put away last is first; what went by itself follows, the newest first.
+  const order = new Map([...marks.keys()].map((id, i) => [id, i + 1]));
+  archived.sort(
+    (a, b) => (order.get(b.id) ?? 0) - (order.get(a.id) ?? 0) || b.lastActivityAt - a.lastActivityAt,
+  );
+  for (const list of kids.values()) list.sort((a, b) => a.createdAt - b.createdAt);
+  return { active, archived, later, due, kids };
 }
 
 export function wakeTimes(now: number) {
@@ -84,3 +124,11 @@ export function wakeTimes(now: number) {
     new Date(d.getFullYear(), d.getMonth(), d.getDate() + days, hour).getTime();
   return [now + 3600000, at(d.getHours() >= 19 ? 1 : 0, 19), at(1, 9), at((8 - d.getDay()) % 7 || 7, 9)];
 }
+
+followStorage(
+  (key) => key === KEY || key === null,
+  () => {
+    cached = undefined;
+    for (const listener of [...listeners]) listener();
+  },
+);

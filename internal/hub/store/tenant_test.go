@@ -22,6 +22,7 @@ var noSpace = map[string]string{
 	"dot_rules":             "person: their Dot behaviour rules and preferences",
 	"dot_costs":             "person: what their Metis spent, by stage",
 	"dot_feedback":          "person: their marks on Metis's cards",
+	"prompt_suggestions":    "person: their Tab prompt suggestions, impressions, and outcomes inside this installation",
 	"dot_card_tags":         "person: their multi-reaction tags on Metis's cards",
 	"dot_user_profiles":     "person: their Living Personality v2 world profile",
 	"dot_model_chains":      "person/org/system: model fallback chain policies for Metis",

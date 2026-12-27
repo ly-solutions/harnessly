@@ -1,11 +1,12 @@
 // The model a new chat starts on, with the pill to change it (features/composer/start-choice.ts says the order): the
 // start page's field and a design's first message take it the same way.
 import { useEffect, useMemo, useState } from 'react';
+import { PREF_WRITE_EVENT } from '@/next/core/pref-write';
 import { signInNeeded, type IModelChoice, type IPickerAgent } from '@/next/features/composer/agents';
 import { mergeFleetAgents } from '@/next/features/composer/fleet-agents';
 import { useTourStep } from '@/next/features/tour/use-tour-step';
 import { tourFact } from '@/next/stores/tour';
-import { readLastChoice, rememberChoice, startChoice } from '@/next/features/composer/start-choice';
+import { LAST_KEY, readLastChoice, rememberChoice, startChoice } from '@/next/features/composer/start-choice';
 import { useAgentSettings } from '@/next/bindings/settings-data';
 import { loadCodexLogins } from '@/next/features/settings/codex-logins-api';
 import { isRefused } from '@/next/features/settings/platform-answer';
@@ -63,9 +64,24 @@ export const useStartChoice = (machine: MachineId | null, allowOtherMachines = t
     main !== null && a.profile === main ? { ...a, preferred: true } : a,
   );
   const [picked, setPicked] = useState<IModelChoice | null>(null);
-  const [last] = useState(readLastChoice);
-  // A new chat starts on the person's pick, else the default of the agent's settings file, else the last pick, and
-  // only else the connection default; a pick of an agent the machine no longer runs gives way the same.
+  const [last, setLast] = useState(readLastChoice);
+  // Hub preferences can arrive after the home page mounts. A local pick still takes precedence.
+  useEffect(() => {
+    const update = (event: StorageEvent) => {
+      if (event.key === LAST_KEY || event.key === null) setLast(readLastChoice());
+    };
+    // The browser only sends a storage event to other windows. A picker kept
+    // mounted in this window also needs a switch made in a different chat.
+    const local = (event: Event) => {
+      if ((event as CustomEvent<string>).detail === LAST_KEY) setLast(readLastChoice());
+    };
+    window.addEventListener('storage', update);
+    window.addEventListener(PREF_WRITE_EVENT, local);
+    return () => {
+      window.removeEventListener('storage', update);
+      window.removeEventListener(PREF_WRITE_EVENT, local);
+    };
+  }, []);
   const ready = agents.filter((a) => a.available);
   const ownerOf = (provider: IModelChoice['provider']): MachineId | null =>
     fleet.owners.get(provider) ?? machine;

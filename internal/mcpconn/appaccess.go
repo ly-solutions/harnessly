@@ -12,8 +12,6 @@ import (
 	"net/http"
 	"slices"
 	"strings"
-	"sync"
-	"time"
 
 	"github.com/ly-solutions/harnessly/internal/secrets"
 )
@@ -58,82 +56,26 @@ type AppTool struct {
 	ReadOnly bool `json:"readOnly"`
 }
 
-type appToolCache struct {
-	at    time.Time
-	tools []AppTool
-}
-
-var (
-	appToolsMu sync.Mutex
-	appTools   = map[string]appToolCache{}
-)
-
-const appToolsFresh = 5 * time.Minute
-
-// AppTools lists the tools of a connection with their read-only mark, kept for a few minutes.
+// AppTools and the hub use the same schema generation. An account's
+// read-only hints must disappear together with its old tool list.
 func (s *Service) AppTools(ctx context.Context, id string) ([]AppTool, error) {
-	return s.appToolsOf(ctx, id, s.Get, true)
+	return appToolsOf(s.ToolSpecs(ctx, id))
 }
 
-// AppToolsExact rechecks the tool annotations for the selected account rather than using a legacy cached schema.
+// AppToolsExact rechecks the tool annotations for the selected account.
 func (s *Service) AppToolsExact(ctx context.Context, id string) ([]AppTool, error) {
-	return s.appToolsOf(ctx, id, s.activeExact, false)
+	return appToolsOf(s.ToolSpecsExact(ctx, id))
 }
 
-func (s *Service) appToolsOf(ctx context.Context, id string, lookup func(string) (Server, error), cached bool) ([]AppTool, error) {
-	if cached {
-		appToolsMu.Lock()
-		c, ok := appTools[id]
-		appToolsMu.Unlock()
-		if ok && time.Since(c.at) < appToolsFresh {
-			return c.tools, nil
-		}
-	}
-	var tools []AppTool
-	_, err := s.withServer(ctx, id, lookup, true, func(c caller) (json.RawMessage, error) {
-		tools = nil
-		cursor := ""
-		for range maxToolPages {
-			var params any
-			if cursor != "" {
-				params = map[string]string{"cursor": cursor}
-			}
-			raw, err := c.call(ctx, "tools/list", params)
-			if err != nil {
-				return nil, err
-			}
-			var page struct {
-				Tools []struct {
-					Name        string          `json:"name"`
-					Description string          `json:"description"`
-					InputSchema json.RawMessage `json:"inputSchema"`
-					Annotations struct {
-						ReadOnlyHint *bool `json:"readOnlyHint"`
-					} `json:"annotations"`
-				} `json:"tools"`
-				NextCursor string `json:"nextCursor"`
-			}
-			if err := json.Unmarshal(raw, &page); err != nil {
-				return nil, notMCP("bad tools/list result")
-			}
-			for _, t := range page.Tools {
-				tools = append(tools, AppTool{Name: t.Name, Description: t.Description, InputSchema: t.InputSchema,
-					ReadOnly: t.Annotations.ReadOnlyHint != nil && *t.Annotations.ReadOnlyHint})
-			}
-			if page.NextCursor == "" || page.NextCursor == cursor {
-				break
-			}
-			cursor = page.NextCursor
-		}
-		return nil, nil
-	})
+func appToolsOf(specs []ToolSpec, err error) ([]AppTool, error) {
 	if err != nil {
 		return nil, err
 	}
-	if cached {
-		appToolsMu.Lock()
-		appTools[id] = appToolCache{at: time.Now(), tools: tools}
-		appToolsMu.Unlock()
+	tools := make([]AppTool, 0, len(specs))
+	for _, spec := range specs {
+		a := spec.Annotations
+		tools = append(tools, AppTool{Name: spec.Name, Description: spec.Description, InputSchema: spec.InputSchema,
+			ReadOnly: a != nil && a.ReadOnlyHint != nil && *a.ReadOnlyHint && (a.DestructiveHint == nil || !*a.DestructiveHint)})
 	}
 	return tools, nil
 }

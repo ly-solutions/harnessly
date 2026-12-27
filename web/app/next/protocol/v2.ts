@@ -38,6 +38,8 @@ export const FEATURES = [
   'agent-browser',
   'snapshot-after',
   'chat-view',
+  'desktop-origin',
+  'model-switch',
 ] as const;
 export type Feature = (typeof FEATURES)[number];
 export const REACHES = ['online', 'unreachable', 'unknown'] as const;
@@ -143,6 +145,17 @@ export const TURN_FAILURE_CODES = [
   'unknown',
 ] as const;
 export type TurnFailureCode = (typeof TURN_FAILURE_CODES)[number];
+export const ACTIVITY_PHASES = [
+  'hooks',
+  'waiting-command',
+  'checking',
+  'preparing',
+  'reading',
+  'searching',
+  'editing',
+  'command',
+] as const;
+export type ActivityPhase = (typeof ACTIVITY_PHASES)[number];
 export const FILE_OPS = ['created', 'edited', 'read'] as const;
 export type FileOp = (typeof FILE_OPS)[number];
 /** What a turn made that the person opens: a published page, a design, a document, a merge request, a stand, a file handed over,
@@ -332,6 +345,8 @@ export const CLIENT_CAPS = [
   'projectremoved',
   'nextprompt',
   'gatereasons',
+  'modelswitch',
+  'historygone',
 ] as const;
 /** CLIENT_CAPS as a query: `caps=…`. */
 export const CAPS_QUERY = `caps=${CLIENT_CAPS.join(',')}`;
@@ -1400,6 +1415,12 @@ export interface OpenChoice {
   label: string;
   detail: string | null;
 }
+/** The Harnessly Desktop a message was written from: its device id and whether its apps may be controlled too. */
+export interface DesktopOrigin {
+  device: string;
+  computer?: boolean;
+}
+
 /** Where each ref of GET /api/v2/conversations/{id}/open-refs opens, in the order asked; null: nowhere. */
 export interface OpenedRefs {
   refs: { ref: string; open: OpenTarget | null }[];
@@ -1469,8 +1490,7 @@ export interface Model {
   fast?: boolean;
   /** How the agent asks before it acts; absent: the machine's default. */
   permission?: PermissionMode;
-  /** The backend profile the chat runs on (ProfileOffer.id); absent for the CLI's own account. Set when the chat
-   *  starts and never changed. A command names it beside the model (`profile`), not here. */
+  /** Confirmed backend profile (ProfileOffer.id). Absent on the CLI's own account. */
   profile?: ProfileId;
 }
 /** What the chats started by one prompt on several models share: the launch's id and the prompt (at most 200 characters). */
@@ -1494,6 +1514,8 @@ export interface Recap {
  * (a turn over, an agent started), before the next queued message. `applying` is true while it is being typed in.
  */
 export interface PendingModel {
+  provider?: Provider;
+  profile?: ProfileId;
   id: string;
   effort: Effort | null;
   ultracode?: boolean;
@@ -1507,6 +1529,7 @@ export interface PendingModel {
  * `refused`, when set, says the agent did not take the change `to` asked for, and why: the record stayed on `from`.
  */
 export interface ModelSwitch {
+  toProvider?: Provider;
   at: Ms;
   from: Model | null;
   to: Model;
@@ -1558,6 +1581,7 @@ export interface Conversation {
   gateLog?: GateAnswer[]; // what the chats above answered in the person's place, oldest first (the last 50); absent when there was nothing
   terminalStop?: TerminalStop; // the terminal was stopped and the agent is not up again; absent otherwise
   notSavedSince?: number; // since when the runtime fails to write the chat to its disk (ms); absent while it is saved
+  historyGone?: boolean; // the transcript the agent resumes from is erased: it has nothing to go on from; absent while it is there
   terminalFailure?: TerminalFailure; // the last turn cannot be retried on this target; the person chooses another
   rewinds?: RewindMark[]; // the rewinds to an earlier message, oldest first (the last 10); absent when there were none
   origin?: Origin; // the conversation this one was forked or handed off from; absent for one started anew
@@ -1740,6 +1764,7 @@ export interface Turn {
 }
 export interface TurnFailure {
   code: TurnFailureCode;
+  exitCause?: 'terminal-lost' | 'memory-pressure';
   detail: string | null; // the agent's raw text: data, not a translation
   retryAt: Ms | null;
 }
@@ -2019,6 +2044,7 @@ export interface PaneItem {
   peer?: { to: string; text: string };
 }
 export interface Now {
+  phase?: ActivityPhase;
   retry?: { reason: string; attempt: number; total: number };
   turnId: TurnId;
   thought: string | null;
@@ -2214,6 +2240,8 @@ export interface CommandBodies {
     kind: MessageKind;
     /** The places it points at; the runtime appends their block to the text. */
     refs?: MessageRef[];
+    /** The Harnessly Desktop it was written from (feature desktop-origin): the agent is told it aside, not in the text. */
+    desktop?: DesktopOrigin;
   };
   cancel: OpBody & { conversationId: ConvId; clientId: ClientId };
   retry: OpBody & { conversationId: ConvId; clientId: ClientId };
@@ -2255,6 +2283,8 @@ export interface CommandBodies {
   // ultracode, fast, permission: turn the mode with the change; absent keeps the mode the conversation runs.
   model: OpBody & {
     id: ConvId;
+    provider?: Provider;
+    profile?: ProfileId;
     model: string;
     effort: Effort | null;
     ultracode?: boolean;
@@ -2313,6 +2343,8 @@ export interface FirstMessage {
   attachmentIds: string[];
   /** The places it points at; the runtime appends their block to the text. */
   refs?: MessageRef[];
+  /** The Harnessly Desktop it was written from (feature desktop-origin). */
+  desktop?: DesktopOrigin;
 }
 export type Command = { [K in Op]: { op: K; body: CommandBodies[K] } }[Op];
 
@@ -2726,11 +2758,10 @@ const agentStateKinds = {
 const agentState: Decoder<AgentState> = variants('k', agentStateKinds);
 
 const turnStatus = oneOf(TURN_STATUSES);
-const turnFailure: Decoder<TurnFailure> = object({
-  code: oneOf(TURN_FAILURE_CODES),
-  detail: nullable(str),
-  retryAt: nullable(ms),
-});
+const turnFailure: Decoder<TurnFailure> = object(
+  { code: oneOf(TURN_FAILURE_CODES), detail: nullable(str), retryAt: nullable(ms) },
+  { exitCause: oneOf(['terminal-lost', 'memory-pressure']) },
+);
 const turn: Decoder<Turn> = (v, p) => {
   const t = object(
     {
@@ -3135,12 +3166,12 @@ const pendingModel: Decoder<PendingModel> = legacyUltracode(
       since: ms,
       applying: bool,
     },
-    { ultracode: bool, fast: bool, permission: oneOf(PERMISSION_MODES) },
+    { provider, profile: profileId, ultracode: bool, fast: bool, permission: oneOf(PERMISSION_MODES) },
   ),
 );
 const modelSwitch: Decoder<ModelSwitch> = object(
   { at: ms, from: nullable(model), to: model },
-  { refused: oneOf(REFUSE_CODES) },
+  { toProvider: provider, refused: oneOf(REFUSE_CODES) },
 );
 const gateAnswer: Decoder<GateAnswer> = object(
   { at: ms, gateId: id, by: convId, decision: oneOf(GATE_DECISIONS) },
@@ -3268,6 +3299,7 @@ const conversation: Decoder<Conversation> = object(
     bgWait,
     terminalStop,
     notSavedSince: ms,
+    historyGone: bool,
     terminalFailure,
     rewinds: array(rewindMark),
     origin,
@@ -3293,6 +3325,9 @@ const messageRef: Decoder<MessageRef> = object({
   title: bounded(REF_TITLE_MAX, str),
   target: bounded(REF_TARGET_MAX, str),
 });
+const desktopDevice: Decoder<string> = (v, p) =>
+  typeof v === 'string' && /^dv_[A-Za-z0-9]{6,64}$/.test(v) ? v : fail(p, 'not a device id');
+const desktopOrigin = object({ device: desktopDevice }, { computer: bool });
 const messageRefs: Decoder<MessageRef[]> = (v, p) => {
   const refs = array(messageRef)(v, p);
   return refs.length <= REFS_MAX ? refs : fail(p, `more than ${REFS_MAX}`);
@@ -3554,7 +3589,10 @@ const nowShape = {
   word: nullable(str),
   at: ms,
 };
-const nowExtras = { retry: object({ reason: str, attempt: int, total: int }) };
+const nowExtras = {
+  retry: object({ reason: str, attempt: int, total: int }),
+  phase: oneOf(ACTIVITY_PHASES),
+};
 const now: Decoder<Now> = object(nowShape, nowExtras);
 const limits: Decoder<Limits> = object({
   maxQueue: int,
@@ -3719,7 +3757,7 @@ const answerItem: Decoder<{ i: number; choices: number[]; text?: string }> = (v,
 };
 const firstMessage: Decoder<FirstMessage> = object(
   { clientId: id, text: str, attachmentIds: array(id) },
-  { refs: messageRefs },
+  { refs: messageRefs, desktop: desktopOrigin },
 );
 const createBase = { opId: id, provider, model: nullable(model) };
 const commandBodies: { [K in Op]: Decoder<CommandBodies[K]> } = {
@@ -3734,7 +3772,7 @@ const commandBodies: { [K in Op]: Decoder<CommandBodies[K]> } = {
         mode: oneOf(MESSAGE_MODES),
         kind: oneOf(MESSAGE_KINDS),
       },
-      { refs: messageRefs, keepQueue: bool },
+      { refs: messageRefs, keepQueue: bool, desktop: desktopOrigin },
     )(v, p);
     return body.opId === body.clientId ? body : fail(`${p}.opId`, 'not the clientId');
   },
@@ -3762,7 +3800,7 @@ const commandBodies: { [K in Op]: Decoder<CommandBodies[K]> } = {
       { first: firstMessage, worktree: bool, launch, profile: profileId },
     ),
   ),
-  'conversation.rename': object({ opId: id, id: convId, title: str }),
+  'conversation.rename': object({ opId: id, id: convId, title: id }),
   'conversation.retitle': object({ opId: id, id: convId }),
   'conversation.summarize': object({ opId: id, id: convId, turnId }),
   'conversation.suggest': object({ opId: id, id: convId, turnId }),
@@ -3781,7 +3819,7 @@ const commandBodies: { [K in Op]: Decoder<CommandBodies[K]> } = {
   model: legacyUltracode(
     object(
       { opId: id, id: convId, model: id, effort: nullable(effort) },
-      { ultracode: bool, fast: bool, permission: oneOf(PERMISSION_MODES) },
+      { provider, profile: profileId, ultracode: bool, fast: bool, permission: oneOf(PERMISSION_MODES) },
     ),
   ),
   'bg.stop': object({ ...scoped, taskId: id }),

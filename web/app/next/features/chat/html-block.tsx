@@ -14,6 +14,8 @@ import RichView from '@/next/features/chat/rich-view';
 import Icon from '@/next/ui/icon';
 import Segmented from '@/next/ui/segmented';
 import { t } from '@/next/i18n';
+import { writeClipboard } from '@/next/core/clipboard';
+import { uuidv7 } from '@/next/core/ids';
 
 type TMode = 'preview' | 'code';
 
@@ -30,7 +32,7 @@ interface IPageFrameProps {
 /** The frame itself. Its document is rebuilt only when the source changes. */
 const PageFrame = ({ html, fit, height, onHeight }: IPageFrameProps) => {
   // Random per frame: another frame (or the agent's page) cannot guess it to forge a height.
-  const [key] = useState(() => crypto.randomUUID());
+  const [key] = useState(() => uuidv7());
   const [frame, setFrame] = useState<HTMLIFrameElement | null>(null);
   const doc = useMemo(() => frameDocument(html, { key, nonce: newNonce(), fit }), [html, key, fit]);
 
@@ -76,7 +78,7 @@ const HtmlBlock = ({ source }: { source: string }) => {
   const host = useContext(MockupHost);
   const code = source.replace(/\n$/, '');
   const copy = () => {
-    void navigator.clipboard?.writeText(source).then(() => {
+    void writeClipboard(source).then(() => {
       setCopied(true);
       setTimeout(() => setCopied(false), 1600);
     });

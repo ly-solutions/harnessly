@@ -73,6 +73,7 @@ type Timeouts struct {
 
 // Proxy is the preview's reverse proxy.
 type Proxy struct {
+	bridge    bridgeAsset
 	cfg       Config
 	resolver  *resolveCache
 	transport *http.Transport
@@ -641,6 +642,10 @@ func (p *Proxy) serveBridge(w *trackedWriter, r *http.Request, cacheable bool) {
 	}
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("X-Robots-Tag", "noindex, nofollow")
+	script, sent := p.bridge.serveVariant(w, r, script)
+	if sent {
+		return
+	}
 	h.Set("Content-Length", strconv.Itoa(len(script)))
 	w.WriteHeader(200)
 	if r.Method != http.MethodHead {
@@ -953,7 +958,11 @@ func (p *Proxy) answerRedirect(w *trackedWriter, r *http.Request, c *Claim, rt *
 		return true
 	}
 	nonce := newNonce()
-	writeOffer(w, nonce, offerPage(next, c.ParentOrigin, nonce))
+	pathSlot := ""
+	if c.PathPrefix != "" {
+		pathSlot = c.SlotOrigin
+	}
+	writeOffer(w, nonce, offerPage(next, c.ParentOrigin, nonce, pathSlot))
 	return true
 }
 

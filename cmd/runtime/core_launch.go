@@ -96,14 +96,14 @@ func (c *core) envSource(provider string) string {
 // newLauncher makes the core's starter and document inbox, and hands the agents their Go start and resume.
 func (c *core) newLauncher() {
 	lc := c.cfg.Launch
-	var lines launch.Lines
+	var starts launch.Lines
 	var avail func(string) *agents.Unavailable
 	if c.agents != nil {
-		lines = launchLines{c.agents}
+		starts = lines{c.agents}
 		avail = c.agents.Availability
 	}
 	c.launcher = launch.New(launch.Config{
-		Store: c.store, Lines: lines, Availability: avail, Keeper: c.keeperOf,
+		Store: c.store, Lines: starts, Availability: avail, Keeper: c.keeperOf,
 		WorkspaceRoot: lc.WorkspaceRoot, Home: c.cfg.Home, DataDir: c.cfg.DataDir, DataDirLabel: lc.DataDirLabel,
 		EnvPrefix: lc.EnvPrefix, EnvSource: c.envSource, PromptDir: filepath.Join(c.cfg.DataDir, "launch-prompts"), FirstWorkspaceName: lc.FirstWorkspaceName,
 		Admit: c.budgetAdmit, BeforeAgent: beforeAgent(firstRunBeforeAgent(c.cfg.Home), memoryBeforeAgent),
@@ -134,18 +134,6 @@ func (c *core) newLauncher() {
 		c.agents.starter = c.launcher
 		c.agents.resume = func() int { return c.launcher.AutoResume(c.resumeConfig()) }
 	}
-}
-
-type launchLines struct{ a *coreAgents }
-
-func (l launchLines) Launch(provider, ws string, launch *agents.Launch, files []string) (string, error) {
-	return lines(l).Launch(provider, ws, launch, files)
-}
-func (l launchLines) Resume(provider, sid, ws string, launch *agents.Launch) (string, error) {
-	return l.a.resumeLine(provider, sid, ws, launch)
-}
-func (l launchLines) Fork(provider, sid, ws string, launch *agents.Launch) (string, error) {
-	return l.a.ForkLine(provider, sid, ws, launch)
 }
 
 type inboxTmux struct{ c *core }

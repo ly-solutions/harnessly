@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
@@ -95,8 +97,26 @@ func (s *S3Blobs) Put(ctx context.Context, hash string, r io.Reader, size int64)
 		return err
 	}
 	_, err = s.c.PutObject(ctx, s.bucket, k, r, size, minio.PutObjectOptions{ContentType: "application/octet-stream"})
+	if err == nil || minio.ToErrorResponse(err).StatusCode != http.StatusConflict {
+		return err
+	}
+	// 409: another upload of the same key is under way. A key is the hash of its content, so that one puts the same bytes:
+	// once it is there, this one is done too.
+	for _, wait := range conflictWaits {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(wait):
+		}
+		if ok, herr := s.Has(ctx, hash); herr == nil && ok {
+			return nil
+		}
+	}
 	return err
 }
+
+// conflictWaits are the pauses before each look for a blob another upload is putting.
+var conflictWaits = []time.Duration{200 * time.Millisecond, 500 * time.Millisecond, time.Second, 2 * time.Second}
 
 func (s *S3Blobs) Open(ctx context.Context, hash string) (io.ReadCloser, int64, error) {
 	k, err := s.key(hash)

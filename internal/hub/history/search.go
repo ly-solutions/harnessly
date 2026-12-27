@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -91,11 +93,7 @@ func searchScoped(ctx context.Context, db *store.DB, userID string, ownMachines,
 	}
 
 	// Build IN clause for authorized machines so SQLite and Postgres both stay strictly scoped.
-	mList := make([]string, 0, len(allowed))
-	for m := range allowed {
-		mList = append(mList, m)
-	}
-	sort.Strings(mList)
+	mList := slices.Sorted(maps.Keys(allowed))
 	placeholders := strings.Repeat("?,", len(mList))
 	placeholders = placeholders[:len(placeholders)-1]
 

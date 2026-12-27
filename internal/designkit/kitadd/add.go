@@ -10,9 +10,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -483,7 +485,7 @@ func components(o *Options, dir, entry, module string, rep *Report, reg *shadcnB
 	}
 	var comps []genComp
 	var others []string
-	for _, name := range sortedKeys(a.Exports) {
+	for _, name := range slices.Sorted(maps.Keys(a.Exports)) {
 		e := a.Exports[name]
 		if e.Kind != "component" || (strings.HasSuffix(name, "Context") && len(name) > 7) {
 			others = append(others, name) // a context object is no component a board can place

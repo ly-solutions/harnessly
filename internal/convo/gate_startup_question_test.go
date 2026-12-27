@@ -67,6 +67,37 @@ func TestTurnWithoutHooksEndsTheLaunch(t *testing.T) {
 	r.waitsOnQuestion(t)
 }
 
+func TestTranscriptAttachedAfterLaunchTimeoutRestoresTheTurn(t *testing.T) {
+	r := newRig(t)
+	r.id = r.made(r.do(wire.ConversationCreateCmd{OpID: "start", Cwd: "/w", Provider: wire.ProviderClaude,
+		First: &wire.FirstMessage{ClientID: "first", Text: "hello", AttachmentIDs: []string{}}}))
+	// The CLI took its prompt before the deadline, but the runtime has no path to read yet.
+	r.clock.Sleep(time.Second)
+	r.user("hello")
+	r.tick(time.Duration(wire.LaunchDeadline) * time.Millisecond)
+	if r.state().K != wire.StateLaunchFailed || r.snap().Queue.Paused == nil {
+		t.Fatal("expected a timed-out launch and a paused queue")
+	}
+	r.busy()
+	if err := r.rt.Attach(r.id, "s1", r.path, "sess"); err != nil {
+		t.Fatal(err)
+	}
+	st, q := r.state(), r.snap().Queue
+	if st.K != wire.StateWorking || st.TurnID == nil || q.Paused != nil || len(q.Items) != 0 {
+		t.Fatalf("late transcript: state %+v, queue %+v", st, q)
+	}
+	if m := r.message("first"); m.State.K != wire.MsgInTurn || m.State.TurnID != *st.TurnID {
+		t.Fatalf("first: %+v", m.State)
+	}
+	r.ask("toolu_q")
+	r.pane.screen = tabbedQuestionScreen
+	r.tick(time.Second)
+	r.waitsOnQuestion(t)
+	if len(r.launcher.launched) != 1 || len(r.launcher.resumed) != 0 || len(r.pane.calls) != 0 {
+		t.Fatal("the late launch was repeated or its first prompt retyped")
+	}
+}
+
 // A question dialog is never a startup menu, whatever state the chat is in.
 func TestQuestionIsNoStartupMenu(t *testing.T) {
 	r := launchedWithoutHooks(t)

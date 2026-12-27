@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -128,11 +127,7 @@ func fpPrefix(c Conn) string { return c.Connector + ":" + c.ID + ":" }
 // AccountDigest is the digest of the account a connection reads: its connector and its settings, never a secret. Two
 // machines with the same digest read the same thing.
 func AccountDigest(c Conn) string {
-	keys := make([]string, 0, len(c.Config))
-	for k := range c.Config {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
+	keys := slices.Sorted(maps.Keys(c.Config))
 	h := sha256.New()
 	fmt.Fprintf(h, "%s\n", c.Connector)
 	for _, k := range keys {

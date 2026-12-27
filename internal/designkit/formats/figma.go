@@ -36,20 +36,6 @@ type figmaCollection struct {
 	DefaultModeID string      `json:"defaultModeId"`
 }
 
-// IsFigmaVariables says whether raw is a Figma variables export.
-func IsFigmaVariables(raw []byte) bool {
-	var probe struct {
-		Meta *struct {
-			Variables json.RawMessage `json:"variables"`
-		} `json:"meta"`
-		Variables json.RawMessage `json:"variables"`
-	}
-	if json.Unmarshal(raw, &probe) != nil {
-		return false
-	}
-	return (probe.Meta != nil && len(probe.Meta.Variables) > 0) || len(probe.Variables) > 0
-}
-
 // ImportFigma reads a Figma variables export.
 func ImportFigma(raw []byte, opt DTCGOptions) (*Tokens, *Report, error) {
 	rep := &Report{}

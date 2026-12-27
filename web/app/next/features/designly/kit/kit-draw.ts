@@ -1,7 +1,7 @@
 // The kit canvas drawn on a <canvas>: hundreds of cells cost no elements. Only the cells the viewport sees are drawn
 // (a grid knows its visible range at once). Far away a cell is its piece of the group's atlas (one picture for the
 // whole group), closer its own picture, loaded as it comes into view, a few at a time; near cells get a live page
-// over the canvas (kit-live.tsx), which this leaves room for.
+// over the canvas , which this leaves room for.
 import {
   cellRect,
   ITEM,

@@ -7,7 +7,7 @@ import { storeBoardHref } from '@/next/features/designly/api';
 import { Button } from '@/next/ui/button';
 import Icon from '@/next/ui/icon';
 import { usePresence } from '@/next/ui/presence';
-import { plural, t } from '@/next/i18n';
+import { locale, plural, t } from '@/next/i18n';
 import type { MachineId } from '@/next/protocol/v2';
 import {
   fetchProjectDiff,
@@ -41,7 +41,7 @@ export interface IVersionsPanelProps {
 }
 
 const timeOf = (at: number) =>
-  new Date(at).toLocaleString(undefined, {
+  new Date(at).toLocaleString(locale(), {
     day: 'numeric',
     month: 'short',
     hour: '2-digit',

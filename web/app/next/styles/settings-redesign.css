@@ -10,8 +10,7 @@
   --hx-set-surface-inner: var(--hx-bg-app);
   --hx-set-border: var(--hx-border-strong);
 }
-html[data-theme='dark'] .hx-set,
-.hx-look[data-mode='dark'] .hx-set {
+html[data-theme='dark'] .hx-set {
   --hx-set-nav-bg: color-mix(in srgb, var(--hx-fg-1) 4%, var(--hx-bg-window));
   --hx-set-surface: var(--hx-bg-raised);
   --hx-set-surface-inner: var(--hx-bg-app);
@@ -1768,15 +1767,5 @@ button.hx-set__envt:hover {
   .hx-set__bg-val {
     white-space: normal;
     text-align: right;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .hx-set__page-in > *,
-  .hx-set__kwrap,
-  .hx-set__kids,
-  .hx-set__sv::before {
-    animation: none;
-    transition: none;
   }
 }

@@ -10,7 +10,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/hub/tenant"
 )
 
-// ownerRequest is POST /api/machines/{machineId}/owner (docs/hub/machines.md, «Personal and administered machines»).
+// ownerRequest is POST /api/machines/{machineId}/owner (docs/hub/machine.md, «Personal and administered machines»).
 type ownerRequest struct {
 	// UserID is the person the machine becomes the own one of: a member of its space.
 	UserID string `json:"userId"`
@@ -44,13 +44,18 @@ func (s *Service) assignOwner(w http.ResponseWriter, r *http.Request, t *tenant.
 	}
 	prev := m.CreatedBy
 	if prev != req.UserID {
-		if err := s.db.Tx(ctx, func(st store.Store) error { return st.SetMachineOwner(ctx, m.ID, req.UserID) }); err != nil {
-			return err
-		}
-		if req.History == "move" && prev != "" {
-			if _, err := history.MoveOwner(ctx, s.db, m.ID, prev, req.UserID); err != nil {
+		// Together or not at all: asked again with the new owner already set, the copy would never follow.
+		if err := s.db.Tx(ctx, func(st store.Store) error {
+			if err := st.SetMachineOwner(ctx, m.ID, req.UserID); err != nil {
 				return err
 			}
+			if req.History != "move" || prev == "" {
+				return nil
+			}
+			_, err := history.MoveOwner(ctx, st, m.ID, prev, req.UserID)
+			return err
+		}); err != nil {
+			return err
 		}
 		// The link holds the machine as it was read when it dialed: it dials again and is read with its new owner.
 		s.reg.Reconnect(m.ID)

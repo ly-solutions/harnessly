@@ -1,7 +1,13 @@
 import type { TWidgetNode } from '@/next/features/widgetkit/widget-tree';
 import { appConfig, platformApi } from '@/platform/config';
 import type { MachineId } from '@/next/protocol/v2';
-import { listRoutines, routineRuns } from '@/next/features/routines/api';
+import {
+  listRoutines,
+  routineRuns,
+  type IRoutine,
+  type IRoutineSpec,
+  type IRun,
+} from '@/next/features/routines/api';
 
 export interface IDotAttachmentRow {
   label: string;
@@ -466,44 +472,59 @@ export const snoozeCaseAlert = (caseId: string, until: number): Promise<ICaseFoc
     body: JSON.stringify({ action: 'snooze', until }),
   });
 
-export interface IDotRoutineArtifact {
-  kind?: string;
-  title: string;
-  url?: string;
-  meta?: string;
-}
+export type IDotRoutineRun = Omit<IRun, 'fingerprint'>;
+export type IDotRoutine = Pick<IRoutine, 'id' | 'name' | 'enabled' | 'pausedReason'> &
+  Partial<Pick<IRoutine, 'next' | 'last' | 'trigger'>> & {
+    routine?: Pick<IRoutineSpec, 'words' | 'workflow'>;
+  };
 
-export interface IDotRoutineRunResult {
-  summary?: string;
-  body?: string;
-  artifacts?: IDotRoutineArtifact[];
-  error?: string;
-}
-
-export interface IDotRoutineRun {
-  id: string;
-  ruleId: string;
-  status: string;
-  outcome?: 'ok' | 'quiet' | 'failed';
-  conversationId?: string;
-  machineId?: string;
-  summary?: string;
-  error?: string;
-  createdAt: string;
-  finishedAt?: string;
-  result?: IDotRoutineRunResult;
-}
-
-export interface IDotRoutine {
-  id: string;
-  name: string;
-  enabled: boolean;
-  next?: string[];
-  last?: { id: string; at: string; status: string; outcome?: 'ok' | 'quiet' | 'failed' }[];
-  routine?: { words?: string };
+export interface IDotRoutines {
+  routines: IDotRoutine[];
+  runs: IDotRoutineRun[];
+  runsFailed: boolean;
 }
 
 const RAIL_RUNS_PER_ROUTINE = 8;
+
+interface IRailReadOptions {
+  signal?: AbortSignal;
+  onList?: (value: IDotRoutines) => void;
+  /** Only the previous answer from the same person and machine. */
+  previous?: IDotRoutines | null;
+}
+
+function listedRuns(r: IRoutine): IDotRoutineRun[] {
+  return r.last.slice(0, RAIL_RUNS_PER_ROUTINE).map(({ at, ...run }) => ({
+    ...run,
+    ruleId: r.id,
+    createdAt: at,
+  }));
+}
+
+// The two reads may straddle a new run, or the detailed response may have gaps in the middle.
+// Prefer fresh reports. Carry a cached report across a gap only for the exact same confirmed state.
+function mergeHistory(r: IRoutine, details: IRun[], previous?: IDotRoutines | null) {
+  const byId = new Map<string, IDotRoutineRun>(details.map((run) => [run.id, run]));
+  const missing = new Set<string>();
+  for (const dot of listedRuns(r)) {
+    if (byId.has(dot.id)) continue;
+    missing.add(dot.id);
+    const saved = previous?.runs.find(
+      (run) =>
+        run.ruleId === r.id &&
+        run.id === dot.id &&
+        run.createdAt === dot.createdAt &&
+        run.status === dot.status &&
+        run.outcome === dot.outcome &&
+        run.errorCode === dot.errorCode,
+    );
+    byId.set(dot.id, saved ?? dot);
+  }
+  const runs = [...byId.values()]
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+    .slice(0, RAIL_RUNS_PER_ROUTINE);
+  return { runs, failed: !details.length || runs.some((run) => missing.has(run.id)) };
+}
 
 /**
  * The routines of the Focus rail and their latest runs: the same source as the «Регулярные задачи» page —
@@ -512,18 +533,25 @@ const RAIL_RUNS_PER_ROUTINE = 8;
  */
 export const fetchDotRoutines = async (
   m: MachineId,
-): Promise<{ routines: IDotRoutine[]; runs: IDotRoutineRun[] }> => {
-  const { routines } = await listRoutines(m);
-  const ran = routines.filter((r) => r.last?.length);
-  const lists = await Promise.all(
-    ran.map((r) =>
-      routineRuns(m, r.id, RAIL_RUNS_PER_ROUTINE).then(
-        (v) => v.runs ?? [],
-        () => [],
-      ),
-    ),
+  { signal, onList, previous }: IRailReadOptions = {},
+): Promise<IDotRoutines> => {
+  signal?.throwIfAborted();
+  const { routines } = await listRoutines(m, signal);
+  signal?.throwIfAborted();
+  const ran = routines.filter((r) => r.last.length || r.stats?.runs);
+  if (!previous && ran.length) onList?.({ routines, runs: ran.flatMap(listedRuns), runsFailed: false });
+  const histories = await Promise.all(
+    ran.map(async (r) => {
+      const history = await routineRuns(m, r.id, RAIL_RUNS_PER_ROUTINE, signal).catch(() => null);
+      signal?.throwIfAborted();
+      return mergeHistory(r, history?.runs ?? [], previous);
+    }),
   );
-  return { routines, runs: lists.flat() };
+  return {
+    routines,
+    runs: histories.flatMap((h) => h.runs),
+    runsFailed: histories.some((h) => h.failed),
+  };
 };
 
 export const markDotRead = (messageId: string, createdAt: number): Promise<void> =>

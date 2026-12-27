@@ -266,26 +266,6 @@ func StartTime(pid int) (time.Time, bool) {
 	return time.Unix(boot+st.start/userHZ, 0), true
 }
 
-// NewestChild is what `pgrep -n -P pid` finds: the most recently started child, or 0.
-func NewestChild(parent int) int {
-	entries, _ := os.ReadDir("/proc")
-	best, bestStart := 0, int64(-1)
-	for _, e := range entries {
-		pid, err := strconv.Atoi(e.Name())
-		if err != nil {
-			continue
-		}
-		st, ok := readStat(pid)
-		if !ok || st.ppid != parent {
-			continue
-		}
-		if st.start > bestStart || (st.start == bestStart && pid > best) {
-			best, bestStart = pid, st.start
-		}
-	}
-	return best
-}
-
 // clockTick is the unit of the CPU times in /proc/<pid>/stat (USER_HZ, 100 on every Linux the runtime runs on).
 const clockTick = 10 * time.Millisecond
 

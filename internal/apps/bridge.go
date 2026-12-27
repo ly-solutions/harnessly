@@ -53,12 +53,6 @@ type SignIn struct {
 	Server     string `json:"server,omitempty"`
 }
 
-// authCodes are the codes of a refused sign-in.
-var authCodes = map[string]bool{CodeAuthRequired: true, CodeAuthExpired: true, CodeAuthDenied: true, CodeIdPUnreachable: true}
-
-// IsAuthCode says whether a code is one of a refused sign-in.
-func IsAuthCode(code string) bool { return authCodes[code] }
-
 // BridgeError is a refusal with the code a view sees.
 type BridgeError struct {
 	Code    string

@@ -1,7 +1,6 @@
 import { DotLiveHeading } from './live-time';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useAgentTerminal } from '@/next/bindings/agent-terminal';
-import { hub } from '@/next/core/realtime/hub';
 import { chatTarget, openConversation } from '@/next/features/app-views/agents';
 import { openAsChat } from '@/next/stores/chat-screen';
 import { useConversation } from '@/next/stores/conversations';
@@ -211,7 +210,6 @@ export function DotThreadPanel({
               ),
             }}
             onOpenTerminal={terminal.reveal}
-            onRetryLoad={() => hub.client(machine)?.reconnectNow()}
             onShowBackground={openTab}
           />
           {terminal.header?.open && terminal.panel}

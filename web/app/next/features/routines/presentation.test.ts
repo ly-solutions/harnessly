@@ -77,6 +77,7 @@ describe('history', () => {
     expect(runKind({ status: 'done', outcome: 'quiet' })).toBe('quiet');
     expect(runKind({ status: 'skipped', outcome: 'quiet' })).toBe('skipped');
     expect(runKind({ status: 'running', workerStatus: 'retry_wait' })).toBe('queued');
+    expect(runKind({ status: 'dispatched' })).toBe('running');
     expect(runKind({ status: 'done' })).toBe('ok');
   });
   it('blocks a duplicate after uncertain delivery and ignores an older run while refreshing', () => {

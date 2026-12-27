@@ -1,10 +1,5 @@
 // Shapes of what the runtime answers; the runtime itself is Go.
 
-/** The release a runtime runs. */
-export interface IRuntimeRelease {
-  version: string;
-  commit: string | null;
-}
 import type { IForecast } from '@/lib/hl-limits-forecast';
 import type { ICodexbarPace, TRateLimitsSource } from '@/types/status';
 
@@ -36,27 +31,4 @@ export interface IProviderLimits {
   /** Last codexbar failure, shown next to the values it did not refresh. */
   error?: string | null;
   extra?: IExtraLimitWindow[];
-}
-
-/** What a runtime can do beyond plain conversations; the fleet gateway passes the field through as is. */
-export interface IMachineFeatures {
-  /** Subscription usage from codexbar, enabled by an absolute HL_CODEXBAR_BIN. */
-  codexbar: boolean;
-}
-
-export type TMachineFeature = keyof IMachineFeatures;
-
-export interface IMachine {
-  id: string;
-  name: string;
-  host: string;
-  user: string;
-  cpuPct: number;
-  memUsedPct: number;
-  memTotalGb: number;
-  uptimeSec: number;
-  limits: { claude: IProviderLimits | null; codex: IProviderLimits | null };
-  features: IMachineFeatures;
-  /** Runtime release of this machine; absent on runtimes older runtimes and null on a dev checkout. */
-  release?: IRuntimeRelease | null;
 }

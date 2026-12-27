@@ -27,9 +27,7 @@ const ChatCompletions = "/v1/chat/completions"
 
 // The statuses of a batch.
 const (
-	Validating = "validating"
 	InProgress = "in_progress"
-	Finalizing = "finalizing"
 	Completed  = "completed"
 	Failed     = "failed"
 	Expired    = "expired"

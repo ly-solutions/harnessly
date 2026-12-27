@@ -1,6 +1,6 @@
 // The zoom track of a recorded interface, as pure functions: where a dragged strip may go on the time line,
 // where a zoom's area stands on the frame, and the zoom an area dragged on the frame means. No React here.
-import type { IVideoScreenInfo, IVideoZoomSpan, TVideoRect } from '@/next/features/designly/video/bridge';
+import type { IVideoZoomSpan, TVideoRect } from '@/next/features/designly/video/bridge';
 import { VIDEO_ZOOM, type IVideoZoom } from '@/next/features/designly/video/types';
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
@@ -117,7 +117,3 @@ export const adoptSpans = (spans: readonly IVideoZoomSpan[], dur: number): Recor
 export const screenWire = (zooms: readonly IVideoZoom[]): { zooms: Record<string, unknown>[] } => ({
   zooms: zooms.map((z) => ({ id: z.id, at: z.at, out: z.out, x: z.x, y: z.y, zoom: z.zoom, ease: z.ease })),
 });
-
-/** Whether a scene has a recording to zoom: the runtime told where its page stands. */
-export const hasRecording = (info: IVideoScreenInfo | undefined): info is IVideoScreenInfo =>
-  info !== undefined;

@@ -1,7 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { t } from '@/next/i18n';
-import { useDelayed as useDelayedFlag } from '@/next/ui/skeleton';
-import Spinner from '@/next/ui/spinner';
+import { FeedLoading } from '@/next/features/chat/feed-status';
 import LookBackdrop from '@/next/features/looks/backdrop';
 import LookFx from '@/next/features/looks/fx-layer';
 
@@ -23,18 +22,6 @@ export interface IChatStageProps {
    *  instead of vanishing with the stage and growing back from nothing. */
   chatKey?: string | null;
 }
-
-/** The chat is not in memory yet: a ring and a line in the middle, as the feed shows them (feed-status.tsx), after 150 ms. */
-const FeedLoading = () => {
-  const shown = useDelayedFlag(true);
-  if (!shown) return null;
-  return (
-    <div className="hx-feed__loading" role="status" data-busy="true">
-      <Spinner />
-      <span>{t('next.chatStage.loading')}</span>
-    </div>
-  );
-};
 
 /** The open chat's stage (`/c/:id`): the chat feature draws into it; the right pane sits at its side. */
 /** The first moments of a chat on the stage, while its messages rise; rows a scroll mounts later do not replay it. */

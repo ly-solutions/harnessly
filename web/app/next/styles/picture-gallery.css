@@ -239,8 +239,3 @@
     height: clamp(180px, 40vh, 360px);
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .hx-gal__img {
-    animation: none;
-  }
-}

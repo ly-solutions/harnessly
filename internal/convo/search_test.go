@@ -327,3 +327,28 @@ func TestSendAFileAloneAndWithAPlace(t *testing.T) {
 		t.Errorf("one block for both:\n%s", text)
 	}
 }
+
+func TestArchivedTitleUsesOnlyThisChatsIndex(t *testing.T) {
+	r := searchRig(t)
+	r.named("Почини карту")
+	r.rt.d.Index.Put(
+		msgindex.Doc{Conv: "tab-other", Entry: "1", At: 1, Role: msgindex.RoleUser, Text: "private"},
+		msgindex.Doc{Conv: r.id, Entry: "1", At: 1, Role: msgindex.RoleUser, Text: "Привет!"},
+		msgindex.Doc{Conv: r.id, Entry: "2", At: 2, Role: msgindex.RoleAgent, Text: "Привет"},
+		msgindex.Doc{Conv: r.id, Entry: "3", At: 3, Role: msgindex.RoleUser, Text: "Почини карту"},
+		msgindex.Doc{Conv: r.id, Entry: "4", At: 4, Role: msgindex.RoleAgent, Text: "Карта готова"},
+	)
+	if err := r.rt.call(context.Background(), r.id, func(c *conv, _ time.Time) {
+		c.rec.TranscriptPath = filepath.Join(r.dir, "expired.jsonl")
+		c.rec.LastTurn = &wire.TurnSummary{Status: wire.TurnDone}
+		if first, answer := c.firstExchange(); first != "Почини карту" || answer != "Карта готова" {
+			t.Errorf("got %q / %q", first, answer)
+		}
+		c.deletedAt = 1
+		if len(c.archivedTitleMessages()) != 0 {
+			t.Error("read a deleted chat")
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+}

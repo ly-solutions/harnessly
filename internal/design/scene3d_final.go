@@ -67,6 +67,7 @@ type Scene3DFinalJob struct {
 	Cloud   string `json:"cloud,omitempty"`
 	Started string `json:"started"`
 	Plan    Scene3DFinalPlan
+	project string
 }
 
 var s3Final = struct {
@@ -185,7 +186,7 @@ func (l *Library) StartScene3DFinal(id, planID string, confirm bool) (Scene3DFin
 	if hash != p.plan.Hash {
 		return Scene3DFinalJob{}, deckErr(http409, "The scene changed since the plan: make it again", "Сцена изменилась после плана: составьте его заново")
 	}
-	job := &Scene3DFinalJob{ID: p.plan.ID, Status: "building", Phase: "pack", Started: time.Now().UTC().Format(time.RFC3339), Plan: p.plan}
+	job := &Scene3DFinalJob{ID: p.plan.ID, Status: "building", Phase: "pack", Started: time.Now().UTC().Format(time.RFC3339), Plan: p.plan, project: id}
 	s3Final.Lock()
 	s3Final.jobs[job.ID] = job
 	s3Final.Unlock()
@@ -199,13 +200,13 @@ func (l *Library) StartScene3DFinal(id, planID string, confirm bool) (Scene3DFin
 	return started, nil
 }
 
-// Scene3DFinals are the final renders of this runtime (newest first).
+// Scene3DFinals are the final renders of the project's scene (newest first).
 func Scene3DFinals(project string) []Scene3DFinalJob {
 	s3Final.Lock()
 	defer s3Final.Unlock()
 	out := []Scene3DFinalJob{}
 	for _, j := range s3Final.jobs {
-		if j.Plan.Cam.N != "" || j.Plan.Frames > 0 {
+		if j.project == project {
 			out = append(out, *j)
 		}
 	}

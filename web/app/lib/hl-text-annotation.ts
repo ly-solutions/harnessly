@@ -1,8 +1,6 @@
 import { clip } from '@/lib/hl-preview/bridge-core';
 import { t } from '@/lib/i18n';
 
-export const MAX_QUOTE = 1200;
-export const MAX_CONTEXT = 120;
 const MAX_LABEL_QUOTE = 40;
 
 /**
@@ -11,30 +9,15 @@ const MAX_LABEL_QUOTE = 40;
  */
 export const TEXT_INTENTS = ['note', 'ask', 'add', 'fix'] as const;
 export type TTextIntent = (typeof TEXT_INTENTS)[number];
-export const ANNOTATE: TTextIntent = 'note';
 
 export const TEXT_ROLES = ['agent', 'user'] as const;
 export type TTextRole = (typeof TEXT_ROLES)[number];
-
-export const INTENT_LABELS: Record<TTextIntent, string> = {
-  note: t('lib.hlTextAnnotation.note'),
-  ask: t('lib.hlTextAnnotation.ask'),
-  add: t('lib.hlTextAnnotation.add'),
-  fix: t('lib.hlTextAnnotation.fix'),
-};
 
 export const INTENT_CARD_LABELS: Record<TTextIntent, string> = {
   note: t('lib.hlTextAnnotation.noteCard'),
   ask: t('lib.hlTextAnnotation.askCard'),
   add: t('lib.hlTextAnnotation.addCard'),
   fix: t('lib.hlTextAnnotation.fixCard'),
-};
-
-export const INTENT_PLACEHOLDERS: Record<TTextIntent, string> = {
-  note: t('lib.hlTextAnnotation.notePlaceholder'),
-  ask: t('lib.hlTextAnnotation.askPlaceholder'),
-  add: t('lib.hlTextAnnotation.addPlaceholder'),
-  fix: t('lib.hlTextAnnotation.fixPlaceholder'),
 };
 
 const INTENT_DESCRIPTIONS: Record<TTextIntent, string> = {
@@ -101,45 +84,6 @@ const escapeAttribute = (text: string): string =>
 
 /** Free text stays readable; only a tag that would end the block early or open another one is broken up. */
 export const keepInside = (text: string): string => text.replace(/<(\/?)(annotation)/gi, '<\\$1$2');
-
-const contextBefore = (text: string): string => {
-  const flat = oneLine(text);
-  return flat.length > MAX_CONTEXT ? `…${flat.slice(-MAX_CONTEXT).trimStart()}` : flat;
-};
-
-const contextAfter = (text: string): string => {
-  const flat = oneLine(text);
-  return flat.length > MAX_CONTEXT ? `${flat.slice(0, MAX_CONTEXT).trimEnd()}…` : flat;
-};
-
-const normalizeFragment = (text: string): string =>
-  text
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .join('\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
-
-/** What the selection gives (its text and the text around it inside the same block) as a quote that fits the prompt; null for an empty one. */
-export const buildQuote = ({
-  selected,
-  before,
-  after,
-}: {
-  selected: string;
-  before: string;
-  after: string;
-}): ITextQuote | null => {
-  const fragment = normalizeFragment(stripControlChars(selected));
-  if (!fragment) return null;
-  const truncated = fragment.length > MAX_QUOTE;
-  return {
-    quote: truncated ? clip(fragment, MAX_QUOTE) : fragment,
-    before: contextBefore(stripControlChars(before)),
-    after: contextAfter(stripControlChars(after)),
-    truncated,
-  };
-};
 
 /** One annotation as the agent reads it. The quote goes line by line behind `> `, so no selected text can pass for a field of the block. */
 export const formatTextAnnotation = ({ n, intent, comment, quote, source }: ITextAnnotation): string => {

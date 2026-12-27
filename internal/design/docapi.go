@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -1054,40 +1053,6 @@ func (l *Library) DocAddBoard(project, title string, src []byte, tpl *DocTemplat
 	}
 	l.deckSnapshot(runtime, editors, locale.Pick("Board by "+who.Subject+": "+p.Title, "Доска приложения «"+who.Subject+"»: "+p.Title), now)
 	return p, nil
-}
-
-// DocStatus maps a Document API refusal to an HTTP status for a route.
-func DocStatus(err error) int {
-	var de *DocError
-	if !asDocError(err, &de) {
-		return http.StatusInternalServerError
-	}
-	switch de.Code {
-	case DocErrNotFound:
-		return http.StatusNotFound
-	case DocErrChanged, DocErrClaimed, DocErrLocked:
-		return http.StatusConflict
-	case DocErrDynamic:
-		return http.StatusUnprocessableEntity
-	case DocErrInvalid:
-		return http.StatusBadRequest
-	}
-	return http.StatusInternalServerError
-}
-
-func asDocError(err error, target **DocError) bool {
-	for err != nil {
-		if de, ok := err.(*DocError); ok {
-			*target = de
-			return true
-		}
-		u, ok := err.(interface{ Unwrap() error })
-		if !ok {
-			return false
-		}
-		err = u.Unwrap()
-	}
-	return false
 }
 
 // String keeps a node readable in a log.

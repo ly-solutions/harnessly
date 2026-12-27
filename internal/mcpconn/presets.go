@@ -11,6 +11,7 @@ package mcpconn
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -88,12 +89,7 @@ func PresetsFor(srv Server, tools []string) []TriggerPreset {
 	if len(tools) == 0 {
 		return nil
 	}
-	ids := make([]string, 0, len(catalogPresets))
-	for id := range catalogPresets {
-		ids = append(ids, id)
-	}
-	slices.Sort(ids)
-	for _, id := range ids {
+	for _, id := range slices.Sorted(maps.Keys(catalogPresets)) {
 		s := catalogPresets[id]
 		if len(s.Signature) == 0 {
 			continue

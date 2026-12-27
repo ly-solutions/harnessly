@@ -14,16 +14,10 @@ service.yaml
 # How the team ships to the internal main (HRN-1372): its agents read these two.
 AGENTS.md
 CLAUDE.md
-docs/hub/deploy-*.md
-
-# The working plan of the hub's first build (task keys, who owns which file); the public docs are architecture.md and api.md.
-docs/hub/plan.md
+ops
 
 # The deck's PDF e2e drives the machine CLI of the internal deployment and names its hosts and headers.
 web/e2e/deck-share-pdf.spec.ts
-
-# The chart's pixel-parity check drives the internal design board's bundle as the reference and names its paths.
-web/e2e/parity/viz
 
 # Patches only the public tree takes (tools/oss-export.sh applies them); the public line gets their result, not them.
 tools/oss-public

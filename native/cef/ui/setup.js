@@ -22,9 +22,6 @@ const words = {
     "Агент объяснит, зачем ему нужен доступ, и дождётся вашего решения.",
   files: "Файлы",
   filesHint: "Чтение и изменение файлов в папках, которые вы разрешите.",
-  computerUse: "Управление компьютером",
-  computerUseHint:
-    "Просмотр экрана и управление приложениями. macOS может попросить системное разрешение при использовании.",
   browser: "Браузер",
   browserHint: "Работа в общей вкладке браузера в правой панели.",
   configure: "Настроить",
@@ -497,7 +494,7 @@ function showPermissions(workspace) {
   let displayedRequests = "";
   const folders = folderChoices(workspace, refresh);
   folders.toggle.disabled = true;
-  for (const kind of ["files", "computerUse", "browser"]) {
+  for (const kind of ["files", "browser"]) {
     const row = el("li");
     row.dataset.permission = kind;
     const copy = el("div");

@@ -117,7 +117,7 @@ func TestLiveCaseConcurrentPublishAndSpentButton(t *testing.T) {
 	if m, err := s.publishCaseCard(ctx, base, c, in, "", true, false); err != nil || m != nil {
 		t.Fatalf("duplicate produced result %+v %v", m, err)
 	}
-	if _, err = s.CompleteMessageAction(ctx, "u1", old.ID, "ack", "Done"); err != nil {
+	if _, err = s.completeMessageAction(ctx, "u1", old.ID, "ack", "Done", nil); err != nil {
 		t.Fatal(err)
 	}
 	base.PromptContext = `{"eventId":"new"}`
@@ -133,7 +133,7 @@ func TestLiveCaseConcurrentPublishAndSpentButton(t *testing.T) {
 	if prev, err := s.getMessage(ctx, "u1", old.ID); err != nil || !prev.Actions[0].Done || prev.Body != old.Body {
 		t.Fatalf("old action receipt changed: %+v %v", prev, err)
 	}
-	if _, err := s.CompleteMessageAction(ctx, "u1", old.ID, "ack", "stale"); err == nil {
+	if _, err := s.completeMessageAction(ctx, "u1", old.ID, "ack", "stale", nil); err == nil {
 		t.Fatal("retired action accepted")
 	}
 	// A failed acceptance receipt rolls back both the content and the case pointer.
@@ -145,6 +145,23 @@ func TestLiveCaseConcurrentPublishAndSpentButton(t *testing.T) {
 	msgs, err = s.ListMessages(ctx, "u1", 10)
 	if err != nil || len(msgs) != 1 || msgs[0].CaseVersion != 2 {
 		t.Fatalf("failed lease mutated feed %+v %v", msgs, err)
+	}
+}
+
+func TestQuietResolutionRemovesWaitingCard(t *testing.T) {
+	s, _, _, _ := setupDot(t)
+	ctx := context.Background()
+	c := newCase(t, s, "Meeting room")
+	r := WorkerRun{UserID: "u1", WatchItemID: c.ID, TriggerKind: TriggerDelta}
+	if _, err := s.publishCaseCard(ctx, r, c, Message{Body: "Waiting for room number"}, "", true, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.settleCaseCards(ctx, r, []reportCase{{caseID: c.ID, outcome: "resolved"}}, &WorkerReport{Quiet: true}); err != nil {
+		t.Fatal(err)
+	}
+	msgs, err := s.ListMessages(ctx, "u1", 10)
+	if err != nil || len(msgs) != 0 {
+		t.Fatalf("waiting card still visible: %+v %v", msgs, err)
 	}
 }
 
@@ -172,22 +189,5 @@ func TestLiveCasePreservesVerifiedWatcherEvidence(t *testing.T) {
 	candidate, err := s.ScopedRecoveryCandidate(ctx, r.UserID, r.ID)
 	if err != nil || candidate == nil || candidate.Evidence != "card:"+m.ID {
 		t.Fatalf("original proof lost: %+v %v", candidate, err)
-	}
-}
-
-func TestQuietResolutionRemovesWaitingCard(t *testing.T) {
-	s, _, _, _ := setupDot(t)
-	ctx := context.Background()
-	c := newCase(t, s, "Meeting room")
-	r := WorkerRun{UserID: "u1", WatchItemID: c.ID, TriggerKind: TriggerDelta}
-	if _, err := s.publishCaseCard(ctx, r, c, Message{Body: "Waiting for room number"}, "", true, false); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.settleCaseCards(ctx, r, []reportCase{{caseID: c.ID, outcome: "resolved"}}, &WorkerReport{Quiet: true}); err != nil {
-		t.Fatal(err)
-	}
-	msgs, err := s.ListMessages(ctx, "u1", 10)
-	if err != nil || len(msgs) != 0 {
-		t.Fatalf("waiting card still visible: %+v %v", msgs, err)
 	}
 }

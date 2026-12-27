@@ -2,7 +2,7 @@
 // they came from), «Add to video», and the final render on a rented GPU — a plan with its price first, a render only after the
 // person confirms it. The GPU is never rented by anything but the button in the plan.
 import { useState } from 'react';
-import { t } from '@/next/i18n';
+import { locale, t } from '@/next/i18n';
 import Icon from '@/next/ui/icon';
 import { goTo, ROUTE } from '@/next/routes/routes';
 import type { MachineId } from '@/next/protocol/v2';
@@ -198,7 +198,7 @@ const Clips = ({
           </p>
           <p className="hx-scene3d__price">
             {t('next.scene3d.finalPrice', {
-              rub: Math.round(plan.estimateRub).toLocaleString(),
+              rub: Math.round(plan.estimateRub).toLocaleString(locale()),
               hours: plan.hours.toFixed(1),
             })}
           </p>
@@ -206,7 +206,7 @@ const Clips = ({
           {plan.dry && <pre className="hx-scene3d__error">{plan.dry}</pre>}
           <label className="hx-scene3d__agree">
             <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} />
-            {t('next.scene3d.finalAgree', { rub: Math.round(plan.estimateRub).toLocaleString() })}
+            {t('next.scene3d.finalAgree', { rub: Math.round(plan.estimateRub).toLocaleString(locale()) })}
           </label>
           <div className="hx-scene3d__composerRow">
             <button

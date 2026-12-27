@@ -185,7 +185,6 @@
   "next.reviewApp.ai.formatAll": "Answer with this block only (JSON): points — {who, why} per participant, sum — the conclusion, replies — common answer variants.",
   "next.reviewApp.githubDown": "GitHub did not answer — the lists hold GitLab only.",
   "next.reviewApp.githubDenied": "GitHub refused the token — check the GitHub connection.",
-  "next.reviewApp.collapse": "Fold back to the chat",
   "next.reviewApp.openFull": "Expand to the whole window",
   "next.reviewApp.workTitle": "Chat work"
 }

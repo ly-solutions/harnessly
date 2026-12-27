@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MessagePictures, namedIn, NamedPictures, withoutPaths } from '@/next/features/chat/pictures';
 import UserMessage from '@/next/features/chat/user-message';
@@ -48,7 +48,7 @@ describe('pictures a message names', () => {
     expect(withoutPaths(`1. Было ${SHOT}\n2. Стало`, LISTED)).toBe('1. Было\n2. Стало');
   });
 
-  it('shows a card under the agent text, and a picture that does not load leaves none', () => {
+  it('keeps a failed picture in place and retries the original URL', () => {
     render(
       <MessagePictures.Provider value={{ pictures: LISTED, srcOf }}>
         <NamedPictures text={`Готово.\n\nСкриншот: ${SHOT}`} />
@@ -58,7 +58,27 @@ describe('pictures a message names', () => {
     expect(img.getAttribute('src')).toBe('/shot?id=p2');
     expect(img.getAttribute('loading')).toBe('lazy');
     fireEvent.error(img);
-    expect(document.querySelector('.hx-pic')).toBeNull();
+    const retry = document.querySelector('.hx-pic[data-state="broken"]')!;
+    fireEvent.click(retry);
+    expect(document.querySelector('.hx-pic__img')?.getAttribute('src')).toBe('/shot?id=p2');
+  });
+
+  it('retries a transient read twice without a loop', () => {
+    vi.useFakeTimers();
+    try {
+      render(
+        <MessagePictures.Provider value={{ pictures: LISTED, srcOf }}>
+          <NamedPictures text={SHOT} />
+        </MessagePictures.Provider>,
+      );
+      for (let i = 0; i < 3; i++) {
+        fireEvent.error(document.querySelector('.hx-pic__img')!);
+        act(() => vi.advanceTimersByTime(6000));
+      }
+      expect(document.querySelector('.hx-pic[data-state="broken"]')).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('shows the person’s pasted picture instead of its path, and opens it full size', () => {

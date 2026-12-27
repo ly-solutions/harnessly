@@ -504,10 +504,3 @@
     opacity: 0.4;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .hx-asst-live__dots,
-  .hx-asst-chat__dot,
-  .hx-asst-event__detail {
-    animation: none !important;
-  }
-}

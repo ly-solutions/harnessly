@@ -2,12 +2,13 @@ package antigravity
 
 import (
 	"errors"
-	"github.com/ly-solutions/harnessly/internal/agents"
-	"github.com/ly-solutions/harnessly/internal/proc"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/ly-solutions/harnessly/internal/agents"
+	"github.com/ly-solutions/harnessly/internal/proc"
 )
 
 var versionedBinary = regexp.MustCompile(`^agy[0-9]+\.[0-9]+\.[0-9]+$`)

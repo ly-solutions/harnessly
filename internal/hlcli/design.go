@@ -551,6 +551,9 @@ func (c *cli) hook(args []string) error {
 	if len(args) == 3 && args[0] == "read-guard" && args[1] == "--agent" && args[2] == "antigravity" {
 		return c.readGuardAntigravity()
 	}
+	if len(args) == 1 && args[0] == "desktop-context" {
+		return c.desktopContext()
+	}
 	if len(args) == 1 && args[0] == "voice-guard" {
 		return c.voiceGuard(false)
 	}
@@ -570,7 +573,7 @@ func (c *cli) hook(args []string) error {
 		return nil
 	}
 	if len(args) != 1 || (args[0] != "design-guard" && args[0] != "design-release") {
-		return usageErr("hook status <event>|design-guard|design-release|design-work|design-verify|voice-guard [--agent codex]|read-guard [--agent antigravity]|app-guard --policy <file> [--agent codex]|app-context --policy <file>|app-context --live|app-validate --policy <file> --event PostToolUse|Stop")
+		return usageErr("hook status <event>|design-guard|design-release|design-work|design-verify|desktop-context|voice-guard [--agent codex]|read-guard [--agent antigravity]|app-guard --policy <file> [--agent codex]|app-context --policy <file>|app-context --live|app-validate --policy <file> --event PostToolUse|Stop")
 	}
 	if args[0] == "design-release" {
 		c.releaseLeases()

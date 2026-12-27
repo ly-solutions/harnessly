@@ -11,6 +11,7 @@ import { downloadHref, saveFrom } from '@/next/features/pane/download';
 import { inTab, previewUrl } from '@/next/features/pane/delivered';
 import { addQuote } from '@/next/stores/quotes';
 import { isChatPlace } from '@/next/features/pane/place';
+import { writeClipboard } from '@/next/core/clipboard';
 
 export interface IFileMenuProps {
   trigger: ReactElement;
@@ -49,7 +50,7 @@ const FileMenu = ({
   const actions = useMenuActions();
   const folder = kind === 'directory';
   const copy = () =>
-    void navigator.clipboard.writeText(abs).then(
+    void writeClipboard(abs).then(
       () => toast(t('next.fileMenu.copied'), { tone: 'success' }),
       () => toast(t('next.fileMenu.copyFailed'), { tone: 'error' }),
     );

@@ -97,7 +97,7 @@ func TestTranscriptRoutesThroughTheGate(t *testing.T) {
 			t.Fatal("snapshots taken without the core")
 		}
 	}
-	for _, p := range []string{platformAPI + "/sources", "/agents" + platformAPI + "/sources//", "/api/timeline/message-counts/", platformAPI + "/stats"} {
+	for _, p := range []string{platformAPI + "/sources", "/agents" + platformAPI + "/sources//", platformAPI + "/stats"} {
 		r := httptest.NewRequest("GET", p, nil)
 		taken := false
 		for _, rt := range routes {
@@ -105,11 +105,6 @@ func TestTranscriptRoutesThroughTheGate(t *testing.T) {
 		}
 		if !taken {
 			t.Fatalf("%s is not taken", p)
-		}
-	}
-	for _, rt := range routes {
-		if rt.Match(httptest.NewRequest("GET", "/api/stats/daily-report/cache", nil)) {
-			t.Fatal("the dead daily report cache route is taken")
 		}
 	}
 	session := filepath.Join(home, ".claude", "projects", "-srv", "s.jsonl")
@@ -127,10 +122,6 @@ func TestTranscriptRoutesThroughTheGate(t *testing.T) {
 		!strings.Contains(body, `"url":"https://example.org/x"`) || !strings.Contains(body, `"workPaths":["/srv/a.go"]`) {
 		t.Fatalf("sources %d %s", code, body)
 	}
-	if code, body := transcriptGet(t, srv, "/api/timeline/message-counts?jsonlPath="+session, map[string]string{"x-cli-token": "tok"}); code != 200 ||
-		body != `{"userCount":0,"assistantCount":1,"toolCount":1,"toolBreakdown":{"Read":1}}` {
-		t.Fatalf("message counts %d %s", code, body)
-	}
 	if code, body := transcriptGet(t, srv, platformAPI+"/shares", ses); code != 200 || body != `{"enabled":false,"shares":[]}` {
 		t.Fatalf("shares %d %s", code, body)
 	}
@@ -142,13 +133,6 @@ func TestTranscriptRoutesThroughTheGate(t *testing.T) {
 	}
 	if code, _ := transcriptGet(t, srv, platformAPI+"/share-read/"+strings.Repeat("a", 43), nil); code != 401 {
 		t.Fatalf("share read without a token %d", code)
-	}
-	if code, body := transcriptGet(t, srv, "/agents/api/stats/cache-status/", map[string]string{"x-cli-token": "tok"}); code != 200 ||
-		body != `{"exists":false,"fileCount":1}` {
-		t.Fatalf("stats cache status %d %s", code, body)
-	}
-	if code, _ := transcriptGet(t, srv, "/api/stats/overview", nil); code != 401 {
-		t.Fatalf("stats overview without a session %d", code)
 	}
 	if code, body := transcriptGet(t, srv, platformAPI+"/stats?shape=report&wait=0", map[string]string{"x-cli-token": "tok"}); code != 403 {
 		t.Fatalf("stats with the cli-token %d %s", code, body)

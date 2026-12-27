@@ -14,6 +14,7 @@ import (
 	"errors"
 	"math"
 	"regexp"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -81,7 +82,9 @@ func str(raw json.RawMessage) (string, bool) {
 
 func num(raw json.RawMessage) (int64, bool) {
 	var f float64
-	if raw == nil || json.Unmarshal(raw, &f) != nil {
+	// Unmarshalling JSON null into a float succeeds with zero. A live turn's
+	// endedAt:null must remain SQL NULL so that its step counts can advance.
+	if raw == nil || bytes.Equal(raw, []byte("null")) || json.Unmarshal(raw, &f) != nil {
 		return 0, false
 	}
 	return int64(f), true
@@ -318,7 +321,7 @@ func applyConvEvent(ctx context.Context, q store.Q, o Owner, conv, kind string, 
 	case "turn_started", "turn_finished", "turn_failed":
 		return storeTurn(ctx, q, o, conv, e["turn"])
 	case "step", "entry_update", "compaction":
-		if err := storeEntry(ctx, q, o, conv, e["entry"]); err != nil {
+		if err := storeEntries(ctx, q, o, conv, e["entry"]); err != nil {
 			return err
 		}
 		counts, _ := object(e["counts"])
@@ -338,7 +341,7 @@ func applyConvEvent(ctx context.Context, q store.Q, o Owner, conv, kind string, 
 				return err
 			}
 		}
-		return storeEntry(ctx, q, o, conv, e["entry"])
+		return storeEntries(ctx, q, o, conv, e["entry"])
 	case "feed_reset":
 		var turns, entries []json.RawMessage
 		_ = json.Unmarshal(e["turns"], &turns)
@@ -348,10 +351,8 @@ func applyConvEvent(ctx context.Context, q store.Q, o Owner, conv, kind string, 
 				return err
 			}
 		}
-		for _, x := range entries {
-			if err := storeEntry(ctx, q, o, conv, x); err != nil {
-				return err
-			}
+		if err := storeEntries(ctx, q, o, conv, entries...); err != nil {
+			return err
 		}
 		if live {
 			if err := leaveTurns(ctx, q, o, conv, turns); err != nil {
@@ -417,15 +418,17 @@ func storeTurn(ctx context.Context, q store.Q, o Owner, conv string, raw json.Ra
 	if id == "" || !okS || status == "" {
 		return nil
 	}
-	same, err := sameTurn(ctx, q, o, conv, id, started, nullNum(t["endedAt"]), status, raw)
+	ended := nullNum(t["endedAt"])
+	same, err := sameTurn(ctx, q, o, conv, id, started, ended, status, raw)
 	if err != nil || same {
 		return err
 	}
 	_, err = q.Exec(ctx, `INSERT INTO history_turns (machine_id, conv_id, turn_id, started_ms, ended_ms, status, body) VALUES (?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (machine_id, conv_id, turn_id) DO UPDATE SET started_ms = excluded.started_ms, ended_ms = excluded.ended_ms,
 			status = excluded.status, body = excluded.body, left_after = NULL
-		WHERE history_turns.ended_ms IS NULL OR excluded.ended_ms IS NOT NULL`,
-		o.MachineID, conv, id, started, nullNum(t["endedAt"]), status, string(raw))
+		WHERE history_turns.ended_ms IS NULL OR excluded.ended_ms IS NOT NULL
+			OR (history_turns.ended_ms = 0 AND history_turns.status = 'live')`,
+		o.MachineID, conv, id, started, ended, status, string(raw))
 	return err
 }
 
@@ -465,46 +468,136 @@ func sameTurn(ctx context.Context, q store.Q, o Owner, conv, id string, started 
 		return false, err
 	}
 	at, isEnded := ended.(int64)
-	if haveEnded.Valid && !isEnded {
+	// Older hubs stored zero for endedAt:null. Only live rows can be repaired by a live replay.
+	if haveEnded.Valid && !isEnded && !(haveEnded.Int64 == 0 && haveStatus == "live") {
 		return true, nil
 	}
 	return left == nil && haveStarted == started && haveEnded == sql.NullInt64{Int64: at, Valid: isEnded} && haveStatus == status &&
 		sameJSON(json.RawMessage(body), raw), nil
 }
 
-// storeEntry upserts an entry by its stable id, keeping the higher revision.
-func storeEntry(ctx context.Context, q store.Q, o Owner, conv string, raw json.RawMessage) error {
-	x, ok := object(raw)
-	if !ok {
-		return nil
-	}
-	id, _ := str(x["id"])
-	at, okA := num(x["at"])
-	kind, _ := str(x["t"])
-	if id == "" || !okA || kind == "" {
-		return nil
-	}
-	var turn any
-	if t, ok := str(x["turnId"]); ok {
-		turn = t
-	}
-	rev, _ := num(x["rev"])
-	raw = keepLonger(ctx, q, o, conv, id, rev, x, raw)
-	turnID, _ := turn.(string)
-	var one int
-	switch err := q.QueryRow(ctx, `SELECT 1 FROM history_entries WHERE machine_id = ? AND conv_id = ? AND entry_id = ?
-		AND (rev > ? OR (rev = ? AND at_ms = ? AND kind = ? AND COALESCE(turn_id, '') = ? AND body = ?))`,
-		o.MachineID, conv, id, rev, rev, at, kind, turnID, string(raw)).Scan(&one); {
-	case err == nil:
-		return nil // stored already, or a later revision is (see sameJSON)
-	case !errors.Is(err, sql.ErrNoRows):
+type entryWrite struct {
+	id, kind, body string
+	turn           *string
+	at, rev        int64
+}
+
+// storeEntries applies a page in wire order. Each batch has distinct ids: a second copy
+// must see the first one's revision and any longer tool output. Bound both the argument
+// count (9 per insert) and the body bytes, letting a single large attachment stand alone.
+func storeEntries(ctx context.Context, q store.Q, o Owner, conv string, entries ...json.RawMessage) error {
+	const maxRows, maxBytes = 100, 256 << 10
+	batch := make([]entryWrite, 0, min(len(entries), maxRows))
+	seen := make(map[string]bool, cap(batch))
+	size := 0
+	flush := func() error {
+		err := writeEntries(ctx, q, o, conv, batch)
+		clear(seen)
+		clear(batch)
+		batch, size = batch[:0], 0
 		return err
 	}
-	_, err := q.Exec(ctx, `INSERT INTO history_entries (machine_id, conv_id, entry_id, turn_id, at_ms, rev, kind, ord, body) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+	for _, raw := range entries {
+		x, ok := object(raw)
+		if !ok {
+			continue
+		}
+		id, _ := str(x["id"])
+		at, okA := num(x["at"])
+		kind, _ := str(x["t"])
+		if id == "" || !okA || kind == "" {
+			continue
+		}
+		if seen[id] || len(batch) == maxRows {
+			if err := flush(); err != nil {
+				return err
+			}
+		}
+		rev, _ := num(x["rev"])
+		raw, err := keepLonger(ctx, q, o, conv, id, rev, x, raw)
+		if err != nil {
+			return err
+		}
+		// keepLonger may have restored a much larger body than the one on the wire.
+		if len(batch) != 0 && size+len(raw) > maxBytes {
+			if err := flush(); err != nil {
+				return err
+			}
+		}
+		e := entryWrite{id: id, kind: kind, at: at, rev: rev, body: string(raw)}
+		if turn, ok := str(x["turnId"]); ok {
+			e.turn = &turn
+		}
+		batch = append(batch, e)
+		seen[id] = true
+		size += len(raw)
+	}
+	return flush()
+}
+
+// writeEntries compares bodies in the database, so even a replay of a page with
+// pictures sends only ids back. Keep the read separate from the upsert (see sameJSON).
+func writeEntries(ctx context.Context, q store.Q, o Owner, conv string, batch []entryWrite) error {
+	if len(batch) == 0 {
+		return nil
+	}
+	if len(batch) == 1 {
+		// The common live step needs only a point lookup.
+		e := batch[0]
+		var one int
+		err := q.QueryRow(ctx, `SELECT 1 FROM history_entries WHERE machine_id = ? AND conv_id = ? AND entry_id = ?
+			AND (rev > ? OR (rev = ? AND at_ms = ? AND kind = ? AND COALESCE(turn_id, '') = COALESCE(?, '') AND body = ?))`,
+			o.MachineID, conv, e.id, e.rev, e.rev, e.at, e.kind, e.turn, e.body).Scan(&one)
+		if err == nil {
+			return nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+	} else {
+		// Cast numbers explicitly: a VALUES column of untyped parameters is text on Postgres.
+		const row = `(?, CAST(? AS BIGINT), CAST(? AS BIGINT), ?, ?, ?),`
+		args := make([]any, 0, len(batch)*6+2)
+		for _, e := range batch {
+			args = append(args, e.id, e.rev, e.at, e.kind, e.turn, e.body)
+		}
+		rows, err := q.Query(ctx, `WITH incoming (id, rev, at_ms, kind, turn_id, body) AS (VALUES `+
+			strings.TrimSuffix(strings.Repeat(row, len(batch)), ",")+`)
+			SELECT i.id FROM incoming i WHERE EXISTS (
+				SELECT 1 FROM history_entries h WHERE h.machine_id = ? AND h.conv_id = ? AND h.entry_id = i.id
+				AND (h.rev > i.rev OR (h.rev = i.rev AND h.at_ms = i.at_ms AND h.kind = i.kind
+					AND COALESCE(h.turn_id, '') = COALESCE(i.turn_id, '') AND h.body = i.body)))`,
+			append(args, o.MachineID, conv)...)
+		if err != nil {
+			return err
+		}
+		skip := make(map[string]bool, len(batch))
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				rows.Close()
+				return err
+			}
+			skip[id] = true
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		batch = slices.DeleteFunc(batch, func(e entryWrite) bool { return skip[e.id] })
+		if len(batch) == 0 {
+			return nil
+		}
+	}
+	args := make([]any, 0, len(batch)*9)
+	for _, e := range batch {
+		args = append(args, o.MachineID, conv, e.id, e.turn, e.at, e.rev, e.kind, nextOrd(), e.body)
+	}
+	const row = `(?, ?, ?, ?, ?, ?, ?, ?, ?),`
+	_, err := q.Exec(ctx, `INSERT INTO history_entries (machine_id, conv_id, entry_id, turn_id, at_ms, rev, kind, ord, body) VALUES `+
+		strings.TrimSuffix(strings.Repeat(row, len(batch)), ",")+`
 		ON CONFLICT (machine_id, conv_id, entry_id) DO UPDATE SET turn_id = excluded.turn_id, at_ms = excluded.at_ms, rev = excluded.rev,
 			kind = excluded.kind, body = excluded.body
-		WHERE history_entries.rev <= excluded.rev`,
-		o.MachineID, conv, id, turn, at, rev, kind, nextOrd(), string(raw))
+		WHERE history_entries.rev <= excluded.rev`, args...)
 	return err
 }
 
@@ -513,8 +606,11 @@ func bumpCounts(ctx context.Context, q store.Q, o Owner, conv, turn string, tool
 	var body string
 	err := q.QueryRow(ctx, `SELECT body FROM history_turns WHERE machine_id = ? AND conv_id = ? AND turn_id = ? AND ended_ms IS NULL`,
 		o.MachineID, conv, turn).Scan(&body)
-	if err != nil {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil // no running turn of that id: nothing to follow
+	}
+	if err != nil {
+		return err
 	}
 	t, ok := object(json.RawMessage(body))
 	if !ok {

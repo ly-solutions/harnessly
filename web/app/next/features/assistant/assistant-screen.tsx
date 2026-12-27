@@ -25,6 +25,7 @@ import { goTo, ROUTE } from '@/next/routes/routes';
 import { conversationsByActivity } from '@/next/stores/conversations';
 import Icon from '@/next/ui/icon';
 import '@/next/styles/assistant.css';
+import { toast } from '@/next/ui/toast';
 
 interface IScreenProps {
   machine: MachineId;
@@ -99,11 +100,11 @@ const AssistantScreen = ({ machine, onOpenDrawer, voice: own = null }: IScreenPr
       const folder = startFolder([...conversationsByActivity()], machine) ?? '';
       const handle = createConversation(machine, { where: { cwd: folder }, provider: 'claude', model: null });
       const conv = await handle.conversation;
-      if (!conv) return;
+      if (!conv) throw new Error('no chat');
       await followChat(machine, conv, t('next.assistant.untitled'));
       await setFocus(machine, conv);
     } catch {
-      /* the bar stays as it was; the person can try again */
+      toast(t('next.assistant.newChatFailed'), { tone: 'error' });
     } finally {
       setBusy(false);
     }

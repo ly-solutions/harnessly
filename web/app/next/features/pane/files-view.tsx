@@ -30,7 +30,7 @@ import Icon from '@/next/ui/icon';
 import PaneHead, { Crumbs } from '@/next/features/pane/pane-head';
 import { crumbsOf, MACHINE, trimmed } from '@/next/features/pane/crumbs';
 import type { DirListing, FileContent } from '@/next/protocol/v2';
-import { t } from '@/next/i18n';
+import { plural, t } from '@/next/i18n';
 import LoadFailed from '@/next/ui/load-failed';
 import Swap from '@/next/ui/swap';
 import { usePresence } from '@/next/ui/presence';
@@ -746,7 +746,7 @@ const FilesView = ({
               <span className="hx-disk__count">
                 {bar.value.size === 0
                   ? t('next.files.pickHint')
-                  : t('next.files.picked', { n: bar.value.size })}
+                  : plural(bar.value.size, 'next.files.picked')}
               </span>
               <span className="hx-spacer" />
               <Button size="sm" variant="ghost" onClick={() => setPicked(null)}>

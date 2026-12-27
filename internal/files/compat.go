@@ -479,8 +479,7 @@ func trimSpace(s string) string { return strings.TrimFunc(s, isSpace) }
 
 // jsSpaceClass and jsDotClass are \s and . of the old runtime's patterns, for Go regular expressions.
 const (
-	jsSpaceClass = `[\t\n\v\f\r \x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}]`
-	jsDotClass   = `[^\n\r\x{2028}\x{2029}]`
+	jsDotClass = `[^\n\r\x{2028}\x{2029}]`
 )
 
 // asciiFold turns the letters of a pattern into [xX] classes: case-insensitive for ASCII only, as the old patterns

@@ -58,7 +58,6 @@ export const offerLayout = (conv: string): (() => void) => {
 
 export const setLayoutSlot = (conv: string, slot: HTMLElement | null) => put(conv, { slot });
 export const setLayoutPart = (conv: string, part: TLayoutPart) => put(conv, { part });
-export const setLayoutBadge = (conv: string, badge: number) => put(conv, { badge });
 export const setPaneShows = (conv: string, shows: TPaneShows) => put(conv, { shows });
 
 /** «Макет» was put in front for this showing of the design. */

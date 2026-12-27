@@ -2,12 +2,13 @@ package dot
 
 import (
 	"encoding/json"
-	"github.com/ly-solutions/harnessly/internal/hub/store"
-	"github.com/ly-solutions/harnessly/internal/hubproto"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ly-solutions/harnessly/internal/hub/store"
+	"github.com/ly-solutions/harnessly/internal/hubproto"
 )
 
 func TestReadRoutesPreserveConfiguredAccountsAndTextOnlySorting(t *testing.T) {

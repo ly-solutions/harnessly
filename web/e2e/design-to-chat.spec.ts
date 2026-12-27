@@ -31,7 +31,7 @@ const newChat = async (page: Page, text: string): Promise<string> => {
   await page.goto(`${rt.url}/`);
   await page.locator('.hx-composer__input').fill(text);
   await page.locator('.hx-composer__input').press('Enter');
-  await expect(page).toHaveURL(/\/c\/[^/?]+$/);
+  await expect(page).toHaveURL(/\/c\/tab-[^/?]+$/);
   return decodeURIComponent(new URL(page.url()).pathname.split('/').pop() ?? '');
 };
 
@@ -51,8 +51,8 @@ test("«К чату» stays the chat's view after another chat and a reload", as
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        title: 'alpha landing',
-        brief: 'alpha landing',
+        title: 'Alpha landing',
+        brief: 'Alpha landing',
         kind: 'site',
         provider: 'claude',
         model: null,
@@ -65,7 +65,7 @@ test("«К чату» stays the chat's view after another chat and a reload", as
   expect(made.conv).toMatch(/^tab-/);
   const a = made.conv ?? '';
   const design = made.id ?? '';
-  const b = await newChat(page, 'beta chat');
+  const b = await newChat(page, 'Beta chat');
   // The app's addresses stand under the workspace's base.
   const base = page.url().replace(/\/c\/[^/]+$/, '');
 
@@ -77,8 +77,11 @@ test("«К чату» stays the chat's view after another chat and a reload", as
   await page.goto(`${base}/designly/${design}?chat=${a}&edit=1`);
   await expect(chatMenu).toBeVisible({ timeout: 30_000 });
   // The head names the chat, with no switch of the design's chats (the sidebar and ⌘K switch them).
-  await expect(page.locator('.hx-site__chat-title')).toHaveText('alpha landing');
-  await expect(page.locator('.hx-chatswitch')).toHaveCount(0);
+  await expect(page.locator('.hx-site__chat-title')).toHaveText('Alpha landing');
+  // The agent's terminal slot must be out of the grid before the lazy terminal is first opened.
+  await expect(page.locator('.hx-site > .hx-site__term').first()).toHaveCSS('position', 'absolute');
+  const app = page.locator('.hx-app');
+  await expect(app).toHaveAttribute('data-side', 'open');
   await shot(page, '1-a-design');
 
   // «К чату» in A: the plain chat.
@@ -90,14 +93,32 @@ test("«К чату» stays the chat's view after another chat and a reload", as
   await expect(page.locator('.hx-sidebar')).toBeVisible();
   await page.waitForTimeout(1000);
   await shot(page, '2-a-chat');
+  await page.locator('.hx-header__tools').click();
+  await expect(page.locator('.hx-stage')).toHaveAttribute('data-pane', 'true');
+  await expect(app).toHaveAttribute('data-side', 'open');
+  await page.locator('.hx-brand__close').click();
+  await page.mouse.move(700, 400);
+  await expect(app).toHaveAttribute('data-side', 'closed');
+  await page.locator('.hx-sidebar').hover({ position: { x: 20, y: 200 } });
+  await expect(app).toHaveAttribute('data-peek', 'open');
+  await expect(page.locator('.hx-brand__close')).toHaveAccessibleName('Pin sidebar open');
 
   // B from the sidebar: B keeps its own view, the design.
-  await page.locator('.hx-sidebar__list').getByText('beta chat').first().click();
+  await page.locator('.hx-sidebar__list').getByText('Beta chat').first().click();
   await expect(page).toHaveURL(new RegExp(`/designly/${design}\\?.*chat=${b}`));
   await expect(chatMenu).toBeVisible({ timeout: 30_000 });
+  await page.mouse.move(700, 400);
+  await expect(app).not.toHaveAttribute('data-peek', /.+/);
+  await expect(app).toHaveAttribute('data-side', 'closed');
+  await page.locator('.hx-sidebar').hover({ position: { x: 20, y: 200 } });
+  await expect(app).toHaveAttribute('data-peek', 'open');
+  await page.locator('.hx-brand__close').click();
+  await page.mouse.move(700, 400);
+  await expect(app).not.toHaveAttribute('data-peek', /.+/);
+  await expect(app).toHaveAttribute('data-side', 'open');
   await shot(page, '3-b-design');
 
-  // Back to A, from the sidebar of the start page (the design's rail folds it): still the plain chat.
+  // Back to A, from the sidebar of the start page: still the plain chat.
   await page
     .locator('.hx-nav__item')
     .filter({ has: page.locator('[data-i="square-pen"]') })
@@ -107,10 +128,12 @@ test("«К чату» stays the chat's view after another chat and a reload", as
   await page.waitForTimeout(800);
   await shot(page, '3b-home');
   // The chats' list (Sinopia Studio's folded group names the design too).
-  await page.locator('.hx-sidebar__list').getByText('alpha landing').first().click();
+  await page.locator('.hx-sidebar__list').getByText('Alpha landing').first().click();
   await expect(page).toHaveURL(new RegExp(`/c/${a}$`));
   await page.waitForTimeout(1500);
   await expect(page).toHaveURL(new RegExp(`/c/${a}$`));
+  await expect(page.locator('.hx-stage')).toHaveAttribute('data-pane', 'true');
+  await expect(app).toHaveAttribute('data-side', 'open');
   await shot(page, '4-a-back');
 
   // And after a reload.
@@ -122,10 +145,10 @@ test("«К чату» stays the chat's view after another chat and a reload", as
 
   // B's tab, the design edited with its chat, is named by the chat, not by the design.
   const strip = page.locator('.hx-gtabs__list');
-  await page.locator('.hx-sidebar__list').getByText('beta chat').first().click();
+  await page.locator('.hx-sidebar__list').getByText('Beta chat').first().click();
   await expect(page).toHaveURL(new RegExp(`/designly/${design}\\?.*chat=${b}`));
   const bTab = strip.locator('.hx-gtab[aria-selected="true"] .hx-gtab__name');
-  await expect(bTab).toHaveText('beta chat');
+  await expect(bTab).toHaveText('Beta chat');
   await shot(page, '6-b-tab');
   // A rename of the chat renames its tab.
   await page
@@ -134,7 +157,7 @@ test("«К чату» stays the chat's view after another chat and a reload", as
     .first()
     .click();
   await expect(page.locator('.hx-hello')).toBeVisible();
-  const row = page.locator('.hx-sidebar__list .hx-item', { hasText: 'beta chat' }).first();
+  const row = page.locator('.hx-sidebar__list .hx-item', { hasText: 'Beta chat' }).first();
   await row.hover();
   await row.locator('.hx-item__menu').first().click();
   await page.getByText('Rename', { exact: true }).first().click();
@@ -148,7 +171,6 @@ test("«К чату» stays the chat's view after another chat and a reload", as
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`${base}/designly/${design}?chat=${b}&edit=1`);
   await page.waitForTimeout(2500);
-  await expect(page.locator('.hx-chatswitch')).toHaveCount(0);
   await shot(page, '8-phone');
   await page.close();
 });

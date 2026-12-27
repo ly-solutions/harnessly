@@ -30,6 +30,7 @@ import {
   tabs,
   tabsSnapshot,
   TABS_KEY,
+  useTabState,
   useTabTitle,
   WINDOW_KEY,
   withWindow,
@@ -204,6 +205,15 @@ describe('tabs: reorder and switch', () => {
 });
 
 describe('tabs: restore', () => {
+  it('restores chat tabs beyond the recent page limit, including the active chat', () => {
+    const open = state(
+      '/c/first',
+      '/designly/board?chat=second&edit=1',
+      ...Array.from({ length: 41 }, (_, i) => '/c/chat-' + i),
+    );
+    expect(parseSaved(serialize(open))).toEqual(open);
+  });
+
   const saved = activateTab(state('/c/tab-a', '/designly/afisha'), 't2');
 
   it('keeps the kept tabs when the address is the active one', () => {
@@ -375,6 +385,21 @@ describe('tabs: persist', () => {
       expect(paths(tabsSnapshot())).toEqual([HOME_PATH]);
     });
 
+    it('a delayed view write stays on its original tab and is ignored after it closes', () => {
+      startTabs('/c/tab-a', true);
+      const a = tabsSnapshot().active;
+      const { result, unmount } = renderHook(() => useTabState('selection', ''));
+      const save = result.current[1];
+      act(() => tabs.open('/c/tab-b'));
+      act(() => save('a'));
+      expect(tabsSnapshot().tabs[0].view).toEqual({ selection: 'a' });
+      expect(activeTab(tabsSnapshot()).view).toBeNull();
+      act(() => tabs.close(a));
+      act(() => save('late'));
+      expect(activeTab(tabsSnapshot()).view).toBeNull();
+      unmount();
+    });
+
     it('names the tab that takes the path after the title came', () => {
       startTabs(HOME_PATH, true);
       const { unmount } = renderHook(() => useTabTitle('/designly/afisha', 'Афиша'));
@@ -407,6 +432,28 @@ describe('tabs: two windows', () => {
       '/a?here=1',
       '/b',
     ]);
+  });
+
+  it('shares an active chat rename without adopting a different place or losing local state', () => {
+    const base = patchTab(state('/c/tab-a', '/c/tab-b'), 't1', { title: 'Old' });
+    const mine = patchTab(base, 't1', { scroll: { '.feed': 40 } });
+    const renamed = patchTab(base, 't1', { title: 'New' });
+    expect(activeTab(mergeTabs(mine, base, renamed))).toMatchObject({
+      title: 'New',
+      path: '/c/tab-a',
+      scroll: { '.feed': 40 },
+    });
+    const moved = patchTab(renamed, 't1', { path: '/c/tab-c' });
+    expect(activeTab(mergeTabs(mine, base, moved))).toMatchObject({ title: 'Old', path: '/c/tab-a' });
+  });
+
+  it('keeps an unwritten background rename across an unrelated remote write', () => {
+    const base = patchTab(state('/c/tab-a', '/c/tab-b'), 't2', { title: 'Old' });
+    const mine = patchTab(base, 't2', { title: 'New' });
+    const theirs = openTab(base, '/settings', { id: 't3', at: 'end' });
+    const merged = mergeTabs(mine, base, theirs);
+    expect(merged.tabs[1].title).toBe('New');
+    expect(merged.tabs[2].path).toBe('/settings');
   });
 
   it('a write that says nothing new leaves the list as it is', () => {

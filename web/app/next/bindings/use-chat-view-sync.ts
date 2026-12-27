@@ -46,10 +46,6 @@ export const useChatViewSync = (route: TRoute) => {
   });
 
   useEffect(() => {
-    syncOne(record);
-  }, [record, conv]);
-
-  useEffect(() => {
     for (const c of conversationsStore.values()) syncOne(c);
     return conversationsStore.subscribeAll((changed) => {
       for (const id of changed) syncOne(conversationsStore.get(id));
@@ -72,13 +68,20 @@ export const useChatViewSync = (route: TRoute) => {
       sent.current.set(conv, signature);
       const at = Date.now();
       noteSeenAt(conv, at);
-      void setConversationView(machine, conv, { ...view, at });
+      void setConversationView(machine, conv, { ...view, at }).done.then((st) => {
+        // Not taken: the next tick sends it again, unless something newer went meanwhile.
+        if (st.k === 'failed' && st.failure.r !== 'refused' && sent.current.get(conv) === signature)
+          sent.current.set(conv, '');
+      });
     };
     const timer = window.setInterval(send, EXPORT_MS);
     window.addEventListener('pagehide', send);
     return () => {
       window.clearInterval(timer);
       window.removeEventListener('pagehide', send);
+      // A quick tab switch can precede the first export tick. Record the outgoing pane before the
+      // next screen imports a delayed view for this now-background chat. Never write after sign-out.
+      if (chatPanes.changedHere(conv) && conversationsStore.get(conv)?.machineId === machine) send();
     };
   }, [conv, machine]);
 };

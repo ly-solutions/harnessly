@@ -19,13 +19,11 @@ func asData(v any) any {
 }
 
 // testdata/ts-golden.json: the previous runtime's own parser and footer rules run under node on generated transcripts.
-// TS_GOLDEN points the test at a larger set made the same way.
 func TestMatchesTheOldRuntime(t *testing.T) {
-	path := os.Getenv("TS_GOLDEN")
-	if path == "" {
-		path = "testdata/ts-golden.json"
-	}
-	raw, err := os.ReadFile(path)
+	local := time.Local
+	time.Local = time.UTC // a time with no zone was read in the recording machine's, which was UTC
+	t.Cleanup(func() { time.Local = local })
+	raw, err := os.ReadFile("testdata/ts-golden.json")
 	if err != nil {
 		t.Fatal(err)
 	}

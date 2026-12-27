@@ -1,69 +1,23 @@
 // The pieces both lists share: the tiles, the search, the link to ML Core, the row of a machine and the group head.
 import { type CSSProperties, Fragment, type ReactNode, useState } from 'react';
 
-import type { MachineGroup, OrgMachine } from '../../../org/api/machines';
-import { Bars } from '../../charts/bars';
-import { Strip } from '../../charts/strip';
-import { Count, useLive } from '../../live';
+import type { OrgMachine } from '../../../org/api/machines';
+import { useLive } from '../../live';
 import { type SortKey, useListView } from '../../sort-bar';
 import { sortRows } from '../../sort';
-import { Btn, Icon, initial } from '../../ui';
+import { Btn, Icon } from '../../ui';
 import {
   needsApproval,
-  groupWeek,
   liveLoad,
-  machinesWord,
-  num,
   rowSt,
   rowStLabel,
   rowSub,
   type RowMode,
   type ServerRow,
   serverRows,
-  type StepCounts,
-  type StepFilter,
-  type Tile,
   verText,
   weekText,
 } from './calc';
-
-export const Tiles = ({ tiles }: { tiles: readonly Tile[] }) => (
-  <div className="dash hb-dash mo-tiles">
-    <div className="sx-wrap">
-      <div className="sx-grid">
-        {tiles.map((t, i) => {
-          const body = (
-            <>
-              <span className="sx-tile__top">
-                <span className="sx-tile__icon">
-                  <Icon i={t.icon} size="sm" />
-                </span>
-                {t.onPick && <Icon i="arrow-up-right" className="sx-tile__go" />}
-              </span>
-              <span className="sx-tile__chart">
-                {t.strip ? <Strip parts={t.strip} /> : <Bars values={t.bars ?? []} />}
-              </span>
-              <span className="sx-tile__label">{t.label}</span>
-              <span className="sx-tile__value">
-                <Count text={t.value} />
-              </span>
-            </>
-          );
-          const style = { '--sx-i': i, '--sx-tone': t.tone } as CSSProperties;
-          return t.onPick ? (
-            <button key={t.label} type="button" className="sx-tile mo-tile" style={style} onClick={t.onPick}>
-              {body}
-            </button>
-          ) : (
-            <div key={t.label} className="sx-tile mo-tile" style={style}>
-              {body}
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  </div>
-);
 
 /** The skeleton of the whole screen: tiles, the bar and a list, in the boxes of the board. */
 export const ListSkeleton = () => (
@@ -153,21 +107,6 @@ export const SearchBox = ({
   </label>
 );
 
-/** «Подробнее в ML Core»: shown when the hub knows where the charts and logs of the machines are. */
-export const MlLink = ({ url, text }: { url: string | null; text: string }) =>
-  url ? (
-    <a className="mo-ext" href={url} target="_blank" rel="noopener noreferrer">
-      <span className="md-ext__ic">
-        <Icon i="activity" size="sm" />
-      </span>
-      <span className="mo-ext__t">
-        <b>Подробнее в ML Core</b>
-        <small>{text}</small>
-      </span>
-      <Icon i="arrow-up-right" size="sm" className="md-ext__go" />
-    </a>
-  ) : null;
-
 export interface SegOption<T extends string> {
   id: T;
   label: ReactNode;
@@ -198,38 +137,6 @@ export const Seg = <T extends string>({
       </button>
     ))}
   </div>
-);
-
-const STEPS = [
-  ['all', 'Все'],
-  ['step', 'Требуют шага'],
-  ['ready', 'Готовы'],
-  ['mine', 'Мои'],
-] as const;
-
-/** The chips «Все / Требуют шага / Готовы / Мои» with the numbers. */
-export const StepChips = ({
-  value,
-  counts,
-  onPick,
-}: {
-  value: StepFilter;
-  counts: StepCounts;
-  onPick: (f: StepFilter) => void;
-}) => (
-  <Seg
-    label="Фильтр"
-    value={value}
-    onPick={onPick}
-    options={STEPS.map(([id, label]) => ({
-      id,
-      label: (
-        <>
-          {label} <span className="hd-n">{counts[id]}</span>
-        </>
-      ),
-    }))}
-  />
 );
 
 const MACHINE_SORTS: SortKey[] = [
@@ -626,62 +533,5 @@ export const MachineRows = ({
         ),
       )}
     </>
-  );
-};
-
-const share = (n: number, total: number): string => `${total > 0 ? ((n / total) * 100).toFixed(1) : '0.0'}%`;
-
-/** One group of a list: the head with the bar and the numbers, and the table that unfolds under it. */
-export const Group = ({
-  group,
-  sub,
-  open,
-  index,
-  onToggle,
-  word,
-  children,
-}: {
-  group: MachineGroup;
-  sub: string;
-  open: boolean;
-  index: number;
-  onToggle: () => void;
-  word?: string;
-  children: ReactNode;
-}) => {
-  const { online, idle, offline, total } = group;
-  const spend = groupWeek(group);
-  return (
-    <div className="mo-g" aria-expanded={open} style={{ '--i': index } as CSSProperties}>
-      <button type="button" className="mo-g__head" onClick={onToggle}>
-        <Icon i="chevron-right" size="sm" className="mo-g__chev" />
-        <span className="hd-gmark">{initial(group.name)}</span>
-        <span className="mo-g__t">
-          <b>{group.name}</b>
-          <small>{sub}</small>
-        </span>
-        <span className="mo-g__flag" data-show={offline > 0}>
-          {offline > 0 ? `${offline} не на связи` : ''}
-        </span>
-        <span
-          className="mo-g__bar"
-          title={`${online} на связи · ${idle} простаивает · ${offline} не на связи`}
-        >
-          <i data-st="on" style={{ '--w': share(online, total) } as CSSProperties} />
-          <i data-st="idle" style={{ '--w': share(idle, total) } as CSSProperties} />
-          <i data-st="off" style={{ '--w': share(offline, total) } as CSSProperties} />
-        </span>
-        <span className="mo-g__n">
-          {num(total)} <small>{word ?? machinesWord(total, false)}</small>
-        </span>
-        <span className="mo-g__s">
-          {spend ?? '—'}
-          <small> за неделю</small>
-        </span>
-      </button>
-      <div className="mo-g__body">
-        <div>{children}</div>
-      </div>
-    </div>
   );
 };

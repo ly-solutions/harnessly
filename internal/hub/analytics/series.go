@@ -33,8 +33,11 @@ type SeriesSplit struct {
 // ChangeMarker is a change on the chart, with the KPI's verdict over the change.
 type ChangeMarker struct {
 	ChangeID string `json:"changeId"`
-	At       string `json:"at"`
-	Title    string `json:"title"`
+	// With markers=details on an organization's chart: the change's kind and its day in the chart's time zone.
+	Kind  string `json:"kind,omitempty"`
+	Day   string `json:"day,omitempty"`
+	At    string `json:"at"`
+	Title string `json:"title"`
 	// Layer is the level the change was made at: org, tenant or team.
 	Layer string `json:"layer"`
 	// Author is who made the change; null for a detected one or a person who has gone.
@@ -131,14 +134,24 @@ func (s *Service) kpiSeries(w http.ResponseWriter, r *http.Request, p *auth.Prin
 	if err != nil {
 		return err
 	}
-	chain, err := orgs.Chain(ctx, st, x.org, x.sc)
-	if err != nil {
-		return err
+	mode := q.Get("markers")
+	if mode != "" && mode != "none" && mode != "details" {
+		return httpx.Invalid("markers", "markers — none или details")
 	}
 	pf, pt := sp.ms()
-	cs, err := st.ChangesOn(ctx, x.org.ID, changeScopes(chain), pf, pt)
-	if err != nil {
-		return err
+	var scopes []store.ChangeScope
+	var cs []store.Change
+	// A comparison line uses just the points. Skip both the changes and their extra weeks.
+	if mode != "none" {
+		chain, err := orgs.Chain(ctx, st, x.org, x.sc)
+		if err != nil {
+			return err
+		}
+		scopes = changeScopes(chain)
+		cs, err = st.ChangesOn(ctx, x.org.ID, scopes, pf, pt)
+		if err != nil {
+			return err
+		}
 	}
 	// The sessions cover the period and every marker's effect with its noise weeks.
 	from, to := pf, pt
@@ -151,7 +164,7 @@ func (s *Service) kpiSeries(w http.ResponseWriter, r *http.Request, p *auth.Prin
 	if err != nil {
 		return err
 	}
-	ks, err := kSessionsOf(ctx, st, x.loc, ss, true)
+	ks, err := kSessionsOf(ctx, st, d.id, ss, true)
 	if err != nil {
 		return err
 	}
@@ -166,7 +179,7 @@ func (s *Service) kpiSeries(w http.ResponseWriter, r *http.Request, p *auth.Prin
 			out.Splits = append(out.Splits, SeriesSplit{Key: t.ID, Label: t.Name, Points: seriesOf(d, ofTeam(ks, t.ID), bs)})
 		}
 	}
-	if out.Markers, err = markersOf(ctx, st, x.loc, x.org.ID, changeScopes(chain), cs, d, ks); err != nil {
+	if out.Markers, err = markersOf(ctx, st, x.loc, x.org.ID, scopes, cs, d, ks, mode == "details"); err != nil {
 		return err
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
@@ -176,7 +189,7 @@ func (s *Service) kpiSeries(w http.ResponseWriter, r *http.Request, p *auth.Prin
 // markersOf are the changes cs on the chart of KPI d, each with the KPI's verdict over it. ks are the sessions the KPI is
 // counted from, which must cover every change's effect spans; scopes are those cs were found on, to find the changes
 // that overlap a change's weeks.
-func markersOf(ctx context.Context, st store.Store, loc *time.Location, orgID string, scopes []store.ChangeScope, cs []store.Change, d kpiDef, ks []kSession) ([]ChangeMarker, error) {
+func markersOf(ctx context.Context, st store.Store, loc *time.Location, orgID string, scopes []store.ChangeScope, cs []store.Change, d kpiDef, ks []kSession, details bool) ([]ChangeMarker, error) {
 	out := []ChangeMarker{}
 	// Overlaps need the changes around the period too.
 	var around []store.Change
@@ -190,24 +203,38 @@ func markersOf(ctx context.Context, st store.Store, loc *time.Location, orgID st
 			return nil, err
 		}
 	}
+	authors := changeAuthors{}
 	for _, c := range cs {
 		before, after := effectSpans(c.At, loc)
 		verdict := kpiFrom(d, ks, after, before).Verdict
-		v := &verdict
-		bf, _ := before.ms()
-		_, af := after.ms()
-		for _, o := range around {
-			if o.ID != c.ID && o.At.UnixMilli() >= bf && o.At.UnixMilli() < af && v != nil && *v != "too_few" {
-				mixed := "mixed"
-				v = &mixed
+		if verdict != "too_few" {
+			// ChangesOn orders by (at, id). The first change in the window other than c settles it.
+			bf, _ := before.ms()
+			_, af := after.ms()
+			first, _ := slices.BinarySearchFunc(around, bf, func(o store.Change, ms int64) int {
+				return cmp.Compare(o.At.UnixMilli(), ms)
+			})
+			for _, o := range around[first:] {
+				if o.At.UnixMilli() >= af {
+					break
+				}
+				if o.ID != c.ID {
+					verdict = "mixed"
+					break
+				}
 			}
 		}
-		cv, err := changeView(ctx, st, c)
+		cv, err := authors.view(ctx, st, c)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, ChangeMarker{ChangeID: c.ID, At: cv.At, Title: c.Title, Layer: c.ScopeKind, Author: cv.Author,
-			Icon: iconOf(c.Kind), Verdict: v})
+		marker := ChangeMarker{ChangeID: c.ID, At: cv.At, Title: c.Title, Layer: c.ScopeKind, Author: cv.Author,
+			Icon: iconOf(c.Kind), Verdict: &verdict}
+		if details {
+			marker.Kind = c.Kind
+			marker.Day = c.At.In(loc).Format(day)
+		}
+		out = append(out, marker)
 	}
 	return out, nil
 }

@@ -4,7 +4,6 @@ import {
   keepInside,
   stripControlChars,
   parseTextAnnotationBlock,
-  textAnnotationLabel,
   type IParsedTextQuote,
 } from '@/lib/hl-text-annotation';
 import { clip } from '@/lib/hl-preview/bridge-core';
@@ -84,19 +83,6 @@ const formatElementAnnotation = ({ n, comment, target, element, resolve }: IAnno
 
 export const formatAnnotation = (annotation: TComposerAnnotation): string =>
   isTextAnnotation(annotation) ? formatTextAnnotation(annotation) : formatElementAnnotation(annotation);
-
-/** The message that goes to the agent: the typed text, then every annotation of the tab in order. */
-export const appendAnnotations = (text: string, annotations: readonly TComposerAnnotation[]): string => {
-  if (!annotations.length) return text;
-  const blocks = annotations.map(formatAnnotation).join('\n\n');
-  return text.trim() ? `${text}\n\n${blocks}` : blocks;
-};
-
-export const annotationLabel = (annotation: TComposerAnnotation): string => {
-  if (isTextAnnotation(annotation)) return textAnnotationLabel(annotation);
-  const { selector, text, name } = pageFields(annotation.element);
-  return chipLabel(annotation.n, name, selector, text);
-};
 
 /** A whole block as `formatAnnotation` writes it; an unclosed one is not an annotation. */
 export const ANNOTATION_BLOCK_RE = /<annotation\b[^>]*>\n[\s\S]*?\n<\/annotation>/g;

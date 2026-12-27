@@ -32,7 +32,6 @@ const WRAPPER_RE =
 // Claude Code frames a teammate's message for the model; none of it is the owner's.
 const TEAMMATE_FRAMING_RE =
   /^Another Claude session sent a message:[ \t]*\n?|^This came from another Claude session\b[^\n]*$/gm;
-const TEAMMATE_NOTICE_START = 'Another Claude session sent a message:';
 
 // Claude Code's harness tells a session that a peer it watches went idle; the person never typed it.
 const IDLE_NOTICE_RE = /\[Cross-session idle notice\]\s*"([^"]+)"[\s\S]*?(?:calls for it\.|$)/g;
@@ -157,24 +156,3 @@ export const parseUserSegments = (input: string): TUserSegment[] => {
   pushChunk('text', text.slice(last));
   return segments;
 };
-
-export const isHarnessNotice = (text: string) => {
-  const head = text.trimStart();
-  return (
-    head.startsWith('[Cross-session idle notice]') ||
-    head.startsWith('[Cross-session delivery notice]') ||
-    head.startsWith(TEAMMATE_NOTICE_START)
-  );
-};
-
-export const isPeerOnly = (segments: TUserSegment[]) =>
-  segments.length > 0 && segments.every((segment) => segment.kind === 'peer');
-
-const segmentPlainText = (segment: TUserSegment) =>
-  segment.kind === 'annotation' || segment.kind === 'diff-comment'
-    ? `${segment.label} ${segment.comment}`
-    : segment.text;
-
-/** One line of plain text for lists and titles: wrappers dropped, pasted and peer text kept, an annotation as its chip and comment. */
-export const plainUserText = (text: string) =>
-  parseUserSegments(text).map(segmentPlainText).join(' ').replace(/\s+/g, ' ').trim();

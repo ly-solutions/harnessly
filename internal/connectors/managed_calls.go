@@ -41,10 +41,13 @@ const defaultToolsEvery = 10 * time.Minute
 
 // callMemo is the outcome of one call, kept CallMemory by its id.
 type callMemo struct {
-	conn string
-	at   time.Time
-	done chan struct{}
-	res  hubproto.ConnCallResult
+	conn           string
+	epoch, version int64
+	tool           string
+	args           [sha256.Size]byte
+	at             time.Time
+	done           chan struct{}
+	res            hubproto.ConnCallResult
 }
 
 // toolsOf is the state of a connection's catalog: what was sent last, and what waits to be.
@@ -93,6 +96,11 @@ func (m *Managed) callWith(ctx context.Context, call hubproto.ConnCall, caller C
 	cacheKey := namespace + call.Connection + ":" + call.CallID
 	if x := m.calls[cacheKey]; x != nil && x.conn == call.Connection {
 		m.mu.Unlock()
+		// A repeated id after rebind must neither expose the former account's
+		// result nor run the same operation again on a different account.
+		if x.epoch != b.Epoch || x.version != b.Version || x.tool != call.Tool || x.args != sha256.Sum256(call.Args) {
+			return hubproto.ConnCallResult{Outcome: hubproto.CallChanged, Error: "the connection or request changed since the first attempt"}
+		}
 		select {
 		case <-x.done:
 			return x.res
@@ -100,7 +108,7 @@ func (m *Managed) callWith(ctx context.Context, call hubproto.ConnCall, caller C
 			return hubproto.ConnCallResult{Outcome: hubproto.CallFailed, Error: "the same call is still running"}
 		}
 	}
-	x := &callMemo{conn: call.Connection, at: now, done: make(chan struct{})}
+	x := &callMemo{conn: call.Connection, epoch: b.Epoch, version: b.Version, tool: call.Tool, args: sha256.Sum256(call.Args), at: now, done: make(chan struct{})}
 	if call.CallID != "" {
 		m.calls[cacheKey] = x
 	}
@@ -180,8 +188,20 @@ func (m *Managed) keepStream(callID string, res []byte) (*hubproto.CallStream, e
 		m.streams = map[string]streamMemo{}
 	}
 	m.streams[callID] = streamMemo{token: st.Token, at: m.now()}
+	m.sweepStreams()
 	m.mu.Unlock()
 	return st, nil
+}
+
+// sweepStreams removes the answers older than CallMemory; m.mu is held.
+func (m *Managed) sweepStreams() {
+	now := m.now()
+	for id, x := range m.streams {
+		if now.Sub(x.at) > hubproto.CallMemory {
+			delete(m.streams, id)
+			_ = os.Remove(m.streamFile(id))
+		}
+	}
 }
 
 // streamMemo is a kept large answer: its token and when it was kept.
@@ -208,14 +228,8 @@ func (m *Managed) OpenStream(callID, token string) (*os.File, int64, error) {
 	if !validCallID(callID) {
 		return nil, 0, os.ErrNotExist
 	}
-	now := m.now()
 	m.mu.Lock()
-	for id, x := range m.streams {
-		if now.Sub(x.at) > hubproto.CallMemory {
-			delete(m.streams, id)
-			_ = os.Remove(m.streamFile(id))
-		}
-	}
+	m.sweepStreams()
 	x, ok := m.streams[callID]
 	m.mu.Unlock()
 	if !ok || subtle.ConstantTimeCompare([]byte(x.token), []byte(token)) != 1 {
@@ -255,7 +269,8 @@ func (m *Managed) ServeStream(w http.ResponseWriter, r *http.Request) {
 
 // refreshTools lists a connection's tools now and every ToolsEvery while it is held, and queues the catalog for the hub
 // when it changed.
-func (m *Managed) refreshTools(ctx context.Context, b hubproto.Binding) {
+func (m *Managed) refreshTools(ctx context.Context, holder *mconn) {
+	b := holder.b
 	list := m.ListTools
 	if list == nil {
 		return
@@ -273,8 +288,15 @@ func (m *Managed) refreshTools(ctx context.Context, b hubproto.Binding) {
 			}
 			hash := hubproto.ToolsHash(tools)
 			m.mu.Lock()
-			if c := m.conns[b.Connection]; c != nil && c.b.Epoch == b.Epoch && c.tools.sent != hash {
-				c.tools.pending = &hubproto.ConnTools{Connection: b.Connection, Epoch: b.Epoch, Hash: hash, Tools: tools}
+			// A new sign-in can replace the binding without changing the epoch.
+			if m.conns[b.Connection] != holder || ctx.Err() != nil {
+				m.mu.Unlock()
+				return
+			}
+			// If A was sent, B queued and the server now reports A again, B
+			// might already be in flight. Queue A to supersede it.
+			if holder.tools.sent != hash || holder.tools.pending != nil {
+				holder.tools.pending = &hubproto.ConnTools{Connection: b.Connection, Epoch: b.Epoch, Hash: hash, Tools: tools}
 				m.kickLocked()
 			}
 			m.mu.Unlock()
@@ -306,8 +328,8 @@ func (m *Managed) toolsSentLocked(sent []hubproto.ConnTools) {
 		if c == nil || c.b.Epoch != t.Epoch {
 			continue
 		}
-		c.tools.sent = t.Hash
 		if c.tools.pending != nil && c.tools.pending.Hash == t.Hash {
+			c.tools.sent = t.Hash
 			c.tools.pending = nil
 		}
 	}

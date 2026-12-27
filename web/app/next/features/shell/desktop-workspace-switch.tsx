@@ -5,7 +5,13 @@ import './desktop-workspace-switch.css';
 
 type Workspace = { shell: INativeShell; name: string; icon: string };
 
-const DesktopWorkspaceSwitch = () => {
+/** The hub's page draws it too and has a dictionary of its own, so the texts come from the page. */
+interface IDesktopWorkspaceSwitchProps {
+  label: (workspace: string) => string;
+  failed: string;
+}
+
+const DesktopWorkspaceSwitch = ({ label, failed }: IDesktopWorkspaceSwitchProps) => {
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [iconFailed, setIconFailed] = useState(false);
   const [menuFailed, setMenuFailed] = useState(false);
@@ -38,7 +44,7 @@ const DesktopWorkspaceSwitch = () => {
         type="button"
         className="hx-desktop-workspaces"
         aria-haspopup="menu"
-        aria-label={`Пространства · ${workspace.name}`}
+        aria-label={label(workspace.name)}
         title={workspace.name}
         onClick={open}
       >
@@ -53,7 +59,7 @@ const DesktopWorkspaceSwitch = () => {
       </button>
       {menuFailed && (
         <span className="hx-desktop-workspaces__error" role="alert">
-          Не удалось открыть список пространств.
+          {failed}
         </span>
       )}
     </>

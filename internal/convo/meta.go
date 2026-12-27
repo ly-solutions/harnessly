@@ -60,6 +60,9 @@ func (c *conv) watchMeta(now time.Time) {
 			c.forget(false) // the read began before the conversation was deleted and left its cursors behind
 			return
 		}
+		if path != c.rec.TranscriptPath {
+			return
+		}
 		got, _ := r.(metaRead)
 		c.metaStamp = got.stamp
 		if got.same {

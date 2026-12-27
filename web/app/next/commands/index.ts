@@ -19,6 +19,7 @@ import type {
   LimitAction,
   MachineId,
   MessageRef,
+  DesktopOrigin,
   Model,
   PermissionMode,
   ProfileId,
@@ -160,6 +161,16 @@ export const setModel = (
     fast: modes.fast,
     ...(modes.permission ? { permission: modes.permission } : {}),
   });
+/** An explicit account change keeps the conversation and its permissions. */
+export const switchModelHere = (
+  machine: MachineId,
+  id: ConvId,
+  provider: 'claude' | 'codex',
+  profile: ProfileId | null,
+  model: string,
+  effort: Effort | null,
+) => runCommand(machine, 'model', { id, provider, ...(profile ? { profile } : {}), model, effort });
+
 export const stopBackground = (m: MachineId, conversationId: ConvId, taskId: string) =>
   runCommand(m, 'bg.stop', { conversationId, taskId });
 /** The session's /goal (Claude only); an empty text clears it. */
@@ -247,7 +258,7 @@ export interface NewConversation {
   /** The backend profile (Kimi, GLM, Grok) the chat starts on; absent on the CLI's own account. */
   profile?: ProfileId;
   model: Model | null;
-  first?: { text: string; attachments?: AttachmentRef[]; refs?: MessageRef[] };
+  first?: { text: string; attachments?: AttachmentRef[]; refs?: MessageRef[]; desktop?: DesktopOrigin };
   /** Several chats of one prompt on different models: each works in a git worktree of its own and they are grouped. */
   launch?: Launch;
   worktree?: boolean;
@@ -278,6 +289,7 @@ export function createConversation(
             text: req.first.text,
             attachmentIds: (req.first.attachments ?? []).map(attachmentWireId),
             ...(req.first.refs && req.first.refs.length > 0 ? { refs: req.first.refs } : {}),
+            ...(req.first.desktop ? { desktop: req.first.desktop } : {}),
           },
         }
       : {}),

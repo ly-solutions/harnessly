@@ -566,11 +566,11 @@ func (s *Service) recordCaseEvidence(ctx context.Context, run WorkerRun, touched
 		if eventID == "" {
 			eventID = run.ID
 		}
-		_, _ = s.AddItemLink(ctx, run.UserID, id, ItemLink{RefKind: RefEvent, RefID: eventID, Title: ev.title, Summary3Lines: clip(strings.TrimSpace(summary), 300)})
-		_, _ = s.d.DB.Exec(ctx, `UPDATE dot_watch_items SET updated_at = ? WHERE id = ? AND user_id = ?`, now, id, run.UserID)
-		_, _ = s.d.DB.Exec(ctx, `DELETE FROM dot_item_links WHERE item_id = ? AND user_id = ? AND ref_kind = ? AND id NOT IN
+		s.noted(s.AddItemLink(ctx, run.UserID, id, ItemLink{RefKind: RefEvent, RefID: eventID, Title: ev.title, Summary3Lines: clip(strings.TrimSpace(summary), 300)}))
+		s.noted(s.d.DB.Exec(ctx, `UPDATE dot_watch_items SET updated_at = ? WHERE id = ? AND user_id = ?`, now, id, run.UserID))
+		s.noted(s.d.DB.Exec(ctx, `DELETE FROM dot_item_links WHERE item_id = ? AND user_id = ? AND ref_kind = ? AND id NOT IN
 			(SELECT id FROM dot_item_links WHERE item_id = ? AND user_id = ? AND ref_kind = ? ORDER BY updated_at DESC LIMIT ?)`,
-			id, run.UserID, RefEvent, id, run.UserID, RefEvent, caseEventLinksKeep)
+			id, run.UserID, RefEvent, id, run.UserID, RefEvent, caseEventLinksKeep))
 	}
 }
 

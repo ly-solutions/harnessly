@@ -116,12 +116,6 @@ func commandRoutes(d deps) []gate.JSONRoute {
 		WorkspacesFile:   filepath.Join(d.DataDir, "workspaces.json"),
 	}, gate.Encode)
 	commandCatalog.Store(commands)
-	launch := catalog.LaunchConfig{
-		ClaudeDir:     claudeDir,
-		CodexDir:      codexDir,
-		RuntimeConfig: d.ConfigFile,
-		DefaultsKey:   env("RUNTIME_LAUNCH_DEFAULTS_KEY", "launchDefaults"),
-	}
 
 	// guard is what both handlers check before their own work; done is false when it already answered.
 	guard := func(r *http.Request) (status int, v any, h http.Header, done bool) {
@@ -180,21 +174,6 @@ func commandRoutes(d deps) []gate.JSONRoute {
 					return http.StatusNotModified, nil, h
 				}
 				return tagged(r, http.StatusOK, res.Body, h)
-			},
-		},
-		{
-			Slice: "fsread",
-			Match: func(r *http.Request) bool { return pathIs(r, platformAPI+"/launch-options") },
-			Compute: func(r *http.Request) (int, any, http.Header) {
-				status, v, h, done := guard(r)
-				if done {
-					return status, v, h
-				}
-				p, ok := provider(nodeQuery(r.URL.RawQuery))
-				if !ok {
-					return tagged(r, http.StatusBadRequest, errorBody(unknownAgent.String()), h)
-				}
-				return tagged(r, http.StatusOK, launch.Launch(p), h)
 			},
 		},
 	}

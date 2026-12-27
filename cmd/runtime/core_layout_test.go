@@ -16,8 +16,10 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/ly-solutions/harnessly/internal/coreapi/layoutapi"
 	"github.com/ly-solutions/harnessly/internal/gate"
 	"github.com/ly-solutions/harnessly/internal/jsvalue"
+	"github.com/ly-solutions/harnessly/internal/state"
 	"github.com/ly-solutions/harnessly/internal/terminal"
 	"github.com/ly-solutions/harnessly/internal/tmux"
 )
@@ -71,20 +73,21 @@ func TestLayoutRoutesInsideTheCore(t *testing.T) {
 	defer c.stop()
 	m := c.manager()
 
-	code, layout := call("GET", "/api/layout?workspace=ws-a", "")
-	if code != 200 {
-		t.Fatalf("%d", code)
+	layout, err := c.store.GetLayout("ws-a", home)
+	if err != nil {
+		t.Fatal(err)
 	}
-	pane := layout.Object("root").String("id")
-	code, tab := call("POST", "/api/layout/pane/"+pane+"/tabs?workspace=ws-a", `{"panelType":"claude-code","name":"Agent"}`)
-	if code != 200 {
-		t.Fatalf("%d %v", code, tab)
+	tab, err := c.store.AddTab("ws-a", layout.Object("root").String("id"), state.TabOptions{PanelType: "claude-code", Name: "Agent"})
+	if err != nil {
+		t.Fatal(err)
 	}
-	info, ok := m.Tab(tab.String("id"))
-	if !ok || info.CliState != "inactive" || info.PanelType != "claude-code" || info.TmuxSession != tab.String("sessionName") {
+	id, session := tab.String("id"), tab.String("sessionName")
+	coreStatusHook{c}.RegisterTab(id, layoutapi.TabEntry{CliState: "inactive", WorkspaceID: "ws-a", TabName: "Agent", TmuxSession: session, PanelType: "claude-code", AgentProviderID: "claude"})
+	info, ok := m.Tab(id)
+	if !ok || info.CliState != "inactive" || info.PanelType != "claude-code" || info.TmuxSession != session {
 		t.Fatalf("the keeper did not learn the tab: %+v %v", info, ok)
 	}
-	if !tm.HasSession(tab.String("sessionName")) {
+	if !tm.HasSession(session) {
 		t.Fatal("no session")
 	}
 	// The written layout is the core store's, the one the keeper reads.
@@ -117,17 +120,17 @@ func TestLayoutRoutesInsideTheCore(t *testing.T) {
 	}()
 
 	// The agent's pane command finds its tab through the keeper and is kept with the conversation.
-	code, answer := call("POST", "/api/cli/panel", `{"session":"`+tab.String("sessionName")+`","command":{"kind":"open","tab":"files","target":"/w/a.md"}}`)
+	code, answer := call("POST", "/api/cli/panel", `{"session":"`+session+`","command":{"kind":"open","tab":"files","target":"/w/a.md"}}`)
 	if code != 200 {
 		t.Fatalf("%d %s", code, jsvalue.Stringify(answer, ""))
 	}
 	snap, _ := json.Marshal(statusSource{c}.Intents())
-	if !strings.Contains(string(snap), tab.String("id")) || !strings.Contains(string(snap), `"target":"/w/a.md"`) {
+	if !strings.Contains(string(snap), id) || !strings.Contains(string(snap), `"target":"/w/a.md"`) {
 		t.Fatalf("the status socket does not see the intent: %s", snap)
 	}
 	select {
 	case u := <-updates:
-		if !strings.HasPrefix(u, `{"type":"pane-intents:update","tabId":"`+tab.String("id")+`","intents":[{"id":"`) {
+		if !strings.HasPrefix(u, `{"type":"pane-intents:update","tabId":"`+id+`","intents":[{"id":"`) {
 			t.Fatalf("%s", u)
 		}
 	case <-ctx.Done():
@@ -137,17 +140,14 @@ func TestLayoutRoutesInsideTheCore(t *testing.T) {
 		t.Fatalf("%d", code)
 	}
 
-	code, status := call("GET", "/api/cli/tabs/"+tab.String("id")+"/status?workspaceId=ws-a", "")
-	if code != 200 || status.String("tabId") != tab.String("id") {
+	code, status := call("GET", "/api/cli/tabs/"+id+"/status?workspaceId=ws-a", "")
+	if code != 200 || status.String("tabId") != id {
 		t.Fatalf("%d %s", code, jsvalue.Stringify(status, ""))
 	}
-	if code, _ := call("DELETE", "/api/layout/pane/"+pane+"/tabs/"+tab.String("id")+"?workspace=ws-a", ""); code != 204 {
+	if code, _ := call("DELETE", "/api/cli/tabs/"+id+"?workspaceId=ws-a", ""); code != 200 {
 		t.Fatalf("%d", code)
 	}
-	if _, ok := m.Tab(tab.String("id")); ok {
+	if _, ok := m.Tab(id); ok {
 		t.Fatal("the keeper still has the closed tab")
-	}
-	if code, _ := call("POST", "/api/tmux/reset", ""); code != 200 {
-		t.Fatalf("reset %d", code)
 	}
 }

@@ -24,7 +24,7 @@ import (
 	"time"
 )
 
-// The golden files come from the previous runtime's own handlers (testdata/gen), run against the same fixtures.
+// The golden files come from the previous runtime's own handlers, run against the same fixtures.
 
 type fixture struct {
 	Status  int               `json:"status"`
@@ -162,9 +162,6 @@ func TestGoldenRoutes(t *testing.T) {
 	readJSON(t, "fixtures.json", &fixtures)
 	var golden struct {
 		Cases []goldenCase `json:"cases"`
-		Files struct {
-			Organizer *string `json:"organizer"`
-		} `json:"files"`
 	}
 	readJSON(t, "golden.json", &golden)
 
@@ -178,7 +175,7 @@ func TestGoldenRoutes(t *testing.T) {
 	}
 	t.Setenv("HOME", home)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
-	if out, err := exec.Command("sh", "testdata/gen/repos.sh", root).CombinedOutput(); err != nil {
+	if out, err := exec.Command("sh", "testdata/repos.sh", root).CombinedOutput(); err != nil {
 		t.Fatalf("repos.sh: %v %s", err, out)
 	}
 	s := New(Config{
@@ -186,11 +183,10 @@ func TestGoldenRoutes(t *testing.T) {
 		TrackerURL: "https://tracker.example.com", TrackerHosts: []string{"tracker.example.com", "youtrack.example.com"},
 		DocsHost: "docs.example.com", ReaderHost: "platform.example.com", ReaderPath: "/agents/docs/",
 		TaskKey: regexp.MustCompile(`^(ACME|DEMO|APP)-[0-9]{1,6}$`), AvatarPath: "/api/platform/link-meta/avatar",
-		IconAgent: "ExampleBot favicon", OrganizerFile: filepath.Join(home, ".acme-data", "organizer.json"),
+		IconAgent: "ExampleBot favicon",
 		Transport: fakeServices(t, fixtures),
 	})
-	h := &Handlers{S: s, Session: func(r *http.Request) bool { return cookieRe.MatchString(r.Header.Get("Cookie")) },
-		Now: func() time.Time { return time.Date(2026, 10, 18, 15, 0, 0, 0, time.UTC) }}
+	h := &Handlers{S: s, Session: func(r *http.Request) bool { return cookieRe.MatchString(r.Header.Get("Cookie")) }}
 	boot := &Bootstrap{DataDir: filepath.Join(home, ".acme-data"), ConfigFile: filepath.Join(home, ".acme-data", "config.json"), BindLocal: true,
 		Owner: func(r *http.Request) any {
 			if h.Session(r) {
@@ -198,11 +194,23 @@ func TestGoldenRoutes(t *testing.T) {
 			}
 			return nil
 		},
-		Tools: func() bool { return true }, Now: h.Now}
+		Tools: func() bool { return true },
+		Now:   func() time.Time { return time.Date(2026, 10, 18, 15, 0, 0, 0, time.UTC) }}
+	// The view of a merge request or a commit without what the change view adds to it.
+	gitlabView := func(w http.ResponseWriter, r *http.Request) {
+		_, _ = readBody(w, r)
+		view, err := s.gitlabView(r.Context(), r.URL.Query().Get("url"), nil)
+		w.Header().Set("Cache-Control", "no-store")
+		if err != nil || view == nil {
+			writeJSON(w, r, 404, errorBody("GitLab не отдал этот объект"))
+			return
+		}
+		writeJSON(w, r, 200, view)
+	}
 	routes := map[string]http.HandlerFunc{
 		"bootstrap": boot.Serve,
-		"gitlab":    h.GitLab, "gitlab-view": h.GitLabView, "link-meta": h.LinkMeta, "link-meta/projects": h.Projects,
-		"link-meta/avatar": h.Avatar, "favicon": h.Favicon, "task": h.Task, "organizer": h.Organizer,
+		"gitlab":    h.GitLab, "gitlab-view": gitlabView, "link-meta": h.LinkMeta, "link-meta/projects": h.Projects,
+		"link-meta/avatar": h.Avatar, "favicon": h.Favicon, "task": h.Task,
 	}
 	fill := func(s string) string { return strings.ReplaceAll(s, "$ROOT", root) }
 	lastEtag := ""
@@ -300,13 +308,6 @@ func TestGoldenRoutes(t *testing.T) {
 				t.Errorf("#%d %s:\n got %s\nwant %s", i, name, clipText([]byte(gotS)), clipText([]byte(*c.Answer)))
 			}
 		}
-	}
-	raw, err := os.ReadFile(filepath.Join(home, ".acme-data", "organizer.json"))
-	switch {
-	case golden.Files.Organizer == nil && err == nil:
-		t.Errorf("organizer file written, want none")
-	case golden.Files.Organizer != nil && string(raw) != *golden.Files.Organizer:
-		t.Errorf("organizer file:\n got %s\nwant %s", raw, *golden.Files.Organizer)
 	}
 }
 

@@ -2,8 +2,9 @@ package mcpconn
 
 import (
 	"context"
+	"maps"
 	"os"
-	"sort"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -49,12 +50,7 @@ func TestRealRemoteServers(t *testing.T) {
 		}(e)
 	}
 	wg.Wait()
-	ids := make([]string, 0, len(bad))
-	for id := range bad {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
-	for _, id := range ids {
+	for _, id := range slices.Sorted(maps.Keys(bad)) {
 		t.Errorf("%-26s %s", id, bad[id])
 	}
 }

@@ -122,10 +122,6 @@ html:has(.hx-app) body {
   background: var(--hx-shell);
   overflow: clip;
 }
-/* An app or a design takes the whole window: opened there, the sidebar takes less of it. */
-.hx-app[data-full] {
-  --hx-sidebar-w: 208px;
-}
 .hx-main {
   --hx-bg-stage: var(--hx-bg-window);
   display: flex;
@@ -339,11 +335,7 @@ html:has(.hx-app) body {
     transform: translateX(-4px);
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .hx-app {
-    transition: none;
-  }
-}
+
 .hx-main[data-view='designly'] .hx-stage {
   display: none;
 }
@@ -1139,13 +1131,7 @@ html:has(.hx-app) body {
     height: min(92dvh, 100%);
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .hx-srch__ans,
-  .hx-srch__side,
-  .hx-srch__saved {
-    animation: none;
-  }
-}
+
 .hx-srch__none {
   display: flex;
   flex-direction: column;
@@ -1458,13 +1444,6 @@ html:has(.hx-app) body {
   color: var(--hx-fg-3);
   font-size: 12px;
 }
-.hx-create__seg {
-  justify-self: start;
-}
-.hx-create__seg .hx-agent {
-  width: 14px;
-  height: 14px;
-}
 .hx-create__err {
   margin: 0;
   color: var(--hx-danger);
@@ -1646,11 +1625,7 @@ html:has(.hx-app) body {
     display: none;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .hx-resume__row {
-    animation: none;
-  }
-}
+
 .hx-stage:not([data-phase='chat']) .hx-hello {
   z-index: 2;
 }
@@ -1977,7 +1952,6 @@ html:has(.hx-app) body {
   }
 }
 
-.hx-srch__wait,
 .hx-resume__wait {
   padding: var(--hx-space-6) var(--hx-space-4);
   color: var(--hx-fg-3);
@@ -1991,13 +1965,6 @@ html:has(.hx-app) body {
 }
 .hx-create__ok[data-busy='true'] {
   pointer-events: none;
-}
-
-/* The gallery's stand-in for the right pane. */
-.hx-gallery__pane {
-  padding: var(--hx-space-6);
-  color: var(--hx-fg-3);
-  font-size: var(--hx-text-sm);
 }
 
 /* A scroll container decides touch-action for what is inside it, so the chat's feed and the sidebar's list say pan-y
@@ -2045,11 +2012,6 @@ html:has(.hx-app) body {
   /* The clip-path is the window while it slides; its own box is where the slide ends. */
   .hx-app[data-move] .hx-main {
     overflow: visible;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .hx-app[data-side='closed'] .hx-sidebar {
-    transition: none;
   }
 }
 

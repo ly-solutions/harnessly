@@ -15,6 +15,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/connect"
 	"github.com/ly-solutions/harnessly/internal/gate"
 	"github.com/ly-solutions/harnessly/internal/hlcli"
+	"github.com/ly-solutions/harnessly/internal/locale"
 	"github.com/ly-solutions/harnessly/internal/wire"
 )
 
@@ -31,7 +32,14 @@ import (
 //	POST /api/cli/connect/revoke        {"device": id or name}
 //	GET  /api/cli/connect/folders       device folders chats start in; POST {device, dir} adds, {op:"remove", dir}
 //	GET  /api/cli/connect/route         ?session=<tmux> or ?cwd=: the device a chat's folder lives on, if any
-//
+
+func notSaved() string {
+	return locale.Pick("done, but it could not be saved and will be undone by a restart: check the machine's disk and repeat",
+		"сделано, но не записалось на диск и после перезапуска вернётся: проверьте место на диске и повторите")
+}
+
+func noSuchChat() string { return locale.Pick("no such chat", "нет такого чата") }
+
 // connectChats is what the switch of one chat to a device needs of the conversations.
 type connectChats struct {
 	// record is the conversation; false when there is none.
@@ -76,7 +84,7 @@ func connectRoutes(d deps, tabCwd func(session string) string, chats connectChat
 			env := cliEnv(ctx)
 			env.Stdout, env.Stderr = &out, &errb
 			if code := hlcli.Run([]string{"secret", "file", n}, env); code != 0 {
-				return nil, fmt.Errorf("секрет %s: %s", n, strings.TrimSpace(errb.String()))
+				return nil, fmt.Errorf(locale.Pick("secret %s: %s", "секрет %s: %s"), n, strings.TrimSpace(errb.String()))
 			}
 			p := strings.TrimSpace(out.String())
 			raw, err := os.ReadFile(p)
@@ -142,8 +150,13 @@ func connectRoutes(d deps, tabCwd func(session string) string, chats connectChat
 				return
 			}
 			if req.Op == "remove" {
-				if !srv.RemoveFolder(req.Dir) {
+				found, err := srv.RemoveFolder(req.Dir)
+				if !found {
 					peerJSON(w, http.StatusNotFound, map[string]string{"error": "no such folder"})
+					return
+				}
+				if err != nil {
+					peerJSON(w, http.StatusInternalServerError, map[string]string{"error": notSaved()})
 					return
 				}
 				peerJSON(w, http.StatusOK, map[string]any{"ok": true})
@@ -200,8 +213,13 @@ func connectRoutes(d deps, tabCwd func(session string) string, chats connectChat
 				peerJSON(w, http.StatusBadRequest, map[string]string{"error": "device required"})
 				return
 			}
-			if !srv.Revoke(req.Device) {
+			found, err := srv.Revoke(req.Device)
+			if !found {
 				peerJSON(w, http.StatusNotFound, map[string]string{"error": "no such device"})
+				return
+			}
+			if err != nil {
+				peerJSON(w, http.StatusInternalServerError, map[string]string{"error": notSaved()})
 				return
 			}
 			peerJSON(w, http.StatusOK, map[string]any{"ok": true})
@@ -234,7 +252,7 @@ type connectChatDevice struct {
 
 func serveConnectChat(w http.ResponseWriter, r *http.Request, srv *connect.Server, chats connectChats) {
 	if chats.record == nil || chats.relaunch == nil {
-		peerJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "чаты ещё не готовы"})
+		peerJSON(w, http.StatusServiceUnavailable, map[string]string{"error": locale.Pick("the chats are not ready yet", "чаты ещё не готовы")})
 		return
 	}
 	if r.Method == http.MethodGet {
@@ -244,7 +262,7 @@ func serveConnectChat(w http.ResponseWriter, r *http.Request, srv *connect.Serve
 		}
 		rec, ok := chats.record(conv)
 		if !ok {
-			peerJSON(w, http.StatusNotFound, map[string]string{"error": "нет такого чата"})
+			peerJSON(w, http.StatusNotFound, map[string]string{"error": noSuchChat()})
 			return
 		}
 		st := connectChatState{Cwd: rec.Cwd, Claude: rec.Provider == wire.ProviderClaude,
@@ -279,7 +297,7 @@ func serveConnectChat(w http.ResponseWriter, r *http.Request, srv *connect.Serve
 	}
 	rec, found := chats.record(req.Conv)
 	if !found {
-		peerJSON(w, http.StatusNotFound, map[string]string{"error": "нет такого чата"})
+		peerJSON(w, http.StatusNotFound, map[string]string{"error": noSuchChat()})
 		return
 	}
 	if req.Device == "" {
@@ -289,21 +307,21 @@ func serveConnectChat(w http.ResponseWriter, r *http.Request, srv *connect.Serve
 		}
 	} else {
 		if rec.Provider != wire.ProviderClaude {
-			peerJSON(w, http.StatusBadRequest, map[string]string{"error": "на устройстве работают только чаты Claude"})
+			peerJSON(w, http.StatusBadRequest, map[string]string{"error": locale.Pick("only Claude chats run on a device", "на устройстве работают только чаты Claude")})
 			return
 		}
 		dev, found := connectDevice(srv, req.Device)
 		if !found {
-			peerJSON(w, http.StatusNotFound, map[string]string{"error": "нет такого устройства"})
+			peerJSON(w, http.StatusNotFound, map[string]string{"error": locale.Pick("no such device", "нет такого устройства")})
 			return
 		}
 		if !dev.Online {
-			peerJSON(w, http.StatusConflict, map[string]string{"error": dev.Name + " офлайн: чат остаётся где был"})
+			peerJSON(w, http.StatusConflict, map[string]string{"error": dev.Name + locale.Pick(" is offline: the chat stays where it was", " офлайн: чат остаётся где был")})
 			return
 		}
 		st := srv.FS(r.Context(), dev.ID, &connect.FSReq{Op: "stat", Path: req.Dir})
 		if st.Errno != "" || st.Stat == nil || st.Stat.Mode&connect.SIFMT != connect.SIFDIR {
-			peerJSON(w, http.StatusBadRequest, map[string]string{"error": "на " + dev.Name + " нет папки " + req.Dir})
+			peerJSON(w, http.StatusBadRequest, map[string]string{"error": locale.Pick(dev.Name+" has no folder ", "на "+dev.Name+" нет папки ") + req.Dir})
 			return
 		}
 		if _, err := srv.SetChat(req.Conv, dev.ID, req.Dir); err != nil {

@@ -70,9 +70,6 @@ func (l *Library) revisions() Revisions {
 // StoreRevID is the version id of a store revision (storerev.ID).
 func StoreRevID(rev int64) string { return storerev.ID(rev) }
 
-// StoreRevOf reads a version id made by StoreRevID: the store's revision, false for a version of git.
-func StoreRevOf(id string) (int64, bool) { return storerev.Of(id) }
-
 func storeRevOf(id string) (int64, bool) { return storerev.Of(id) }
 
 const revisionsTimeout = 20 * time.Second
@@ -167,8 +164,8 @@ func (l *Library) storeRestore(r Revisions, project, file string, wanted Restore
 		if t, rec := page.Template(); rec && t.Locked() && l.checkBoardLock(page, string(data)) != nil {
 			board := BoardTitleOf(file)
 			return restoreResult{}, historyErr(locale.Pick(
-				"The board \""+board+"\" is locked by the app \""+t.App+"\", and that version does not keep what is closed: unbind the board from the template first",
-				"Доска «"+board+"» закрыта приложением «"+t.App+"», а в этой версии закрытая часть другая: сначала отвяжите доску от шаблона"))
+				"The board \""+board+"\" is locked by the app \""+t.App+"\", and that version does not keep what is closed: choose a later version",
+				"Доска «"+board+"» закрыта приложением «"+t.App+"», а в этой версии закрытая часть другая: выберите версию новее"))
 		}
 	}
 	dir := filepath.Join(l.Root(), project)

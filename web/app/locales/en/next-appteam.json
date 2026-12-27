@@ -1,6 +1,5 @@
 {
   "next.appteam.title": "Team catalog",
-  "next.appteam.none": "Nothing here yet. Publish an app for the team: harnessly app publish --team",
   "next.appteam.install": "Install",
   "next.appteam.uninstall": "Remove from the team",
   "next.appteam.mute": "Turn off for me",
@@ -10,5 +9,6 @@
   "next.appteam.refuse.name": "The name is taken: {app} is installed.",
   "next.appteam.refuse.command": "The command {command} is already {app}'s.",
   "next.appteam.refuse.kind": "The document type {kind} is already added by {app}.",
-  "next.appteam.secrets": "Will ask for a secret after the install: {names}."
+  "next.appteam.secrets": "Will ask for a secret after the install: {names}.",
+  "next.appteam.declineFailed": "The app was not declined"
 }

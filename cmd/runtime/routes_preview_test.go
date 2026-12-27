@@ -24,8 +24,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/tmux"
 )
 
-// devtools.json is the previous runtime's DevTools routes, MCP server and slot endpoints driven by one script
-// (internal/preview/testdata/gen/gen-devtools.mjs): the store changes are applied here the same way and every call
+// devtools.json is the previous runtime's DevTools routes, MCP server and slot endpoints driven by one script: the store changes are applied here the same way and every call
 // must answer the same status, headers and bytes.
 
 type previewGolden struct {
@@ -106,11 +105,7 @@ func previewStr(v any) *string {
 }
 
 func TestPreviewDevtoolsGolden(t *testing.T) {
-	file := "../../internal/preview/testdata/devtools.json"
-	if f := os.Getenv("PREVIEW_DEVTOOLS"); f != "" {
-		file = f // a larger generated script, not committed
-	}
-	raw, err := os.ReadFile(file)
+	raw, err := os.ReadFile("../../internal/preview/testdata/devtools.json")
 	if err != nil {
 		t.Fatal(err)
 	}

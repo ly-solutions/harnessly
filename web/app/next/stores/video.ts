@@ -7,7 +7,6 @@ import type {
   IVideoComment,
   IVideoRenderJob,
   IVideoScene,
-  IVideoSettings,
   IVideoState,
 } from '@/next/features/designly/video/types';
 
@@ -28,16 +27,6 @@ export function changeVideo(artifact: string, change: (have: IVideoState) => IVi
   flush();
 }
 
-/**
- * Replaces a scene the runtime answered. The starts and the total are not recomputed here: durations are the runtime's
- * (the next read brings them).
- */
-export const putVideoSceneLocal = (artifact: string, scene: IVideoScene): void =>
-  changeVideo(artifact, (v) => ({ ...v, scenes: v.scenes.map((s) => (s.id === scene.id ? scene : s)) }));
-
-export const putVideoSettingsLocal = (artifact: string, settings: IVideoSettings): void =>
-  changeVideo(artifact, (v) => ({ ...v, settings }));
-
 /** Adds a comment or replaces the one with its id. */
 export const putVideoComment = (artifact: string, comment: IVideoComment): void =>
   changeVideo(artifact, (v) => {
@@ -56,11 +45,6 @@ export const putVideoGuestResolved = (artifact: string, id: string, resolved: bo
 /** The render the page started or polled; null once none runs. */
 export const putVideoJob = (artifact: string, job: IVideoRenderJob | null): void =>
   changeVideo(artifact, (v) => ({ ...v, job }));
-
-export const dropVideo = (artifact: string): void => {
-  videoStore.delete(artifact);
-  flush();
-};
 
 /** Replaces a scene's overlay layer with the list the runtime answered. */
 export const putVideoScreen = (artifact: string, page: string, screen: IVideoScene['screen']): void =>

@@ -4,9 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"regexp"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -434,11 +435,7 @@ func (c SinopiaCall) setFields(p map[string]any) (any, error) {
 	if err := c.schema().validate(patch); err != nil {
 		return nil, &BridgeError{Code: CodeInvalidParams, Message: err.Error()}
 	}
-	names := make([]string, 0, len(patch))
-	for name := range patch {
-		names = append(names, name)
-	}
-	sort.Strings(names)
+	names := slices.Sorted(maps.Keys(patch))
 	ops := make([]design.DocOp, len(names))
 	for i, name := range names {
 		ops[i] = design.DocOp{Op: "setField", Field: name, Value: patch[name]}

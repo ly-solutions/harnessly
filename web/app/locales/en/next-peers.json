@@ -25,7 +25,6 @@
   "next.peers.openChat": "Open chat",
   "next.peers.reply": "Reply",
   "next.peers.replyTo": "Reply to {to}",
-  "next.peers.send": "Send",
   "next.peers.cancel": "Cancel",
   "next.peers.replied": "Reply delivered",
   "next.peers.delivered": "delivered",

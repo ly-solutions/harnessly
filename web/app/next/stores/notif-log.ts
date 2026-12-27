@@ -3,6 +3,7 @@
 // keeps it as history, read or not, until the person takes it away. Kept in this browser per person (localStorage, as
 // the notices are), the newest first, a short list. What waits for the person is not logged: it is live, from the chats.
 import { useSyncExternalStore } from 'react';
+import { followStorage } from '@/next/core/pref-write';
 
 export const LOG_KIND = { done: 'done', failed: 'failed' } as const;
 export type TLogKind = (typeof LOG_KIND)[keyof typeof LOG_KIND];
@@ -160,19 +161,19 @@ export const useLog = (): readonly ILogEntry[] =>
   useSyncExternalStore(
     (listener) => {
       listeners.add(listener);
-      // Another window of the app read or took away an entry: the same log here.
-      const onStorage = (event: StorageEvent) => {
-        if (event.key !== PREFIX + person && event.key !== GONE_PREFIX + person) return;
-        list = null;
-        gone = null;
-        listener();
-      };
-      window.addEventListener('storage', onStorage);
       return () => {
         listeners.delete(listener);
-        window.removeEventListener('storage', onStorage);
       };
     },
     logSnapshot,
     () => NONE,
   );
+
+followStorage(
+  (key) => key === PREFIX + person || key === GONE_PREFIX + person,
+  () => {
+    list = null;
+    gone = null;
+    for (const listener of [...listeners]) listener();
+  },
+);

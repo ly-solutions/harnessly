@@ -5,7 +5,6 @@ import (
 	"compress/gzip"
 	"container/list"
 	"errors"
-	"github.com/ly-solutions/harnessly/internal/designkit"
 	"html"
 	"io"
 	"math"
@@ -20,6 +19,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/ly-solutions/harnessly/internal/designkit"
 
 	"github.com/ly-solutions/harnessly/internal/jscompat"
 	"github.com/ly-solutions/harnessly/internal/nodejson"

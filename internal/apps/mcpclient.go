@@ -41,14 +41,36 @@ const maxRemoteTools = 200
 
 // ListTools is the tools a remote MCP server offers (tools/list, its pages followed), under the same rules as CallTool.
 func ListTools(ctx context.Context, srv MCPServer) ([]RemoteTool, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	c, err := newMCPConn(srv)
+	if err != nil {
+		return nil, err
+	}
+	defer c.http.CloseIdleConnections()
+	for attempt := 0; ; attempt++ {
+		tools, err := c.list(ctx)
+		if !c.expired || attempt != 0 || ctx.Err() != nil {
+			return tools, err
+		}
+	}
+}
+
+// A cursor is scoped to the session that issued it. After expiry discard
+// partial pages and start over from initialize, once for the whole list.
+func (c *mcpConn) list(ctx context.Context) ([]RemoteTool, error) {
+	if err := c.initialize(ctx); err != nil {
+		return nil, err
+	}
 	var out []RemoteTool
+	seen := map[string]bool{}
 	cursor := ""
 	for page := 0; page < 10 && len(out) < maxRemoteTools; page++ {
 		params := map[string]any{}
 		if cursor != "" {
 			params["cursor"] = cursor
 		}
-		raw, err := Request(ctx, srv, "tools/list", params)
+		raw, err := c.rpc(ctx, page+2, "tools/list", params)
 		if err != nil {
 			return nil, err
 		}
@@ -56,13 +78,14 @@ func ListTools(ctx context.Context, srv MCPServer) ([]RemoteTool, error) {
 			Tools      []RemoteTool `json:"tools"`
 			NextCursor string       `json:"nextCursor"`
 		}
-		if err := json.Unmarshal(raw, &list); err != nil {
-			return nil, &BridgeError{Code: CodeHostUnavailable, Message: ToolError, Detail: "tools/list: " + err.Error()}
+		if json.Unmarshal(raw, &list) != nil || list.Tools == nil || seen[list.NextCursor] {
+			return nil, &BridgeError{Code: CodeUpstreamError, Message: ToolError, Detail: "invalid tools/list page or repeated cursor"}
 		}
 		out = append(out, list.Tools...)
-		if list.NextCursor == "" || list.NextCursor == cursor {
+		if list.NextCursor == "" {
 			break
 		}
+		seen[list.NextCursor] = true
 		cursor = list.NextCursor
 	}
 	if len(out) > maxRemoteTools {
@@ -73,6 +96,20 @@ func ListTools(ctx context.Context, srv MCPServer) ([]RemoteTool, error) {
 
 // Request sends one request to an app's remote MCP server after its initialize: a new session each time.
 func Request(ctx context.Context, srv MCPServer, method string, params map[string]any) (json.RawMessage, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	c, err := newMCPConn(srv)
+	if err != nil {
+		return nil, err
+	}
+	defer c.http.CloseIdleConnections()
+	if err := c.initialize(ctx); err != nil {
+		return nil, err
+	}
+	return c.rpc(ctx, 2, method, params)
+}
+
+func newMCPConn(srv MCPServer) (*mcpConn, error) {
 	u, err := url.Parse(srv.URL)
 	if err != nil || u.Hostname() == "" {
 		return nil, &BridgeError{Code: CodeHostNotAllowed, Message: ToolRefused, Detail: "the MCP server has no address"}
@@ -86,23 +123,29 @@ func Request(ctx context.Context, srv MCPServer, method string, params map[strin
 		return nil, &BridgeError{Code: CodeHostNotAllowed, Message: ToolRefused,
 			Detail: "only a remote https MCP server, or an internal host the deployment lists, can be called from a view"}
 	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	c := &mcpConn{url: srv.URL, headers: srv.Headers, credentialed: srv.Credentialed, http: &http.Client{
+	return &mcpConn{url: srv.URL, headers: srv.Headers, credentialed: srv.Credentialed, http: &http.Client{
 		Transport:     network.Transport(u.Hostname(), dialControl(u.Hostname(), internal)),
 		CheckRedirect: noRedirects,
-	}}
-	if _, err := c.rpc(ctx, 1, "initialize", map[string]any{
+	}}, nil
+}
+
+func (c *mcpConn) initialize(ctx context.Context) error {
+	c.session, c.protocol, c.expired = "", "", false
+	raw, err := c.rpc(ctx, 1, "initialize", map[string]any{
 		"protocolVersion": "2025-06-18",
 		"capabilities":    map[string]any{},
 		"clientInfo":      map[string]any{"name": "harnessly", "version": "1"},
-	}); err != nil {
-		return nil, err
+	})
+	if err != nil {
+		return err
 	}
-	if _, err := c.rpc(ctx, 0, "notifications/initialized", map[string]any{}); err != nil {
-		return nil, err
+	var init struct{ ProtocolVersion string }
+	if json.Unmarshal(raw, &init) != nil {
+		return &BridgeError{Code: CodeUpstreamError, Message: ToolError, Detail: "invalid initialize result"}
 	}
-	return c.rpc(ctx, 2, method, params)
+	c.protocol = init.ProtocolVersion
+	_, err = c.rpc(ctx, 0, "notifications/initialized", map[string]any{})
+	return err
 }
 
 // noRedirects: an answer that redirects is the answer (and an error): the call never goes where the server points it.
@@ -114,6 +157,8 @@ type mcpConn struct {
 	// credentialed: the host filled a credential into the headers (MCPServer.Credentialed).
 	credentialed bool
 	session      string
+	protocol     string
+	expired      bool
 	http         *http.Client
 }
 
@@ -189,7 +234,10 @@ func (c *mcpConn) rpc(ctx context.Context, id int, method string, params any) (j
 	if id != 0 {
 		msg["id"] = id
 	}
-	body, _ := json.Marshal(msg)
+	body, err := json.Marshal(msg)
+	if err != nil {
+		return nil, &BridgeError{Code: CodeHostNotAllowed, Message: ToolRefused, Detail: "invalid MCP parameters"}
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.url, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
@@ -203,16 +251,25 @@ func (c *mcpConn) rpc(ctx context.Context, id int, method string, params any) (j
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
+	req.Header.Del("Mcp-Session-Id")
+	req.Header.Del("MCP-Protocol-Version")
 	if c.session != "" {
 		req.Header.Set("Mcp-Session-Id", c.session)
+	}
+	if c.protocol != "" {
+		req.Header.Set("MCP-Protocol-Version", c.protocol)
+	}
+	if method == "tools/call" {
+		req.GetBody = nil
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return nil, transportFailure(ctx, err)
 	}
 	defer resp.Body.Close()
-	if s := resp.Header.Get("Mcp-Session-Id"); s != "" {
-		c.session = s
+	c.expired = c.session != "" && resp.StatusCode == http.StatusNotFound
+	if method == "initialize" && resp.StatusCode < 300 {
+		c.session = resp.Header.Get("Mcp-Session-Id")
 	}
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
@@ -221,6 +278,8 @@ func (c *mcpConn) rpc(ctx context.Context, id int, method string, params any) (j
 	if resp.StatusCode >= 300 {
 		hint := "Verify the outcome before repeating a write."
 		switch {
+		case c.expired:
+			hint = "MCP session expired. Refresh the tool list and verify the outcome before repeating a write."
 		case resp.StatusCode == http.StatusTooManyRequests:
 			hint = "Wait before retrying."
 		case resp.StatusCode >= 400 && resp.StatusCode < 500 && resp.StatusCode != http.StatusRequestTimeout:
@@ -238,13 +297,14 @@ func (c *mcpConn) rpc(ctx context.Context, id int, method string, params any) (j
 		return nil, err
 	}
 	var rpc struct {
+		ID     int
 		Result json.RawMessage `json:"result"`
 		Error  *struct {
 			Code    int    `json:"code"`
 			Message string `json:"message"`
 		} `json:"error"`
 	}
-	if err := json.Unmarshal(raw, &rpc); err != nil {
+	if json.Unmarshal(raw, &rpc) != nil || rpc.ID != id || (rpc.Error == nil && (len(rpc.Result) == 0 || string(rpc.Result) == "null")) {
 		return nil, &BridgeError{Code: CodeUpstreamError, Message: ToolUnreachable, Detail: "the MCP server answered with something else than JSON-RPC"}
 	}
 	if rpc.Error != nil {
@@ -304,17 +364,31 @@ func readAnswer(resp *http.Response, id int) ([]byte, error) {
 	}
 	sc := bufio.NewScanner(io.LimitReader(resp.Body, maxMCPAnswer))
 	sc.Buffer(make([]byte, 0, 64<<10), maxMCPAnswer)
+	var data []string
+	match := func() []byte {
+		if len(data) == 0 {
+			return nil
+		}
+		raw := []byte(strings.Join(data, "\n"))
+		data = nil
+		var probe struct{ ID int }
+		if json.Unmarshal(raw, &probe) == nil && probe.ID == id {
+			return raw
+		}
+		return nil
+	}
 	for sc.Scan() {
-		data, ok := strings.CutPrefix(sc.Text(), "data:")
-		if !ok {
-			continue
+		if sc.Text() == "" {
+			if raw := match(); raw != nil {
+				return raw, nil
+			}
+		} else if line, ok := strings.CutPrefix(sc.Text(), "data:"); ok {
+			data = append(data, strings.TrimPrefix(line, " "))
 		}
-		var probe struct {
-			ID json.Number `json:"id"`
-		}
-		data = strings.TrimSpace(data)
-		if json.Unmarshal([]byte(data), &probe) == nil && probe.ID.String() == fmt.Sprint(id) {
-			return []byte(data), nil
+	}
+	if sc.Err() == nil {
+		if raw := match(); raw != nil {
+			return raw, nil
 		}
 	}
 	return nil, &BridgeError{Code: CodeHostUnavailable, Message: ToolUnreachable, Detail: "the MCP server sent no answer"}

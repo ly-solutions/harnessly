@@ -7,12 +7,6 @@ import type { IDeckGen } from '@/next/features/designly/deck/bridge';
 export const IMAGE_ACT = { edit: 'edit', gen: 'gen' } as const;
 export type TImageAct = (typeof IMAGE_ACT)[keyof typeof IMAGE_ACT];
 
-/** Host → page: the page draws its buttons on pictures while this is on. */
-export interface IImagesOn {
-  type: 'tk:images';
-  on: boolean;
-}
-
 export interface IImageAct {
   act: TImageAct;
   /** The block's `data-dc-tpl` and the board's fingerprint of it: a write carries both. */

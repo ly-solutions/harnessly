@@ -6,6 +6,7 @@ import { FitAddon } from '@xterm/addon-fit';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { Terminal, type ITheme } from '@xterm/xterm';
+import { measureInitialWidths } from '@/next/features/terminal/initial-widths';
 import { isCopyKey, isPasteKey, isReservedKey, mappedBytes } from '@/next/features/terminal/keys';
 import { isTyped, scrolledByTitle, swipeWheel, wheelAllowed } from '@/next/features/terminal/scroll';
 import { skipIdleSelectionRedraws } from '@/next/features/terminal/selection-redraw';
@@ -67,7 +68,8 @@ const terminalTheme = (el: HTMLElement): ITheme => {
 /** An unlaid-out container (closed dock, hidden tab) has nothing to measure: FitAddon would make it 2×1. */
 const canFit = (el: HTMLElement) => el.isConnected && el.clientWidth > 0 && el.clientHeight > 0;
 
-// Prepare only the empty renderer. No connection or keyboard focus until the person opens it.
+// Prepare a renderer only for an open terminal. Constructing one for every
+// hidden chat on an idle callback forced font measurement during tab switches.
 const prepareTerminal = (el: HTMLDivElement) => {
   const term = new Terminal({
     fontFamily: getComputedStyle(el).fontFamily,
@@ -94,7 +96,7 @@ const prepareTerminal = (el: HTMLDivElement) => {
   skipIdleSelectionRedraws(term);
   if (canFit(el)) fit.fit();
 
-  return { term, fit, width: el.clientWidth, height: el.clientHeight };
+  return { term, fit };
 };
 
 /** One socket per open terminal; it comes back after a drop while the panel is open. */
@@ -102,6 +104,7 @@ export const useTerminalSocket = (
   open: boolean,
   url: string,
   host: React.RefObject<HTMLDivElement | null>,
+  takeFocus?: () => boolean,
 ) => {
   // The pane is scrolled back into its history (tmux's copy mode): the page offers the way down.
   const [scrolled, setScrolled] = useState(false);
@@ -115,25 +118,10 @@ export const useTerminalSocket = (
     event.preventDefault();
     target.dispatchEvent(new WheelEvent('wheel', event));
   }, []);
-  const warm = useRef<ReturnType<typeof prepareTerminal> | null>(null);
-  useEffect(
-    () => () => {
-      warm.current?.term.dispose();
-      warm.current = null;
-    },
-    [host, url],
-  );
-  useEffect(() => {
-    if (open || typeof requestIdleCallback !== 'function') return;
-    const id = requestIdleCallback(() => {
-      const el = host.current;
-      if (el && !warm.current && canFit(el) && !document.hidden) warm.current = prepareTerminal(el);
-    });
-    return () => cancelIdleCallback(id);
-  }, [host, open, url]);
   useEffect(() => {
     const el = host.current;
     if (!open || !el) return;
+    const openingFocus = document.activeElement;
     // Give the drawer a paint before xterm creates its DOM and measures fonts.
     // Cancel a quick open/close before it starts a socket or steals focus.
     let dispose: (() => void) | undefined;
@@ -143,13 +131,7 @@ export const useTerminalSocket = (
       });
     });
     function mount(el: HTMLDivElement) {
-      const ready = warm.current;
-      warm.current = null;
-      const { term, fit } = ready ?? prepareTerminal(el);
-      if (ready) {
-        term.options.theme = terminalTheme(el);
-        if (canFit(el) && (ready.width !== el.clientWidth || ready.height !== el.clientHeight)) fit.fit();
-      }
+      const { term, fit } = prepareTerminal(el);
       elementRef.current = term.element ?? null;
       let socket: WebSocket | null = null;
       let beat = 0;
@@ -191,6 +173,7 @@ export const useTerminalSocket = (
           if (!closed) retry = window.setTimeout(connect, RETRY_MS);
         };
       };
+      const initialWidths = measureInitialWidths(term);
       connect();
       const input = term.onData(type);
       const title = term.onTitleChange((text) => {
@@ -305,7 +288,11 @@ export const useTerminalSocket = (
       });
       observer.observe(el);
       const resized = term.onResize(({ cols, rows }) => send(resizeFrame(cols, rows)));
-      term.focus();
+      // The drawer can take two frames to appear. A click into the composer
+      // in the meantime must not deliver the person's next key to the shell.
+      const requested = takeFocus ? takeFocus() : true;
+      if (requested && (document.activeElement === openingFocus || document.activeElement === document.body))
+        term.focus();
       return () => {
         closed = true;
         window.clearTimeout(retry);
@@ -326,6 +313,7 @@ export const useTerminalSocket = (
         elementRef.current = null;
         setScrolled(false);
         title.dispose();
+        initialWidths.dispose();
         input.dispose();
         resized.dispose();
         socket?.close();
@@ -336,6 +324,6 @@ export const useTerminalSocket = (
       cancelAnimationFrame(mountFrame);
       dispose?.();
     };
-  }, [open, url, host]);
+  }, [open, url, host, takeFocus]);
   return { scrolled, toBottom, forwardWheel };
 };

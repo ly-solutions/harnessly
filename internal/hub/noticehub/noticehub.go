@@ -147,7 +147,7 @@ func (c Chain) ServeMachine(w http.ResponseWriter, r *http.Request, u store.User
 	return false
 }
 
-// The proxy asks its design interceptor for more than ServeMachine (proxy HomeServer, Anchor, KeyedFiles): a chain has
+// The proxy asks its design interceptor for more than ServeMachine (proxy HomeServer, HubDesignOnly, Anchor, KeyedFiles): a chain has
 // to pass those on to the member that has them, or the proxy's type check fails on the chain and each of them silently
 // stops working on a hub (the board's keyed files were 401).
 
@@ -175,6 +175,32 @@ func (c Chain) AnchorMachines(ctx context.Context, spaceIDs []string, rest strin
 		}
 	}
 	return nil
+}
+
+// hubDesign is what a member answers for a person who has no machine (proxy HubDesignOnly).
+type hubDesign interface {
+	HasHubDesignAccess(ctx context.Context, u store.User) bool
+	ServeHubOnly(w http.ResponseWriter, r *http.Request, u store.User) bool
+}
+
+// HasHubDesignAccess is whether any member has hub-stored projects for a person with no machine.
+func (c Chain) HasHubDesignAccess(ctx context.Context, u store.User) bool {
+	for _, i := range c {
+		if h, ok := i.(hubDesign); ok && h.HasHubDesignAccess(ctx, u) {
+			return true
+		}
+	}
+	return false
+}
+
+// ServeHubOnly is the first member's that answers a person with no machine from the hub alone.
+func (c Chain) ServeHubOnly(w http.ResponseWriter, r *http.Request, u store.User) bool {
+	for _, i := range c {
+		if h, ok := i.(hubDesign); ok && h.ServeHubOnly(w, r, u) {
+			return true
+		}
+	}
+	return false
 }
 
 // KeyedFileUser is the first member's that knows whose key a board's file address carries.

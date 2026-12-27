@@ -59,28 +59,6 @@ func TestSubmitCodex(t *testing.T) {
 	}
 }
 
-// A Codex tab's queue is delivered like Claude's: pasted and submitted with its box watched (TS never delivered it).
-func TestCodexQueueDelivered(t *testing.T) {
-	idle := tui(t, "codex-idle-placeholder.ansi.txt")
-	r := newRig(t, idle, Tab{Provider: ProviderCodex})
-	r.panes.onSend = func(call string) {
-		if call == "keys:Enter" {
-			r.panes.setScreen(idle)
-		}
-	}
-	item, _ := r.svc.Queue().Add("tab-1", "Run the tests", nil)
-	if got := r.svc.TakeNewPrompt("tab-1", item.ID, false); got != DeliveryQueued {
-		t.Fatalf("delivery %s", got)
-	}
-	r.clock.Advance(0)
-	if !reflect.DeepEqual(r.panes.sent(), []string{"paste:Run the tests", "keys:Enter"}) || len(queueTexts(r, "tab-1")) != 0 {
-		t.Fatalf("sent %v, queue %v", r.panes.sent(), queueTexts(r, "tab-1"))
-	}
-	if _, ok := r.svc.EnterClock().Take(testSession); !ok {
-		t.Error("the Enter is not on the clock")
-	}
-}
-
 // Codex kept the text in its box: the message goes back to the queue, its id is freed, and the next try finds its own
 // text in the box and only submits it.
 func TestCodexQueueRetryFindsItsText(t *testing.T) {
@@ -110,5 +88,25 @@ func TestCodexQueueRetryFindsItsText(t *testing.T) {
 	}
 	if again := r.panes.sent()[before:]; !reflect.DeepEqual(again, []string{"keys:Enter"}) {
 		t.Fatalf("retry typed %v", again)
+	}
+}
+
+// A Codex tab's queue is delivered like Claude's: pasted and submitted with its box watched (TS never delivered it).
+func TestCodexQueueDelivered(t *testing.T) {
+	idle := tui(t, "codex-idle-placeholder.ansi.txt")
+	r := newRig(t, idle, Tab{Provider: ProviderCodex})
+	r.panes.onSend = func(call string) {
+		if call == "keys:Enter" {
+			r.panes.setScreen(idle)
+		}
+	}
+	_, _ = r.svc.Queue().Add("tab-1", "Run the tests", nil)
+	r.svc.Schedule("tab-1", 0)
+	r.clock.Advance(0)
+	if !reflect.DeepEqual(r.panes.sent(), []string{"paste:Run the tests", "keys:Enter"}) || len(queueTexts(r, "tab-1")) != 0 {
+		t.Fatalf("sent %v, queue %v", r.panes.sent(), queueTexts(r, "tab-1"))
+	}
+	if _, ok := r.svc.EnterClock().Take(testSession); !ok {
+		t.Error("the Enter is not on the clock")
 	}
 }

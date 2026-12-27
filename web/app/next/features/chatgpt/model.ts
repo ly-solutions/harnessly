@@ -56,6 +56,9 @@ export interface IGptChat {
   messages: IGptMessage[] | null;
 }
 
+/** Tab titles are scoped to the machine named in the chat's address. */
+export const gptTabKey = (id: string, machine?: string) => `chatgpt:${machine ?? ''}/${id}`;
+
 export interface IGptChatSummary {
   id: string;
   title: string;
@@ -64,6 +67,13 @@ export interface IGptChatSummary {
   updatedAt: number;
   running: boolean;
 }
+
+// The list sees another device's send before the detail request has caught up.
+export const canSuggestForReply = (
+  summary: IGptChatSummary | undefined,
+  updatedAt: number | undefined,
+  listed = false,
+) => updatedAt !== undefined && (summary ? !summary.running && summary.updatedAt <= updatedAt : !listed);
 
 export interface IGptUpload {
   name: string;

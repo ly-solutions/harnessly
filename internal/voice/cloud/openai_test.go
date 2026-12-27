@@ -194,6 +194,7 @@ func TestResampleLengthAndContinuity(t *testing.T) {
 }
 
 func TestOpenAIHandshakeStatus(t *testing.T) {
+	t.Setenv("RUNTIME_LOCALE", "ru")
 	for status, want := range map[int]string{http.StatusUnauthorized: "ключ", http.StatusTooManyRequests: "лимит", http.StatusBadGateway: "502"} {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Error(w, "x", status) }))
 		res := oaiRun(t, context.Background(), Options{Key: testKey, Endpoint: srv.URL}, func(ch chan []byte) {})

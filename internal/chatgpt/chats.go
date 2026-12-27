@@ -79,9 +79,34 @@ type chats struct {
 	dir  string
 	mu   sync.Mutex
 	byID map[string]*Chat
+	// All pages of this integration wait on the same channel. Closing it wakes even
+	// slow readers without keeping a queue or a reference to any page.
+	changed chan struct{}
 }
 
 var errNoChat = errors.New("chatgpt: no such chat")
+
+func (c *chats) changes() <-chan struct{} {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.changed == nil {
+		c.changed = make(chan struct{})
+	}
+	return c.changed
+}
+
+func (c *chats) notify() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.notifyLocked()
+}
+
+func (c *chats) notifyLocked() {
+	if c.changed != nil {
+		close(c.changed)
+		c.changed = nil
+	}
+}
 
 func openChats(dir string) *chats {
 	c := &chats{dir: dir, byID: map[string]*Chat{}}
@@ -104,16 +129,19 @@ func openChats(dir string) *chats {
 	return c
 }
 
-// dropEmpty removes the chats nobody wrote in, but the newest: they were drafts left by «New chat».
+// An explicitly named conversation belongs to the person even before its first message.
+func (ch *Chat) draft() bool { return len(ch.Messages) == 0 && ch.Title == "" }
+
+// dropEmpty removes all but the newest unnamed draft left by «New chat».
 func (c *chats) dropEmpty() {
 	var keep *Chat
 	for _, ch := range c.byID {
-		if len(ch.Messages) == 0 && (keep == nil || ch.UpdatedAt > keep.UpdatedAt) {
+		if ch.draft() && (keep == nil || ch.UpdatedAt > keep.UpdatedAt) {
 			keep = ch
 		}
 	}
 	for id, ch := range c.byID {
-		if len(ch.Messages) == 0 && ch != keep {
+		if ch.draft() && ch != keep {
 			_ = os.Remove(c.path(id))
 			_ = os.RemoveAll(filepath.Join(c.dir, "files", id))
 			delete(c.byID, id)
@@ -151,7 +179,14 @@ func (c *chats) list() []ChatSummary {
 	for _, ch := range c.byID {
 		out = append(out, ChatSummary{ID: ch.ID, Title: ch.Title, Model: ch.Model, CreatedAt: ch.CreatedAt, UpdatedAt: ch.UpdatedAt})
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].UpdatedAt > out[j].UpdatedAt })
+	sort.Slice(out, func(i, j int) bool {
+		// Two devices can edit different chats in the same millisecond. Map
+		// iteration order must not make their sidebars disagree on every refresh.
+		if out[i].UpdatedAt == out[j].UpdatedAt {
+			return out[i].ID < out[j].ID
+		}
+		return out[i].UpdatedAt > out[j].UpdatedAt
+	})
 	return out
 }
 
@@ -173,7 +208,7 @@ func (c *chats) createOrReuse(ch *Chat, idle func(id string) bool) (Chat, error)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for _, was := range c.byID {
-		if len(was.Messages) != 0 || !idle(was.ID) {
+		if !was.draft() || !idle(was.ID) {
 			continue
 		}
 		next := *was
@@ -181,7 +216,7 @@ func (c *chats) createOrReuse(ch *Chat, idle func(id string) bool) (Chat, error)
 		if ch.Model != "" {
 			next.Model, next.Effort = ch.Model, ch.Effort
 		}
-		next.UpdatedAt = ch.UpdatedAt
+		next.UpdatedAt = max(ch.UpdatedAt, was.UpdatedAt+1)
 		if err := c.write(&next); err != nil {
 			return Chat{}, err
 		}
@@ -193,6 +228,27 @@ func (c *chats) createOrReuse(ch *Chat, idle func(id string) bool) (Chat, error)
 	}
 	c.byID[ch.ID] = ch
 	return *ch, nil
+}
+
+// rename returns the timestamp of this edit, with no second read or copy of the messages.
+func (c *chats) rename(id, title string, now int64) (int64, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	prev := c.byID[id]
+	if prev == nil {
+		return 0, errNoChat
+	}
+	if prev.Title == title {
+		return prev.UpdatedAt, nil
+	}
+	next := *prev
+	next.Title, next.UpdatedAt = title, max(now, prev.UpdatedAt+1)
+	if err := c.write(&next); err != nil {
+		return 0, err
+	}
+	c.byID[id] = &next
+	c.notifyLocked()
+	return next.UpdatedAt, nil
 }
 
 // change edits a chat under the lock and keeps it.
@@ -208,6 +264,8 @@ func (c *chats) change(id string, fn func(ch *Chat) error) error {
 	if err := fn(&next); err != nil {
 		return err
 	}
+	// A send or a reply can start before a rename, or land in the same millisecond.
+	next.UpdatedAt = max(next.UpdatedAt, ch.UpdatedAt+1)
 	if err := c.write(&next); err != nil {
 		return err
 	}
@@ -326,7 +384,7 @@ func titleOf(text string) string {
 func cleanTitle(s string) string {
 	t := strings.Join(strings.Fields(s), " ")
 	if utf8.RuneCountInString(t) > titleMax {
-		t = string([]rune(t)[:titleMax])
+		t = strings.TrimSpace(string([]rune(t)[:titleMax]))
 	}
 	return t
 }

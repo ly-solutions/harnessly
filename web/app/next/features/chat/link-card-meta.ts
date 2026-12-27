@@ -68,22 +68,13 @@ export const readCardMeta = (v: unknown): ILinkCardMeta | null => {
   };
 };
 
-export type TCardFetch = (url: string, signal: AbortSignal) => Promise<Response>;
-let fetcher: TCardFetch = (url, signal) => fetch(url, { credentials: 'same-origin', signal });
-/** Another fetch under the store (tests). */
-export const setCardFetch = (next: TCardFetch | null): void => {
-  fetcher = next ?? ((url, signal) => fetch(url, { credentials: 'same-origin', signal }));
-  entries.clear();
-  running.clear();
-};
-
 const read = async (slug: string): Promise<void> => {
   running.add(slug);
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), REQUEST_MS);
   let meta: ILinkCardMeta | null = null;
   try {
-    const res = await fetcher(cardPath(slug), ctl.signal);
+    const res = await fetch(cardPath(slug), { credentials: 'same-origin', signal: ctl.signal });
     if (res.ok) meta = readCardMeta(await res.json());
   } catch {
     meta = null;

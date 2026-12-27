@@ -1,17 +1,18 @@
 package design
 
 import (
+	"archive/zip"
 	"bytes"
 	"errors"
 	"io"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"golang.org/x/text/unicode/norm"
@@ -41,7 +42,7 @@ func importConflict(id string) error {
 
 var (
 	attachmentDirs = []string{"uploads", "screenshots"}
-	textExt        = map[string]bool{".html": true, ".htm": true, ".js": true, ".jsx": true, ".css": true, ".json": true}
+	textExt        = map[string]bool{".html": true, ".htm": true, ".js": true, ".jsx": true, ".mjs": true, ".ts": true, ".tsx": true, ".svg": true, ".css": true, ".json": true}
 	// translit turns a Russian project name into a Latin library id. It is input handling, not display text: a design
 	// exported under a Russian name must still get an id, whatever language the runtime speaks.
 	translit = map[rune]string{
@@ -100,100 +101,92 @@ func ParseUnzipListing(listing string) (bytes, entries int64, ok bool) {
 	return int64(b), int64(e), true
 }
 
-func listArchive(archive string) (string, error) {
-	var out bytes.Buffer
-	cmd := exec.Command("unzip", "-l", archive)
-	cmd.Stdout = &limitWriter{w: &out, left: 64 * 1024 * 1024}
-	err := cmd.Run()
-	if err != nil {
-		if errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist) {
-			return "", importErr(locale.Pick("unzip is not installed on this machine: install the unzip package", "На этой машине нет unzip: поставьте пакет unzip"))
-		}
-		return "", nil
-	}
-	if lw := cmd.Stdout.(*limitWriter); lw.over {
-		return "", nil
-	}
-	return out.String(), nil
+func importTooLarge() error {
+	return importErr(locale.Pick("The archive is too large: over a gigabyte or twenty thousand files", "Архив слишком большой: больше гигабайта или двадцати тысяч файлов"))
 }
 
-// limitWriter stands for node's maxBuffer: past it the command counts as failed.
-type limitWriter struct {
-	w    io.Writer
-	left int
-	over bool
+func importDamaged() error {
+	return importErr(locale.Pick("The archive could not be unpacked: it is damaged or encrypted", "Архив не распаковался: он повреждён или зашифрован"))
 }
 
-func (l *limitWriter) Write(p []byte) (int, error) {
-	if len(p) > l.left {
-		l.over = true
-		return 0, errors.New("maxBuffer exceeded")
-	}
-	l.left -= len(p)
-	return l.w.Write(p)
-}
-
+// A project archive has UTF-8 paths, just like the ZIP written by the library. Don't let a system unzip
+// reinterpret them in the host locale or install half a project after a warning.
 func unpack(archive, into string) error {
-	stdout, err := listArchive(archive)
-	if err != nil {
-		return err
+	zr, err := zip.OpenReader(archive)
+	if zr != nil {
+		defer zr.Close()
 	}
-	b, e, ok := ParseUnzipListing(stdout)
-	if !ok {
+	if err != nil {
 		return importErr(locale.Pick("This is not a project zip archive", "Это не zip-архив проекта"))
 	}
-	if b > LimitUnpackedBytes || e > LimitEntries {
-		return importErr(locale.Pick("The archive is too large: over a gigabyte or twenty thousand files", "Архив слишком большой: больше гигабайта или двадцати тысяч файлов"))
+	if len(zr.File) > LimitEntries {
+		return importTooLarge()
 	}
-	// unzip skips entries with .. or an absolute path itself; a link it restores is dropped below with the agent files.
-	cmd := exec.Command("unzip", "-q", "-o", archive, "-d", into)
-	var out bytes.Buffer
-	cmd.Stdout = &limitWriter{w: &out, left: 16 * 1024 * 1024}
-	if err := cmd.Run(); err != nil {
-		var exit *exec.ExitError
-		// Exit code 1 is unzip's «warnings, the rest unpacked».
-		if !errors.As(err, &exit) || exit.ExitCode() != 1 {
-			return importErr(locale.Pick("The archive could not be unpacked: it is damaged or encrypted", "Архив не распаковался: он повреждён или зашифрован"))
+	left := uint64(LimitUnpackedBytes)
+	for _, f := range zr.File {
+		if f.UncompressedSize64 > left {
+			return importTooLarge()
+		}
+		left -= f.UncompressedSize64
+	}
+	for _, f := range zr.File {
+		name := strings.TrimPrefix(strings.ReplaceAll(f.Name, "\\", "/"), "./")
+		if name == "" || !f.Mode().IsRegular() || strings.HasSuffix(name, "/") {
+			continue
+		}
+		if !fs.ValidPath(name) || !filepath.IsLocal(name) || strings.ContainsRune(name, 0) || (len(name) > 1 && name[1] == ':') {
+			return importDamaged()
+		}
+		if skipImportPath(name) {
+			continue
+		}
+		src, err := f.Open()
+		if err != nil {
+			return importDamaged()
+		}
+		err = writeImportFile(filepath.Join(into, filepath.FromSlash(name)), src, int64(f.UncompressedSize64))
+		src.Close()
+		if err != nil {
+			return importDamaged()
 		}
 	}
 	return nil
 }
 
-// hoistSingleFolder: a project zipped together with its folder has the boards one level down; that folder becomes the
-// project.
-func hoistSingleFolder(project string) error {
-	all, err := os.ReadDir(project)
+// Match the pack's exclusions in both directions. Finder metadata must not mask a single enclosing folder.
+func skipImportPath(rel string) bool {
+	return packDropped(rel) || strings.Contains("/"+rel+"/", "/__MACOSX/")
+}
+
+func writeImportFile(to string, src io.Reader, size int64) error {
+	if err := os.MkdirAll(filepath.Dir(to), 0o777); err != nil {
+		return err
+	}
+	out, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}
-	var entries []os.DirEntry
-	for _, e := range all {
-		if e.Name() != "__MACOSX" {
-			entries = append(entries, e)
-		}
+	// Read through EOF for the ZIP checksum, but never let a file grow past its budget.
+	n, err := io.Copy(out, io.LimitReader(src, size+1))
+	if closeErr := out.Close(); err == nil {
+		err = closeErr
 	}
-	for _, e := range entries {
-		if e.Type().IsRegular() && IsBoardFile(e.Name()) {
-			return nil
-		}
+	if err == nil && n != size {
+		return importDamaged()
 	}
-	if len(entries) != 1 || !entries[0].IsDir() {
-		return nil
-	}
-	inner := filepath.Join(project, ".hoist-"+randomHex(4))
-	if err := os.Rename(filepath.Join(project, entries[0].Name()), inner); err != nil {
-		return err
-	}
-	names, err := readNames(inner)
+	return err
+}
+
+// A project zipped together with its folder has the boards (or the entire bundle) one level down.
+func importRoot(dir string) (string, error) {
+	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return err
+		return "", err
 	}
-	for _, n := range names {
-		if err := os.Rename(filepath.Join(inner, n), filepath.Join(project, n)); err != nil {
-			return err
-		}
+	if len(entries) == 1 && entries[0].IsDir() {
+		return filepath.Join(dir, entries[0].Name()), nil
 	}
-	return os.Remove(inner)
+	return dir, nil
 }
 
 func walkText(dir string, skip map[string]bool, visit func(file string) (bool, error)) (bool, error) {
@@ -220,6 +213,33 @@ func walkText(dir string, skip map[string]bool, visit func(file string) (bool, e
 	return false, nil
 }
 
+// Scan even large generated bundles in chunks. Keep enough overlap for a path split across reads.
+func referencesFolder(file, name string) (bool, error) {
+	f, err := os.Open(file)
+	if err != nil {
+		return false, err
+	}
+	defer f.Close()
+	plain, escaped := []byte(name+"/"), []byte(name+"\\/")
+	buf := make([]byte, 32<<10)
+	tail := 0
+	for {
+		n, err := f.Read(buf[tail:])
+		chunk := buf[:tail+n]
+		if bytes.Contains(chunk, plain) || bytes.Contains(chunk, escaped) {
+			return true, nil
+		}
+		if err == io.EOF {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		tail = min(len(chunk), len(escaped)-1)
+		copy(buf, chunk[len(chunk)-tail:])
+	}
+}
+
 func pruneAttachments(project string) ([]string, error) {
 	dropped := []string{}
 	skip := map[string]bool{}
@@ -232,11 +252,7 @@ func pruneAttachments(project string) ([]string, error) {
 			continue
 		}
 		referenced, err := walkText(project, skip, func(file string) (bool, error) {
-			b, err := os.ReadFile(file)
-			if err != nil {
-				return false, err
-			}
-			return strings.Contains(jscompat.DecodeUTF8(b), name+"/"), nil
+			return referencesFolder(file, name)
 		})
 		if err != nil {
 			return nil, err
@@ -248,25 +264,7 @@ func pruneAttachments(project string) ([]string, error) {
 			dropped = append(dropped, name)
 		}
 	}
-	if err := removeFileForce(filepath.Join(project, ".thumbnail")); err != nil {
-		return nil, err
-	}
-	if err := os.RemoveAll(filepath.Join(project, "__MACOSX")); err != nil {
-		return nil, err
-	}
 	return dropped, nil
-}
-
-// removeFileForce is fs.rm(file, { force: true }): a missing file is fine, a folder is an error.
-func removeFileForce(p string) error {
-	st, err := os.Lstat(p)
-	if err != nil {
-		return nil
-	}
-	if st.IsDir() {
-		return errors.New("Path is a directory: " + p)
-	}
-	return os.Remove(p)
 }
 
 // IsAgentEntry is what an agent could take as its own instructions or settings when it works in the folder: every
@@ -275,74 +273,61 @@ func IsAgentEntry(e os.DirEntry) bool {
 	return strings.HasPrefix(e.Name(), ".") || e.Type()&os.ModeSymlink != 0 || (e.Type().IsRegular() && agentFileName.MatchString(e.Name()))
 }
 
-func dropAgentFiles(dir string) ([]string, error) {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil, err
-	}
-	var dropped []string
-	for _, e := range entries {
-		full := filepath.Join(dir, e.Name())
-		if IsAgentEntry(e) {
-			if err := os.RemoveAll(full); err != nil {
-				return nil, err
-			}
-			dropped = append(dropped, full)
-		} else if e.IsDir() {
-			more, err := dropAgentFiles(full)
-			if err != nil {
-				return nil, err
-			}
-			dropped = append(dropped, more...)
-		}
-	}
-	return dropped, nil
-}
-
-type boardSource struct{ file, source string }
-
-func readBoardSources(project string) ([]boardSource, error) {
+// A Claude Design canvas supplies the board order, labels and dimensions. Match it by the original file
+// before unwrapping a frame, and keep boards added after canvas.json was last saved.
+func importBoards(project string, canvas []CanvasBoard) ([]Board, error) {
 	entries, err := os.ReadDir(project)
 	if err != nil {
 		return nil, err
 	}
-	var out []boardSource
+	present := map[string]bool{}
 	for _, e := range entries {
-		if e.Type().IsRegular() && IsBoardFile(e.Name()) {
-			b, err := os.ReadFile(filepath.Join(project, e.Name()))
+		if e.Type().IsRegular() && IsBoardFile(e.Name()) && !IsTemplateFile(e.Name()) && ParseBoardPath(e.Name()) != "" {
+			present[e.Name()] = true
+		}
+	}
+	if len(present) > LimitBoards {
+		return nil, importErr(locale.Pick("The project has too many boards", "В проекте слишком много досок"))
+	}
+	boards := make([]Board, 0, len(present))
+	for _, c := range canvas {
+		if present[c.File] {
+			title, ok := CleanText(c.Title, LimitTitle)
+			if !ok {
+				title = BoardTitleOf(c.File)
+			}
+			boards = append(boards, Board{Path: c.File, Title: title, W: metaSize(c.W), H: metaSize(c.H)})
+			delete(present, c.File)
+		}
+	}
+	extra := len(boards)
+	for file := range present {
+		boards = append(boards, Board{Path: file, Title: BoardTitleOf(file)})
+	}
+	tail := boards[extra:]
+	sort.Slice(tail, func(i, j int) bool {
+		a, b := tail[i].Title, tail[j].Title
+		if (a == "Все страницы") != (b == "Все страницы") {
+			return a == "Все страницы"
+		}
+		if cmp := compareRuScripts(a, b); cmp != 0 {
+			return cmp < 0
+		}
+		return a < b
+	})
+	// Without the frame target a wrapper is still an actual board. Listing a missing page would hide it.
+	if isRealFile(filepath.Join(project, "lib", "page.html")) {
+		for i, board := range boards {
+			src, err := os.ReadFile(filepath.Join(project, board.Path))
 			if err != nil {
 				return nil, err
 			}
-			out = append(out, boardSource{e.Name(), jscompat.DecodeUTF8(b)})
+			if inner := InnerPageBoard(board.Title, jscompat.DecodeUTF8(src)); inner != nil {
+				boards[i].Path = inner.Path
+			}
 		}
 	}
-	return out, nil
-}
-
-// overviewBoard is the title Claude Design gives the overview board of a Russian-language export. It is compared with
-// the titles read from the imported files, so it stays Russian whatever language the runtime speaks.
-const overviewBoard = "Все страницы"
-
-// DetectBoards: wrapper boards become their pages, the rest stay as they are; the overview board goes first, the rest
-// by name.
-func DetectBoards(sources []boardSource) []Board {
-	boards := make([]Board, 0, len(sources))
-	for _, s := range sources {
-		title := BoardTitleOf(s.file)
-		if b := InnerPageBoard(title, s.source); b != nil {
-			boards = append(boards, *b)
-		} else {
-			boards = append(boards, Board{Title: title, Path: s.file})
-		}
-	}
-	sort.SliceStable(boards, func(i, j int) bool {
-		fi, fj := boards[i].Title == overviewBoard, boards[j].Title == overviewBoard
-		if fi != fj {
-			return fi
-		}
-		return compareRuScripts(boards[i].Title, boards[j].Title) < 0
-	})
-	return boards
+	return boards, nil
 }
 
 // ImportOptions name an import: Source is a zip or a project folder; SourceName is recorded as where it came from.
@@ -363,19 +348,146 @@ type ImportResult struct {
 func boardsJSON(boards []Board) []any {
 	out := make([]any, 0, len(boards))
 	for _, b := range boards {
-		out = append(out, jsvalue.NewObject("title", b.Title, "path", b.Path, "w", intOrNull(b.W), "h", intOrNull(b.H)))
+		entry := jsvalue.NewObject("title", b.Title, "path", b.Path, "w", sizeValue(b.W), "h", sizeValue(b.H))
+		if b.DefaultDevice != "" {
+			entry.Set("defaultDevice", b.DefaultDevice)
+		}
+		if b.ID != "" {
+			entry.Set("id", b.ID)
+		}
+		out = append(out, entry)
 	}
 	return out
 }
 
-func intOrNull(p *int) any {
-	if p == nil {
-		return nil
+func isoNow() string { return time.Now().UTC().Format("2006-01-02T15:04:05.000Z") }
+
+// Do not parse a whole archive's worth of bytes as a board index. Older exports may have no index at all.
+func importIndex(name string) (*jsvalue.Object, error) {
+	b, err := readFileLimited(name, 16<<20)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
 	}
-	return float64(*p)
+	if err != nil {
+		return nil, importDamaged()
+	}
+	data, _ := jsvalue.Parse(b)
+	index, _ := data.(*jsvalue.Object)
+	return index, nil
 }
 
-func isoNow() string { return time.Now().UTC().Format("2006-01-02T15:04:05.000Z") }
+// prepareImport installs only the project, its metadata and the board index. A whole-project ZIP
+// keeps its page ids, notes and deck files. Owner, history and other files at the archive root never travel.
+func prepareImport(stage, input string, o ImportOptions) (ImportResult, error) {
+	from, err := importRoot(input)
+	if err != nil {
+		return ImportResult{}, err
+	}
+	staged := &Library{cfg: Config{LibraryDir: stage}}
+	dir, project := staged.ArtifactDir(o.ID), staged.ProjectDir(o.ID)
+	if err := os.Mkdir(dir, 0o777); err != nil {
+		return ImportResult{}, err
+	}
+	var savedIndex *jsvalue.Object
+	var savedPath string
+	var model *ProjectModel
+	var dropped []string
+	bundle := isRealDir(filepath.Join(from, ProjectDirname)) &&
+		(isRealFile(filepath.Join(from, ArtifactFile)) || isRealDir(filepath.Join(from, MetaDirname))) &&
+		len(scanBoards(from)) == 0
+	if bundle {
+		savedPath = filepath.Join(from, ArtifactFile)
+		savedIndex, err = importIndex(savedPath)
+		if err != nil {
+			return ImportResult{}, err
+		}
+		if meta := filepath.Join(from, MetaDirname); isRealDir(meta) {
+			if err := os.Rename(meta, staged.MetaDir(o.ID)); err != nil {
+				return ImportResult{}, err
+			}
+		}
+		from = filepath.Join(from, ProjectDirname)
+	}
+	if err := os.Rename(from, project); err != nil {
+		return ImportResult{}, err
+	}
+	if !bundle {
+		dropped, err = pruneAttachments(project)
+		if err != nil {
+			return ImportResult{}, err
+		}
+	}
+
+	index, err := importIndex(filepath.Join(project, canvasJSONName))
+	if err != nil {
+		return ImportResult{}, err
+	}
+	canvas, canvasTitle := importCanvas(index)
+	saved := ParseArtifactFile(savedIndex)
+	source := nodeBasename(o.Source)
+	if o.SourceName != nil {
+		source = *o.SourceName
+	}
+	var projectMeta *jsvalue.Object
+	if bundle && staged.HasMeta(o.ID) {
+		var ok bool
+		projectMeta, ok = readSmallJSON(filepath.Join(staged.MetaDir(o.ID), MetaProjectFile))
+		if !ok {
+			return ImportResult{}, importDamaged()
+		}
+	}
+	shown := o.ID
+	fallback := zipSuffix.ReplaceAllString(source, "")
+	for _, title := range []*string{o.Title, metaText(get(projectMeta, "title"), LimitTitle), saved.Title, canvasTitle, &fallback} {
+		if title != nil {
+			if clean, ok := CleanText(*title, LimitTitle); ok {
+				shown = clean
+				break
+			}
+		}
+	}
+	if bundle {
+		model, err = staged.importBundleModel(o.ID, shown, projectMeta, savedIndex, index)
+		if err != nil {
+			return ImportResult{}, err
+		}
+	}
+	var boards []Board
+	switch {
+	case model != nil:
+		boards = modelBoards(project, model)
+	case len(saved.Boards) > 0:
+		boards = MergeBoards(project, saved.Boards)
+	default:
+		boards, err = importBoards(project, canvas)
+		if err != nil {
+			return ImportResult{}, err
+		}
+	}
+	if len(boards) == 0 {
+		return ImportResult{}, importErr(locale.Pick("The project has no *.dc.html boards: is this really a Claude Design export?", "В проекте нет досок *.dc.html: это точно экспорт Claude Design?"))
+	}
+	// The bundle carries the original source, import time, stable ids and any extra properties of the
+	// index. The ZIP filename describes this transfer only. Retain the index when it is usable.
+	out := filepath.Join(dir, ArtifactFile)
+	if len(saved.Boards) > 0 && savedIndex.String("title") == shown {
+		err = os.Rename(savedPath, out)
+	} else {
+		meta := savedIndex
+		if meta == nil {
+			meta = jsvalue.NewObject("v", 1, "title", shown, "source", source, "importedAt", isoNow())
+		}
+		meta.Set("title", shown)
+		if len(saved.Boards) == 0 {
+			meta.Set("boards", boardsJSON(boards))
+		}
+		err = os.WriteFile(out, append(jsvalue.Stringify(meta, "  "), '\n'), 0o666)
+	}
+	if err != nil {
+		return ImportResult{}, err
+	}
+	return ImportResult{ID: o.ID, Title: shown, Dir: dir, Boards: len(boards), Dropped: dropped}, nil
+}
 
 // ImportProject puts an export of the design tool into the library under id.
 func (l *Library) ImportProject(o ImportOptions) (ImportResult, error) {
@@ -392,9 +504,12 @@ func (l *Library) ImportProject(o ImportOptions) (ImportResult, error) {
 		return ImportResult{}, err
 	}
 	stage := filepath.Join(root, ".importing-"+o.ID+"-"+randomHex(4))
-	project := filepath.Join(stage, ProjectDirname)
+	input := filepath.Join(stage, ".source")
+	if err := os.Mkdir(stage, 0o700); err != nil {
+		return ImportResult{}, err
+	}
 	defer os.RemoveAll(stage)
-	if err := os.MkdirAll(project, 0o777); err != nil {
+	if err := os.Mkdir(input, 0o777); err != nil {
 		return ImportResult{}, err
 	}
 	st, err := os.Stat(o.Source)
@@ -402,44 +517,15 @@ func (l *Library) ImportProject(o ImportOptions) (ImportResult, error) {
 		return ImportResult{}, importErr(locale.Pick("The project file was not found", "Файл проекта не найден"))
 	}
 	if st.IsDir() {
-		err = copyTree(o.Source, project)
+		err = copyTree(o.Source, input)
 	} else {
-		err = unpack(o.Source, project)
+		err = unpack(o.Source, input)
 	}
 	if err != nil {
 		return ImportResult{}, err
 	}
-	if err := hoistSingleFolder(project); err != nil {
-		return ImportResult{}, err
-	}
-	if _, err := dropAgentFiles(stage); err != nil {
-		return ImportResult{}, err
-	}
-	dropped, err := pruneAttachments(project)
+	res, err := prepareImport(stage, input, o)
 	if err != nil {
-		return ImportResult{}, err
-	}
-	sources, err := readBoardSources(project)
-	if err != nil {
-		return ImportResult{}, err
-	}
-	boards := DetectBoards(sources)
-	if len(boards) == 0 {
-		return ImportResult{}, importErr(locale.Pick("The project has no *.dc.html boards: is this really a Claude Design export?", "В проекте нет досок *.dc.html: это точно экспорт Claude Design?"))
-	}
-	shown := ""
-	if o.Title != nil {
-		shown = jscompat.Slice(jscompat.Trim(*o.Title), LimitTitle)
-	}
-	if shown == "" {
-		shown = o.ID
-	}
-	source := nodeBasename(o.Source)
-	if o.SourceName != nil {
-		source = *o.SourceName
-	}
-	meta := jsvalue.NewObject("v", 1, "title", shown, "source", source, "importedAt", isoNow(), "boards", boardsJSON(boards))
-	if err := os.WriteFile(filepath.Join(stage, ArtifactFile), append(jsvalue.Stringify(meta, "  "), '\n'), 0o666); err != nil {
 		return ImportResult{}, err
 	}
 	if o.Force && exists(target) {
@@ -454,45 +540,60 @@ func (l *Library) ImportProject(o ImportOptions) (ImportResult, error) {
 	if !o.Force && exists(target) {
 		return ImportResult{}, importConflict(o.ID)
 	}
-	if err := os.Rename(stage, target); err != nil {
+	if err := os.Rename(res.Dir, target); err != nil {
 		if errors.Is(err, os.ErrExist) || isNotEmpty(err) {
 			return ImportResult{}, importConflict(o.ID)
 		}
 		return ImportResult{}, err
 	}
 	l.pushToStore(o.ID)
-	return ImportResult{ID: o.ID, Title: shown, Dir: target, Boards: len(boards), Dropped: dropped}, nil
+	res.Dir = target
+	return res, nil
 }
 
-// copyTree is fs.cp(source, target, { recursive: true }) for a project folder: folders, files and links as links.
+// A folder import has the same file and byte budgets as an archive. Never copy a link or follow one.
 func copyTree(src, dst string) error {
-	return filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
+	root, err := os.OpenRoot(src)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	left := int64(LimitUnpackedBytes)
+	entries := LimitEntries
+	return fs.WalkDir(root.FS(), ".", func(rel string, d fs.DirEntry, err error) error {
+		if err != nil || rel == "." {
+			return err
+		}
+		entries--
+		if entries < 0 {
+			return importTooLarge()
+		}
+		if skipImportPath(rel) {
+			if d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if !d.Type().IsRegular() {
+			return nil
+		}
+		info, err := d.Info()
 		if err != nil {
 			return err
 		}
-		rel, _ := filepath.Rel(src, p)
-		to := filepath.Join(dst, rel)
-		switch {
-		case d.IsDir():
-			return os.MkdirAll(to, 0o777)
-		case d.Type()&os.ModeSymlink != 0:
-			link, err := os.Readlink(p)
-			if err != nil {
-				return err
-			}
-			return os.Symlink(link, to)
-		case d.Type().IsRegular():
-			info, err := d.Info()
-			if err != nil {
-				return err
-			}
-			b, err := os.ReadFile(p)
-			if err != nil {
-				return err
-			}
-			return os.WriteFile(to, b, info.Mode().Perm())
+		left -= info.Size()
+		if left < 0 {
+			return importTooLarge()
 		}
-		return nil
+		f, err := root.OpenFile(filepath.FromSlash(rel), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		if opened, err := f.Stat(); err != nil || !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
+			return importDamaged()
+		}
+		return writeImportFile(filepath.Join(dst, filepath.FromSlash(rel)), f, info.Size())
 	})
 }
 
@@ -501,7 +602,8 @@ func (l *Library) TakenArtifactIDs() map[string]bool {
 	out := map[string]bool{}
 	entries, _ := os.ReadDir(l.Root())
 	for _, e := range entries {
-		if e.IsDir() && IsLibraryID(e.Name()) {
+		// A stray file or dangling link also occupies the destination of the rename.
+		if IsLibraryID(e.Name()) {
 			out[e.Name()] = true
 		}
 	}

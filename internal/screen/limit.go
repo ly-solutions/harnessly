@@ -16,10 +16,20 @@ const codexLimitSpan = 8
 func CodexLimitLine(plain string) string {
 	lines := strings.Split(lineTerminators.Replace(plain), "\n")
 	box := -1
-	for i := len(lines) - 1; i >= 0; i-- {
-		if composerLine(lines[i]) {
-			box = i
-			break
+	if strings.Contains(plain, "»") {
+		if frame := doubleChevronBox(lines); frame != nil {
+			if !frame.input {
+				return ""
+			}
+			box = frame.start - 1 // the notice sits above the top rule
+		}
+	}
+	if box < 0 {
+		for i := len(lines) - 1; i >= 0; i-- {
+			if composerLine(lines[i]) {
+				box = i
+				break
+			}
 		}
 	}
 	if box < 0 {

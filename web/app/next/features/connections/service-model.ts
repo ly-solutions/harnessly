@@ -47,6 +47,7 @@ export const ownEntry = (server: IMcpServer): IMcpCatalogEntry | null => {
     headerName: server.headerName,
     tokenPrefix: '',
     tokenUrl: '',
+    setupUrl: '',
     docsUrl: '',
     blurb: own.about,
     blurbRu: own.aboutRu,
@@ -159,6 +160,7 @@ const LINK_ORDER: readonly TMcpLink[] = [
 export const linksOf = (entry: IMcpCatalogEntry): readonly IMcpLink[] => {
   const all: IMcpLink[] = [...entry.links];
   if (entry.docsUrl !== '') all.push({ kind: MCP_LINK.docs, url: entry.docsUrl });
+  if (entry.setupUrl !== '') all.push({ kind: MCP_LINK.setup, url: entry.setupUrl });
   if (entry.tokenUrl !== '') all.push({ kind: MCP_LINK.token, url: entry.tokenUrl });
   const seen = new Set<string>();
   const unique = all.filter((link) => !seen.has(link.url) && seen.add(link.url));

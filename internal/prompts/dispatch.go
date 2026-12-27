@@ -9,11 +9,9 @@ import (
 
 // Routes a message goes into a pane by.
 const (
-	RouteComposer   = "composer"
-	RoutePromptText = "prompt-text"
-	RouteQueue      = "queue"
-	RouteSteer      = "steer"
-	RouteSendNow    = "send-now"
+	RouteComposer = "composer"
+	RouteQueue    = "queue"
+	RouteSteer    = "steer"
 )
 
 // DuplicateWindow is how long a message id that went into a pane is refused again.

@@ -1,11 +1,8 @@
 package dot
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"regexp"
 	"strings"
-	"time"
 )
 
 // closedStatuses are external tracker/MR states that never deserve waking an LLM.
@@ -60,81 +57,6 @@ func SafetyModeFor(sourceKind string) string {
 		return SafetyReadOnlyDraft
 	}
 	return SafetyFull
-}
-
-// EvaluateDelta applies deterministic 0-token filtering to an inbound delta before queuing any LLM worker.
-// It drops empty payloads, closed/done items, stale >14d backlog, and events matching an open active chat.
-func EvaluateDelta(ev DeltaEvent, now time.Time, activeChats map[string]bool) FilterDecision {
-	srcKind := NormalizeSourceKind(ev.Source, ev.SourceKind)
-	safety := SafetyModeFor(srcKind)
-
-	dedupe := strings.TrimSpace(ev.DedupeKey)
-	if dedupe == "" {
-		dedupe = buildDedupeKey(ev)
-	}
-
-	// 1. Drop empty / no-text events (fixes the 84% empty fast-track burn).
-	if strings.TrimSpace(ev.Title) == "" && strings.TrimSpace(ev.Text) == "" {
-		return FilterDecision{Allow: false, Reason: "skipped_empty", SourceKind: srcKind, SafetyMode: safety, DedupeKey: dedupe}
-	}
-
-	// 2. Drop already Done / Closed / Merged / Resolved items.
-	if st := strings.ToLower(strings.TrimSpace(ev.ExternalStatus)); st != "" && closedStatuses[st] {
-		return FilterDecision{Allow: false, Reason: "skipped_done", SourceKind: srcKind, SafetyMode: safety, DedupeKey: dedupe}
-	}
-
-	// 3. Drop stale backlog older than 14 days without fresh updates.
-	if ev.UpdatedAt > 0 {
-		updated := time.UnixMilli(ev.UpdatedAt)
-		if now.Sub(updated) > StaleDeltaAge {
-			return FilterDecision{Allow: false, Reason: "skipped_stale", SourceKind: srcKind, SafetyMode: safety, DedupeKey: dedupe}
-		}
-	}
-
-	// 4. Drop if the person already has an open active chat working on the same reference: the event's own ref, else
-	// the keys its title names.
-	for _, ref := range eventRefs(ev) {
-		if activeChats[ref] {
-			return FilterDecision{Allow: false, Reason: "skipped_active_chat", SourceKind: srcKind, SafetyMode: safety, DedupeKey: dedupe}
-		}
-		for _, r := range ev.ActiveChatRefs {
-			if strings.EqualFold(strings.TrimSpace(r), ref) {
-				return FilterDecision{Allow: false, Reason: "skipped_active_chat", SourceKind: srcKind, SafetyMode: safety, DedupeKey: dedupe}
-			}
-		}
-	}
-
-	return FilterDecision{
-		Allow:      true,
-		SourceKind: srcKind,
-		SafetyMode: safety,
-		DedupeKey:  dedupe,
-	}
-}
-
-// eventRefs are the references an inbound event is about, upper-cased: its externalRef when it names one, else the
-// keys, MRs and board links in its title. The text is left out: a comment that mentions another task is not about it.
-func eventRefs(ev DeltaEvent) []string {
-	if ref := strings.TrimSpace(ev.ExternalRef); ref != "" {
-		return []string{strings.ToUpper(ref)}
-	}
-	refs := ExtractRefs(ev.Title)
-	for i, r := range refs {
-		refs[i] = strings.ToUpper(r)
-	}
-	return refs
-}
-
-func buildDedupeKey(ev DeltaEvent) string {
-	h := sha256.New()
-	h.Write([]byte(strings.ToLower(strings.TrimSpace(ev.Source))))
-	h.Write([]byte{0})
-	h.Write([]byte(strings.ToUpper(strings.TrimSpace(ev.ExternalRef))))
-	h.Write([]byte{0})
-	h.Write([]byte(strings.TrimSpace(ev.Title)))
-	h.Write([]byte{0})
-	h.Write([]byte(strings.TrimSpace(ev.Text)))
-	return hex.EncodeToString(h.Sum(nil))[:24]
 }
 
 var (

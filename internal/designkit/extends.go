@@ -19,9 +19,10 @@ package designkit
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/ly-solutions/harnessly/internal/privatefile"
@@ -64,12 +65,7 @@ func ExtendsOf(manifest []byte) (Extends, bool) {
 	if json.Unmarshal(manifest, &all) != nil {
 		return Extends{}, false
 	}
-	names := make([]string, 0, len(all))
-	for name := range all {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	for _, name := range names {
+	for _, name := range slices.Sorted(maps.Keys(all)) {
 		var own struct {
 			ID      string          `json:"id"`
 			Version string          `json:"version"`

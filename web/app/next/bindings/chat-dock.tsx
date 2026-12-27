@@ -43,6 +43,7 @@ import {
   sendMessage,
   setGoal,
   setModel,
+  switchModelHere,
 } from '@/next/commands';
 import { deviceId } from '@/next/core/device';
 import { openConnectProvider } from '@/next/bindings/connect-provider';
@@ -62,13 +63,16 @@ import { useUploads } from '@/next/bindings/use-uploads';
 import { useCentral } from '@/next/stores/central';
 import ConnectionBanner from '@/next/features/connection/banner';
 import {
-  pickerAgentOf,
+  chatAgent,
+  pickerAgents,
+  modelOf,
+  supportedEffort,
   removedKeyOf,
   type IModelChoice,
   type IPickerAgent,
 } from '@/next/features/composer/agents';
 import type { IModelPickerProps } from '@/next/features/composer/model-picker';
-import { rememberModes } from '@/next/features/composer/start-choice';
+import { beginChoice, rememberChoice } from '@/next/features/composer/start-choice';
 import { type IComposerQuote, type TSendMode } from '@/next/features/composer/composer';
 import type { IComposerProps } from '@/next/features/composer/composer';
 import ScreenField from '@/next/features/composer/one-field';
@@ -133,7 +137,7 @@ import { REFS_MAX, type MessageRef } from '@/next/protocol/v2';
 import { limitPlaceholder } from '@/next/features/chat/limit';
 import { machineNow } from '@/next/core/clock';
 import { useDraftParts, useDraftText } from '@/next/bindings/use-draft';
-import { hintView, useNextPrompt } from '@/next/bindings/next-prompt';
+import { hintContext, hintView, reportChatPromptSent, useNextPrompt } from '@/next/bindings/next-prompt';
 import { useFieldStash } from '@/next/bindings/use-stash';
 import { agyBridgedOf, limitsOf, useMachine } from '@/next/stores/machines';
 import { useVoice } from '@/next/bindings/use-voice';
@@ -231,6 +235,7 @@ const dockView = (c: Conversation) => [
   c.provider,
   c.model,
   c.pendingModel,
+  c.modelLog?.at(-1),
   c.runsIn,
   c.queue.count,
   c.lastTurn === null,
@@ -245,6 +250,7 @@ const ChatDock = ({ conv, machine, extra = null, handoff = null }: IChatDockProp
   countRender('dock');
   const enterSends = useEnterSends();
   const record = useConversationOn(conv, dockView);
+  const promptContext = hintContext(record);
   const machineView = useMachine(machine);
   const automation = useAutomationIntent(conv);
   const intent = machineView?.machine.mine === false ? undefined : automation.intent;
@@ -419,11 +425,6 @@ const ChatDock = ({ conv, machine, extra = null, handoff = null }: IChatDockProp
       ),
     [pending, agentState, fed, line],
   );
-  const suggestion = useNextPrompt(
-    record,
-    fieldEmpty && files.length + refs.length + notes.length + pending.length + open.questions.length === 0,
-    !machineOff && connection?.k === 'live' && machineView?.machine.mine !== false,
-  );
   const canMove = machineView?.features.includes('queue-move') ?? false;
 
   const {
@@ -433,6 +434,32 @@ const ChatDock = ({ conv, machine, extra = null, handoff = null }: IChatDockProp
     onceSaid,
     ...voice
   } = useVoice(machine, '', onChange, read, conv);
+  const suggestion = useNextPrompt(
+    record,
+    fieldEmpty &&
+      !intent &&
+      !voice.recording &&
+      !fileChip &&
+      !working &&
+      !heldOnLimit &&
+      !goneVendor &&
+      !files.length &&
+      !refs.length &&
+      !notes.length &&
+      !quotes.length &&
+      !carried.length &&
+      !allGroups.some((group) => group.notes.length) &&
+      !extra?.attachments?.length &&
+      !pending.length &&
+      !open.questions.length &&
+      !open.permissions.length &&
+      !line?.length,
+    !machineOff &&
+      connection?.k === 'live' &&
+      !!machineView &&
+      machineView.machine.mine !== false &&
+      record?.machineId === machine,
+  );
   const takes = useTakesMenu(insert);
   const provider = record?.provider ?? null;
   const { install } = useMachineInstall(machine);
@@ -571,17 +598,26 @@ const ChatDock = ({ conv, machine, extra = null, handoff = null }: IChatDockProp
         (extra?.notes?.notes.length ?? 0) +
         (fileChip ? 1 : 0);
       if (nothingToSend({ text, attached })) return;
+      reportChatPromptSent(
+        machine,
+        conv,
+        record?.lastTurn?.id,
+        text,
+        record?.lastTurn?.startedAt,
+        promptContext,
+      );
       const word = text.trim().split(/\s/, 1)[0] ?? '';
       const byCommand =
         provider === 'claude' && word.startsWith('/')
           ? installedApps?.apps.find((a) => a.command === word && !chatApps.on.includes(a.id))
           : undefined;
-      const hinted = (out: string) => (out.trim() ? withLocalBrowser(machine, conv, out) : out);
+      // Harnessly Desktop: the browser of this computer goes with the prompt (lib/native/local-browser.ts), aside
+      // where the machine takes it, under the text where it does not.
+      const hinted = (out: string) => (out.trim() ? withLocalBrowser(machine, conv, out) : { text: out });
       const send = (wrap: (text: string) => string, design: typeof designNotes) =>
         sendMessage(machine, {
           conversationId: conv,
-          // Harnessly Desktop: the browser of this computer goes with the prompt (lib/native/local-browser.ts).
-          text: hinted(
+          ...hinted(
             applyAgyMode(
               withAutomation(
                 withAnnotations(wrap(withQuotes(quotes, withMarks(text.trim()))), [
@@ -634,6 +670,9 @@ const ChatDock = ({ conv, machine, extra = null, handoff = null }: IChatDockProp
     [
       machine,
       conv,
+      record?.lastTurn?.id,
+      record?.lastTurn?.startedAt,
+      promptContext,
       intent,
       read,
       refs,
@@ -697,16 +736,49 @@ const ChatDock = ({ conv, machine, extra = null, handoff = null }: IChatDockProp
     [refs, machine],
   );
 
+  // The field is there from the first frame, so the page does not jump when the chat's record arrives; the pill that
+  // needs the record comes later inside it.
+  const agent = record
+    ? chatAgent(machineView?.machine.agents ?? [], record.provider, record.model?.profile)
+    : null;
+  const status = useDockStatus(record, pending, agent, machineView?.machine.agents ?? []);
+  // Accepted requests belong to the status line. The selector tracks the confirmed runtime.
+  const active = record?.model;
+  const listed = agent ? modelOf(agent, active?.id ?? null) : null;
   // The pill shows what the agent last said; a change waits for its answer and a refusal says why.
   const [modelBusy, setModelBusy] = useState(false);
+  // Only an explicit local pick can become a future default. The command can finish before the upsert.
+  const [askedChoice, setAskedChoice] = useState<{
+    choice: IModelChoice;
+    request: ReturnType<typeof beginChoice>;
+    after?: number;
+  } | null>(null);
+  const consumed = useRef<typeof askedChoice>(null);
+  const recent = record?.modelLog?.at(-1);
+  useEffect(() => {
+    if (!askedChoice || consumed.current === askedChoice || !record || record.pendingModel) return;
+    const { choice, after } = askedChoice;
+    const matches =
+      record.provider === choice.provider &&
+      active &&
+      active.id === choice.model &&
+      (active.profile ?? null) === (choice.profile ?? null) &&
+      active.effort === choice.effort &&
+      !!active.fast === !!choice.fast &&
+      !!active.ultracode === choice.ultracode &&
+      (!choice.permission || active.permission === choice.permission);
+    if (!matches && recent?.at === after) return;
+    if (matches && !(recent?.refused && recent.at !== after)) rememberChoice(choice, askedChoice.request);
+    consumed.current = askedChoice;
+  }, [askedChoice, record, active, recent]);
   const switchModel = async (choice: IModelChoice, model: NonNullable<IModelChoice['model']>) => {
+    const request = beginChoice();
     const handle = setModel(machine, conv, model, choice.effort, choice.ultracode, {
       fast: choice.fast === true,
       permission: choice.permission ?? null,
     });
     const st = handle ? await handle.done : null;
-    // A refused switch must not become the next chat's default.
-    if (st?.k === 'done') rememberModes(choice);
+    if (st?.k === 'done') setAskedChoice({ choice, request, after: record?.modelLog?.at(-1)?.at });
     // The agent kept its model, or the model has no such mode: said in words of the switch, the pill stays true.
     if (st?.k === 'failed') {
       const reason = st.failure.r === 'refused' ? refusalReason(st.failure.code) : failureText(st.failure);
@@ -716,12 +788,21 @@ const ChatDock = ({ conv, machine, extra = null, handoff = null }: IChatDockProp
   // Promise.finally, not try/finally: the React Compiler does not take a finally yet, and the dock draws on every frame
   // of an answer.
   const onModel = async (choice: IModelChoice) => {
+    if (
+      !record ||
+      !agent ||
+      !agent.canSwitch ||
+      status.switching ||
+      choice.provider !== record.provider ||
+      (choice.profile ?? null) !== (record.model?.profile ?? null)
+    )
+      return;
     if (choice.provider === 'antigravity' && (choice.agyMode ?? null) !== agyMode) {
       const nextMode = choice.agyMode ?? null;
       setAgyModes((prev) => ({ ...prev, [conv]: nextMode }));
       const sameModel =
-        choice.model === (wanted?.id ?? null) &&
-        choice.effort === (wanted?.effort ?? null) &&
+        choice.model === (record.model?.id ?? null) &&
+        choice.effort === (record.model?.effort ?? null) &&
         (choice.permission ?? null) === (record?.model?.permission ?? null);
       if (sameModel) return;
     }
@@ -730,11 +811,56 @@ const ChatDock = ({ conv, machine, extra = null, handoff = null }: IChatDockProp
     await switchModel(choice, choice.model).finally(() => setModelBusy(false));
   };
 
-  // The field is there from the first frame, so the page does not jump when the chat's record arrives; the pill that
-  // needs the record comes later inside it.
-  const agent = record
-    ? pickerAgentOf(machineView?.machine.agents ?? [], record.provider, record.model?.profile ?? null)
-    : null;
+  const canApplyHere =
+    machineView?.features.includes('model-switch') &&
+    record &&
+    record.provider !== 'antigravity' &&
+    agent?.canSwitch;
+  const destinations =
+    canApplyHere && record
+      ? pickerAgents(machineView?.machine.agents ?? []).filter(
+          (a) =>
+            a.provider !== 'antigravity' &&
+            a.available &&
+            a.canSwitch &&
+            (a.provider !== record.provider || (a.profile ?? null) !== (record.model?.profile ?? null)),
+        )
+      : [];
+  const applyHere = async (target: IPickerAgent, model: string, effort: IModelChoice['effort']) => {
+    const current = conversationsStore.get(conv);
+    const live = destinations.find(
+      (a) => a.provider === target.provider && a.profile === target.profile && a.name === target.name,
+    );
+    const offer = live?.models.find((m) => m.id === model);
+    if (
+      !current ||
+      !record ||
+      current.pendingModel ||
+      current.provider !== record.provider ||
+      current.model?.profile !== record.model?.profile ||
+      !offer ||
+      target.provider === 'antigravity' ||
+      (effort && !offer.efforts.includes(effort)) ||
+      connection?.k !== 'live' ||
+      modelBusy
+    )
+      throw new Error(t('next.picker.switchUnavailable'));
+    setModelBusy(true);
+    const result = await switchModelHere(
+      machine,
+      conv,
+      target.provider,
+      target.profile ?? null,
+      model,
+      effort,
+    ).done.finally(() => setModelBusy(false));
+    if (result.k === 'failed') {
+      throw new Error(
+        result.failure.r === 'refused' ? refusalReason(result.failure.code) : failureText(result.failure),
+      );
+    }
+  };
+
   const waitingLine = useMemo(() => {
     if (working) return null;
     if (activeSubchats.length === 1) {
@@ -755,15 +881,11 @@ const ChatDock = ({ conv, machine, extra = null, handoff = null }: IChatDockProp
     }
     return null;
   }, [working, activeSubchats, waitingAgents]);
-  const status = useDockStatus(record, pending, agent);
-  // The pill shows what the chat will run on: a change that waits is already the choice, the line over the field says
-  // when it takes effect. Ultracode is the exception: the pill shows the mode the agent was last seen in, and an ask
-  // that waits shows only on the switch, said as waiting (the record's pendingModel), until the agent confirms it.
-  const wanted = record?.pendingModel ?? record?.model;
-  const ultracodeAsked = record?.pendingModel ? record.pendingModel.ultracode === true : null;
+  const queued = status.switching ? undefined : record?.pendingModel;
+  const ultracodeAsked = queued ? queued.ultracode === true : null;
   // The fast and permission modes are shown as the agent last ran them too, an ask that waits only on its control.
-  const fastAsked = record?.pendingModel ? record.pendingModel.fast === true : null;
-  const permissionAsked = record?.pendingModel?.permission ?? null;
+  const fastAsked = queued ? queued.fast === true : null;
+  const permissionAsked = queued?.permission ?? null;
 
   return (
     <>
@@ -870,23 +992,32 @@ const ChatDock = ({ conv, machine, extra = null, handoff = null }: IChatDockProp
                 value: {
                   provider: record.provider,
                   ...(record.model?.profile ? { profile: record.model.profile } : {}),
-                  model: wanted?.id ?? null,
-                  effort: wanted?.effort ?? null,
-                  ultracode: record.model?.ultracode === true,
-                  fast: record.model?.fast === true,
+                  model: active?.id ?? null,
+                  effort: listed ? supportedEffort(listed, active?.effort ?? null) : (active?.effort ?? null),
+                  ultracode: listed?.ultracode === true && active?.ultracode === true,
+                  fast: listed?.fast === true && active?.fast === true,
                   ...(record.provider === 'antigravity' ? { agyMode } : {}),
                   permission: record.model?.permission ?? null,
                 },
+                effortAsked: queued && supportedEffort(listed, queued.effort),
                 ultracodeAsked,
                 fastAsked,
                 permissionAsked,
                 runsIn: record.runsIn ?? null,
                 busy: modelBusy,
-                blocked: modelBlocked(agent),
+                blocked: status.switching ? status.pending : modelBlocked(agent),
                 agents: [agent],
                 mediaMachine: machine,
                 locked: true,
                 handoff,
+                inPlace: canApplyHere
+                  ? {
+                      chat: conv,
+                      agents: destinations,
+                      disabled: !!record.pendingModel || connection?.k !== 'live',
+                      onConfirm: applyHere,
+                    }
+                  : undefined,
                 accounts,
                 allLimits,
                 onConnectProvider: openConnectProvider,

@@ -16,24 +16,6 @@ func writeMemory(t *testing.T, dir, name, kind, desc, body string) {
 	}
 }
 
-func TestMemoryNotesAreTheDescriptionsOfThePersonsOwn(t *testing.T) {
-	dir := t.TempDir()
-	writeMemory(t, dir, "feedback_short", "feedback", "Отвечать коротко, 2–4 строки", "секретное тело заметки")
-	writeMemory(t, dir, "user_role", "user", "Пользователь — владелец продукта", "тело")
-	writeMemory(t, dir, "project_x", "project", "Проект X идёт", "тело проекта")
-	writeMemory(t, dir, "reference_y", "reference", "Ссылка на дашборд", "url")
-	_ = os.WriteFile(filepath.Join(dir, "MEMORY.md"), []byte("- [a](a.md) — index\n"), 0o600)
-	_ = os.WriteFile(filepath.Join(dir, "loose.md"), []byte("no front matter\ntype: user\n"), 0o600)
-
-	got := MemoryNotes(dir)
-	if len(got) != 2 || got[0] != "Отвечать коротко, 2–4 строки" || got[1] != "Пользователь — владелец продукта" {
-		t.Fatalf("notes %q", got)
-	}
-	if MemoryNotes(filepath.Join(dir, "none")) != nil {
-		t.Fatal("a missing folder gives nothing")
-	}
-}
-
 func TestPrimerIsOneDeveloperMessageAndItsSizesHoldNoWords(t *testing.T) {
 	if (Primer{}).Items() != nil {
 		t.Fatal("nothing to start with gives no items")

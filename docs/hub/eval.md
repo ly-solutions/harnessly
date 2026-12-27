@@ -20,20 +20,6 @@ runner on the machine are separate steps and are described where they land.
 JSON documents are text, times are Unix milliseconds. Deleting a space removes its machines' schedules, batches, runs and
 checks; the catalog is the installation's and stays.
 
-## Moving the old gateway's data
-
-`hub import-llm --history --eval` (or `HUB_LLM_IMPORT_EVAL=1`) reads the old `eval_*` tables in one read-only
-transaction and writes the hub's by id with `ON CONFLICT DO NOTHING`; a second run changes nothing, and a dry run (the
-default) rolls back, so its numbers are the real ones.
-
-- The catalog (arms, tasks, suites) is taken whole; a row the hub has is kept as it is.
-- A schedule and a batch belong to «machine:email» of the old gateway. They go to the hub machine of that person that the
-  matched chats are on, and are left, counted in the report, when the hub does not know the email or the machine.
-- Schedules keep their `enabled` flag, but nothing runs them until the hub's scheduler is switched on for the person.
-- A batch still `queued` or `running` in the old gateway is left with its runs: the old gateway is still running it and it
-  expires by itself. Finished batches, their runs and checks move.
-- Regression alerts are not here: they live in `eff_regression_alerts`.
-
 ## The scheduler
 
 `internal/hub/eval` runs the schedules. It works under the rollout switch `hub-eval` of the schedule's owner (by

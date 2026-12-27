@@ -7,6 +7,7 @@ import useDark from '@/next/features/chat/use-dark';
 import Icon from '@/next/ui/icon';
 import Spinner from '@/next/ui/spinner';
 import { t } from '@/next/i18n';
+import { writeClipboard } from '@/next/core/clipboard';
 
 type TMermaid = typeof import('mermaid').default;
 
@@ -83,7 +84,7 @@ const MermaidBlock = ({ source, fallback }: IMermaidBlockProps) => {
 
   if (drawing.state === 'failed') return fallback;
   const copy = () => {
-    void navigator.clipboard?.writeText(source).then(() => {
+    void writeClipboard(source).then(() => {
       setCopied(true);
       setTimeout(() => setCopied(false), 1600);
     });

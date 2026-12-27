@@ -8,8 +8,8 @@ import { clusterApi } from '@/next/core/net/machine';
 import { FX_BACK, FX_LOAD, FX_SANDBOX, fxCodeMessage, fxFrameUrl } from '@/next/features/looks/fx-frame';
 import { lastWeather, watchWeather } from '@/next/features/looks/weather-feed';
 import { useActiveLook } from '@/next/features/looks/look-layer';
-import type { TMode } from '@/next/features/looks/tokens';
-import type { ILookFx } from '@/next/features/looks/types';
+import { sceneColors, type TMode } from '@/next/features/looks/tokens';
+import type { ILook, ILookFx } from '@/next/features/looks/types';
 import { entryStore } from '@/next/stores/conversation';
 import { conversationsStore } from '@/next/stores/conversations';
 import { agentStateOf } from '@/next/stores/chat-state';
@@ -75,7 +75,7 @@ const stageColor = (from: Element | null): string => {
   return rgbOf(getComputedStyle(document.body).backgroundColor, '#111111');
 };
 
-const colorsNow = (stage: Element | null = null) => {
+const colorsNow = (look: ILook, mode: TMode, stage: Element | null = null) => {
   const style = getComputedStyle(document.documentElement);
   const v = (name: string) => style.getPropertyValue(name).trim();
   return {
@@ -83,7 +83,7 @@ const colorsNow = (stage: Element | null = null) => {
     fg: rgbOf(v('--hx-fg-1'), '#ffffff'),
     bg: rgbOf(v('--hx-bg-pane') || v('--hx-bg'), '#111111'),
     stage: stageColor(stage?.querySelector('.hx-feed') ?? stage),
-    hues: [] as string[],
+    hues: sceneColors(look, mode).hues,
   };
 };
 
@@ -100,11 +100,13 @@ const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matc
 interface IFxFrameProps {
   fx: ILookFx;
   mode: TMode;
+  /** The look on the page: another one brings other colours. */
+  look: ILook;
   chat: string | null;
   layer: TLayer;
 }
 
-const FxFrame = ({ fx, mode, chat, layer }: IFxFrameProps) => {
+const FxFrame = ({ fx, mode, look, chat, layer }: IFxFrameProps) => {
   const ref = useRef<HTMLIFrameElement>(null);
   // The effect's code: a built-in one loaded with its pictures, or the person's script by its hash.
   const source = fx.preset ?? fx.script ?? '';
@@ -119,17 +121,16 @@ const FxFrame = ({ fx, mode, chat, layer }: IFxFrameProps) => {
     };
   }, [source, fx.preset]);
   const code = fetched?.source === source ? fetched.text : null;
-  const doc = code;
   const power = (fx.power ?? 60) / 100;
-  const theme = useRef({ mode, power });
+  const theme = useRef({ mode, power, look });
   useEffect(() => {
-    theme.current = { mode, power };
-  }, [mode, power]);
+    theme.current = { mode, power, look };
+  }, [mode, power, look]);
 
   useEffect(() => {
     const frame = ref.current;
     const stage = frame?.parentElement?.closest('.hx-stage') ?? frame?.parentElement ?? null;
-    if (!frame || !doc || !stage) return;
+    if (!frame || !code || !stage) return;
     const post = (m: Record<string, unknown>) => frame.contentWindow?.postMessage(m, '*');
     let ready = false;
     let box = frame.getBoundingClientRect();
@@ -226,7 +227,7 @@ const FxFrame = ({ fx, mode, chat, layer }: IFxFrameProps) => {
       if (event.source !== frame.contentWindow) return;
       const data = event.data as { hxFx?: string; msg?: string } | null;
       if (data?.hxFx === 'boot') {
-        if (doc) post(fxCodeMessage(doc, layer));
+        if (code) post(fxCodeMessage(code, layer));
       } else if (data?.hxFx === 'ready') {
         ready = true;
         box = frame.getBoundingClientRect();
@@ -236,7 +237,7 @@ const FxFrame = ({ fx, mode, chat, layer }: IFxFrameProps) => {
           layer,
           power: theme.current.power,
           mode: theme.current.mode,
-          colors: colorsNow(stage),
+          colors: colorsNow(theme.current.look, theme.current.mode, stage),
           reduced: reduced(),
         });
         post({ hx: 'agent', ...agent });
@@ -314,18 +315,27 @@ const FxFrame = ({ fx, mode, chat, layer }: IFxFrameProps) => {
       offState();
       offWeather();
     };
-  }, [doc, chat, layer, fx.preset]);
+  }, [code, chat, layer, fx.preset]);
 
   // A new colour or power reaches the running effect without starting it again.
   useEffect(() => {
-    const frame = ref.current;
-    frame?.contentWindow?.postMessage(
-      { hx: 'theme', mode, power, colors: colorsNow(frame.parentElement?.closest('.hx-stage') ?? null) },
-      '*',
-    );
-  }, [mode, power]);
+    // In the next frame: by then the page has the look's tokens.
+    const raf = requestAnimationFrame(() => {
+      const frame = ref.current;
+      frame?.contentWindow?.postMessage(
+        {
+          hx: 'theme',
+          mode,
+          power,
+          colors: colorsNow(look, mode, frame.parentElement?.closest('.hx-stage') ?? null),
+        },
+        '*',
+      );
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [mode, power, look]);
 
-  if (!doc) return null;
+  if (!code) return null;
   return (
     <iframe
       ref={ref}
@@ -333,7 +343,7 @@ const FxFrame = ({ fx, mode, chat, layer }: IFxFrameProps) => {
       data-layer={layer}
       sandbox={FX_SANDBOX}
       src={fxFrameUrl()}
-      key={`${layer}:${doc.length}:${doc.slice(-64)}`}
+      key={`${layer}:${code.length}:${code.slice(-64)}`}
       title=""
       aria-hidden="true"
       tabIndex={-1}
@@ -354,7 +364,7 @@ const LookFx = ({ layer }: { layer: TLayer }) => {
   const fx = active?.look.fx;
   if (!active || !fx || still) return null;
   if (layer === 'back' && !fx.back && !(fx.preset && FX_BACK.has(fx.preset))) return null;
-  return <FxFrame fx={fx} mode={active.mode} chat={active.chat} layer={layer} />;
+  return <FxFrame fx={fx} mode={active.mode} look={active.look} chat={active.chat} layer={layer} />;
 };
 
 export default LookFx;

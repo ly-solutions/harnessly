@@ -23,7 +23,7 @@ import {
   type IInstalledApp,
 } from '@/next/features/app-views/api';
 import { muteTeamApp, type IPublicEntry } from '@/next/features/app-catalog/api';
-import { refusalOf, ROW_ACTION, rowsOf, secretsOf } from '@/next/features/app-catalog/model';
+import { ACTION_LABEL, refusalOf, ROW_ACTION, rowsOf, secretsOf } from '@/next/features/app-catalog/model';
 import { useTeam } from '@/next/features/app-catalog/use-team';
 import { usePublicCatalog } from '@/next/features/app-catalog/use-public';
 import { Button } from '@/next/ui/button';
@@ -32,6 +32,7 @@ import { goTo, ROUTE, routePath } from '@/next/routes/routes';
 import { useConversationList } from '@/next/stores/conversations';
 import { useTabTitle } from '@/next/stores/tabs';
 import { t } from '@/next/i18n';
+import { toast } from '@/next/ui/toast';
 
 interface IAsk {
   id: string;
@@ -159,7 +160,13 @@ const AppAboutPage = ({
         setAsking(false);
       }}
       onCancel={() => {
-        if (!ask.entry) void declineApp(machine, ask.id).then(onChanged);
+        if (!ask.entry)
+          void declineApp(machine, ask.id).then(onChanged, (e: unknown) =>
+            toast(t('next.appteam.declineFailed'), {
+              tone: 'error',
+              description: e instanceof Error ? e.message : undefined,
+            }),
+          );
         setAsking(false);
       }}
       onClose={() => setAsking(false)}
@@ -239,7 +246,7 @@ const AppAboutPage = ({
           busy={team.busy === app.id}
           onClick={() => void team.act(row)}
         >
-          {t(row.action === ROW_ACTION.uninstall ? 'next.appteam.uninstall' : 'next.appteam.install')}
+          {t(ACTION_LABEL[row.action])}
         </Button>
       ) : null,
     ].filter((x) => x !== null);

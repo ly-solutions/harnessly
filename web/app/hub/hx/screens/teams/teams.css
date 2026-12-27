@@ -83,28 +83,6 @@
 }
 
 /* Parts of a row of the team page that open a person. */
-.hb .tm-hit {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex: 1;
-  min-width: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.hb .tm-hit:focus-visible {
-  outline: 2px solid var(--hx-primary);
-  outline-offset: 4px;
-  border-radius: 8px;
-}
-.hb .tm-row {
-  cursor: default;
-}
 .hb .tm-lim-btn {
   cursor: pointer;
 }
@@ -120,39 +98,6 @@
   .hb .hb-tools {
     padding-top: 0;
   }
-  .hb .tg-head {
-    grid-template-columns: 16px 28px minmax(0, 1fr) 32px;
-    row-gap: 0;
-  }
-  .hb .tg-head > .mo-g__chev,
-  .hb .tg-head > .tg-dot,
-  .hb .tg-head > .tg-gear {
-    grid-row: 1 / span 2;
-  }
-  .hb .tg-head > .mo-g__chev {
-    grid-column: 1;
-  }
-  .hb .tg-head > .tg-dot {
-    grid-column: 2;
-  }
-  .hb .tg-head > .tg-gear {
-    grid-column: 4;
-  }
-  .hb .tg-head > .tg-bar {
-    display: none;
-  }
-  .hb .tg-head > .tg-sum {
-    grid-column: 3;
-    grid-row: 2;
-    text-align: left;
-    font-size: var(--hx-text-xs);
-    font-weight: 400;
-    color: var(--hx-fg-3);
-  }
-  .hb .tg-head > .mo-g__t {
-    grid-column: 3;
-    grid-row: 1;
-  }
   .hb .pt-row,
   .hb .tg .pt-row {
     grid-template-columns: minmax(0, 1fr) max-content;
@@ -160,12 +105,8 @@
     padding-left: 16px;
   }
   .hb .pt-row > :nth-child(2),
-  .hb .pt-lim i,
   .hb .pt-row.mt-head {
     display: none;
-  }
-  .hb .pt-lim {
-    grid-template-columns: auto;
   }
 }
 
@@ -208,19 +149,6 @@
   white-space: nowrap;
 }
 
-/* No limit of its own: the empty bar says nothing, the text takes the whole cell. */
-.hb .pt-lim[data-loose='1'] {
-  grid-template-columns: minmax(0, 1fr);
-}
-.hb .pt-lim[data-loose='1'] i {
-  display: none;
-}
-.hb .pt-lim[data-loose='1'] b {
-  text-align: left;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 /* Managing from the list: the row menu, a row dragged onto a team, the footer of a team. */
 .hb .pt-row[data-act='1'] {
   position: relative;
@@ -232,32 +160,9 @@
 .hb .pt-row[draggable='true']:active {
   cursor: grabbing;
 }
-.hb .pt-act {
-  position: absolute;
-  top: calc(50% - 16px);
-  right: 10px;
-}
-.hb .pt-menu {
-  min-width: 220px;
-}
-.hb .pt-menu__t {
-  padding: 6px 10px 2px;
-  font-size: var(--hx-text-xs);
-  color: var(--hx-fg-3);
-}
-.hb .pt-menu__sep {
-  height: 1px;
-  margin: 4px 6px;
-  background: var(--hx-border);
-}
 .hb .tg[data-drop='1'] {
   box-shadow: 0 0 0 2px var(--hx-primary);
   transition: box-shadow var(--hx-dur-sm, 0.15s) var(--hx-ease-out);
-}
-.hb .tg-links {
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 16px;
 }
 .hb .tg-link {
   display: inline-flex;
@@ -275,10 +180,4 @@
   .hb .pt-row[data-act='1'] {
     grid-template-columns: minmax(0, 1fr) max-content;
   }
-  .hb .tg .tg-foot {
-    padding-left: 16px;
-  }
-}
-.hb .pt-row:has(.pt-menu) {
-  z-index: 30;
 }

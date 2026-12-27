@@ -1,12 +1,14 @@
 package hlcli
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/chatrole"
+	"github.com/ly-solutions/harnessly/internal/desktoporigin"
 	"github.com/ly-solutions/harnessly/internal/mcpconn"
 	"github.com/ly-solutions/harnessly/internal/voice/consent"
 )
@@ -28,11 +30,16 @@ func (c *cli) voiceGuard(codex bool) error {
 	// The chat's role comes first: a chat that may not change anything is refused whatever the voice says.
 	role := chatrole.Of(filepath.Join(c.dataDir(), chatrole.Dir), session)
 	voice := consent.Live(filepath.Join(c.dataDir(), consent.LiveDir), session, time.Now())
-	if role == chatrole.None && !voice {
+	desktop := desktoporigin.Of(filepath.Join(c.dataDir(), desktoporigin.Dir), session)
+	if role == chatrole.None && !voice && desktop == nil {
 		return nil
 	}
 	in := c.hookInput()
 	if out := chatrole.Answer(in, role); out != nil {
+		_, _ = c.env.Stdout.Write(out)
+		return nil
+	}
+	if out := desktoporigin.Answer(in, desktop, desktopMCPServer); out != nil {
 		_, _ = c.env.Stdout.Write(out)
 		return nil
 	}
@@ -56,12 +63,51 @@ func (c *cli) roleGuard() error {
 		return nil
 	}
 	role := chatrole.Of(filepath.Join(c.dataDir(), chatrole.Dir), session)
-	if role == chatrole.None {
+	desktop := desktoporigin.Of(filepath.Join(c.dataDir(), desktoporigin.Dir), session)
+	if role == chatrole.None && desktop == nil {
 		return nil
 	}
-	if out := chatrole.Answer(c.hookInput(), role); out != nil {
+	in := c.hookInput()
+	if out := chatrole.Answer(in, role); out != nil {
+		_, _ = c.env.Stdout.Write(out)
+		return nil
+	}
+	if out := desktoporigin.Answer(in, desktop, desktopMCPServer); out != nil {
 		_, _ = c.env.Stdout.Write(out)
 	}
+	return nil
+}
+
+// desktopMCPServer is the name the runtime's MCP server goes by in the agents, whose browser and computer tools the
+// desktop guard looks at.
+const desktopMCPServer = "harnessly"
+
+// desktopContext is the UserPromptSubmit and SessionStart hook of every chat (`harnessly hook desktop-context`): when
+// the chat is written from another Harnessly Desktop than its agent was last told (or no longer from one), or a
+// compaction or /clear lost what it was told, the agent gets one line of it as additionalContext. Mostly it prints
+// nothing, and it never blocks.
+func (c *cli) desktopContext() error {
+	var ev struct {
+		Event  string `json:"hook_event_name"`
+		Source string `json:"source"`
+	}
+	if json.Unmarshal(c.hookInput(), &ev) != nil || (ev.Event != "UserPromptSubmit" && ev.Event != "SessionStart") {
+		return nil
+	}
+	session := c.session()
+	if session == "" {
+		return nil
+	}
+	// A new session, a compaction or /clear starts from what the agent keeps of the transcript: it is told again.
+	forget := ev.Event == "SessionStart" && ev.Source != "resume"
+	line := desktoporigin.Tell(filepath.Join(c.dataDir(), desktoporigin.Dir), session, forget)
+	if line == "" {
+		return nil
+	}
+	out, _ := json.Marshal(map[string]any{"hookSpecificOutput": map[string]any{
+		"hookEventName": ev.Event, "additionalContext": line,
+	}})
+	_, _ = c.env.Stdout.Write(append(out, '\n'))
 	return nil
 }
 

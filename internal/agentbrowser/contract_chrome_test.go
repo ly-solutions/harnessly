@@ -12,6 +12,11 @@ import (
 
 func contractBrowser(t *testing.T, mode string) (*Manager, *Instance) {
 	t.Helper()
+	return contractBrowserWithLimit(t, mode, 0)
+}
+
+func contractBrowserWithLimit(t *testing.T, mode string, limit int) (*Manager, *Instance) {
+	t.Helper()
 	if testing.Short() {
 		t.Skip("drives Chrome")
 	}
@@ -27,7 +32,7 @@ func contractBrowser(t *testing.T, mode string) (*Manager, *Instance) {
 	exe, err := os.Executable()
 	must(t, err)
 	data := t.TempDir()
-	m := New(Config{DataDir: data, Executable: exe, Chrome: chrome, Mode: mode})
+	m := New(Config{DataDir: data, Executable: exe, Chrome: chrome, Mode: mode, MaxTabs: limit})
 	t.Cleanup(func() { m.Close(); cleanupHost(t, filepath.Join(data, "agent-browser", "profiles", DefaultProfile)) })
 	i, err := m.Instance(t.Context(), DefaultProfile)
 	must(t, err)

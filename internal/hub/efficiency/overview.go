@@ -42,7 +42,6 @@ type OverviewDay struct {
 	SubagentSonnetShare *float64 `json:"subagentSonnetShare"`
 	GateVisibleShare    *float64 `json:"gateVisibleShare"`
 	HumanReplyP90Min    *float64 `json:"humanReplyP90Min"`
-	SleepHours          float64  `json:"sleepHours"`
 	CIPollsPerMR        *float64 `json:"ciPollsPerMr"`
 }
 
@@ -60,7 +59,7 @@ type OverviewTotals struct {
 	Sessions     int      `json:"sessions"`
 	MRs          int      `json:"mrs"`
 	CarryTokens  int64    `json:"carryTokens"`
-	ResultTokens int64    `json:"resultTokens"`
+	ResultTokens *int64   `json:"resultTokens"`
 	ReadingShare *float64 `json:"readingShare"`
 }
 
@@ -93,22 +92,21 @@ type MeAttention struct {
 	AutonomyP90Min *float64 `json:"autonomyP90Min"`
 	AskWaitP90Min  *float64 `json:"askWaitP90Min"`
 	ParallelP90    *float64 `json:"parallelP90"`
-	Questions      int      `json:"questions"`
-	Interrupts     int      `json:"interrupts"`
+	Questions      *int     `json:"questions"`
+	Interrupts     *int     `json:"interrupts"`
 }
 
 // MeLimit is the subscription limit: the fullest seven-day window of Claude among the person's machines that reported
 // lately (machine_provider_limits); empty when none did.
 type MeLimit struct {
 	WeekUsedPct *float64 `json:"weekUsedPct"`
-	EvalWeekPct float64  `json:"evalWeekPct"`
+	EvalWeekPct *float64 `json:"evalWeekPct"`
 	ResetsAt    *string  `json:"resetsAt"`
 }
 
 // MeSession is IEffSession.
 type MeSession struct {
 	FileID        string    `json:"fileId"`
-	SessionUUID   *string   `json:"sessionUuid"`
 	Title         *string   `json:"title"`
 	Channel       string    `json:"channel"`
 	StartedAt     *string   `json:"startedAt"`
@@ -129,14 +127,7 @@ func (s *Service) mountOverview(mux *http.ServeMux) {
 
 // period reads ?days=N (default 30) and answers [from, to) in the organization's time zone.
 func (s *Service) period(r *http.Request, o store.Org) (from, to time.Time, loc *time.Location, err error) {
-	loc = time.UTC
-	if l, e := time.LoadLocation(o.Timezone); e == nil && o.Timezone != "" {
-		loc = l
-	}
-	now := time.Now()
-	if s.Now != nil {
-		now = s.Now()
-	}
+	loc = s.orgLoc(o)
 	n := defaultDays
 	if v := r.URL.Query().Get("days"); v != "" {
 		x, e := parseDays(v)
@@ -145,9 +136,7 @@ func (s *Service) period(r *http.Request, o store.Org) (from, to time.Time, loc 
 		}
 		n = x
 	}
-	// Midnight of the organization's day, not of UTC: Truncate would cut at UTC.
-	y, m, d := now.In(loc).Date()
-	to = time.Date(y, m, d, 0, 0, 0, 0, loc).AddDate(0, 0, 1)
+	to = midnight(s.now(), loc).AddDate(0, 0, 1)
 	from = to.AddDate(0, 0, -n)
 	return from, to, loc, nil
 }
@@ -269,11 +258,11 @@ type dayAcc struct {
 }
 
 // sessionsOf reads the top-level sessions of the scope that started in [from, to).
-func sessionsOf(ctx context.Context, st store.Store, org string, f OverviewFilter, from, to time.Time, liveOnly bool) ([]store.AgentSession, error) {
+func sessionsOf(ctx context.Context, st store.Store, org string, f OverviewFilter, from, to time.Time) ([]store.AgentSession, error) {
 	if f.UserID != "" {
-		return st.UserSessions(ctx, store.SessionFilter{UserID: f.UserID, OrgKey: org, From: from.UnixMilli(), To: to.UnixMilli(), LiveOnly: liveOnly})
+		return st.UserSessions(ctx, store.SessionFilter{UserID: f.UserID, OrgKey: org, From: from.UnixMilli(), To: to.UnixMilli()})
 	}
-	return st.ScopeSessions(ctx, store.ScopeFilter{OrgKey: org, SpaceID: f.SpaceID, TeamID: f.TeamID, From: from.UnixMilli(), To: to.UnixMilli(), LiveOnly: liveOnly})
+	return st.ScopeSessions(ctx, store.ScopeFilter{OrgKey: org, SpaceID: f.SpaceID, TeamID: f.TeamID, From: from.UnixMilli(), To: to.UnixMilli()})
 }
 
 func metricsMap(raw string) map[string]float64 {
@@ -360,7 +349,7 @@ func ComputeOverviewForScope(ctx context.Context, st store.Store, org string, f 
 			a.costMicros += r.ListCostMicros
 		}
 	}
-	ss, err := sessionsOf(ctx, st, org, f, from, to, false)
+	ss, err := sessionsOf(ctx, st, org, f, from, to)
 	if err != nil {
 		return Overview{}, err
 	}
@@ -510,7 +499,7 @@ func channelOf(origin string) string {
 
 // ComputeMe is the personal tab: how the person's attention is spent and their newest sessions.
 func ComputeMe(ctx context.Context, st store.Store, org, user, name string, from, to time.Time, loc *time.Location) (Me, error) {
-	ss, err := sessionsOf(ctx, st, org, OverviewFilter{UserID: user}, from, to, false)
+	ss, err := sessionsOf(ctx, st, org, OverviewFilter{UserID: user}, from, to)
 	if err != nil {
 		return Me{}, err
 	}

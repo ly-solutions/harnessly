@@ -85,21 +85,6 @@
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
-.hx-ch-tip__sum {
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
-  margin-top: 4px;
-  padding-top: 6px;
-  border-top: 1px solid color-mix(in srgb, var(--hx-primary-fg) 16%, transparent);
-  font-variant-numeric: tabular-nums;
-}
-.hx-ch-tip__sum > span {
-  color: color-mix(in srgb, var(--hx-primary-fg) 62%, transparent);
-}
-.hx-ch-tip__sum b {
-  font-weight: var(--hx-weight-semibold);
-}
 
 /* The axes frame: Y labels on the left, the plot body, X labels below (--rows: grid intervals). */
 .hx-ch-frame {
@@ -629,18 +614,12 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.hx-ch-legend__item b,
-.hx-ch-legend__p {
+.hx-ch-legend__item b {
   font-weight: var(--hx-weight-medium);
   font-variant-numeric: tabular-nums;
 }
-.hx-ch-legend__item b:is(:empty, :has(> .sc-interp:only-child:empty)),
-.hx-ch-legend__p:is(:empty, :has(> .sc-interp:only-child:empty)) {
+.hx-ch-legend__item b:is(:empty, :has(> .sc-interp:only-child:empty)) {
   display: none;
-}
-.hx-ch-legend__p {
-  color: var(--hx-fg-3);
-  font-weight: var(--hx-weight-regular);
 }
 .hx-ch-legend[data-rows='true'] {
   flex-direction: column;
@@ -661,10 +640,6 @@
 }
 .hx-ch-legend[data-rows='true'] .hx-ch-legend__item b {
   color: var(--hx-fg-1);
-}
-.hx-ch-legend[data-rows='true'] .hx-ch-legend__p {
-  min-width: 32px;
-  text-align: right;
 }
 
 /* Cells whose saturation is the value (.hx-ch-heat), one per core. */

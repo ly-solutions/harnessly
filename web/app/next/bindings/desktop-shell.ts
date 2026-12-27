@@ -4,6 +4,8 @@
 import { useEffect, useRef } from 'react';
 import { nativeShell } from '@/next/lib/native/native';
 import type { NativeMethods } from '@/next/lib/native/schema.gen';
+import { locale } from '@/next/i18n';
+import { useThemeMaybe } from '@/platform/theme';
 import { CHAT_STATUS, type ISidebarChat, type TChatStatus } from '@/next/features/sidebar/types';
 
 export type TTrayStatus = NativeMethods['tray.status']['params'];
@@ -81,6 +83,24 @@ export const useDesktopShell = ({ chats, openChat, newChat }: IDesktopShellOptio
       stops.forEach((stop) => stop());
     };
   }, []);
+
+  // The shell draws its tray menu and the window's background before the page is there: it keeps both for that.
+  const language = locale();
+  useEffect(() => {
+    void nativeShell().then((native) => {
+      if (native?.has('app.locale'))
+        void native.call('app.locale', { locale: language }).catch(() => undefined);
+    });
+  }, [language]);
+  const worn = useThemeMaybe();
+  // A look of the person's may ask for its own light or dark; else what they chose, «as the system» included.
+  const theme = worn && (worn.resolvedTheme === worn.naturalTheme ? worn.theme : worn.resolvedTheme);
+  useEffect(() => {
+    if (!theme) return;
+    void nativeShell().then((native) => {
+      if (native?.has('app.theme')) void native.call('app.theme', { theme }).catch(() => undefined);
+    });
+  }, [theme]);
 
   /** The last status sent: the list changes on every streamed word, the tray only when what it shows does. */
   const sent = useRef('');

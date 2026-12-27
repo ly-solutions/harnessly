@@ -2,6 +2,7 @@
 // colons of a key kept as they are). The development galleries (`?dev=<name>`) are opened by main.tsx.
 import { useMemo } from 'react';
 import Router, { useRouter } from '@/platform/router';
+import { gptTabKey } from '@/next/features/chatgpt/model';
 import { APP_OBJECT_RE } from '@/next/routes/app-object';
 
 export const ROUTE = {
@@ -77,7 +78,7 @@ export const resolveSettingsSection = (raw: string | null | undefined): Settings
 };
 
 /** Sections that take a sub-item path (`/settings/<section>/<item>`). */
-const ITEM_SECTIONS = new Set<SettingsSection>(['connections', 'models', 'hosts']);
+const ITEM_SECTIONS = new Set<SettingsSection>(['connections', 'models', 'hosts', 'codex']);
 
 /** `?access=` of a design: the share dialog opens on its people or on its requests (a push says which). */
 export const ACCESS_FOCUS = ['people', 'requests'] as const;
@@ -288,7 +289,7 @@ export const parseRoute = (path: string): TRoute => {
     const section = resolveSettingsSection(settings[1]);
     const connect = section === 'connections' ? queryParam(path, 'connect') : null;
     const item = section && ITEM_SECTIONS.has(section) ? settings[2] : undefined;
-    // A path below a section is home, except for Connections service, Models provider, or Hosts machine pages.
+    // A path below a section is home, except for Connections service, Models provider, or Hosts and Codex machine pages.
     if (!section || (settings[2] && !item)) return HOME;
     return { kind: ROUTE.settings, section, ...(connect ? { connect } : {}), ...(item ? { item } : {}) };
   }
@@ -469,7 +470,8 @@ export const placeKeyOf = (path: string): string => {
     case ROUTE.appAbout:
       return `about:${route.id}`;
     case ROUTE.chatgpt:
-      return `chatgpt:${route.id}`;
+      // A ChatGPT id is local to one machine. Retain the owner when opening or restoring tabs.
+      return gptTabKey(route.id, route.machine);
     case ROUTE.review:
       return `review:${route.url ?? ''}+${route.chat ?? ''}`;
     case ROUTE.home: {

@@ -45,10 +45,6 @@ export const initLang = (): Lang => {
   return lang;
 };
 
-export const setLang = (next: Lang) => {
-  lang = next;
-};
-
 export const currentLang = (): Lang => lang;
 
 const fill = (text: string, params?: Params): string =>

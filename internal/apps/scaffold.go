@@ -12,9 +12,6 @@ import (
 
 // harnessly app new: a package that passes validate as it is, for the author (or the agent) to fill in.
 
-// FirstVersion is the first host version with apps.
-const FirstVersion = "0.16.36"
-
 // TemplateVersion is the host version a new package asks for: the lowest that has what the templates use (the host's
 // hl-ui.css, protocol 2, widgets). The guide (docs/build-apps) says the same, and a test keeps them equal.
 const TemplateVersion = "0.16.68"

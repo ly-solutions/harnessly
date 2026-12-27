@@ -383,13 +383,6 @@ export interface IEffSummaryChange {
   }[];
 }
 
-export interface IEffSkillTotals {
-  listed: number;
-  loaded: number;
-  /** Listing characters per session spent on skills nobody loaded. */
-  deadCharsPerSession: number | null;
-}
-
 export interface IEffSummary {
   scope: TEffScope;
   from: string;

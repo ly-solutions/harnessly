@@ -3,8 +3,10 @@ package connections
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -33,6 +35,20 @@ func ghStateOf(status string) (string, bool) {
 	}
 }
 
+// onlyTakes refuses the fields of an issue a tracker has no place for: dropped in silence, they would look applied.
+func onlyTakes(tracker string, given map[string]bool) error {
+	var no []string
+	for _, f := range slices.Sorted(maps.Keys(given)) {
+		if given[f] {
+			no = append(no, f)
+		}
+	}
+	if len(no) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%w: %s does not take %s here: leave it out", ErrBadRequest, tracker, strings.Join(no, ", "))
+}
+
 // ---- GitHub ----
 
 func (c *ghClient) CreateIssue(ctx context.Context, in IssueCreate) (*Issue, error) {
@@ -43,6 +59,9 @@ func (c *ghClient) CreateIssue(ctx context.Context, in IssueCreate) (*Issue, err
 	}
 	if title == "" {
 		return nil, fmt.Errorf("%w: title is required", ErrBadRequest)
+	}
+	if err := onlyTakes("GitHub", map[string]bool{"type": in.Type != "", "priority": in.Priority != "", "parent": in.Parent != ""}); err != nil {
+		return nil, err
 	}
 	body := map[string]any{"title": title}
 	if in.Description != "" {
@@ -71,6 +90,9 @@ func (c *ghClient) UpdateIssue(ctx context.Context, key string, in IssueUpdate) 
 	n, err := strconv.Atoi(num)
 	if !ok || err != nil || n <= 0 || !ValidRepo(repo) {
 		return nil, ErrNotFound
+	}
+	if err := onlyTakes("GitHub", map[string]bool{"priority": in.Priority != nil}); err != nil {
+		return nil, err
 	}
 	body := map[string]any{}
 	if in.Title != nil {
@@ -173,7 +195,14 @@ func (c *glClient) CreateIssue(ctx context.Context, in IssueCreate) (*Issue, err
 	if in.Type != "" {
 		body["issue_type"] = strings.ToLower(strings.TrimSpace(in.Type))
 	}
-	if id, ok := c.lookupUserID(ctx, in.Assignee); ok {
+	if err := onlyTakes("GitLab", map[string]bool{"priority": in.Priority != "", "parent": in.Parent != ""}); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(in.Assignee) != "" {
+		id, ok := c.lookupUserID(ctx, in.Assignee)
+		if !ok {
+			return nil, fmt.Errorf("%w: no GitLab user %q", ErrBadRequest, in.Assignee)
+		}
 		body["assignee_ids"] = []int{id}
 	}
 	var raw glIssue
@@ -194,6 +223,9 @@ func (c *glClient) UpdateIssue(ctx context.Context, key string, in IssueUpdate) 
 		return nil, ErrNotFound
 	}
 	project = strings.Trim(project, "/")
+	if err := onlyTakes("GitLab", map[string]bool{"priority": in.Priority != nil}); err != nil {
+		return nil, err
+	}
 	body := map[string]any{}
 	if in.Title != nil {
 		body["title"] = *in.Title
@@ -220,6 +252,8 @@ func (c *glClient) UpdateIssue(ctx context.Context, key string, in IssueUpdate) 
 			body["assignee_ids"] = []int{}
 		} else if id, ok := c.lookupUserID(ctx, *in.Assignee); ok {
 			body["assignee_ids"] = []int{id}
+		} else {
+			return nil, fmt.Errorf("%w: no GitLab user %q", ErrBadRequest, *in.Assignee)
 		}
 	}
 	if len(body) == 0 {
@@ -276,6 +310,9 @@ func (c *giteaClient) CreateIssue(ctx context.Context, in IssueCreate) (*Issue, 
 	if title == "" {
 		return nil, fmt.Errorf("%w: title is required", ErrBadRequest)
 	}
+	if err := onlyTakes("Gitea", map[string]bool{"type": in.Type != "", "priority": in.Priority != "", "parent": in.Parent != "", "labels": len(in.Labels) > 0}); err != nil {
+		return nil, err
+	}
 	body := map[string]any{"title": title}
 	if in.Description != "" {
 		body["body"] = in.Description
@@ -314,6 +351,9 @@ func (c *giteaClient) UpdateIssue(ctx context.Context, key string, in IssueUpdat
 			return nil, fmt.Errorf("%w: status must be open or closed", ErrBadRequest)
 		}
 		body["state"] = st
+	}
+	if err := onlyTakes("Gitea", map[string]bool{"priority": in.Priority != nil, "labels": in.SetLabels}); err != nil {
+		return nil, err
 	}
 	if in.Assignee != nil {
 		a := strings.TrimPrefix(strings.TrimSpace(*in.Assignee), "@")
@@ -682,7 +722,8 @@ func (c *ytClient) CreateIssue(ctx context.Context, in IssueCreate) (*Issue, err
 	}
 	if len(cmds) > 0 && raw.IDReadable != "" {
 		if err := c.runCommand(ctx, raw.IDReadable, strings.Join(cmds, " ")); err != nil {
-			return nil, err
+			// The issue is there: without its key a second try would make another one.
+			return nil, fmt.Errorf("%w: the issue %s was created, but its other fields were not set: update it, do not create it again", err, raw.IDReadable)
 		}
 		if refreshed, err := c.Issue(ctx, raw.IDReadable); err == nil {
 			return refreshed, nil
@@ -720,10 +761,26 @@ func (c *ytClient) UpdateIssue(ctx context.Context, key string, in IssueUpdate) 
 		}
 	}
 	if in.SetLabels {
+		// The labels given replace the issue's, as in the other trackers.
+		now, err := c.Issue(ctx, key)
+		if err != nil {
+			return nil, err
+		}
+		has := func(list []string, l string) bool {
+			return slices.ContainsFunc(list, func(x string) bool { return strings.EqualFold(strings.TrimSpace(x), strings.TrimSpace(l)) })
+		}
+		for _, l := range now.Labels {
+			if !has(in.Labels, l) {
+				cmds = append(cmds, "untag "+ytCommandValue(l))
+			}
+		}
 		for _, l := range in.Labels {
-			if strings.TrimSpace(l) != "" {
+			if strings.TrimSpace(l) != "" && !has(now.Labels, l) {
 				cmds = append(cmds, "tag "+ytCommandValue(l))
 			}
+		}
+		if len(body) == 0 && len(cmds) == 0 {
+			return now, nil
 		}
 	}
 	if len(body) == 0 && len(cmds) == 0 {
@@ -814,6 +871,9 @@ func (c *linearClient) CreateIssue(ctx context.Context, in IssueCreate) (*Issue,
 	if title == "" {
 		return nil, fmt.Errorf("%w: title is required", ErrBadRequest)
 	}
+	if err := onlyTakes("Linear", map[string]bool{"type": in.Type != "", "assignee": in.Assignee != "", "parent": in.Parent != "", "labels": len(in.Labels) > 0}); err != nil {
+		return nil, err
+	}
 	tid, err := c.teamID(ctx, project)
 	if err != nil {
 		return nil, err
@@ -822,7 +882,11 @@ func (c *linearClient) CreateIssue(ctx context.Context, in IssueCreate) (*Issue,
 	if in.Description != "" {
 		input["description"] = in.Description
 	}
-	if p, ok := linearPriorityNum(in.Priority); ok {
+	if in.Priority != "" {
+		p, ok := linearPriorityNum(in.Priority)
+		if !ok {
+			return nil, fmt.Errorf("%w: unknown priority %q", ErrBadRequest, in.Priority)
+		}
 		input["priority"] = p
 	}
 	var out struct {
@@ -846,6 +910,9 @@ func (c *linearClient) UpdateIssue(ctx context.Context, key string, in IssueUpda
 	key = strings.ToUpper(strings.TrimSpace(key))
 	if !linearKeyRe.MatchString(key) {
 		return nil, ErrNotFound
+	}
+	if err := onlyTakes("Linear", map[string]bool{"assignee": in.Assignee != nil, "labels": in.SetLabels}); err != nil {
+		return nil, err
 	}
 	var lookup struct {
 		Issue *struct {
@@ -874,9 +941,11 @@ func (c *linearClient) UpdateIssue(ctx context.Context, key string, in IssueUpda
 		input["description"] = *in.Description
 	}
 	if in.Priority != nil {
-		if p, ok := linearPriorityNum(*in.Priority); ok {
-			input["priority"] = p
+		p, ok := linearPriorityNum(*in.Priority)
+		if !ok {
+			return nil, fmt.Errorf("%w: unknown priority %q", ErrBadRequest, *in.Priority)
 		}
+		input["priority"] = p
 	}
 	if in.Status != nil {
 		want := strings.TrimSpace(*in.Status)
@@ -973,6 +1042,9 @@ func (c *redmineClient) CreateIssue(ctx context.Context, in IssueCreate) (*Issue
 	if title == "" {
 		return nil, fmt.Errorf("%w: title is required", ErrBadRequest)
 	}
+	if err := onlyTakes("Redmine", map[string]bool{"type": in.Type != "", "priority": in.Priority != "", "assignee": in.Assignee != "", "labels": len(in.Labels) > 0}); err != nil {
+		return nil, err
+	}
 	issue := map[string]any{"project_id": project, "subject": title}
 	if in.Description != "" {
 		issue["description"] = in.Description
@@ -996,6 +1068,9 @@ func (c *redmineClient) UpdateIssue(ctx context.Context, key string, in IssueUpd
 	id := strings.TrimPrefix(strings.TrimSpace(key), "#")
 	if n, err := strconv.Atoi(id); err != nil || n <= 0 {
 		return nil, ErrNotFound
+	}
+	if err := onlyTakes("Redmine", map[string]bool{"priority": in.Priority != nil, "assignee": in.Assignee != nil, "labels": in.SetLabels}); err != nil {
+		return nil, err
 	}
 	issue := map[string]any{}
 	if in.Title != nil {

@@ -13,12 +13,11 @@ import (
 	"testing"
 
 	"github.com/ly-solutions/harnessly/internal/gate"
-	"github.com/ly-solutions/harnessly/internal/messagecounts"
 	"github.com/ly-solutions/harnessly/internal/nodejson"
 )
 
-// testdata/golden.json: what the previous runtime's dispatcher, conversation-sources and message-counts handlers
-// answered (testdata/gen, under node) while the same transcripts grew, shrank and were replaced between requests.
+// testdata/golden.json: what the previous runtime's dispatcher, conversation-sources handlers
+// answered (under node) while the same transcripts grew, shrank and were replaced between requests.
 
 type goldenStep struct {
 	Op      string `json:"op"`
@@ -105,14 +104,12 @@ func testRoutes(t *testing.T, home, token string) *httptest.Server {
 		return false
 	}
 	src := &Route{Links: testLinks(), Home: home, Authorized: authorized, SessionOK: sessionOK}
-	counts := &messagecounts.Route{Home: home, Authorized: authorized}
 	g, err := gate.New(gate.Config{DataDir: t.TempDir(), Upstream: "127.0.0.1:1"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	g.Add(g.AsRoutes(
 		gate.JSONRoute{Match: func(r *http.Request) bool { return strings.Contains(r.URL.Path, "/sources") }, Compute: src.Answer},
-		gate.JSONRoute{Match: func(r *http.Request) bool { return strings.Contains(r.URL.Path, "/message-counts") }, Compute: counts.Answer},
 	)...)
 	srv := httptest.NewServer(g)
 	t.Cleanup(srv.Close)
@@ -199,92 +196,6 @@ func TestAnswersAsTheOldRuntime(t *testing.T) {
 				t.Errorf("%s: unexpected %s: %s", where, k, res.Header.Get(k))
 			}
 		}
-	}
-}
-
-// TestGeneratedTranscripts replays generated transcripts read in random stretches against what the previous runtime
-// answered after each, from a file the generator writes (GEN_RANDOM): SOURCES_RANDOM=<that file>.
-func TestGeneratedTranscripts(t *testing.T) {
-	path := os.Getenv("SOURCES_RANDOM")
-	if path == "" {
-		t.Skip("SOURCES_RANDOM not set")
-	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var golden struct {
-		Cases []struct {
-			Path  string `json:"path"`
-			Steps []struct {
-				Append  *string            `json:"append"`
-				Cwd     string             `json:"cwd"`
-				Sources [2]json.RawMessage `json:"sources"`
-				Counts  [2]json.RawMessage `json:"counts"`
-			} `json:"steps"`
-		} `json:"cases"`
-	}
-	if err := json.Unmarshal(raw, &golden); err != nil {
-		t.Fatal(err)
-	}
-	root, _ := filepath.EvalSymlinks(t.TempDir())
-	home := filepath.Join(root, "home")
-	src := &Route{Links: testLinks(), Home: home}
-	counts := &messagecounts.Route{Home: home}
-	failed, compared := 0, 0
-	for i, c := range golden.Cases {
-		p := filepath.Join(root, c.Path)
-		_ = os.MkdirAll(filepath.Dir(p), 0o755)
-		if err := os.WriteFile(p+".new", nil, 0o644); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Rename(p+".new", p); err != nil {
-			t.Fatal(err)
-		}
-		for j, s := range c.Steps {
-			if s.Append != nil {
-				f, err := os.OpenFile(p, os.O_APPEND|os.O_WRONLY, 0o644)
-				if err != nil {
-					t.Fatal(err)
-				}
-				_, _ = f.WriteString(*s.Append)
-				f.Close()
-				continue
-			}
-			compared++
-			var wantStatus int
-			var wantBody string
-			_ = json.Unmarshal(s.Sources[0], &wantStatus)
-			_ = json.Unmarshal(s.Sources[1], &wantBody)
-			res, found, threw := src.Read(p, s.Cwd)
-			gotStatus, gotBody := 200, ""
-			switch {
-			case threw:
-				gotStatus, gotBody = 500, "Internal Server Error"
-			case !found:
-				gotStatus, gotBody = 404, `{"error":"Transcript not found"}`
-			default:
-				gotBody = string(nodejson.Marshal(res.Value()))
-			}
-			gotBody = strings.ReplaceAll(gotBody, root, "$ROOT")
-			if gotStatus != wantStatus || gotBody != wantBody {
-				failed++
-				if failed <= 3 {
-					t.Errorf("case %d step %d sources:\n got %d %s\nwant %d %s", i, j, gotStatus, around(gotBody, wantBody), wantStatus, around(wantBody, gotBody))
-				}
-			}
-			_ = json.Unmarshal(s.Counts[1], &wantBody)
-			if got := string(nodejson.Marshal(counts.Count(p).Value())); got != wantBody {
-				failed++
-				if failed <= 3 {
-					t.Errorf("case %d step %d counts:\n got %s\nwant %s", i, j, around(got, wantBody), around(wantBody, got))
-				}
-			}
-		}
-	}
-	t.Logf("%d cases, %d reads compared", len(golden.Cases), compared)
-	if failed > 0 {
-		t.Fatalf("%d answers differ", failed)
 	}
 }
 

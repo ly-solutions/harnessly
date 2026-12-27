@@ -2,7 +2,14 @@
 // one picture large with the arrows on its sides and a swipe, «2 / 6» in the head, a strip of all of them under it that
 // scrolls sideways, and «Все» — every picture in a grid over the screen. A press on the large one opens the viewer,
 // which steps through the same pictures; the card follows it. However many pictures there are, the card keeps its height.
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useImageRetry } from '@/next/ui/use-image-retry';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
 import { createPortal } from 'react-dom';
 import { t } from '@/next/i18n';
 import type { Picture } from '@/next/protocol/v2';
@@ -37,6 +44,41 @@ interface IPictureGalleryProps {
   viewing: boolean;
 }
 
+const GalleryButton = ({
+  src,
+  hero = false,
+  children,
+  onClick,
+  ...props
+}: ComponentProps<'button'> & { src: string; hero?: boolean }) => {
+  const image = useImageRetry(src);
+  return (
+    <button
+      {...props}
+      type="button"
+      onClick={image.broken ? image.retry : onClick}
+      aria-label={image.broken ? t('next.load.picture') : props['aria-label']}
+      title={image.broken ? t('next.load.picture') : props.title}
+    >
+      {image.broken ? (
+        <Icon name="rotate-ccw" size="sm" />
+      ) : (
+        <img
+          key={image.round}
+          className={hero ? 'hx-gal__img' : undefined}
+          src={src}
+          alt=""
+          loading={hero ? undefined : 'lazy'}
+          decoding="async"
+          draggable={false}
+          onError={image.fail}
+        />
+      )}
+      {children}
+    </button>
+  );
+};
+
 export const PictureGallery = ({
   pictures,
   srcOf,
@@ -47,27 +89,14 @@ export const PictureGallery = ({
   viewing,
 }: IPictureGalleryProps) => {
   const [grid, setGrid] = useState(false);
-  const [broken, setBroken] = useState<ReadonlySet<string>>(() => new Set());
   const strip = useRef<HTMLDivElement>(null);
   const gesture = useRef<{ x: number; y: number; id: number } | null>(null);
   const swiped = useRef(false);
   useHScroll(strip);
-  const markBroken = (id: string) =>
-    setBroken((prev) => {
-      if (prev.has(id)) return prev;
-      const next = new Set(prev);
-      next.add(id);
-      return next;
-    });
-  const alive = pictures.filter((picture) => !broken.has(picture.id));
-  const n = alive.length;
+  const n = pictures.length;
   const i = Math.min(Math.max(at, 0), n - 1);
-  const current = alive[i];
+  const current = pictures[i];
   if (!current) return null;
-  const origIndex = (picture: Picture) => {
-    const idx = pictures.findIndex((p) => p.id === picture.id);
-    return idx >= 0 ? idx : 0;
-  };
   const step = (delta: 1 | -1) => onAt(stepIndex(i, delta, n));
 
   const down = (event: ReactPointerEvent) => {
@@ -111,8 +140,10 @@ export const PictureGallery = ({
         onPointerUp={up}
         onPointerCancel={() => (gesture.current = null)}
       >
-        <button
-          type="button"
+        <GalleryButton
+          key={current.id}
+          src={srcOf(current)}
+          hero
           className="hx-gal__hero"
           aria-label={t('next.pictures.open', { name: nameOf(current) })}
           title={current.text}
@@ -122,19 +153,9 @@ export const PictureGallery = ({
               swiped.current = false;
               return;
             }
-            onOpen(origIndex(current));
+            onOpen(i);
           }}
-        >
-          <img
-            key={current.id}
-            className="hx-gal__img"
-            src={srcOf(current)}
-            alt=""
-            decoding="async"
-            draggable={false}
-            onError={() => markBroken(current.id)}
-          />
-        </button>
+        />
         {n > 1 && (
           <>
             <button
@@ -160,38 +181,29 @@ export const PictureGallery = ({
       </div>
       {n > 1 && (
         <div ref={strip} className="hx-gal__strip" role="listbox" aria-label={t('next.pictures.strip')}>
-          {alive.map((picture, k) => (
-            <button
+          {pictures.map((picture, k) => (
+            <GalleryButton
               key={picture.id}
-              type="button"
+              src={srcOf(picture)}
               role="option"
               aria-selected={k === i}
               className="hx-gal__thumb"
               aria-label={t('next.pictures.open', { name: nameOf(picture) })}
               onClick={() => onAt(k)}
-            >
-              <img
-                src={srcOf(picture)}
-                alt=""
-                loading="lazy"
-                decoding="async"
-                draggable={false}
-                onError={() => markBroken(picture.id)}
-              />
-            </button>
+            />
           ))}
         </div>
       )}
       {grid && (
         <GalleryGrid
-          pictures={alive}
+          pictures={pictures}
           srcOf={srcOf}
           title={title}
           at={i}
           viewing={viewing}
           onPick={(k) => {
             onAt(k);
-            onOpen(origIndex(alive[k]));
+            onOpen(k);
           }}
           onClose={() => setGrid(false)}
         />
@@ -243,17 +255,16 @@ const GalleryGrid = ({ pictures, srcOf, title, at, viewing, onPick, onClose }: I
       </div>
       <div className="hx-galgrid__grid">
         {pictures.map((picture, k) => (
-          <button
+          <GalleryButton
             key={picture.id}
-            type="button"
+            src={srcOf(picture)}
             className="hx-galgrid__cell"
             aria-current={k === at ? 'true' : undefined}
             aria-label={t('next.pictures.open', { name: nameOf(picture) })}
             onClick={() => onPick(k)}
           >
-            <img src={srcOf(picture)} alt="" loading="lazy" decoding="async" draggable={false} />
             <span className="hx-galgrid__n">{k + 1}</span>
-          </button>
+          </GalleryButton>
         ))}
       </div>
     </div>

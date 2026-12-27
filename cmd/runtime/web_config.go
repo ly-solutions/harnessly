@@ -34,15 +34,10 @@ type pageConfig struct {
 	// and the person's (Settings → Connections), as they are when the page loads: their links get a preview
 	// (<platform>/link-meta?url=) and an issue opens as a task card (<platform>/connections/resolve?url= names the
 	// connection and the key for <platform>/task?key=&conn=).
-	ConnectionHosts    []string        `json:"connectionHosts"`
-	LayoutKey          string          `json:"layoutKey"`
-	LaunchDefaultsKey  string          `json:"launchDefaultsKey"`
-	SpeedPosthogHost   *string         `json:"speedPosthogHost"`
-	SpeedPosthogKey    *string         `json:"speedPosthogKey"`
-	Features           map[string]bool `json:"features"`
-	UploadHeaderPrefix string          `json:"uploadHeaderPrefix"`
-	GithubHost         string          `json:"githubHost"`
-	Copy               map[string]any  `json:"copy,omitempty"`
+	ConnectionHosts []string        `json:"connectionHosts"`
+	Features        map[string]bool `json:"features"`
+	GithubHost      string          `json:"githubHost"`
+	Copy            map[string]any  `json:"copy,omitempty"`
 	// HubURL is the public address of the hub this machine is connected to (RUNTIME_HUB_URL), without a trailing slash;
 	// null for a runtime no hub carries. The page links back to the hub and signs out there.
 	HubURL *string `json:"hubUrl"`
@@ -118,22 +113,18 @@ func pageConfigFromEnv() pageConfig {
 		DesignName:  env("RUNTIME_DESIGN_NAME", "Sinopia Studio"),
 		MarkURL:     optional(appMark()),
 		// Empty while RUNTIME_LOCALE is not set: the page then speaks the person's browser language.
-		Locale:            strings.TrimSpace(os.Getenv("RUNTIME_LOCALE")),
-		ArtifactsURL:      optional(env("RUNTIME_ARTIFACTS_URL", docsOrigin)),
-		BoardsURL:         optional(env("RUNTIME_BOARDS_URL", docsOrigin)),
-		StandDomain:       optional(os.Getenv("RUNTIME_STAND_DOMAIN")),
-		StandSignInHosts:  list(splitList(os.Getenv("RUNTIME_PREVIEW_SIGN_IN_HOSTS"))),
-		PaneHosts:         list(splitList(os.Getenv("RUNTIME_PANE_HOSTS"))),
-		DefaultPins:       defaultPins(os.Getenv("RUNTIME_DEFAULT_PINS")),
-		People:            people(os.Getenv("RUNTIME_PEOPLE")),
-		TrackerHosts:      list(displayTrackerHosts()),
-		GitlabHosts:       list(gitlabHostsOrPublic()),
-		ConnectionHosts:   []string{},
-		LayoutKey:         env("RUNTIME_LAYOUT_KEY", "layout"),
-		LaunchDefaultsKey: env("RUNTIME_LAUNCH_DEFAULTS_KEY", "launchDefaults"),
-		SpeedPosthogHost:  optional(os.Getenv("RUNTIME_SPEED_POSTHOG_HOST")),
-		SpeedPosthogKey:   optional(os.Getenv("RUNTIME_SPEED_POSTHOG_KEY")),
-		Features:          pageFeatures(os.Getenv("RUNTIME_WEB_FEATURES")),
+		Locale:           strings.TrimSpace(os.Getenv("RUNTIME_LOCALE")),
+		ArtifactsURL:     optional(env("RUNTIME_ARTIFACTS_URL", docsOrigin)),
+		BoardsURL:        optional(env("RUNTIME_BOARDS_URL", docsOrigin)),
+		StandDomain:      optional(os.Getenv("RUNTIME_STAND_DOMAIN")),
+		StandSignInHosts: list(splitList(os.Getenv("RUNTIME_PREVIEW_SIGN_IN_HOSTS"))),
+		PaneHosts:        list(splitList(os.Getenv("RUNTIME_PANE_HOSTS"))),
+		DefaultPins:      defaultPins(os.Getenv("RUNTIME_DEFAULT_PINS")),
+		People:           people(os.Getenv("RUNTIME_PEOPLE")),
+		TrackerHosts:     list(displayTrackerHosts()),
+		GitlabHosts:      list(gitlabHostsOrPublic()),
+		ConnectionHosts:  []string{},
+		Features:         pageFeatures(os.Getenv("RUNTIME_WEB_FEATURES")),
 	}
 	c.GithubHost = githubFromEnv().Web
 	c.HubURL = optional(strings.TrimRight(strings.TrimSpace(os.Getenv("RUNTIME_HUB_URL")), "/"))
@@ -141,9 +132,6 @@ func pageConfigFromEnv() pageConfig {
 	c.HubAnalytics = hubAnalytics()
 	if link := strings.TrimRight(strings.TrimSpace(os.Getenv("RUNTIME_HUB_LINK")), "/"); link != "" {
 		c.HubLink = &link
-	}
-	if prefixes := splitList(env("RUNTIME_UPLOAD_HEADER_PREFIXES", "x-harnessly-")); len(prefixes) > 0 {
-		c.UploadHeaderPrefix = prefixes[0]
 	}
 	if host := strings.TrimSpace(os.Getenv("RUNTIME_PLATFORM_HOST")); host != "" {
 		c.ReaderURL = optional("https://" + host + env("RUNTIME_DOCS_READER_PATH", "/agents/docs/") + "{slug}")

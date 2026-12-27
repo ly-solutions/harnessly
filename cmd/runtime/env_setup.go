@@ -29,12 +29,12 @@ type safeSecrets struct{ sf *safe }
 func (s safeSecrets) Has(name string) bool { return s.sf.store.Has(name) }
 
 func (s safeSecrets) Reveal(names []string) (map[string]string, error) {
-	return s.sf.store.Reveal(names, secrets.Use{Title: "Окружение команды"})
+	return s.sf.store.Reveal(names, secrets.Use{Title: locale.Pick("Team environment", "Окружение команды")})
 }
 
 // Ask puts the secret on the person's page («Положить в сейф») with the reason; an ask that is open already is the same ask.
 func (s safeSecrets) Ask(name, why string) error {
-	_, _, err := s.sf.asks.Open(name, why, "", "Окружение команды", false)
+	_, _, err := s.sf.asks.Open(name, why, "", locale.Pick("Team environment", "Окружение команды"), false)
 	return err
 }
 

@@ -363,13 +363,6 @@ func Claim(tabID string) func() {
 	}
 }
 
-// IsFork: the session id is a fork a side chat answers from right now; it is no conversation and stays out of lists.
-func IsFork(id string) bool {
-	activeMu.Lock()
-	defer activeMu.Unlock()
-	return forks[id]
-}
-
 func setFork(id string, on bool) {
 	activeMu.Lock()
 	defer activeMu.Unlock()

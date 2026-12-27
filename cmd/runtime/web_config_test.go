@@ -9,31 +9,28 @@ import (
 
 func TestPageConfigFromEnv(t *testing.T) {
 	for k, v := range map[string]string{
-		"RUNTIME_APP_NAME":            "Acme",
-		"RUNTIME_LOCALE":              "ru",
-		"RUNTIME_DOCS_HOST":           "docs.example.com",
-		"RUNTIME_BOARDS_URL":          "https://boards.example.com",
-		"RUNTIME_PLATFORM_HOST":       "work.example.com",
-		"RUNTIME_TRACKER_URL":         "https://tracker.example.com/",
-		"RUNTIME_TASK_KEY_RE":         "^(ABC|DEF)-[0-9]{1,6}$",
-		"RUNTIME_GITLAB_HOSTS":        "gitlab.example.com,gitlab.com",
-		"RUNTIME_PEOPLE":              "ada=Ada,bob=Bob",
-		"RUNTIME_WEB_FEATURES":        "efficiency, vault, next-ui, unknown",
-		"RUNTIME_STAND_DOMAIN":        ".preview.example.com",
-		"RUNTIME_ARTIFACTS_URL":       "",
-		"RUNTIME_SPEED_POSTHOG_HOST":  "",
-		"RUNTIME_TRACKER_ISSUE_URL":   "",
-		"RUNTIME_WEB_COPY_FILE":       "",
-		"RUNTIME_LAYOUT_KEY":          "",
-		"RUNTIME_LAUNCH_DEFAULTS_KEY": "",
-		"RUNTIME_DESIGN_NAME":         "",
-		"RUNTIME_HUB_URL":             "",
-		"RUNTIME_DEFAULT_PINS":        "admin.example.com=Admin (test), shop.example.com",
+		"RUNTIME_APP_NAME":          "Acme",
+		"RUNTIME_LOCALE":            "ru",
+		"RUNTIME_DOCS_HOST":         "docs.example.com",
+		"RUNTIME_BOARDS_URL":        "https://boards.example.com",
+		"RUNTIME_PLATFORM_HOST":     "work.example.com",
+		"RUNTIME_TRACKER_URL":       "https://tracker.example.com/",
+		"RUNTIME_TASK_KEY_RE":       "^(ABC|DEF)-[0-9]{1,6}$",
+		"RUNTIME_GITLAB_HOSTS":      "gitlab.example.com,gitlab.com",
+		"RUNTIME_PEOPLE":            "ada=Ada,bob=Bob",
+		"RUNTIME_WEB_FEATURES":      "efficiency, vault, next-ui, unknown",
+		"RUNTIME_STAND_DOMAIN":      ".preview.example.com",
+		"RUNTIME_ARTIFACTS_URL":     "",
+		"RUNTIME_TRACKER_ISSUE_URL": "",
+		"RUNTIME_WEB_COPY_FILE":     "",
+		"RUNTIME_DESIGN_NAME":       "",
+		"RUNTIME_HUB_URL":           "",
+		"RUNTIME_DEFAULT_PINS":      "admin.example.com=Admin (test), shop.example.com",
 	} {
 		t.Setenv(k, v)
 	}
 	c := pageConfigFromEnv()
-	if c.ProductName != "Acme" || c.DesignName != "Sinopia Studio" || c.Locale != "ru" || c.LayoutKey != "layout" || c.LaunchDefaultsKey != "launchDefaults" {
+	if c.ProductName != "Acme" || c.DesignName != "Sinopia Studio" || c.Locale != "ru" {
 		t.Fatalf("%+v", c)
 	}
 	if c.ArtifactsURL == nil || *c.ArtifactsURL != "https://docs.example.com" || c.BoardsURL == nil || *c.BoardsURL != "https://boards.example.com" {
@@ -48,7 +45,7 @@ func TestPageConfigFromEnv(t *testing.T) {
 	if !c.Features["efficiency"] || !c.Features["vault"] || c.Features["next-ui"] || c.Features["chats"] || c.Features["design"] || c.Features["languages"] || !c.Features["unified-connections"] || len(c.Features) != 6 {
 		t.Fatalf("features %v", c.Features)
 	}
-	if c.People["ada"] != "Ada" || len(c.GitlabHosts) != 2 || c.SpeedPosthogHost != nil {
+	if c.People["ada"] != "Ada" || len(c.GitlabHosts) != 2 {
 		t.Fatalf("%+v", c)
 	}
 	if len(c.DefaultPins) != 2 || c.DefaultPins[0] != (pagePin{Text: "admin.example.com", Name: "Admin (test)"}) ||

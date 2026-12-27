@@ -659,3 +659,27 @@ func TestTheEnterWaitsForTheBoxToReadTheTextToItsEnd(t *testing.T) {
 		t.Fatalf("a pane without TypeOnly: %+v %v", res, p.sent())
 	}
 }
+
+// On restart a queued message can be retried with just Enter. No part of
+// the status bar or another person's draft can authorize that keystroke.
+func TestFramedCodexRetryDoesNotSubmitDraftOrMenu(t *testing.T) {
+	const rule = "────────────────────────────────────────"
+	box := func(input string) string {
+		return rule + "\n» " + input + "\n" + rule + "\n  GPT-6.3 Astra ultra · /work"
+	}
+	for _, tt := range []struct{ input, text string }{
+		{"another draft", "work"},
+		{"another draft", "draft"},
+		{" 1. Yes\n  2. No", "Yes"},
+		{"Ask Codex to do anything", "Ask Codex"},
+	} {
+		p := newPane(box(tt.input))
+		res := Type(Message{Text: tt.text, EnterOnly: true}, codex, p, newClock())
+		if len(p.sent()) != 0 || res.Own {
+			t.Errorf("unexpected submission for %q: %v, own=%t", tt.input, p.sent(), res.Own)
+		}
+	}
+	if p := Decide(Message{Text: "prepared", EnterOnly: true}, Read(box("prepared"), codex), codex); !p.OwnText || p.Decision != DecideSend {
+		t.Errorf("lost our draft: %+v", p)
+	}
+}

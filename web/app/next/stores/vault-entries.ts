@@ -35,13 +35,6 @@ export const vaultEntriesSnapshot = (): readonly IVaultEntry[] | null => {
   return entries;
 };
 
-/** Forgets what was loaded, for tests. */
-export const resetVaultEntries = (): void => {
-  entries = null;
-  started = false;
-  round++;
-};
-
 const subscribe = (listener: () => void) => {
   listeners.add(listener);
   const reload = () => void load();

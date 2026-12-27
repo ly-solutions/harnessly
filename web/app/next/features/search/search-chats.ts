@@ -2,14 +2,10 @@ import { peerFrom } from '@/next/features/chat/peer';
 import { t } from '@/next/i18n';
 import { clock, formatAgo, formatWhen, startOfDay, whenOf, WHEN, type TWhen } from '@/next/i18n/format';
 import { matching, termsOf, type ITerms } from '@/next/features/search/terms';
-import type { ISearchGroup, ISearchRow, ISearchScope } from '@/next/features/search/search-dialog';
+import type { ISearchGroup, ISearchRow } from '@/next/features/search/search-dialog';
 import type { MessageHit } from '@/next/protocol/v2';
 import { SUBJECT } from '@/next/features/search/subject';
 import type { ISidebarChat } from '@/next/features/sidebar/types';
-
-/** The scopes a source can search: titles and messages are one list, so there is no «where» to choose until files
- * and designs can be searched too. */
-export const CHAT_SCOPES: readonly ISearchScope[] = [];
 
 const RECENT_COUNT = 6;
 /** The chats' own tab lists this many of the latest before anything is typed. */

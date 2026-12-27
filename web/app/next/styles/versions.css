@@ -23,12 +23,6 @@
 .hx-kitband[data-tone='draft'] {
   background: var(--hx-warning-soft);
 }
-.hx-kitband[data-tone='quiet'] {
-  justify-content: flex-end;
-  min-height: 36px;
-  border-bottom-color: transparent;
-  background: transparent;
-}
 .hx-kitband__text {
   display: flex;
   gap: var(--hx-space-2);
@@ -45,19 +39,6 @@
   align-items: center;
   gap: var(--hx-space-1);
   margin-left: auto;
-}
-.hx-kitband__chip {
-  padding: 4px 10px;
-  border: 1px solid var(--hx-border);
-  border-radius: var(--hx-radius-full);
-  background: transparent;
-  color: var(--hx-fg-2);
-  font: inherit;
-  cursor: pointer;
-  transition: background var(--hx-dur-sm) var(--hx-ease-out);
-}
-.hx-kitband__chip:hover {
-  background: var(--hx-bg-hover);
 }
 .hx-kitband__error {
   color: var(--hx-danger);
@@ -117,14 +98,6 @@
 }
 .hx-kitpop__changes li[data-kind='removed'] {
   text-decoration: line-through;
-}
-.hx-kitpop__link {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--hx-space-1);
-  color: var(--hx-accent);
-  font-size: var(--hx-text-sm);
-  text-decoration: none;
 }
 .hx-kitpop__error {
   color: var(--hx-danger);
@@ -287,16 +260,4 @@
     opacity: 0;
     transform: translateY(-4px);
   }
-}
-
-/* The package fields of «Подключить UI-кит». */
-.hx-kitpop__field {
-  width: 100%;
-  min-width: 220px;
-  padding: var(--hx-space-1) var(--hx-space-2);
-  border: 1px solid var(--hx-border);
-  border-radius: var(--hx-radius-sm);
-  background: var(--hx-bg);
-  color: var(--hx-fg-1);
-  font: inherit;
 }

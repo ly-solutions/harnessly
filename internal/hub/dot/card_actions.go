@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/ly-solutions/harnessly/internal/dotreport"
 	"github.com/ly-solutions/harnessly/internal/hub/auth"
@@ -235,16 +236,16 @@ func (s *Service) CloseCaseCard(ctx context.Context, userID, caseID, reason stri
 		return err
 	}
 	if n, _ := res.RowsAffected(); n > 0 {
-		_, _ = s.AddCardTag(ctx, userID, msgID, "closed", strings.TrimSpace(reason), "close:"+msgID)
+		s.noted(s.AddCardTag(ctx, userID, msgID, "closed", strings.TrimSpace(reason), "close:"+msgID))
 	}
-	_, _ = s.d.DB.Exec(ctx, `UPDATE dot_case_state SET card_message_id = '', version = version + 1, updated_at = ? WHERE case_id = ? AND user_id = ?`,
-		s.d.Now().UnixMilli(), caseID, userID)
-	_, _ = s.appendCaseLog(ctx, s.d.DB, userID, caseID, CaseLogEntry{
+	s.noted(s.d.DB.Exec(ctx, `UPDATE dot_case_state SET card_message_id = '', version = version + 1, updated_at = ? WHERE case_id = ? AND user_id = ?`,
+		s.d.Now().UnixMilli(), caseID, userID))
+	s.noted(s.appendCaseLog(ctx, s.d.DB, userID, caseID, CaseLogEntry{
 		Actor:   "hub",
 		Kind:    "card_closed",
 		Ref:     msgID,
 		Summary: note,
-	}, nil)
+	}, nil))
 	return nil
 }
 
@@ -360,7 +361,7 @@ func (s *Service) ConfirmPreparedAction(ctx context.Context, userID, msgID, idem
 	chatID, _ := pa.Payload["chatId"].(string)
 	if err := s.d.SendTelegram(ctx, userID, strings.TrimSpace(chatID), pa.DraftBody); err != nil {
 		// Mark failed without persisting RecipientVerified=true so retry still requires explicit verification.
-		_, _ = s.d.DB.Exec(ctx, `UPDATE dot_messages SET card_action = ? WHERE id = ? AND user_id = ? AND card_action = ?`,
+		s.settlePrepared(ctx, m.ID, `UPDATE dot_messages SET card_action = ? WHERE id = ? AND user_id = ? AND card_action = ?`,
 			CardActionPreparedFailed, m.ID, userID, CardActionPreparedExecuting)
 		return PreparedActionConfirmResult{}, err
 	}
@@ -369,7 +370,7 @@ func (s *Service) ConfirmPreparedAction(ctx context.Context, userID, msgID, idem
 		pa.RecipientVerified = true
 	}
 	raw, _ := json.Marshal(&pa)
-	_, _ = s.d.DB.Exec(ctx, `UPDATE dot_messages SET card_action = ?, prepared_action_json = ? WHERE id = ? AND user_id = ?`,
+	s.settlePrepared(ctx, m.ID, `UPDATE dot_messages SET card_action = ?, prepared_action_json = ? WHERE id = ? AND user_id = ?`,
 		CardActionPreparedConfirmed, string(raw), m.ID, userID)
 
 	return PreparedActionConfirmResult{
@@ -380,6 +381,22 @@ func (s *Service) ConfirmPreparedAction(ctx context.Context, userID, msgID, idem
 		Status:         CardActionPreparedConfirmed,
 		PreparedAction: &pa,
 	}, nil
+}
+
+// settlePrepared takes a card out of «executing» once the send is over. The send may have used up the caller's time, or
+// the person closed the page meanwhile: the outcome is written all the same, or the card stays there for good.
+func (s *Service) settlePrepared(ctx context.Context, card, query string, args ...any) {
+	var err error
+	for range 3 {
+		wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		_, err = s.d.DB.Exec(wctx, query, args...)
+		cancel()
+		if err == nil {
+			return
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	s.d.Log.Error("dot: the outcome of a sent card is not written", "card", card, "error", err)
 }
 
 func (s *Service) confirmRaceFallback(ctx context.Context, userID, msgID, key string) (PreparedActionConfirmResult, error) {

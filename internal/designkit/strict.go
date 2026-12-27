@@ -16,7 +16,9 @@ package designkit
 
 import (
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -115,12 +117,7 @@ func NewStrictKit(c *Canvas) *StrictKit {
 			k.vars[v] = t.Name
 		}
 		semantic(t.Var, t.Name)
-		modes := make([]string, 0, len(t.Values))
-		for m := range t.Values {
-			modes = append(modes, m)
-		}
-		sort.Strings(modes)
-		for _, m := range modes {
+		for _, m := range slices.Sorted(maps.Keys(t.Values)) {
 			if n := normColor(t.Values[m]); n != "" {
 				if _, ok := k.colorTok[n]; !ok {
 					k.colorTok[n] = t.Name
@@ -186,11 +183,7 @@ func (k *StrictKit) importOf(id string) string {
 }
 
 func presetAttrs(props map[string]any) string {
-	names := make([]string, 0, len(props))
-	for n := range props {
-		names = append(names, n)
-	}
-	sort.Strings(names)
+	names := slices.Sorted(maps.Keys(props))
 	var parts []string
 	for _, n := range names {
 		switch v := props[n].(type) {
@@ -534,11 +527,7 @@ func (k *StrictKit) CheckModule(file, src string, local bool) []StrictFinding {
 }
 
 func (k *StrictKit) exportsHint(module, name string) string {
-	var names []string
-	for n := range k.byImport[module] {
-		names = append(names, n)
-	}
-	sort.Strings(names)
+	names := slices.Sorted(maps.Keys(k.byImport[module]))
 	if n := near(name, names); len(n) > 0 {
 		return "did you mean " + strings.Join(n, " or ") + "? " + module + " exports: " + clip(strings.Join(names, ", "), 400)
 	}

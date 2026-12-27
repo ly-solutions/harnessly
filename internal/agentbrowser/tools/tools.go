@@ -270,6 +270,17 @@ func (t Tools) call(ctx context.Context, i *agentbrowser.Instance, name string, 
 				return nil, err
 			}
 			a.Tab = tab.ID
+			// Roll back only the fresh tab, never an existing navigation or a person handoff.
+			defer func() {
+				if err == nil || errors.Is(context.Cause(ctx), agentbrowser.ErrControlInterrupted) {
+					return
+				}
+				cleanup, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+				defer cancel()
+				if i.AgentCloseTab(cleanup, t.Caller, tab.ID) == nil {
+					t.S.forget(i, t.Caller, tab.ID)
+				}
+			}()
 			st, err := t.S.state(ctx, i, t.Caller, a.Tab)
 			if err != nil {
 				return nil, err

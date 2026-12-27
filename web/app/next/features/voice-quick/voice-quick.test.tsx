@@ -443,4 +443,15 @@ describe('the quick settings of the wave', () => {
     expect(screen.queryByRole('switch')).toBeNull();
     expect(screen.getByText(/The voice mode is off/)).toBeTruthy();
   });
+
+  it('points a missing Gemini key at voice settings without suggesting a ChatGPT login', async () => {
+    voice.state = { ready: false, provider: 'gemini', hasGeminiKey: false, route: '' };
+    render(<Harness kind={QUICK_KIND.live} onClick={vi.fn()} />);
+    fireEvent.contextMenu(button());
+    const panel = await screen.findByRole('dialog');
+    expect(panel.textContent).toContain('Add a Gemini API key');
+    expect(panel.textContent).not.toContain('ChatGPT');
+    fireEvent.click(await row('All voice settings'));
+    expect(nav.goTo).toHaveBeenCalledWith({ kind: 'settings', section: 'voice' });
+  });
 });

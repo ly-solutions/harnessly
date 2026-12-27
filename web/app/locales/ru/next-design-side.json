@@ -1,6 +1,5 @@
 {
   "next.ds.title": "Панель макета",
-  "next.ds.tools": "Инструменты",
   "next.ds.layout": "Макет",
   "next.ds.close": "Закрыть",
   "next.ds.copy": "Скопировать",
@@ -26,7 +25,6 @@
   "next.ds.overview.agent": "агент",
   "next.ds.overview.viewKit": "Посмотреть UI kit",
   "next.ds.overview.kit": "Дизайн-система",
-  "next.ds.overview.noKit": "Нет",
   "next.ds.overview.chats": "Чаты, которые меняли макет",
   "next.ds.overview.chatUntitled": "Чат без названия",
   "next.ds.overview.access": "Доступ",
@@ -97,7 +95,6 @@
   "next.ds.pages.removeYes": "Удалить",
   "next.ds.pages.cancel": "Отмена",
   "next.ds.pages.failed": "Не получилось: {error}",
-  "next.ds.pages.current": "открыта сейчас",
   "next.ds.overview.owner": "Владелец",
   "next.ds.overview.opening": "Как открывается по ссылке",
   "next.ds.overview.openDevice": "Устройство",

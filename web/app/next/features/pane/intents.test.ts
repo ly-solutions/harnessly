@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   AUTO_WINDOW_MS,
+  endsHidden,
+  HIDE_TTL_MS,
   INTENT_TTL_MS,
   parseIntents,
   planIntents,
@@ -220,6 +222,30 @@ describe('requestOf', () => {
 });
 
 // only the agent's own `open` brings the pane out; what the runtime asked by itself waits behind.
+describe('hide', () => {
+  const plan = (list: IPaneIntent[]) => planIntents(list, [], NOW, { auto: true })?.apply ?? [];
+
+  it('shuts the pane unless the agent asked for something after it', () => {
+    expect(parseIntents({ intents: [intent('h', { kind: 'hide' })] })).toHaveLength(1);
+    expect(
+      endsHidden(plan([intent('a', open('files', '/w/a.md'), NOW - 2), intent('h', { kind: 'hide' })])),
+    ).toBe(true);
+    expect(endsHidden(plan([intent('h', { kind: 'hide' }, NOW - 2), intent('s', { kind: 'show' })]))).toBe(
+      false,
+    );
+    expect(
+      endsHidden(
+        plan([intent('h', { kind: 'hide' }, NOW - 2), intent('q', open('files', '/w/a.md', { auto: true }))]),
+      ),
+    ).toBe(true);
+    expect(endsHidden([])).toBe(false);
+  });
+
+  it('is dropped when no page took it soon', () => {
+    expect(plan([intent('h', { kind: 'hide' }, NOW - HIDE_TTL_MS - 1)])).toEqual([]);
+  });
+});
+
 describe('requestsOf', () => {
   it('splits what the agent asked from what the runtime asked by itself', () => {
     const got = requestsOf([

@@ -221,6 +221,7 @@ func TestYandexNoFolderHeader(t *testing.T) {
 }
 
 func TestYandexUnauthenticated(t *testing.T) {
+	t.Setenv("RUNTIME_LOCALE", "ru")
 	_, addr := startFakeYandex(t, func(ss grpc.ServerStream, f *fakeYandex) error {
 		return status.Error(codes.Unauthenticated, "bad key")
 	})

@@ -531,12 +531,12 @@ func (s *Service) DailyCaseUpkeep(ctx context.Context) (UpkeepReport, error) {
 				// Ongoing tracks (sports, study, recurring ops) sleep as dormant instead of resolving.
 				if c.State.Lifecycle == LifecycleOngoing {
 					if c.State.Phase != PhaseDormant {
-						_ = s.SetCasePhase(ctx, u, c.ID, PhaseDormant, "", "обслуживание: "+why, "maintenance", 0)
+						s.noted(s.SetCasePhase(ctx, u, c.ID, PhaseDormant, "", "обслуживание: "+why, "maintenance", 0))
 					}
 					continue
 				}
 				if err := s.SetCasePhase(ctx, u, c.ID, PhaseResolved, why, "обслуживание: результат выдан", "maintenance", 0); err == nil {
-					_ = s.setAttention(ctx, u, c.ID, AttnClosed, why, 0, "maintenance", "")
+					s.noted(s.setAttention(ctx, u, c.ID, AttnClosed, why, 0, "maintenance", ""))
 					rep.Closed = append(rep.Closed, c.ID)
 				}
 			}
@@ -605,7 +605,7 @@ func (s *Service) WeeklyCaseUpkeep(ctx context.Context) (UpkeepReport, error) {
 			}
 			why := fmt.Sprintf("затихло: ни событий, ни отметок %d дн.", int(now.Sub(time.UnixMilli(last)).Hours()/24))
 			if err := s.SetCasePhase(ctx, u, c.ID, PhaseResolved, "закрыто как затихшее", why, "maintenance", 0); err == nil {
-				_ = s.setAttention(ctx, u, c.ID, AttnClosed, why, 0, "maintenance", "")
+				s.noted(s.setAttention(ctx, u, c.ID, AttnClosed, why, 0, "maintenance", ""))
 				rep.Closed = append(rep.Closed, c.ID)
 			}
 		}
@@ -639,8 +639,8 @@ func (s *Service) releaseUnderClosed(ctx context.Context, userID string) ([]stri
 		if _, err := s.UpdateWatchItem(ctx, userID, p.id, WatchPatch{Status: &st}); err != nil {
 			continue
 		}
-		_, _ = s.appendCaseLog(ctx, s.d.DB, userID, p.parent, CaseLogEntry{Actor: "maintenance", Kind: "edit", Summary: "снят висящий наблюдатель " + p.id,
-			Why: "дело закрыто", Ref: p.id}, &undoOp{Restore: []undoRow{{Table: "dot_watch_items", ID: p.id, Set: map[string]any{"status": StatusActive}}}})
+		s.noted(s.appendCaseLog(ctx, s.d.DB, userID, p.parent, CaseLogEntry{Actor: "maintenance", Kind: "edit", Summary: "снят висящий наблюдатель " + p.id,
+			Why: "дело закрыто", Ref: p.id}, &undoOp{Restore: []undoRow{{Table: "dot_watch_items", ID: p.id, Set: map[string]any{"status": StatusActive}}}}))
 		out = append(out, p.id)
 	}
 	return out, nil

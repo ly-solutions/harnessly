@@ -16,8 +16,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/nodejson"
 )
 
-// testdata/golden.json holds the previous runtime's answers on generated inputs: its own code run under node by
-// testdata/gen. A TS_GOLDEN environment variable points the tests at a larger set made the same way.
+// testdata/golden.json holds the previous runtime's answers on generated inputs: its own code run under node.
 
 type golden struct {
 	Fixed     float64 `json:"fixed"`
@@ -78,11 +77,7 @@ type activityDigest struct {
 
 func loadGoldenFile(t *testing.T) golden {
 	t.Helper()
-	path := os.Getenv("TS_GOLDEN")
-	if path == "" {
-		path = "testdata/golden.json"
-	}
-	raw, err := os.ReadFile(path)
+	raw, err := os.ReadFile("testdata/golden.json")
 	if err != nil {
 		t.Fatal(err)
 	}

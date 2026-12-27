@@ -89,7 +89,7 @@ var bodyRouteGroups []func(deps) []gate.BodyRoute
 
 func init() { routeGroups = append(routeGroups, machineRoutes) }
 
-// machineRoutes: read-only answers about this machine and a tab's working folder (slice fsread).
+// machineRoutes: the other runtimes of this machine (slice fsread).
 func machineRoutes(d deps) []gate.JSONRoute {
 	return []gate.JSONRoute{
 		{
@@ -103,30 +103,6 @@ func machineRoutes(d deps) []gate.JSONRoute {
 					return http.StatusForbidden, nil, nil
 				}
 				return 200, map[string]any{"peers": machine.Peers(d.Home)}, http.Header{"Cache-Control": {"no-store"}}
-			},
-		},
-		{
-			Slice: "fsread",
-			Match: func(r *http.Request) bool { return pathIs(r, "/api/layout/cwd") },
-			Compute: func(r *http.Request) (int, any, http.Header) {
-				if status, v, h, refused := d.APIRefusal(r); refused {
-					return status, v, h
-				}
-				if r.Method != http.MethodGet {
-					return 405, map[string]string{"error": "Method not allowed"}, http.Header{"Allow": {"GET"}}
-				}
-				s := r.URL.Query().Get("session")
-				if s == "" {
-					return 400, map[string]string{"error": "session parameter required"}, nil
-				}
-				if !d.Tmux.HasSession(s) {
-					return 404, map[string]string{"error": "Session not found"}, nil
-				}
-				cwd, last := machine.SessionCwd(d.Tmux, s)
-				if cwd == "" {
-					return 500, map[string]string{"error": "Failed to get CWD"}, nil
-				}
-				return 200, map[string]any{"cwd": cwd, "lastCommand": last}, nil
 			},
 		},
 	}

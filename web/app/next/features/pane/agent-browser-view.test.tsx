@@ -3,7 +3,11 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AgentBrowserView from './agent-browser-view';
 import type { IBrowserTab } from './agent-browser-frame';
-import { openInAgentBrowser, OPEN_URL_VIEW } from '@/next/features/browser/open-in-agent-browser';
+import {
+  focusAgentBrowser,
+  openInAgentBrowser,
+  OPEN_URL_VIEW,
+} from '@/next/features/browser/open-in-agent-browser';
 import { chatPaneOf } from '@/next/stores/pane-state';
 import type { MachineId } from '@/next/protocol/v2';
 vi.mock('@/next/i18n', () => ({ t: (key: string) => key.split('.').at(-1) }));
@@ -55,6 +59,16 @@ afterEach(() => {
   vi.useRealTimers();
 });
 describe('agent browser panel', () => {
+  it('expands other chats for management and closes only the selected tab', () => {
+    focusAgentBrowser('m1' as MachineId, 'manage', true);
+    render(<AgentBrowserView url="ws://test" conv="manage" />);
+    tabs([tab('keep', 'other'), tab('chosen', 'other')], '');
+    expect(document.querySelector('details')?.open).toBe(true);
+    fireEvent.click(screen.getByLabelText('closeTab: chosen'));
+    expect(Socket.last.sent.filter((m) => m.t === 'tab.close' || m.t === 'tab.new')).toEqual([
+      { t: 'tab.close', id: 'chosen' },
+    ]);
+  });
   it('opens the site the pane handed over as a new tab once its browser is up', () => {
     openInAgentBrowser('m1' as MachineId, 'c-view-open', 'https://mail.example.com/');
     render(<AgentBrowserView url="ws://test" conv="c-view-open" />);

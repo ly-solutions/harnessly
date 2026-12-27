@@ -89,19 +89,7 @@ func TestAnswerRouteKeys(t *testing.T) {
 		}
 	}
 
-	// A page that sends no preview flag: a lone question reads the layout off the screen.
 	question := fixture(t, "claude-ask-preview-question.txt")
-	if !PreviewFromScreen(1, question) {
-		t.Error("the preview layout is not read off the screen")
-	}
-	if PreviewFromScreen(2, question) || PreviewFromScreen(1, fixture(t, "claude-ask-multi-review.txt")) {
-		t.Error("preview guessed for several questions or a screen without notes")
-	}
-	shape := QuestionShape{OptionCount: 3, Preview: PreviewFromScreen(1, question)}
-	if got := flat([]QuestionShape{shape}, []QuestionChoice{pick(1)}); !reflect.DeepEqual(got, [][]string{{"2", "Enter"}}) {
-		t.Errorf("got %q", got)
-	}
-
 	// Nothing is typed without a question on the screen.
 	if !IsQuestionOnScreen(question) || IsQuestionOnScreen(fixture(t, "claude-ask-answered-idle.txt")) {
 		t.Error("the route's question and idle screens are misread")
@@ -335,40 +323,6 @@ func TestValidateAnswerRequest(t *testing.T) {
 		err := ValidateAnswerRequest(c.shapes, c.choices)
 		if err == nil || err.Error() != c.want {
 			t.Errorf("%d: got %v, want %q", i, err, c.want)
-		}
-	}
-}
-
-func TestIsChoiceComplete(t *testing.T) {
-	cases := []struct {
-		c       QuestionChoice
-		otherOn bool
-		want    bool
-	}{
-		{pick(), false, false}, {pick(0), false, true}, {choice([]int{0}, ""), true, false}, {choice(nil, "  "), true, false}, {choice(nil, "да"), true, true},
-	}
-	for i, c := range cases {
-		if got := IsChoiceComplete(c.c, c.otherOn); got != c.want {
-			t.Errorf("%d: got %v", i, got)
-		}
-	}
-}
-
-func TestParseAnswer(t *testing.T) {
-	labels := []string{"Токен в шлюзе", "Тестовый вход, без Keycloak", "Да, но потом"}
-	cases := []struct {
-		answer string
-		want   QuestionChoice
-	}{
-		{"Токен в шлюзе", choice([]int{0}, "")},
-		{"Да, но потом, Токен в шлюзе", choice([]int{2, 0}, "")},
-		{"Токен в шлюзе, свой вариант, с запятой", choice([]int{0}, "свой вариант, с запятой")},
-		{"просто текст", choice([]int{}, "просто текст")},
-		{"Тестовый вход, без Keycloak", choice([]int{1}, "")},
-	}
-	for _, c := range cases {
-		if got := ParseAnswer(c.answer, labels); !reflect.DeepEqual(got, c.want) {
-			t.Errorf("%q: got %+v", c.answer, got)
 		}
 	}
 }

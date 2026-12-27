@@ -1,6 +1,8 @@
 // The page on screen as it stands, for a PNG or a PDF of it: the size of the device's window and the board's
 // own markup with the settings and the state of this moment (tk:snapshot, design/texts/client.js).
 
+import { uuidv7 } from '@/next/core/ids';
+
 export interface IPageView {
   w: number;
   h: number;
@@ -33,7 +35,7 @@ export const readPageView = (data: unknown, req: string): IPageView | null => {
 /** Asks the board; one that keeps silent gives the size of its frame alone. */
 export const askPageView = (frame: HTMLIFrameElement, origin: string): Promise<IPageView> =>
   new Promise((resolve) => {
-    const req = crypto.randomUUID();
+    const req = uuidv7();
     const done = (view: IPageView) => {
       window.clearTimeout(timer);
       window.removeEventListener('message', hear);

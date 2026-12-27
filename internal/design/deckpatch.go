@@ -3,12 +3,13 @@ package design
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"math"
 	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -872,6 +873,50 @@ func (b *dcBoard) patchWords(req DeckPatchRequest) (string, error) {
 	return after.patchStyle(e, req.Style)
 }
 
+// A phrase is not an address: the last remaining copy may belong to a
+// different step. The optional key is captured before contenteditable starts.
+func (b *dcBoard) textTarget(req DeckPatchRequest) *dcElem {
+	if req.Tpl < 0 {
+		return nil
+	}
+	if id, named := strings.CutPrefix(req.TextKey, "id:"); named {
+		if strings.TrimSpace(id) == "" || strings.Contains(id, "{{") || len(id) > 1024 {
+			return nil
+		}
+		var found *dcElem
+		for i := range b.elems {
+			e := &b.elems[i]
+			if value, ok := attrOf(e.node, "id"); !ok || value != id {
+				continue
+			}
+			if found != nil || e.tag < 0 {
+				return nil
+			}
+			found = e
+		}
+		return found
+	}
+	e := b.elem(req.Tpl)
+	if e == nil || req.TextKey == "" {
+		return e
+	}
+	// Removing a sibling can put its twin in the same slot. Exclude the
+	// selection's own inline markup so a preceding bold edit can change it.
+	key := "slot:" + e.name + ":" + strconv.Itoa(len(b.elems)-descendants(e.node))
+	for n := e.node; n != nil; n = n.Parent {
+		if step, ok := attrOf(n, "data-step"); ok && len(step) <= 9 {
+			if _, err := strconv.ParseUint(step, 10, 32); err == nil {
+				key += ":" + step
+				break
+			}
+		}
+	}
+	if req.TextKey != key {
+		return nil
+	}
+	return e
+}
+
 // patchText is the element's words replaced; tpl is the number of the element that held them.
 func (b *dcBoard) patchText(req DeckPatchRequest) (string, int, error) {
 	if req.Was == nil || req.HTML == nil {
@@ -881,51 +926,21 @@ func (b *dcBoard) patchText(req DeckPatchRequest) (string, int, error) {
 	if dynamic {
 		return "", 0, patchDynamic()
 	}
-	was := deckCanon(*req.Was)
-	tpl := b.src[b.start:b.end]
-	try := func(e *dcElem) (int, int, bool) {
-		if !textStatic(e.node) {
-			return 0, 0, false
-		}
-		s, en, ok := b.inner(e)
-		if !ok || deckCanon(tpl[s:en]) != was {
-			return 0, 0, false
-		}
-		return s, en, true
+	target := b.textTarget(req)
+	if target == nil {
+		return "", 0, patchChanged()
 	}
-	target := b.elem(req.Tpl)
-	s, en, ok := 0, 0, false
-	if target != nil {
-		if !textStatic(target.node) {
-			// The element the page named, holding that text, is not plain text: its words come from the code.
-			if ts, te, tok := b.inner(target); tok && deckCanon(tpl[ts:te]) == was {
-				return "", 0, patchDynamic()
-			}
-		}
-		s, en, ok = try(target)
-	}
-	at := req.Tpl
+	s, en, ok := b.inner(target)
 	if !ok {
-		// The numbers moved (the agent wrote the board meanwhile): the one element that holds the text the page saw.
-		found := 0
-		for i := range b.elems {
-			e := &b.elems[i]
-			if e.tag < 0 {
-				continue
-			}
-			if fs, fe, fok := try(e); fok {
-				if found == 0 {
-					s, en, at = fs, fe, e.tpl
-				}
-				found++
-			}
-		}
-		if found != 1 {
-			if target != nil && !textStatic(target.node) {
-				return "", 0, patchDynamic()
-			}
-			return "", 0, patchChanged()
-		}
+		return "", 0, patchChanged()
+	}
+	tpl := b.src[b.start:b.end]
+	same := deckCanon(tpl[s:en]) == deckCanon(*req.Was)
+	if !textStatic(target.node) && (same || strings.Contains(html.UnescapeString(tpl[s:en]), "{{")) {
+		return "", 0, patchDynamic()
+	}
+	if !same {
+		return "", 0, patchChanged()
 	}
 	old := tpl[s:en]
 	lead := old[:len(old)-len(strings.TrimLeft(old, " \t\n\r\f"))]
@@ -933,7 +948,7 @@ func (b *dcBoard) patchText(req DeckPatchRequest) (string, int, error) {
 	if strings.TrimSpace(old) == "" {
 		lead, trail = "", ""
 	}
-	return b.src[:b.abs(s)] + lead + next + trail + b.src[b.abs(en):], at, nil
+	return b.src[:b.abs(s)] + lead + next + trail + b.src[b.abs(en):], target.tpl, nil
 }
 
 func (b *dcBoard) patchStyle(e *dcElem, set map[string]*string) (string, error) {
@@ -981,12 +996,7 @@ func (b *dcBoard) patchStyle(e *dcElem, set map[string]*string) (string, error) 
 // mergeStyle is a style attribute's text with the declarations in set put in (a nil value takes the property out).
 func mergeStyle(current string, set map[string]*string) string {
 	decls := parseStyle(current)
-	keys := make([]string, 0, len(set))
-	for p := range set {
-		keys = append(keys, p)
-	}
-	sort.Strings(keys)
-	for _, p := range keys {
+	for _, p := range slices.Sorted(maps.Keys(set)) {
 		v := set[p]
 		key := cssProp(p)
 		kept := decls[:0:0]
@@ -1027,6 +1037,12 @@ func (a *API) DeckPatch(r *http.Request) Answer {
 	}
 	if err != nil || !IsLibraryID(req.Artifact) || (!IsPageID(req.Page) && !(req.Page == "" && IsBoardFile(req.File))) || req.Tpl < 0 {
 		return JSON(r, http.StatusBadRequest, errorBody(locale.Pick("Unknown slide", "Неизвестный слайд")), h)
+	}
+	if req.Op == DeckPatchText {
+		// JSON null or an absent index must never default to the first label.
+		if tpl, ok := body.Get("tpl"); !ok || tpl == nil || body.Has("textKey") && req.TextKey == "" {
+			return JSON(r, http.StatusBadRequest, errorBody(locale.Pick("Missing text target", "Не выбран текст")), h)
+		}
 	}
 	if no := a.gate(r, req.Artifact, RoleEdit); no != nil {
 		return *no
@@ -1082,7 +1098,17 @@ func (l *Library) patchDeckBoard(req DeckPatchRequest, now time.Time) (int64, st
 		w = *page.W
 	}
 	if lock := l.LockUnbound; lock != nil && lock(req.Artifact) {
-		if b, ok := parseDcBoard(string(before)); !ok || !b.bound(req.Tpl) {
+		b, parsed := parseDcBoard(string(before))
+		target := req.Tpl
+		if parsed && req.Op == DeckPatchText {
+			// Check the actual destination, even if the original slot was bound.
+			e := b.textTarget(req)
+			if e == nil {
+				return 0, "", patchChanged()
+			}
+			target = e.tpl
+		}
+		if !parsed || !b.bound(target) {
 			return 0, "", &deckPatchErr{http.StatusForbidden, DeckPatchLocked, locale.Pick("An app bound this slide's data: only the bound elements change by hand", "Приложение привязало данные этого слайда: вручную меняются только привязанные элементы")}
 		}
 	}

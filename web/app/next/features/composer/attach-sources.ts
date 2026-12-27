@@ -7,6 +7,7 @@ import { runtimeJson } from '@/next/core/net/runtime-json';
 import { fetchLibrary, keptLibrary, thumbPath, type IDesign } from '@/next/features/designly/api';
 import type { MachineId, MessageRef, RefKind } from '@/next/protocol/v2';
 import { appConfig } from '@/platform/config';
+import { locale } from '@/next/i18n';
 
 export const ATTACH_KIND = {
   project: 'project',
@@ -84,7 +85,7 @@ const dayOf = (at: number | string | null): string | null => {
   const date = new Date(at);
   return Number.isNaN(date.getTime())
     ? null
-    : date.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+    : date.toLocaleDateString(locale(), { day: 'numeric', month: 'short' });
 };
 
 // ── designs ──

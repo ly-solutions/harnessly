@@ -1,4 +1,3 @@
-import { useCallback, useSyncExternalStore } from 'react';
 import type { IOpenedPreview, TSlotTarget } from '@/lib/hl-preview-client';
 import type { IPreviewPort } from '@/lib/hl-preview/ports-shared';
 import type { TPreviewBrowserId, TPreviewDeviceId } from '@/lib/hl-preview-devices';
@@ -51,33 +50,6 @@ export interface IPreviewSnapshot {
   /** Browser chrome chosen per device; a device without a choice shows its own browser. */
   browsers: Partial<Record<TPreviewDeviceId, TPreviewBrowserId>>;
 }
-
-let loads = 0;
-/** Identifies one «open» so a reload remounts the frame while expanding does not. */
-export const nextPreviewLoad = (): number => ++loads;
-
-type TOpenPreview = Extract<TPreviewState, { kind: 'open' }>;
-
-const spentTickets = new Set<number>();
-/** A frame of this load was given the enter URL: a frame mounted later (detached, docked, expanded) must not reuse it. */
-export const spendTicket = (load: number): void => {
-  spentTickets.add(load);
-};
-
-/** The gateway keeps an enter ticket 60 s; a frame mounted later than this after the request asks for a fresh one. */
-export const TICKET_FRESH_MS = 45_000;
-
-/**
- * The enter URL works once and only for a minute; after the first load the slot cookie authorises plain slot URLs. null
- * when the enter URL went to a frame that was unmounted before it loaded (whether its cookie arrived is unknown) or has
- * been waiting too long, for example in a window the island opened by itself: a fresh ticket is needed.
- */
-export const frameSrc = (state: TOpenPreview, now: number = Date.now()): string | null => {
-  if (state.entered) return `${state.preview.origin}${state.path}`;
-  return spentTickets.has(state.load) || now - state.openedAt >= TICKET_FRESH_MS
-    ? null
-    : state.preview.enterUrl;
-};
 
 const INITIAL: IPreviewSnapshot = {
   input: '',
@@ -163,22 +135,5 @@ export const createPreviewStore = () => {
 
 const store = createPreviewStore();
 
-/** The current snapshot outside render: an async opening must not act on the one it closed over. */
-export const readPreview = (key: string): IPreviewSnapshot => store.get(key);
-
-export const patchPreview = (key: string, patch: Partial<IPreviewSnapshot>): void => store.patch(key, patch);
-
 export const claimPreviewSlot = (machine: string, target: TSlotTarget): number =>
   store.claimSlot(machine, target);
-
-export const usePreviewState = (
-  key: string,
-): [IPreviewSnapshot, (patch: Partial<IPreviewSnapshot>) => void] => {
-  const snapshot = useSyncExternalStore(
-    store.subscribe,
-    () => store.get(key),
-    () => INITIAL,
-  );
-  const patch = useCallback((next: Partial<IPreviewSnapshot>) => store.patch(key, next), [key]);
-  return [snapshot, patch];
-};

@@ -13,7 +13,6 @@ const FILES = import.meta.glob<string>('./entries/*.json', { eager: true, query:
 describe('«Что нового» entries', () => {
   it('are all here, one per file', () => {
     expect(ENTRIES.length).toBe(Object.keys(FILES).length);
-    expect(ENTRIES.length).toBeGreaterThan(300);
   });
 
   it('each have a day, an icon and both languages', () => {

@@ -3,8 +3,6 @@ import { describe, expect, it } from 'vitest';
 import { detect, BAD } from './detect';
 import { blankDraft, fromItem, hasBrew, need, secretVar, toSource, valid } from './model';
 import { missingCommand } from './runs';
-import { stateOfMachine } from './machine';
-import type { MeMachine } from '../../../../hub-api/env';
 
 describe('model', () => {
   it('names the variable of a safe key', () => {
@@ -183,31 +181,5 @@ describe('runs', () => {
   it('reads the missing command from a log', () => {
     expect(missingCommand('bash: pnpm: command not found\nexit 127')).toBe('pnpm');
     expect(missingCommand('all fine')).toBeNull();
-  });
-});
-
-describe('machine state', () => {
-  const m: MeMachine = {
-    id: 'm',
-    name: 'vm',
-    online: true,
-    team: { id: 't', name: 'Фронт' },
-    setup: true,
-    current: true,
-    failed: 0,
-    lastRun: null,
-  };
-  it('is ready, stale, waits for a token', () => {
-    expect(stateOfMachine(m, false)).toBe('ok');
-    expect(stateOfMachine({ ...m, current: false }, false)).toBe('stale');
-    expect(stateOfMachine({ ...m, failed: 1 }, false)).toBe('token');
-  });
-  it('offers an update again after a setup item fell, not only a check', () => {
-    expect(stateOfMachine({ ...m, failed: 2, errors: 1 }, false)).toBe('failed');
-    expect(stateOfMachine({ ...m, current: false, failed: 1, errors: 1 }, false)).toBe('stale');
-    expect(stateOfMachine({ ...m, failed: 1, errors: 0 }, false)).toBe('token');
-  });
-  it('is not stale without the setup feature', () => {
-    expect(stateOfMachine({ ...m, setup: false, current: false }, false)).toBe('none');
   });
 });

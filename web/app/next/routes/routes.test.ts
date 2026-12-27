@@ -34,7 +34,9 @@ describe('routes', () => {
     });
     expect(routePath({ kind: ROUTE.chatgpt, id, machine: 'runner-2' })).toBe(`/chatgpt/${id}?m=runner-2`);
     expect(routePath({ kind: ROUTE.chatgpt, id })).toBe(`/chatgpt/${id}`);
-    expect(placeKeyOf(`/chatgpt/${id}?m=runner-2`)).toBe(`chatgpt:${id}`);
+    const here = placeKeyOf(`/chatgpt/${id}?m=runner-2`);
+    expect(here).toBe(placeKeyOf(`/chatgpt/${id}/?other=1&m=runner-2`));
+    expect(here).not.toBe(placeKeyOf(`/chatgpt/${id}?m=runner-1`));
     expect(parseRoute('/chatgpt/not-an-id')).toEqual(HOME);
   });
 
@@ -234,6 +236,9 @@ describe('routes', () => {
     }
     // A section the screen does not have, and a path below a non-item section, are the greeting.
     expect(parseRoute('/settings/nope')).toEqual(HOME);
+    const codex = { kind: ROUTE.settings, section: 'codex', item: 'vm-2' } as const;
+    expect(routePath(codex)).toBe('/settings/codex/vm-2');
+    expect(parseRoute('/settings/codex/vm-2')).toEqual(codex);
     expect(parseRoute('/settings/claude/extra')).toEqual(HOME);
   });
 

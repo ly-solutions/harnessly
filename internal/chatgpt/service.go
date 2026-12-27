@@ -187,20 +187,40 @@ func (s *Service) CreateChat(model, effort string) (Chat, error) {
 	}
 	now := nowMs(s.now())
 	ch := &Chat{ID: newKey(), Model: strings.TrimSpace(model), Effort: strings.TrimSpace(effort), CreatedAt: now, UpdatedAt: now, Messages: []Message{}}
-	return s.chats.createOrReuse(ch, func(id string) bool { return s.runOf(id) == nil })
+	created, err := s.chats.createOrReuse(ch, func(id string) bool { return s.runOf(id) == nil })
+	if err == nil {
+		s.chats.notify()
+	}
+	return created, err
 }
 
 // Rename names a conversation.
 func (s *Service) Rename(id, title string) error {
+	_, err := s.rename(id, title)
+	return err
+}
+
+type renameResult struct {
+	OK        bool   `json:"ok"`
+	ID        string `json:"id"`
+	Title     string `json:"title"`
+	UpdatedAt int64  `json:"updatedAt"`
+}
+
+// Return the exact version committed by this PATCH, even if another page names it again.
+func (s *Service) rename(id, title string) (renameResult, error) {
 	t := cleanTitle(title)
 	if t == "" {
-		return fail(CodeBadRequest, http.StatusBadRequest, "")
+		return renameResult{}, fail(CodeBadRequest, http.StatusBadRequest, "")
 	}
-	err := s.chats.change(id, func(ch *Chat) error { ch.Title = t; return nil })
+	updated, err := s.chats.rename(id, t, nowMs(s.now()))
 	if errors.Is(err, errNoChat) {
-		return fail(CodeNotFound, http.StatusNotFound, "")
+		return renameResult{}, fail(CodeNotFound, http.StatusNotFound, "")
 	}
-	return err
+	if err != nil {
+		return renameResult{}, err
+	}
+	return renameResult{OK: true, ID: id, Title: t, UpdatedAt: updated}, nil
 }
 
 // Delete removes a conversation and its attachments, stopping its answer first.
@@ -215,6 +235,7 @@ func (s *Service) Delete(id string) error {
 		}
 		return err
 	}
+	s.chats.notify()
 	return nil
 }
 
@@ -324,7 +345,7 @@ func (s *Service) Send(id string, in SendInput) (Message, error) {
 		if c.Title == "" {
 			c.Title = titleOf(text)
 			if c.Title == "" && len(msg.Files) > 0 {
-				c.Title = msg.Files[0].Name
+				c.Title = titleOf(msg.Files[0].Name)
 			}
 		}
 		return nil
@@ -336,6 +357,7 @@ func (s *Service) Send(id string, in SendInput) (Message, error) {
 		s.release(id, r)
 		return Message{}, err
 	}
+	s.chats.notify()
 	go s.answer(id, key, model, effort, r)
 	return msg, nil
 }
@@ -389,6 +411,7 @@ func (s *Service) AppendSpoken(id string, lines []Spoken) ([]Message, error) {
 	if err != nil {
 		return nil, err
 	}
+	s.chats.notify()
 	return add, nil
 }
 
@@ -589,6 +612,7 @@ func (s *Service) answer(id, key, model, effort string, r *run) {
 		return nil
 	})
 	r.finish(msg)
+	s.chats.notify() // only after Running became false, never on a text delta
 }
 
 func (s *Service) turn(ctx context.Context, id, key, model, effort string, r *run) error {

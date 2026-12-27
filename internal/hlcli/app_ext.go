@@ -4,9 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net/url"
 	"os"
 	"os/exec"
+	"slices"
 	"sort"
 	"strings"
 
@@ -77,12 +79,7 @@ func (c *cli) appSettings(args []string) error {
 			} `json:"extension"`
 		}
 		_ = json.Unmarshal(raw, &r)
-		keys := make([]string, 0, len(r.Extension.Values))
-		for k := range r.Extension.Values {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		for _, k := range keys {
+		for _, k := range slices.Sorted(maps.Keys(r.Extension.Values)) {
 			v, _ := json.Marshal(r.Extension.Values[k])
 			c.out("%s=%s\n", k, v)
 		}

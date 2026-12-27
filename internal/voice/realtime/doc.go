@@ -1,7 +1,7 @@
 // Package realtime is the voice mode: a spoken conversation in real time, with interruptions, whose requests can go to
 // the agent of the chat it was opened from as tasks.
 //
-// The browser holds the WebRTC media itself: its microphone goes out and the voice comes back over the peer
+// On the OpenAI routes the browser normally holds the WebRTC media itself: its microphone goes out and the voice comes back over the peer
 // connection. The runtime only makes the call and keeps the control socket beside it, so the token never reaches the
 // page:
 //
@@ -16,8 +16,11 @@
 //     (chatgpt.com/backend-api/codex/realtime/calls), with the token of the machine's Codex sign-in, read and never
 //     refreshed here (Codex refreshes it itself). OpenAI documents no such use for other apps; the person turns it on
 //     in Settings knowing that, and it is off by default.
-//   - API key: the public Realtime API (api.openai.com/v1/realtime/calls) with the machine's OpenAI key, when the
-//     subscription route is off or Codex is not signed in. A task there is a call of the hand_over tool.
+//   - OpenAI key: the public Realtime API (api.openai.com/v1/realtime/calls). With no explicit selection this is
+//     also the fallback when the subscription route is off or Codex is not signed in.
+//   - Gemini Live: only when selected. The machine opens BidiGenerateContent with a Google AI Studio key.
+//     The page sends 16 kHz microphone PCM and receives 24 kHz PCM over the call's audio WebSocket.
+//     Both API routes hand work to the existing agent through the hand_over tool.
 //
 // Nothing of the token is logged or answered to the page.
 package realtime

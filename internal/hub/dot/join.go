@@ -113,9 +113,9 @@ func (s *Service) joinLive(ctx context.Context, r WorkerRun, e BusDeltaContext, 
 		// The conversation is gone or the machine did not take it: the run goes back to the queue and starts on its own.
 		e.Joined = ""
 		back, _ := json.Marshal(e)
-		_, _ = s.d.DB.Exec(ctx, `UPDATE dot_worker_runs SET status = ?, result_token_hash = '', machine_id = '', conversation_id = '',
+		s.noted(s.d.DB.Exec(ctx, `UPDATE dot_worker_runs SET status = ?, result_token_hash = '', machine_id = '', conversation_id = '',
 			started_at = 0, timeout_at = 0, report_policy = NULL, prompt_context = ?, error = ? WHERE id = ? AND status = ? AND result_token_hash=?`,
-			RunQueued, string(back), joinFailedPrefix+clip(err.Error(), 200), r.ID, RunRunning, tokHash)
+			RunQueued, string(back), joinFailedPrefix+clip(err.Error(), 200), r.ID, RunRunning, tokHash))
 		s.d.Log.Info("dot join refused, the run starts on its own", "run", r.ID, "live", live.ID, "error", err)
 		return false
 	}

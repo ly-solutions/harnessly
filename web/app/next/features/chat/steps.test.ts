@@ -19,6 +19,33 @@ const agent = (id: string): SubagentEntry => ({
 const say = (id: string): Entry => ({ id, turnId: null, at: 1, rev: 1, t: 'say', md: 'text' });
 
 describe('grouping the steps of a turn', () => {
+  it('keeps failures and running tools in place and preserves every result of a long turn', () => {
+    const calls: ToolEntry[] = Array.from({ length: 500 }, (_, index) => ({
+      t: 'tool',
+      id: 'call-' + index,
+      turnId: 'x:1#0',
+      at: index,
+      rev: 1,
+      toolUseId: 'cmd' + index,
+      tool: 'exec',
+      summary: 'status ' + index,
+      ok: index === 40 ? false : index === 70 ? null : true,
+      output: null,
+    }));
+    const nodes = groupSteps(calls, true);
+    const flat = nodes.flatMap((node) =>
+      node.kind === 'entry' ? [node.entry] : node.kind === 'tools' ? node.tools : [],
+    );
+    expect(flat).toEqual(calls);
+    expect(nodes.length).toBeLessThan(110);
+    const visible = nodes.flatMap((node) => (node.kind === 'entry' ? [node.entry] : []));
+    expect(visible).toContain(calls[40]);
+    expect(visible).toContain(calls[70]);
+    expect(visible.slice(-10)).toEqual(calls.slice(-10));
+    expect(groupSteps(calls.slice(0, 20), true)).toHaveLength(20);
+    expect(groupSteps(calls, true)[0]).toEqual(groupSteps(calls.slice(0, 200), true)[0]);
+  });
+
   it('puts the subagents that follow each other into one block', () => {
     const nodes = groupSteps([agent('a'), agent('b'), say('s'), agent('c')], false);
     expect(nodes.map((node) => node.kind)).toEqual(['subs', 'entry', 'subs']);

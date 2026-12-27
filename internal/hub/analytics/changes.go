@@ -77,10 +77,18 @@ func changeScopes(chain []authz.Scope) []store.ChangeScope {
 	return out
 }
 
-func changeView(ctx context.Context, st store.Store, c store.Change) (Change, error) {
+// changeAuthors belongs to one response. Repeated changes by the same person share one
+// lookup, including a missing author. Nothing is shared across requests or scopes.
+type changeAuthors map[string]*orgs.PersonRef
+
+func (authors changeAuthors) view(ctx context.Context, st store.Store, c store.Change) (Change, error) {
 	v := Change{ID: c.ID, Scope: orgs.ScopeView{Kind: c.ScopeKind, ID: c.ScopeID}, Kind: c.Kind, Title: c.Title,
 		At: c.At.UTC().Format(time.RFC3339), Source: c.Source, Machines: c.Machines}
 	if c.AuthorID != "" {
+		if ref, ok := authors[c.AuthorID]; ok {
+			v.Author = ref
+			return v, nil
+		}
 		u, err := st.UserByID(ctx, c.AuthorID)
 		switch {
 		case err == nil:
@@ -91,6 +99,7 @@ func changeView(ctx context.Context, st store.Store, c store.Change) (Change, er
 		case !store.IsNotFound(err):
 			return v, err
 		}
+		authors[c.AuthorID] = v.Author
 	}
 	return v, nil
 }
@@ -117,8 +126,9 @@ func (s *Service) listChanges(w http.ResponseWriter, r *http.Request, p *auth.Pr
 		return err
 	}
 	out := ChangesResponse{Changes: []Change{}}
+	authors := changeAuthors{}
 	for _, c := range cs {
-		v, err := changeView(ctx, st, c)
+		v, err := authors.view(ctx, st, c)
 		if err != nil {
 			return err
 		}
@@ -190,7 +200,7 @@ func (s *Service) createChange(w http.ResponseWriter, r *http.Request, p *auth.P
 	if err != nil {
 		return err
 	}
-	v, err := changeView(ctx, st, c)
+	v, err := changeAuthors{}.view(ctx, st, c)
 	if err != nil {
 		return err
 	}
@@ -239,11 +249,11 @@ func (s *Service) changeEffect(w http.ResponseWriter, r *http.Request, p *auth.P
 	if err != nil {
 		return err
 	}
-	kv, err := kpisOf(ctx, st, x.loc, ss, after, before, true)
+	kv, err := kpisOf(ctx, st, ss, after, before, true)
 	if err != nil {
 		return err
 	}
-	cv, err := changeView(ctx, st, c)
+	cv, err := changeAuthors{}.view(ctx, st, c)
 	if err != nil {
 		return err
 	}
@@ -327,7 +337,7 @@ func (s *Service) changeEffects(w http.ResponseWriter, r *http.Request, p *auth.
 	if err != nil {
 		return err
 	}
-	ks, err := kSessionsOf(ctx, st, x.loc, ss, true)
+	ks, err := kSessionsOf(ctx, st, "", ss, true)
 	if err != nil {
 		return err
 	}
@@ -335,24 +345,11 @@ func (s *Service) changeEffects(w http.ResponseWriter, r *http.Request, p *auth.
 	if err != nil {
 		return err
 	}
-	authors := map[string]*orgs.PersonRef{} // a change's author is read once, not once a change
+	authors := changeAuthors{}
 	for i, c := range cs {
-		author := c.AuthorID
-		c.AuthorID = ""
-		cv, err := changeView(ctx, st, c)
+		cv, err := authors.view(ctx, st, c)
 		if err != nil {
 			return err
-		}
-		if author != "" {
-			ref, ok := authors[author]
-			if !ok {
-				v, err := changeView(ctx, st, store.Change{AuthorID: author})
-				if err != nil {
-					return err
-				}
-				ref, authors[author] = v.Author, v.Author
-			}
-			cv.Author = ref
 		}
 		out.Effects = append(out.Effects, effectOf(cv, c.ID, ws[i].before, ws[i].after, others, kpisOfK(ks, ws[i].after, ws[i].before), x.sc))
 	}

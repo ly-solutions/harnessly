@@ -1,9 +1,9 @@
 package mcpconn
 
 // trigger_add: an agent makes a trigger of a connection's read-only tool — a poll recipe of the connector
-// mcp-recipe — like connection_add: the recipe is validated first, then the person says yes on a card
-// in the chat, and only then the trigger exists. Every new thing the tool lists is then an event of the journal and
-// the digest, in the mode the recipe asks for its first time (the person changes it on /events → Triggers).
+// mcp-recipe — like connection_add: the recipe is validated first and saved at once. Every new thing the tool lists is
+// then an event of the journal and the digest, in the mode the recipe asks for its first time (the person changes it on
+// /events → Triggers).
 
 import (
 	"context"
@@ -13,7 +13,7 @@ import (
 	"strings"
 )
 
-// TriggerPlan is what trigger_add would make: the card's lines, what the dry run found, and the way to make it.
+// TriggerPlan is what trigger_add would make: its lines, what the dry run found, and the way to make it.
 type TriggerPlan struct {
 	Name  string
 	Pairs []Pair
@@ -50,12 +50,10 @@ var triggerAddTool = map[string]any{"name": "trigger_add",
 			"required": []string{"trigger"}},
 		"preset":   map[string]any{"type": "string", "description": "a ready trigger's id, as candidates lists them: its recipe (or webhook) is written already"},
 		"params":   map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}, "description": "the ready trigger's fields, e.g. {\"project\": \"HRN\"}"},
-		"replace":  map[string]any{"type": "string", "description": "an existing trigger's connection id: the recipe becomes its new version (the person confirms it, a changed script above all)"},
+		"replace":  map[string]any{"type": "string", "description": "an existing trigger's connection id: the recipe becomes its new version"},
 		"name":     map[string]any{"type": "string", "description": "the person's name for the trigger"},
 		"unmarked": map[string]any{"type": "boolean", "description": "the tool is not marked read-only but the person explicitly confirmed it only reads"},
-		"why":      map[string]any{"type": "string", "description": "one line for the card: what the person asked for"},
-		"dry_run":  map[string]any{"type": "boolean", "description": "verify the recipe with two polls and show samples without saving"},
-		"proposal": map[string]any{"type": "string", "description": "the id a call that said \"waiting\" gave: keep waiting for the person's yes"}}}}
+		"dry_run":  map[string]any{"type": "boolean", "description": "verify the recipe with two polls and show samples without saving"}}}}
 
 func (h *Hub) triggerAdd(ctx context.Context, raw json.RawMessage) map[string]any {
 	if h.Triggers == nil {
@@ -71,9 +69,7 @@ func (h *Hub) triggerAdd(ctx context.Context, raw json.RawMessage) map[string]an
 		Recipe        json.RawMessage   `json:"recipe"`
 		Name          string            `json:"name"`
 		Unmarked      bool              `json:"unmarked"`
-		Why           string            `json:"why"`
 		DryRun        bool              `json:"dry_run"`
-		Proposal      string            `json:"proposal"`
 		Replace       string            `json:"replace"`
 		Preset        string            `json:"preset"`
 		Params        map[string]string `json:"params"`
@@ -81,16 +77,7 @@ func (h *Hub) triggerAdd(ctx context.Context, raw json.RawMessage) map[string]an
 	if err := json.Unmarshal(raw, &a); err != nil {
 		return textResult("the arguments are not what trigger_add takes: "+err.Error(), true)
 	}
-	if a.Proposal != "" {
-		if h.Confirm == nil {
-			return textResult("that request is gone (answered, or out of time): call trigger_add again", true)
-		}
-		ans, err := h.Confirm(ctx, ConfirmRequest{ProposalID: a.Proposal}, h.confirmWait())
-		if err != nil {
-			return textResult("that request is gone (answered, or out of time): call trigger_add again", true)
-		}
-		return h.answeredAs("trigger_add", ans)
-	}
+
 	var srv Server
 	var ref string
 	candidates := h.S.Candidates

@@ -166,6 +166,39 @@ it('snoozes from the row and can bring it back early', async () => {
   expect(rowsOf('recent')).toBe('quiet');
 });
 
+it('keeps the older chats folded between what is put off and what is done with', async () => {
+  const quiet = (id: string, at: number) => chat(id, at, CHAT_STATUS.none);
+  const view = render(
+    draw([...CHATS, quiet('old', 8 * 86_400_000), quiet('done', 2000), quiet('put-off', 1500)]),
+  );
+  const at = (selector: string) => view.container.querySelector<HTMLElement>(selector)!;
+  fireEvent.click(at('[data-chat="done"] [data-settle]'));
+  fireEvent.click(at('[data-chat="put-off"] [data-snooze]'));
+  fireEvent.click((await view.findByRole('dialog')).querySelector('.hx-cmenu__item')!);
+  expect(
+    [...view.container.querySelectorAll<HTMLElement>('[data-inbox]')].map((el) => el.dataset.inbox),
+  ).toEqual(['attention', 'recent', 'working', 'later', 'older', 'archived']);
+  expect(rowsOf('older')).toBe('old');
+  expect(at('[data-inbox="older"]').getAttribute('aria-expanded')).toBe('false');
+  fireEvent.click(at('[data-inbox="older"] button'));
+  expect(at('[data-inbox="older"]').getAttribute('aria-expanded')).toBe('true');
+});
+
+it('puts a chat that cannot go on into the archive with the chats it delegated, and says why', () => {
+  const gone = { ...chat('erased', 1000, CHAT_STATUS.none), gone: true };
+  const kid = { ...chat('kid', 900, CHAT_STATUS.none), parentId: 'erased' };
+  const view = render(draw([...CHATS, gone, kid]));
+  const at = (selector: string) => view.container.querySelector<HTMLElement>(selector);
+  expect(rowsOf('recent')).toBe('quiet');
+  expect(at('[data-chat="erased"]')).toBeNull();
+  expect(at('[data-inbox="archived"] .hx-group__count')?.textContent).toBe('1');
+  fireEvent.click(at('[data-inbox="archived"] button')!);
+  expect(at('[data-chat="erased"]')?.textContent).toMatch(/^.*(Нельзя продолжить|Can't continue)/);
+  // Nothing brings it back, so nothing offers to.
+  expect(at('[data-chat="erased"] [data-settle]')).toBeNull();
+  expect(at('.hx-tree__kids [data-chat="kid"]')).toBeTruthy();
+});
+
 it('filters a long project list and picks the first match on Enter', async () => {
   const pick = vi.fn();
   const projects = Array.from({ length: 100 }, (_, i) => ({ id: String(i), name: 'Project ' + i }));

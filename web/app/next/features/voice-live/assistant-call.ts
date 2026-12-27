@@ -96,10 +96,3 @@ export const dockVoice = (v: IDockVoiceIn): TDockVoice => {
   if (!v.assistantOn || v.overBoard || v.ownTalk) return DOCK_VOICE.agent;
   return DOCK_VOICE.button;
 };
-
-/** For tests. */
-export const resetAssistantCall = () => {
-  pending = null;
-  focusNow = null;
-  emit();
-};

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -117,7 +118,7 @@ func seal(sp Spec, in Instance, account string, ev Event, now time.Time) (Envelo
 	ev.Ref = clip(oneLine(ev.Ref), idMax)
 	if len(ev.Facts) > 0 {
 		facts := map[string]string{}
-		for _, k := range sortedKeys(ev.Facts) {
+		for _, k := range slices.Sorted(maps.Keys(ev.Facts)) {
 			if len(facts) == FactsMax {
 				break
 			}

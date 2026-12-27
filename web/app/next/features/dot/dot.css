@@ -471,11 +471,6 @@
 .hx-dot__sheet-row {
   min-height: 40px;
 }
-.hx-dot__source {
-  display: block;
-  min-height: 36px;
-  text-align: left;
-}
 @media (max-width: 640px) {
   .hx-dot .hx-dot__menu {
     display: grid;

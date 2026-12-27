@@ -16,10 +16,10 @@ import { toolsMock } from './tools';
 import type { MockCtx } from './ctx';
 import { setShownCurrency } from '../money';
 
-// The mocks are made in rubles at 90 a dollar (overview.ts).
-setShownCurrency('RUB', 90);
-
 export const mockOrgApi = (ctx: MockCtx): OrgApi => {
+  // The mocks are made in rubles at 90 a dollar (overview.ts). Set here, not at import: a page on live data loads this
+  // module too.
+  setShownCurrency('RUB', 90);
   const trusted = new Set<string>();
   const env = envMock(ctx);
   return {

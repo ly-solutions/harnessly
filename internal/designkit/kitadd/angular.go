@@ -662,9 +662,7 @@ func bundleAngularRound(o *Options, dir, entry string, css []string, round int) 
 		MinifySyntax: !dev, MinifyWhitespace: !dev, MinifyIdentifiers: !dev,
 		Define:   map[string]string{"process.env.NODE_ENV": `"production"`, "ngDevMode": fmt.Sprint(dev), "ngJitMode": "true", "ngServerMode": "false", "ngI18nClosureMode": "false", "ngHmrMode": "false"},
 		LogLevel: api.LogLevelSilent, Outfile: "bundle.js", Conditions: []string{"style"},
-		Loader: map[string]api.Loader{".woff": api.LoaderDataURL, ".woff2": api.LoaderDataURL, ".ttf": api.LoaderDataURL,
-			".otf": api.LoaderDataURL, ".eot": api.LoaderDataURL, ".png": api.LoaderDataURL, ".jpg": api.LoaderDataURL,
-			".jpeg": api.LoaderDataURL, ".gif": api.LoaderDataURL, ".webp": api.LoaderDataURL, ".svg": api.LoaderDataURL},
+		Loader: assetLoaders,
 	})
 	if len(res.Errors) > 0 {
 		var missing []string
@@ -681,28 +679,9 @@ func bundleAngularRound(o *Options, dir, entry string, css []string, round int) 
 			}
 			return bundleAngularRound(o, dir, entry, css, round+1)
 		}
-		var msgs []string
-		for i, m := range res.Errors {
-			if i == 8 {
-				break
-			}
-			at := ""
-			if m.Location != nil {
-				at = m.Location.File + ": "
-			}
-			msgs = append(msgs, at+m.Text)
-		}
-		return nil, nil, errors.New("the Angular bundle does not build:\n  " + strings.Join(msgs, "\n  "))
+		return nil, nil, errors.New("the Angular bundle does not build:\n  " + buildErrors(res.Errors))
 	}
-	for _, f := range res.OutputFiles {
-		switch filepath.Ext(f.Path) {
-		case ".js":
-			js = f.Contents
-		case ".css":
-			styles = f.Contents
-		}
-	}
-	js = regexp.MustCompile(`(?i)</script`).ReplaceAll(js, []byte(`<\/script`))
+	js, styles = bundleOutput(res)
 	return js, styles, nil
 }
 

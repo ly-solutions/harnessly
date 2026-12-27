@@ -358,11 +358,6 @@ func TestChangeViewServesGitlabWithJobsAndDiscussions(t *testing.T) {
 		opt(threads[1], "line") != float64(4) || len(opt(threads[1], "notes").([]any)) != 2 {
 		t.Errorf("threads %s", jsvalue.Stringify(opt(v, "comments"), ""))
 	}
-	// The older route's answer is as it was.
-	old, err := s.GitLabView(context.Background(), "https://gitlab.example.com/team/app/-/merge_requests/5")
-	if err != nil || old.Has("provider") || old.Has("stages") {
-		t.Errorf("GitLabView changed: %v %v", old, err)
-	}
 	// A GitLab link the token cannot read has no card: the route answers 404.
 	if gone, err := s.ChangeView(context.Background(), "https://gitlab.example.com/team/app/-/merge_requests/404"); gone != nil || err != nil {
 		t.Errorf("%v %v", gone, err)

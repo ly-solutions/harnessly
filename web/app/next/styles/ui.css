@@ -870,12 +870,6 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .hx-sk::after {
-    animation: none;
-  }
-}
-
 @keyframes hx-spin {
   to {
     transform: rotate(360deg);
@@ -1225,11 +1219,6 @@ button[data-pic='true']:focus-visible {
   flex-wrap: wrap;
   padding: var(--hx-space-2) 0;
   font-size: var(--hx-text-sm);
-}
-@media (prefers-reduced-motion: reduce) {
-  .hx-lf {
-    animation: none;
-  }
 }
 
 /* ── Swap: a skeleton and its content on one spot (ui/swap.tsx) ── */

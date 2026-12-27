@@ -220,6 +220,14 @@ detect_platform() {
 	aarch64 | arm64) ARCH=arm64 ;;
 	*) die "unsupported processor: $(uname -m)" "процессор не поддерживается: $(uname -m)" ;;
 	esac
+	if [ "$OS" = darwin ] && [ -z "$PROFILE" ]; then
+		if [ "$UPDATE" = 1 ]; then
+			PROFILE=$(installed_profile)
+			[ -n "$PROFILE" ] || return 0 # validate_args says that nothing is installed
+		elif [ "$CHECK" = 1 ]; then
+			PROFILE=full
+		fi
+	fi
 	if [ "$OS" = darwin ] && [ "$PROFILE" != full ] && [ "$UNINSTALL" = 0 ]; then
 		die "macOS machines use --profile full" "на macOS подходит только --profile full"
 	fi
@@ -1377,6 +1385,28 @@ net_run_args() {
 	done
 }
 
+# kept_net_args prints the same options as the container of an earlier run has them, but those this run gives itself
+# (kept_net_args GIVEN): an update removes that container, and its settings are written nowhere else.
+kept_net_args() {
+	eng inspect "$CONTAINER" >/dev/null 2>&1 || return 0
+	case $1 in
+	*:/etc/harnessly/ca.pem:*) ;;
+	*)
+		_ca=$(eng inspect -f '{{range .Mounts}}{{if eq .Destination "/etc/harnessly/ca.pem"}}{{.Source}}{{end}}{{end}}' "$CONTAINER" 2>/dev/null || true)
+		if [ -n "$_ca" ]; then printf ' -v %s:/etc/harnessly/ca.pem:ro,z' "$_ca"; fi
+		;;
+	esac
+	eng inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$CONTAINER" 2>/dev/null | while IFS= read -r _l; do
+		case ${_l%%=*} in
+		SSL_CERT_FILE | NODE_EXTRA_CA_CERTS | CURL_CA_BUNDLE | GIT_SSL_CAINFO | REQUESTS_CA_BUNDLE) ;;
+		HTTPS_PROXY | HTTP_PROXY | NO_PROXY | https_proxy | http_proxy | no_proxy | npm_config_registry | PIP_INDEX_URL) ;;
+		*) continue ;;
+		esac
+		case $1 in *" -e ${_l%%=*}="*) continue ;; esac
+		printf ' -e %s' "$_l"
+	done
+}
+
 # --- checks before installing ---------------------------------------------------------------------------------
 
 pf_ok() {
@@ -1583,6 +1613,7 @@ install_container() {
 			"нужен Docker или Podman, и этот аккаунт должен уметь им пользоваться (группа docker или root); от root и с установленным dockerd установщик поднимет свой (--docker own)"
 	fi
 	NETARGS=$(net_run_args)
+	NETARGS=$NETARGS$(kept_net_args "$NETARGS")
 	layout_container
 	[ -n "$IMAGE" ] || fail "this hub has no machine image configured: the container profile is off (or give --image)" \
 		"в этом хабе не настроен образ машины: профиль container выключен (или укажите --image)"

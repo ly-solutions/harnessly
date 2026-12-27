@@ -375,10 +375,6 @@
       clip-path: inset(0 calc(100% - var(--hx-rail-w)) 0 0);
     }
   }
-  /* The toggle pins the sidebar open here, it does not fold it: its «fold» tip would say the opposite. */
-  .hx-app[data-peek] .hx-brand__close .hx-tip {
-    display: none;
-  }
 }
 @media (prefers-reduced-motion: reduce) {
   /* The interface stops endless motion for this setting (motion.css), but a turning icon is how a tab says that an agent

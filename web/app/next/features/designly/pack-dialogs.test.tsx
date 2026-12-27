@@ -52,6 +52,7 @@ const Import = ({ onImported, onOpen }: { onImported: () => void; onOpen: (id: s
 const fetchMock = vi.fn();
 beforeEach(() => {
   fetchMock.mockReset();
+  uploadFile.mockReset();
   vi.stubGlobal('fetch', fetchMock);
   URL.createObjectURL = vi.fn(() => 'blob:x');
   URL.revokeObjectURL = vi.fn();
@@ -59,6 +60,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 const urlOf = (call: number) => String(fetchMock.mock.calls[call]?.[0]);
@@ -120,10 +122,64 @@ const PLAN = {
   kits: [{ id: 'acme', version: '1.0.0', status: 'added' }],
 };
 
-const choose = () => {
+const choose = (file = new File(['x'], 'p.tar.gz')) => {
   const input = document.querySelector<HTMLInputElement>('input[type=file]')!;
-  fireEvent.change(input, { target: { files: [new File(['x'], 'p.tar.gz')] } });
+  fireEvent.change(input, { target: { files: [file] } });
 };
+
+describe('project ZIP import', () => {
+  it('confirms locally, then sends the ZIP once and opens the returned project id', async () => {
+    const onImported = vi.fn();
+    const onOpen = vi.fn();
+    const file = new File(['zip'], 'Мой проект.ZIP');
+    fetchMock.mockResolvedValueOnce(json(201, { id: 'moy-proekt-2', title: 'Встреча', boards: 2 }));
+    render(<Import onImported={onImported} onOpen={onOpen} />);
+    expect(screen.getByLabelText('Загрузить ZIP или пакет').getAttribute('accept')).toContain('.zip');
+    choose(file);
+    await screen.findByText(/Мой проект.ZIP/);
+    expect(fetchMock).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('Загрузить'));
+
+    const open = await screen.findByText('Открыть «Встреча»');
+    expect(uploadFile).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(urlOf(0)).toContain('/design/library/import?machine=m1');
+    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({
+      method: 'POST',
+      headers: { 'Content-Type': 'application/zip', 'X-Design-Filename': encodeURIComponent(file.name) },
+      body: file,
+    });
+    expect(onImported).toHaveBeenCalledTimes(1);
+    fireEvent.click(open);
+    expect(onOpen).toHaveBeenCalledWith('moy-proekt-2');
+  });
+
+  it('cancels without sending, then allows the same file and reports a refusal without a new card', async () => {
+    const onImported = vi.fn();
+    const file = new File(['broken'], 'example.zip');
+    render(<Import onImported={onImported} onOpen={vi.fn()} />);
+    choose(file);
+    fireEvent.click(await screen.findByText('Отмена'));
+    expect(fetchMock).not.toHaveBeenCalled();
+    fetchMock.mockResolvedValueOnce(json(422, { error: 'Нет досок' }));
+    choose(file);
+    fireEvent.click(await screen.findByText('Загрузить'));
+    await screen.findByText('Нет досок');
+    expect(onImported).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('Загрузить')).toBeNull();
+  });
+
+  it('refuses an oversized ZIP before uploading it', async () => {
+    const file = new File([], 'huge.zip');
+    Object.defineProperty(file, 'size', { value: 300 * 1024 * 1024 + 1 });
+    render(<Import onImported={vi.fn()} onOpen={vi.fn()} />);
+    choose(file);
+    await screen.findByText(/300 МБ/);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(uploadFile).not.toHaveBeenCalled();
+  });
+});
 
 describe('pack import', () => {
   it('shows the dry run first, writes only after the confirmation, then links the projects', async () => {

@@ -22,6 +22,7 @@ import { ErrorRow } from './parts';
 import { ResourcesSection } from './resources';
 import type { DrawerState } from './url';
 import { useMachineCard } from './use-machines';
+import { writeClipboard } from '@/next/core/clipboard';
 
 const NEEDS: Record<string, string> = {
   org_admin: 'Может поменять: админ пространства',
@@ -130,7 +131,7 @@ export const MachineDrawer = ({
     const request = hint?.trustRequest;
     const preparing = !off && !needsTrust && setup?.env != null && setup.env.applied < setup.env.total;
     const copyCmd = () => {
-      void navigator.clipboard?.writeText(START_CMD).then(
+      void writeClipboard(START_CMD).then(
         () => {
           setCopied(true);
           window.setTimeout(() => setCopied(false), 2000);

@@ -67,6 +67,11 @@ func remoteFixture(t *testing.T) (f *fixture, tree, remote string) {
 PATH=$PATH:/usr/bin:/bin
 [ -n "$FAKE_RSYNC_FAIL" ] && { echo "rsync: connection unexpectedly closed" >&2; exit 12; }
 for a; do s=$d; d=$a; done
+# Never let a Git root above the temporary directory become the local tree.
+case $s in
+  *:*) [ "$d" = "$FAKE_TREE/" ] || exit 12 ;;
+  *)   [ "$s" = "$FAKE_TREE/" ] || exit 12 ;;
+esac
 case $s in *:*) [ -n "$FAKE_RSYNC_FAIL_BACK" ] && { echo "rsync: connection unexpectedly closed" >&2; exit 12; } ;; esac
 s=${s#*:} d=${d#*:}
 [ -n "$HOME" ] && cd "$HOME"
@@ -79,6 +84,7 @@ for a; do c=$a; done
 [ -n "$HOME" ] && cd "$HOME"
 exec sh -c "$c"
 `, 0o755)
+	f.env["FAKE_TREE"] = tree
 	f.env[envRemote] = "build"
 	f.env[envRemoteRoot] = remote
 	f.env["GOFLAGS"] = "-mod=mod"
@@ -92,7 +98,7 @@ func TestAGoTestRunsOnTheRemoteMachine(t *testing.T) {
 		t.Fatalf("exit %d: %s", code, f.stderr.String())
 	}
 	out := f.stdout.String()
-	for _, want := range []string{"dir=" + filepath.Join(remote, tree, "pkg") + " ", "args=test -count=1 ./...", "slot= ", "procs= ", "flags=-mod=mod "} {
+	for _, want := range []string{"dir=" + filepath.Join(remote, tree, "pkg") + " ", "args=test -count=1 ./...", "slot= ", "procs= ", "flags=-mod=mod ", "mem= "} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the remote tool saw %q, want %q in it", out, want)
 		}
@@ -124,7 +130,7 @@ func TestAFailedConnectionRunsTheCallHere(t *testing.T) {
 		if code := f.run("go", "test", "./x"); code != 0 {
 			t.Fatalf("%s: exit %d: %s", fail, code, f.stderr.String())
 		}
-		if !strings.Contains(f.stdout.String(), "slot=1") {
+		if !strings.Contains(f.stdout.String(), "slot=1") || !strings.Contains(f.stdout.String(), "mem=2048MiB") {
 			t.Errorf("%s: stdout %q, want the call run here in a slot", fail, f.stdout.String())
 		}
 		if !strings.Contains(f.stderr.String(), "did not start on build") {
@@ -138,7 +144,9 @@ func TestCallsThatWriteFilesAndCallsOutsideATreeStayHere(t *testing.T) {
 	if code := f.run("go", "test", "-c", "./x"); code != 0 || !strings.Contains(f.stdout.String(), "slot=1") {
 		t.Errorf("go test -c: exit %d, stdout %q, want it run here", code, f.stdout.String())
 	}
-	f.wd = t.TempDir()
+	// A temporary directory can itself be inside a Git tree. Simulate a cwd
+	// with no parents, without changing the test process's working directory.
+	f.wd = string(filepath.Separator)
 	if code := f.run("go", "test", "./x"); code != 0 || !strings.Contains(f.stdout.String(), "slot=1") || f.stderr.Len() != 0 {
 		t.Errorf("outside a tree: exit %d, stdout %q, stderr %q, want it run here quietly", code, f.stdout.String(), f.stderr.String())
 	}

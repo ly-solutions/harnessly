@@ -82,8 +82,8 @@ func TestAgentCalledOnABoardNobodyDrewGoesToTheCallersMachine(t *testing.T) {
 	id := r.personComment(t)
 	m.err = context.DeadlineExceeded
 	r.s.links = m
-	r.s.deliver(context.Background(), id, false)
-	r.s.deliver(context.Background(), id, false)
+	r.s.deliver(context.Background(), id)
+	r.s.deliver(context.Background(), id)
 	if n := r.count(t, `SELECT COUNT(*) FROM doc_comments WHERE delivered_at IS NULL AND delivery_error IS NULL`); n != 1 {
 		t.Fatalf("the comment must wait for the machine: %d", n)
 	}
@@ -97,7 +97,7 @@ func TestAgentCalledOnABoardNobodyDrewGoesToTheCallersMachine(t *testing.T) {
 
 	// The machine is back: a new chat takes the comment, and the board keeps that chat.
 	m.err = nil
-	r.s.deliver(context.Background(), id, false)
+	r.s.deliver(context.Background(), id)
 	last := m.calls[len(m.calls)-1]
 	if last["tabId"] != newBoardTab {
 		t.Errorf("first delivery names no chat: %v", last)
@@ -202,12 +202,12 @@ func TestAgentCalledOnADocumentNobodyPublishedGoesToTheCallersMachine(t *testing
 	}
 	m.err = context.DeadlineExceeded
 	r.s.links = m
-	r.s.deliver(ctx, cid, false)
+	r.s.deliver(ctx, cid)
 	if len(b.rings) != 1 || b.rings[0].key != "wait:"+cid || b.rings[0].link != "/apps/harnessly.docs?o=notes&th="+thread {
 		t.Fatalf("waiting notice: %+v", b.rings)
 	}
 	m.err = nil
-	r.s.deliver(ctx, cid, false)
+	r.s.deliver(ctx, cid)
 	if n := r.count(t, `SELECT COUNT(*) FROM doc_meta WHERE slug = 'notes' AND tab_id = 'tab-9'`); n != 1 {
 		t.Errorf("the document's chat is not kept: %d", n)
 	}
@@ -233,7 +233,7 @@ func TestAgentCalledOnADocumentOfTheDocumentsService(t *testing.T) {
 		t.Fatalf("the document's binding under its own key: %d", n)
 	}
 	r.s.links = m
-	r.s.deliver(context.Background(), r.personComment(t), false)
+	r.s.deliver(context.Background(), r.personComment(t))
 	msg, _ := m.calls[len(m.calls)-1]["message"].(string)
 	for _, want := range []string{"Комментарий в документе «Онбординг» (https://docs.example.com/a/onboarding-plan), тред d1",
 		"у цитаты «Первая неделя»", "doc_reply (документ onboarding-plan, тред d1)", "@harnessly сократи этот абзац"} {

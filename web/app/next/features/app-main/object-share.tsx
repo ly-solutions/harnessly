@@ -10,6 +10,7 @@ import { appConfig } from '@/platform/config';
 import { hubAddress } from '@/next/core/hub-address';
 import { toast } from '@/next/ui/toast';
 import { t } from '@/next/i18n';
+import { writeClipboard } from '@/next/core/clipboard';
 
 export type TShareKind = TDocShareKind;
 
@@ -43,7 +44,7 @@ const ObjectShare = ({ kind, slug, open, onClose, fallbackLink }: IObjectSharePr
       const own = (meta?.kind ?? kind) === 'board' ? config.boardsUrl : config.artifactsUrl;
       const link = own ? objectAddress(meta?.kind ?? kind, slug) : fallbackLink;
       const hint = own ? t('next.appmain.sharedObjectHint') : t('next.appmain.sharedHint');
-      navigator.clipboard.writeText(link).then(
+      writeClipboard(link).then(
         () => toast(t('next.appmain.shared'), { description: hint }),
         () => toast(t('next.appmain.shareFailed'), { tone: 'error', description: link }),
       );

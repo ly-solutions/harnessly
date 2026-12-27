@@ -51,16 +51,3 @@ them it is light. The canvas listens to the same attributes and repaints on chan
 
 The canvas is redrawn by `requestAnimationFrame` only while something moves; hovering does not render React again.
 With `prefers-reduced-motion: reduce` the transitions are skipped and the chart settles at once.
-
-## Pixel parity
-
-`web/e2e/parity/viz/` renders the design board's own bundle and this module with the same data and compares the
-screenshots (rest, a day hovered, a marker hovered; teams and compare modes; light and dark):
-
-```sh
-cd web
-BOARD_DIR=/path/to/board VENDOR_DIR=/path/to/react18-umd pnpm exec playwright test -c e2e/parity/viz/playwright.config.ts
-```
-
-`VENDOR_DIR` holds `react.production.min.js` and `react-dom.production.min.js` of React 18.3 (the reference bundle
-expects them as globals). The check is not part of the regular e2e run and is left out of the public export.

@@ -77,41 +77,43 @@ export const readProviders = (body: unknown): IImageProviderInfo[] => {
   return out.some((p) => p.id === 'codex' || p.id === 'antigravity') ? out : [...BASE_PROVIDERS];
 };
 
-const asked = new Map<MachineId, Promise<IImageProviderInfo[]>>();
+/** The last answer of each machine: shown while the next one comes, as a connection may have been added since. */
+const known = new Map<MachineId, readonly IImageProviderInfo[]>();
+const asked = new Map<MachineId, Promise<readonly IImageProviderInfo[]>>();
 
-export const readImageProviders = (m: MachineId): Promise<IImageProviderInfo[]> => {
+const readImageProviders = (m: MachineId): Promise<readonly IImageProviderInfo[]> => {
   let p = asked.get(m);
   if (!p) {
-    p = runtimeJson<unknown>(m, platformPath('/images?providers=1'), { cache: 'no-store' }, 30_000).then(
-      readProviders,
-      () => {
-        // Asked again next time: the machine may answer then.
-        asked.delete(m);
-        return [...BASE_PROVIDERS];
-      },
-    );
+    p = runtimeJson<unknown>(m, platformPath('/images?providers=1'), { cache: 'no-store' }, 30_000)
+      .then(
+        (body) => {
+          const list = readProviders(body);
+          known.set(m, list);
+          return list;
+        },
+        () => known.get(m) ?? BASE_PROVIDERS,
+      )
+      .finally(() => asked.delete(m));
     asked.set(m, p);
   }
   return p;
 };
 
-/** Forgets what the machines said (a test, a connection just added). */
-export const forgetImageProviders = () => asked.clear();
-
-/** The generators of a machine: the base list at once, the machine's own when it answers. */
+/** The generators of a machine: what it said last (or the base list) at once, its answer of now when it comes. */
 export const useImageProviders = (m: MachineId | undefined): readonly IImageProviderInfo[] => {
-  const [list, setList] = useState<readonly IImageProviderInfo[]>(BASE_PROVIDERS);
+  const [got, setGot] = useState<{ m: MachineId; list: readonly IImageProviderInfo[] } | null>(null);
   useEffect(() => {
     if (m === undefined) return;
     let live = true;
-    void readImageProviders(m).then((got) => {
-      if (live) setList(got);
+    void readImageProviders(m).then((list) => {
+      if (live) setGot({ m, list });
     });
     return () => {
       live = false;
     };
   }, [m]);
-  return list;
+  if (m === undefined) return BASE_PROVIDERS;
+  return got?.m === m ? got.list : (known.get(m) ?? BASE_PROVIDERS);
 };
 
 /** The models a generator offers for a job: for a change, only those that take a reference picture. */

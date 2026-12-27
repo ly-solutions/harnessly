@@ -1,6 +1,5 @@
 {
   "next.ds.title": "Design panel",
-  "next.ds.tools": "Tools",
   "next.ds.layout": "Design",
   "next.ds.close": "Close",
   "next.ds.copy": "Copy",
@@ -24,7 +23,6 @@
   "next.ds.overview.agent": "agent",
   "next.ds.overview.viewKit": "View UI kit",
   "next.ds.overview.kit": "Design system",
-  "next.ds.overview.noKit": "None",
   "next.ds.overview.chats": "Chats that changed the design",
   "next.ds.overview.chatUntitled": "Untitled chat",
   "next.ds.overview.access": "Access",
@@ -91,7 +89,6 @@
   "next.ds.pages.removeYes": "Delete",
   "next.ds.pages.cancel": "Cancel",
   "next.ds.pages.failed": "Did not work: {error}",
-  "next.ds.pages.current": "open now",
   "next.ds.overview.owner": "Owner",
   "next.ds.overview.opening": "How the link opens",
   "next.ds.overview.openDevice": "Device",

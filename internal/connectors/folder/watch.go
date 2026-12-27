@@ -369,13 +369,14 @@ func (folderConn) Watch(ctx context.Context, in connectors.Instance, from connec
 		if len(changes) == 0 && len(events) == 0 {
 			return nil
 		}
+		// The snapshot moves on only once the events are taken: a failed emit finds them again.
+		if err := emit(events, encode(cursor{At: now.UTC(), Files: len(next)})); err != nil {
+			return err
+		}
 		if err := st.save(next); err != nil {
 			return err
 		}
 		journal{dir: in.Dir, id: in.ID}.add(changes)
-		if err := emit(events, encode(cursor{At: now.UTC(), Files: len(next)})); err != nil {
-			return err
-		}
 		old = next
 		return nil
 	}

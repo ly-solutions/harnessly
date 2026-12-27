@@ -551,7 +551,6 @@ func build(cfg gate.Config) (*runtimeGate, error) {
 	f.Add(ref.c.promptRoutes(sessionOK, apiRefusal)...)
 	f.Add(ref.c.launchRoutes(f, d, d.MachineAgent)...)
 	f.Add(ref.c.layoutRoutes(f, d)...)
-	f.Add(ref.c.checkpointRoutes(f, d)...)
 	f.Add(ref.c.hookRoutes(cliTokenFirst(cfg.DataDir, cli.Headers), apiRefusal)...)
 	f.Add(ref.c.budgetRoutes(cliTokenFirst(cfg.DataDir, cli.Headers))...)
 	f.Add(ref.c.timelineSocketRoutes(sessionOK)...)
@@ -585,8 +584,6 @@ func build(cfg gate.Config) (*runtimeGate, error) {
 	f.Add(designRecordsRoutes()...)
 	settingsStore := stateSettings(d) // the one writer of the settings files in this process
 	f.Add(f.AsRoutes(stateRoutes(d, settingsStore, ref.c.agents.ValidateLaunch)...)...)
-	f.Add(f.AsRoutes(ref.c.stateCoreRoutes(d)...)...)
-	f.Add(unshadowed(f, append(automationRoutes(d, settingsStore), ref.c.browserTabRoutes(d)...))...)
 	f.Add(integrationRoutes(d, integ)...)
 	f.Add(docsRoutes(d, integ)...)
 	f.Add(docShareRoutes(d, ref.c)...)

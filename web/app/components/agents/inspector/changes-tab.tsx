@@ -12,7 +12,6 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import dynamic from 'next/dynamic';
-import { toast } from 'sonner';
 import IssueKeyText from '@/components/timeline/issue-key-text';
 import { appFetch, scopedAppPath } from '@/lib/app-path';
 import {
@@ -28,8 +27,6 @@ import {
 import { parseMultiFileDiff } from '@/lib/parse-git-diff';
 import { goTo, ROUTE } from '@/next/routes/routes';
 import { cn } from '@/lib/utils';
-import type { IDiffCommenting } from '@/components/agents/diff-comment-layer';
-import { addDiffComment } from '@/lib/hl-diff-comments-store';
 import type { ICommitSummary, IRepoChanges } from '@/types/server/hl-changes';
 
 const LocalReview = dynamic(() => import('@/next/legacy/local-review'), { ssr: false });
@@ -67,27 +64,6 @@ const Stat = ({ add, del }: { add: number; del: number }) => (
     <span className="tw-diff-del">−{del}</span>
   </span>
 );
-
-/** Comments on diff lines go to the conversation's composer as chips. */
-export const useDiffCommenting = (
-  tabId: string | null | undefined,
-  repo: string | null,
-  commit: string | null,
-): IDiffCommenting | undefined =>
-  useMemo(
-    () =>
-      tabId
-        ? {
-            repo,
-            commit,
-            onSubmit: (comment) => {
-              addDiffComment(tabId, comment);
-              toast.success(t('inspector.changesTab.commentAdded'));
-            },
-          }
-        : undefined,
-    [tabId, repo, commit],
-  );
 
 interface ICommitDiff {
   diff: string;
@@ -669,6 +645,7 @@ const ChangesTab = ({
 }: IChangesTabProps) => {
   const [repos, setRepos] = useState<IRepoChanges[] | null>(null);
   const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
   // The chat's registered work: undefined while it is read, null where there is none to read (no route, no chat).
   const [work, setWork] = useState<{ conv: string; work: IChatWork | null } | undefined>(undefined);
   const [workLoading, setWorkLoading] = useState(false);
@@ -698,8 +675,12 @@ const ChangesTab = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ paths: key.split('\n'), jsonlPath }),
       });
-      if (response.ok) setRepos((await response.json()).repos);
-    } catch {}
+      if (!response.ok) throw new Error(String(response.status));
+      setRepos((await response.json()).repos);
+      setFailed(false);
+    } catch {
+      setFailed(true);
+    }
     setLoading(false);
   }, [key, jsonlPath, byWork]);
 
@@ -748,6 +729,15 @@ const ChangesTab = ({
       <div className="tw-inspector-empty">
         <GitCompareArrows />
         <p>{EMPTY_TEXT}</p>
+      </div>
+    );
+  if (!repos && failed)
+    return (
+      <div className="tw-inspector-empty">
+        <p>{t('inspector.changesTab.failed')}</p>
+        <button type="button" className="hx-btn" disabled={loading} onClick={() => void load()}>
+          {t('next.pending.retry')}
+        </button>
       </div>
     );
   if (!repos)

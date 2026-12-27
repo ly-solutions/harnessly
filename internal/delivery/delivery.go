@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/ly-solutions/harnessly/internal/files"
 )
@@ -153,6 +154,7 @@ func pack(a *files.Access, item files.DownloadItem) (string, error) {
 	if err := os.MkdirAll(PackDir, 0o700); err != nil {
 		return "", err
 	}
+	sweepPacked(time.Now())
 	dir, err := os.MkdirTemp(PackDir, "zip-")
 	if err != nil {
 		return "", err
@@ -160,6 +162,7 @@ func pack(a *files.Access, item files.DownloadItem) (string, error) {
 	out := filepath.Join(dir, files.ZipName([]files.DownloadItem{item}, ""))
 	f, err := os.OpenFile(out, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
+		_ = os.RemoveAll(dir)
 		return "", err
 	}
 	werr := a.WriteZip(context.Background(), f, item, a.Allowed)
@@ -169,6 +172,19 @@ func pack(a *files.Access, item files.DownloadItem) (string, error) {
 		return "", errors.Join(werr, cerr)
 	}
 	return out, nil
+}
+
+// packedFor is how long a packed copy waits for its download.
+const packedFor = 7 * 24 * time.Hour
+
+// sweepPacked removes the copies nobody comes for any more.
+func sweepPacked(now time.Time) {
+	list, _ := os.ReadDir(PackDir)
+	for _, e := range list {
+		if info, err := e.Info(); err == nil && now.Sub(info.ModTime()) > packedFor {
+			_ = os.RemoveAll(filepath.Join(PackDir, e.Name()))
+		}
+	}
 }
 
 // sumOf is the sha256 of the file's bytes, opened without following a link at its end.

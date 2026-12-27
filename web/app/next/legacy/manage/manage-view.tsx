@@ -1,11 +1,10 @@
 // «Управление»: the person's own history. The machine's report (what this runtime counted) always works; with a hub
-// the page adds what the hub accounted across machines, the personal limits and «Попросить больше».
+// the page adds what the hub accounted across machines and the personal limits.
 import { useMemo, useState } from 'react';
 import { appConfig } from '@/platform/config';
 import { mergeTeam, type TPeriod } from '@/components/agents/stats/aggregate';
 import { useTeamUsage } from '@/components/agents/stats/use-team-usage';
-import { manageHub, type ManageHub } from '@/next/features/manage/api';
-import AskMore from '@/next/features/manage/ask-more';
+import { manageHub } from '@/next/features/manage/api';
 import { DayBars, LimitMeter } from '@/next/features/manage/charts';
 import { clockOf, dayOf, hubMoney, number, hubMoneyShort, stamp, usd } from '@/next/features/manage/format';
 import type { HubMe, MeSession } from '@/next/features/manage/hub-types';
@@ -36,8 +35,8 @@ const OUTCOME_KEY: Record<MeSession['outcome'], string> = {
   done: 'next.manage.outcome.done',
 };
 
-const LimitCard = ({ me, hub, onSent }: { me: HubMe; hub: ManageHub; onSent: () => void }) => {
-  const { limits, usage } = me;
+const LimitCard = ({ me }: { me: HubMe }) => {
+  const { limits } = me;
   const limit = limits.mode === 'off' ? null : decidingLimit(limits);
   if (!limit) {
     return (
@@ -73,29 +72,15 @@ const LimitCard = ({ me, hub, onSent }: { me: HubMe; hub: ManageHub; onSent: () 
       <LimitMeter
         used={limit.used}
         amount={limit.amount}
-        forecast={usage.forecast}
         warnPct={limit.warnPct}
         tone={tone}
         label={t('next.manage.limit.aria', { pct: Math.round(share(limit) * 100) })}
       />
       <ul className="hx-mg-legend">
         <li data-k="used">{t('next.manage.limit.spent')}</li>
-        {usage.forecast !== null && (
-          <li data-k="pace">
-            {t('next.manage.limit.pace', { amount: hubMoneyShort(usage.forecast, limits.currency) })}
-          </li>
-        )}
         <li data-k="warn">{t('next.manage.limit.warn', { pct: limit.warnPct })}</li>
       </ul>
       {tone === 'stop' && <p className="hx-mg-note">{t('next.manage.limit.stopped')}</p>}
-      {limits.askTo && limits.pendingRequest && (
-        <p className="hx-mg-note">
-          {t('next.manage.ask.sent', { who: limits.askTo.name, time: stamp(limits.pendingRequest.at) })}
-        </p>
-      )}
-      {limits.askTo && !limits.pendingRequest && (
-        <AskMore who={limits.askTo.name} send={(m) => hub.askMore(m)} onSent={onSent} />
-      )}
     </section>
   );
 };
@@ -316,7 +301,7 @@ const ManageView = ({ onOpen }: { onOpen: (route: TRoute) => void }) => {
         {hub && me && <Kpis me={me} />}
 
         <div className="hx-mg-cols">
-          {hub && me && <LimitCard me={me} hub={hub} onSent={reload} />}
+          {hub && me && <LimitCard me={me} />}
           {fromHub && me && <HubRecent sessions={fromHub.recent} currency={me.limits.currency} />}
           {local && <Recent rows={rows} currency={me ? me.limits.currency : null} />}
         </div>

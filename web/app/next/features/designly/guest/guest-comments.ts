@@ -2,6 +2,7 @@
 // is asked once and kept in the browser with the id that tells one guest's comments from another's.
 import type { IPicked } from '@/next/features/designly/page-bridge';
 import { LINK_GONE } from '@/next/features/designly/guest/guest-gone';
+import { uuidv7 } from '@/next/core/ids';
 
 export interface IGuestAnchor {
   selector: string;
@@ -92,7 +93,7 @@ export interface IGuestWho {
 
 const KEY = 'hx-guest-who';
 
-const newId = (): string => `g-${crypto.randomUUID()}`;
+const newId = (): string => `g-${uuidv7()}`;
 
 export const readWho = (): IGuestWho => {
   try {

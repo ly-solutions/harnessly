@@ -43,6 +43,8 @@ import {
   type IRangeStats,
   type ISelection,
 } from '@/next/features/pane/sheet/sheet-model';
+import { writeClipboard } from '@/next/core/clipboard';
+import type { ICellRestore } from '@/next/features/pane/sheet/sheet-api';
 
 export interface ISheetViewProps {
   machine: MachineId;
@@ -61,12 +63,6 @@ export interface ISheetViewProps {
 interface IEditing {
   place: ICellPlace;
   value: string;
-}
-
-interface IUndo {
-  row: number;
-  column: number;
-  input: string;
 }
 
 const REPORT_PAUSE_MS = 200;
@@ -89,7 +85,7 @@ const SheetView = ({
   const scroller = useRef<HTMLDivElement | null>(null);
   const grid = useRef<HTMLDivElement | null>(null);
   const dragging = useRef(false);
-  const undo = useRef<IUndo[][]>([]);
+  const undo = useRef<ICellRestore[][]>([]);
   const liveEdit = useRef<IEditing | null>(null);
   const fromAgent = useRef<ISelection | null>(null);
   const [view, setView] = useState({ top: 0, left: 0, width: 800, height: 500 });
@@ -271,13 +267,7 @@ const SheetView = ({
   /** Writes the cells, remembering what they held so an undo can put it back. */
   const write = async (edits: { row: number; column: number; input: string }[]) => {
     if (edits.length === 0) return;
-    const first = Math.min(...edits.map(({ row }) => row));
-    const last = Math.max(...edits.map(({ row }) => row));
-    const held = await rowsOf(first, last);
-    undo.current.push(
-      edits.map(({ row, column }) => ({ row, column, input: held[row - first]?.[column]?.input ?? '' })),
-    );
-    await edit(edits);
+    undo.current.push(await edit(edits));
   };
 
   // What is being edited, as the handlers must see it: leaving the input fires a blur before the next render, and an edit
@@ -312,7 +302,7 @@ const SheetView = ({
         line.push(rows[row - range.top]?.[column]?.text ?? '');
       out.push(line);
     }
-    await navigator.clipboard.writeText(toClipboard(out));
+    await writeClipboard(toClipboard(out));
   };
 
   const clearRange = async () => {

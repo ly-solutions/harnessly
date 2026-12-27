@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"io"
 	"math"
 	"net/http"
 	"os"
@@ -92,12 +91,6 @@ func (r reconciler) ReconcileWorkspaceTabs(wsID string, tabIDs []string) {
 		m.ReconcileWorkspaceTabs(wsID, tabIDs)
 	}
 }
-func (r reconciler) RemoveWorkspaceTabs(wsID string) {
-	r.c.layoutTabs.invalidate(wsID)
-	if m := r.c.manager(); m != nil {
-		m.RemoveWorkspaceTabs(wsID)
-	}
-}
 
 type core struct {
 	cfg        coreConfig
@@ -111,9 +104,9 @@ type core struct {
 	// transcripts reads what a transcript gains once for all its readers; nil when switched off.
 	transcripts *transcriptindex.Index
 	claude      *claude.Detector
-	// intents are what agents asked their right panes; panel and vault carry commands to the person's pages.
+	// intents are what agents asked their right panes; panel bounds how often they ask; vault carries a login to the pages.
 	intents *paneintents.Store
-	panel   *panel.Bridge
+	panel   *panel.Limiter
 	vault   *vault.Bridge
 	agents  *coreAgents
 	// launcher starts and resumes conversations, inbox delivers document comments (slice "launch").
@@ -168,7 +161,7 @@ func newCore(cfg coreConfig) *core {
 	})
 	c.layoutTabs = newLayoutTabsCache(cfg.DataDir, c.store)
 	publish := func(e *jsvalue.Object) { c.sync.Broadcast(e) }
-	c.panel = panel.NewBridge(publish, c.sync.Hub.Count)
+	c.panel = panel.NewLimiter()
 	c.vault = vault.NewBridge(publish, c.sync.Hub.Count)
 	c.agents = cfg.Agents
 	c.newLauncher()
@@ -331,7 +324,7 @@ func (c *core) start() {
 	// The keeper scans the tabs once the sessions of the agents that were up are there again; a stopped chat has none
 	// until something needs it.
 	if err := c.store.RestoreSessions(); err != nil {
-		agent.Log("warn", "core: layout init failed", agent.F{K: "err", V: err.Error()})
+		agent.Log("warn", "core: sessions restore failed", agent.F{K: "err", V: err.Error()})
 	}
 	m.Start(ctx)
 	safego.Go("hook spool", func() { c.runHookSpool(ctx) })
@@ -443,8 +436,7 @@ func (s statusSource) IntentsApplied(tabID string, ids []string, device string) 
 }
 func (s statusSource) Warn(msg string) { agent.Log("warn", "status socket: "+msg) }
 
-// routes are the core's: the two sockets (slice "core") and the internal routes the old runtime calls while it still
-// runs the timeline, agent start and the rest.
+// routes are the core's: the two sockets (slice "core") and what it knows of every tab, for the cli-token.
 func (c *core) routes(socketAuth func(*http.Request) bool, cliToken func(*http.Request) bool) []gate.Route {
 	statusSrv := &sockets.StatusServer{Hub: c.statusHub, Source: statusSource{c}}
 	upgrade := func(path string) func(*http.Request) bool {
@@ -459,8 +451,12 @@ func (c *core) routes(socketAuth func(*http.Request) bool, cliToken func(*http.R
 			h.ServeHTTP(w, r)
 		})
 	}
-	internal := func(path string, h func(w http.ResponseWriter, r *http.Request, m *status.Manager)) gate.Route {
-		return gate.Route{Match: func(r *http.Request) bool { return r.URL.Path == "/api/internal/core/"+path },
+	return []gate.Route{
+		// A live session's own MCP server: its token, not the cli-token, says whose it is (v2_live_session.go).
+		{Slice: "core", Match: func(r *http.Request) bool { return r.URL.Path == liveMCPPath }, Handler: http.HandlerFunc(c.serveLiveMCP)},
+		{Slice: "core", Match: upgrade("/api/status"), Handler: guard(statusSrv)},
+		{Slice: "core", Match: upgrade("/api/sync"), Handler: guard(c.sync)},
+		{Match: func(r *http.Request) bool { return r.URL.Path == "/api/internal/core/tabs" },
 			Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if !cliToken(r) {
 					writeCoreJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden"})
@@ -471,41 +467,8 @@ func (c *core) routes(socketAuth func(*http.Request) bool, cliToken func(*http.R
 					writeCoreJSON(w, http.StatusConflict, map[string]string{"error": "the Go core is off"})
 					return
 				}
-				h(w, r, m)
-			})}
-	}
-	return []gate.Route{
-		// A live session's own MCP server: its token, not the cli-token, says whose it is (v2_live_session.go).
-		{Slice: "core", Match: func(r *http.Request) bool { return r.URL.Path == liveMCPPath }, Handler: http.HandlerFunc(c.serveLiveMCP)},
-		{Slice: "core", Match: upgrade("/api/status"), Handler: guard(statusSrv)},
-		{Slice: "core", Match: upgrade("/api/sync"), Handler: guard(c.sync)},
-		internal("tabs", c.handleTabs),
-		internal("layout", c.handleLayoutOp),
-		internal("agent-launch", func(w http.ResponseWriter, r *http.Request, m *status.Manager) {
-			b := readCoreBody(r)
-			m.MarkAgentLaunch(b.String("tabId"), boolField(b, "resetAgentSession"))
-			w.WriteHeader(http.StatusNoContent)
-		}),
-		internal("agent-gone", func(w http.ResponseWriter, r *http.Request, m *status.Manager) {
-			b := readCoreBody(r)
-			m.MarkAgentGone(b.String("tabId"), boolField(b, "endLaunch"))
-			w.WriteHeader(http.StatusNoContent)
-		}),
-		internal("last-user-message", func(w http.ResponseWriter, r *http.Request, m *status.Manager) {
-			b := readCoreBody(r)
-			m.NotifyLastUserMessage(b.String("session"), b.String("message"))
-			w.WriteHeader(http.StatusNoContent)
-		}),
-		internal("register-tab", func(w http.ResponseWriter, r *http.Request, m *status.Manager) {
-			b := readCoreBody(r)
-			if e := b.Object("entry"); e != nil {
-				m.RegisterTab(b.String("tabId"), entryFromJSON(e))
-				if v := c.v2.Load(); v != nil {
-					v.asked() // a tab of the Legacy pages becomes a conversation now, not at the sync's next pass
-				}
-			}
-			w.WriteHeader(http.StatusNoContent)
-		}),
+				c.handleTabs(w, r, m)
+			})},
 	}
 }
 
@@ -515,16 +478,7 @@ func writeCoreJSON(w http.ResponseWriter, status int, v any) {
 	_, _ = w.Write(nodejson.Marshal(v))
 }
 
-func readCoreBody(r *http.Request) *jsvalue.Object {
-	raw, _ := io.ReadAll(io.LimitReader(r.Body, 4<<20))
-	v, err := jsvalue.Parse(raw)
-	if o, ok := v.(*jsvalue.Object); err == nil && ok {
-		return o
-	}
-	return jsvalue.NewObject()
-}
-
-// handleTabs answers the old runtime's synchronous reads: every tab with what the page sees and what the agent
+// handleTabs answers every tab with what the page sees and what the agent
 // side keeps.
 func (c *core) handleTabs(w http.ResponseWriter, _ *http.Request, m *status.Manager) {
 	sources := map[string]status.AgentSource{}
@@ -558,106 +512,4 @@ func (c *core) handleTabs(w http.ResponseWriter, _ *http.Request, m *status.Mana
 			"agentSessionId": nullable(info.AgentSessionID), "client": client})
 	}
 	writeCoreJSON(w, http.StatusOK, map[string]any{"tabs": tabs})
-}
-
-// handleLayoutOp is one layout or workspace operation of the old runtime, so the layout files keep one writer.
-func (c *core) handleLayoutOp(w http.ResponseWriter, r *http.Request, _ *status.Manager) {
-	b := readCoreBody(r)
-	session := b.String("session")
-	field := func(k string) *any {
-		v, has := b.Get(k)
-		if !has {
-			return nil
-		}
-		return &v
-	}
-	var result any
-	var err error
-	switch b.String("op") {
-	case "agentState":
-		err = c.store.UpdateTabAgentState(session, state.Provider(b.String("provider")),
-			state.AgentState{SessionID: field("sessionId"), JsonlPath: field("jsonlPath"), Summary: field("summary"), LastUserMessage: field("lastUserMessage")})
-	case "recoveredSession":
-		err = c.store.StoreRecoveredAgentSession(session, state.Provider(b.String("provider")), b.String("sessionId"), b.String("jsonlPath"))
-	case "lastUserMessage":
-		v, _ := b.Get("message")
-		err = c.store.UpdateTabLastUserMessage(session, v)
-	case "cliStatus":
-		event, _ := b.Get("lastEventName")
-		err = c.store.UpdateTabCliStatus(session, b.String("cliState"), field("dismissedAt"), event)
-	case "meta":
-		patch := b.Object("patch")
-		if patch == nil {
-			patch = jsvalue.NewObject()
-		}
-		var meta *jsvalue.Object
-		if meta, err = c.store.UpdateTabMeta(session, patch); err == nil && meta != nil {
-			result = meta
-		}
-	case "reconcileCwd":
-		err = c.store.ReconcileTabCwd(session)
-	case "getLayout":
-		result, err = c.store.GetLayout(b.String("workspaceId"), b.String("defaultCwd"))
-	case "addTab":
-		var tab *jsvalue.Object
-		tab, err = c.store.AddTab(b.String("workspaceId"), b.String("paneId"), state.TabOptions{Name: b.String("name"), Cwd: b.String("cwd"),
-			PanelType: b.String("panelType"), Command: b.String("command")})
-		if err == nil && tab != nil {
-			result = tab
-		}
-	case "createWorkspace":
-		result, err = c.store.CreateWorkspace(b.String("directory"), b.String("name"), b.String("panelType"))
-	default:
-		writeCoreJSON(w, http.StatusBadRequest, map[string]string{"error": "unknown operation"})
-		return
-	}
-	if err != nil {
-		status := http.StatusInternalServerError
-		if se, ok := err.(*state.Error); ok {
-			status = se.Status
-		}
-		writeCoreJSON(w, status, map[string]string{"error": err.Error()})
-		return
-	}
-	writeCoreJSON(w, http.StatusOK, map[string]any{"result": jsonValue(result)})
-}
-
-// jsonValue writes a jsvalue document as JavaScript would.
-func jsonValue(v any) any {
-	if o, ok := v.(*jsvalue.Object); ok {
-		return json.RawMessage(jsvalue.Stringify(o, ""))
-	}
-	return v
-}
-
-// entryFromJSON reads an entry a route of the old runtime built (its client fields plus the tmux session).
-func entryFromJSON(o *jsvalue.Object) status.Entry {
-	str := func(k string) status.Opt[string] {
-		v, has := o.Get(k)
-		if !has {
-			return status.Opt[string]{}
-		}
-		if s, ok := v.(string); ok {
-			return status.Some(s)
-		}
-		return status.Null[string]()
-	}
-	e := status.Entry{CliState: o.String("cliState"), WorkspaceID: o.String("workspaceId"), TabName: o.String("tabName"),
-		TmuxSession: o.String("tmuxSession"), PanelType: str("panelType"), AgentProviderID: str("agentProviderId"),
-		AgentSessionID: str("agentSessionId"), LastUserMessage: str("lastUserMessage"), JSONLPath: o.String("jsonlPath")}
-	if v, has := o.Get("eventSeq"); has {
-		if f, ok := v.(float64); ok {
-			e.EventSeq = int(f)
-		}
-	}
-	if e.CliState == "" {
-		e.CliState = status.Inactive
-	}
-	return e
-}
-
-func boolField(o *jsvalue.Object, k string) bool {
-	v, _ := o.Get(k)
-	b, _ := v.(bool)
-	return b
 }

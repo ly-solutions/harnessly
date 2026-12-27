@@ -10,6 +10,12 @@ import { CardReply } from '@/next/bindings/reply-field';
 import { ReplyMachine } from '@/next/features/composer/reply-field';
 import { chatTarget, openConversation } from '@/next/features/app-views/agents';
 import { goTo, ROUTE } from '@/next/routes/routes';
+import { useStore } from '@/next/core/store';
+import { useOffline } from '@/next/offline/net';
+import { useConnection } from '@/next/stores/connection';
+import { conversationsStore } from '@/next/stores/conversations';
+import { feedStore } from '@/next/stores/conversation';
+import { initialPrefsPending, personKey, useMe } from '@/next/stores/me';
 import type { ConvId, MachineId } from '@/next/protocol/v2';
 import { RunnerWork } from '@/next/features/widgetkit/runner-work';
 import Icon from '@/next/ui/icon';
@@ -38,17 +44,17 @@ import {
   type IDotAttachment,
   type IDotMessage,
   type IDotRail,
-  type IDotRoutine,
-  type IDotRoutineRun,
+  type IDotRoutines,
   type IDotState,
   type IDotWatchItem,
   type IDotWatchChoice,
 } from '@/next/features/dot/api';
-import { DotRail } from '@/next/features/dot/dot-rail';
+import { DotRail, type IDotRailProps } from '@/next/features/dot/dot-rail';
 import { DotResultCard } from '@/next/features/dot/result-card';
 import { WatchResult } from '@/next/features/dot/watch-result';
 import { DotThreadPanel, ThreadLine } from '@/next/features/dot/dot-thread';
 import '@/next/features/dot/dot.css';
+import { writeClipboard } from '@/next/core/clipboard';
 
 /** The marks a card takes, in the order its menu shows them. */
 const DOT_FEEDBACK: { key: TDotFeedback; label: string }[] = [
@@ -63,7 +69,7 @@ const DOT_FEEDBACK: { key: TDotFeedback; label: string }[] = [
 
 export interface IDotPageProps {
   onOpenDrawer?: () => void;
-  /** The machine whose voice the composer dictates with; without one the field is text only. */
+  /** The active machine supplies dictation and the same routines as the routines page. */
   machine?: MachineId | null;
 }
 
@@ -254,7 +260,88 @@ function clientTimeZone(): string | undefined {
   }
 }
 
-const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
+type RailProps = Omit<IDotRailProps, 'routines' | 'runs' | 'routinesFailed' | 'runsFailed'> & {
+  machine: MachineId | null;
+  scope: string | null;
+};
+
+// Mounted per person and machine. A reconnect keeps the same rail and its scroll position.
+function ConnectedDotRail({ machine, scope, ...props }: RailProps) {
+  const offline = useOffline();
+  const link = useConnection(machine);
+  const disconnected = offline || link?.k === 'stale' || link?.k === 'offline';
+  const unavailable = disconnected || link?.k === 'connecting';
+  const [snapshot, setSnapshot] = useState<IDotRoutines | null>(null);
+  const [failed, setFailed] = useState(false);
+  const previous = useEffectEvent(() => snapshot);
+  useEffect(() => {
+    if (!machine || !scope || unavailable) return;
+    let active: AbortController | null = null;
+    const read = async () => {
+      if (active || document.hidden) return;
+      const controller = new AbortController();
+      const { signal } = controller;
+      active = controller;
+      try {
+        const value = await fetchDotRoutines(machine, {
+          signal,
+          previous: previous(),
+          onList: (list) => {
+            if (signal.aborted) return;
+            setSnapshot(list);
+            setFailed(false);
+          },
+        });
+        if (signal.aborted) return;
+        setSnapshot(value);
+        setFailed(false);
+      } catch {
+        if (!signal.aborted) setFailed(true);
+      } finally {
+        active = null;
+      }
+    };
+    void read();
+    const id = window.setInterval(read, 30_000);
+    document.addEventListener('visibilitychange', read);
+    return () => {
+      active?.abort();
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', read);
+    };
+  }, [machine, scope, unavailable]);
+
+  return (
+    <DotRail
+      {...props}
+      storageScope={scope}
+      routines={snapshot?.routines ?? null}
+      runs={snapshot?.runs ?? []}
+      routinesFailed={!machine || disconnected || failed}
+      runsFailed={snapshot?.runsFailed}
+      onOpenRoutine={(id, run) => goTo({ kind: ROUTE.routines, id, run })}
+      onOpenRunChat={(runMachine, conversationId) => {
+        const chat = chatTarget(`chat:${conversationId}`);
+        if (!chat) return false;
+        // The shell resolves a chat by its record or its cached feed, in that order.
+        const known = conversationsStore.get(chat)?.machineId ?? feedStore.get(chat)?.machineId;
+        if ((known ?? machine) !== runMachine) return false;
+        openConversation(chat);
+        return true;
+      }}
+    />
+  );
+}
+
+const DotPage = (props: IDotPageProps) => {
+  const me = useMe();
+  const confirming = useStore(initialPrefsPending);
+  if (me.k === 'signed-out') return null;
+  const person = me.k === 'ready' ? personKey(me.me) : null;
+  return <DotView key={person} {...props} person={confirming ? null : person} />;
+};
+
+const DotView = ({ onOpenDrawer, machine = null, person }: IDotPageProps & { person: string | null }) => {
   const [state, setState] = useState<IDotState | null>(null);
   const [loading, setLoading] = useState(true);
   const windowStart = useRef<string>(undefined);
@@ -523,9 +610,7 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
   const [rail, setRail] = useState<IDotRail | null>(null);
   const [railDate, setRailDate] = useState<string | null>(null);
   const [railFailed, setRailFailed] = useState(false);
-  const [railRoutines, setRailRoutines] = useState<IDotRoutine[] | null>(null);
-  const [railRuns, setRailRuns] = useState<IDotRoutineRun[]>([]);
-  const [railRoutinesFailed, setRailRoutinesFailed] = useState(false);
+  const railScope = person && machine ? JSON.stringify([person, machine]) : null;
   const feedVersion = `${messages.length}:${messages[messages.length - 1]?.id ?? ''}`;
   const reloadRail = useCallback(() => {
     let live = true;
@@ -553,47 +638,24 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
     };
   }, [railDate]);
   useEffect(() => reloadRail(), [feedVersion, reloadRail]);
-  useEffect(() => {
-    let live = true;
-    const loadRoutines = () => {
-      // no machine or a failed read is shown as such, not as «no routines»; a failed re-read keeps the last list.
-      if (!machine) {
-        setRailRoutinesFailed(true);
-        return;
-      }
-      fetchDotRoutines(machine).then(
-        ({ routines, runs }) => {
-          if (!live) return;
-          setRailRoutines(routines);
-          setRailRuns(runs);
-          setRailRoutinesFailed(false);
-        },
-        () => live && setRailRoutinesFailed(true),
-      );
-    };
-    loadRoutines();
-    const id = window.setInterval(() => {
-      if (!document.hidden) loadRoutines();
-    }, 30_000);
-    return () => {
-      live = false;
-      window.clearInterval(id);
-    };
-  }, [feedVersion, machine]);
   const dismissRailAlert = async (caseId: string) => {
     try {
       await dismissCaseFocus(caseId, 'not_alert');
       setRail((prev) => (prev ? { ...prev, alerts: prev.alerts.filter((a) => a.caseId !== caseId) } : prev));
+      return true;
     } catch {
       setActionError('Не удалось убрать алерт');
+      return false;
     }
   };
   const snoozeRailAlert = async (caseId: string, until: number) => {
     try {
       await snoozeCaseAlert(caseId, until);
       setRail((prev) => (prev ? { ...prev, alerts: prev.alerts.filter((a) => a.caseId !== caseId) } : prev));
+      return true;
     } catch {
       setActionError('Не удалось отложить алерт');
+      return false;
     }
   };
   const openRailMessage = (messageId: string) => {
@@ -1052,7 +1114,7 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
             <button
               type="button"
               onClick={() => {
-                void navigator.clipboard?.writeText(
+                void writeClipboard(
                   visible
                     .filter((m) => selection.includes(m.id))
                     .map((m) => m.body)
@@ -1727,7 +1789,7 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
                         <button
                           type="button"
                           onClick={() => {
-                            void navigator.clipboard?.writeText(m.body);
+                            void writeClipboard(m.body);
                             setMenu(null);
                           }}
                         >
@@ -2061,20 +2123,15 @@ const DotPage = ({ onOpenDrawer, machine = null }: IDotPageProps) => {
     <div className="hx-dot__layout" data-thread-open={!!thread}>
       {feedView}
       {!settingsOpen && !replayId && (
-        <DotRail
+        <ConnectedDotRail
+          key={railScope}
+          machine={machine}
+          scope={railScope}
           rail={rail}
           railFailed={railFailed}
-          routines={railRoutines}
-          runs={railRuns}
-          routinesFailed={railRoutinesFailed}
           selectedDate={railDate}
           onChangeDate={setRailDate}
           onOpenMessage={openRailMessage}
-          onOpenRunChat={(_machineId, conversationId) => {
-            const chat = chatTarget(`chat:${conversationId}`);
-            if (chat) openConversation(chat);
-            else goTo({ kind: ROUTE.chat, id: conversationId as ConvId });
-          }}
           onDismissAlert={dismissRailAlert}
           onSnoozeAlert={snoozeRailAlert}
         />

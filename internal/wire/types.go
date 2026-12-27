@@ -200,7 +200,7 @@ type Model struct {
 	// dangerouslySkipPermissions.
 	Permission PermissionMode `json:"permission,omitempty"`
 	// Profile is the backend profile the conversation runs on (ProfileOffer.ID); absent for the CLI's own account. It
-	// is set when the conversation starts and does not change. Only a page that names the `profiles` cap gets it. A
+	// changes only on a confirmed agent replacement. Only a page that names the `profiles` cap gets it. A
 	// command never carries it here: it names the profile beside the model (ConversationCreateCmd.Profile).
 	Profile string `json:"profile,omitempty"`
 }
@@ -266,6 +266,10 @@ type Conversation struct {
 	// disk), several writes in a row: what the person sends is held in memory only and a restart of the runtime loses
 	// it. The runtime goes on trying; absent while the conversation is saved.
 	NotSavedSince Ms `json:"notSavedSince,omitempty"`
+	// HistoryGone says the agent's own record of the session is no longer on the machine (Claude Code erases it after
+	// cleanupPeriodDays), so the agent has nothing to go on from: the sidebar files such a chat under the archive by
+	// itself. The runtime looks for it now and then; absent while the record is there, and again once the agent starts.
+	HistoryGone bool `json:"historyGone,omitempty"`
 	// TerminalFailure is a provider-neutral, non-retryable failure of the last turn. NeedsTarget means the runtime
 	// will not retry or move the conversation itself: the person must choose where to continue.
 	TerminalFailure *TerminalFailure `json:"terminalFailure,omitempty"`
@@ -719,6 +723,9 @@ const ModelLogMax = 20
 // before the next queued message is typed. Applying is true while the runtime types it into the agent's box. The
 // latest ask replaces the one waiting.
 type PendingModel struct {
+	// Provider present means an explicit account choice. With no Profile it selects the native login.
+	Provider   Provider       `json:"provider,omitempty"`
+	Profile    string         `json:"profile,omitempty"`
 	ID         string         `json:"id"`
 	Effort     *Effort        `json:"effort"`
 	Ultracode  bool           `json:"ultracode,omitempty"`
@@ -733,10 +740,11 @@ type PendingModel struct {
 // a command's refusal — conflict (the agent kept its model), internal (it never confirmed), option-unknown (the model
 // does not take ultracode), agent-working (its screen was never at the prompt).
 type ModelSwitch struct {
-	At      Ms          `json:"at"`
-	From    *Model      `json:"from"`
-	To      Model       `json:"to"`
-	Refused *RefuseCode `json:"refused,omitempty"`
+	ToProvider Provider    `json:"toProvider,omitempty"`
+	At         Ms          `json:"at"`
+	From       *Model      `json:"from"`
+	To         Model       `json:"to"`
+	Refused    *RefuseCode `json:"refused,omitempty"`
 }
 
 // GateLogMax is how many answers of the parent chats a conversation keeps, GateLogText how long What and Reason may be.
@@ -890,7 +898,17 @@ type TurnFailure struct {
 	Code    TurnFailureCode `json:"code"`
 	Detail  *string         `json:"detail"`
 	RetryAt *Ms             `json:"retryAt"`
+	// ExitCause is present only for a lost terminal. Earlier turns and a CLI
+	// that returned to its shell carry no inference about the cause.
+	ExitCause TurnExitCause `json:"exitCause,omitempty"`
 }
+
+type TurnExitCause string
+
+const (
+	ExitTerminalLost   TurnExitCause = "terminal-lost"
+	ExitMemoryPressure TurnExitCause = "memory-pressure"
+)
 
 // TurnFile is a file a turn touched.
 type TurnFile struct {
@@ -1401,9 +1419,13 @@ type RequestRetry struct {
 	Total   int    `json:"total"`
 }
 
+// ActivityPhases are the public status categories accepted from a terminal.
+var ActivityPhases = []string{"hooks", "waiting-command", "checking", "preparing", "reading", "searching", "editing", "command"}
+
 // Now is what a working agent is doing this moment; the page ticks the timer itself.
 type Now struct {
 	Retry   *RequestRetry `json:"retry,omitempty"`
+	Phase   string        `json:"phase,omitempty"` // a category of the CLI's public activity indicator
 	TurnID  string        `json:"turnId"`
 	Thought *string       `json:"thought"`
 	Action  *NowAction    `json:"action"`
@@ -1994,6 +2016,18 @@ type SendCmd struct {
 	Kind           MessageKind `json:"kind"`
 	// Refs are the places the message points at; the runtime appends their block to Text. Absent when none.
 	Refs []MessageRef `json:"refs,omitempty"`
+	// Desktop is the Harnessly Desktop the person wrote it from, whose browser and apps the agent works with
+	// (FeatureDesktopOrigin): the runtime marks the chat with it (internal/desktoporigin), nothing goes into Text.
+	// Absent from any other device.
+	Desktop *DesktopOrigin `json:"desktop,omitempty"`
+}
+
+// DesktopOrigin is the Harnessly Desktop a message was written from.
+type DesktopOrigin struct {
+	// Device is the desktop's device id (dv_…).
+	Device string `json:"device"`
+	// Computer: the agents may control that computer's apps too (computer_task).
+	Computer bool `json:"computer,omitempty"`
 }
 
 // CancelCmd takes a queued message out of the queue.
@@ -2154,6 +2188,8 @@ type FirstMessage struct {
 	AttachmentIDs []string `json:"attachmentIds"`
 	// Refs are the places the first message points at (as SendCmd.Refs); absent when none.
 	Refs []MessageRef `json:"refs,omitempty"`
+	// Desktop is the Harnessly Desktop it was written from (as SendCmd.Desktop); absent from any other device.
+	Desktop *DesktopOrigin `json:"desktop,omitempty"`
 }
 
 // ConversationRenameCmd sets a conversation's title.
@@ -2341,11 +2377,15 @@ type ConversationResumeCmd struct {
 // ModelCmd switches a conversation's model: at once, or queued after the turn. Ultracode turns the mode on or off
 // with it; absent keeps the mode the conversation runs.
 type ModelCmd struct {
-	OpID      string  `json:"opId"`
-	ID        string  `json:"id"`
-	Model     string  `json:"model"`
-	Effort    *Effort `json:"effort"`
-	Ultracode *bool   `json:"ultracode,omitempty"`
+	// Provider selects the next turn's backend within this conversation. Without it
+	// the existing model command applies solely to the current backend and login.
+	Provider  Provider `json:"provider,omitempty"`
+	Profile   string   `json:"profile,omitempty"`
+	OpID      string   `json:"opId"`
+	ID        string   `json:"id"`
+	Model     string   `json:"model"`
+	Effort    *Effort  `json:"effort"`
+	Ultracode *bool    `json:"ultracode,omitempty"`
 	// Fast and Permission turn the fast mode and the permission mode with the change; absent keeps what runs.
 	Fast       *bool           `json:"fast,omitempty"`
 	Permission *PermissionMode `json:"permission,omitempty"`
@@ -2591,6 +2631,11 @@ const (
 	FeatureAppsHub      Feature = "apps-hub"
 	// FeatureChatView: conversation.view keeps how the person left a chat's window (Conversation.View), for any device.
 	FeatureChatView Feature = "chat-view"
+	// FeatureDesktopOrigin: send takes desktop {device, computer}, the Harnessly Desktop the prompt was written from,
+	// instead of a paragraph under the text.
+	FeatureDesktopOrigin Feature = "desktop-origin"
+	// FeatureModelSwitch: model accepts an explicit provider and optional profile.
+	FeatureModelSwitch Feature = "model-switch"
 	// FeatureRewind: rewind and rewind.undo go on from before one of the person's messages, GET .../rewind?entryId=
 	// says what that would do and GET .../rewinds/{n}/turns shows what a rewind left behind.
 	FeatureRewind Feature = "rewind"
@@ -2614,7 +2659,7 @@ const (
 )
 
 // Features is every Feature, in the schema's order.
-var Features = []Feature{FeatureQueue, FeatureSteer, FeatureQuestions, FeaturePermissions, FeatureBackground, FeatureModel, FeatureVoice, FeatureFiles, FeatureCheckpoints, FeatureDesignly, FeatureSearch, FeatureVault, FeaturePush, FeatureTerminal, FeatureMachine, FeatureApps, FeatureSettings, FeatureDrafts, FeatureQueueMove, FeatureAppsHub, FeatureTerminalStop, FeatureRewind, FeatureFork, FeatureHandoff, FeatureAutoContinue, FeatureMade, FeatureAgentBrowser, FeatureSnapshotAfter, FeatureChatView}
+var Features = []Feature{FeatureQueue, FeatureSteer, FeatureQuestions, FeaturePermissions, FeatureBackground, FeatureModel, FeatureVoice, FeatureFiles, FeatureCheckpoints, FeatureDesignly, FeatureSearch, FeatureVault, FeaturePush, FeatureTerminal, FeatureMachine, FeatureApps, FeatureSettings, FeatureDrafts, FeatureQueueMove, FeatureAppsHub, FeatureTerminalStop, FeatureRewind, FeatureFork, FeatureHandoff, FeatureAutoContinue, FeatureMade, FeatureAgentBrowser, FeatureSnapshotAfter, FeatureChatView, FeatureDesktopOrigin, FeatureModelSwitch}
 
 // Reach is whether the cluster hears a machine; standalone it is always online.
 type Reach string

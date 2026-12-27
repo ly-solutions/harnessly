@@ -3,8 +3,9 @@ package mcpconn
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -73,12 +74,7 @@ func TestRealLocalServers(t *testing.T) {
 		}(e)
 	}
 	wg.Wait()
-	ids := make([]string, 0, len(report))
-	for id := range report {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
-	for _, id := range ids {
+	for _, id := range slices.Sorted(maps.Keys(report)) {
 		t.Logf("%-28s %s", id, report[id])
 		if report[id] == "BROKEN" {
 			t.Errorf("%s: the package does not run", id)

@@ -22,6 +22,7 @@ import (
 
 	"github.com/ly-solutions/harnessly/internal/connect/remote"
 	"github.com/ly-solutions/harnessly/internal/hubproto"
+	"github.com/ly-solutions/harnessly/internal/privatefile"
 )
 
 // codeTTL is how long a pairing code stays good.
@@ -173,7 +174,7 @@ func (s *Server) init() {
 }
 
 // save writes the devices; s.mu is held.
-func (s *Server) save() {
+func (s *Server) save() error {
 	list := make([]*DeviceRec, 0, len(s.devices))
 	for _, d := range s.devices {
 		c := *d
@@ -181,12 +182,19 @@ func (s *Server) save() {
 		list = append(list, &c)
 	}
 	slices.SortFunc(list, func(a, b *DeviceRec) int { return a.Created.Compare(b.Created) })
-	raw, _ := json.MarshalIndent(list, "", "  ")
-	_ = os.MkdirAll(s.Dir, 0o700)
-	tmp := filepath.Join(s.Dir, ".devices.json.tmp")
-	if os.WriteFile(tmp, raw, 0o600) == nil {
-		_ = os.Rename(tmp, filepath.Join(s.Dir, "devices.json"))
+	return s.keep("devices.json", list)
+}
+
+// keep writes one of the server's lists; a failure is also told in the journal.
+func (s *Server) keep(name string, list any) error {
+	raw, err := json.MarshalIndent(list, "", "  ")
+	if err == nil {
+		err = privatefile.Replace(filepath.Join(s.Dir, name), raw)
 	}
+	if err != nil {
+		s.logf("connect: %s not written: %v", name, err)
+	}
+	return err
 }
 
 var b32 = base32.StdEncoding.WithPadding(base32.NoPadding)
@@ -224,12 +232,11 @@ func (s *Server) AddFolder(device, dir string) (remote.Folder, error) {
 	f := remote.Folder{Device: d.ID, Dir: dir}
 	s.folders = slices.DeleteFunc(s.folders, func(o remote.Folder) bool { return o.Dir == dir })
 	s.folders = append(s.folders, f)
-	s.saveFolders()
-	return f, nil
+	return f, s.saveFolders()
 }
 
 // RemoveFolder forgets a device folder; false when there was none.
-func (s *Server) RemoveFolder(dir string) bool {
+func (s *Server) RemoveFolder(dir string) (bool, error) {
 	s.init()
 	dir = path.Clean(strings.TrimSpace(dir))
 	s.mu.Lock()
@@ -237,21 +244,15 @@ func (s *Server) RemoveFolder(dir string) bool {
 	n := len(s.folders)
 	s.folders = slices.DeleteFunc(s.folders, func(o remote.Folder) bool { return o.Dir == dir })
 	if len(s.folders) == n {
-		return false
+		return false, nil
 	}
-	s.saveFolders()
-	return true
+	return true, s.saveFolders()
 }
 
 // saveFolders writes the folders and tells the runtime's places that check folders; s.mu is held.
-func (s *Server) saveFolders() {
+func (s *Server) saveFolders() error {
 	remote.Set(s.folders)
-	raw, _ := json.MarshalIndent(s.folders, "", "  ")
-	_ = os.MkdirAll(s.Dir, 0o700)
-	tmp := filepath.Join(s.Dir, ".folders.json.tmp")
-	if os.WriteFile(tmp, raw, 0o600) == nil {
-		_ = os.Rename(tmp, filepath.Join(s.Dir, "folders.json"))
-	}
+	return s.keep("folders.json", s.folders)
 }
 
 // Route is where a chat in folder cwd runs: its device (id, name, OS) when cwd is a device folder.
@@ -318,33 +319,33 @@ func (s *Server) Devices() []DeviceRec {
 	return out
 }
 
-// Revoke forgets a device: its link is closed and it cannot dial again.
-func (s *Server) Revoke(idOrName string) bool {
+// Revoke forgets a device: its link is closed and it cannot dial again. An error says the lists were not written: the
+// device is cut off now, and would be known again after a restart.
+func (s *Server) Revoke(idOrName string) (bool, error) {
 	s.init()
 	s.mu.Lock()
 	d := s.find(idOrName)
 	if d == nil {
 		s.mu.Unlock()
-		return false
+		return false, nil
 	}
 	delete(s.devices, d.ID)
 	s.folders = slices.DeleteFunc(s.folders, func(o remote.Folder) bool { return o.Device == d.ID })
-	s.saveFolders()
+	err := s.saveFolders()
 	for conv, c := range s.chats {
 		if c.Device == d.ID {
 			delete(s.chats, conv)
 		}
 	}
-	s.saveChats()
 	l := s.links[d.ID]
 	delete(s.links, d.ID)
-	s.save()
+	err = errors.Join(err, s.saveChats(), s.save())
 	s.mu.Unlock()
 	if l != nil {
 		l.ws.Close(statusRevoked, "revoked")
 		l.close()
 	}
-	return true
+	return true, err
 }
 
 // find is a device by id or by name (any case); s.mu is held.
@@ -402,10 +403,16 @@ func (s *Server) ServeRegister(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "код неверный или истёк: возьмите новый"})
 		return
 	}
-	delete(s.codes, req.Code)
 	d := &DeviceRec{ID: "d-" + randomID(10), Name: name, OS: req.OS, Arch: req.Arch, Pub: req.Pub, Created: time.Now().UTC()}
 	s.devices[d.ID] = d
-	s.save()
+	if err := s.save(); err != nil {
+		// The code stays good: the pairing can be tried again.
+		delete(s.devices, d.ID)
+		s.mu.Unlock()
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "the device could not be saved"})
+		return
+	}
+	delete(s.codes, req.Code)
 	s.mu.Unlock()
 	s.logf("connect: paired %s (%s, %s/%s)", d.ID, d.Name, d.OS, d.Arch)
 	writeJSON(w, http.StatusOK, map[string]string{"id": d.ID, "name": d.Name})
@@ -429,13 +436,12 @@ func (s *Server) ServeDial(w http.ResponseWriter, r *http.Request) {
 	if d != nil {
 		pub = d.Pub
 	}
-	_, replay := s.nonces[a.Nonce]
 	s.mu.Unlock()
 	if d == nil {
 		http.Error(w, "unknown or revoked device", http.StatusForbidden)
 		return
 	}
-	if replay || hubproto.VerifyDial(pub, a, strings.ToLower(r.Host), time.Now()) != nil {
+	if hubproto.VerifyDial(pub, a, strings.ToLower(r.Host), time.Now()) != nil {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
@@ -446,8 +452,14 @@ func (s *Server) ServeDial(w http.ResponseWriter, r *http.Request) {
 			delete(s.nonces, n)
 		}
 	}
+	// Looked up and kept under one lock: of two copies of a dial only one passes.
+	_, replay := s.nonces[a.Nonce]
 	s.nonces[a.Nonce] = now
 	s.mu.Unlock()
+	if replay {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
 
 	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{CompressionMode: websocket.CompressionDisabled})
 	if err != nil {
@@ -530,7 +542,7 @@ func (s *Server) serveLink(ctx context.Context, l *srvLink) error {
 	s.links[l.dev] = l
 	if rec := s.devices[l.dev]; rec != nil {
 		rec.OS, rec.Arch, rec.Version, rec.LastSeen = hello.OS, hello.Arch, hello.Version, time.Now().UTC()
-		s.save()
+		_ = s.save() // told in the journal by keep
 	}
 	var resume, lost []*session
 	for _, ss := range s.sessions {

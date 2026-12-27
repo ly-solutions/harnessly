@@ -91,15 +91,6 @@ type HTTPv1 struct {
 	desc Description
 }
 
-// NewHTTPv1 asks the adapter to describe itself and refuses one that does not speak protocol v1.
-func NewHTTPv1(ctx context.Context, c HTTPConfig) (*HTTPv1, error) {
-	h, err := NewHTTP(c)
-	if err != nil {
-		return nil, err
-	}
-	return newV1(ctx, h)
-}
-
 func newV1(ctx context.Context, h *HTTP) (*HTTPv1, error) {
 	v := &HTTPv1{h: h}
 	d, err := v.Describe(ctx)

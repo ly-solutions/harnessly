@@ -4,14 +4,12 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/delivery"
 	"github.com/ly-solutions/harnessly/internal/files"
 	"github.com/ly-solutions/harnessly/internal/jsvalue"
-	"github.com/ly-solutions/harnessly/internal/panel"
 )
 
 const agentSession = "pt-ws-1-aaa"
@@ -24,12 +22,19 @@ func panelRig(t *testing.T) *rig {
 
 func (r *rig) ask(body string) answer { return r.do("t", "POST", "/api/cli/panel", body) }
 
-// answerWith makes the page answer every pane command it is sent.
-func (r *rig) answerWith(ok bool, message string) {
+// takeIntents makes an open page apply every intent as it comes.
+func (r *rig) takeIntents() {
 	r.sync.onEvent = func(e *jsvalue.Object) {
-		if e.String("type") == "panel-command" {
-			go r.deps.Panel.Answer(e.String("id"), panel.Result{OK: ok, Message: message})
+		if e.String("type") != "pane-intents" {
+			return
 		}
+		go func() {
+			var ids []string
+			for _, it := range r.deps.Intents.List(e.String("tabId")) {
+				ids = append(ids, it.String("id"))
+			}
+			r.deps.Intents.MarkApplied(e.String("tabId"), ids, "desktop")
+		}()
 	}
 }
 
@@ -61,17 +66,9 @@ func TestCLIPanel(t *testing.T) {
 
 func TestCLIPanelAddressesTheSessionsTab(t *testing.T) {
 	r := panelRig(t)
-	var mu sync.Mutex
-	var published []string
-	r.sync.onEvent = func(e *jsvalue.Object) {
-		mu.Lock()
-		published = append(published, e.String("tabId"))
-		mu.Unlock()
-		go r.deps.Panel.Answer(e.String("id"), panel.Result{OK: true, Message: "ok"})
-	}
-	r.want(r.ask(`{"session":"`+agentSession+`","tabId":"tab-evil","command":{"kind":"status","tabId":"tab-evil"}}`), 200, "*")
-	if len(published) != 1 || published[0] != "tab-1" {
-		t.Fatal(published)
+	r.want(r.ask(`{"session":"`+agentSession+`","tabId":"tab-evil","command":{"kind":"show","tabId":"tab-evil"}}`), 200, "*")
+	if len(r.deps.Intents.List("tab-1")) != 1 || len(r.deps.Intents.List("tab-evil")) != 0 {
+		t.Fatal("the command went to a tab the body names")
 	}
 }
 
@@ -93,18 +90,7 @@ func TestCLIPanelKeepsOpenWithTheConversation(t *testing.T) {
 	}
 	// The page of the conversation applies it at once; the wait is a real one, long enough for a loaded runner.
 	r.deps.PanelWait = 2 * time.Second
-	r.sync.clients = 1
-	r.sync.onEvent = func(e *jsvalue.Object) {
-		if e.String("type") == "pane-intents" {
-			go func() {
-				var ids []string
-				for _, it := range r.deps.Intents.List(e.String("tabId")) {
-					ids = append(ids, it.String("id"))
-				}
-				r.deps.Intents.MarkApplied(e.String("tabId"), ids, "desktop")
-			}()
-		}
-	}
+	r.takeIntents()
 	a = r.ask(`{"session":"` + agentSession + `","command":{"kind":"open","tab":"browser","target":"4400"}}`)
 	if o := a.json(t); o.String("message") != "Вкладка «browser» (localhost:4400): открыто у человека" {
 		t.Fatal(a.body)
@@ -117,59 +103,37 @@ func TestCLIPanelKeepsOpenWithTheConversation(t *testing.T) {
 	}
 }
 
+// HRN-943's store carries hide too: no page listens to the sync socket, so a command sent there reached nobody.
 func TestCLIPanelHideAndStatus(t *testing.T) {
 	r := panelRig(t)
-	r.answerWith(false, "Панель занята")
-	r.want(r.ask(`{"session":"`+agentSession+`","command":{"kind":"hide"}}`), 409, `{"ok":false,"error":"Панель занята"}`)
-	r.sync.onEvent = nil
-	r.sync.clients = 0
-	r.want(r.ask(`{"session":"`+agentSession+`","command":{"kind":"hide"}}`), 200, `{"ok":true,"message":"Страница с этим разговором сейчас не открыта: скрывать нечего"}`)
-
-	r2 := panelRig(t)
-	r2.deps.Intents.Add("tab-1", jsvalue.NewObject("kind", "open", "tab", "task", "target", "PROJ-3004"))
-	a := r2.ask(`{"session":"` + agentSession + `","command":{"kind":"status"}}`)
-	o := a.json(t)
-	if a.status != 200 || o.String("message") != "Страница с этим разговором сейчас не открыта" || !strings.Contains(o.Array("intents")[0].(string), "ждёт") {
-		t.Fatal(a.body)
+	r.want(r.ask(`{"session":"`+agentSession+`","command":{"kind":"status"}}`), 200,
+		`{"ok":true,"message":"Команд панели за сутки не было","intents":["Команд панели за сутки не было"]}`)
+	r.deps.Intents.Add("tab-1", jsvalue.NewObject("kind", "open", "tab", "task", "target", "PROJ-3004"))
+	unseen := r.ask(`{"session":"` + agentSession + `","command":{"kind":"hide"}}`).json(t)
+	if applied, _ := unseen.Get("applied"); applied != false || !strings.Contains(unseen.String("message"), "скрывать нечего") {
+		t.Fatal(unseen)
 	}
-	r3 := panelRig(t)
-	r3.want(r3.ask(`{"session":"`+agentSession+`","command":{"kind":"status"}}`), 200,
-		`{"ok":true,"message":"Страница с этим разговором сейчас не открыта","intents":["Команд панели за сутки не было"]}`)
+	o := r.ask(`{"session":"` + agentSession + `","command":{"kind":"status"}}`).json(t)
+	if m := o.String("message"); !strings.Contains(m, "ждёт") || !strings.Contains(m, "скрыть панель — открытой страницы не нашлось") {
+		t.Fatal(m)
+	}
+	r.deps.PanelWait = 2 * time.Second
+	r.takeIntents()
+	hidden := r.ask(`{"session":"` + agentSession + `","command":{"kind":"hide"}}`).json(t)
+	if applied, _ := hidden.Get("applied"); applied != true || hidden.String("message") != "Панель скрыта" {
+		t.Fatal(hidden)
+	}
 }
 
 func TestCLIPanelRateLimit(t *testing.T) {
 	r := panelRig(t)
-	r.answerWith(true, "ok")
 	last := 0
-	for i := 0; i < 13; i++ {
+	for range 13 {
 		last = r.ask(`{"session":"` + agentSession + `","command":{"kind":"status"}}`).status
 	}
 	if last != 429 {
 		t.Fatal(last)
 	}
-}
-
-func TestPanelResult(t *testing.T) {
-	r := panelRig(t)
-	r.want(r.do("t", "POST", "/api/platform/panel-result", `{"id":"x","ok":true,"message":"x"}`), 403, `{"error":"Forbidden"}`)
-	r.want(r.do("s", "GET", "/api/platform/panel-result", ""), 405, "")
-	r.want(r.do("s", "POST", "/api/platform/panel-result", `{}`, "Content-Type", "text/plain"), 415, "*")
-	r.want(r.do("s", "POST", "/api/platform/panel-result", `{"id":"00000000-0000-4000-8000-000000000000","ok":"yes","message":"x"}`), 400, `{"error":"Некорректный ответ"}`)
-	r.want(r.do("s", "POST", "/api/platform/panel-result", `{"ok":true,"message":"x"}`), 400, "*")
-	r.want(r.do("s", "POST", "/api/platform/panel-result", `{"id":"00000000-0000-4000-8000-000000000000","ok":true,"message":"x"}`), 404, `{"error":"Команда уже выполнена или не найдена"}`)
-
-	r.deps.PanelWait = 2 * time.Second
-	ids := make(chan string, 1)
-	r.sync.onEvent = func(e *jsvalue.Object) { ids <- e.String("id") }
-	done := make(chan answer)
-	go func() { done <- r.ask(`{"session":"` + agentSession + `","command":{"kind":"status"}}`) }()
-	id := <-ids
-	r.want(r.do("s", "POST", "/api/platform/panel-result", `{"id":"`+id+`","ok":true,"message":"Готово\u001b[201~\r"}`), 200, `{"accepted":true}`)
-	got := <-done
-	if got.status != 200 || got.json(t).String("message") != "Готово␛[201~" {
-		t.Fatal(got.body)
-	}
-	r.want(r.do("s", "POST", "/api/platform/panel-result", `{"id":"`+id+`","ok":false,"message":"late"}`), 404, "*")
 }
 
 func TestPaneIntentsRoute(t *testing.T) {

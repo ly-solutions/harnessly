@@ -26,6 +26,7 @@ import (
 	"golang.org/x/text/collate"
 	"golang.org/x/text/language"
 
+	"github.com/ly-solutions/harnessly/internal/agent"
 	"github.com/ly-solutions/harnessly/internal/jscompat"
 	"github.com/ly-solutions/harnessly/internal/jsvalue"
 )
@@ -130,16 +131,8 @@ func (s *Store) now() int64 {
 func (s *Store) refPrefix() string   { return "refs/" + s.Namespace + "/checkpoints/" }
 func (s *Store) savedPrefix() string { return "refs/" + s.Namespace + "/saved/" }
 
-// ValidTabID is the previous runtime's check of a tab id.
-func ValidTabID(id string) bool { return tabIDRe.MatchString(id) }
-
 // ValidID is whether id names a checkpoint.
 func ValidID(id string) bool { return checkpointIDRe.MatchString(id) }
-
-// IsTurnEnd is whether a change of the agent's state ends a turn.
-func IsTurnEnd(prev, next string) bool {
-	return (prev == "busy" || prev == "needs-input") && (next == "ready-for-review" || next == "idle")
-}
 
 // IsSafeRelPath: a relative path with no empty, ".", ".." or ".git" part.
 func IsSafeRelPath(rel string) bool {
@@ -1004,4 +997,22 @@ func (sc *Scope) rewindLocked(id string, hooks Hooks) (RewindResult, error) {
 		"changed", len(result.Changed), "skipped", len(result.Skipped)))
 	_ = sc.trimOldest()
 	return result, nil
+}
+
+// SnapshotTurnEnd snapshots a tab's folder once its agent's turn ended; a failure is logged and never reaches the agent.
+func (s *Store) SnapshotTurnEnd(tabID, cwd string) {
+	if cwd == "" {
+		return
+	}
+	if s.Pool {
+		s.sweepOnce()
+	}
+	sc, err := s.Scope(tabID, cwd)
+	if err != nil {
+		agent.Log("warn", "checkpoint failed", agent.F{K: "tabId", V: tabID}, agent.F{K: "err", V: err.Error()})
+		return
+	}
+	if _, reason := sc.Take(s.now()); reason != "" && reason != Throttled {
+		agent.Log("warn", "checkpoint skipped", agent.F{K: "tabId", V: tabID}, agent.F{K: "reason", V: reason})
+	}
 }

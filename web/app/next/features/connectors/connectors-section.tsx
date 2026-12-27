@@ -3,7 +3,7 @@
 // whose account under it, and words only when something is wrong. Below, the catalog: a card per connector grouped by
 // kind; a card opens its form, drawn from the fields the connector describes, and the machine checks the values
 // against the service before anything is kept.
-import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   CONNECTION_STATE,
   CONNECTOR_KINDS,
@@ -37,6 +37,7 @@ import { useLeavingList } from '@/next/ui/presence';
 import { Delayed, Skeleton } from '@/next/ui/skeleton';
 import '@/next/styles/connections.css';
 import '@/next/styles/connectors.css';
+import { writeClipboard } from '@/next/core/clipboard';
 
 /** A removed row folds for as long as .hx-reveal's transition. */
 const LEAVE_MS = 280;
@@ -462,7 +463,7 @@ const ShownValue = ({ item }: { item: IConnectorShown }) => {
   const [copied, setCopied] = useState(false);
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(item.value);
+      await writeClipboard(item.value);
       setCopied(true);
       window.setTimeout(() => setCopied(false), CHECKED_MS);
     } catch {
@@ -995,12 +996,17 @@ const LegacyTransfer = ({
   const [review, setReview] = useState<readonly IConnectorConn[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [results, setResults] = useState<readonly { id: string; name: string; status: string }[]>([]);
+  // The list as it is now: a change that comes during the batch is seen before the account's turn.
+  const now = useRef(eligible);
+  useEffect(() => {
+    now.current = eligible;
+  }, [eligible]);
   if (!eligible.length && !review && !results.length) return null;
   const transfer = async () => {
     if (!review || busy) return;
     setBusy(true);
     for (const { id, name, secrets } of review) {
-      const current = eligible.find((c) => c.id === id);
+      const current = now.current.find((c) => c.id === id);
       let status = t('next.connectors.hub.bulkChanged');
       if (current && current.name === name && JSON.stringify(current.secrets) === JSON.stringify(secrets)) {
         try {

@@ -793,7 +793,7 @@ func (m *money) scopeLabel(kind, id string) string {
 	return "Организация «" + m.x.org.Name + "»"
 }
 
-// orgKPIs are the twelve KPI of the scope's live sessions; money_per_mr counts the organization's money only.
+// orgKPIs are the KPIs of the scope's live sessions; money_per_mr counts the organization's money only.
 // ?series=team adds them per team of the scope, by name.
 func (s *Service) orgKPIs(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
 	ctx := r.Context()
@@ -820,7 +820,7 @@ func (s *Service) orgKPIs(w http.ResponseWriter, r *http.Request, p *auth.Princi
 		return err
 	}
 	out := KpisResponse{Scope: orgs.ScopeView{Kind: x.sc.Kind, ID: x.sc.ID}, Period: sp.period(), CmpPeriod: cmpSp.period()}
-	ks, err := kSessionsOf(ctx, st, x.loc, ss, true)
+	ks, err := kSessionsOf(ctx, st, "", ss, true)
 	if err != nil {
 		return err
 	}

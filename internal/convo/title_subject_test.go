@@ -153,11 +153,11 @@ func TestTheSettingTurnsAutomaticTitlesOff(t *testing.T) {
 func TestTheNameGivenInCodexIsThePersons(t *testing.T) {
 	r, asks := titledChat(t, func(TitleAsk) string { return "Другое" })
 	name := ""
-	r.rt.d.SessionName = func(c wire.Conversation) string {
+	r.rt.d.SessionName = func(c wire.Conversation) (string, time.Time) {
 		if c.AgentSessionID != "sess-1" {
 			t.Errorf("asked of session %q", c.AgentSessionID)
 		}
-		return name
+		return name, time.Time{}
 	}
 	if err := r.rt.call(context.Background(), r.id, func(c *conv, _ time.Time) {
 		c.rec.Provider, c.rec.AgentSessionID = wire.ProviderCodex, "sess-1"

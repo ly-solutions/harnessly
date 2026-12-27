@@ -809,41 +809,6 @@ func TestASlowLaunchWithItsAgentUpKeepsStarting(t *testing.T) {
 	}
 }
 
-// Legacy's queue file: its messages become the conversation's, legacy-<id>, a day-old one failed{expired}.
-func TestImportLegacyQueue(t *testing.T) {
-	r := newRig(t)
-	file := r.dir + "/prompt-queue.json"
-	now := r.clock.Now().UnixMilli()
-	body := `{"` + r.id + `":[{"id":"a1","text":"first","images":[],"createdAt":` + itoa(now-1000) + `},` +
-		`{"id":"a2","text":"old","images":[],"createdAt":` + itoa(now-25*3600*1000) + `},` +
-		`{"id":"a3","text":"gave up","images":[],"createdAt":` + itoa(now-1000) + `,"status":"failed","reason":"x"},` +
-		`{"id":7,"text":"broken"}]}`
-	if err := writeFile(file, body); err != nil {
-		t.Fatal(err)
-	}
-	queues, err := LegacyQueue(file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	r.user("busy")
-	r.busy()
-	if n := r.rt.Import([]ImportTab{{ID: r.id, Session: "s1", Provider: wire.ProviderClaude, TranscriptPath: r.path}}, queues); n != 1 {
-		t.Fatalf("imported %d", n)
-	}
-	if n := r.rt.Import([]ImportTab{{ID: r.id, Session: "s1", Provider: wire.ProviderClaude, TranscriptPath: r.path}}, queues); n != 0 {
-		t.Fatalf("imported again %d", n)
-	}
-	snap := r.snap()
-	if len(snap.Queue.Items) != 1 || snap.Queue.Items[0] != "legacy-a1" {
-		t.Fatalf("queue: %+v", snap.Queue)
-	}
-	for _, id := range []string{"legacy-a2", "legacy-a3"} {
-		if m := r.message(id); m.State.K != wire.MsgFailed || m.State.Code != wire.MsgFailedExpired {
-			t.Fatalf("%s: %+v", id, m.State)
-		}
-	}
-}
-
 // A Legacy layout tab: Claude's ids from agentState or the older top-level keys, a panel without an agent skipped.
 func TestTabFromLayout(t *testing.T) {
 	tab := jsvalue.NewObject("id", "tab-x1", "sessionName", "ws-1-x1", "name", "fix", "panelType", "claude-code",
@@ -854,8 +819,8 @@ func TestTabFromLayout(t *testing.T) {
 		t.Fatalf("claude tab: %+v %v", got, ok)
 	}
 	codex := jsvalue.NewObject("id", "tab-x2", "panelType", "codex-cli",
-		"agentState", jsvalue.NewObject("providerId", "codex", "sessionId", "s-1", "jsonlPath", "/c.jsonl"))
-	if got, ok := TabFromLayout(codex, "/w", "meta"); !ok || got.TranscriptPath != "/c.jsonl" || got.AgentSessionID != "s-1" {
+		"agentState", jsvalue.NewObject("providerId", "codex", "sessionId", "s-1", "jsonlPath", "/c.jsonl", "summary", "Привет, братан"))
+	if got, ok := TabFromLayout(codex, "/w", "meta"); !ok || got.Title != "" || got.TranscriptPath != "/c.jsonl" || got.AgentSessionID != "s-1" {
 		t.Fatalf("codex tab: %+v", got)
 	}
 	if _, ok := TabFromLayout(jsvalue.NewObject("id", "tab-x3", "panelType", "terminal"), "/w", "meta"); ok {

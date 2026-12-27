@@ -3,7 +3,7 @@
 // the agent made matters, not that it wrote a file). `mrDone` is the block of the chat's merge requests under a
 // finished task; it is off until the person turns it on (Settings → Plugins → Code review). The commits' cards are
 // off too: a commit is the agent's own bookkeeping, shown only when the person turns it on in Settings.
-import { notePrefWrite } from '@/next/core/pref-write';
+import { followStorage, notePrefWrite } from '@/next/core/pref-write';
 import { useSyncExternalStore } from 'react';
 import { OUTPUT_KINDS } from '@/next/protocol/v2';
 
@@ -76,17 +76,18 @@ export const useFeedKinds = (): FeedKinds =>
   useSyncExternalStore(
     (listener) => {
       listeners.add(listener);
-      const onStorage = (event: StorageEvent) => {
-        if (event.key !== KEY) return;
-        current = null;
-        listener();
-      };
-      window.addEventListener('storage', onStorage);
       return () => {
         listeners.delete(listener);
-        window.removeEventListener('storage', onStorage);
       };
     },
     feedKindsSnapshot,
     () => DEFAULT_FEED_KINDS,
   );
+
+followStorage(
+  (key) => key === KEY,
+  () => {
+    current = null;
+    for (const listener of [...listeners]) listener();
+  },
+);

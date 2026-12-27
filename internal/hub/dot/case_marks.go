@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/teambition/rrule-go"
 )
 
 // Time marks of a case (architecture section 2). A case has several; each is one of seven kinds, carries how
@@ -443,157 +445,54 @@ func ParseDuration(raw string) (int64, error) {
 	return int64(d / float64(time.Millisecond)), nil
 }
 
-// rrule is the subset of RFC 5545 a person's plans need: FREQ (DAILY, WEEKLY, MONTHLY, YEARLY), INTERVAL, BYDAY
-// (without ordinals), COUNT, UNTIL.
-type rrule struct {
-	freq     string
-	interval int
-	byDay    []time.Weekday
-	count    int
-	until    time.Time
-}
-
-var rruleDays = map[string]time.Weekday{"MO": time.Monday, "TU": time.Tuesday, "WE": time.Wednesday, "TH": time.Thursday,
-	"FR": time.Friday, "SA": time.Saturday, "SU": time.Sunday}
-
-func parseRRule(raw string) (rrule, error) {
-	r := rrule{interval: 1}
+// parseRRule reads a repeat rule of RFC 5545, by days at the finest: BYHOUR and BYMINUTE are dropped, the time of day is
+// the mark's own.
+func parseRRule(raw string) (*rrule.ROption, error) {
 	raw = strings.TrimPrefix(strings.TrimSpace(strings.ToUpper(raw)), "RRULE:")
 	if raw == "" {
-		return r, fmt.Errorf("у повтора нет правила rrule (например FREQ=WEEKLY;BYDAY=WE)")
+		return nil, fmt.Errorf("у повтора нет правила rrule (например FREQ=WEEKLY;BYDAY=WE)")
 	}
-	for _, part := range strings.Split(raw, ";") {
-		k, v, ok := strings.Cut(part, "=")
-		if !ok {
-			return r, fmt.Errorf("правило повтора %q: часть %q", raw, part)
-		}
-		switch k {
-		case "FREQ":
-			switch v {
-			case "DAILY", "WEEKLY", "MONTHLY", "YEARLY":
-				r.freq = v
-			default:
-				return r, fmt.Errorf("правило повтора: FREQ=%s не поддерживается", v)
-			}
-		case "INTERVAL":
-			n, err := strconv.Atoi(v)
-			if err != nil || n < 1 {
-				return r, fmt.Errorf("правило повтора: INTERVAL=%s", v)
-			}
-			r.interval = n
-		case "BYDAY":
-			for _, d := range strings.Split(v, ",") {
-				wd, ok := rruleDays[strings.TrimLeft(d, "+-0123456789")]
-				if !ok {
-					return r, fmt.Errorf("правило повтора: BYDAY=%s", v)
-				}
-				r.byDay = append(r.byDay, wd)
-			}
-		case "COUNT":
-			n, err := strconv.Atoi(v)
-			if err != nil || n < 1 {
-				return r, fmt.Errorf("правило повтора: COUNT=%s", v)
-			}
-			r.count = n
-		case "UNTIL":
-			for _, layout := range []string{"20060102T150405Z", "20060102"} {
-				if t, err := time.Parse(layout, v); err == nil {
-					r.until = t
-					break
-				}
-			}
-			if r.until.IsZero() {
-				return r, fmt.Errorf("правило повтора: UNTIL=%s", v)
-			}
-		case "WKST", "BYHOUR", "BYMINUTE":
-		default:
-			return r, fmt.Errorf("правило повтора: %s не поддерживается", k)
-		}
+	opt, err := rrule.StrToROption(raw)
+	if err != nil {
+		return nil, fmt.Errorf("правило повтора %q: %w", raw, err)
 	}
-	if r.freq == "" {
-		return r, fmt.Errorf("правило повтора без FREQ")
+	if opt.Freq > rrule.DAILY {
+		return nil, fmt.Errorf("правило повтора: FREQ=%s не поддерживается", opt.Freq)
 	}
-	return r, nil
+	if strings.Contains(raw, "INTERVAL=") && opt.Interval < 1 {
+		return nil, fmt.Errorf("правило повтора: INTERVAL меньше 1")
+	}
+	opt.Byhour, opt.Byminute, opt.Bysecond = nil, nil, nil
+	return opt, nil
 }
 
-// occurrences gives the starts of a recurring mark from its first time in its zone, in order, up to limit and not
-// after horizon; exdates and Until drop occurrences.
-func (m CaseMark) occurrences(horizon time.Time, limit int) []time.Time {
-	r, err := parseRRule(m.RRule)
+// occurrences gives the starts of a recurring mark in its zone from `from` to horizon, in order, up to limit; exdates and
+// Until drop occurrences.
+func (m CaseMark) occurrences(from, horizon time.Time, limit int) []time.Time {
+	opt, err := parseRRule(m.RRule)
 	if err != nil || m.At <= 0 {
 		return nil
 	}
-	loc := markZone(m.TZ)
-	start := time.UnixMilli(m.At).In(loc)
+	opt.Dtstart = time.UnixMilli(m.At).In(markZone(m.TZ)).Truncate(time.Minute)
+	if m.Until > 0 && time.UnixMilli(m.Until).Before(horizon) {
+		horizon = time.UnixMilli(m.Until)
+	}
+	if opt.Until.IsZero() || horizon.Before(opt.Until) {
+		opt.Until = horizon
+	}
+	r, err := rrule.NewRRule(*opt)
+	if err != nil {
+		return nil
+	}
 	skip := map[int64]bool{}
 	for _, x := range m.Exdates {
 		skip[x/60000] = true
 	}
-	until := horizon
-	if m.Until > 0 && time.UnixMilli(m.Until).Before(until) {
-		until = time.UnixMilli(m.Until)
-	}
-	if !r.until.IsZero() && r.until.Before(until) {
-		until = r.until
-	}
 	var out []time.Time
-	n := 0
-	emit := func(t time.Time) bool {
-		if t.Before(start) {
-			return true
-		}
-		if t.After(until) {
-			return false
-		}
-		n++
-		if r.count > 0 && n > r.count {
-			return false
-		}
-		if !skip[t.UnixMilli()/60000] {
+	next := r.Iterator()
+	for t, ok := next(); ok && len(out) < limit; t, ok = next() {
+		if !t.Before(from) && !skip[t.UnixMilli()/60000] {
 			out = append(out, t)
-		}
-		return len(out) < limit
-	}
-	h, mi := start.Hour(), start.Minute()
-	at := func(d time.Time) time.Time {
-		y, mo, dd := d.Date()
-		return time.Date(y, mo, dd, h, mi, 0, 0, loc)
-	}
-	for i := 0; i < 5000; i++ {
-		switch r.freq {
-		case "DAILY":
-			if !emit(at(start.AddDate(0, 0, i*r.interval))) {
-				return out
-			}
-		case "WEEKLY":
-			week := start.AddDate(0, 0, -((int(start.Weekday())+6)%7)+7*i*r.interval)
-			days := r.byDay
-			if len(days) == 0 {
-				days = []time.Weekday{start.Weekday()}
-			}
-			sorted := append([]time.Weekday(nil), days...)
-			sort.Slice(sorted, func(a, b int) bool { return (sorted[a]+6)%7 < (sorted[b]+6)%7 })
-			for _, wd := range sorted {
-				if !emit(at(week.AddDate(0, 0, (int(wd)+6)%7))) {
-					return out
-				}
-			}
-		case "MONTHLY":
-			t := time.Date(start.Year(), start.Month()+time.Month(i*r.interval), start.Day(), h, mi, 0, 0, loc)
-			if t.Day() != start.Day() {
-				continue
-			}
-			if !emit(t) {
-				return out
-			}
-		case "YEARLY":
-			t := time.Date(start.Year()+i*r.interval, start.Month(), start.Day(), h, mi, 0, 0, loc)
-			if t.Day() != start.Day() {
-				continue
-			}
-			if !emit(t) {
-				return out
-			}
 		}
 	}
 	return out
@@ -601,10 +500,8 @@ func (m CaseMark) occurrences(horizon time.Time, limit int) []time.Time {
 
 // NextOccurrence is the first start of a recurring mark at or after now.
 func (m CaseMark) NextOccurrence(now time.Time) (time.Time, bool) {
-	for _, t := range m.occurrences(now.AddDate(3, 0, 0), 400) {
-		if !t.Before(now) {
-			return t, true
-		}
+	if next := m.occurrences(now, now.AddDate(3, 0, 0), 1); len(next) > 0 {
+		return next[0], true
 	}
 	return time.Time{}, false
 }

@@ -12,7 +12,6 @@ import (
 )
 
 // testdata/ts-golden.json holds the previous runtime's answers on generated inputs: its own functions run under node.
-// A TS_GOLDEN environment variable points the test at a larger set made the same way.
 
 type golden struct {
 	Merge []struct {
@@ -52,11 +51,7 @@ type golden struct {
 }
 
 func loadGolden(t *testing.T) golden {
-	path := os.Getenv("TS_GOLDEN")
-	if path == "" {
-		path = "testdata/ts-golden.json"
-	}
-	raw, err := os.ReadFile(path)
+	raw, err := os.ReadFile("testdata/ts-golden.json")
 	if err != nil {
 		t.Fatal(err)
 	}

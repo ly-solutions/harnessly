@@ -41,10 +41,3 @@ export const dictReduce = (state: IDictState, event: TDictEvent): IDictState => 
       return state.phase === DICT.tidying ? DICT_IDLE : state;
   }
 };
-
-/** Is `page` the slide being dictated (or any, for the whole deck)? */
-export const dictatesPage = (state: IDictState, page: string): boolean =>
-  state.target !== null &&
-  state.phase !== DICT.idle &&
-  state.target.kind === 'slide' &&
-  state.target.page === page;

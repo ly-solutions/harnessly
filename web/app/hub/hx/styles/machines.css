@@ -145,59 +145,6 @@
 }
 
 /* Clean 4-column responsive Machines rows (zero horizontal overflow even on compact laptops!) */
-.hb .mt-row.mt-head,
-.hb .mt-row--v2 {
-  display: grid;
-  grid-template-columns: minmax(0, 1.7fr) minmax(160px, 1.1fr) 118px 28px;
-  gap: 12px;
-  align-items: center;
-  padding: 12px 18px;
-}
-.hb .mt-row.mt-head {
-  padding-top: 9px;
-  padding-bottom: 9px;
-}
-.hb .mt-res-col {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  min-width: 0;
-}
-.hb .mt-res-line {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-.hb .mt-res-line .mt-meter {
-  flex: 1;
-  max-width: 96px;
-}
-.hb .mt-meta-col {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 2px;
-  min-width: 0;
-}
-.hb .mt-act-col {
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-}
-@container (max-width: 680px) {
-  .hb .mt-row.mt-head {
-    display: none;
-  }
-  .hb .mt-row--v2 {
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 8px 12px;
-  }
-  .hb .mt-row--v2 > :nth-child(3),
-  .hb .mt-row--v2 > :nth-child(4) {
-    display: none;
-  }
-}
 .hb .md-rename {
   display: flex;
   align-items: center;
@@ -214,23 +161,7 @@
   margin-top: 12px;
 }
 
-/* A server and the seats of its people (machine.seats) */
-.hb .mt-chev {
-  flex: none;
-  color: var(--hx-fg-3);
-  transition: transform 0.25s var(--hx-ease-out);
-}
-.hb .mt-row[aria-expanded='true'] .mt-chev {
-  transform: rotate(90deg);
-}
-.hb .mt-row[data-seat='1'] .mt-name {
-  padding-left: 22px;
-}
-
 /* Only a drawer that renders its own `.dh` header hides the built-in sheet head. */
-.hb .md--dh .hb-sheet__head {
-  display: none;
-}
 .hb .md .hb-sheet__body {
   padding: 18px 22px 24px;
 }
@@ -250,7 +181,6 @@
 .hb .md .md-sec__head .md-sec__t {
   margin: 0;
 }
-.hb .md .md-status,
 .hb .md .md-ext {
   margin-top: 12px;
 }

@@ -2,6 +2,7 @@
 // what happened, so the person sees what was answered and where. Kept in this browser per person (localStorage, as the
 // notices are), the newest first, a short list.
 import { useSyncExternalStore } from 'react';
+import { followStorage } from '@/next/core/pref-write';
 
 export interface IHistoryEntry {
   key: string;
@@ -92,17 +93,18 @@ export const useHistory = (): readonly IHistoryEntry[] =>
   useSyncExternalStore(
     (listener) => {
       listeners.add(listener);
-      const onStorage = (event: StorageEvent) => {
-        if (event.key !== key()) return;
-        list = null;
-        listener();
-      };
-      window.addEventListener('storage', onStorage);
       return () => {
         listeners.delete(listener);
-        window.removeEventListener('storage', onStorage);
       };
     },
     historySnapshot,
     () => NONE,
   );
+
+followStorage(
+  (written) => written === key(),
+  () => {
+    list = null;
+    for (const listener of [...listeners]) listener();
+  },
+);

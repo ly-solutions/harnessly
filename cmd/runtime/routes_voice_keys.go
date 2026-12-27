@@ -17,14 +17,14 @@ import (
 	"github.com/ly-solutions/harnessly/internal/wire"
 )
 
-// The keys of the cloud recognition models, beside the keys of the agents' vendors (Settings → «Модели и ключи»):
+// The keys of the cloud recognition models and live voice providers:
 //
-//	GET    <platform>/voice/keys           {keys: {openai, yandex, yandex-folder: {configured, tail}}, chatgpt: bool}
+//	GET    <platform>/voice/keys           {keys: {openai, gemini, yandex, yandex-folder: {configured, tail}}, chatgpt: bool}
 //	PUT    <platform>/voice/keys/<id>      {key}   the same list after it, or 400 {error}
 //	DELETE <platform>/voice/keys/<id>              the same list after it
 //
 // They are kept as the vendors' keys are (providers.Store: <data>/providers/<id>.key, mode 0600) and never leave the
-// machine but in the request to the provider the person picked as the recognition model.
+// machine but in the request to the provider the person picked.
 
 const voiceKeysPath = "/voice/keys"
 

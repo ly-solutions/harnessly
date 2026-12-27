@@ -5,24 +5,25 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import Router from '@/platform/router';
 import TabStrip, { PACE, type IStripTab, type TPace } from '@/next/features/shell/tab-strip';
+import { useStore } from '@/next/core/store';
+import { machineOrderStore, useActiveMachine } from '@/next/stores/machines';
+import { personKey, useMe } from '@/next/stores/me';
+import { useGptDeniedMachines, useGptTabMachines } from '@/next/features/chatgpt/store';
+import { gptTabKey } from '@/next/features/chatgpt/model';
 import { statusLookOf } from '@/next/features/sidebar/status';
 import { CHAT_STATUS } from '@/next/features/sidebar/types';
 import type { ITabChat } from '@/next/bindings/shell-model';
 import {
   isIdle,
-  isUntouched,
+  tabChatOf,
   raiseIndex,
   rankOf,
-  TAB_PLACE,
   TAB_SWEEP_MS,
-  type ITidyTab,
   type TRank,
 } from '@/next/features/shell/tab-tidy';
-import { draftsStore, emptyDraft } from '@/next/stores/drafts';
 import { t } from '@/next/i18n';
 import { METIS_RU_NAME } from '@/next/ui/metis-mark';
 import { nativeShell, nativeShellNow } from '@/next/lib/native/native';
-import type { ConvId } from '@/next/protocol/v2';
 import { goTo, parseRoute, ROUTE, routePath, useRoute, type TRoute } from '@/next/routes/routes';
 import {
   activeTab,
@@ -77,17 +78,20 @@ const FIXED: Record<
 const chatTabTitle = (chat: ITabChat | undefined, tab: ITab): string =>
   chat?.title || tab.title || t('next.tabs.newChat');
 
-/** The chat a tab is: a chat's address, or a design edited with its chat. */
-export const tabChatOf = (path: string): string | null => {
-  const r = parseRoute(path);
-  if (r.kind === ROUTE.chat) return r.id;
-  if (r.kind === ROUTE.site && r.chat && r.edit) return r.chat;
-  return null;
-};
-
 /** What the strip shows for a tab: its place's icon and name, a chat's status. */
 export const stripTabOf = (tab: ITab, chats: ReadonlyMap<string, ITabChat>): IStripTab => {
   const route = parseRoute(tab.path);
+  if (route.kind === ROUTE.chatgpt) {
+    const chat = chats.get(gptTabKey(route.id, route.machine));
+    const fixed = FIXED[ROUTE.chatgpt];
+    return {
+      id: tab.id,
+      title: chat?.title || tab.title || fixed.title(),
+      icon: fixed.icon,
+      busy: paceOf(chat?.status ?? CHAT_STATUS.none),
+      attention: false,
+    };
+  }
   if (route.kind === ROUTE.chat) {
     const chat = chats.get(route.id);
     const status = chat?.status ?? CHAT_STATUS.none;
@@ -125,24 +129,6 @@ export const stripTabOf = (tab: ITab, chats: ReadonlyMap<string, ITabChat>): ISt
     return { id: tab.id, title: tab.title ?? route.id, icon: 'palette', busy: null, attention: false };
   const fixed = FIXED[route.kind];
   return { id: tab.id, title: fixed.title(), icon: fixed.icon, busy: null, attention: false };
-};
-
-/** What the tidying rules read of a tab (features/shell/tab-tidy). */
-export const tidyTabOf = (tab: ITab, chats: ReadonlyMap<string, ITabChat>): ITidyTab => {
-  const route = parseRoute(tab.path);
-  const base = { id: tab.id, leftAt: tab.leftAt, status: null, empty: false, draft: false, activityAt: null };
-  if (route.kind === ROUTE.home) return { ...base, place: TAB_PLACE.home };
-  if (route.kind !== ROUTE.chat) return { ...base, place: TAB_PLACE.other };
-  const chat = chats.get(route.id);
-  const draft = draftsStore.get(route.id as ConvId);
-  return {
-    ...base,
-    place: TAB_PLACE.chat,
-    status: chat ? chat.status : null,
-    empty: chat?.empty === true,
-    draft: draft !== undefined && !emptyDraft(draft),
-    activityAt: chat?.lastActivityAt ?? null,
-  };
 };
 
 /** The scroll of the screen on view, by scroller. */
@@ -216,11 +202,35 @@ export const useShellTabs = (byId: ReadonlyMap<string, ITabChat>, enabled: boole
   const path = routePath(route);
   const state = useTabs();
   const active = activeTab(state);
+  const me = useMe();
+  const owner = me.k === 'ready' ? personKey(me.me) : null;
+  const fleet = useStore(machineOrderStore);
+  const machine = useActiveMachine();
+  const talks = useMemo(() => {
+    const held = new Set<string>();
+    if (enabled && fleet) {
+      for (const tab of state.tabs) {
+        const r = parseRoute(tab.path);
+        if (r.kind === ROUTE.chatgpt && r.machine && fleet.includes(r.machine)) held.add(r.machine);
+      }
+    }
+    return held;
+  }, [enabled, fleet, state.tabs]);
+  useGptTabMachines(talks);
+  const denied = useGptDeniedMachines();
+  const hidden = useMemo(() => {
+    const ids = new Set<string>();
+    for (const tab of state.tabs) {
+      const r = parseRoute(tab.path);
+      if (r.kind === ROUTE.chatgpt && denied.has(r.machine ?? machine ?? '')) ids.add(tab.id);
+    }
+    return ids;
+  }, [denied, machine, state.tabs]);
 
   // Once: the kept tabs come back for this address; a bare `/` returns to the tab the person was in.
   useLayoutEffect(() => {
     const search = new URLSearchParams(window.location.search);
-    const go = startTabs(routePath(parseRoute(Router.asPath)), enabled && !search.has('c'));
+    const go = startTabs(routePath(parseRoute(Router.asPath)), enabled && !search.has('c'), owner);
     if (go) goTo(parseRoute(go), { replace: true });
     const flush = () => tabsStore.flush();
     window.addEventListener('pagehide', flush);
@@ -229,17 +239,28 @@ export const useShellTabs = (byId: ReadonlyMap<string, ITabChat>, enabled: boole
       window.removeEventListener('pagehide', flush);
       document.removeEventListener('click', onClickCapture, true);
     };
-    // The start is the page's first address only.
+    // The first address for this owner only.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [owner]);
 
   // The address moved (the sidebar, a link, Back): the active tab goes with it. A switch has moved the active tab
   // first, so its own address arriving changes nothing. The address is read as it is now: the start may have moved it.
   useEffect(() => {
     const next = parseRoute(Router.asPath);
+    // Bind legacy links to the first machine that displays them. Otherwise a later switch silently
+    // opens the namesake chat on the newly active machine, carrying the previous tab's title.
+    if (next.kind === ROUTE.chatgpt && !next.machine && machine) {
+      const bound = { ...next, machine };
+      const now = tabsSnapshot();
+      const here = activeTab(now);
+      if (here.path === routePath(next) && now.tabs.some((tab) => tab.path === routePath(bound)))
+        tabsStore.close(here.id);
+      goTo(bound, { replace: true });
+      return;
+    }
     // Links from a chat can go directly to a Settings subsection, outside the shell's menu handlers.
     tabsStore.navigate(routePath(next), enabled && next.kind === ROUTE.settings);
-  }, [path, enabled]);
+  }, [path, enabled, machine]);
 
   // The scroll comes back when a tab is switched to.
   const restoring = useRef<(() => void) | null>(null);
@@ -366,23 +387,29 @@ export const useShellTabs = (byId: ReadonlyMap<string, ITabChat>, enabled: boole
     return () => document.removeEventListener('keydown', onKey);
   }, [enabled, switchTo, newTab, close]);
 
-  // A chat's tab keeps its last title, to draw it before the list comes after a reload.
+  // Cache a title when the local list learns it. Reapplying an unchanged list on every storage event
+  // would bounce a stale title back to a second window that already saw the rename.
+  const knownTitles = useRef(new Map<string, string>());
   useEffect(() => {
-    for (const tab of state.tabs) {
+    const next = new Map<string, string>();
+    // Navigation above may already have reused a tab for a different address since this render.
+    for (const tab of tabsSnapshot().tabs) {
+      if (hidden.has(tab.id)) {
+        if (tab.title) tabsStore.patch(tab.id, { title: null });
+        continue;
+      }
       const conv = tabChatOf(tab.path);
-      const title = conv === null ? undefined : byId.get(conv)?.title;
-      if (title && title !== tab.title) tabsStore.patch(tab.id, { title });
+      if (conv === null) continue;
+      const title = byId.get(conv)?.title;
+      if (!title) continue;
+      const key = `${tab.id}/${conv}`;
+      next.set(key, title);
+      if (title !== tab.title && knownTitles.current.get(key) !== title) tabsStore.patch(tab.id, { title });
     }
-  }, [byId, state.tabs]);
+    knownTitles.current = next;
+  }, [byId, state.tabs, hidden]);
 
-  // Tidying (features/shell/tab-tidy). The chats are read through a ref: the sweep and the leave are not redone
-  // at each status change.
-  const chatsRef = useRef(byId);
-  useLayoutEffect(() => {
-    chatsRef.current = byId;
-  }, [byId]);
-
-  // A tab the person leaves remembers when; one nothing was done in goes.
+  // Only an unused start page is disposable. Chat tabs stay until explicitly closed.
   const wasActive = useRef(active.id);
   useEffect(() => {
     if (!enabled) return;
@@ -393,12 +420,12 @@ export const useShellTabs = (byId: ReadonlyMap<string, ITabChat>, enabled: boole
     const left = tabsSnapshot().tabs.find((tab) => tab.id === prev);
     if (!left) return;
     // A trip to Settings keeps the starting tab, even before the first message is sent.
-    if (parseRoute(active.path).kind !== ROUTE.settings && isUntouched(tidyTabOf(left, chatsRef.current))) {
+    if (parseRoute(active.path).kind !== ROUTE.settings && parseRoute(left.path).kind === ROUTE.home) {
       tabsStore.close(prev);
     } else tabsStore.patch(prev, { leftAt: Date.now() });
   }, [active.id, active.path, enabled]);
 
-  // Tabs left alone for long, with nothing in them for the person, go.
+  // The idle timeout applies only to pages without a chat.
   useEffect(() => {
     if (!enabled) return;
     const sweep = () => {
@@ -407,7 +434,7 @@ export const useShellTabs = (byId: ReadonlyMap<string, ITabChat>, enabled: boole
       for (const tab of snapshot.tabs) {
         if (tab.id === snapshot.active) continue;
         if (tab.leftAt === null) tabsStore.patch(tab.id, { leftAt: now });
-        else if (isIdle(tidyTabOf(tab, chatsRef.current), now)) tabsStore.close(tab.id);
+        else if (isIdle(tab, now)) tabsStore.close(tab.id);
       }
     };
     sweep();
@@ -422,9 +449,11 @@ export const useShellTabs = (byId: ReadonlyMap<string, ITabChat>, enabled: boole
     const ranks = new Map<string, TRank>();
     const known = new Map<string, TRank>();
     for (const tab of state.tabs) {
-      const tidy = tidyTabOf(tab, byId);
-      ranks.set(tab.id, rankOf(tidy.status));
-      if (tidy.status !== null) known.set(tab.id, rankOf(tidy.status));
+      const route = parseRoute(tab.path);
+      const status = route.kind === ROUTE.chat ? byId.get(route.id)?.status : null;
+      const rank = rankOf(status ?? null);
+      ranks.set(tab.id, rank);
+      if (status != null) known.set(tab.id, rank);
     }
     const were = ranksWere.current;
     ranksWere.current = known;
@@ -437,7 +466,10 @@ export const useShellTabs = (byId: ReadonlyMap<string, ITabChat>, enabled: boole
     }
   }, [byId, state.tabs, state.active, enabled]);
 
-  const shown = useMemo(() => state.tabs.map((tab) => stripTabOf(tab, byId)), [state.tabs, byId]);
+  const shown = useMemo(
+    () => state.tabs.map((tab) => stripTabOf(hidden.has(tab.id) ? { ...tab, title: null } : tab, byId)),
+    [state.tabs, byId, hidden],
+  );
 
   return {
     strip: enabled ? (

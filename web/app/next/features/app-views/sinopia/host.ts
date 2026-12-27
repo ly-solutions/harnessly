@@ -82,9 +82,9 @@ export const connectSinopia = (where: ISinopiaWhere, document = ''): IBuiltinHl 
         if (conversation === null) noChat();
         else sendMessage(machine, { conversationId: conversation, text });
       },
-      pageTools: (tools) => offer()?.tools(tools) ?? noChat(),
+      pageTools: (tools) => (offer() ?? noChat()).tools(tools),
       pageToolResult: (id, answer) => made?.result(id, answer),
-      publish: (data) => offer()?.publish(data) ?? noChat(),
+      publish: (data) => (offer() ?? noChat()).publish(data),
     },
     onDispose: () => made?.drop(),
   });

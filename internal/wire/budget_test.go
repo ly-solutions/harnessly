@@ -245,3 +245,31 @@ func TestConvSnapshotKeepsAnOlderPromptWithoutInlinePictures(t *testing.T) {
 	}
 	t.Fatal("the older turn lost the message that opened it")
 }
+
+func TestDataSaverSnapshotIsPageable(t *testing.T) {
+	s := huge()
+	// A realistic in-budget transcript. The ordinary frame can already fit all the logs.
+	for i := range s.Entries {
+		if s.Entries[i].Output != nil {
+			s.Entries[i].Output.Text = strings.Repeat("x", 128)
+		} else if s.Entries[i].T == EntrySay {
+			s.Entries[i].MD = "done"
+		}
+	}
+	compact := compactSnapshot(s)
+	if len(compact.Turns) != 8 || compact.BeforeTurnID == nil || *compact.BeforeTurnID != s.Turns[25].ID {
+		t.Fatalf("wrong page boundary: %d turns, before %v", len(compact.Turns), compact.BeforeTurnID)
+	}
+	if len(s.Turns) != 33 || len(s.Entries) != 33*2+3*120 || len(compact.Entries) != 8*2+120 {
+		t.Fatalf("unexpected page sizes: %d/%d entries", len(s.Entries), len(compact.Entries))
+	}
+	bytes := func(page ConvSnapshot) int {
+		page = FitConv(page)
+		return frameSize(t, SnapshotFrame{Ch: ConvChannel("tab-huge"), Mode: SnapshotReplace, Conv: &page})
+	}
+	normal, reduced := bytes(s), bytes(compact)
+	t.Logf("first frame: regular %d bytes, saver %d bytes", normal, reduced)
+	if reduced >= normal {
+		t.Fatal("data saver did not reduce the first frame")
+	}
+}

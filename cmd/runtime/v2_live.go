@@ -5,9 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/ly-solutions/harnessly/internal/apps"
-	"github.com/ly-solutions/harnessly/internal/fileplace"
-	"github.com/ly-solutions/harnessly/internal/history"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -16,6 +13,10 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/ly-solutions/harnessly/internal/apps"
+	"github.com/ly-solutions/harnessly/internal/fileplace"
+	"github.com/ly-solutions/harnessly/internal/history"
 
 	"github.com/ly-solutions/harnessly/internal/agent"
 	"github.com/ly-solutions/harnessly/internal/agentbrowser"
@@ -153,6 +154,8 @@ func newV2Live(d deps, c *core) *v2Live {
 	features = append(features, wire.FeatureDrafts)
 	// The queue's messages can be put in another order (queue.move).
 	features = append(features, wire.FeatureQueueMove)
+	// A prompt from Harnessly Desktop names its device aside (send.desktop), and the chat's hooks tell the agent.
+	features = append(features, wire.FeatureDesktopOrigin)
 	// A chat's terminal can be stopped (terminal.stop), and idle ones stop by themselves (runtime-settings): tmux's.
 	if c.cfg.Tmux != nil {
 		features = append(features, wire.FeatureTerminalStop)
@@ -162,6 +165,9 @@ func newV2Live(d deps, c *core) *v2Live {
 	// A conversation can be forked, merged back and handed to another agent: the agents are started here.
 	if c.launcher != nil && c.agents != nil {
 		features = append(features, wire.FeatureFork, wire.FeatureHandoff)
+		if c.cfg.Tmux != nil {
+			features = append(features, wire.FeatureModelSwitch)
+		}
 	}
 	// A chat held on its usage limit goes on at the reset, and one a restart cut short goes on (runtime-settings).
 	features = append(features, wire.FeatureAutoContinue)
@@ -257,11 +263,13 @@ func newV2Live(d deps, c *core) *v2Live {
 	summarizer.models = v.machine.modelsOf
 	summarizer.plan = plan
 	small := newV2Small(plan, v.machine.modelsOf)
+	small.hintsRunner = bgRunnerFor(d)
+	small.spare = planSpare(c.limits.Read, profileCacheFor(d.DataDir).Read)
 	var noticesRT atomic.Pointer[convo.Runtime]
 	notices := newChatNotices(c, &noticesRT)
 	var projects atomic.Pointer[projectsFeed]
-	v.rt = convo.New(convo.Deps{PersonOf: design.PersonIn, ProjectsChanged: func(list []wire.Project) { projects.Load().changed(); memoryProjects(list) }, Notify: notices.notice, Moves: moveStore, Index: index, Digest: digest, ExportDir: filepath.Join(d.DataDir, "v2", "chat-exports"), AgentSession: ses.Find, SessionAccount: noteSessionAccount(d.DataDir, v.profiles), MachineID: v2Machine, Publisher: publisher, Machine: v.tm, Launcher: v.starter, Input: inputsOf(c), Handoffs: handoffs,
-		Uploads: v2Uploads{up: uploads, hub: hubUploads}, Refs: v2Refs{v}, Store: convo.NewStore(filepath.Join(d.DataDir, "v2")), Log: v2Log{}, Limits: wire.DefaultLimits, Models: v.machine.modelsOf, Background: v2Background{reader: c.bg, flows: &workflows.Reader{}}, Meta: &sessionmeta.Reader{Index: c.transcripts}, Transcripts: c.transcripts, Shots: &shots.Reader{Index: c.transcripts}, PictureRoots: []string{shots.ScratchRoot(), uploadsDir(d), uploads.Dir, imagesDir(d), mediaDir(d), codexImagesDir(d), antigravityBrainDir(d)}, Titler: small.Title, AutoTitles: func() bool { return runtimeSettings.RuntimeSettings().AutoTitles != wire.Off }, SessionName: codexSessionName(d.Home), Spare: planSpare(c.limits.Read, profileCacheFor(d.DataDir).Read), NextPrompt: func() wire.NextPromptMode { return runtimeSettings.RuntimeSettings().NextPrompt }, Suggester: small.Suggest, Secret: looksSecret, Summarizer: turnSummarizer(d.DataDir, summarizer.Summarize), SummaryModel: func() *wire.NoticeSummaryModel { return runtimeSettings.RuntimeSettings().NoticeSummary }, Closer: v2Closer{v}, DefaultCwd: d.WorkspaceRoot, FolderGone: folderGone,
+	v.rt = convo.New(convo.Deps{DesktopMark: desktopMarker(d.DataDir), PersonOf: design.PersonIn, ProjectsChanged: func(list []wire.Project) { projects.Load().changed(); memoryProjects(list) }, Notify: notices.notice, Moves: moveStore, Index: index, Digest: digest, ExportDir: filepath.Join(d.DataDir, "v2", "chat-exports"), AgentSession: ses.Find, SessionAccount: noteSessionAccount(d.DataDir, v.profiles), MachineID: v2Machine, Publisher: publisher, Machine: v.tm, Launcher: v.starter, Input: inputsOf(c), Handoffs: handoffs,
+		Uploads: v2Uploads{up: uploads, hub: hubUploads}, Refs: v2Refs{v}, Store: convo.NewStore(filepath.Join(d.DataDir, "v2")), Log: v2Log{}, Limits: wire.DefaultLimits, Models: v.machine.modelsOf, Background: v2Background{reader: c.bg, flows: &workflows.Reader{}}, Meta: &sessionmeta.Reader{Index: c.transcripts}, Transcripts: c.transcripts, Shots: &shots.Reader{Index: c.transcripts}, PictureRoots: []string{shots.ScratchRoot(), uploadsDir(d), uploads.Dir, imagesDir(d), mediaDir(d), codexImagesDir(d), antigravityBrainDir(d)}, Titler: small.Title, AutoTitles: func() bool { return runtimeSettings.RuntimeSettings().AutoTitles != wire.Off }, SessionName: codexSessionName(d.Home), Spare: small.spare, NextPrompt: func() wire.NextPromptMode { return runtimeSettings.RuntimeSettings().NextPrompt }, Suggester: small.Suggest, Secret: looksSecret, Summarizer: turnSummarizer(d.DataDir, summarizer.Summarize), SummaryModel: func() *wire.NoticeSummaryModel { return runtimeSettings.RuntimeSettings().NoticeSummary }, Closer: v2Closer{v}, DefaultCwd: d.WorkspaceRoot, FolderGone: folderGone,
 		Terminals: terminals, IdleStop: func() time.Duration { return runtimeSettings.RuntimeSettings().IdleStop.After() },
 		IdleFloor: idleFloor, MemoryShort: memoryShort, PressureStop: pressureFloor, LegacyLife: !sessionOwnerOn(os.Getenv),
 		TerminalOff: chatGuard.Off,
@@ -539,7 +547,7 @@ func (c *core) v2Models(p wire.Provider) []wire.AgentModel {
 }
 
 // v2Catalog is where the model list of a provider came from on this machine: the CLI's cache or the built-in list, with
-// the reasons for a fallback (the same facts GET /api/launch-options carries). GitHub #124.
+// the reasons for a fallback (GitHub #124).
 func (c *core) v2Catalog(p wire.Provider) *wire.ModelCatalog {
 	if c.agents == nil {
 		return nil
@@ -736,7 +744,9 @@ func (v *v2Live) importTabs() int {
 		all := svc.Queue().All()
 		for _, t := range fresh {
 			for _, it := range all[t.ID] {
-				queues[t.ID] = append(queues[t.ID], outbox.LegacyItem{ID: it.ID, Text: it.Text, Images: it.Images, CreatedAt: it.CreatedAt})
+				// A message delivery gave up on stays failed, and a retried one lives from its retry.
+				queues[t.ID] = append(queues[t.ID], outbox.LegacyItem{ID: it.ID, Text: it.Text, Images: it.Images,
+					CreatedAt: max(it.CreatedAt, it.RetriedAt), Failed: it.Status == prompts.StatusFailed})
 			}
 		}
 	}
@@ -770,9 +780,15 @@ func (v *v2Live) nothingToTakeOver(t convo.ImportTab, queues map[string][]outbox
 
 // importProjects puts the conversations Legacy's organizer has in a project into that project, once each.
 func (v *v2Live) importProjects() {
-	file := serviceConfig(v.d).OrganizerFile
+	file := os.Getenv("RUNTIME_ORGANIZER_FILE")
 	if file == "" {
-		return
+		if !v.d.Standalone {
+			return
+		}
+		file = "organizer.json"
+	}
+	if !filepath.IsAbs(file) {
+		file = filepath.Join(v.d.DataDir, file)
 	}
 	projects, assign, err := convo.LegacyOrganizer(file)
 	if err != nil {
@@ -1082,8 +1098,9 @@ func permissionInput(tool *string, input any) any {
 
 // v2Launcher starts and resumes the agents of v2 conversations through the core's starter.
 type v2Launcher struct {
-	v        *v2Live
-	starting atomic.Int32
+	v         *v2Live
+	starting  atomic.Int32
+	preparing sync.Map // original session → *stagedProvider
 	// promptFiles are the instruction files a launch in a folder takes, set by the one who creates the conversation
 	// (the design library's) for the folder it is made in; Launch takes them.
 	promptFiles sync.Map // cwd → []string

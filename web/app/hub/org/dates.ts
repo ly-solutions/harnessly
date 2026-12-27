@@ -22,8 +22,5 @@ export const rangeLabel = (from: string, to: string): string => {
   return `${dayOfMonth(from)} ${monthShort(from)} – ${dayOfMonth(to)} ${monthShort(to)}`;
 };
 
-/** The week strip's short label: «19–25», «31–6». */
-export const weekShort = (from: string, to: string): string => `${dayOfMonth(from)}–${dayOfMonth(to)}`;
-
 /** The current month as a word: «ноябрь». */
 export const monthWord = (): string => new Date().toLocaleDateString('ru-RU', { month: 'long' });

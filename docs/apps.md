@@ -670,7 +670,8 @@ catalog made wider, on the same machinery (a package as a gzip tar with its SHA-
   machine checks the package: the strict check (a warning is an error), a `LICENSE` file, and no native binary (ELF, Mach-O,
   PE) in a package that is not trusted. A script with the execute bit is text and passes.
 - An app that asks for the whole network (`network` with `*`) is stored as `pending` and is not listed until a person at the
-  platform approves it (`POST <platform>/apps/public/review`, the machine agent's relay only). Everything else is listed at once:
+  platform the machine is linked to approves it: the approval comes with the platform's list. A machine without such a
+  platform has nobody to approve it, so the app stays `pending` there. Everything else is listed at once:
   the checks are the machine's, and the author answers for the rest.
 - **The trusted tier is in no catalog**, team or public: `public publish` refuses it, the list never shows one, and a snapshot
   that carries one is applied without it.

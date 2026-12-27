@@ -203,10 +203,6 @@
 .hx-mg-meter[data-tone='stop'] .hx-mg-meter__fill {
   fill: var(--hx-danger);
 }
-.hx-mg-meter__hatch {
-  fill: var(--hx-accent);
-  opacity: 0.35;
-}
 .hx-mg-meter__warn {
   fill: var(--hx-warn, oklch(0.7 0.15 70));
 }
@@ -228,9 +224,6 @@
   margin-right: 6px;
   border-radius: 2px;
   background: var(--hx-accent);
-}
-.hx-mg-legend li[data-k='pace']::before {
-  opacity: 0.4;
 }
 .hx-mg-legend li[data-k='warn']::before {
   width: 2px;
@@ -311,65 +304,6 @@
   border-top: 1px solid var(--hx-border);
   font-size: var(--hx-text-sm);
 }
-.hx-mg-ask {
-  position: relative;
-  margin-top: 8px;
-}
-.hx-mg-ask__panel {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-top: 10px;
-  padding: 12px;
-  border: 1px solid var(--hx-border);
-  border-radius: var(--hx-radius-md);
-  background: var(--hx-bg-raised);
-  transform-origin: top left;
-  animation: hx-mg-in var(--hx-dur-sm) var(--hx-ease-out);
-}
-.hx-mg-ask__panel[data-state='closing'] {
-  animation: hx-mg-out 160ms ease-in forwards;
-}
-.hx-mg-ask__label {
-  color: var(--hx-fg-2);
-  font-size: var(--hx-text-xs);
-}
-.hx-mg-ask__text {
-  resize: vertical;
-  padding: 8px 10px;
-  border: 1px solid var(--hx-border-strong);
-  border-radius: var(--hx-radius-sm);
-  background: transparent;
-  color: var(--hx-fg-1);
-  font: inherit;
-  font-size: var(--hx-text-sm);
-}
-.hx-mg-ask__err {
-  margin: 0;
-  color: var(--hx-danger);
-  font-size: var(--hx-text-xs);
-}
-.hx-mg-ask__row {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-}
-@keyframes hx-mg-in {
-  from {
-    opacity: 0;
-    transform: translateY(-4px) scale(0.98);
-  }
-}
-@keyframes hx-mg-out {
-  to {
-    opacity: 0;
-    transform: translateY(-4px) scale(0.98);
-  }
-}
-.hx-nav__kid-out {
-  margin-left: auto;
-  color: var(--hx-fg-3);
-}
 @media (max-width: 720px) {
   .hx-mg-tabs {
     padding: 0 var(--hx-space-4, 16px);
@@ -383,10 +317,5 @@
   }
   .hx-mg-cols {
     grid-template-columns: minmax(0, 1fr);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .hx-mg-ask__panel {
-    animation-duration: 1ms;
   }
 }

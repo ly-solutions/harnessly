@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { fetchLog, type ILogEntry } from '@/next/features/designly/access/api';
 import { fetchResourceLog, type TResourceKind } from '@/next/features/designly/access/resource-api';
 import { Skeleton, useDelayed } from '@/next/ui/skeleton';
-import { t } from '@/next/i18n';
+import { locale, t } from '@/next/i18n';
 
 const LINES = new Set([
   'create',
@@ -65,7 +65,7 @@ const NO_NAMES: ILogNames = {};
 // One formatter for every line: toLocaleString builds a new one per call, and a hundred lines took a frame and more.
 let stamp: Intl.DateTimeFormat | null = null;
 const when = (iso: string): string => {
-  stamp ??= new Intl.DateTimeFormat(undefined, {
+  stamp ??= new Intl.DateTimeFormat(locale(), {
     day: '2-digit',
     month: '2-digit',
     hour: '2-digit',

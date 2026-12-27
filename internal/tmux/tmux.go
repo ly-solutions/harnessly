@@ -273,23 +273,6 @@ func (t *Tmux) NewSessionName() string {
 
 var tabIDRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
-// PaneShellName is the session of a conversation's right-panel shell, `<prefix>shell-<tabID>`, under the legacy prefix
-// when legacy is set; false for a tab id that cannot be part of a name. It does not have the workspace form, so the
-// layout never adopts it as a tab.
-func (t *Tmux) PaneShellName(tabID string, legacy bool) (string, bool) {
-	if !tabIDRe.MatchString(tabID) {
-		return "", false
-	}
-	prefix := t.cfg.Prefix
-	if legacy {
-		if t.cfg.LegacyPrefix == "" {
-			return "", false
-		}
-		prefix = t.cfg.LegacyPrefix
-	}
-	return prefix + "shell-" + tabID, true
-}
-
 // OwnShellPrefix is what the sessions of a v2 conversation's own terminals begin with: `<prefix>v2t-<convID>-`.
 func (t *Tmux) OwnShellPrefix(convID string) string { return t.cfg.Prefix + "v2t-" + convID + "-" }
 

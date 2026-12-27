@@ -39,22 +39,6 @@ func newCodexInput(dataDir, flag string) *codexInput {
 	return c
 }
 
-// codexInputOf is the channel the core's conversations take, nil when the core starts no agents or the flag is off.
-func codexInputOf(c *core) convo.Input {
-	if c == nil || c.agents == nil {
-		return nil
-	}
-	return c.agents.codexInput.input()
-}
-
-// input is the channel as the conversations take it: nil when it is off.
-func (c *codexInput) input() convo.Input {
-	if c == nil {
-		return nil
-	}
-	return c
-}
-
 // socket is where a new chat's app-server is to listen; "" when the machine's Codex has no app-server this runtime
 // knows, and the chat starts as ever.
 func (c *codexInput) socket(conv string) string {

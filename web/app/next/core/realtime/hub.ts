@@ -4,6 +4,7 @@
 import { useEffect } from 'react';
 import { pageClock } from '@/next/core/clock';
 import { deviceId } from '@/next/core/device';
+import { savingData } from '@/next/core/net/data-saver';
 import { getPage } from '@/next/core/net/http';
 import { machineApi } from '@/next/core/net/machine';
 import { storeSink } from '@/next/core/realtime/apply';
@@ -19,6 +20,7 @@ import {
 } from '@/next/core/realtime/client';
 import { batch } from '@/next/core/store';
 import { holdConversation } from '@/next/stores/cache';
+import { cancelCentralChatRead } from '@/next/stores/central';
 import { onReconnectNow } from '@/next/stores/connection';
 import { dropConversationData, ensureFeed, reloadStore, startEmptyFeed } from '@/next/stores/conversation';
 import { activeMachineStore, homeMachineStore } from '@/next/stores/machines';
@@ -83,7 +85,11 @@ class Hub {
       app: APP,
       sink: this.o.sink ?? storeSink,
       clock,
-      socket: this.o.socket ?? ((url) => new WebSocket(url) as unknown as SocketLike),
+      // Sample at each connect, including reconnects. A setting change need not drop a working socket.
+      socket: (url) => {
+        const target = savingData() ? url + '&saveData=1' : url;
+        return this.o.socket ? this.o.socket(target) : (new WebSocket(target) as unknown as SocketLike);
+      },
       env: this.o.env ?? browserEnv,
       random: this.o.random,
       probe: () => (this.o.probe ?? probeMachine)(m),
@@ -177,6 +183,7 @@ class Hub {
   reloadConversation(m: MachineId, conv: ConvId): void {
     const ch = `conv:${conv}` as Channel;
     batch(() => {
+      cancelCentralChatRead(conv);
       forgetResume(m, ch);
       dropConversationData(conv);
       ensureFeed(conv, m);

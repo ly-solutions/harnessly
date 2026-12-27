@@ -12,9 +12,8 @@ import (
 	"github.com/ly-solutions/harnessly/internal/jsvalue"
 )
 
-// The golden file is what the previous runtime's parser answered on the corpus (testdata/codex/gen), ids aside: see
-// claude_test.go. The extra run below (CODEX_GOLDEN) carries the old counter's ids and cannot pass until regenerated. CODEX_GOLDEN and
-// CODEX_GOLDEN_DIR run another such file (gen.mjs mass) over its own folder.
+// The golden file is what the previous runtime's parser answered on the corpus (testdata/codex/corpus), ids aside:
+// see claude_test.go.
 
 type codexStep struct {
 	Op   string `json:"op"`
@@ -70,7 +69,7 @@ func incrementalJSON(r Incremental) string {
 	return stringify(jsvalue.NewObject("newEntries", arr, "newOffset", r.NewOffset, "pendingBuffer", r.PendingBuffer))
 }
 
-// jsLength is a result's length as JavaScript counts it, which decides whether gen.mjs kept it or its digest.
+// jsLength is a result's length as JavaScript counts it, which decides whether the recording kept it or its digest.
 func jsLength(s string) int {
 	n := 0
 	for _, r := range s {
@@ -236,12 +235,4 @@ func clip(s string) string {
 
 func TestCodexGolden(t *testing.T) {
 	checkCodexGolden(t, filepath.Join("testdata", "codex", "golden.json"), filepath.Join("testdata", "codex", "corpus"))
-}
-
-func TestCodexGoldenExtra(t *testing.T) {
-	path, dir := os.Getenv("CODEX_GOLDEN"), os.Getenv("CODEX_GOLDEN_DIR")
-	if path == "" || dir == "" {
-		t.Skip("CODEX_GOLDEN and CODEX_GOLDEN_DIR unset")
-	}
-	checkCodexGolden(t, path, dir)
 }

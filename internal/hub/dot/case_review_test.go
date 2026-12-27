@@ -233,7 +233,7 @@ func TestV14EndingTimeMarkCannotGuessOrCreate(t *testing.T) {
 		t.Helper()
 		it.Status = "done"
 		it.Kind = "deadline"
-		err := s.applyMarkItem(ctx, run, c.ID, it, "event", "demo", *now)
+		err := s.applyBoundMarkItem(ctx, run, c.ID, it, "event", "demo", *now, nil)
 		if (err == nil) != want {
 			t.Fatalf("mark %+v: %v", it, err)
 		}

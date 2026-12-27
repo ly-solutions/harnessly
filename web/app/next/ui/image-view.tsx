@@ -4,6 +4,7 @@
 // is fitted). The picture zooms: Ctrl/⌘ + wheel or a trackpad pinch, two fingers, a double click or tap, the «− NN% +»
 // buttons and the keys + − 0; a drag (or two fingers on a trackpad) pans it (ui/use-image-zoom.ts). In the editor the
 // stage zooms whole, the picture with its marks, and a drawing tool keeps one finger for drawing.
+import { useImageRetry } from '@/next/ui/use-image-retry';
 import { KEY_SCOPE } from '@/next/features/keys/commands';
 import { useKeys } from '@/next/features/keys/use-keys';
 import {
@@ -124,6 +125,7 @@ const ImageView = ({ item, onClose, position, onStep, edit }: IImageViewProps) =
   const container = usePortalContainer();
   const ref = useRef<HTMLDivElement>(null);
   const imgRef = useRef<HTMLImageElement>(null);
+  const image = useImageRetry(value?.src ?? null);
   const open = item !== null;
   const stageRef = useRef<HTMLDivElement>(null);
   const locked = edit?.locked === true;
@@ -209,7 +211,8 @@ const ImageView = ({ item, onClose, position, onStep, edit }: IImageViewProps) =
   const picture = (
     <img
       ref={imgRef}
-      key={value.src}
+      key={value.src + image.round}
+      onError={image.fail}
       draggable={false}
       className="hx-imgview__img"
       src={value.src}
@@ -239,7 +242,11 @@ const ImageView = ({ item, onClose, position, onStep, edit }: IImageViewProps) =
       onPointerUp={onUp}
       onPointerCancel={() => (start.current = null)}
     >
-      {edit ? (
+      {image.broken ? (
+        <button type="button" className="hx-btn hx-imgview__keep" onClick={image.retry}>
+          {t('next.load.picture')}
+        </button>
+      ) : edit ? (
         <div className="hx-imgview__wrap">
           <div
             ref={stageRef}

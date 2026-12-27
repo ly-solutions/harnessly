@@ -3,7 +3,8 @@ package watchspec
 import (
 	"encoding/json"
 	"fmt"
-	"sort"
+	"maps"
+	"slices"
 	"strings"
 )
 
@@ -164,11 +165,7 @@ var BuiltinCards = []ConnectionCard{
 func EventsReference(cards []ConnectionCard) string {
 	var b strings.Builder
 	b.WriteString("# Справочник событий шины\n\nСобран из карточек подключений (`harnessly dot card list`). Ключи селектора: ")
-	keys := make([]string, 0, len(KeyNames))
-	for k := range KeyNames {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
+	keys := slices.Sorted(maps.Keys(KeyNames))
 	for i, k := range keys {
 		if i > 0 {
 			b.WriteString(", ")
@@ -203,11 +200,7 @@ func EventsReference(cards []ConnectionCard) string {
 				b.WriteString(". Ключи: " + strings.Join(e.Keys, ", "))
 			}
 			if len(e.Facts) > 0 {
-				fk := make([]string, 0, len(e.Facts))
-				for k := range e.Facts {
-					fk = append(fk, k)
-				}
-				sort.Strings(fk)
+				fk := slices.Sorted(maps.Keys(e.Facts))
 				parts := make([]string, len(fk))
 				for i, k := range fk {
 					parts[i] = "`facts." + k + "` " + e.Facts[k]

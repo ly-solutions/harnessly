@@ -3,6 +3,7 @@
 // Text size live preview cards, Window & chat with elbow-nested sub-rows, Work (Enter sends / Day start),
 // Links from chat, collapsible «What to show in feed», Left menu, Voice mode + sub-page rows (Voice input / Takes / Shortcuts).
 import { useState, type MouseEvent, type ReactNode } from 'react';
+import { setDataSaver, useDataSaver } from '@/next/core/net/data-saver';
 import { PANE_AUTO_KINDS, type TPaneAutoKind, type TPaneAutoKinds } from '@/next/features/pane/intents';
 import { FEED_ROWS, TEXT_SIZES, THEMES, type ThemeChoice } from '@/next/features/settings/general-section';
 import FeedLookRows from '@/next/features/settings/feed-look-rows';
@@ -11,20 +12,21 @@ import LookPanel from '@/next/features/looks/look-panel';
 import { putLook, useLooks } from '@/next/features/looks/store';
 import { PRESETS, scopeLook, type TLookScope } from '@/next/features/looks/types';
 import type { TShownKind, TShownKinds } from '@/next/features/chat/outputs';
-import { locale, t } from '@/next/i18n';
+import { t } from '@/next/i18n';
 import { LANGUAGE_NAMES, parseLanguage, type TLanguage } from '@/platform/languages';
 import { PALETTES, type IChangeOrigin, type TPalette } from '@/platform/theme';
 import { isDesktopPage } from '@/next/stores/desktop-appearance';
 import type { PersonSettings } from '@/next/stores/me';
 import Icon from '@/next/ui/icon';
+import Switch from '@/next/ui/switch';
 
 const ALL_SCOPE: TLookScope = { k: 'all' };
 const QUICK_SCENES = [
-  { id: 'none', labelRu: 'Без фона', labelEn: 'No background', presetId: null },
-  { id: 'matrix', labelRu: 'Матрица', labelEn: 'Matrix', presetId: 'matrix' },
-  { id: 'stars', labelRu: 'Звёзды', labelEn: 'Stars', presetId: 'stars' },
-  { id: 'aurora', labelRu: 'Северное сияние', labelEn: 'Aurora', presetId: 'aurora' },
-  { id: 'rain', labelRu: 'Дождь на стекле', labelEn: 'Rain', presetId: 'rain' },
+  { id: 'none', presetId: null },
+  { id: 'matrix', presetId: 'matrix' },
+  { id: 'stars', presetId: 'stars' },
+  { id: 'aurora', presetId: 'aurora' },
+  { id: 'rain', presetId: 'rain' },
 ] as const;
 
 const SIZE_PX: Record<PersonSettings['textSize'], number> = { s: 12, m: 14, l: 16 };
@@ -95,10 +97,10 @@ const InterfacePage = ({
   onOpenSub,
   onOpenChatGpt,
 }: IInterfacePageProps) => {
+  const saving = useDataSaver();
   const [feedOpen, setFeedOpen] = useState(false);
   const looks = useLooks();
   const ownLook = scopeLook(looks, ALL_SCOPE);
-  const isRu = locale() === 'ru';
 
   const activeSceneId = (() => {
     if (!ownLook) return 'none';
@@ -187,9 +189,9 @@ const InterfacePage = ({
                 }}
               >
                 <span className="hx-set__sv" data-s={s.id} aria-hidden="true">
-                  {s.id === 'none' && (isRu ? 'Обычный' : 'Plain')}
+                  {s.id === 'none' && t('next.settings.look.scene.plain')}
                 </span>
-                <span>{isRu ? s.labelRu : s.labelEn}</span>
+                <span>{t(`next.settings.look.scene.${s.id}`)}</span>
               </button>
             );
           })}
@@ -222,8 +224,8 @@ const InterfacePage = ({
               onClick={() => val !== textSize && onTextSize(val)}
             >
               <span className="hx-set__szp" style={{ fontSize: `${SIZE_PX[val]}px` }} aria-hidden="true">
-                <em>{isRu ? 'Собери релиз' : 'Ship release'}</em>
-                <i>{isRu ? 'Готово, проверяю тесты' : 'Done, running tests'}</i>
+                <em>{t('next.settings.look.sizeAsk')}</em>
+                <i>{t('next.settings.look.sizeAnswer')}</i>
               </span>
               <span>{t(`next.settings.general.textSize.${val}`)}</span>
             </button>
@@ -236,6 +238,12 @@ const InterfacePage = ({
 
       {/* Window & chat with elbow-nested sub-rows */}
       <Group>
+        <SwitchRow
+          label={t('next.settings.general.dataSaver')}
+          hint={t('next.settings.general.dataSaver.hint')}
+          on={saving}
+          onChange={setDataSaver}
+        />
         <SwitchRow
           label={t('next.settings.general.topTabs')}
           hint={t('next.settings.general.topTabs.hint')}
@@ -254,13 +262,10 @@ const InterfacePage = ({
               <div className="hx-set__row-text">
                 <span className="hx-set__row-label">{t(`next.settings.general.paneAuto.${kind}`)}</span>
               </div>
-              <button
-                type="button"
-                role="switch"
-                className="hx-switch"
-                aria-checked={paneAutoKinds[kind]}
-                aria-label={t(`next.settings.general.paneAuto.${kind}`)}
-                onClick={() => onPaneAutoKind(kind, !paneAutoKinds[kind])}
+              <Switch
+                label={t(`next.settings.general.paneAuto.${kind}`)}
+                checked={paneAutoKinds[kind]}
+                onChange={(on) => onPaneAutoKind(kind, on)}
               />
             </div>
           ))}

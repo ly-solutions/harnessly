@@ -263,12 +263,6 @@
 .hx-video-tl__strip > i[data-edge='end'] {
   right: -2px;
 }
-@media (prefers-reduced-motion: reduce) {
-  .hx-ovl-insp,
-  .hx-ovl__text {
-    animation: none;
-  }
-}
 
 /* The zoom track of a recording: a strip per zoom, the automatic ones dashed. */
 .hx-video-tl__row[data-row='zooms'] {

@@ -20,8 +20,6 @@ export const Label = ({ children, required }: { children: ReactNode; required?: 
 
 export const Note = ({ children }: { children: ReactNode }) => <p className="hub-note">{children}</p>;
 
-export const Or = ({ children }: { children: ReactNode }) => <div className="hub-or">{children}</div>;
-
 export type MsgTone = 'danger' | 'warn' | 'success' | 'info';
 
 const MSG_ICON: Record<MsgTone, ReactNode> = {
@@ -49,8 +47,6 @@ export const Msg = ({
     </div>
   </div>
 );
-
-export const Card = ({ children }: { children: ReactNode }) => <div className="hub-card">{children}</div>;
 
 /** A command or a key in a mono box with a copy button that turns into a check for a moment. */
 export const CopyBox = ({
@@ -90,13 +86,6 @@ export const CodeLine = ({ text }: { text: string }) => (
   <div className="hub-cmd" data-wrap>
     <code>{text}</code>
   </div>
-);
-
-export const Waiting = ({ children }: { children: ReactNode }) => (
-  <span className="hub-wait" role="status">
-    <span className="hub-pulse" />
-    {children}
-  </span>
 );
 
 /** A row of mutually exclusive choices drawn as one pill (not a native select). */

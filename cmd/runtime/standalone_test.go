@@ -24,7 +24,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/telemetry"
 )
 
-// standaloneGolden is what the previous runtime wrote at its start on an empty data folder (testdata/standalone/gen.mjs).
+// standaloneGolden is what the previous runtime wrote at its start on an empty data folder.
 type standaloneGolden struct {
 	Lock  map[string]json.RawMessage `json:"lock"`
 	Files struct {
@@ -271,7 +271,7 @@ func TestStandaloneFallback(t *testing.T) {
 		h.ServeHTTP(rec, httptest.NewRequest("GET", p, nil))
 		return rec.Code, rec.Body.String(), rec.Header().Get("Content-Type")
 	}
-	if code, body, ct := get("/api/stats/overview"); code != 503 || body != `{"error":"Service unavailable"}` || ct != "application/json" {
+	if code, body, ct := get("/api/health"); code != 503 || body != `{"error":"Service unavailable"}` || ct != "application/json" {
 		t.Fatalf("%d %s %s", code, body, ct)
 	}
 	if code, body, _ := get("/agents/api/nothing"); code != 404 || body != `{"error":"Not found"}` {

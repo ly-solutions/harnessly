@@ -3,9 +3,7 @@ package layoutapi
 import (
 	"regexp"
 
-	"github.com/ly-solutions/harnessly/internal/agent"
 	"github.com/ly-solutions/harnessly/internal/jsvalue"
-	"github.com/ly-solutions/harnessly/internal/panel"
 	"github.com/ly-solutions/harnessly/internal/vault"
 )
 
@@ -31,81 +29,6 @@ func (a *api) stateChanged(c *call) {
 		return
 	}
 	c.reply(200, jsvalue.NewObject("ok", true))
-}
-
-// POST, DELETE /<platform>/pane-shell: the shell of a conversation's right panel, in the conversation's folder.
-func (a *api) paneShell(c *call) {
-	if !a.d.Session(c.r) {
-		c.end(403)
-		return
-	}
-	var tabID string
-	var isStr bool
-	if c.r.Method == "DELETE" {
-		tabID, isStr = c.qString("tabId")
-	} else {
-		tabID, isStr = c.str("tabId")
-	}
-	name, ok := "", false
-	if isStr {
-		name, ok = a.d.Tmux.PaneShellName(tabID, false)
-	}
-	if !ok {
-		c.fail(400, msgNeedTab.String())
-		return
-	}
-	legacy, hasLegacy := a.d.Tmux.PaneShellName(tabID, true)
-	if !hasLegacy {
-		legacy = name
-	}
-	if c.r.Method == "DELETE" {
-		for _, n := range unique(name, legacy) {
-			if a.d.Tmux.HasSession(n) {
-				a.d.Tmux.KillSession(n)
-			}
-		}
-		c.end(204)
-		return
-	}
-	if c.r.Method != "POST" {
-		c.header.Set("Allow", "POST, DELETE")
-		c.end(405)
-		return
-	}
-	if a.d.Tmux.HasSession(name) {
-		c.reply(200, jsvalue.NewObject("sessionName", name))
-		return
-	}
-	if legacy != name && a.d.Tmux.HasSession(legacy) {
-		c.reply(200, jsvalue.NewObject("sessionName", legacy))
-		return
-	}
-	var found *jsvalue.Object
-	if tabID != "" {
-		for _, wt := range a.d.Store.WorkspaceTabs() {
-			if wt.Tab.String("id") == tabID {
-				found = wt.Tab
-				break
-			}
-		}
-	}
-	if found == nil {
-		c.fail(404, msgNoConversation.String())
-		return
-	}
-	cwd := a.d.Tmux.SessionCwd(found.String("sessionName"))
-	if cwd == "" {
-		cwd = found.String("cwd")
-	}
-	must(a.d.Tmux.CreateSession(name, 80, 24, a.d.Tmux.ResolveExistingDir(cwd)))
-	c.reply(200, jsvalue.NewObject("sessionName", name))
-}
-
-func unique(a, b string) []string {
-	if a == b {
-		return []string{a}
-	}
-	return []string{a, b}
 }
 
 func intentsJSON(list []*jsvalue.Object) *jsvalue.Object {
@@ -185,24 +108,6 @@ func (c *call) resultGuard() bool {
 	return true
 }
 
-// POST /<platform>/panel-result: the person's page reports what it did with a pane command.
-func (a *api) panelResult(c *call) {
-	if !c.resultGuard() {
-		return
-	}
-	id, _ := c.str("id")
-	result := panel.ParseResult(c.body)
-	if !uuidRe.MatchString(id) || result == nil {
-		c.fail(400, msgBadResult.String())
-		return
-	}
-	if !a.d.Panel.Answer(id, *result) {
-		c.fail(404, msgCommandGone.String())
-		return
-	}
-	c.reply(200, jsvalue.NewObject("accepted", true))
-}
-
 // POST /<platform>/vault-result: the person's page reports how a login the agent asked for went.
 func (a *api) vaultResult(c *call) {
 	if !c.resultGuard() {
@@ -219,31 +124,4 @@ func (a *api) vaultResult(c *call) {
 		return
 	}
 	c.reply(200, jsvalue.NewObject("accepted", true))
-}
-
-// POST /api/tmux/reset: every tab's session ends, and the stores and statuses start again.
-func (a *api) tmuxReset(c *call) {
-	if c.r.Method != "POST" {
-		c.methodNotAllowed("POST")
-		return
-	}
-	sessions := a.d.Tmux.ListSessions()
-	agent.Log("info", "tmux reset requested", agent.F{K: "sessions", V: len(sessions)})
-	if a.d.Agents != nil {
-		a.d.Agents.RememberStates()
-	}
-	a.d.Tmux.KillServer()
-	a.d.Tmux.ApplyConfig("")
-	if err := a.d.Store.Init(); err != nil {
-		agent.Log("error", "tmux reset failed", agent.F{K: "error", V: err.Error()})
-		c.fail(500, "tmux reset failed")
-		return
-	}
-	if a.d.Agents != nil {
-		a.d.Agents.AutoResume()
-	}
-	if a.d.Status != nil {
-		a.d.Status.Rescan()
-	}
-	c.reply(200, jsvalue.NewObject("killed", len(sessions)))
 }

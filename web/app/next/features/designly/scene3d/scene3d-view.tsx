@@ -5,7 +5,7 @@
 import { copyWriter } from '@/next/offline/client';
 import { limit as offlineLimit } from '@/next/offline/storage';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { t } from '@/next/i18n';
+import { locale, t } from '@/next/i18n';
 import { platformPath, runtimePath } from '@/next/core/net/machine';
 import { Menu } from '@base-ui/react/menu';
 import { BuilderPicker } from '@/next/features/builders/builder-picker';
@@ -736,8 +736,8 @@ const Scene3dView = (props: IScene3dViewProps) => {
       <p className="hx-scene3d__stats">
         {t('next.scene3d.stats', {
           objects: meta.stats.objects,
-          tris: meta.stats.tris.toLocaleString(),
-          out: meta.stats.trisOut.toLocaleString(),
+          tris: meta.stats.tris.toLocaleString(locale()),
+          out: meta.stats.trisOut.toLocaleString(locale()),
         })}
       </p>
       {checks.length === 0 && <p className="hx-scene3d__empty">{t('next.scene3d.checksOk')}</p>}

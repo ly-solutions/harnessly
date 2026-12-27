@@ -172,6 +172,76 @@ func TestResumeFromASnapshotWhileTheSourceIsOff(t *testing.T) {
 	}
 }
 
+func TestResumeRenameRefreshesSnapshotWithoutAnotherTurn(t *testing.T) {
+	ctx := context.Background()
+	room, conv := &memRoom{}, newFake("")
+	src := service(t, conv, secretA)
+	src.Resume = &Resume{Store: room, Key: func(context.Context) ([]byte, error) { return secretA, nil }}
+	now := time.Unix(1_800_000_000, 0)
+	state := filepath.Join(t.TempDir(), "state.json")
+	uploader := func() *ResumeUploader {
+		return &ResumeUploader{Service: src, Machine: "vm-a", State: state,
+			List: func() []string { return []string{"tab-src"} }, Now: func() time.Time { return now }}
+	}
+	u := uploader()
+	u.Tick(ctx)
+	u.Tick(ctx)
+	path := ResumePath("vm-a", "tab-src")
+	first, err := readSnapshot(room.files[path])
+	if err != nil || room.puts != 1 {
+		t.Fatalf("initial snapshot: %v, puts %d", err, room.puts)
+	}
+
+	// No new transcript entry, and the next daily verification is far away.
+	conv.info["tab-src"] = Info{Title: "Редакция отчёта", HasHistory: true}
+	u = uploader()
+	u.Tick(ctx)
+	if len(u.sent) != 0 || room.puts != 1 {
+		t.Fatal("a rename must wait for one stable tick")
+	}
+	u.Tick(ctx)
+	u = uploader()
+	u.Tick(ctx)
+	u.Tick(ctx)
+	renamed, err := readSnapshot(room.files[path])
+	if err != nil || renamed.OpID != first.OpID || room.puts != 2 || u.sent["tab-src"] != conv.fence {
+		t.Fatalf("rename: %v, operation %s -> %s, puts %d", err, first.OpID, renamed.OpID, room.puts)
+	}
+	local, err := os.ReadFile(state)
+	if err != nil || bytes.Contains(local, []byte("Редакция")) || bytes.Contains(room.files[path], []byte("Редакция")) {
+		t.Fatal("title must stay out of the uploader state and the unsealed header")
+	}
+	dstConv := newFake("")
+	dst := service(t, dstConv, secretB, t.TempDir())
+	dst.Resume = src.Resume
+	req := ResumeRequest{SourceMachine: "vm-a", ConversationID: "tab-src", Provider: "claude",
+		Model: ModelRef{ID: "opus"}, WithoutFiles: true}
+	if _, ref := dst.ResumeFrom(ctx, req); ref != nil || len(dstConv.opens) != 1 || dstConv.opens[0].Title != "Редакция отчёта" {
+		t.Fatalf("resumed with a stale title: %+v", ref)
+	}
+	// A legacy local state has no title digest. Preserve its deadline and repair
+	// a stale title when the stored bundle is next checked.
+	old := u.checks["tab-src"]
+	old.TitleHash = ""
+	u.checks["tab-src"] = old
+	u.save()
+	conv.info["tab-src"] = Info{Title: "Новая редакция", HasHistory: true}
+	u = uploader()
+	u.Tick(ctx)
+	u.Tick(ctx)
+	if room.puts != 2 || u.checks["tab-src"].Next != old.Next {
+		t.Fatal("upgrade triggered an early upload")
+	}
+	now = now.Add(25 * time.Hour)
+	u.Tick(ctx)
+	if room.puts != 3 || u.checks["tab-src"].Status != "verified" {
+		t.Fatal("the daily check did not repair the stale title")
+	}
+	if res, ref := dst.ResumeFrom(ctx, req); ref != nil || !res.Existing || len(dstConv.opens) != 1 {
+		t.Fatalf("the same transcript opened twice: %+v %+v", res, ref)
+	}
+}
+
 func TestResumeSnapshotRefusesAChatAtWork(t *testing.T) {
 	ctx := context.Background()
 	conv := newFake("")

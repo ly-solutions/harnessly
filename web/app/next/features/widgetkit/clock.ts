@@ -65,7 +65,9 @@ function plural(n: number, one: string, few: string, many: string) {
 
 /** «через 12 мин», «через 2 ч», «5 мин назад», «только что». */
 export function relativeTime(at: number, current: number): string {
-  const mins = Math.round((at - current) / MINUTE);
+  const near = Math.round((at - current) / MINUTE);
+  // What is still ahead is never «только что».
+  const mins = at > current ? Math.max(1, near) : near;
   if (Math.abs(mins) < 1) return 'только что';
   const abs = Math.abs(mins);
   const text =

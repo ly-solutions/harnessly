@@ -4,6 +4,7 @@
 // is the viewer's: localStorage per person, shared by every window of the app in this browser (a notice taken away in
 // one leaves all of them), and the switches of Settings → Notifications next to it.
 import { useSyncExternalStore } from 'react';
+import { followStorage } from '@/next/core/pref-write';
 
 export const NOTICE_KIND = {
   waiting: 'waiting',
@@ -171,15 +172,8 @@ export const dismissAllNotices = (): void => write([]);
 
 const subscribeList = (listener: () => void) => {
   listeners.add(listener);
-  const onStorage = (event: StorageEvent) => {
-    if (event.key !== listKey()) return;
-    list = null;
-    listener();
-  };
-  window.addEventListener('storage', onStorage);
   return () => {
     listeners.delete(listener);
-    window.removeEventListener('storage', onStorage);
   };
 };
 
@@ -347,17 +341,26 @@ export const useNotify = (): INotifySettings =>
   useSyncExternalStore(
     (listener) => {
       settingsListeners.add(listener);
-      const onStorage = (event: StorageEvent) => {
-        if (event.key !== SETTINGS_KEY) return;
-        settings = null;
-        listener();
-      };
-      window.addEventListener('storage', onStorage);
       return () => {
         settingsListeners.delete(listener);
-        window.removeEventListener('storage', onStorage);
       };
     },
     notifySnapshot,
     () => DEFAULT_NOTIFY,
   );
+
+followStorage(
+  (key) => key === listKey(),
+  () => {
+    list = null;
+    for (const listener of [...listeners]) listener();
+  },
+);
+
+followStorage(
+  (key) => key === SETTINGS_KEY,
+  () => {
+    settings = null;
+    for (const listener of [...settingsListeners]) listener();
+  },
+);

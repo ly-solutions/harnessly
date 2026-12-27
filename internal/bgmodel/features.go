@@ -18,6 +18,8 @@ import (
 
 // The background features a provider can be picked for.
 const (
+	// FeatureNextPrompt is an explicit opt-in to share chat excerpts with a selected model.
+	FeatureNextPrompt = "next-prompt"
 	// FeatureNotifySummary: the text of a finished turn's notification.
 	FeatureNotifySummary = "notify-summary"
 	// FeatureChatNow: «what is going on now» in a chat.
@@ -48,9 +50,7 @@ type Feature struct {
 	Live bool `json:"live"`
 }
 
-// Features are the background features, in the order Settings lists them. The title of a chat and the hint of the next
-// message are not among them: they are made of the chat's own words, which go to no provider but the chat's
-// (cmd/runtime/v2_small.go).
+// Features are the background features, in the order Settings lists them.
 func Features() []Feature {
 	return []Feature{
 		{ID: FeatureNotifySummary, Live: true,
@@ -74,6 +74,9 @@ func Features() []Feature {
 		{ID: FeatureInboxTriage, Live: true,
 			Title:       locale.Pick("Inbox triage", "Разбор входящих"),
 			Description: locale.Pick("Classifies incoming items without starting a chat. Set it on the machine connected to Inbox. Without a choice, Inbox uses its service model.", "Разбирает новые входящие без запуска чата. Выберите модель на машине, к которой подключены «Входящие». Без выбора работает модель сервиса.")},
+		{ID: FeatureNextPrompt, Live: true,
+			Title:       locale.Pick("Tab suggestions", "Подсказки по Tab"),
+			Description: locale.Pick("Defaults to each chat’s own provider. Selecting a model sends excerpts of messages, replies and actions from chats to that provider.", "По умолчанию используется провайдер чата. Если выбрать модель, её провайдеру будут отправляться фрагменты сообщений, ответов и действий из чатов.")},
 		{ID: FeatureFolder, Live: true,
 			Title:       locale.Pick("Folder for a chat", "Папка для чата"),
 			Description: locale.Pick("After a few prompts a chat without a folder gets an offer of the fitting one. Without a pick it runs on the machine's Claude Haiku.", "Через несколько промптов чату без папки предлагается подходящая. Без выбора — Claude Haiku машины по подписке.")},
@@ -438,6 +441,24 @@ type Call struct {
 	Timeout   time.Duration
 	// Quick: an answer of a line, wanted at once (Request.Quick).
 	Quick bool
+}
+
+// NextPrompt keeps the selected account fixed through the call. For local
+// agents the caller checks that agent's quota and runs its isolated CLI.
+func (r *Runner) NextPrompt(ctx context.Context, call Call, isolated func(Choice) (string, error)) (string, bool, error) {
+	choice, ok := r.resolve(FeatureNextPrompt)
+	if !ok {
+		return "", false, nil
+	}
+	var text string
+	var err error
+	if r.onAgent(choice) {
+		text, err = isolated(choice)
+	} else {
+		text, err = r.run(ctx, choice, call)
+	}
+	r.record(FeatureNextPrompt, choice, err)
+	return text, true, err
 }
 
 // Run asks the model picked for the feature. used is false when none is picked («as now»): the caller does what it

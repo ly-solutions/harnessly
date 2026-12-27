@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const config = vi.hoisted(() => ({ centralUploads: true, platformApi: '/api/acme' }));
 vi.mock('@/platform/config', () => ({ appConfig: () => config, platformApi: () => config.platformApi }));
 
+import { forgetReads } from '@/next/stores/kept-reads';
 import { attachmentWireId, keepInHub, mirrorUpload, uploadSrc } from '@/next/commands/uploads';
 
 const ref = {
@@ -34,8 +35,8 @@ class HubXhr {
     this.url = url;
   }
   setRequestHeader() {}
-  getResponseHeader() {
-    return null;
+  getResponseHeader(name: string) {
+    return name === 'ETag' ? `"${SHA_OF_ABC}"` : null;
   }
   send(body: unknown) {
     this.body = body;
@@ -77,6 +78,17 @@ describe('a hub upload cannot wait forever', () => {
     await vi.waitFor(() => expect(HubXhr.requests.length || vi.mocked(fetch).mock.calls.length).toBe(1));
     await vi.advanceTimersByTimeAsync(61_000);
     expect(outcome).toMatchObject({ ok: false, code: 'network' });
+  });
+
+  it('verifies a lost acknowledgement by HEAD before sending a photo again', async () => {
+    const put = keepInHub('m-1', new Blob(['abc']), () => undefined);
+    await vi.waitFor(() => expect(HubXhr.requests).toHaveLength(1));
+    HubXhr.requests[0].upload.onprogress?.({ loaded: 3 });
+    HubXhr.requests[0].onerror?.();
+    await vi.waitFor(() => expect(HubXhr.requests).toHaveLength(2));
+    expect(HubXhr.requests[1].method).toBe('HEAD');
+    HubXhr.requests[1].answer(200);
+    expect(await put).toMatchObject({ ok: true, ref: { id: `hub:${SHA_OF_ABC}` } });
   });
 
   it('honours removal while the hub is silent', async () => {
@@ -207,11 +219,24 @@ describe('the chat uploads in the hub', () => {
 
   it('keeps a file of a machine that is off in the hub, and the machine that runs the chat takes it from there', async () => {
     const file = Object.assign(new Blob(['abc'], { type: 'image/png' }), { name: 'a.png' });
+    const revoke = vi.fn();
+    vi.stubGlobal(
+      'URL',
+      Object.assign(class extends URL {}, {
+        createObjectURL: () => 'blob:local-ready',
+        revokeObjectURL: revoke,
+      }),
+    );
     const kept = await keepInHub('m-1' as never, file, () => undefined);
     expect(kept).toEqual({
       ok: true,
       ref: { id: `hub:${SHA_OF_ABC}`, name: 'a.png', kind: 'image', mime: 'image/png' },
     });
+    const item = { id: `hub:${SHA_OF_ABC}`, mime: 'image/png' };
+    expect(uploadSrc('m-1', item)).toBe('blob:local-ready');
+    expect(uploadSrc('m-2', item)).toContain('/uploads/blobs/');
+    forgetReads();
+    expect(revoke).toHaveBeenCalledWith('blob:local-ready');
     expect(uploadSrc('m-1' as never, { id: `hub:${SHA_OF_ABC}`, mime: 'image/png' })).toBe(
       `/api/acme/uploads/blobs/${SHA_OF_ABC}?machine=m-1&type=image%2Fpng`,
     );

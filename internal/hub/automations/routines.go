@@ -24,6 +24,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/hub/httpx"
 	"github.com/ly-solutions/harnessly/internal/hub/store"
 	"github.com/ly-solutions/harnessly/internal/hubproto"
+	"github.com/ly-solutions/harnessly/internal/textcut"
 )
 
 // Outcomes of a routine's run.
@@ -227,9 +228,7 @@ func checkRoutine(rt *Routine) error {
 	if rt.BudgetUSD < 0 || rt.BudgetUSD > 100 {
 		return invalid("budgetUsd: от 0 до 100")
 	}
-	if len(rt.Words) > 200 {
-		rt.Words = rt.Words[:200]
-	}
+	rt.Words = clip(rt.Words, 200)
 	switch rt.Context {
 	case "", ContextNew:
 		rt.Context = ""
@@ -549,14 +548,7 @@ func cleanArtifacts(in []Artifact) []Artifact {
 }
 
 func clip(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	cut := n
-	for cut > 0 && (s[cut]&0xC0) == 0x80 {
-		cut--
-	}
-	return s[:cut]
+	return textcut.Bytes(s, n)
 }
 
 // recordRoutine takes a routine run's report: the checks decide the outcome, the memory is kept, the streak counted.
@@ -579,8 +571,11 @@ func (s *Service) saveRoutineReport(ctx context.Context, rule Rule, rep Report, 
 	said := rep.Outcome
 	switch said {
 	case OutcomeOK, OutcomeQuiet, OutcomeFailed:
-	default:
+	case "":
 		said = OutcomeOK
+	default:
+		said = OutcomeFailed
+		rep.Error = strings.TrimSpace(rep.Error + "\nunknown outcome " + strconv.Quote(clip(rep.Outcome, 60)))
 	}
 	day := s.now().In(routineZone(rule))
 	baseResult := RoutineResult{Summary: clip(strings.TrimSpace(rep.Summary), 2000), Body: clip(rep.Body, maxBody), Artifacts: cleanArtifacts(rep.Artifacts),

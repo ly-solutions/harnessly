@@ -95,6 +95,7 @@ hub: hub-web web ## Build bin/hub with the hub page and the runtime's page (the 
 
 hub-schema: ## Regenerate the expected database schema (internal/hub/store/schema/*.json); HUB_TEST_POSTGRES_URL for the Postgres one
 	$(GO) run ./cmd/hub schema snapshot $(if $(HUB_TEST_POSTGRES_URL),--postgres '$(HUB_TEST_POSTGRES_URL)')
+	@$(if $(HUB_TEST_POSTGRES_URL),,echo 'postgres.json was not regenerated: set HUB_TEST_POSTGRES_URL')
 
 hub-dist: web ## Build what a hub serves to its machines into HUB_DIST: runtime-<os>-<arch>, agent-<os>-<arch>, install.sh (HUB_TARGETS=linux/amd64 for one system)
 	@mkdir -p $(HUB_DIST)

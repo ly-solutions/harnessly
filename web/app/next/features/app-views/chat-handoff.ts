@@ -7,7 +7,7 @@
 import { appBasePath } from '@/platform/config';
 import { goTo, ROUTE, routePath } from '@/next/routes/routes';
 import { openConversation } from '@/next/features/app-views/agents';
-import { openAppTab } from '@/next/features/app-views/open';
+import { chatPanes, queueRequest } from '@/next/stores/pane-state';
 import { createConversation, deleteConversation, resumeConversation, stopTerminal } from '@/next/commands';
 import { conversationsStore } from '@/next/stores/conversations';
 import { failureText, settled } from '@/next/bindings/outcome';
@@ -141,9 +141,9 @@ export const openChat = async (id: string, appId: string): Promise<boolean> => {
   if (!CHAT_ID.test(id)) return false;
   const page = appPage();
   if (page === null) {
+    // The pane of the chat it goes to mounts after the move: what waits for the chat is placed when it does.
+    chatPanes.update(id, null, (pane) => queueRequest(pane, { k: 'app', target: appId, reload: false }));
     goTo({ kind: ROUTE.chat, id });
-    // the pane of the chat it goes to mounts after the move: the app's tab comes along once it listens
-    setTimeout(() => openAppTab(`app:${appId}`), 300);
     return true;
   }
   if (new URLSearchParams(window.location.search).get('chat')) {

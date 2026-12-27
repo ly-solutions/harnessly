@@ -14,58 +14,56 @@
 .hx-root[data-live] .mx > *,
 .hx-root[data-live] .mo > *,
 .hx-root[data-live] .md-sec,
-.hx-root[data-live] .ac-group,
-.hx-root[data-live] .hx-set__group,
-.hx-root[data-live] .mx-split > * {
+.hx-root[data-live] .hx-set__group {
   animation: hx-in-up var(--hx-dur-lg) var(--hx-ease-out) backwards;
   animation-delay: calc(80ms + var(--live-i, 0) * var(--hx-stagger));
 }
-.hx-root[data-live] :is(.an-stage, .mx, .mo, .mx-split) > :nth-child(1) {
+.hx-root[data-live] :is(.an-stage, .mx, .mo) > :nth-child(1) {
   --live-i: 0;
 }
-.hx-root[data-live] :is(.an-stage, .mx, .mo, .mx-split) > :nth-child(2) {
+.hx-root[data-live] :is(.an-stage, .mx, .mo) > :nth-child(2) {
   --live-i: 1;
 }
-.hx-root[data-live] :is(.an-stage, .mx, .mo, .mx-split) > :nth-child(3) {
+.hx-root[data-live] :is(.an-stage, .mx, .mo) > :nth-child(3) {
   --live-i: 2;
 }
-.hx-root[data-live] :is(.an-stage, .mx, .mo, .mx-split) > :nth-child(4) {
+.hx-root[data-live] :is(.an-stage, .mx, .mo) > :nth-child(4) {
   --live-i: 3;
 }
-.hx-root[data-live] :is(.an-stage, .mx, .mo, .mx-split) > :nth-child(5) {
+.hx-root[data-live] :is(.an-stage, .mx, .mo) > :nth-child(5) {
   --live-i: 4;
 }
-.hx-root[data-live] :is(.an-stage, .mx, .mo, .mx-split) > :nth-child(n + 6) {
+.hx-root[data-live] :is(.an-stage, .mx, .mo) > :nth-child(n + 6) {
   --live-i: 5;
 }
 
 /* Строки таблиц и списков появляются каскадом (первые 12). */
-.hx-root[data-live] :is(.mo-list, .mt, .ac-group, .tl-rows) > :nth-child(-n + 12) {
+.hx-root[data-live] :is(.mo-list, .mt, .tl-rows) > :nth-child(-n + 12) {
   animation: hx-in-up var(--hx-dur-md) var(--hx-ease-out) backwards;
   animation-delay: calc(120ms + var(--r, 0) * 28ms);
 }
-.hx-root[data-live] :is(.mo-list, .mt, .ac-group, .tl-rows) > :nth-child(2) {
+.hx-root[data-live] :is(.mo-list, .mt, .tl-rows) > :nth-child(2) {
   --r: 1;
 }
-.hx-root[data-live] :is(.mo-list, .mt, .ac-group, .tl-rows) > :nth-child(3) {
+.hx-root[data-live] :is(.mo-list, .mt, .tl-rows) > :nth-child(3) {
   --r: 2;
 }
-.hx-root[data-live] :is(.mo-list, .mt, .ac-group, .tl-rows) > :nth-child(4) {
+.hx-root[data-live] :is(.mo-list, .mt, .tl-rows) > :nth-child(4) {
   --r: 3;
 }
-.hx-root[data-live] :is(.mo-list, .mt, .ac-group, .tl-rows) > :nth-child(5) {
+.hx-root[data-live] :is(.mo-list, .mt, .tl-rows) > :nth-child(5) {
   --r: 4;
 }
-.hx-root[data-live] :is(.mo-list, .mt, .ac-group, .tl-rows) > :nth-child(6) {
+.hx-root[data-live] :is(.mo-list, .mt, .tl-rows) > :nth-child(6) {
   --r: 5;
 }
-.hx-root[data-live] :is(.mo-list, .mt, .ac-group, .tl-rows) > :nth-child(7) {
+.hx-root[data-live] :is(.mo-list, .mt, .tl-rows) > :nth-child(7) {
   --r: 6;
 }
-.hx-root[data-live] :is(.mo-list, .mt, .ac-group, .tl-rows) > :nth-child(8) {
+.hx-root[data-live] :is(.mo-list, .mt, .tl-rows) > :nth-child(8) {
   --r: 7;
 }
-.hx-root[data-live] :is(.mo-list, .mt, .ac-group, .tl-rows) > :nth-child(n + 9) {
+.hx-root[data-live] :is(.mo-list, .mt, .tl-rows) > :nth-child(n + 9) {
   --r: 8;
 }
 
@@ -102,9 +100,6 @@
     opacity: 0;
   }
 }
-.hx-root[data-live] .mt-meter i {
-  transition: width var(--hx-dur-lg) var(--hx-ease-out);
-}
 .hx-root[data-live] .anx-viz svg {
   transition: opacity var(--hx-dur-md) var(--hx-ease-out);
 }
@@ -119,7 +114,7 @@
 }
 
 /* Скелет один на все экраны: тот же перелив из motion.css. */
-.hx-root[data-live] :is(.hx-sk, .ov-sk__tile, .ov-sk__card, .tm-sk, .mo-sk) {
+.hx-root[data-live] :is(.hx-sk, .ov-sk__tile, .ov-sk__card, .tm-sk) {
   background-image: linear-gradient(
     100deg,
     color-mix(in srgb, var(--hx-fg-1) 5%, transparent) 30%,

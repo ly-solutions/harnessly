@@ -195,10 +195,14 @@ func (s *Service) UpsertRule(ctx context.Context, userID string, in Rule) (Rule,
 
 	var existingID string
 	if in.PresetKey != "" {
-		_ = s.d.DB.QueryRow(ctx, `SELECT id FROM dot_rules WHERE user_id = ? AND preset_key = ? LIMIT 1`, userID, in.PresetKey).Scan(&existingID)
+		if err := orNone(s.d.DB.QueryRow(ctx, `SELECT id FROM dot_rules WHERE user_id = ? AND preset_key = ? LIMIT 1`, userID, in.PresetKey).Scan(&existingID)); err != nil {
+			return Rule{}, err
+		}
 	}
 	if existingID == "" {
-		_ = s.d.DB.QueryRow(ctx, `SELECT id FROM dot_rules WHERE user_id = ? AND LOWER(title) = LOWER(?) LIMIT 1`, userID, in.Title).Scan(&existingID)
+		if err := orNone(s.d.DB.QueryRow(ctx, `SELECT id FROM dot_rules WHERE user_id = ? AND LOWER(title) = LOWER(?) LIMIT 1`, userID, in.Title).Scan(&existingID)); err != nil {
+			return Rule{}, err
+		}
 	}
 	if existingID != "" {
 		en := in.Enabled
@@ -210,7 +214,9 @@ func (s *Service) UpsertRule(ctx context.Context, userID string, in Rule) (Rule,
 		})
 	}
 	var count int
-	_ = s.d.DB.QueryRow(ctx, `SELECT COUNT(*) FROM dot_rules WHERE user_id = ?`, userID).Scan(&count)
+	if err := s.d.DB.QueryRow(ctx, `SELECT COUNT(*) FROM dot_rules WHERE user_id = ?`, userID).Scan(&count); err != nil {
+		return Rule{}, err
+	}
 	if count >= maxRulesPerUser {
 		return Rule{}, httpx.New(http.StatusBadRequest, "rules_limit", fmt.Sprintf("Достигнут лимит правил (%d)", maxRulesPerUser))
 	}

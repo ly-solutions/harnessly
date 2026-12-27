@@ -43,8 +43,17 @@ type Service struct {
 	http    *connections.HTTP
 	now     func() time.Time
 
-	// mu guards the file.
-	mu sync.Mutex
+	// mu guards the file and schema snapshots. A write invalidates in-flight
+	// discovery too, including a check made through the settings page.
+	mu        sync.Mutex
+	specs     map[string]specCache
+	specEpoch uint64
+	// Schema changes need not change Server.Tools. Track the newest outstanding
+	// list request for each canonical server, including exact (uncached) reads.
+	specSerial uint64
+	specReads  map[string]uint64
+	// A refused tool also invalidates the compact list shown in search.
+	relist map[string]*pendingList
 
 	flowMu sync.Mutex
 	flows  map[string]flow
@@ -141,6 +150,15 @@ func (s *Service) writeAll(f stored) error {
 	if err := os.Rename(tmp.Name(), s.file); err != nil {
 		return err
 	}
+	s.specEpoch++
+	s.specs = nil
+	for id, pending := range s.relist {
+		if !slices.ContainsFunc(f.Servers, func(srv Server) bool {
+			return srv.ID == id && srv.Enabled && srv.AuthRevision == pending.revision && srv.CheckedAt.Equal(pending.checkedAt)
+		}) {
+			delete(s.relist, id)
+		}
+	}
 	s.notifyChange()
 	return nil
 }
@@ -200,7 +218,9 @@ func (s *Service) Enabled() []Server {
 	if err != nil {
 		return nil
 	}
-	return slices.DeleteFunc(list, func(srv Server) bool { return !srv.Enabled || srv.State == StateSignIn || srv.Owner != "" })
+	return slices.DeleteFunc(list, func(srv Server) bool {
+		return !srv.Enabled || srv.State == StateSignIn || srv.State == StateDenied || srv.Owner != ""
+	})
 }
 
 // Catalog is the well-known servers the page offers.
@@ -593,6 +613,7 @@ func (s *Service) setHeader(ctx context.Context, id, name, value, safeName strin
 	if err != nil {
 		return Server{}, err
 	}
+	id = srv.ID // an alias answers too; what is kept goes by the server's own id
 	hname, hvalue, err := headerOf(name, value)
 	if err != nil {
 		return Server{}, err
@@ -625,29 +646,44 @@ func (s *Service) Check(ctx context.Context, id string) (Server, error) {
 	if srv.Transport == Stdio || srv.Transport == API {
 		return s.checkKeyed(ctx, srv)
 	}
-	header, err := s.Authorize(ctx, id)
-	if err != nil && !errors.Is(err, ErrSignInRequired) {
-		return s.update(id, func(x *Server) error {
+	header, err := s.authorize(ctx, srv, false)
+	if err != nil {
+		return s.updateCheck(ctx, srv, func(x *Server) error {
 			s.applyCheck(x, nil, err)
 			return nil
 		})
 	}
-	if err != nil {
-		return s.Get(id)
-	}
 	tools, cerr := s.inspect(ctx, srv, header)
 	if errors.Is(cerr, ErrDenied) && srv.Auth == AuthOAuth {
-		if header, err = s.Reauthorize(ctx, id); err == nil {
+		if header, err = s.authorize(ctx, srv, true); err == nil {
 			tools, cerr = s.inspect(ctx, srv, header)
-		} else if errors.Is(err, ErrSignInRequired) {
-			return s.Get(id)
 		} else {
-			cerr = err // the sign-in's own server did not answer: a wait, not a new sign-in
+			cerr = err
 		}
 	}
-	return s.update(id, func(x *Server) error {
+	return s.updateCheck(ctx, srv, func(x *Server) error {
 		s.applyCheck(x, tools, cerr)
 		return nil
+	})
+}
+
+// updateCheck prevents an old discovery or a cancelled page request
+// from overwriting a later sign-in, disable or completed check.
+func (s *Service) updateCheck(ctx context.Context, srv Server, change func(*Server) error) (Server, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.updateCheckLocked(ctx, srv, change)
+}
+
+func (s *Service) updateCheckLocked(ctx context.Context, srv Server, change func(*Server) error) (Server, error) {
+	return s.updateLocked(srv.ID, func(x *Server) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if !sameConnection(srv, *x) || !x.CheckedAt.Equal(srv.CheckedAt) {
+			return ErrAccountChanged
+		}
+		return change(x)
 	})
 }
 
@@ -655,20 +691,31 @@ func (s *Service) Check(ctx context.Context, id string) (Server, error) {
 func (s *Service) inspect(ctx context.Context, srv Server, header http.Header) ([]Tool, error) {
 	ctx, cancel := timeoutCtx(ctx)
 	defer cancel()
-	sess, err := open(ctx, s.http.Client, srv.Transport, srv.URL, header)
-	if err != nil {
-		return nil, err
+	discover := func() ([]Tool, error) {
+		sess, err := open(ctx, s.http.Client, srv.Transport, srv.URL, header)
+		if err != nil {
+			return nil, err
+		}
+		defer sess.close()
+		if _, err := handshake(ctx, sess); err != nil {
+			return nil, err
+		}
+		return toolSummaries(readToolSpecs(ctx, remoteCaller{sess}))
 	}
-	defer sess.close()
-	if _, err := handshake(ctx, sess); err != nil {
-		return nil, err
+	tools, err := discover()
+	if errors.Is(err, errSessionExpired) && ctx.Err() == nil {
+		return discover()
 	}
-	return listTools(ctx, sess)
+	return tools, err
 }
 
 // applyCheck writes the outcome of inspect into srv.
 func (s *Service) applyCheck(srv *Server, tools []Tool, err error) {
 	srv.CheckedAt = s.now().UTC()
+	if err != nil {
+		srv.Tools = nil
+		srv.Problem = ""
+	}
 	switch {
 	case err == nil:
 		srv.State, srv.Problem = StateOK, ""
@@ -773,13 +820,17 @@ func (s *Service) Rename(id, name string) (Server, error) {
 
 // SetEnabled turns a server on or off for agents.
 func (s *Service) SetEnabled(id string, enabled bool) (Server, error) {
-	return s.update(id, func(x *Server) error {
+	srv, err := s.update(id, func(x *Server) error {
 		if enabled && !x.Enabled {
 			x.AuthRevision++
 		}
 		x.Enabled = enabled
 		return nil
 	})
+	if err == nil && !enabled && srv.Transport == Stdio {
+		runner.drop(srv.ID)
+	}
+	return srv, err
 }
 
 // Remove forgets a server and its credentials.
@@ -823,6 +874,10 @@ func (s *Service) Remove(id string) error {
 func (s *Service) update(id string, change func(*Server) error) (Server, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.updateLocked(id, change)
+}
+
+func (s *Service) updateLocked(id string, change func(*Server) error) (Server, error) {
 	f, err := s.readAll()
 	if err != nil {
 		return Server{}, err
@@ -840,6 +895,9 @@ func (s *Service) update(id string, change func(*Server) error) (Server, error) 
 func (s *Service) setState(id string, st State) {
 	_, _ = s.update(id, func(x *Server) error {
 		x.State = st
+		if st == StateSignIn || st == StateDenied {
+			x.Tools = nil
+		}
 		return nil
 	})
 }

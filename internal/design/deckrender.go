@@ -243,10 +243,17 @@ var deckFrameWait = 30 * time.Second
 const deckInFrame = `(() => {
   const w = document.querySelector('iframe').contentWindow, v = w.eval(%s);
   if (!(v instanceof w.Promise)) return v;
+  // Each shot asks the board several questions. Release the timer and listener as soon as
+  // any answer wins, including timeouts and navigation away from the original frame.
+  let timer, gone;
   return Promise.race([v, new Promise((_, no) => {
-    w.addEventListener('pagehide', () => no(new Error('the board was opened anew')), { once: true });
-    setTimeout(() => no(new Error('the board does not answer')), %d);
-  })]);
+    gone = () => no(new Error('the board was opened anew'));
+    w.addEventListener('pagehide', gone, { once: true });
+    timer = setTimeout(() => no(new Error('the board does not answer')), %d);
+  })]).finally(() => {
+    clearTimeout(timer);
+    try { w.removeEventListener('pagehide', gone); } catch (_) {}
+  });
 })()`
 
 // evalPage runs a script in the tab's own page, also when a board is in a frame of it.
@@ -298,6 +305,39 @@ func (t *deckTab) view(w, h int, scale float64) error {
 	_, err := t.call("Emulation.setEmulatedMedia", map[string]any{"media": "screen", "features": []map[string]any{{"name": "prefers-reduced-motion", "value": "reduce"}}})
 	return err
 }
+
+// The slide's preview and a recording's stills need the first decoded frame of each clip,
+// not the instant an autoplay happened to reach during layout. Wait concurrently and release
+// listeners on every path, including a stalled source. This only runs in an export tab.
+const deckFirstFrames = `(async (videos) => {
+  await Promise.all(videos.map((el) => new Promise((ok) => {
+    const done = () => {
+      clearTimeout(timer);
+      el.removeEventListener('loadeddata', ready);
+      el.removeEventListener('seeked', done);
+      el.removeEventListener('error', done);
+      ok();
+    };
+    const ready = () => {
+      el.pause();
+      if (el.currentTime > 0 && Number.isFinite(el.duration)) {
+        try { el.currentTime = 0; } catch (_) {}
+      }
+      if (!el.seeking) done();
+    };
+    const timer = setTimeout(done, 2500);
+    el.addEventListener('seeked', done);
+    el.addEventListener('error', done);
+    el.pause();
+    if (el.error) return done();
+    if (el.readyState >= 2) return ready();
+    el.addEventListener('loadeddata', ready, { once: true });
+    if (el.networkState !== el.NETWORK_LOADING) {
+      try { el.preload = 'auto'; el.load(); } catch (_) { done(); }
+    }
+  })));
+  return true;
+})`
 
 const deckReady = `(async () => {
   document.querySelectorAll('[data-tk-library-bar]').forEach((n) => n.remove());

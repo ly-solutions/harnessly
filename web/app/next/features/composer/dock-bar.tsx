@@ -7,7 +7,7 @@ import Icon from '@/next/ui/icon';
 import { usePresence } from '@/next/ui/presence';
 import Spinner from '@/next/ui/spinner';
 import usePending, { isBusy, PENDING } from '@/next/ui/use-pending';
-import { t } from '@/next/i18n';
+import { plural, t } from '@/next/i18n';
 import { clock } from '@/next/i18n/format';
 
 export const DOCK_BAR_EXIT_MS = 240;
@@ -84,7 +84,7 @@ const DockBar = ({ notice }: { notice: DockNotice | null }) => {
       title = t('next.dockBar.voice', { length: duration(value.ms) });
       if (value.busy) sub = t('next.voice.recognizing');
       else if (value.failure) sub = value.failure;
-      else if (value.more > 0) sub = t('next.dockBar.voiceMore', { n: value.more });
+      else if (value.more > 0) sub = plural(value.more, 'next.dockBar.voiceMore');
       const onRetry = value.onRetry;
       actions = [
         { key: 'retry', label: t('next.dockBar.voiceRetry'), busy: value.busy, run: async () => onRetry() },

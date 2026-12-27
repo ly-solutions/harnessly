@@ -91,7 +91,10 @@ func (c *conv) do(device string, cmd wire.Command, now time.Time) wire.CmdResult
 		return c.seen(m.UpTo, now)
 	case wire.ConversationRenameCmd:
 		c.rec.Title, c.rec.TitleSource = strings.TrimSpace(m.Title), wire.TitleFromUser
-		return c.recResult(now)
+		c.titles.Person, c.titles.Ignored = false, c.titles.Native != ""
+		c.titleEdits++
+		c.titled()
+		return c.titleResult(now)
 	case wire.ConversationPinCmd:
 		c.rec.Pinned = m.Pinned
 		if m.Pinned {
@@ -295,6 +298,12 @@ func (c *conv) send(m wire.SendCmd, now time.Time) wire.CmdResult {
 		// The person took the message back before it came: it is shown as cancelled, and the agent is not woken for it.
 		return c.result(ch, "", wire.ResultAccepted, now)
 	}
+	// The person's own prompt says where they write from: a desktop marks the chat, any other device takes the mark
+	// away. Another agent's, a routine's or the runtime's own message says nothing of it.
+	if !d.Agent && m.Kind == wire.KindPrompt {
+		c.desktop, c.desktopKnown = m.Desktop, true
+		c.markDesktop()
+	}
 	var items []attach.Item
 	if len(m.AttachmentIDs) > 0 {
 		if c.d.Uploads == nil {
@@ -343,6 +352,9 @@ func (c *conv) send(m wire.SendCmd, now time.Time) wire.CmdResult {
 	ch, code := c.box.Send(d, c.rec.State, now)
 	r := c.result(ch, code, wire.ResultQueued, now)
 	if code == "" {
+		if !d.Agent && m.Kind == wire.KindPrompt {
+			c.firstTitle(m.Text)
+		}
 		// The person wrote: the chat rises in the sidebar now, not when the transcript shows the line.
 		c.promptedAt(ms(now))
 		if p := c.box.Paused(); p != nil && p.Reason == wire.PausedInterrupted {

@@ -75,18 +75,27 @@ func TestRecurringOccurrences(t *testing.T) {
 		t.Fatalf("exception not skipped: %v", next)
 	}
 	m.Exdates = nil
+	// A repeat that began years ago still has a next time.
+	old := CaseMark{Kind: MarkRecurring, At: mskAt(2023, 1, 9, 10, 0).UnixMilli(), RRule: "FREQ=DAILY;BYDAY=MO,TU,WE,TH,FR", TZ: defaultTZ}
+	if next, ok = old.NextOccurrence(mskAt(2026, 12, 5, 9, 0)); !ok || !next.Equal(mskAt(2026, 12, 7, 10, 0)) { // from a Saturday to Monday
+		t.Fatalf("a workday repeat of years: %v %v", next, ok)
+	}
+	old.RRule = "FREQ=MONTHLY;BYDAY=1MO"
+	if next, _ = old.NextOccurrence(mskAt(2026, 12, 8, 0, 0)); !next.Equal(mskAt(2027, 1, 4, 10, 0)) {
+		t.Fatalf("the first Monday of a month: %v", next)
+	}
 	m.RRule = "FREQ=WEEKLY;BYDAY=MO,WE;COUNT=3"
-	occ := m.occurrences(mskAt(2027, 6, 1, 0, 0), 100)
+	occ := m.occurrences(first, mskAt(2027, 6, 1, 0, 0), 100)
 	if len(occ) != 3 || !occ[1].Equal(mskAt(2026, 12, 7, 20, 0)) || !occ[2].Equal(mskAt(2026, 12, 9, 20, 0)) {
 		t.Fatalf("count: %v", occ)
 	}
 	m.RRule = "FREQ=DAILY;INTERVAL=2;UNTIL=20261208T000000Z"
-	if occ = m.occurrences(mskAt(2027, 6, 1, 0, 0), 100); len(occ) != 3 {
+	if occ = m.occurrences(first, mskAt(2027, 6, 1, 0, 0), 100); len(occ) != 3 {
 		t.Fatalf("until: %v", occ)
 	}
 	m.RRule = "FREQ=MONTHLY"
 	m.At = mskAt(2027, 1, 31, 9, 0).UnixMilli()
-	if occ = m.occurrences(mskAt(2027, 6, 1, 0, 0), 10); len(occ) != 3 { // Jan, Mar, May: no 31st in Feb, Apr
+	if occ = m.occurrences(first, mskAt(2027, 6, 1, 0, 0), 10); len(occ) != 3 { // Jan, Mar, May: no 31st in Feb, Apr
 		t.Fatalf("monthly 31st: %v", occ)
 	}
 	m.RRule = "FREQ=YEARLY"

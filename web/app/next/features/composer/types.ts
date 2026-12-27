@@ -6,6 +6,7 @@ import type { MessageRef } from '@/next/protocol/v2';
 export type { QueuePause };
 
 export interface ComposerAttachment {
+  mime?: string;
   id: string;
   name: string;
   kind: 'image' | 'file';
@@ -16,12 +17,6 @@ export interface ComposerAttachment {
   preview?: string;
   /** While it goes: bytes sent of the file's size, and the speed (bytes a second, 0 until known). */
   progress?: { sent: number; size: number; speed: number };
-}
-
-export interface ComposerModel {
-  provider: Provider;
-  name: string;
-  effort: string | null;
 }
 
 export interface ComposerContext {

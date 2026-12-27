@@ -41,10 +41,6 @@ export const updateAct = (id: number, patch: Partial<Pick<IVoiceAct, 'text' | 's
   emit();
 };
 
-/** The line waiting on a chat, if one is (its agent's answer closes it). */
-export const actOfChat = (chat: ConvId): IVoiceAct | null =>
-  acts.findLast((a) => a.chat === chat && (a.state === ACT.waiting || a.state === ACT.doing)) ?? null;
-
 export const clearActs = () => {
   if (acts.length === 0) return;
   acts = [];

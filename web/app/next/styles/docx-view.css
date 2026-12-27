@@ -133,9 +133,3 @@
   background: var(--hx-docx-fill, transparent);
   vertical-align: top;
 }
-@media (prefers-reduced-motion: reduce) {
-  .hx-docx__page,
-  .hx-docx__p[data-flash='true'] {
-    animation: none;
-  }
-}

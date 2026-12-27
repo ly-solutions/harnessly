@@ -36,7 +36,7 @@ import {
   type IDesignCreating,
 } from '@/next/bindings/design-conv';
 import { useDesignChatsFound } from '@/next/bindings/design-chats';
-import { hub, useConversationChannel } from '@/next/core/realtime/hub';
+import { useConversationChannel } from '@/next/core/realtime/hub';
 import Feed from '@/next/features/chat/feed';
 import type { FeedItem } from '@/next/features/chat/types';
 import type { IModelChoice, IPickerAgent } from '@/next/features/composer/agents';
@@ -492,7 +492,6 @@ const DesignChat = ({ picked, designDraft, onOpenChat, onPickChat, open, ...rest
           key={id}
           conv={id}
           machine={machine}
-          onRetryLoad={() => hub.client(machine)?.reconnectNow()}
           onShowBackground={onOpenChat}
           onOpenFile={(path) => openFileInChat(id, machine, path, onOpenChat)}
           dockExtra={extra}

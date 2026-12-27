@@ -69,6 +69,7 @@ import Segmented from '@/next/ui/segmented';
 import { toast } from '@/next/ui/toast';
 import { t } from '@/next/i18n';
 import '@/next/styles/editor.css';
+import { writeClipboard } from '@/next/core/clipboard';
 
 const PANEL_EXIT_MS = 200;
 const LOCAL_PERSON = 'local';
@@ -125,7 +126,7 @@ const dirOf = (path: string) => {
 
 const copy = async (text: string) => {
   try {
-    await navigator.clipboard.writeText(text);
+    await writeClipboard(text);
     toast(t('next.review.linkCopied'), { description: text, tone: 'success' });
   } catch {
     toast(t('next.review.copyFailed'), { description: text, tone: 'warning' });

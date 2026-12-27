@@ -73,6 +73,8 @@ type CatalogEntry struct {
 	TokenPrefix string `json:"tokenPrefix,omitempty"`
 	// TokenURL is where the person creates the token for a header.
 	TokenURL string `json:"tokenUrl,omitempty"`
+	// SetupURL explains what the fields take, for a service that issues no token (a database's connection string).
+	SetupURL string `json:"setupUrl,omitempty"`
 	DocsURL  string `json:"docsUrl,omitempty"`
 	Blurb    string `json:"blurb"`
 	// BlurbRu is one sentence of what an agent can do with the server.

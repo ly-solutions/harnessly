@@ -6,7 +6,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -344,11 +346,7 @@ func (s *Storage) SetMany(app string, scope Scope, owner string, values map[stri
 	if err != nil {
 		return err
 	}
-	keys := make([]string, 0, len(values))
-	for k := range values {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
+	keys := slices.Sorted(maps.Keys(values))
 	changes := make([]Change, len(keys))
 	for i, k := range keys {
 		changes[i] = Change{App: app, Scope: scope, Owner: owner, Key: k}

@@ -7,10 +7,14 @@ import { pageText, settled } from '@/next/bindings/outcome';
 import {
   agentKey,
   modelName,
+  modesOf,
   pickerAgentOf,
   pickerAgents,
+  withModel,
   type IPickerAgent,
 } from '@/next/features/composer/agents';
+import { beginChoice, readLastChoice, rememberChoice } from '@/next/features/composer/start-choice';
+import { readGeneration } from '@/next/stores/kept-reads';
 import { draftRequestOf, type IChatLinks } from '@/next/features/chat/handoff';
 import ContinueSheet from '@/next/features/chat/continue-sheet';
 import HandoffSheet, {
@@ -81,9 +85,10 @@ const opened = async (
   handle: { conversation: Promise<ConvId | null> } & Parameters<typeof settled>[0],
   open: (id: string) => void,
 ) => {
+  const generation = readGeneration();
   await settled(handle);
   const id = await handle.conversation;
-  if (id) open(id);
+  if (id && generation === readGeneration()) open(id);
 };
 
 export function useChatHandoff(
@@ -154,43 +159,68 @@ export function useChatHandoff(
     () => pickerAgents(agents ?? []).filter((a) => a.available && agentKey(a) !== own),
     [agents, own],
   );
-  const onQuickHandoff = useCallback(
-    async (agent: IPickerAgent, model: AgentModel, mode: 'note' | 'history' | 'link') => {
+  const transfer = useCallback(
+    (
+      agent: IPickerAgent,
+      model: AgentModel,
+      context: Parameters<typeof handoffConversation>[3],
+      request = beginChoice(),
+    ) => {
+      if (request.generation !== readGeneration()) return;
+      const current = record?.pendingModel ?? record?.model;
+      const choice = withModel(
+        {
+          provider: agent.provider,
+          model: model.id,
+          effort: current?.effort ?? null,
+          ultracode: false,
+          ...modesOf(readLastChoice() ?? {}, model),
+        },
+        agent,
+        model,
+      );
       const to = {
         provider: agent.provider,
         profile: agent.profile ?? undefined,
-        model: { id: model.id, effort: model.defaultEffort },
+        model: { id: model.id, effort: choice.effort },
       };
+      return opened(handoffConversation(machine, conv, to, context), (id) => {
+        rememberChoice(choice, request);
+        open(id);
+      });
+    },
+    [machine, conv, open, record?.model, record?.pendingModel],
+  );
+  const onQuickHandoff = useCallback(
+    async (agent: IPickerAgent, model: AgentModel, mode: 'note' | 'history' | 'link') => {
+      const request = beginChoice();
       if (mode === 'link') {
-        await opened(handoffConversation(machine, conv, to, { mode: 'link' }), open);
+        await transfer(agent, model, { mode: 'link' }, request);
         return;
       }
       if (mode === 'history') {
         const res = await loadHandoffDraft(machine, conv, { mode: 'history' });
+        if (request.generation !== readGeneration()) return;
         if (!('ok' in res)) throw new Error(pageText(res));
         if (res.value.mode !== 'history' || !res.value.artifact?.id)
           throw new Error(t('next.newChat.failed'));
-        await opened(
-          handoffConversation(machine, conv, to, { mode: 'history', artifactId: res.value.artifact.id }),
-          open,
-        );
+        await transfer(agent, model, { mode: 'history', artifactId: res.value.artifact.id }, request);
         return;
       }
       const noteRes = await loadHandoffDraft(machine, conv, draftRequestOf(SHEET_MODE.note, agent, model.id));
+      if (request.generation !== readGeneration()) return;
       if ('ok' in noteRes && noteRes.value.mode !== 'history') {
-        await opened(
-          handoffConversation(machine, conv, to, { mode: 'note', text: noteRes.value.text }),
-          open,
-        );
+        await transfer(agent, model, { mode: 'note', text: noteRes.value.text }, request);
         return;
       }
       const exRes = await loadHandoffDraft(machine, conv, { mode: 'excerpt' });
+      if (request.generation !== readGeneration()) return;
       if (!('ok' in exRes) || exRes.value.mode === 'history') {
         throw new Error('ok' in noteRes ? t('next.newChat.failed') : pageText(noteRes));
       }
-      await opened(handoffConversation(machine, conv, to, { mode: 'excerpt', text: exRes.value.text }), open);
+      await transfer(agent, model, { mode: 'excerpt', text: exRes.value.text }, request);
     },
-    [machine, conv, open],
+    [machine, conv, transfer],
   );
 
   const handoff = useMemo(
@@ -249,7 +279,6 @@ export function useChatHandoff(
           }
           onSend={async (mode, text, artifactId) => {
             if (!target || mode === SHEET_MODE.result) return;
-            const model = { id: target.model.id, effort: target.model.defaultEffort };
             let context: Parameters<typeof handoffConversation>[3];
             if (mode === SHEET_MODE.history) {
               if (!artifactId) return;
@@ -257,15 +286,7 @@ export function useChatHandoff(
             } else {
               context = { mode, text };
             }
-            await opened(
-              handoffConversation(
-                machine,
-                conv,
-                { provider: target.agent.provider, profile: target.agent.profile ?? undefined, model },
-                context,
-              ),
-              open,
-            );
+            await transfer(target.agent, target.model, context);
           }}
         />
       )}

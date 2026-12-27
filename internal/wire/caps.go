@@ -47,6 +47,12 @@ const (
 	// CapGateReasons: the page reads that a gate was answered in the terminal (ClosedInTerminal) and that its time ran
 	// out (ClosedExpired). Without it both are ClosedAgentMovedOn, as before (README 82).
 	CapGateReasons Cap = "gatereasons"
+	// CapModelSwitch: this build recognizes the model-switch feature and the
+	// destination fields on pending changes and their final log entry.
+	CapModelSwitch Cap = "modelswitch"
+	// CapHistoryGone: the page reads that a chat's agent has nothing left to go on from (Conversation.HistoryGone,
+	// README 83).
+	CapHistoryGone Cap = "historygone"
 )
 
 // Caps is what a page reads.
@@ -64,6 +70,8 @@ type Caps struct {
 	ProjectRemoved bool
 	NextPrompt     bool
 	GateReasons    bool
+	ModelSwitch    bool
+	HistoryGone    bool
 }
 
 // CapsOf reads the caps a page named in its request's address; an unknown one is ignored.
@@ -78,12 +86,13 @@ func CapsOf(r *http.Request) Caps {
 		MachineInfo: slices.Contains(names, string(CapMachineInfo)), Antigravity: slices.Contains(names, string(CapAntigravity)),
 		RunsIn: slices.Contains(names, string(CapRunsIn)), DesignKey: slices.Contains(names, string(CapDesignKey)),
 		ProjectRemoved: slices.Contains(names, string(CapProjectRemoved)), NextPrompt: slices.Contains(names, string(CapNextPrompt)),
-		GateReasons: slices.Contains(names, string(CapGateReasons))}
+		GateReasons: slices.Contains(names, string(CapGateReasons)), ModelSwitch: slices.Contains(names, string(CapModelSwitch)),
+		HistoryGone: slices.Contains(names, string(CapHistoryGone))}
 }
 
 // AllCaps reads every optional part.
 var AllCaps = Caps{Delegation: true, Workflows: true, Profiles: true, MsgStatus: true, Links: true, AppsSync: true, MachineInfo: true, Antigravity: true,
-	RunsIn: true, DesignKey: true, ProjectRemoved: true, NextPrompt: true, GateReasons: true}
+	RunsIn: true, DesignKey: true, ProjectRemoved: true, NextPrompt: true, GateReasons: true, ModelSwitch: true, HistoryGone: true}
 
 // olderCaps is every Caps short of AllCaps that a page may have: the forms an event can go out in besides its own.
 // Each cap came with a build of the page that read the ones before it.
@@ -95,7 +104,9 @@ var olderCaps = []Caps{{}, {Delegation: true}, {Delegation: true, Workflows: tru
 	{Delegation: true, Workflows: true, Profiles: true, MsgStatus: true, Links: true, AppsSync: true, MachineInfo: true, Antigravity: true, RunsIn: true},
 	{Delegation: true, Workflows: true, Profiles: true, MsgStatus: true, Links: true, AppsSync: true, MachineInfo: true, Antigravity: true, RunsIn: true, DesignKey: true},
 	{Delegation: true, Workflows: true, Profiles: true, MsgStatus: true, Links: true, AppsSync: true, MachineInfo: true, Antigravity: true, RunsIn: true, DesignKey: true, ProjectRemoved: true},
-	{Delegation: true, Workflows: true, Profiles: true, MsgStatus: true, Links: true, AppsSync: true, MachineInfo: true, Antigravity: true, RunsIn: true, DesignKey: true, ProjectRemoved: true, NextPrompt: true}}
+	{Delegation: true, Workflows: true, Profiles: true, MsgStatus: true, Links: true, AppsSync: true, MachineInfo: true, Antigravity: true, RunsIn: true, DesignKey: true, ProjectRemoved: true, NextPrompt: true},
+	{Delegation: true, Workflows: true, Profiles: true, MsgStatus: true, Links: true, AppsSync: true, MachineInfo: true, Antigravity: true, RunsIn: true, DesignKey: true, ProjectRemoved: true, NextPrompt: true, GateReasons: true},
+	{Delegation: true, Workflows: true, Profiles: true, MsgStatus: true, Links: true, AppsSync: true, MachineInfo: true, Antigravity: true, RunsIn: true, DesignKey: true, ProjectRemoved: true, NextPrompt: true, GateReasons: true, ModelSwitch: true}}
 
 // eventFor is e as a page with caps gets it, and whether it differs from e.
 func eventFor(e Event, caps Caps) (Event, bool) {
@@ -159,6 +170,12 @@ func eventFor(e Event, caps Caps) (Event, bool) {
 			e, changed = up, true
 		}
 	}
+	if !caps.HistoryGone {
+		if up, ok := e.(ConversationUpsertEv); ok && up.Conv.HistoryGone {
+			up.Conv.HistoryGone = false
+			e, changed = up, true
+		}
+	}
 	if !caps.ProjectRemoved {
 		// The removal of a conversation the page does not hold (it reads only an id of the form tab-…): it changes nothing there, and the seq stays without a gap.
 		// The page shows the project, empty, until it is loaded again.
@@ -174,7 +191,57 @@ func eventFor(e Event, caps Caps) (Event, bool) {
 			}
 		}
 	}
+	if !caps.ModelSwitch {
+		switch ev := e.(type) {
+		case MachineStatusEv:
+			if rt, cut := runtimeWithoutSwitch(ev.Runtime); cut {
+				ev.Runtime = rt
+				return ev, true
+			}
+		case ConversationUpsertEv:
+			if cv, cut := convWithoutSwitch(ev.Conv); cut {
+				ev.Conv = cv
+				return ev, true
+			}
+		}
+	}
 	return e, changed
+}
+
+// Older builds decode feature names as a closed list. One unknown entry
+// invalidates the entire welcome frame, even when optional fields are ignored.
+func featuresFor(fs []Feature, caps Caps) []Feature {
+	if caps.ModelSwitch || !slices.Contains(fs, FeatureModelSwitch) {
+		return fs
+	}
+	return slices.DeleteFunc(slices.Clone(fs), func(f Feature) bool { return f == FeatureModelSwitch })
+}
+
+func runtimeWithoutSwitch(rt *RuntimeInfo) (*RuntimeInfo, bool) {
+	if rt == nil || !slices.Contains(rt.Features, FeatureModelSwitch) {
+		return rt, false
+	}
+	cp := *rt
+	cp.Features = featuresFor(rt.Features, Caps{})
+	return &cp, true
+}
+
+func convWithoutSwitch(cv Conversation) (Conversation, bool) {
+	changed := false
+	if p := cv.PendingModel; p != nil && (p.Provider != "" || p.Profile != "") {
+		cp := *p
+		cp.Provider, cp.Profile = "", ""
+		cv.PendingModel = &cp
+		changed = true
+	}
+	if slices.ContainsFunc(cv.ModelLog, func(m ModelSwitch) bool { return m.ToProvider != "" }) {
+		cv.ModelLog = slices.Clone(cv.ModelLog)
+		for i := range cv.ModelLog {
+			cv.ModelLog[i].ToProvider = ""
+		}
+		changed = true
+	}
+	return cv, changed
 }
 
 // stateWithoutReasons is st as a page without CapGateReasons reads it: the agent went on past the gate.
@@ -409,6 +476,11 @@ func withoutProfiles(e Event) (Event, bool) {
 // convWithoutProfile is c without the profile of any model it names; c's own slices are not changed.
 func convWithoutProfile(c Conversation) (Conversation, bool) {
 	changed := false
+	if p := c.PendingModel; p != nil && p.Profile != "" {
+		cp := *p
+		cp.Profile, cp.Provider = "", ""
+		c.PendingModel, changed = &cp, true
+	}
 	if m, ok := modelWithoutProfile(c.Model); ok {
 		c.Model, changed = m, true
 	}
@@ -463,6 +535,31 @@ func convWithoutWorkflows(c Conversation) (Conversation, bool) {
 
 // snapshotFor is f as a page with caps gets it; f itself is never changed.
 func snapshotFor(f SnapshotFrame, caps Caps) SnapshotFrame {
+	if !caps.ModelSwitch {
+		if f.Machine != nil {
+			if rt, cut := runtimeWithoutSwitch(f.Machine.Machine.Runtime); cut {
+				m := *f.Machine
+				m.Machine.Runtime = rt
+				f.Machine = &m
+			}
+		}
+		if f.Convs != nil {
+			cs := *f.Convs
+			cloned := false
+			for i, cv := range cs.Conversations {
+				if old, cut := convWithoutSwitch(cv); cut {
+					if !cloned {
+						cs.Conversations = slices.Clone(cs.Conversations)
+						cloned = true
+					}
+					cs.Conversations[i] = old
+				}
+			}
+			if cloned {
+				f.Convs = &cs
+			}
+		}
+	}
 	if !caps.Delegation && f.Convs != nil && slices.ContainsFunc(f.Convs.Conversations, delegated) {
 		cs := *f.Convs
 		cs.Conversations = slices.Clone(cs.Conversations)
@@ -546,6 +643,14 @@ func snapshotFor(f SnapshotFrame, caps Caps) SnapshotFrame {
 		}
 		f.Convs = &cs
 	}
+	if !caps.HistoryGone && f.Convs != nil && slices.ContainsFunc(f.Convs.Conversations, func(c Conversation) bool { return c.HistoryGone }) {
+		cs := *f.Convs
+		cs.Conversations = slices.Clone(cs.Conversations)
+		for i := range cs.Conversations {
+			cs.Conversations[i].HistoryGone = false
+		}
+		f.Convs = &cs
+	}
 	if !caps.Links && f.Conv != nil {
 		if turns, cut := turnsWithoutLinks(f.Conv.Turns); cut {
 			cv := *f.Conv
@@ -576,6 +681,9 @@ func snapshotFor(f SnapshotFrame, caps Caps) SnapshotFrame {
 
 // MachineFor is m as a page with caps gets it; m itself is never changed.
 func MachineFor(m Machine, caps Caps) Machine {
+	if !caps.ModelSwitch {
+		m.Runtime, _ = runtimeWithoutSwitch(m.Runtime)
+	}
 	if !caps.Profiles {
 		m.Agents, _ = agentsWithoutProfiles(m.Agents)
 	}

@@ -400,117 +400,6 @@
   },
   {
    "method": "GET",
-   "url": "/api/layout?workspace=ws-a",
-   "headers": {
-    "cookie": "session-token=good"
-   },
-   "body": null,
-   "status": 200,
-   "answerHeaders": {
-    "content-type": "application/json; charset=utf-8",
-    "etag": "\"sLSWb5Dld5_6bGBZdozRQJ3uZus\"",
-    "content-length": "584"
-   },
-   "answer": "{\"root\":{\"type\":\"pane\",\"id\":\"pane-a\",\"activeTabId\":\"tab-id0003\",\"tabs\":[{\"id\":\"tab-2\",\"sessionName\":\"tk-ws-a-pane-a-tab-2\",\"name\":\"Claude\",\"order\":0,\"panelType\":\"claude-code\",\"cliState\":\"idle\",\"agentState\":{\"providerId\":\"claude\",\"sessionId\":\"425055ec-bbc8-4e3c-87d0-36fa74c1cccb\",\"jsonlPath\":null,\"summary\":null},\"claudeSessionId\":\"425055ec-bbc8-4e3c-87d0-36fa74c1cccb\"},{\"id\":\"tab-id0003\",\"sessionName\":\"tk-ws-a-pane-a-tab-id0003\",\"name\":\"Shell\",\"order\":1,\"cwd\":\"$ROOT/proj-a\",\"panelType\":\"terminal\"}]},\"activePaneId\":\"pane-a\",\"updatedAt\":\"2026-10-18T00:00:00.000Z\"}"
-  },
-  {
-   "method": "PATCH",
-   "url": "/api/layout?workspace=ws-a",
-   "headers": {
-    "cookie": "session-token=good",
-    "content-type": "application/json"
-   },
-   "body": "{\"activePaneId\":\"nope\"}",
-   "status": 404,
-   "answerHeaders": {
-    "content-type": "application/json; charset=utf-8",
-    "etag": "\"OW8IR884fy-jJWG3tnc6o5p6m88\"",
-    "content-length": "28"
-   },
-   "answer": "{\"error\":\"Target not found\"}"
-  },
-  {
-   "method": "PATCH",
-   "url": "/api/layout/pane/pane-a/tabs/order?workspace=ws-a",
-   "headers": {
-    "cookie": "session-token=good",
-    "content-type": "application/json"
-   },
-   "body": "{\"tabIds\":[]}",
-   "status": 400,
-   "answerHeaders": {
-    "content-type": "application/json; charset=utf-8",
-    "etag": "\"RTW1FFaKJQFAwhsiy5Y85YqeNJ8\"",
-    "content-length": "33"
-   },
-   "answer": "{\"error\":\"tabIds array required\"}"
-  },
-  {
-   "method": "PUT",
-   "url": "/api/layout/pane/pane-a/tabs/tab-2?workspace=ws-a",
-   "headers": {
-    "cookie": "session-token=good"
-   },
-   "body": null,
-   "status": 405,
-   "answerHeaders": {
-    "content-type": "application/json; charset=utf-8",
-    "etag": "\"iziTnYcqoJggpt2KVA8fS_so0II\"",
-    "allow": "POST, DELETE, PATCH",
-    "content-length": "30"
-   },
-   "answer": "{\"error\":\"Method not allowed\"}"
-  },
-  {
-   "method": "PATCH",
-   "url": "/api/layout/pane/pane-a/tabs/tab-2?workspace=ws-a",
-   "headers": {
-    "cookie": "session-token=good",
-    "content-type": "application/json"
-   },
-   "body": "{\"name\":\" Renamed \",\"terminalRatio\":140}",
-   "status": 200,
-   "answerHeaders": {
-    "content-type": "application/json; charset=utf-8",
-    "etag": "\"e3g73sqQeCpIANhPWOIrNTKTwTw\"",
-    "content-length": "605"
-   },
-   "answer": "{\"root\":{\"type\":\"pane\",\"id\":\"pane-a\",\"activeTabId\":\"tab-id0003\",\"tabs\":[{\"id\":\"tab-2\",\"sessionName\":\"tk-ws-a-pane-a-tab-2\",\"name\":\"Renamed\",\"order\":0,\"panelType\":\"claude-code\",\"cliState\":\"idle\",\"agentState\":{\"providerId\":\"claude\",\"sessionId\":\"425055ec-bbc8-4e3c-87d0-36fa74c1cccb\",\"jsonlPath\":null,\"summary\":null},\"claudeSessionId\":\"425055ec-bbc8-4e3c-87d0-36fa74c1cccb\",\"terminalRatio\":100},{\"id\":\"tab-id0003\",\"sessionName\":\"tk-ws-a-pane-a-tab-id0003\",\"name\":\"Shell\",\"order\":1,\"cwd\":\"$ROOT/proj-a\",\"panelType\":\"terminal\"}]},\"activePaneId\":\"pane-a\",\"updatedAt\":\"2026-10-18T00:00:00.000Z\"}"
-  },
-  {
-   "method": "PATCH",
-   "url": "/api/workspace/ws-a",
-   "headers": {
-    "cookie": "session-token=good",
-    "content-type": "application/json"
-   },
-   "body": "{\"name\":\" Alpha 2 \"}",
-   "status": 200,
-   "answerHeaders": {
-    "content-type": "application/json; charset=utf-8",
-    "etag": "\"_nZYY_h3Ga57YDV_YZqA2DkhiKk\"",
-    "content-length": "78"
-   },
-   "answer": "{\"id\":\"ws-a\",\"name\":\"Alpha 2\",\"directories\":[\"$ROOT/proj-a\"]}"
-  },
-  {
-   "method": "POST",
-   "url": "/api/workspace/group",
-   "headers": {
-    "cookie": "session-token=good",
-    "content-type": "application/json"
-   },
-   "body": "{}",
-   "status": 200,
-   "answerHeaders": {
-    "content-type": "application/json; charset=utf-8",
-    "etag": "\"JKMjBKtRAjZ-s9wacxFH6l29-eA\"",
-    "content-length": "54"
-   },
-   "answer": "{\"id\":\"grp-id0004\",\"name\":\"Group 1\",\"collapsed\":false}"
-  },
-  {
-   "method": "GET",
    "url": "/api/workspace",
    "headers": {
     "cookie": "session-token=good"
@@ -519,15 +408,15 @@
    "status": 200,
    "answerHeaders": {
     "content-type": "application/json; charset=utf-8",
-    "etag": "\"bphQnWks7gFwcdaNvF5vRhw3qnw\"",
-    "content-length": "281"
+    "etag": "\"*\"",
+    "content-length": "*"
    },
-   "answer": "{\"workspaces\":[{\"id\":\"ws-a\",\"name\":\"Alpha 2\",\"directories\":[\"$ROOT/proj-a\"]},{\"id\":\"ws-b\",\"name\":\"Beta\",\"directories\":[\"$ROOT/proj-b\"]}],\"groups\":[{\"id\":\"grp-id0004\",\"name\":\"Group 1\",\"collapsed\":false}],\"sidebarCollapsed\":false,\"sidebarWidth\":300}"
+   "answer": "{\"workspaces\":[{\"id\":\"ws-a\",\"name\":\"Alpha\",\"directories\":[\"$ROOT/proj-a\"]},{\"id\":\"ws-b\",\"name\":\"Beta\",\"directories\":[\"$ROOT/proj-b\"]}],\"groups\":[],\"sidebarCollapsed\":false,\"sidebarWidth\":300}"
   }
  ],
  "files": {
-  "workspaces.json": "{\n  \"workspaces\": [\n    {\n      \"id\": \"ws-a\",\n      \"name\": \"Alpha 2\",\n      \"directories\": [\n        \"$ROOT/proj-a\"\n      ]\n    },\n    {\n      \"id\": \"ws-b\",\n      \"name\": \"Beta\",\n      \"directories\": [\n        \"$ROOT/proj-b\"\n      ]\n    }\n  ],\n  \"groups\": [\n    {\n      \"id\": \"grp-id0004\",\n      \"name\": \"Group 1\",\n      \"collapsed\": false\n    }\n  ],\n  \"sidebarCollapsed\": false,\n  \"sidebarWidth\": 300,\n  \"updatedAt\": \"2026-10-18T00:00:00.000Z\"\n}",
-  "workspaces/ws-a/layout.json": "{\n  \"root\": {\n    \"type\": \"pane\",\n    \"id\": \"pane-a\",\n    \"activeTabId\": \"tab-id0003\",\n    \"tabs\": [\n      {\n        \"id\": \"tab-2\",\n        \"sessionName\": \"tk-ws-a-pane-a-tab-2\",\n        \"name\": \"Renamed\",\n        \"order\": 0,\n        \"panelType\": \"claude-code\",\n        \"cliState\": \"idle\",\n        \"agentState\": {\n          \"providerId\": \"claude\",\n          \"sessionId\": \"425055ec-bbc8-4e3c-87d0-36fa74c1cccb\",\n          \"jsonlPath\": null,\n          \"summary\": null\n        },\n        \"claudeSessionId\": \"425055ec-bbc8-4e3c-87d0-36fa74c1cccb\",\n        \"terminalRatio\": 100\n      },\n      {\n        \"id\": \"tab-id0003\",\n        \"sessionName\": \"tk-ws-a-pane-a-tab-id0003\",\n        \"name\": \"Shell\",\n        \"order\": 1,\n        \"cwd\": \"$ROOT/proj-a\",\n        \"panelType\": \"terminal\"\n      }\n    ]\n  },\n  \"activePaneId\": \"pane-a\",\n  \"updatedAt\": \"2026-10-18T00:00:00.000Z\"\n}",
+  "workspaces.json": "{\n  \"workspaces\": [\n    {\n      \"id\": \"ws-a\",\n      \"name\": \"Alpha\",\n      \"directories\": [\n        \"$ROOT/proj-a\"\n      ]\n    },\n    {\n      \"id\": \"ws-b\",\n      \"name\": \"Beta\",\n      \"directories\": [\n        \"$ROOT/proj-b\"\n      ]\n    }\n  ],\n  \"groups\": [],\n  \"sidebarCollapsed\": false,\n  \"sidebarWidth\": 300,\n  \"updatedAt\": \"2026-10-18T00:00:00.000Z\"\n}",
+  "workspaces/ws-a/layout.json": "{\n  \"root\": {\n    \"type\": \"pane\",\n    \"id\": \"pane-a\",\n    \"activeTabId\": \"tab-id0003\",\n    \"tabs\": [\n      {\n        \"id\": \"tab-2\",\n        \"sessionName\": \"tk-ws-a-pane-a-tab-2\",\n        \"name\": \"Claude\",\n        \"order\": 0,\n        \"panelType\": \"claude-code\",\n        \"cliState\": \"idle\",\n        \"agentState\": {\n          \"providerId\": \"claude\",\n          \"sessionId\": \"425055ec-bbc8-4e3c-87d0-36fa74c1cccb\",\n          \"jsonlPath\": null,\n          \"summary\": null\n        },\n        \"claudeSessionId\": \"425055ec-bbc8-4e3c-87d0-36fa74c1cccb\"\n      },\n      {\n        \"id\": \"tab-id0003\",\n        \"sessionName\": \"tk-ws-a-pane-a-tab-id0003\",\n        \"name\": \"Shell\",\n        \"order\": 1,\n        \"cwd\": \"$ROOT/proj-a\",\n        \"panelType\": \"terminal\"\n      }\n    ]\n  },\n  \"activePaneId\": \"pane-a\",\n  \"updatedAt\": \"2026-10-18T00:00:00.000Z\"\n}",
   "workspaces/ws-b/layout.json": "{\n  \"root\": {\n    \"type\": \"pane\",\n    \"id\": \"pane-id0001\",\n    \"tabs\": [\n      {\n        \"id\": \"tab-id0002\",\n        \"sessionName\": \"tk-ws-b-pane-id0001-tab-id0002\",\n        \"name\": \"\",\n        \"order\": 0\n      }\n    ],\n    \"activeTabId\": \"tab-id0002\"\n  },\n  \"activePaneId\": \"pane-id0001\",\n  \"updatedAt\": \"2026-10-18T00:00:00.000Z\"\n}"
  },
  "pasted": [

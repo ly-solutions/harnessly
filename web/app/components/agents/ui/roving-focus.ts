@@ -1,7 +1,6 @@
 /**
  * Keyboard logic shared by the Hl UI primitives (menu, listbox, radio groups).
- * Pure functions only: no DOM, no React. Components translate DOM events into these calls,
- * so every rule here is unit-tested in node (tests/unit/lib/hl-ui-roving-focus.test.ts).
+ * Pure functions only: no DOM, no React. Components translate DOM events into these calls.
  */
 
 export type TValueOf<T> = T[keyof T];

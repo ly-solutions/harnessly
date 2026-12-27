@@ -34,7 +34,7 @@ said, not failed: a reverse proxy or a balancer may stand there (docs/deploy.md,
 
 doctor update asks the running runtime where its updates come from: the update channel (RUNTIME_UPDATE_CHANNEL: stable,
 the default, or latest), the running version, the newest release of the channel, and the reason when the channel has
-no answer. A machine a hub carries follows its hub and has no channel (docs/update-channels.md).
+no answer. A machine a hub carries follows its hub and has no channel (docs/self-host/update-channels.md).
 
 doctor config says where this machine keeps the secrets and the memory, whether it writes to other machines and syncs the
 profile, and why: what the hub's installation declared, the machine's own line, the person's choice, or what a machine does

@@ -329,6 +329,9 @@ func BackgroundReserved(d Data, now float64) bool {
 		if at == 0 {
 			at = orZero(d["ts"])
 		}
+		if reset := num(w["resets_at"]); reset > 0 && reset <= now {
+			continue
+		}
 		if at <= now && num(w["used_percentage"]) > 70 {
 			return true
 		}
@@ -340,11 +343,6 @@ func BackgroundReserved(d Data, now float64) bool {
 // say a chat held on its usage limit waits for. 0 when no window is at its limit, or none resets after now.
 func ExhaustedReset(d Data, now float64) float64 {
 	return exhaustedReset(d, now, 0)
-}
-
-// ExhaustedResetFresh treats limits with no recent provider measurement as unknown.
-func ExhaustedResetFresh(d Data, now, maxAge float64) float64 {
-	return exhaustedReset(d, now, maxAge)
 }
 
 func exhaustedReset(d Data, now, maxAge float64) float64 {

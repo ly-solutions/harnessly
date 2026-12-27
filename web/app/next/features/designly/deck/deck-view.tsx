@@ -4,6 +4,7 @@
 // screen, the panel's mode and tab, the selected and hovered block, the open popover or sheet — and talks to the board
 // on screen through the deck bridge: it turns the board's deck mode on, writes hand edits (text, style, move) into the
 // board's source through the patch route, and shows the frame, grip and guides of the blocks.
+import { useDataSaver } from '@/next/core/net/data-saver';
 import { offlineDownload } from '../offline-download';
 import { useLiveHint, useLiveMark } from '@/next/features/voice-live/live-mark';
 import { tourSignal } from '@/next/stores/tour';
@@ -830,7 +831,13 @@ const DeckView = (props: IDeckViewProps) => {
         return;
       case 'text':
         if (message.html !== message.was)
-          patch({ op: 'text', tpl: message.tpl, was: message.was, html: message.html });
+          patch({
+            op: 'text',
+            tpl: message.tpl,
+            ...(message.textKey ? { textKey: message.textKey } : {}),
+            was: message.was,
+            html: message.html,
+          });
         return;
       case 'dynamic':
         toast(t('next.deck.edit.dynamic'));
@@ -1030,14 +1037,16 @@ const DeckView = (props: IDeckViewProps) => {
   // The board on screen is in the deck's mode of the screen; a board loaded later is told when it loads.
   const mode = MODE_OF[screen] ?? null;
   // The show and the recording uncover a slide's steps one by one; the editor shows them all.
+  const tellLive = () => post({ type: 'tk:deck-live', on: mode !== null, paused: mode === 'rec' && paused });
   const tellMode = () => {
     post({ type: 'tk:tweaks-host', on: true, open: false });
-    post({ type: 'tk:deck-live', on: true });
     post({ type: 'tk:images', on: imagesOn, scale: frameScale(frameRef.current) });
     if (mode !== null) post({ type: 'tk:deck', on: true, mode });
     post({ type: 'tk:pick', on: picking });
     if (stepping) post({ type: 'tk:deck-step', n: playStep });
     else if (edit) post({ type: 'tk:deck-step', n: editStep });
+    // Restore the click before unfreezing the media of a slide that was loaded ahead.
+    tellLive();
   };
   useDeckBridge(
     frameRef,
@@ -1084,6 +1093,7 @@ const DeckView = (props: IDeckViewProps) => {
       return address === null ? [] : [address];
     })
     .slice(0, phone ? DECK_KEEP_PHONE : DECK_KEEP_MAX);
+  const saving = useDataSaver();
   const warmAhead = hold === null && screen !== DECK_SCREEN.rec;
   const tellAhead = (frame: HTMLIFrameElement, address: string) => {
     if (mode !== null) postDeck(frame, address, { type: 'tk:deck', on: true, mode });
@@ -1118,6 +1128,11 @@ const DeckView = (props: IDeckViewProps) => {
     // post reads the frame on screen through a ref; only the mode changing must send it again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode]);
+  useEffect(() => {
+    tellLive();
+    // A turn or reload goes through tellMode. A pause must not reset the slide's step.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, paused]);
 
   const host: IDeckPlayHost = {
     slides: deck?.slides ?? [],
@@ -1316,7 +1331,7 @@ const DeckView = (props: IDeckViewProps) => {
             const of = slideOfBoard(slides, board);
             // A slide's picture is keyed on its file's version: a picture of the empty board is never kept.
             if (of === null || of.blank) return null;
-            return thumbPath(machine, id, board, `${of.version}.${edits}`, true);
+            return thumbPath(machine, id, board, `${of.version}.${edits}`, true, saving);
           }}
           making={(board) => busy && slideOfBoard(slides, board)?.blank === true}
           pending={busy && total === 0 ? DECK_PENDING_THUMBS : 0}
@@ -1531,7 +1546,7 @@ const DeckView = (props: IDeckViewProps) => {
           thumb={(board) => {
             const of = slideOfBoard(slides, board);
             if (of === null || of.blank) return null;
-            return thumbPath(machine, id, board, `${of.version}.${edits}`, true);
+            return thumbPath(machine, id, board, `${of.version}.${edits}`, true, saving);
           }}
           onGo={go}
           onStep={step}

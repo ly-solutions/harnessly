@@ -12,6 +12,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/agent"
 	"github.com/ly-solutions/harnessly/internal/gate"
 	"github.com/ly-solutions/harnessly/internal/hubproto"
+	"github.com/ly-solutions/harnessly/internal/privatefile"
 	"github.com/ly-solutions/harnessly/internal/sameorigin"
 )
 
@@ -86,18 +87,22 @@ type hubEnvOffs struct {
 	mu   sync.Mutex
 }
 
-func (o *hubEnvOffs) read() map[string]hubEnvItem {
+func (o *hubEnvOffs) read() (map[string]hubEnvItem, error) {
 	out := map[string]hubEnvItem{}
-	if raw, err := os.ReadFile(o.path); err == nil {
-		_ = json.Unmarshal(raw, &out)
+	err := privatefile.ReadJSON(o.path, &out)
+	if out == nil {
+		out = map[string]hubEnvItem{}
 	}
-	return out
+	return out, err
 }
 
 func (o *hubEnvOffs) set(it hubEnvItem, off bool) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	all := o.read()
+	all, err := o.read()
+	if err != nil {
+		return
+	}
 	if off {
 		it.Off, it.Status, it.Message = true, "off", ""
 		all[it.ItemID] = it
@@ -105,7 +110,7 @@ func (o *hubEnvOffs) set(it hubEnvItem, off bool) {
 		delete(all, it.ItemID)
 	}
 	if raw, err := json.Marshal(all); err == nil {
-		_ = os.WriteFile(o.path, raw, 0o600)
+		_ = privatefile.Replace(o.path, raw)
 	}
 }
 
@@ -113,7 +118,7 @@ func (o *hubEnvOffs) set(it hubEnvItem, off bool) {
 func (o *hubEnvOffs) with(items []hubEnvItem) []hubEnvItem {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	all := o.read()
+	all, _ := o.read()
 	if len(all) == 0 {
 		return items
 	}

@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"regexp"
 	"slices"
 	"sort"
@@ -178,12 +179,7 @@ func ParseGatewayTools(raw json.RawMessage) []NestedTool {
 				walk(tools, srv, depth+1)
 				return
 			}
-			keys := make([]string, 0, len(x))
-			for k := range x {
-				keys = append(keys, k)
-			}
-			sort.Strings(keys)
-			for _, k := range keys {
+			for _, k := range slices.Sorted(maps.Keys(x)) {
 				srv := server
 				if _, isList := x[k].([]any); isList && server == "" && k != "tools" && k != "result" && k != "data" && k != "items" {
 					srv = k
@@ -373,11 +369,7 @@ func classify(t ToolSpec) Candidate {
 	}
 	props := properties(t.InputSchema)
 	req := required(t.InputSchema)
-	names := make([]string, 0, len(props))
-	for n := range props {
-		names = append(names, n)
-	}
-	sort.Strings(names)
+	names := slices.Sorted(maps.Keys(props))
 	best := -1 // the argument that takes the cursor: the first of cursorArgs the tool has
 	for _, n := range names {
 		if i := slices.Index(cursorArgs, strings.ToLower(n)); i >= 0 && (best < 0 || i < best) {
@@ -636,12 +628,12 @@ func DiscoverCandidates(ctx context.Context, id string, specsOf func(context.Con
 		return Classify(specs), nil
 	}
 	if gw.Command != "" {
-		specs, err := CommandGatewaySpecs(ctx, id, gw, call, "")
+		behind, err := CommandGatewaySpecs(ctx, id, gw, call, "")
 		if err != nil {
-			return nil, nil
+			return Classify(specs), nil
 		}
 		var out []Candidate
-		for _, spec := range specs {
+		for _, spec := range behind {
 			c := classify(spec)
 			c.Gateway = &gw
 			c.Fits = spec.Name == "alerts-list" || spec.Name == "query-error-tracking-issues-list"

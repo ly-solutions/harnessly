@@ -1864,13 +1864,10 @@ test('10. a new design opens with its chat; an edit picked on its page goes to t
       const style = getComputedStyle(el);
       return [style.borderTopLeftRadius, style.opacity, style.backgroundColor];
     });
-  await expect(note.locator('.hx-ann__tune')).toHaveAttribute('aria-pressed', 'true');
-  await expect(note.locator('.hx-ann__tag')).toHaveText('<h1>');
   await expect(note.locator('.hx-ann__reset')).toHaveAttribute('data-on', 'false');
   const before = await look();
   await note.locator('.hx-ann__step button[aria-label="More"]').click();
   await note.locator('.hx-ann__range input').fill('50');
-  await note.locator('.hx-ann__val').click();
   await note.locator('.hx-ann__swb[aria-label="#2F80ED"]').click();
   await expect.poll(look).toEqual(['2px', '0.5', 'rgb(47, 128, 237)']);
   await expect(note.locator('.hx-ann__reset')).toHaveAttribute('data-on', 'true');
@@ -2102,89 +2099,6 @@ test('10b. the page is shown with its live settings and its DevTools: the elemen
   await expect(missing).toHaveCount(0);
   await page.keyboard.press('Control+Alt+KeyI');
   await expect(dev).toHaveAttribute('data-open', 'false');
-});
-
-test('11. «Apps» is the first of «More»: the tracker’s epics and stale tasks from the machine, GitLab (the stand-in of 7f) holds nothing for the person, and picked rows go to a new chat as mentions', async () => {
-  const kids = page.getByRole('menuitem');
-  // «More» is a menu beside the item: opened for each visit.
-  const openApps = async () => {
-    await page.locator('.hx-nav__item').filter({ hasText: 'More' }).click();
-    await kids.first().click();
-  };
-  await page.locator('.hx-nav__item').filter({ hasText: 'More' }).click();
-  await expect(kids).toHaveText(['Tasks and MRs', 'Efficiency', 'Statistics']);
-  await kids.first().click();
-  await expect(page).toHaveURL(/\/tasks$/);
-  const apps = page.locator('.hx-feedapp');
-  await expect(apps).toBeVisible();
-  // The screen has its own strip: no chat header over it.
-  await expect(page.locator('.hx-header')).toHaveCount(0);
-  await expect(apps.getByRole('heading', { name: 'Tasks and MRs' })).toBeVisible();
-  await expect(apps.getByRole('tab')).toHaveText(['Tracker', 'GitLab']);
-  await expect(apps.getByRole('tab', { name: 'Tracker' })).toHaveAttribute('aria-selected', 'true');
-
-  // What the tracker holds, by section, with the words of each row.
-  const rows = apps.getByRole('checkbox');
-  await expect(rows).toHaveCount(3);
-  await expect(apps.locator('.hx-feedapp__sec-title')).toHaveText(['My epics', 'Standing still']);
-  await expect(apps.locator('.hx-feedapp__sec-hint')).toHaveText('More than 5 days without a move');
-  await expect(rows.nth(0)).toContainText('ABC-2628');
-  await expect(rows.nth(0)).toContainText('Assistant releases');
-  await expect(rows.nth(0)).toContainText('2 of 4 tasks done');
-  await expect(rows.nth(0).locator('.hx-feedapp__tag')).toHaveText('In progress');
-  await expect(rows.nth(1)).toContainText('The epic has no tasks yet');
-  await expect(rows.nth(2)).toContainText('Peter · 9 days without a move');
-  await expect(rows.nth(2).locator('.hx-feedapp__tag')).toHaveAttribute('data-tone', 'warn');
-
-  // Picking: the bar names one row by its id and several by their number; clearing lets it go.
-  await rows.nth(0).click();
-  await expect(rows.nth(0)).toHaveAttribute('aria-checked', 'true');
-  const bar = apps.locator('.hx-feedapp__bar');
-  await expect(bar).toContainText('ABC-2628');
-  await rows.nth(2).press(' ');
-  await expect(bar).toContainText('2 tasks');
-  await bar.getByRole('button', { name: 'Clear selection' }).click();
-  await expect(rows.nth(0)).toHaveAttribute('aria-checked', 'false');
-  await expect(bar).toHaveCount(0);
-
-  // GitLab is the stand-in of 7f, which knows the person and holds no merge request for them: it says so, in both
-  // sections, instead of showing nothing.
-  await apps.getByRole('tab', { name: 'GitLab' }).click();
-  await expect(apps.getByText('Nobody waits for your review')).toBeVisible();
-  await expect(apps.getByText('Nothing stands still')).toBeVisible();
-  await expect(rows).toHaveCount(0);
-  await apps.getByRole('tab', { name: 'Tracker' }).click();
-
-  // The row's own button, and then the bar's: the chips come to the start page's field and lead the message.
-  await rows.nth(1).hover();
-  await rows.nth(1).getByRole('button', { name: 'Discuss in a new chat' }).click();
-  await expect(page).toHaveURL(/\/$/);
-  const chips = page.locator('.hx-composer .hx-attach[data-kind="quote"]');
-  await expect(chips).toHaveCount(1);
-  await expect(chips).toContainText('ABC-2486 · Parser hub');
-  await expect(page.locator('.hx-composer__input')).toBeFocused();
-
-  await openApps();
-  await rows.nth(0).click();
-  await rows.nth(2).click();
-  await apps.locator('.hx-feedapp__bar').getByRole('button', { name: 'Discuss in a new chat' }).click();
-  await expect(chips).toHaveCount(2);
-  await expect(chips.nth(0)).toContainText('ABC-2628 · Assistant releases');
-  await expect(chips.nth(1)).toContainText('ABC-3039 · Skeletons in the order list');
-  await chips.nth(1).locator('.hx-attach__x').click();
-  await expect(chips).toHaveCount(1);
-  await page.locator('.hx-composer__input').fill('which first?');
-  await page.locator('.hx-composer__input').press('Enter');
-  await expect(chips).toHaveCount(0);
-  await expect(page).toHaveURL(/\/c\//);
-  await expect(
-    feed()
-      .getByText(/ABC-2628 · Assistant releases — http:\/\/127\.0\.0\.1:\d+\/issue\/ABC-2628/)
-      .first(),
-  ).toBeVisible({
-    timeout: 60_000,
-  });
-  await expect(feed().getByText('which first?').first()).toBeVisible();
 });
 
 test('12. Settings opens from the profile menu, the Apps screen and the machine card; its sections write to the person and to the agents’ files on the machine', async () => {

@@ -228,3 +228,62 @@ func TestManagedExclusiveOriginDirectoryBeforeFirstSignIn(t *testing.T) {
 		t.Fatal("used another machine's original directory", got)
 	}
 }
+
+func TestManagedToolsSupersedePendingCatalog(t *testing.T) {
+	m := New(t.TempDir(), nil, nil).Managed()
+	b := hubproto.Binding{Connection: "c", Epoch: 1, Version: 2}
+	old := &mconn{b: b}
+	holder := &mconn{b: b}
+	m.conns[b.Connection] = holder
+	a := []hubproto.ConnTool{{Name: "current"}}
+	holder.tools.sent = hubproto.ToolsHash(a)
+	stale := hubproto.ConnTools{Connection: "c", Epoch: 1, Hash: "obsolete"}
+	holder.tools.pending = &stale
+	m.ListTools = func(context.Context, hubproto.Binding) ([]hubproto.ConnTool, error) { return a, nil }
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	m.refreshTools(ctx, old)
+	if holder.tools.pending != &stale || ctx.Err() != nil {
+		t.Fatal("a replaced binding published its tools")
+	}
+	done := make(chan struct{})
+	go func() { defer close(done); m.refreshTools(ctx, holder) }()
+	select {
+	case <-m.kick:
+	case <-ctx.Done():
+		t.Error("catalog reverted while an earlier list was in flight but no correction was queued")
+	}
+	cancel()
+	<-done
+	m.toolsSentLocked([]hubproto.ConnTools{stale})
+	if got := m.pendingToolsLocked(); len(got) != 1 || got[0].Hash != hubproto.ToolsHash(a) || got[0].Tools[0].Name != "current" {
+		t.Fatalf("wrong pending catalog: %+v", got)
+	}
+	m.toolsSentLocked(m.pendingToolsLocked())
+	if holder.tools.pending != nil {
+		t.Fatal("acknowledged tools still pending")
+	}
+}
+
+func TestManagedCallCannotReusePreviousSignIn(t *testing.T) {
+	m := New(t.TempDir(), nil, nil).Managed()
+	b := hubproto.Binding{Connection: "c", Epoch: 1, Version: 1}
+	m.conns["c"] = &mconn{b: b}
+	calls := 0
+	m.Caller = func(context.Context, hubproto.Binding, string, json.RawMessage) (json.RawMessage, error) {
+		calls++
+		return json.RawMessage("{}"), nil
+	}
+	req := hubproto.ConnCall{Connection: "c", CallID: "single", Tool: "lookup", Version: 1, Epoch: 1}
+	for range 2 {
+		if got := m.Call(context.Background(), req); got.Outcome != hubproto.CallOK {
+			t.Fatalf("first attempt: %v", got.Outcome)
+		}
+	}
+	b.Version++
+	req.Version = b.Version
+	m.conns["c"] = &mconn{b: b}
+	if got := m.Call(context.Background(), req); got.Outcome != hubproto.CallChanged || len(got.Result) != 0 || calls != 1 {
+		t.Fatalf("rebound call: %v, dispatched %d times", got.Outcome, calls)
+	}
+}

@@ -23,7 +23,7 @@ type Metric struct {
 const week = 7
 
 // metrics are the three figures of the period's last 7 days against the 7 days before: the spend, the merged requests
-// and the price of one. A week with a day of unknown spend has no spend: a sum over a hole would read as a drop.
+// and the price of one. The spend is the sum of the days it is known for, and unknown when there is no such day.
 func metrics(days []Day) []Metric {
 	last, prev := days, []Day(nil)
 	if len(days) > week {
@@ -37,21 +37,16 @@ func metrics(days []Day) []Metric {
 		prev = nil
 	}
 	cost := func(ds []Day) *float64 {
-		if len(ds) == 0 {
-			return nil
-		}
-		var sum float64
+		var sum *float64
 		for _, d := range ds {
 			if d.CostUSD != nil {
-				sum += *d.CostUSD
+				if sum == nil {
+					sum = new(float64)
+				}
+				*sum += *d.CostUSD
 			}
 		}
-		for _, d := range ds {
-			if d.CostUSD != nil {
-				return &sum
-			}
-		}
-		return nil
+		return sum
 	}
 	mrs := func(ds []Day) *float64 {
 		if len(ds) == 0 {

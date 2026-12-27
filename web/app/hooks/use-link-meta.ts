@@ -1,5 +1,5 @@
 import { githubRefOf } from '@/lib/site';
-import { useCallback, useMemo, useRef, useSyncExternalStore } from 'react';
+import { useCallback, useSyncExternalStore } from 'react';
 import { appFetch } from '@/lib/app-path';
 import { linkTargetKey, parseLinkTarget, type TLinkMeta } from '@/lib/link-meta';
 
@@ -64,41 +64,6 @@ const useLinkMeta = (url: string | null): TLinkMeta | null => {
     () => (key ? (results.get(key) ?? null) : null),
     () => null,
   );
-};
-
-/** Metadata for a whole list at once, e.g. to group tasks under their epics. */
-export const useLinkMetas = (urls: string[]): Map<string, TLinkMeta | null> => {
-  const targets = useMemo(
-    () =>
-      urls.flatMap((url) => {
-        const target = parseLinkTarget(url);
-        return target ? [{ url, key: linkTargetKey(target) }] : [];
-      }),
-    [urls],
-  );
-  const subscribe = useCallback(
-    (notify: () => void) => {
-      const sets = targets.map(({ key, url }) => {
-        let set = listeners.get(key);
-        if (!set) listeners.set(key, (set = new Set()));
-        set.add(notify);
-        request(key, url);
-        return set;
-      });
-      return () => sets.forEach((set) => set.delete(notify));
-    },
-    [targets],
-  );
-  // useSyncExternalStore needs the same Map back until some metadata actually arrives.
-  const cache = useRef<{ stamp: string; map: Map<string, TLinkMeta | null> }>({ stamp: '', map: new Map() });
-  const snapshot = () => {
-    const stamp = targets.map((t) => `${t.key}:${Number(results.has(t.key))}`).join('|');
-    if (stamp !== cache.current.stamp) {
-      cache.current = { stamp, map: new Map(targets.map((t) => [t.url, results.get(t.key) ?? null])) };
-    }
-    return cache.current.map;
-  };
-  return useSyncExternalStore(subscribe, snapshot, snapshot);
 };
 
 export default useLinkMeta;

@@ -54,6 +54,10 @@ func (e *statusError) Unwrap() error {
 	return ErrUnreachable
 }
 
+// A 404 only identifies a lost session when we sent an established
+// streamable HTTP session id. A missing endpoint is a different failure.
+var errSessionExpired = fmt.Errorf("%w: MCP session expired", ErrUnreachable)
+
 // errNotMCP marks an answer that is not MCP, so a probe tries the other transport.
 var errNotMCP = errors.New("not an MCP server")
 
@@ -108,7 +112,7 @@ func reply(raw []byte, id int, header http.Header) (json.RawMessage, bool, error
 		if m.Error != nil {
 			return nil, true, m.Error.failure(redactHeaders(m.Error.Message, header))
 		}
-		if m.Result == nil {
+		if len(m.Result) == 0 || string(m.Result) == "null" {
 			return nil, true, notMCP("reply without result")
 		}
 		return m.Result, true, nil
@@ -269,6 +273,9 @@ func (s *httpSession) request(ctx context.Context, msg rpcMsg) (*http.Response, 
 	if res.StatusCode < 200 || res.StatusCode > 299 {
 		_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 64<<10))
 		res.Body.Close()
+		if s.sessionID != "" && res.StatusCode == http.StatusNotFound {
+			return nil, errSessionExpired
+		}
 		return nil, &statusError{Status: res.StatusCode, Header: res.Header}
 	}
 	// Setup can discover the final URL. Dispatch never follows another redirect.
@@ -534,42 +541,16 @@ func handshake(ctx context.Context, s session) (serverInfo, error) {
 	return init.ServerInfo, nil
 }
 
-// listTools pages through tools/list.
-func listTools(ctx context.Context, s session) ([]Tool, error) {
-	tools := []Tool{}
-	cursor := ""
-	for range maxToolPages {
-		var params any
-		if cursor != "" {
-			params = map[string]string{"cursor": cursor}
-		}
-		raw, err := s.call(ctx, "tools/list", params)
-		if err != nil {
-			return nil, err
-		}
-		var page struct {
-			Tools []struct {
-				Name        string `json:"name"`
-				Title       string `json:"title"`
-				Description string `json:"description"`
-			} `json:"tools"`
-			NextCursor string `json:"nextCursor"`
-		}
-		if err := json.Unmarshal(raw, &page); err != nil {
-			return nil, notMCP("bad tools/list result")
-		}
-		for _, t := range page.Tools {
-			if t.Name == "" || len(tools) >= maxTools {
-				continue
-			}
-			tools = append(tools, Tool{Name: t.Name, Description: oneLine(t.Description)})
-		}
-		if page.NextCursor == "" || page.NextCursor == cursor {
-			break
-		}
-		cursor = page.NextCursor
+// toolSummaries is the compact form kept by settings and tool search.
+func toolSummaries(specs []ToolSpec, err error) ([]Tool, error) {
+	if err != nil {
+		return nil, err
 	}
-	return tools, nil
+	out := make([]Tool, 0, len(specs))
+	for _, spec := range specs {
+		out = append(out, Tool{Name: spec.Name, Description: oneLine(spec.Description)})
+	}
+	return out, nil
 }
 
 // oneLine is the first line of s, at most 240 characters.

@@ -126,10 +126,3 @@ export const setDevMode = async (machine: MachineId, on: boolean): Promise<boole
   notify();
   return true;
 };
-
-/** For tests: forget what was read. */
-export const resetDevModes = () => {
-  modes.clear();
-  loading.clear();
-  notify();
-};

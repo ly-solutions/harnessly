@@ -97,7 +97,7 @@ func TestActionOfACardIsAButton(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 	// The words stay in the body for Telegram and the digest.
-	if body := formatFeedBody("Счёт выставлен.", meta); !strings.Contains(body, "\n\n"+meta.Action+"\n\n_Откуда:") {
+	if body := formatFeedBodyWithFallback("Счёт выставлен.", meta, ""); !strings.Contains(body, "\n\n"+meta.Action+"\n\n_Откуда:") {
 		t.Fatalf("body %q", body)
 	}
 	meta.Source = ""

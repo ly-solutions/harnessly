@@ -26,11 +26,14 @@ export const HxOrgNew = () => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [attempt, setAttempt] = useState(0);
+
   useEffect(() => {
     let alive = true;
     api.looseSpaces().then(
       (list) => {
         if (!alive) return;
+        setLoadError(null);
         setSpaces(list);
         setPicked(new Set(list.filter((s) => s.owner).map((s) => s.id)));
       },
@@ -39,7 +42,7 @@ export const HxOrgNew = () => {
     return () => {
       alive = false;
     };
-  }, [api]);
+  }, [api, attempt]);
 
   const clean = name.trim();
   const tenantClean = tenantName.trim();
@@ -47,7 +50,9 @@ export const HxOrgNew = () => {
   const nameError = clean.length > NAME_MAX ? tooLong : null;
   const tenantError = tenantClean.length > NAME_MAX ? tooLong : null;
   const needsTenant = spaces !== null && picked.size === 0;
-  const canCreate = clean !== '' && nameError === null && (!needsTenant || tenantError === null) && !busy;
+  // Before the list came nothing is known of what to move: a create then would move nothing and say nothing.
+  const canCreate =
+    spaces !== null && clean !== '' && nameError === null && (!needsTenant || tenantError === null) && !busy;
 
   const toggle = (id: string) =>
     setPicked((cur) => {
@@ -136,10 +141,23 @@ export const HxOrgNew = () => {
           {nameError && <span className="hxa__err">{nameError}</span>}
         </label>
 
+        {loadError != null && spaces === null && (
+          <Note tone="danger">
+            {orgErrorText(loadError)}{' '}
+            <button
+              type="button"
+              className="hx-btn"
+              data-variant="outline"
+              onClick={() => setAttempt((n) => n + 1)}
+            >
+              Повторить
+            </button>
+          </Note>
+        )}
+
         {spaces && spaces.length > 0 && (
           <fieldset className="hxa__checks">
             <legend className="hxa__label">Перенести существующие пространства</legend>
-            {loadError != null && <Note tone="danger">{orgErrorText(loadError)}</Note>}
             {spaces.map((s) => (
               <label key={s.id} className="hxa__check" data-off={!s.owner || undefined}>
                 <input

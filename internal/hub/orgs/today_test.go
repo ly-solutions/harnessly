@@ -199,7 +199,7 @@ func TestMySeriesAndMarkers(t *testing.T) {
 		t.Fatalf("team change: %s", r)
 	}
 	if _, err := v.s.DB.S().AddChange(context.Background(), store.Change{OrgKey: v.org, ScopeKind: store.ScopeOrg, ScopeID: v.org, Kind: "claude_version",
-		Title: "Claude 2.9", At: time.Date(2026, 10, 18, 9, 0, 0, 0, time.UTC), Source: store.ChangeDetected, CreatedAt: time.Now()}); err != nil {
+		Title: "Claude 2.9", At: time.Date(2026, 10, 18, 9, 0, 0, 0, time.UTC), Source: "detected", CreatedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 

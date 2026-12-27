@@ -20,12 +20,10 @@
 }
 
 /* A new answer is on its way (the period changed): the old numbers stay, a little quieter, and still clickable. */
-.hb .anx[data-busy='1'] .anm-wrap,
 .hb .anx[data-busy='1'] .mx > .t-card {
   opacity: 0.6;
   transition: opacity 160ms var(--hx-ease-out);
 }
-.hb .anx .anm-wrap,
 .hb .anx .mx > .t-card {
   transition: opacity 200ms var(--hx-ease-out);
 }

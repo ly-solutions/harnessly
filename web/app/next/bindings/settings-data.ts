@@ -2,6 +2,7 @@
 // one write at a time against the revision the last answer gave), the skills the agent finds, the apps the machine
 // reads, whether the runtime has a password sign-in. A page that loads keeps its last answer while it is asked again.
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useDataSaver } from '@/next/core/net/data-saver';
 import { pageText } from '@/next/bindings/outcome';
 import { loadApps } from '@/next/features/apps/api';
 import { loadHubEnv, type IHubEnv } from '@/next/features/hub-env/api';
@@ -80,7 +81,10 @@ export const useAgentSettings = (
   enabled: boolean,
 ): IAgentSettingsHandle => {
   const supported = hasFeature(machine, 'settings');
-  const bundle = useSettingsBundle(machine);
+  // The slash palette mounts even when closed. In data saver its provider read below is enough.
+  // The Settings screen still requests its full bundle on open.
+  const saving = useDataSaver();
+  const bundle = useSettingsBundle(machine, !saving);
   const bundled = bundle?.agents[provider] ?? null;
   const [data, setData] = useState<AgentSettings | null>(() => bundled);
   const [failure, setFailure] = useState<string | null>(null);

@@ -31,6 +31,8 @@ interface OnlineWindow {
 
 export interface FleetWatchOptions {
   url: string;
+  /** The name of the invalidation event. Other lists can share the fleet's visibility and HTTP/1 handling. */
+  event?: string;
   /** Reads the list again; the caller keeps one reading at a time. */
   refresh: () => void;
   /** Opens the stream; null where there is no EventSource. */
@@ -98,7 +100,7 @@ export function watchFleet(o: FleetWatchOptions): FleetWatch {
     const mine = open(o.url);
     if (!mine) return;
     es = mine;
-    mine.addEventListener('fleet', () => {
+    mine.addEventListener(o.event ?? 'fleet', () => {
       if (es === mine) o.refresh();
     });
     mine.onopen = () => {

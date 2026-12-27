@@ -3,16 +3,9 @@
 import { Button } from '@/next/ui/button';
 import AppTile from '@/next/features/app-catalog/app-tile';
 import type { ITeamState } from '@/next/features/app-catalog/use-team';
-import { refusalOf, ROW_ACTION, rowsOf, secretsOf, type TRowAction } from '@/next/features/app-catalog/model';
+import { ACTION_LABEL, refusalOf, ROW_ACTION, rowsOf, secretsOf } from '@/next/features/app-catalog/model';
 import { t } from '@/next/i18n';
 import '@/next/styles/app-catalog.css';
-
-const ACTION_LABEL = {
-  [ROW_ACTION.install]: 'next.appteam.install',
-  [ROW_ACTION.uninstall]: 'next.appteam.uninstall',
-  [ROW_ACTION.mute]: 'next.appteam.mute',
-  [ROW_ACTION.unmute]: 'next.appteam.unmute',
-} as const satisfies Record<TRowAction, string>;
 
 /** What the search keeps: the name or the line has the words. */
 export const matches = (query: string, ...texts: readonly string[]): boolean => {

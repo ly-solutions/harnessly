@@ -107,9 +107,6 @@ var secretLooking = regexp.MustCompile(`(?i)(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CR
 // EnvAlwaysSecret says whether a variable is kept in the safe whatever the form says: a credential by its name.
 func EnvAlwaysSecret(name string) bool { return secretLooking.MatchString(name) }
 
-// EnvCredentials are the variables Claude Code takes a credential from.
-var EnvCredentials = []string{"ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY"}
-
 func envStem(name string) string {
 	return "env-" + strings.ToLower(strings.ReplaceAll(name, "_", "-"))
 }

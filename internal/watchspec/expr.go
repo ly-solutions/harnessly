@@ -8,6 +8,7 @@ package watchspec
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"regexp"
 	"slices"
@@ -1048,11 +1049,7 @@ func init() {
 			if !ok {
 				return []any{}
 			}
-			ks := make([]string, 0, len(m))
-			for k := range m {
-				ks = append(ks, k)
-			}
-			slices.Sort(ks)
+			ks := slices.Sorted(maps.Keys(m))
 			out := make([]any, len(ks))
 			for i, k := range ks {
 				out[i] = k

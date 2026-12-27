@@ -30,6 +30,17 @@ const entry = (over: Partial<ToolEntry>): ToolEntry => ({
 const LONG = 'S=/tmp/claude-995/-srv-acme-design-analytics-page/56e4efc7-2442-4d3d-b3f0-1c2a9e0f7d11';
 
 describe('a command in its line', () => {
+  it('keeps script wrappers and long output in the expandable detail', () => {
+    const summary = "code: await eval(load('reader'))(\x60sed -n '20,25p' file.ts\x60)";
+    const task = entry({ tool: 'exec', summary, output: { text: 'raw output', truncated: null } });
+    const result = stepLine(task, summary);
+    expect(result.title).toBeTruthy();
+    expect(result.detail).toBe('');
+    expect(result.command).toBe(summary);
+    expect(stepPreview(task, result.kind)).toBeNull();
+    expect(stepPreview({ ...task, ok: false }, result.kind)?.lines).toEqual(['raw output']);
+    expect(stepLine(entry({ tool: 'Bash' }), 'echo status').detail).toBe('echo status');
+  });
   it('drops the set-up in front and keeps what tells commands apart', () => {
     expect(compactCommand(`${LONG}; cd $S && node run.mjs --mode code`)).toBe('node run.mjs --mode code');
     expect(compactCommand(`${LONG}; tail -5 $S/out.log`)).toBe('tail -5 $S/out.log');

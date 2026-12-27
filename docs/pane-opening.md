@@ -22,6 +22,7 @@ it. An address the agent writes in its answer is a chip in the text, not an open
 
 | Trigger | Where it is decided | What happens |
 |---|---|---|
+| The agent's `panel hide` | the same `cliPanel`, applied by the same page within a minute | The pane shuts; its tabs stay |
 | The agent's `open <tab> <target>` / `open show` | `internal/coreapi/layoutapi` `cliPanel`, applied by `web/app/next/bindings/right-pane.tsx` | On a chat's page: its tab in front, the pane comes out (not on a phone) |
 | The same beside a design or an app's space, the pane shut | `requestsOf` in `web/app/next/features/pane/intents.ts` | Its tab behind with a dot; the pane stays shut |
 | The same `open` again within 10 minutes | `paneauto.Repeated` | Nothing; the agent is told it was already opened |

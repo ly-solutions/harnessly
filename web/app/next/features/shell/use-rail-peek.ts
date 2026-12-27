@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { createContext, useEffect, useRef, useState, type RefObject } from 'react';
 import { PHONE_QUERY } from '@/next/features/shell/gestures';
 import { usePresentFlag, PRESENCE, type TPresenceState } from '@/next/ui/presence';
 
@@ -12,6 +12,8 @@ export const PEEK_EXIT_MS = 220;
 /** Something is open in the portal (a row's menu, the profile's): the peek holds while it is, if the sidebar opened it. */
 const HELD = '.hx-portal [role="menu"], .hx-portal [role="dialog"]';
 const PORTAL = '.hx-portal';
+
+export const RailPeekContext = createContext(false);
 
 export type TPeek = TPresenceState | null;
 

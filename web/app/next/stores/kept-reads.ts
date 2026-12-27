@@ -8,6 +8,15 @@ type Listener = (key: string, value: unknown) => void;
 const kept = new Map<string, unknown>();
 const listeners = new Set<Listener>();
 const restoredListeners = new Set<() => void>();
+const forgottenListeners = new Set<() => void>();
+let generation = 0;
+
+/** Reject a late result of a request made before an account switch. */
+export const readGeneration = () => generation;
+export const onReadsForgotten = (listener: () => void) => {
+  forgottenListeners.add(listener);
+  return () => forgottenListeners.delete(listener);
+};
 
 /** What the last page (or this one) read for the key; undefined when nothing is kept. */
 export const keptRead = <T>(key: string): T | undefined => kept.get(key) as T | undefined;
@@ -46,5 +55,7 @@ export function onReadsRestored(l: () => void): () => void {
 
 /** Another person (or nobody) from here: nothing of the previous one stays in memory. */
 export function forgetReads(): void {
+  generation++;
   kept.clear();
+  for (const listener of [...forgottenListeners]) listener();
 }

@@ -5,6 +5,7 @@ import { createRef, useState } from 'react';
 import { PortalContext } from '@/next/ui/portal';
 import ChatRow, {
   RENAME,
+  RenameField,
   ROW_VARIANT,
   type IRowHandlers,
   type TRename,
@@ -97,6 +98,26 @@ const openRename = async () => {
 const settle = () => act(() => new Promise<void>((r) => setTimeout(r, 400)));
 
 describe('renaming a chat in the sidebar', () => {
+  it('does not undo a remote rename when an untouched field loses focus', () => {
+    const done = vi.fn();
+    const view = render(<RenameField title="Old" saving={false} onDone={done} />);
+    view.rerender(<RenameField title="From another window" saving={false} onDone={done} />);
+    fireEvent.blur(screen.getByRole('textbox'));
+    expect(done).toHaveBeenCalledExactlyOnceWith(null);
+  });
+
+  it('ignores composing Enter and submits at most once across Enter and blur', () => {
+    const done = vi.fn();
+    render(<RenameField title="Old" saving={false} onDone={done} />);
+    const field = screen.getByRole('textbox');
+    fireEvent.change(field, { target: { value: '  New  ' } });
+    fireEvent.keyDown(field, { key: 'Enter', isComposing: true });
+    expect(done).not.toHaveBeenCalled();
+    fireEvent.keyDown(field, { key: 'Enter' });
+    fireEvent.blur(field);
+    expect(done).toHaveBeenCalledExactlyOnceWith('New');
+  });
+
   it('keeps the field open after the menu closes, and Enter saves the new title', async () => {
     const onRename = vi.fn().mockResolvedValue(undefined);
     render(<Harness onRename={onRename} />);

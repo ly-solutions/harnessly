@@ -47,6 +47,7 @@ beforeEach(() => {
   resetChatPanes();
   forgetPlaces();
   sendView.mockReset();
+  sendView.mockReturnValue({ done: new Promise(() => {}) });
   view.current = undefined;
   background.length = 0;
 });
@@ -70,6 +71,23 @@ describe('the chat view on the machine', () => {
     expect(typeof body.at).toBe('number');
   });
 
+  it('exports a pane before a quick switch can let a late background view replace it', () => {
+    const { rerender } = renderHook((route: TRoute) => useChatViewSync(route), { initialProps: CHAT });
+    const file = { id: 'file-1', kind: 'files', path: '/work/readme.md', file: true } as const;
+    const pane = { open: true, tabs: [file], active: file.id };
+    chatPanes.update('tab-1', 'm1', (p) => ({ ...p, ...pane }));
+    rerender({ kind: 'home' });
+    expect(sendView).toHaveBeenCalledWith(
+      'm1',
+      'tab-1',
+      expect.objectContaining({ pane: expect.objectContaining(pane) }),
+    );
+    view.current = { at: Date.now() - 1, pane: { open: false } };
+    notifyStore(['tab-1']);
+    rerender(CHAT);
+    expect(chatPaneOf('tab-1')).toMatchObject(pane);
+  });
+
   it('does not replace a file opened before the first machine view arrives, and sends the local pane', () => {
     const { rerender } = renderHook(() => useChatViewSync(CHAT));
     const file = { id: 'file-1', kind: 'files', path: '/work/readme.md', file: true } as const;
@@ -78,6 +96,7 @@ describe('the chat view on the machine', () => {
 
     view.current = { at: Date.now(), pane: { open: false } };
     rerender();
+    notifyStore(['tab-1']);
     const pane = { open: true, tabs: [file], active: file.id };
     expect(chatPaneOf('tab-1')).toMatchObject(pane);
     act(() => void vi.advanceTimersByTime(EXPORT_MS));
@@ -134,6 +153,7 @@ describe('the chat view on the machine', () => {
 
     view.current = { at: Date.now(), pane: { open: true } };
     rerender();
+    notifyStore(['tab-1']);
     expect(chatPaneOf('tab-1').open).toBe(false);
     act(() => void vi.advanceTimersByTime(EXPORT_MS));
     expect(sendView).toHaveBeenCalledWith(
@@ -149,6 +169,7 @@ describe('the chat view on the machine', () => {
 
     view.current = { at: Date.now(), pane: { open: true } };
     rerender();
+    notifyStore(['tab-1']);
     expect(chatPaneOf('tab-1')).toMatchObject({ open: true, view: { scroll: 30 } });
     act(() => void vi.advanceTimersByTime(EXPORT_MS));
     expect(sendView).not.toHaveBeenCalled();

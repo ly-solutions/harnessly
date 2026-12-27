@@ -7,7 +7,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"sort"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 
@@ -151,11 +152,7 @@ func (s *Store) kitsFilter(ctx context.Context, m store.Machine, acc *filestore.
 }
 
 func kitScope(v map[string]KitGrant) string {
-	ids := make([]string, 0, len(v))
-	for id := range v {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
+	ids := slices.Sorted(maps.Keys(v))
 	h := sha256.New()
 	_, _ = h.Write([]byte("kit-view/v1\x00"))
 	for _, id := range ids {

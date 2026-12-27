@@ -23,6 +23,13 @@ describe('machine sound (HRN-1486)', () => {
     expect(nextStart(10.7, 10)).toBeNull();
   });
 
+  it('keeps a whole burst of PCM contiguous, even with seconds of speech queued', () => {
+    expect(nextStart(0, 10, 'pcm')).toBeCloseTo(10.08);
+    expect(nextStart(10.005, 10, 'pcm')).toBe(10.005);
+    expect(nextStart(14.25, 10, 'pcm')).toBe(14.25);
+    expect(nextStart(14.25, 15, 'pcm')).toBeCloseTo(15.08);
+  });
+
   it('remembers for a few days that the device needs the machine', () => {
     const now = 1_000_000_000_000;
     preferMachine(true, now);

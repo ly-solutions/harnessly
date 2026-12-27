@@ -8,7 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 
@@ -69,11 +71,7 @@ func (v *View) derivedStore() (Derived, string) {
 // derivedKey names an answer by everything that decides it.
 func derivedKey(build, spaceID, project string, at int64, segs, pages []string, pinned bool, r *http.Request) string {
 	q := r.URL.Query()
-	names := make([]string, 0, len(q))
-	for k := range q {
-		names = append(names, k)
-	}
-	sort.Strings(names)
+	names := slices.Sorted(maps.Keys(q))
 	h := sha256.New()
 	fmt.Fprintf(h, "v1\x00%s\x00%s\x00%s\x00%d\x00%t\x00", build, spaceID, project, at, pinned)
 	for _, s := range segs {

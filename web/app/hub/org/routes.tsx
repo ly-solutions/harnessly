@@ -23,7 +23,6 @@ const SECTIONS: readonly Section[] = [
   'settings',
   'capabilities',
   'extensions',
-  'map',
   'profile',
 ];
 

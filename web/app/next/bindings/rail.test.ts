@@ -16,66 +16,36 @@ const load = async (kept: '0' | '1' | null, full: '0' | '1' | null = null) => {
   return { ...rail, shown: () => hook.result.current };
 };
 
-describe('the sidebar and the right pane on a narrow window (HRN-674)', () => {
+describe('one pinned sidebar across chats and full-screen views', () => {
   beforeEach(() => localStorage.clear());
   afterEach(cleanup);
 
-  it('folds for the pane, keeping the stored choice', async () => {
-    const rail = await load('0');
-    act(() => rail.foldRailForPane(1280));
-    expect(rail.shown()).toBe(true);
-    expect(localStorage.getItem(KEY)).toBe('0');
-  });
-
-  it('leaves a wide window as it is', async () => {
-    const rail = await load('0');
-    act(() => rail.foldRailForPane(rail.PANE_FOLD_MAX_W));
-    expect(rail.shown()).toBe(false);
-  });
-
-  it('opens only by the person, and keeps what the person chose', async () => {
-    const rail = await load('0');
-    act(() => rail.foldRailForPane(1280));
+  it.each([
+    [null, null, false],
+    ['0', '1', false],
+    ['1', '0', true],
+    [null, '1', true],
+  ] as const)('uses the chat choice %s or the former design choice %s', async (normal, design, expected) => {
+    const rail = await load(normal, design);
+    expect(rail.shown()).toBe(expected);
     act(() => rail.toggleRail());
-    expect(rail.shown()).toBe(false);
-    expect(localStorage.getItem(KEY)).toBe('0');
-    act(() => rail.toggleRail());
-    expect(rail.shown()).toBe(true);
-    expect(localStorage.getItem(KEY)).toBe('1');
+    expect(rail.shown()).toBe(!expected);
+    expect(localStorage.getItem(KEY)).toBe(expected ? '0' : '1');
+    expect(localStorage.getItem(FULL_KEY)).toBe(design);
+    expect((await load(null)).shown()).toBe(!expected);
   });
-});
 
-describe('moving between tabs and screens never opens the sidebar (HRN-1160)', () => {
-  beforeEach(() => localStorage.clear());
-  afterEach(cleanup);
-
-  it('stays folded when the pane goes with its chat: another tab, a design, an app', async () => {
+  it('follows changes in another window', async () => {
     const rail = await load('0');
-    act(() => rail.foldRailForPane(1280));
-    // The chat with the pane is left for a design, an app, and back to a chat without the pane.
-    act(() => rail.setRailMode(rail.RAIL_MODE.full));
+    localStorage.setItem(KEY, '1');
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: KEY }));
+    });
     expect(rail.shown()).toBe(true);
-    act(() => rail.setRailMode(rail.RAIL_MODE.screen));
-    expect(rail.shown()).toBe(true);
-  });
-
-  it('starts folded on an app or a design, and keeps the person opening it there', async () => {
-    const rail = await load(null);
+    localStorage.clear();
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage'));
+    });
     expect(rail.shown()).toBe(false);
-    act(() => rail.setRailMode(rail.RAIL_MODE.full));
-    expect(rail.shown()).toBe(true);
-    act(() => rail.toggleRail());
-    expect(rail.shown()).toBe(false);
-    expect(localStorage.getItem(FULL_KEY)).toBe('0');
-    expect(localStorage.getItem(KEY)).toBeNull();
-  });
-
-  it('keeps each choice apart: folded on the chats stays folded after an app', async () => {
-    const rail = await load('1', '0');
-    expect(rail.shown()).toBe(true);
-    act(() => rail.setRailMode(rail.RAIL_MODE.full));
-    expect(rail.shown()).toBe(false);
-    act(() => rail.setRailMode(rail.RAIL_MODE.screen));
-    expect(rail.shown()).toBe(true);
   });
 });

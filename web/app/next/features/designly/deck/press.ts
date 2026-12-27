@@ -5,7 +5,6 @@
 export const PRESS_RING_MS = 250;
 export const PRESS_FIRE_MS = 730;
 export const PRESS_SLOP_PX = 10;
-export const PRESS_VIBRATE_MS = 12;
 
 export interface IPressPoint {
   /** Percent of the slide. */

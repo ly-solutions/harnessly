@@ -232,10 +232,10 @@ func (s *Service) SendEvening(ctx context.Context, userID string) (*Message, err
 		return nil, nil
 	}
 	var n int
-	_ = s.d.DB.QueryRow(ctx, `SELECT COUNT(*) FROM dot_messages WHERE user_id = ? AND role = ? AND created_at >= ? AND body LIKE ?`,
+	err := s.d.DB.QueryRow(ctx, `SELECT COUNT(*) FROM dot_messages WHERE user_id = ? AND role = ? AND created_at >= ? AND body LIKE ?`,
 		userID, RoleDot, store.Ms(dayStart(now)), eveningPrefix+"%").Scan(&n)
-	if n > 0 {
-		return nil, nil
+	if err != nil || n > 0 {
+		return nil, err
 	}
 	lines, err := s.EveningLines(ctx, userID, now)
 	if err != nil || len(lines) == 0 {

@@ -3,9 +3,21 @@ import { act, cleanup, createEvent, fireEvent, render, screen, waitFor } from '@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DotPage from '@/next/features/dot/dot-page';
 import * as dotApi from '@/next/features/dot/api';
+import { flush } from '@/next/core/store';
+import { netStore } from '@/next/offline/net';
+import { connectionStore } from '@/next/stores/connection';
+import { initialPrefsPending, meStore, readMe } from '@/next/stores/me';
+import { feedStore } from '@/next/stores/conversation';
+import * as routes from '@/next/routes/routes';
 
 afterEach(() => {
   cleanup();
+  connectionStore.delete('first');
+  feedStore.delete('tab-run');
+  netStore.set({ online: true, since: 0 });
+  initialPrefsPending.set(false);
+  meStore.set({ k: 'loading' });
+  flush();
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
@@ -24,7 +36,7 @@ vi.mock('@/next/features/dot/api', () => ({
   // A hub without cases: the focus stays the old one, from the feed.
   fetchCaseFocus: vi.fn().mockRejectedValue(new Error('dot 404')),
   fetchDotRail: vi.fn().mockRejectedValue(new Error('dot 404')),
-  fetchDotRoutines: vi.fn().mockResolvedValue({ routines: [], runs: [] }),
+  fetchDotRoutines: vi.fn().mockResolvedValue({ routines: [], runs: [], runsFailed: false }),
   dismissCaseFocus: vi.fn(),
   snoozeCaseAlert: vi.fn(),
   markDotMessage: vi.fn(),
@@ -66,6 +78,185 @@ describe('DotPage', () => {
       readThrough,
     });
   };
+
+  const account = (email: string) => meStore.set({ k: 'ready', me: readMe({ email, rev: 1, settings: {} }) });
+
+  it('keeps stale routines only on the same machine and ignores late history after a switch', async () => {
+    account('first@example.com');
+    mockFeed(feedMessages[2]);
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const snapshot: dotApi.IDotRoutines = {
+      routines: [{ id: 'a', name: 'Проверка сводки', enabled: true }],
+      runs: [{ id: 'r', ruleId: 'a', createdAt: '2026-12-10T08:30:00Z', status: 'failed' }],
+      runsFailed: true,
+    };
+    let finish!: (value: dotApi.IDotRoutines) => void;
+    const delayed = new Promise<dotApi.IDotRoutines>((resolve) => {
+      finish = resolve;
+    });
+    const read = vi
+      .mocked(dotApi.fetchDotRoutines)
+      .mockResolvedValueOnce(snapshot)
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockReturnValueOnce(delayed)
+      .mockRejectedValueOnce(new Error('offline'));
+    const { rerender } = render(<DotPage machine="first" />);
+    expect(await screen.findByText('Не удалось загрузить всю историю запусков')).toBeTruthy();
+    expect(screen.getAllByText('Ошибка запуска').length).toBeGreaterThan(0);
+    expect(read).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+    expect(screen.getByText(/Не удалось обновить задачи/)).toBeTruthy();
+    expect(screen.getAllByText('Проверка сводки').length).toBeGreaterThan(0);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(read).toHaveBeenCalledTimes(3);
+    rerender(<DotPage machine="second" />);
+    expect(screen.queryByText('Проверка сводки')).toBeNull();
+    expect(await screen.findByText('Не удалось загрузить регулярные задачи')).toBeTruthy();
+    expect(read).toHaveBeenLastCalledWith('second', expect.objectContaining({ previous: null }));
+    expect(read.mock.calls[2][1]?.signal?.aborted).toBe(true);
+    await act(async () => finish(snapshot));
+    expect(screen.queryByText('Проверка сводки')).toBeNull();
+    expect(screen.queryByText('Регулярных задач пока нет')).toBeNull();
+  });
+
+  it('reloads routine statuses once when the machine or network reconnects without clearing the rail', async () => {
+    account('first@example.com');
+    mockFeed(feedMessages[2]);
+    const initial = {
+      routines: [{ id: 'a', name: 'Проверка', enabled: false }],
+      runs: [],
+      runsFailed: false,
+    };
+    let finish!: (value: dotApi.IDotRoutines) => void;
+    const read = vi
+      .mocked(dotApi.fetchDotRoutines)
+      .mockResolvedValueOnce(initial)
+      .mockReturnValueOnce(
+        new Promise<dotApi.IDotRoutines>((resolve) => {
+          finish = resolve;
+        }),
+      )
+      .mockResolvedValueOnce({ ...initial, routines: [{ ...initial.routines[0], name: 'Свежие данные' }] });
+    render(<DotPage machine="first" />);
+    const original = await screen.findByText('Проверка');
+    act(() => {
+      connectionStore.set('first', { k: 'stale', since: 1 });
+      flush();
+    });
+    expect(screen.getByText('Проверка')).toBe(original);
+    act(() => {
+      connectionStore.set('first', { k: 'connecting', attempt: 1 });
+      flush();
+    });
+    expect(read).toHaveBeenCalledTimes(1);
+    act(() => {
+      connectionStore.set('first', { k: 'live', since: 2 });
+      flush();
+    });
+    fireEvent(document, new Event('visibilitychange'));
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('Проверка')).toBe(original);
+    act(() => {
+      netStore.set({ online: false, since: 3 });
+      flush();
+    });
+    expect(read.mock.calls[1][1]?.signal?.aborted).toBe(true);
+    act(() => {
+      netStore.set({ online: true, since: 3 });
+      flush();
+    });
+    expect(await screen.findByText('Свежие данные')).toBe(original);
+    await act(async () => finish(initial));
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(screen.queryByText('Проверка')).toBeNull();
+  });
+
+  it('clears routine status and the selected history on an account change on the same machine', async () => {
+    account('first@example.com');
+    initialPrefsPending.set(true);
+    mockFeed(feedMessages[2]);
+    const read = vi
+      .mocked(dotApi.fetchDotRoutines)
+      .mockResolvedValueOnce({
+        routines: [{ id: 'r', name: 'Предыдущая задача', enabled: true, next: ['2026-12-28T07:00:00Z'] }],
+        runs: [],
+        runsFailed: false,
+      })
+      .mockRejectedValueOnce(new Error('offline'));
+    render(<DotPage machine="first" />);
+    expect(read).not.toHaveBeenCalled();
+    act(() => {
+      initialPrefsPending.set(false);
+      flush();
+    });
+    fireEvent.click(await screen.findByRole('button', { name: /В работе и ждут/ }));
+    expect(screen.getAllByText('Предыдущая задача')).toHaveLength(2);
+    act(() => {
+      account('second@example.com');
+      flush();
+    });
+    expect(screen.queryAllByText('Предыдущая задача')).toHaveLength(0);
+    expect(await screen.findByText('Не удалось загрузить регулярные задачи')).toBeTruthy();
+    expect(read.mock.calls[1][1]?.previous).toBeNull();
+    act(() => {
+      meStore.set({ k: 'signed-out' });
+      flush();
+    });
+    expect(screen.queryByText('Регулярные задачи')).toBeNull();
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it('opens the exact routine run if the chat is registered to another machine', async () => {
+    account('first@example.com');
+    mockFeed(feedMessages[2]);
+    const navigate = vi.spyOn(routes, 'goTo').mockImplementation(() => {});
+    const open = vi.fn();
+    window.addEventListener('hl:open-conversation', open);
+    const feed = {
+      convId: 'tab-run',
+      machineId: 'other',
+      loaded: true,
+      source: 'live',
+      rows: [],
+      beforeTurnId: null,
+      older: false,
+      subscribedAt: null,
+      error: null,
+    } as const;
+    try {
+      feedStore.set('tab-run', { ...feed, rows: [] });
+      vi.mocked(dotApi.fetchDotRoutines).mockResolvedValueOnce({
+        routines: [{ id: 'r', name: 'Проверка перехода', enabled: true }],
+        runs: [
+          {
+            id: 'run',
+            ruleId: 'r',
+            status: 'done',
+            createdAt: '2026-12-10T08:30:00Z',
+            machineId: 'target',
+            conversationId: 'tab-run',
+          },
+        ],
+        runsFailed: false,
+      });
+      render(<DotPage machine="first" />);
+      const card = (await screen.findAllByText('Проверка перехода'))[0];
+      fireEvent.click(card);
+      expect(open).not.toHaveBeenCalled();
+      expect(navigate).toHaveBeenCalledWith({ kind: routes.ROUTE.routines, id: 'r', run: 'run' });
+      feedStore.set('tab-run', { ...feed, rows: [], machineId: 'target' });
+      fireEvent.click(card);
+      expect(open.mock.calls[0][0].detail).toBe('tab-run');
+      expect(navigate).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener('hl:open-conversation', open);
+      navigate.mockRestore();
+    }
+  });
 
   it.each(['message', 'digest', 'read'] as const)('positions the feed on open: %s', async (kind) => {
     const messages =

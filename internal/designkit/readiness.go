@@ -13,8 +13,9 @@ package designkit
 // templates may be omitted too, they have no level.
 
 import (
+	"maps"
 	"path"
-	"sort"
+	"slices"
 )
 
 // TopLevel is the highest readiness level.
@@ -56,12 +57,7 @@ func (k *checker) readiness(folder string, omitted map[string]bool) {
 		}
 		return TopLevel, ""
 	}
-	ids := make([]string, 0, len(k.cur))
-	for id := range k.cur {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
-	for _, id := range ids {
+	for _, id := range slices.Sorted(maps.Keys(k.cur)) {
 		f := k.cur[id]
 		g := f
 		if f.isPreset {

@@ -90,7 +90,7 @@ export const mergeNetwork = (known: readonly INetworkEntry[], incoming: readonly
 };
 
 const sameMessage = (a: IConsoleEntry, b: IConsoleEntry) =>
-  a.level === b.level && a.source === b.source && a.text === b.text;
+  a.level === b.level && a.source === b.source && a.text === b.text && a.stack === b.stack;
 
 /** A repeat folds into the last entry on the runtime, which comes back with a new id and a bigger count. */
 export const mergeConsole = (known: readonly IConsoleEntry[], incoming: readonly IConsoleEntry[]) => {

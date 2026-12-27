@@ -1,5 +1,5 @@
 // What the page and the spreadsheet's worker say to each other, and the worker as promises.
-import type { ICellStyle } from '@/next/features/pane/sheet/sheet-core';
+import type { ICell, ICellStyle } from '@/next/features/pane/sheet/sheet-core';
 import type { IRangeStats } from '@/next/features/pane/sheet/sheet-model';
 
 export const SHEET_FILE = { xlsx: 'xlsx', csv: 'csv' } as const;
@@ -20,11 +20,29 @@ export interface IChangedShown {
   cell: IShownCell | null;
 }
 
+export interface ICellInput {
+  row: number;
+  column: number;
+  input: string;
+}
+
+/** A cell put back as it was: read again from its text, «007» would come back as the number 7. */
+export interface ICellRestore {
+  row: number;
+  column: number;
+  cell: ICell | null;
+}
+
+export type TSheetEdit = ICellInput | ICellRestore;
+
+/** How true and false are shown, in the page's language. */
+export type TBooleanWords = readonly [yes: string, no: string];
+
 export type ISheetAsk =
-  | { op: 'open'; kind: TSheetFile; bytes: Uint8Array; name: string }
+  | { op: 'open'; kind: TSheetFile; bytes: Uint8Array; name: string; booleans: TBooleanWords }
   | { op: 'sheet'; sheet: number }
   | { op: 'rows'; sheet: number; from: number; to: number }
-  | { op: 'edit'; sheet: number; edits: { row: number; column: number; input: string }[] }
+  | { op: 'edit'; sheet: number; edits: TSheetEdit[] }
   | { op: 'stats'; sheet: number; top: number; left: number; bottom: number; right: number }
   | { op: 'merge'; kind: TSheetFile; bytes: Uint8Array; name: string }
   | { op: 'saved' }
@@ -41,7 +59,8 @@ export type ISheetAnswer =
       frozenColumns: number;
     }
   | { op: 'rows'; from: number; rows: (IShownCell | null)[][] }
-  | { op: 'edit'; changed: IChangedShown[]; rows: number; columns: number }
+  /** `held`: what the edited cells were, for an undo. */
+  | { op: 'edit'; changed: IChangedShown[]; held: ICellRestore[]; rows: number; columns: number }
   | { op: 'stats'; stats: IRangeStats | null }
   | { op: 'merge'; merged: boolean; sheets: string[]; styles: ICellStyle[] }
   | { op: 'saved' }

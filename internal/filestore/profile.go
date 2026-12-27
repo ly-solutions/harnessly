@@ -61,10 +61,6 @@ func isGeneratedMirrorDir(rel string) bool {
 	return false
 }
 
-// ProfileSecretPaths are paths design-sync's profile synced and the store's profile never does: secrets, which the hub's
-// safe keeps. A revision of one of them in an old room stays there and never reaches a machine again.
-var ProfileSecretPaths = []string{".gitconfig", ".config/glab-cli/"} // and every RUNTIME_SECRET_CONFIG_DIRS folder: .config is never walked
-
 // secretName is a file name inside a tree that holds a secret by its look: never synced.
 func secretName(name string) bool {
 	n := strings.ToLower(name)

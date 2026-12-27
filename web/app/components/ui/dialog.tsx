@@ -1,7 +1,7 @@
 // Modal dialog on Base UI's headless Dialog: a backdrop, a centred panel, an optional close button.
 import { Dialog as Base } from '@base-ui/react/dialog';
 import { X } from 'lucide-react';
-import type { ComponentProps, HTMLAttributes, ReactNode } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import { t } from '@/lib/i18n';
 
@@ -42,15 +42,6 @@ export function DialogContent({ className, children, showCloseButton = true, ...
   );
 }
 
-export const DialogHeader = ({ className, ...rest }: HTMLAttributes<HTMLDivElement>) => (
-  <div className={cn('hl-dialog-header', className)} {...rest} />
-);
-export const DialogFooter = ({ className, ...rest }: HTMLAttributes<HTMLDivElement>) => (
-  <div className={cn('hl-dialog-footer', className)} {...rest} />
-);
 export const DialogTitle = ({ className, ...rest }: ComponentProps<typeof Base.Title>) => (
   <Base.Title className={cn('hl-dialog-title', className as string)} {...rest} />
-);
-export const DialogDescription = ({ className, ...rest }: ComponentProps<typeof Base.Description>) => (
-  <Base.Description className={cn('hl-dialog-description', className as string)} {...rest} />
 );

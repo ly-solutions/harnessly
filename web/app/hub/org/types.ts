@@ -16,7 +16,6 @@ export type Section =
   | 'settings'
   | 'capabilities'
   | 'extensions'
-  | 'map'
   | 'profile';
 
 export const ROLE_LABEL: Record<Role, string> = {

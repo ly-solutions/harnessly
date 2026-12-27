@@ -358,11 +358,3 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .hx-media__big,
-  .hx-media__stage .hx-media__controls,
-  .hx-media__preview {
-    transition: none;
-  }
-}

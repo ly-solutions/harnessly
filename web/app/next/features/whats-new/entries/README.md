@@ -26,3 +26,8 @@ with two features adds two files. Nothing else changes: the build picks up every
 
 `entries.test.ts` and the build refuse an entry without a language, a day or an icon. `?dev=whatsnew` shows the card
 with the entries of the last week.
+
+## Old entries
+
+The card shows at most 18 slides and an entry stops being news 30 days after its day, so files older than that beyond
+the newest 18 may be deleted at any time.

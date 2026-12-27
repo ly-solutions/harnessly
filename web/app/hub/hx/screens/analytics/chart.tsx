@@ -282,7 +282,8 @@ const AnalyticsChart = ({ chart, kpi, mode, teamOrder, marker, onMarker }: Analy
       markerLabel={(x) => x.label}
       renderTooltip={b.tooltip}
       renderEffect={b.effect}
-      {...(marker !== undefined ? { selectedMarker: marker, onSelectedMarkerChange: onMarker } : {})}
+      selectedMarker={marker}
+      onSelectedMarkerChange={onMarker}
       navigator
       zoomControls
       size="l"

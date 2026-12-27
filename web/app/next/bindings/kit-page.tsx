@@ -33,6 +33,7 @@ import KitSkeleton from '@/next/features/designly/kit/kit-skeleton';
 import { toast } from '@/next/ui/toast';
 import { t } from '@/next/i18n';
 import '@/next/styles/kit.css';
+import { writeClipboard } from '@/next/core/clipboard';
 
 type TKitRoute = Extract<TRoute, { kind: typeof ROUTE.kit }>;
 
@@ -65,6 +66,9 @@ const KitPage = ({ machine, route }: IKitPageProps) => {
   const [usage, setUsage] = useState<IKitLink[] | null>(null);
   const [decks, setDecks] = useState<IDeckChoice[] | null>(null);
   const [port, setPort] = useState<number | null>(null);
+  const [libraryFailed, setLibraryFailed] = useState(false);
+  const [usageFailed, setUsageFailed] = useState(false);
+  const [libraryAttempt, setLibraryAttempt] = useState(0);
 
   useEffect(() => {
     // The shell keys this page by the kit, version and theme; only «Повторить» asks again here, and it shows the wait.
@@ -106,28 +110,35 @@ const KitPage = ({ machine, route }: IKitPageProps) => {
         setPort(lib.port);
         setDecks(lib.designs.filter((d) => d.kind === 'slides').map((d) => ({ id: d.id, title: d.title })));
       },
-      () => setDecks([]),
+      () => setLibraryFailed(true),
     );
-    fetchKitUsage(machine, route.id, ac.signal).then(setUsage, () => setUsage([]));
+    fetchKitUsage(machine, route.id, ac.signal).then(setUsage, () => setUsageFailed(true));
     return () => ac.abort();
-  }, [machine, route.id]);
+  }, [machine, route.id, libraryAttempt]);
+  const retryLibrary = () => {
+    setLibraryFailed(false);
+    setUsageFailed(false);
+    setLibraryAttempt((n) => n + 1);
+  };
 
   const canvas = load.k === 'ready' ? load.canvas : null;
   useTabTitle(routePath({ kind: ROUTE.kit, id: route.id }), canvas?.title ?? null);
 
   // The slot for the live pages, kept for this page like a design's board.
   useEffect(() => slotLeases.pin(PAGE_SLOT, `design:${PAGE_SLOT}`), []);
+  // By the address, not the canvas: the draft's canvas is a new object at every read, the page's address is the same.
+  const support = canvas ? kitViewPath(canvas, 'support.js') : null;
   useEffect(() => {
-    if (port === null || !canvas) return;
+    if (port === null || support === null) return;
     let live = true;
-    openPreview(machine, { kind: 'port', port }, PAGE_SLOT, kitViewPath(canvas, 'support.js')).then(
+    openPreview(machine, { kind: 'port', port }, PAGE_SLOT, support).then(
       (opened) => live && setSlot({ origin: opened.origin, enterUrl: opened.enterUrl }),
       () => live && setSlot(null),
     );
     return () => {
       live = false;
     };
-  }, [machine, port, canvas]);
+  }, [machine, port, support]);
 
   const fileUrl = useCallback(
     (rel: string) => (canvas ? themeFileUrl(machine, canvas, rel) : ''),
@@ -145,8 +156,7 @@ const KitPage = ({ machine, route }: IKitPageProps) => {
   );
 
   const copy = useCallback((text: string) => {
-    navigator.clipboard
-      ?.writeText(text)
+    writeClipboard(text)
       .then(() => toast(t('next.kit.copied')))
       .catch((failure: Error) =>
         toast(t('next.kit.copyFailed'), { tone: 'error', description: failure.message }),
@@ -293,6 +303,9 @@ const KitPage = ({ machine, route }: IKitPageProps) => {
         liveOrigin={liveOrigin}
         usage={usage}
         decks={decks}
+        usageFailed={usageFailed}
+        decksFailed={libraryFailed}
+        onRetryLibrary={retryLibrary}
         onBack={() => goTo({ kind: ROUTE.designly })}
         onTheme={(theme) =>
           goTo(

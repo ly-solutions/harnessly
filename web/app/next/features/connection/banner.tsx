@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { usePillWidth } from '@/next/ui/use-pill-width';
 import { createPortal } from 'react-dom';
 import { secondsToRetry } from '@/next/stores/connection';
+import { setDataSaver, useDataSaver } from '@/next/core/net/data-saver';
 import { checkNet, useOffline } from '@/next/offline/net';
 import { openThisComputer, useThisComputer } from '@/next/offline/this-computer';
 import { ROLLOUT, useRollout } from '@/next/features/rollout/rollout';
@@ -98,6 +99,7 @@ const ConnectionBanner = ({ connection, machineName, onRetryNow, graceMs = LOSS_
   // The device itself is offline: that is said at once and alone, without a machine's countdown; what is on
   // screen is what the device kept, and the messages wait in the outbox.
   const offline = useOffline();
+  const saving = useDataSaver();
   // Offline with a machine on this computer: the whole app is a click away, on the loopback.
   const here = useThisComputer() !== null;
   const away = offline || trouble !== null;
@@ -160,6 +162,19 @@ const ConnectionBanner = ({ connection, machineName, onRetryNow, graceMs = LOSS_
         <Icon name={ICON[value.net]} size="sm" className="hx-net__icon" />
         <span className="hx-net__text">{value.text}</span>
         {value.sub && <span className="hx-net__sub">{value.sub}</span>}
+        {value.net === NET.lost && value.canRetry && (
+          <button
+            type="button"
+            className="hx-net__now hx-net__saver"
+            aria-label={t('next.settings.general.dataSaver')}
+            aria-pressed={saving}
+            title={t('next.settings.general.dataSaver.hint')}
+            onClick={() => setDataSaver(!saving)}
+          >
+            {t('next.settings.general.dataSaver')}
+            {saving && <Icon name="check" size="sm" />}
+          </button>
+        )}
         {offline && here && (
           <button type="button" className="hx-net__now" onClick={() => openThisComputer()}>
             <span className="hx-net__now-long">{t('next.thisComputer.open')}</span>

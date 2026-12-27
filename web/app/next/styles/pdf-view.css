@@ -286,10 +286,3 @@
 ::highlight(hx-pdf-hit-now) {
   background: rgb(255 140 0 / 70%);
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .hx-pdf__find,
-  .hx-pdf__rail {
-    transition: none;
-  }
-}

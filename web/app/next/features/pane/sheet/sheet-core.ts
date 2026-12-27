@@ -47,6 +47,8 @@ export interface IBook {
   styles: ICellStyle[];
   shared: string[];
   date1904: boolean;
+  /** How true and false are shown, in the page's language. */
+  booleans?: readonly [string, string];
   zip: Unzipped | null;
   edits: Map<string, Map<string, ICell | null>>;
   /** Of a CSV: how it was written, so a save writes the same. */
@@ -242,10 +244,13 @@ const parseCell = (book: IBook, attributes: string, body: string): ICell | null 
   return { kind: CELL_KIND.number, value, ...shape };
 };
 
+const BOOLEANS = ['TRUE', 'FALSE'] as const;
+const TYPED_BOOLEANS: Record<string, string> = { true: '1', истина: '1', false: '0', ложь: '0' };
+
 /** What the cell shows. */
 export const displayOf = (book: IBook, cell: ICell | undefined): string => {
   if (!cell) return '';
-  if (cell.kind === CELL_KIND.bool) return cell.value === '1' ? 'ИСТИНА' : 'ЛОЖЬ';
+  if (cell.kind === CELL_KIND.bool) return (book.booleans ?? BOOLEANS)[cell.value === '1' ? 0 : 1];
   if (cell.kind !== CELL_KIND.number) return cell.value;
   const number = Number(cell.value);
   if (!Number.isFinite(number)) return cell.value;
@@ -257,6 +262,7 @@ export const inputOf = (cell: ICell | undefined): string => {
   if (!cell) return '';
   if (cell.formula) return `=${cell.formula}`;
   if (cell.kind === CELL_KIND.number) return plainNumber(Number(cell.value));
+  if (cell.kind === CELL_KIND.bool) return BOOLEANS[cell.value === '1' ? 0 : 1];
   return cell.value;
 };
 
@@ -268,6 +274,8 @@ export const cellOfInput = (input: string, style: number): ICell | null => {
   const number = input.trim().replace(/\s/g, '').replace(',', '.');
   if (/^-?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(number))
     return { kind: CELL_KIND.number, value: String(Number(number)), style };
+  const bool = TYPED_BOOLEANS[input.trim().toLowerCase()];
+  if (bool !== undefined) return { kind: CELL_KIND.bool, value: bool, style };
   return { kind: CELL_KIND.text, value: input, style };
 };
 

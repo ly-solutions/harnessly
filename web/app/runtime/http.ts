@@ -14,12 +14,6 @@ export class HttpError extends Error {
 type Listener = () => void;
 const unauthorized = new Set<Listener>();
 
-/** Called whenever the runtime refuses the session, so the page can go back to sign-in. */
-export function onUnauthorized(fn: Listener): () => void {
-  unauthorized.add(fn);
-  return () => unauthorized.delete(fn);
-}
-
 function errorText(body: unknown, status: number): string {
   if (body && typeof body === 'object' && 'error' in body && typeof body.error === 'string')
     return body.error;

@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { loadApps } from '@/next/features/apps/api';
 import { readCachedSide, writeCachedSide } from '@/next/features/widgets/cache';
-import { useWidgetContent, type IWidgetContent } from '@/next/features/widgets/content';
+import { pruneContent, useWidgetContent, type IWidgetContent } from '@/next/features/widgets/content';
 import { appStamp } from '@/next/features/app-views/app-updates';
 import AppFrame from '@/next/features/app-views/app-frame';
 import { WidgetTree } from '@/next/features/widgetkit/widget-tree';
@@ -47,7 +47,7 @@ import {
 } from '@/next/features/widgets/model';
 import SideWidgets, { type IGalleryEntry, type IWidgetLook } from '@/next/features/widgets/side-widgets';
 import { useSmart, type TSmartState } from '@/next/features/widgets/smart';
-import { t } from '@/next/i18n';
+import { locale, t } from '@/next/i18n';
 import type { AppFeed, Conversation, MachineId, MachineLoad } from '@/next/protocol/v2';
 import { useConversationList } from '@/next/stores/conversations';
 import { useMachine, useMachineLoad } from '@/next/stores/machines';
@@ -268,7 +268,7 @@ const ClockBody = ({ widget }: { widget: ISideWidget }) => {
     rang.current = endsAt;
     toast(t('next.widgets.clock.done'));
   }, [endsAt, running, now]);
-  const time = new Date(now).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const time = new Date(now).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
   return (
     <div className="hx-wgc">
       <span className="hx-wgc__big">
@@ -485,7 +485,9 @@ export const useWidgetApps = (machine: MachineId): { apps: IInstalledApp[]; view
   const { list } = useInstalledApps(machine);
   const [kept] = useState(() => readCachedSide(machine));
   useEffect(() => {
-    if (list) writeCachedSide(machine, list.apps, list.viewPort);
+    if (!list) return;
+    writeCachedSide(machine, list.apps, list.viewPort);
+    pruneContent(machine, new Set(list.apps.map((app) => app.id)));
   }, [machine, list]);
   return list ? { apps: list.apps, viewPort: list.viewPort } : kept;
 };

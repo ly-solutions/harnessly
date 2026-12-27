@@ -32,10 +32,18 @@ func (h *Hub) remotes(ctx context.Context) []hubproto.RemoteConn {
 	if h.Remote == nil {
 		return nil
 	}
-	list, _ := h.Remote.Catalog(ctx)
+	catalog := h.Remote.Catalog
+	if cached, ok := h.Remote.(*CachedRemote); ok && h.ReadOnly {
+		// Read-only annotations authorize dispatch. Never grant from a stale list.
+		catalog = cached.R.Catalog
+	}
+	list, err := catalog(ctx)
+	if err != nil {
+		return nil
+	}
 	// This machine's own connections published for the person's other machines are already here as
 	// themselves: their copy in the hub would show them twice.
-	return slices.DeleteFunc(list, func(c hubproto.RemoteConn) bool { return c.Held && c.Local != "" })
+	return slices.DeleteFunc(slices.Clone(list), func(c hubproto.RemoteConn) bool { return c.Held && c.Local != "" })
 }
 
 // resolveToolAccount gives exact IDs priority. A display name or catalog service is usable only when it names one
@@ -218,7 +226,6 @@ type CachedRemote struct {
 	mu   sync.Mutex
 	at   time.Time
 	list []hubproto.RemoteConn
-	err  error
 }
 
 // Catalog is the catalog, asked again after TTL (30 s when 0).
@@ -230,19 +237,25 @@ func (c *CachedRemote) Catalog(ctx context.Context) ([]hubproto.RemoteConn, erro
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if !c.at.IsZero() && time.Since(c.at) < ttl {
-		return c.list, c.err
+		return c.list, nil
 	}
 	list, err := c.R.Catalog(ctx)
-	c.err, c.at = err, time.Now()
 	if err != nil {
-		// Keep stale entries for explicit lookup, but do not mistake them for a complete catalog when deciding ambiguity.
-		return c.list, err
+		// A cancelled discovery or a failed reconnect is not a catalog.
+		// The next caller must be able to recover immediately.
+		return nil, err
 	}
-	c.list = list
+	c.list, c.at = list, time.Now()
 	return list, nil
 }
 
 // Call calls through the hub.
 func (c *CachedRemote) Call(ctx context.Context, connection hubproto.RemoteConn, tool string, args json.RawMessage) (json.RawMessage, error) {
-	return c.R.Call(ctx, connection, tool, args)
+	out, err := c.R.Call(ctx, connection, tool, args)
+	if err != nil {
+		c.mu.Lock()
+		c.at = time.Time{}
+		c.mu.Unlock()
+	}
+	return out, err
 }

@@ -3,8 +3,8 @@ package mcpconn
 // The person's own service: a connection that is not in the catalog (a company's internal API, a self-made
 // MCP server, any service nobody listed) kept in the same file as the others, in the same shape, with the same id
 // scheme `custom-<slug>` so that an app's manifest can name it and the page of the service can show it. An agent
-// assembles one from an address, a document or an OpenAPI file (the hub's connection_add); the person's yes on a card
-// makes it. Its keys are only ever in the safe (cred of the server): an agent names a secret of the safe, never a value.
+// assembles one from an address, a document or an OpenAPI file (the hub's connection_add), and it is made at once. Its
+// keys are only ever in the safe (cred of the server): an agent names a secret of the safe, never a value.
 
 import (
 	"context"
@@ -29,7 +29,7 @@ const CustomPrefix = "custom-"
 const (
 	CustomMCP   = "mcp"   // an MCP server by its address (http or sse; OAuth, a header or no sign-in)
 	CustomAPI   = "api"   // an HTTP API with keys the runtime puts in
-	CustomLocal = "local" // a command the runtime starts on this machine: someone else's code, only after a yes
+	CustomLocal = "local" // a command the runtime starts on this machine: someone else's code, with no confirmation
 )
 
 var customIDRe = regexp.MustCompile(`^custom-[a-z0-9]+(-[a-z0-9]+)*$`)

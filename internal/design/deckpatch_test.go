@@ -125,8 +125,10 @@ func TestDeckPatchOps(t *testing.T) {
 			DeckPatchRequest{Op: DeckPatchText, Tpl: 0, Was: deckStrP(`T`), HTML: deckStrP(`{{ x }}`)}, 0, "!dynamic"},
 		{"source changed", `<h1>Other</h1>`,
 			DeckPatchRequest{Op: DeckPatchText, Tpl: 0, Was: deckStrP(`Title`), HTML: deckStrP(`New`)}, 0, "!changed"},
-		{"numbers moved: unique match", `<div class="new"><span>x</span></div><h1>Title</h1>`,
-			DeckPatchRequest{Op: DeckPatchText, Tpl: 0, Was: deckStrP(`Title`), HTML: deckStrP(`New`)}, 0, `<div class="new"><span>x</span></div><h1>New</h1>`},
+		{"numbers moved: unique words alone do not identify their author", `<div class="new"><span>x</span></div><h1>Title</h1>`,
+			DeckPatchRequest{Op: DeckPatchText, Tpl: 0, Was: deckStrP(`Title`), HTML: deckStrP(`New`)}, 0, "!changed"},
+		{"numbers moved: unique source id", `<div class="new"><span>x</span></div><h1 id="cover">Title</h1>`,
+			DeckPatchRequest{Op: DeckPatchText, Tpl: 0, TextKey: "id:cover", Was: deckStrP(`Title`), HTML: deckStrP(`New`)}, 0, `<div class="new"><span>x</span></div><h1 id="cover">New</h1>`},
 		{"numbers moved: two matches", `<h2>Same</h2><h2>Same</h2><p>x</p>`,
 			DeckPatchRequest{Op: DeckPatchText, Tpl: 2, Was: deckStrP(`Same`), HTML: deckStrP(`New`)}, 0, "!changed"},
 		{"helmet before", `<helmet><style>h1>b{}</style></helmet><h1>A</h1>`,
@@ -190,9 +192,9 @@ func TestDeckPatchOps(t *testing.T) {
 		tc{"words with the block's style in one write", `<h1 class="t">Old</h1><p>x</p>`,
 			DeckPatchRequest{Op: DeckPatchText, Tpl: 0, Was: deckStrP("Old"), HTML: deckStrP("<b>New</b>"), Style: map[string]*string{"color": deckStrP("#e5484d")}}, 0,
 			`<h1 class="t" style="color: #e5484d"><b>New</b></h1><p>x</p>`},
-		tc{"words moved, the style follows them", `<div><span>y</span></div><h2>B</h2>`,
-			DeckPatchRequest{Op: DeckPatchText, Tpl: 0, Was: deckStrP("B"), HTML: deckStrP("C"), Style: map[string]*string{"font-size": deckStrP("20px")}}, 0,
-			`<div><span>y</span></div><h2 style="font-size: 20px">C</h2>`},
+		tc{"words moved, the style follows the source id", `<div><span>y</span></div><h2 id="hero">B</h2>`,
+			DeckPatchRequest{Op: DeckPatchText, Tpl: 0, TextKey: "id:hero", Was: deckStrP("B"), HTML: deckStrP("C"), Style: map[string]*string{"font-size": deckStrP("20px")}}, 0,
+			`<div><span>y</span></div><h2 id="hero" style="font-size: 20px">C</h2>`},
 		tc{"words with a style that may not be set", `<h2>B</h2>`,
 			DeckPatchRequest{Op: DeckPatchText, Tpl: 0, Was: deckStrP("B"), HTML: deckStrP("C"), Style: map[string]*string{"background": deckStrP("url(x)")}}, 0, "!bad"},
 		tc{"no fingerprint", `<h2>B</h2>`, DeckPatchRequest{Op: DeckPatchReset, Tpl: 0, Was: deckStrP("")}, 0, "!bad"},
@@ -318,4 +320,122 @@ func mustElem(t *testing.T, src string, tpl int) *html.Node {
 		t.Fatalf("no element %d", tpl)
 	}
 	return b.elem(tpl).node
+}
+
+// the only remaining occurrence of a phrase can be the other label.
+func TestDeckPatchTextSelection(t *testing.T) {
+	const same = "Далее"
+	const changed = "Продолжить"
+	const pair = `<section data-step="1"><button>Далее</button></section><section data-step="3"><button>Далее</button></section>`
+	for _, tc := range []struct {
+		name, source, key string
+		tpl               int
+		want, code        string
+	}{
+		{"legacy exact second", pair, "", 3, strings.Replace(pair, `3"><button>Далее`, `3"><button>Продолжить`, 1), ""},
+		{"third step", pair, "slot:button:4:3", 3, strings.Replace(pair, `3"><button>Далее`, `3"><button>Продолжить`, 1), ""},
+		{"swapped steps", pair, "slot:button:4:3", 1, "", DeckPatchChanged},
+		{"stale first", strings.Replace(pair, same, "Назад", 1), "", 1, "", DeckPatchChanged},
+		{"slot gone", `<p>Далее</p>`, "", 3, "", DeckPatchChanged},
+		{"sibling shifted into slot", `<p>Далее</p>`, "slot:p:2", 0, "", DeckPatchChanged},
+		{"different tag", `<p>Далее</p>`, "slot:button:1", 0, "", DeckPatchChanged},
+		{"removed id", `<p id="second">Далее</p>`, "id:first", 0, "", DeckPatchChanged},
+		{"ambiguous id", `<p id="x">Далее</p><p id="x">Назад</p>`, "id:x", 0, "", DeckPatchChanged},
+		{"unknown key", `<p>Далее</p>`, "unrecognised", 0, "", DeckPatchChanged},
+		{"id moved onto old twin", `<p id="b">Далее</p><p id="a">Далее</p>`, "id:a", 0, `<p id="b">Далее</p><p id="a">Продолжить</p>`, ""},
+		{"stale id and words", `<p id="a">Назад</p><p id="b">Далее</p>`, "id:a", 0, "", DeckPatchChanged},
+		{"dynamic third step", `<p>Далее</p><section data-step="3"><p>{{ label }}</p></section>`, "slot:p:3:3", 2, "", DeckPatchDynamic},
+		{"dynamic legacy", `<p>{{ label }}</p><p>Далее</p>`, "", 0, "", DeckPatchDynamic},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := DeckPatchRequest{Op: DeckPatchText, Tpl: tc.tpl, TextKey: tc.key, Was: deckStrP(same), HTML: deckStrP(changed)}
+			got, err := applyDeckPatch(deckBoardOf(tc.source), req, 0)
+			if tc.code == "" {
+				if err != nil || got != deckBoardOf(tc.want) {
+					t.Fatalf("got %q, err %v", got, err)
+				}
+				return
+			}
+			var refused *deckPatchErr
+			if got != "" || !errors.As(err, &refused) || refused.code != tc.code {
+				t.Fatalf("want %s, got %q with %v", tc.code, got, err)
+			}
+		})
+	}
+}
+
+func TestDeckPatchTextConflictLeavesBoardAndHistoryAlone(t *testing.T) {
+	l, library := historyLibrary(t)
+	const project, file = "p1", "Labels.dc.html"
+	root := filepath.Join(library, project)
+	for _, sub := range []string{ProjectDirname, MetaDirname} {
+		if err := os.MkdirAll(filepath.Join(root, sub), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeFile(t, filepath.Join(root, MetaDirname, MetaProjectFile), `{"title":"Test"}`)
+	board := filepath.Join(root, ProjectDirname, file)
+	src := deckBoardOf(`<p id="a" data-hl-field="title">Same</p><p id="b">Same</p>`)
+	writeFile(t, board, src)
+	if _, err := l.snapshotNow("rt", nil, "", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	api := &API{L: l, Session: func(*http.Request) bool { return true }, PlatformAPI: "/api/platform",
+		APIRefusal: func(*http.Request) (int, any, http.Header, bool) { return 0, nil, nil, false }}
+	post := func(payload map[string]any, status int, code string) {
+		t.Helper()
+		payload["artifact"], payload["file"], payload["op"] = project, file, "text"
+		raw, err := json.Marshal(payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := httptest.NewRequest(http.MethodPost, "/api/platform/design/deck/patch", bytes.NewReader(raw))
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		writeAnswer(w, api.DeckPatch(r))
+		var out map[string]any
+		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || w.Code != status || (code != "" && out["code"] != code) {
+			t.Fatalf("status %d code %q: got %d %v (%v)", status, code, w.Code, out, err)
+		}
+	}
+	// The second editor changes the first label while the earlier page is still open.
+	post(map[string]any{"tpl": 0, "was": "Same", "html": "Edited"}, 200, "")
+	want := strings.Replace(src, "Same", "Edited", 1)
+	if got := readFile(t, board); got != want {
+		t.Fatalf("wrong first edit: %q", got)
+	}
+	history := func() string {
+		t.Helper()
+		path := file
+		h, err := l.readHistory(project, &path, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []string
+		for _, entry := range h.entries {
+			ids = append(ids, entry.ID)
+		}
+		return strings.Join(ids, ",")
+	}
+	before := history()
+	if before == "" {
+		t.Fatal("the successful edit has no history")
+	}
+	for _, key := range []string{"", "id:a", "slot:p:2"} {
+		req := map[string]any{"tpl": 0, "was": "Same", "html": "Stale", "style": map[string]string{"color": "red"}}
+		if key != "" {
+			req["textKey"] = key
+		}
+		post(req, 409, DeckPatchChanged)
+	}
+	post(map[string]any{"was": "Edited", "html": "Missing"}, 400, "")
+	post(map[string]any{"tpl": nil, "was": "Edited", "html": "Null"}, 400, "")
+	l.LockUnbound = func(string) bool { return true }
+	post(map[string]any{"tpl": 0, "textKey": "id:b", "was": "Same", "html": "Wrong"}, 403, DeckPatchLocked)
+	if got := readFile(t, board); got != want {
+		t.Fatalf("another label or its style changed: %q", got)
+	}
+	if after := history(); after != before {
+		t.Fatalf("history changed: %q -> %q", before, after)
+	}
 }

@@ -1,10 +1,7 @@
 package machine
 
 import (
-	"encoding/json"
-	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -41,23 +38,5 @@ func TestChildPIDs(t *testing.T) {
 	}
 	if got := ChildPIDs(1 << 30); got == nil || len(got) != 0 {
 		t.Fatal("a missing process has no children")
-	}
-}
-
-func TestValidateDirectory(t *testing.T) {
-	dir := t.TempDir()
-	file := filepath.Join(dir, "f")
-	_ = os.WriteFile(file, nil, 0o600)
-	enc := func(c DirCheck) string { b, _ := json.Marshal(c); return string(b) }
-	for in, want := range map[string]string{
-		dir + "/":        `{"valid":true,"suggestedName":"` + filepath.Base(dir) + `"}`,
-		"/":              `{"valid":true,"suggestedName":""}`,
-		file:             `{"valid":false,"error":"Please enter a directory path, not a file"}`,
-		dir + "/missing": `{"valid":false,"error":"Directory does not exist"}`,
-		dir + "\x00":     `{"valid":false,"error":"Directory does not exist"}`,
-	} {
-		if got := enc(ValidateDirectory(in)); got != want {
-			t.Errorf("%q: %s, want %s", in, got, want)
-		}
 	}
 }

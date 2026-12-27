@@ -1,6 +1,7 @@
 // Designly over the machine's library: loads it with the design systems, asks again while a card is drawing (a
 // conversation in its folder works), starts a new project from a brief and waits for the runtime before the field
 // clears, then opens the project with its chat, where the agent is already at work. A pin waits for the machine too.
+import { useDataSaver } from '@/next/core/net/data-saver';
 import { useTourFill } from '@/next/features/tour/use-tour-fill';
 import { uploadSrc } from '@/next/commands/uploads';
 import { AttachmentSrc } from '@/next/ui/attachment-thumb';
@@ -107,6 +108,7 @@ const cardOf = (
   design: IDesign,
   working: ReadonlySet<string>,
   layout: ILibraryLayout,
+  saving: boolean,
 ): IDesignCard => {
   const board = design.boards[0];
   return {
@@ -114,7 +116,7 @@ const cardOf = (
     title: design.title,
     boards: design.boards.length,
     updatedAt: design.updatedAt,
-    image: board ? thumbPath(m, design.id, board.path, design.updatedAt) : null,
+    image: board ? thumbPath(m, design.id, board.path, design.updatedAt, false, saving) : null,
     kind: design.kind,
     pinned: design.pinned,
     drawing: isDrawing(design, working),
@@ -245,10 +247,14 @@ const useDesignLibrary = (machine: MachineId, withAppDocs = false) => {
   const reload = useCallback(() => load(), [load]);
   const { layout, organizer, readLayout } = useLibraryOrganizer(machine, reload, forget, storeCopy);
 
+  const saving = useDataSaver();
   const cards = useMemo(() => {
     if (designs === null) return null;
-    return [...designs.map((design) => cardOf(machine, design, working, layout)), ...appDocs.map(appDocCard)];
-  }, [designs, appDocs, machine, working, layout]);
+    return [
+      ...designs.map((design) => cardOf(machine, design, working, layout, saving)),
+      ...appDocs.map(appDocCard),
+    ];
+  }, [designs, appDocs, machine, working, layout, saving]);
   useHomeVitals(cards !== null);
   const appDocIds = useMemo(() => new Set(appDocs.map((d) => d.document)), [appDocs]);
 

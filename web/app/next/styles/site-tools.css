@@ -578,11 +578,7 @@
 .hx-browser__page:has(> .hx-vparea[data-beside='true']) {
   background: var(--hx-bg-canvas);
 }
-@media (prefers-reduced-motion: reduce) {
-  .hx-vparea[data-beside] {
-    transition: none;
-  }
-}
+
 @media (max-width: 900px) {
   .hx-vparea[data-beside='true'] {
     margin-right: 0;

@@ -3,7 +3,8 @@ package kitadd
 import (
 	"encoding/json"
 	"fmt"
-	"sort"
+	"maps"
+	"slices"
 	"strings"
 )
 
@@ -130,11 +131,7 @@ var hkIcons = map[string]string{
 }
 
 func hkIconCSS() string {
-	var names []string
-	for n := range hkIcons {
-		names = append(names, n)
-	}
-	sort.Strings(names)
+	names := slices.Sorted(maps.Keys(hkIcons))
 	var b strings.Builder
 	b.WriteString(".hk-ico{display:inline-block;flex:none;width:1.25em;height:1.25em;background:currentColor;vertical-align:middle;-webkit-mask:var(--hk-i) center/contain no-repeat;mask:var(--hk-i) center/contain no-repeat}")
 	for _, n := range names {
@@ -151,12 +148,7 @@ func composeJS(p ngPreset) string {
 	vars, _ := json.Marshal(p.HK)
 	css, _ := json.Marshal(hkIconCSS())
 	var dyn strings.Builder
-	var ids []string
-	for id := range p.Dyn {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
-	for _, id := range ids {
+	for _, id := range slices.Sorted(maps.Keys(p.Dyn)) {
 		fmt.Fprintf(&dyn, "DYN.%s = %s;\n", id, p.Dyn[id])
 	}
 	iconMode := "mask"

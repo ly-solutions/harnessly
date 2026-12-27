@@ -9,7 +9,6 @@ import {
 } from '@/next/features/sidebar/types';
 
 export type TPublish = NativeMethods['sidebar.publish']['params'];
-export type TPublishedChat = TPublish['chats'][number];
 
 export const SERVER_STATE = {
   online: 'online',

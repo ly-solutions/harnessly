@@ -174,8 +174,7 @@ func (m *Manager) saveHistory(tabID string, e *Entry, prevBusySince Opt[float64]
 			entry.TouchedFiles = raw
 		}
 	}
-	// The old runtime stored the turn as already dismissed (completedAt), so a later dismissal never found it; kept
-	// that way for now, the page's notification list relies on it.
+	// A turn is stored as dismissed when it ends: the page's notification list relies on it.
 	dismissed := history.Number(completedAt)
 	entry.DismissedAt = &dismissed
 	if err := m.d.History.Add(entry); err != nil {
@@ -193,20 +192,11 @@ func (m *Manager) Dismiss(tabID string, exclude *sockets.Client) {
 		m.mu.Unlock()
 		return
 	}
-	at := m.now()
 	m.applyCliState(tabID, e, Idle, applyOpts{silent: true})
-	e.DismissedAt = Some(at)
+	e.DismissedAt = Some(m.now())
 	m.persistToLayout(e)
 	m.broadcastUpdate(tabID, e, exclude)
 	m.mu.Unlock()
-	if m.d.History == nil {
-		return
-	}
-	safego.Go("status dismiss", func() {
-		if updated, err := m.d.History.Dismiss(tabID, at); err == nil && updated != nil {
-			m.broadcast(map[string]any{"type": "session-history:update", "entry": updated.Clip()}, nil)
-		}
-	})
 }
 
 // Ack: the page answered the question its last notification asked.
@@ -601,9 +591,6 @@ func (m *Manager) ReconcileWorkspaceTabs(wsID string, valid []string) {
 	}
 }
 
-// RemoveWorkspaceTabs forgets every tab of a removed workspace.
-func (m *Manager) RemoveWorkspaceTabs(wsID string) { m.ReconcileWorkspaceTabs(wsID, nil) }
-
 // RegisterTab adds a tab a route just created.
 func (m *Manager) RegisterTab(tabID string, e Entry) {
 	m.mu.Lock()
@@ -715,15 +702,3 @@ func (m *Manager) AdoptSession(tabID, sessionID string) {
 
 // RecoverSession is recoverEntrySession for the queue.
 func (m *Manager) RecoverSession(tabID string) bool { return m.recoverEntrySession(tabID) }
-
-// AckCurrent acknowledges the tab's current question, whatever its number (the shadow mirrors the person's answer).
-func (m *Manager) AckCurrent(tabID string) {
-	m.mu.Lock()
-	e := m.tabs[tabID]
-	seq := 0
-	if e != nil {
-		seq = e.lastEventSeq()
-	}
-	m.mu.Unlock()
-	m.Ack(tabID, float64(seq))
-}

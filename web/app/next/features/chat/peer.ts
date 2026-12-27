@@ -3,7 +3,6 @@
 // messages come as <cross-session-message>. Neither is the person's words: the feed draws them as another agent's card.
 // A message our agent sends is a tool step: Claude's SendMessage, or `harnessly peers send` in the shell.
 import { createContext } from 'react';
-import { t } from '@/next/i18n';
 
 /** The runtime's refusals (internal/peers/policy.go), each a key of next.peers.reason.*. */
 export const PEER_REASONS = [
@@ -243,10 +242,4 @@ export const peerFrom = (input: string): IPeerFrom => {
   if (peer) return { from: peer.chat || peer.person || null, text: peer.text };
   const line = FROM_LINE.exec(input);
   return line ? { from: line[1] ?? null, text: line[2] ?? '' } : { from: null, text: input };
-};
-
-/** A message as one line outside the chat: «От «<chat>»: <text>» for another agent's, as it is for the person's. */
-export const peerLine = (input: string): string => {
-  const said = peerFrom(input);
-  return said.from === null ? said.text : `${t('next.search.from', { chat: said.from })}: ${said.text}`;
 };

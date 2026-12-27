@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/ly-solutions/harnessly/internal/connections"
 	"github.com/ly-solutions/harnessly/internal/files"
@@ -24,8 +23,6 @@ type Handlers struct {
 	S *Service
 	// Session: the request carries a page session (a cli-token alone is not a person).
 	Session func(*http.Request) bool
-	// Now is the clock of the organizer's timestamps; nil is time.Now.
-	Now func() time.Time
 	// ForgeHosts are the hosts of the person's code host connections, whose avatars the avatar route also serves.
 	ForgeHosts    func() []string
 	ManagedChange func(http.ResponseWriter, *http.Request, string) bool
@@ -180,41 +177,6 @@ func (h *Handlers) GitLab(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, r, 200, out)
-}
-
-// GitLabView: GET ?url=, a merge request or a commit with its diff.
-func (h *Handlers) GitLabView(w http.ResponseWriter, r *http.Request) {
-	if _, ok := readBody(w, r); !ok {
-		return
-	}
-	if !h.Session(r) {
-		writeJSON(w, r, 403, errorBody("Forbidden"))
-		return
-	}
-	if r.Method != http.MethodGet {
-		w.Header().Set("Allow", "GET")
-		writeEmpty(w, 405)
-		return
-	}
-	w.Header().Set("Cache-Control", "no-store")
-	url, _ := queryString(r, "url")
-	if h.ManagedChange != nil && h.ManagedChange(w, r, url) {
-		return
-	}
-	if !h.S.IsGitLabRef(url) {
-		writeJSON(w, r, 400, errorBody(locale.Pick("A link to a GitLab merge request or commit is required", "Нужна ссылка на merge request или коммит GitLab")))
-		return
-	}
-	view, err := h.S.GitLabView(r.Context(), url)
-	if err != nil {
-		failed(w)
-		return
-	}
-	if view == nil {
-		writeJSON(w, r, 404, errorBody(locale.Pick("GitLab did not return this object", "GitLab не отдал этот объект")))
-		return
-	}
-	writeJSON(w, r, 200, view)
 }
 
 // changeFile answers both versions of one file of the change (`path`, and `oldPath` when it was renamed); an empty
@@ -536,64 +498,4 @@ func (h *Handlers) Task(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, r, 200, task)
-}
-
-func (h *Handlers) now() time.Time {
-	if h.Now != nil {
-		return h.Now()
-	}
-	return time.Now()
-}
-
-// Organizer: GET reads the person's projects and pins, PATCH {ops} changes them.
-func (h *Handlers) Organizer(w http.ResponseWriter, r *http.Request) {
-	body, ok := readBody(w, r)
-	if !ok {
-		return
-	}
-	if !h.Session(r) {
-		writeJSON(w, r, 403, errorBody("Forbidden"))
-		return
-	}
-	w.Header().Set("Cache-Control", "no-store")
-	unreadable := func(err error) {
-		if err == ErrOrganizerUnreadable {
-			writeJSON(w, r, 500, errorBody("organizer-unreadable"))
-			return
-		}
-		failed(w)
-	}
-	switch r.Method {
-	case http.MethodGet:
-		o, err := h.S.Organizer()
-		if err != nil {
-			unreadable(err)
-			return
-		}
-		writeJSON(w, r, 200, obj("organizer", o))
-		return
-	case http.MethodPatch:
-		if !strings.HasPrefix(strings.ToLower(r.Header.Get("Content-Type")), "application/json") {
-			writeJSON(w, r, 415, errorBody("json-only"))
-			return
-		}
-		ops, refusal := ParseOrganizerOps(body)
-		if refusal != nil {
-			writeJSON(w, r, refusal.Status, refusal.Body)
-			return
-		}
-		o, refusal, err := h.S.ApplyOrganizer(ops, float64(h.now().UnixMilli()))
-		if err != nil {
-			unreadable(err)
-			return
-		}
-		if refusal != nil {
-			writeJSON(w, r, refusal.Status, refusal.Body)
-			return
-		}
-		writeJSON(w, r, 200, obj("organizer", o))
-		return
-	}
-	w.Header().Set("Allow", "GET, PATCH")
-	writeJSON(w, r, 405, errorBody("Method not allowed"))
 }

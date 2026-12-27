@@ -47,9 +47,6 @@ func (s *Service) Handler(base string, guard Guard) http.Handler {
 			if !readJSON(w, r, &in) {
 				return
 			}
-			if in.Wake == nil {
-				in.Wake = s.Settings().Wake
-			}
 			if err := s.SaveSettings(in); err != nil {
 				answerErr(w, err)
 				return

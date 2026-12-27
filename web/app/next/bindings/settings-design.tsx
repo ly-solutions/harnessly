@@ -8,7 +8,7 @@ import CopyCommand from '@/next/features/settings/copy-command';
 import { Group, Note, Row, SetButton } from '@/next/features/settings/rows';
 import { t } from '@/next/i18n';
 import type { MachineId } from '@/next/protocol/v2';
-import { patchBundleDesign, useSettingsBundle } from '@/next/stores/settings-bundle';
+import { patchBundle, useSettingsBundle } from '@/next/stores/settings-bundle';
 
 type TEngineRead = { machine: MachineId; value: IDesignEngine | 'failed' };
 
@@ -20,7 +20,7 @@ const useEngine = (machine: MachineId): IDesignEngine | 'failed' | null => {
     const load = () => {
       fetchEngine(machine, abort.signal).then(
         (value) => {
-          patchBundleDesign(machine, value);
+          patchBundle(machine, { designEngine: value });
           setRead({ machine, value });
         },
         () => {
@@ -69,7 +69,7 @@ export const DesignPage = ({ machine }: { machine: MachineId }) => {
     void installer.install(`install:${id}`, {
       onDone: () => {
         void fetchEngine(machine)
-          .then((value) => patchBundleDesign(machine, value))
+          .then((value) => patchBundle(machine, { designEngine: value }))
           .catch(() => undefined);
       },
     });

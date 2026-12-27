@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -492,11 +493,7 @@ func sortedPairs(args map[string]string) []Pair {
 	if len(args) == 0 {
 		return nil
 	}
-	keys := make([]string, 0, len(args))
-	for k := range args {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
+	keys := slices.Sorted(maps.Keys(args))
 	out := make([]Pair, 0, len(keys))
 	for _, k := range keys {
 		out = append(out, Pair{Name: k, Value: args[k]})

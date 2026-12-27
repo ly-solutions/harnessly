@@ -107,14 +107,3 @@ func Words(s string) []string {
 	}
 	return out
 }
-
-func clip(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	s = s[:n]
-	for len(s) > 0 && !strings.HasSuffix(s, " ") && s[len(s)-1] >= 0x80 {
-		s = s[:len(s)-1] // not in the middle of a rune
-	}
-	return s
-}

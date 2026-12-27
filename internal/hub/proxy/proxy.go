@@ -638,7 +638,10 @@ func (s *Service) logout(w http.ResponseWriter, r *http.Request, runToken string
 		return
 	}
 	if runToken != "" {
-		_ = s.db.S().DeleteSession(r.Context(), runToken)
+		if err := s.db.S().DeleteSession(r.Context(), runToken); err != nil {
+			httpx.WriteError(w, r, err)
+			return
+		}
 		http.SetCookie(w, &http.Cookie{Name: s.auth.RunCookieName(), Value: "", Path: "/", HttpOnly: true, Secure: s.cfg.Secure, SameSite: http.SameSiteStrictMode, MaxAge: -1})
 	}
 	w.WriteHeader(http.StatusNoContent)

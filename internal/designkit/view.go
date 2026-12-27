@@ -9,8 +9,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -251,10 +253,6 @@ type CardView struct {
 	Status string `json:"status,omitempty"`
 }
 
-// CardSections are the headings of a card the view reads, as a card writes them (any case). «Props» is read from the
-// manifest, not from the card.
-var CardSections = []string{"When to use", "When not to use", "Props", "Example", "Examples", "In code", "Used with", "Content", "Accessibility", "States", "Status"}
-
 // ParseCard cuts a card's markdown into its sections.
 func ParseCard(md string) CardView {
 	v := CardView{Found: true, Summary: cardSummary(md)}
@@ -372,27 +370,19 @@ func ComponentOf(dir string, c *Canvas, name string) *ComponentView {
 	v := &ComponentView{Schema: ViewSchema, Kit: c.Kit, Version: c.Version, Theme: c.Theme, ID: k.ID, Name: k.Name, Group: group,
 		Description: k.Description, Keywords: k.Keywords, Status: k.Status, ReplacedBy: k.ReplacedBy, From: k.From, Overrides: k.Overrides, Part: k.Part, Props: k.Props,
 		Variants: k.Variants, Sample: k.Sample, Code: k.Code, Preset: k.Preset, Required: []string{}, Optional: []string{}}
-	for _, p := range k.Props {
-		if p.Required {
-			v.Required = append(v.Required, p.Name)
-		} else {
-			v.Optional = append(v.Optional, p.Name)
-		}
-	}
 	// A preset has the card, the sample and the props of its target.
 	src := k
 	if k.Preset != nil {
 		if t := c.Component(k.Preset.Of); t != nil {
 			src = t
 			v.Props, v.Variants = t.Props, t.Variants
-			v.Required, v.Optional = nil, nil
-			for _, p := range t.Props {
-				if p.Required {
-					v.Required = append(v.Required, p.Name)
-				} else {
-					v.Optional = append(v.Optional, p.Name)
-				}
-			}
+		}
+	}
+	for _, p := range src.Props {
+		if p.Required {
+			v.Required = append(v.Required, p.Name)
+		} else {
+			v.Optional = append(v.Optional, p.Name)
 		}
 	}
 	if src.Sample != nil {
@@ -488,12 +478,7 @@ func isIdentByte(b byte) bool {
 func XImport(ns, comp string, props map[string]any) string {
 	var b strings.Builder
 	b.WriteString(`<x-import component-from-global-scope="` + ns + "." + comp + `"`)
-	keys := make([]string, 0, len(props))
-	for k := range props {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
+	for _, k := range slices.Sorted(maps.Keys(props)) {
 		if s, ok := props[k].(string); ok {
 			b.WriteString(" " + k + `="` + s + `"`)
 		}
@@ -579,11 +564,7 @@ func jsExpr(v any) string {
 			}
 			return "(row) => row." + field
 		}
-		keys := make([]string, 0, len(x))
-		for k := range x {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
+		keys := slices.Sorted(maps.Keys(x))
 		parts := make([]string, len(keys))
 		for i, k := range keys {
 			parts[i] = string(MarshalCompact(k)) + ": " + jsExpr(x[k])

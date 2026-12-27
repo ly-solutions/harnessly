@@ -1194,10 +1194,6 @@
   display: none;
 }
 
-.td-sidebar-row-unread {
-  margin-left: auto;
-}
-
 @media (max-width: 767px) {
   .td-bar-meta,
   .td-version-ago {

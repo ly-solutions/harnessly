@@ -6,6 +6,7 @@ import type { IConnectorConn, IConnectorSpec, TConnectorKind } from '@/next/feat
 import { SetButton } from '@/next/features/settings/rows';
 import { locale, t } from '@/next/i18n';
 import Icon from '@/next/ui/icon';
+import { kindName, type TKind } from '@/next/features/connections/model';
 
 type CatalogCategory = 'all' | 'tasks' | 'comm' | 'docs' | 'tools';
 
@@ -21,70 +22,23 @@ interface CatalogItem {
   glyph: string;
 }
 
-const NATIVE_CATALOG: readonly {
-  id: string;
-  name: string;
-  summaryEn: string;
-  summaryRu: string;
-  category: Exclude<CatalogCategory, 'all'>;
-}[] = [
-  {
-    id: 'youtrack',
-    name: 'YouTrack',
-    summaryEn: 'Issues and agile boards',
-    summaryRu: 'Задачи и доски',
-    category: 'tasks',
-  },
-  {
-    id: 'jira',
-    name: 'Jira',
-    summaryEn: 'Cloud and Server issues',
-    summaryRu: 'Задачи Cloud и Server',
-    category: 'tasks',
-  },
-  {
-    id: 'linear',
-    name: 'Linear',
-    summaryEn: 'Issues and cycles',
-    summaryRu: 'Задачи и циклы',
-    category: 'tasks',
-  },
-  {
-    id: 'gitlab',
-    name: 'GitLab',
-    summaryEn: 'Issues, merge requests and code',
-    summaryRu: 'Задачи, MR и код',
-    category: 'tasks',
-  },
-  {
-    id: 'github',
-    name: 'GitHub',
-    summaryEn: 'Issues, pull requests and code',
-    summaryRu: 'Задачи, PR и код',
-    category: 'tasks',
-  },
-  {
-    id: 'confluence',
-    name: 'Confluence',
-    summaryEn: 'Wiki pages and spaces',
-    summaryRu: 'Страницы вики и пространства',
-    category: 'docs',
-  },
-  {
-    id: 'notion',
-    name: 'Notion',
-    summaryEn: 'Pages and knowledge base',
-    summaryRu: 'Страницы и база знаний',
-    category: 'docs',
-  },
-  {
-    id: 'outline',
-    name: 'Outline',
-    summaryEn: 'Team wiki pages',
-    summaryRu: 'Командная вики',
-    category: 'docs',
-  },
-];
+/** The trackers, wikis and code hosts the runtime reads itself (docs/connections.md). */
+const NATIVE_CATALOG = [
+  { id: 'youtrack', category: 'tasks' },
+  { id: 'jira', category: 'tasks' },
+  { id: 'linear', category: 'tasks' },
+  { id: 'gitlab', category: 'tasks' },
+  { id: 'github', category: 'tasks' },
+  { id: 'confluence', category: 'docs' },
+  { id: 'notion', category: 'docs' },
+  { id: 'outline', category: 'docs' },
+  { id: 'gitea', category: 'tasks' },
+  { id: 'redmine', category: 'tasks' },
+  { id: 'yandex-tracker', category: 'tasks' },
+  { id: 'mediawiki', category: 'docs' },
+  { id: 'bookstack', category: 'docs' },
+  { id: 'wikijs', category: 'docs' },
+] as const satisfies readonly { id: TKind; category: Exclude<CatalogCategory, 'all'> }[];
 
 const connectorCategory = (kind: TConnectorKind): Exclude<CatalogCategory, 'all'> => {
   if (kind === 'mail' || kind === 'calendar' || kind === 'chat') return 'comm';
@@ -146,8 +100,8 @@ export const UnifiedCatalog = ({
         key: `native:${item.id}`,
         source: 'native',
         id: item.id,
-        name: item.name,
-        summary: isRu ? item.summaryRu : item.summaryEn,
+        name: kindName(item.id),
+        summary: label(`native.${item.id}`),
         category: item.category,
         connected: nativeConns.some((c) => c.kind === item.id),
         glyph: item.id,
@@ -259,7 +213,12 @@ export const UnifiedCatalog = ({
           onChange={(e) => setQuery(e.target.value)}
         />
         {query && (
-          <button type="button" className="hx-lk__srch-x" aria-label="Очистить" onClick={() => setQuery('')}>
+          <button
+            type="button"
+            className="hx-lk__srch-x"
+            aria-label={label('catalogClear')}
+            onClick={() => setQuery('')}
+          >
             <Icon name="x" size="sm" />
           </button>
         )}
@@ -272,7 +231,7 @@ export const UnifiedCatalog = ({
           </span>
           <div className="hx-lk__found-t">
             <b>{query.trim()}</b>
-            <span>Подключить сервис по ссылке</span>
+            <span>{label('catalogLinkHint')}</span>
           </div>
           <SetButton tone="primary" onClick={() => setFocused('link')}>
             {label('catalogByLink')}
@@ -283,7 +242,7 @@ export const UnifiedCatalog = ({
       {home ? (
         <>
           <div className="hx-lk__cat">
-            <div className="hx-set__cat-t">Популярное</div>
+            <div className="hx-set__cat-t">{label('catalogPopular')}</div>
             <div className="hx-lk__grid">
               {popular.map((item) => (
                 <button key={item.key} type="button" className="hx-lk__tile" onClick={() => openItem(item)}>
@@ -308,7 +267,7 @@ export const UnifiedCatalog = ({
           </div>
 
           <div className="hx-lk__cat">
-            <div className="hx-set__cat-t">Категории</div>
+            <div className="hx-set__cat-t">{label('catalogCategories')}</div>
             <div className="hx-lk__catl">
               {catMeta.map((c) => {
                 const inCat = items.filter((i) => i.category === c.id);
@@ -337,7 +296,7 @@ export const UnifiedCatalog = ({
           <button type="button" className="hx-lk__own" onClick={() => setFocused('custom')}>
             <Icon name="workflow" size="sm" />
             <span>
-              Нет нужного? <b>Свой MCP или API</b>
+              {label('catalogMissing')} <b>{label('catalogOwn')}</b>
             </span>
             <Icon name="chevron-right" size="sm" />
           </button>
@@ -348,12 +307,14 @@ export const UnifiedCatalog = ({
             {category !== 'all' && (
               <>
                 <button type="button" className="hx-set__rs-reset" onClick={() => setCategory('all')}>
-                  Все категории
+                  {label('catalogAll')}
                 </button>
                 {' / '}
               </>
             )}
-            {category !== 'all' ? label(`catalogCat.${category}`) : `Найдено: ${visible.length}`}
+            {category !== 'all'
+              ? label(`catalogCat.${category}`)
+              : t('next.connections.accounts.catalogFound', { n: visible.length })}
           </div>
           {visible.length > 0 ? (
             <div className="hx-lk__grid">
@@ -381,7 +342,7 @@ export const UnifiedCatalog = ({
             <div className="hx-lk__empty">
               <span>{label('noMatches')}</span>
               <button type="button" className="hx-set__rs-reset" onClick={() => setFocused('custom')}>
-                Свой MCP или API
+                {label('catalogOwn')}
               </button>
             </div>
           )}

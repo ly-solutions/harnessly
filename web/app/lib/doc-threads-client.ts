@@ -3,7 +3,6 @@ import type {
   IDocAccess,
   IDocDetailResponse,
   IDocDiffResponse,
-  IDocListResponse,
   IDocNative,
   IDocPeopleResponse,
   IDocSource,
@@ -43,8 +42,6 @@ const asJson = async <T>(response: Response): Promise<T> => {
   }
   return response.json() as Promise<T>;
 };
-
-export const fetchDocList = async (): Promise<IDocListResponse> => asJson(await appFetch(BASE));
 
 export const fetchDocDetail = async (slug: string): Promise<IDocDetailResponse> =>
   asJson(await appFetch(`${BASE}/${encodeURIComponent(slug)}`));

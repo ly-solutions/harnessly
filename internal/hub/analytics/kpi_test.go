@@ -1,8 +1,15 @@
 package analytics
 
 import (
+	"context"
+	"fmt"
 	"math"
+	"reflect"
 	"testing"
+	"time"
+
+	"github.com/ly-solutions/harnessly/internal/hub/store"
+	"github.com/ly-solutions/harnessly/internal/hub/store/storetest"
 )
 
 func TestUnion(t *testing.T) {
@@ -48,7 +55,7 @@ func TestNoise(t *testing.T) {
 func many(n int, user string, m map[string]float64) []kSession {
 	out := make([]kSession, n)
 	for i := range out {
-		out[i] = kSession{UserID: user, Start: int64(i) * 100, End: int64(i)*100 + 50, M: kMetricsFrom(m), PaidMicros: 1_000_000, ListMicros: 1_000_000}
+		out[i] = kSession{UserID: user, Start: int64(i) * 100, End: int64(i)*100 + 50, M: kMetricsFrom(m), ListMicros: 1_000_000}
 	}
 	return out
 }
@@ -141,6 +148,104 @@ func TestComputeKPIsGapMetrics(t *testing.T) {
 	for k := range want {
 		if v := find(none, k); v.Value != nil {
 			t.Errorf("%s of old sessions = %v", k, *v.Value)
+		}
+	}
+}
+
+// A single series must agree with the corresponding tile. A zero Store proves that the
+// non-money series need no account, usage or subscription queries after reading the sessions.
+func TestKpiSeriesUsesOnlyItsInputs(t *testing.T) {
+	ctx := context.Background()
+	st := storetest.Open(t).S()
+	var sessions []store.AgentSession
+	for i := range 6 {
+		sessions = append(sessions, store.AgentSession{OrgKey: "o", SessionKey: fmt.Sprint(i), Provider: "p", Funding: store.FundingOrg,
+			UserID: "u", StartedAt: int64(10 - i), UpdatedAt: 20, Metrics: `{"turns":5,"mrs":1,"mrsMerged":1,"toolCalls":2,"toolErrors":1}`})
+	}
+	sessions[1].Funding = store.FundingPersonal
+	sub := sessions[0]
+	sub.SessionKey, sub.ParentKey = "sub", "0"
+	sub.Origin, sub.Attribution, sub.Seq = "live", "exact", 1
+	if _, err := st.PutSession(ctx, sub); err != nil {
+		t.Fatal(err)
+	}
+	for i, k := range []string{"0", "0", "sub", "1"} {
+		cost := int64(i+1) * 1_000_000
+		if _, err := st.AddCall(ctx, store.UsageCall{OrgKey: "o", Provider: "p", SessionKey: k, Model: fmt.Sprint(i), MsgKey: fmt.Sprint(i),
+			Ts: 15, ListCostMicros: &cost, ReceivedAt: 16}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, org := range []bool{false, true} {
+		all, err := kSessionsOf(ctx, st, "", sessions, org)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range kpis {
+			var source store.Store
+			if d.id == "money_per_mr" {
+				source = st
+			}
+			one, err := kSessionsOf(ctx, source, d.id, sessions, org)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := value(d, one, 1)
+			if !reflect.DeepEqual(got, value(d, all, 1)) {
+				t.Errorf("%s differs from the tile", d.id)
+			}
+			if d.id == "money_per_mr" {
+				want := 10.0 / 6
+				if org {
+					want = 6.0 / 5
+				}
+				if got == nil || *got != want {
+					t.Errorf("money_per_mr org=%v: want %v, got %v", org, want, got)
+				}
+			}
+		}
+	}
+}
+
+func TestMarkerOverlapWindow(t *testing.T) {
+	ctx := context.Background()
+	st := storetest.Open(t).S()
+	at := time.Date(2026, 3, 10, 0, 0, 0, 0, time.UTC)
+	change := store.Change{OrgKey: "o", ScopeKind: store.ScopeOrg, ScopeID: "o", Kind: store.ChangeManual, At: at, CreatedAt: at}
+	main, err := st.AddChange(ctx, change)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sessions []kSession
+	for _, offset := range []int{-1, 1} {
+		for range minSessions {
+			sessions = append(sessions, kSession{Start: at.AddDate(0, 0, offset).UnixMilli(), M: kMetricsFrom(map[string]float64{"mrs": 1, "turns": 3})})
+		}
+	}
+	var completion kpiDef
+	for _, d := range kpis {
+		if d.id == "completion" {
+			completion = d
+		}
+	}
+	scopes := []store.ChangeScope{{Kind: store.ScopeOrg, ID: "o"}}
+	check := func(ks []kSession, want string) {
+		t.Helper()
+		got, err := markersOf(ctx, st, time.UTC, "o", scopes, []store.Change{main}, completion, ks, true)
+		if err != nil || len(got) != 1 || got[0].Verdict == nil || *got[0].Verdict != want {
+			t.Fatalf("want %s, got %+v: %v", want, got, err)
+		}
+	}
+	for _, offset := range []int{effectDays, -effectDays} {
+		change.At = at.AddDate(0, 0, offset)
+		if _, err := st.AddChange(ctx, change); err != nil {
+			t.Fatal(err)
+		}
+		if offset > 0 {
+			check(sessions, "noise") // exclusive upper bound
+		} else {
+			check(sessions, "mixed") // inclusive lower bound
+			check(sessions[:minSessions], "too_few")
 		}
 	}
 }

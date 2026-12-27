@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -196,12 +197,7 @@ func (c UnitsChange) Empty() bool { return len(c.Written)+len(c.Removed) == 0 }
 // With dry nothing is written and the change says what would be. A file the plan removes is removed only if it exists.
 func ApplyUnits(dir string, plan UnitsPlan, dry bool) (UnitsChange, error) {
 	ch := UnitsChange{Before: map[string]*string{}}
-	names := make([]string, 0, len(plan.Want))
-	for n := range plan.Want {
-		names = append(names, n)
-	}
-	slices.Sort(names)
-	for _, rel := range names {
+	for _, rel := range slices.Sorted(maps.Keys(plan.Want)) {
 		path := filepath.Join(dir, rel)
 		old, err := os.ReadFile(path)
 		switch {

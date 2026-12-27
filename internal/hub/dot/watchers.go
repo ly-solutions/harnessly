@@ -715,7 +715,7 @@ func (s *Service) expireWatchers(ctx context.Context) error {
 		}
 		c, err := compileStored(r.spec, r.createdAt)
 		if err != nil {
-			_, _ = s.d.DB.Exec(ctx, `UPDATE dot_watch_items SET status = ?, updated_at = ? WHERE id = ?`, StatusDone, now, id)
+			s.noted(s.d.DB.Exec(ctx, `UPDATE dot_watch_items SET status = ?, updated_at = ? WHERE id = ?`, StatusDone, now, id))
 			continue
 		}
 		out := watchspec.Run(ctx, c, watchspec.Input{State: r.state, Fires: r.fires, Now: s.d.Now()}, watchspec.Deps{})

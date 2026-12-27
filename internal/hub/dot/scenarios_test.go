@@ -351,7 +351,7 @@ func TestAChatBatchIsCutIntoTopics(t *testing.T) {
 	texts := map[string]string{"v3": "[voice] так что берёшь машину в субботу?"}
 	s.d.EventContent = func(_ context.Context, owner, id string) (string, error) { return texts[id], nil }
 	ctx := context.Background()
-	cs, err := s.UpsertWatchItem(ctx, "u1", WatchItem{Title: "Поездка на дачу", Kind: KindCase})
+	cs, err := s.upsertForTargets(ctx, "u1", WatchItem{Title: "Поездка на дачу", Kind: KindCase}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

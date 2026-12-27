@@ -520,6 +520,7 @@ func (r *Runtime) reapOne(id string, after, floor time.Duration) bool {
 // reaper sweeps every ReapEvery until the runtime stops.
 func (r *Runtime) reaper() {
 	defer r.wg.Done()
+	var looked time.Time
 	for {
 		select {
 		case <-r.stop:
@@ -527,6 +528,7 @@ func (r *Runtime) reaper() {
 		case <-r.d.Clock.After(timescale.Real(ReapEvery)):
 			r.Reap()
 			r.Unload()
+			looked = r.historyLook(looked)
 		}
 	}
 }

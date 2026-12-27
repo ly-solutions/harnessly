@@ -50,8 +50,10 @@ export const activateAccount = (m: MachineId, key: string) =>
 export const loadModels = (m: MachineId) =>
   runtimeJson<{ models: IGptModel[] | null }>(m, path('/models')).then((a) => a.models ?? []);
 
-export const loadChats = (m: MachineId) =>
-  runtimeJson<{ chats: IGptChatSummary[] | null }>(m, path('/chats')).then((a) => a.chats ?? []);
+export const loadChats = (m: MachineId, signal?: AbortSignal) =>
+  runtimeJson<{ chats: IGptChatSummary[] | null }>(m, path('/chats'), { signal }).then((a) => a.chats ?? []);
+
+export const chatEventsUrl = (m: MachineId) => runtimePath(path('/chats/events'), m);
 
 export const createChat = (m: MachineId, model: string, effort: string) =>
   runtimeJson<{ chat: IGptChat }>(m, path('/chats'), postJson({ model, effort })).then((a) => a.chat);
@@ -59,8 +61,13 @@ export const createChat = (m: MachineId, model: string, effort: string) =>
 export const loadChat = (m: MachineId, id: string) =>
   runtimeJson<{ chat: IGptChat; running: boolean }>(m, path(`/chats/${id}`));
 
+/** Older runtimes answer only {ok}; a newer one also returns the exact title it kept. */
 export const renameChat = (m: MachineId, id: string, title: string) =>
-  runtimeJson<{ ok: boolean }>(m, path(`/chats/${id}`), send('PATCH', { title }));
+  runtimeJson<{ ok: boolean; id?: string; title?: string; updatedAt?: number }>(
+    m,
+    path(`/chats/${id}`),
+    send('PATCH', { title }),
+  );
 
 export const deleteChat = (m: MachineId, id: string) =>
   runtimeJson<{ ok: boolean }>(m, path(`/chats/${id}`), send('DELETE'));
@@ -94,10 +101,12 @@ export const followAnswer = (m: MachineId, id: string, on: IAnswerHandlers): (()
     on.onDone(message);
   };
   source.addEventListener('delta', (e) => {
+    if (over) return;
     const data = JSON.parse((e as MessageEvent<string>).data) as { text?: string };
     if (data.text) on.onDelta(data.text);
   });
   source.addEventListener('done', (e) => {
+    if (over) return;
     const data = JSON.parse((e as MessageEvent<string>).data) as { message?: IGptMessage };
     end(data.message ?? null);
   });

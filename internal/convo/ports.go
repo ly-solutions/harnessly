@@ -38,6 +38,9 @@ type StartProber interface {
 type Probe struct {
 	// Session: the tmux session exists.
 	Session bool
+	// OOMDuringLoss: a fresh kernel OOM kill in this profile coincided with
+	// the disappearance of a session we had just seen alive.
+	OOMDuringLoss bool
 	// Foreground: the agent CLI, not a shell, is in the pane's foreground.
 	Foreground bool
 	// Shell: a bare shell is in the foreground (the agent exited).
@@ -285,6 +288,9 @@ type Logger interface {
 
 // Deps is what a Runtime is built on.
 type Deps struct {
+	// DesktopMark marks the agent's session (its tmux session) with the Harnessly Desktop the person's prompt came
+	// from, nil taking the mark away (internal/desktoporigin); it must not block. nil: nothing is marked.
+	DesktopMark func(session string, origin *wire.DesktopOrigin)
 	// PersonOf is the address of the person a command's context carries (their page session), "" for the runtime's own
 	// person; a new conversation keeps it (wire.Conversation.Person). nil: every chat is the runtime's person's.
 	PersonOf func(context.Context) string
@@ -330,15 +336,14 @@ type Deps struct {
 	// AutoTitles is the setting of the automatic titles; nil is on. Off, a conversation is named only by a person: by
 	// their rename, or by their ask to name it anew.
 	AutoTitles func() bool
-	// SessionName is the name an agent keeps of a session beside its transcript (Codex's /rename), "" when it has none;
-	// nil knows none.
-	SessionName func(c wire.Conversation) string
+	// SessionName reads the agent's session index. A legacy name has a zero timestamp.
+	SessionName func(c wire.Conversation) (string, time.Time)
 	// Spare says whether the plan the conversation runs on has room for a call nobody asked for: false near its limit.
 	// nil is always.
 	Spare func(c wire.Conversation) bool
 	// NextPrompt is the setting of the hint of the next message; nil is off.
 	NextPrompt func() wire.NextPromptMode
-	// Suggester asks a small model of the chat's own provider for that hint, "" when it has none; nil leaves the hints
+	// Suggester checks the selected account’s quota and asks its model for that hint, "" when it has none; nil leaves the hints
 	// to the agent's own CLI.
 	Suggester func(ask SuggestAsk) (string, error)
 	// Secret says whether a text holds what looks like a secret: such a hint is not shown. nil finds none.

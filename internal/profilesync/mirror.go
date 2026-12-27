@@ -2,6 +2,7 @@ package profilesync
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -47,12 +48,7 @@ func MirrorSkills(home, codexHome, stateDir string) error {
 	}
 	want := map[string]bool{}
 	var managed []string
-	names := make([]string, 0, len(sources))
-	for name := range sources {
-		names = append(names, name)
-	}
-	slices.Sort(names)
-	for _, name := range names {
+	for _, name := range slices.Sorted(maps.Keys(sources)) {
 		src := sources[name]
 		dsts := []string{
 			filepath.Join(codexHome, "skills", "claude-mirror", name),
@@ -67,12 +63,7 @@ func MirrorSkills(home, codexHome, stateDir string) error {
 	}
 	// Mirror Claude's global instructions, rules, and memory indexes into Antigravity rules (~/.gemini/config/rules/).
 	ruleSources := collectClaudeRuleFiles(home)
-	ruleNames := make([]string, 0, len(ruleSources))
-	for name := range ruleSources {
-		ruleNames = append(ruleNames, name)
-	}
-	slices.Sort(ruleNames)
-	for _, name := range ruleNames {
+	for _, name := range slices.Sorted(maps.Keys(ruleSources)) {
 		dst := filepath.Join(home, ".gemini", "config", "rules", "claude-mirror-"+name)
 		if ensureSkillLink(ruleSources[name], dst, prevSet[dst]) {
 			want[dst] = true
@@ -139,12 +130,7 @@ func collectClaudeSkillDirs(home string) map[string]string {
 	if raw, err := os.ReadFile(filepath.Join(home, ".claude", "plugins", "installed_plugins.json")); err == nil {
 		var inst claudeInstalledPlugins
 		if json.Unmarshal(raw, &inst) == nil {
-			keys := make([]string, 0, len(inst.Plugins))
-			for k := range inst.Plugins {
-				keys = append(keys, k)
-			}
-			slices.Sort(keys)
-			for _, k := range keys {
+			for _, k := range slices.Sorted(maps.Keys(inst.Plugins)) {
 				if on, ok := enabled[k]; ok && !on {
 					continue
 				}
@@ -213,11 +199,7 @@ func syncCodexInstructions(codexHome string, ruleSources map[string]string) {
 		}
 		return
 	}
-	names := make([]string, 0, len(ruleSources))
-	for name := range ruleSources {
-		names = append(names, name)
-	}
-	slices.Sort(names)
+	names := slices.Sorted(maps.Keys(ruleSources))
 	var block strings.Builder
 	block.WriteString(codexMirrorBegin + "\n")
 	for _, name := range names {

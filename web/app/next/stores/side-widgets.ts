@@ -2,7 +2,7 @@
 // person's settings by stores/synced-prefs.ts, so every computer has the same list. Writes come from the person's hand
 // (add, move, fold, a note) and are few; a timer's tick or a widget's data never writes here.
 import { useSyncExternalStore } from 'react';
-import { notePrefWrite } from '@/next/core/pref-write';
+import { followStorage, notePrefWrite } from '@/next/core/pref-write';
 import { NO_WIDGETS, parseWidgets, serializeWidgets, type ISideWidgets } from '@/next/features/widgets/model';
 
 export const WIDGETS_KEY = 'hx-widgets';
@@ -44,18 +44,18 @@ export const useWidgets = (): ISideWidgets =>
   useSyncExternalStore(
     (listener) => {
       listeners.add(listener);
-      // Another tab, or the settings' copy coming in (synced-prefs.ts writes the key and sends a storage event).
-      const onStorage = (event: StorageEvent) => {
-        if (event.key !== WIDGETS_KEY) return;
-        current = null;
-        listener();
-      };
-      window.addEventListener('storage', onStorage);
       return () => {
         listeners.delete(listener);
-        window.removeEventListener('storage', onStorage);
       };
     },
     widgetsSnapshot,
     () => NO_WIDGETS,
   );
+
+followStorage(
+  (key) => key === WIDGETS_KEY,
+  () => {
+    current = null;
+    for (const listener of [...listeners]) listener();
+  },
+);

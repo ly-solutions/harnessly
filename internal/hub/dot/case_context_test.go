@@ -81,31 +81,6 @@ func TestCaseControlTennisAlarmCarriesConversation(t *testing.T) {
 	}
 }
 
-// Control case «закрытая ABC-1386»: an event of a closed task and an event of a task with an open chat never reach a
-// worker (0 slots), even when a case of that task exists.
-func TestCaseControlClosedTaskCutByCode(t *testing.T) {
-	s, _, now, _ := setupDot(t)
-	ctx := context.Background()
-	if _, err := s.CreateWatchItem(ctx, "u1", WatchItem{Kind: KindCase, Title: "ABC-1386: починить выплаты", ExternalRef: "ABC-1386"}); err != nil {
-		t.Fatal(err)
-	}
-	dec, run, err := s.IngestDelta(ctx, "u1", DeltaEvent{Source: "youtrack", ExternalRef: "ABC-1386", ExternalStatus: "Done",
-		Title: "ABC-1386 закрыта", UpdatedAt: now.UnixMilli()})
-	if err != nil || dec.Allow || run != nil {
-		t.Fatalf("closed task passed the filter: %+v %v %v", dec, run, err)
-	}
-	dec = EvaluateDelta(DeltaEvent{Source: "youtrack", ExternalRef: "ABC-1386", ExternalStatus: "Open", Title: "ABC-1386",
-		UpdatedAt: now.UnixMilli()}, *now, map[string]bool{"ABC-1386": true})
-	if dec.Allow {
-		t.Fatalf("a task with an open chat passed: %+v", dec)
-	}
-	var n int
-	_ = s.d.DB.QueryRow(ctx, `SELECT COUNT(*) FROM dot_worker_runs`).Scan(&n)
-	if n != 0 {
-		t.Fatalf("%d runs queued", n)
-	}
-}
-
 // Control case «упал CI / партнёр про выплату»: a red pipeline of an MR is bound to the case of its task by the key;
 // a partner's message about a payout is a foreign input (read and draft only) and lands in the payout case by its
 // conversation, so the worker reads the case before it drafts the answer.

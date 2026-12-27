@@ -1,8 +1,6 @@
 package connectors
 
 import (
-	"maps"
-	"slices"
 	"strings"
 )
 
@@ -21,8 +19,4 @@ func Untrusted(from, text string) string {
 	b.WriteString(strings.TrimRight(text, "\n"))
 	b.WriteString("\n</untrusted-data>\n")
 	return b.String()
-}
-
-func sortedKeys(m map[string]string) []string {
-	return slices.Sorted(maps.Keys(m))
 }

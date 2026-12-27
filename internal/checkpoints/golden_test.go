@@ -14,7 +14,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/jsvalue"
 )
 
-// The previous runtime's checkpoint store ran the script in testdata/golden.json (cmd/runtime/testdata/timeline/gen.mjs)
+// The previous runtime's checkpoint store ran the script in testdata/golden.json
 // and recorded each step's result, the shadow repository and the working folder after it. The same script here must
 // give the same: the same trees, refs, subjects, rewind log bytes, and working folder.
 
@@ -68,7 +68,7 @@ func asJSON(v any) any {
 	return out
 }
 
-// runScript runs a script the way gen.mjs ran it and returns each step's result as decoded JSON.
+// runScript runs a script the way the previous runtime ran it and returns each step's result as decoded JSON.
 func runScript(t testing.TB, sc script, ns string) []any {
 	w := scripttest.New(t, sc.Roots)
 	var now int64

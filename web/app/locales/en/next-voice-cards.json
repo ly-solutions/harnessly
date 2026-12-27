@@ -28,8 +28,6 @@
   "next.voice.acts.setting": "Setting {key}: {value}",
   "next.voice.acts.newChat": "New chat · {model}: {text}",
   "next.voice.acts.reading": "Reading aloud",
-  "next.voice.acts.answered": "«{title}» answered",
-  "next.voice.acts.thinking": "Thinking…",
   "next.voice.acts.waiting": "waiting for the agent",
   "next.voice.acts.failed": "failed",
   "next.voice.acts.title": "What I did",

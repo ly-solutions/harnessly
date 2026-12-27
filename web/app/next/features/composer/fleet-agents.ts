@@ -116,6 +116,20 @@ export const mergeFleetAgents = (
   };
 };
 
+// A machine selected for sign-in must never fall back to another machine's working account.
+export const codexMachineOf = (
+  id: MachineId,
+  views: readonly MachineView[] | null,
+): IProviderMachineTarget | null => {
+  const view = views?.find((v) => v.machine.id === id && isOwnOnlineMachine(v));
+  if (!view) return null;
+  return {
+    machine: id,
+    name: view.machine.name,
+    agent: view.machine.agents.find((a) => a.provider === 'codex'),
+  };
+};
+
 export interface IProviderMachineTarget {
   machine: MachineId;
   name: string;

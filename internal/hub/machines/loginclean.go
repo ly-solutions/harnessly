@@ -19,7 +19,6 @@ var loginHosts = map[string][]string{
 
 const (
 	maxLoginError = 500
-	maxUserCode   = 32
 )
 
 var userCodeRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,31}$`)

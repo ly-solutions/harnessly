@@ -19,15 +19,6 @@ export interface IFileDoc {
 /** Markdown and HTML files can be shared for now (what the runtime takes). */
 export const isShareable = (path: string): boolean => /\.(md|markdown|html?)$/i.test(path);
 
-export const fileDocState = (m: MachineId, conv: ConvId, path: string, signal?: AbortSignal) =>
-  runtimeJson<IFileDoc>(
-    m,
-    platformPath(
-      `/doc-share/state?conversation=${encodeURIComponent(conv)}&path=${encodeURIComponent(path)}`,
-    ),
-    { signal },
-  );
-
 /** Makes the document of the file, private; a file already shared answers with its document. A refusal comes in the
  *  runtime's words (for a secret they name the line). */
 export const shareFileAsDoc = (m: MachineId, conv: ConvId, path: string, signal?: AbortSignal) =>

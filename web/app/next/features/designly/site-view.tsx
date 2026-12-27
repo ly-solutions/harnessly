@@ -2031,7 +2031,7 @@ const SiteView = ({
           }
         : null,
       // So does the phone's pill, while there is a phone or a tablet to set.
-      phonePillHidden && phonePillOn && !phone
+      phonePillHidden && phonePillOn && !phone && !unavailable
         ? {
             id: 'phone-pill',
             icon: 'smartphone',
@@ -2783,7 +2783,7 @@ const SiteView = ({
                 />
               )}
               {!pane && !phone && !unavailable && <ZoomPill zoom={canvas} />}
-              {!phone && (
+              {!phone && !unavailable && (
                 <PhonePill
                   active={phonePillOn}
                   rot={{ on: rot, onToggle: turn }}

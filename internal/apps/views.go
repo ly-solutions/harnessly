@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/journal"
+	"github.com/ly-solutions/harnessly/internal/locale"
 )
 
 // An installed app's views are served by a loopback server of the runtime that the right pane's preview opens like any
@@ -285,7 +286,7 @@ func (s *ViewServer) Handler() http.Handler {
 			return
 		}
 		if !s.hostOK(r.Host) {
-			refuse(viewRefusal{Status: http.StatusForbidden, Code: "host", Reason: "Адрес не принадлежит серверу видов."})
+			refuse(viewRefusal{Status: http.StatusForbidden, Code: "host", Reason: locale.Pick("The address is not the views server's.", "Адрес не принадлежит серверу видов.")})
 			return
 		}
 		// The SDK's files by major version: what a site's loader line names (LoaderInlinePath).
@@ -335,24 +336,24 @@ func (s *ViewServer) Handler() http.Handler {
 				return
 			}
 			refuse(viewRefusal{Status: http.StatusNotFound, Code: "sdk-file", App: sess.App, View: sess.View, Path: "__hl/" + name,
-				Reason: "Нет такого файла SDK: " + name + "."})
+				Reason: locale.Pick("No such file of the SDK: ", "Нет такого файла SDK: ") + name + "."})
 			return
 		}
 		id, rel, ok := strings.Cut(rest, "/")
 		if !live {
 			// The token is the session's secret: it is never written to the log, only that there was none.
 			refuse(viewRefusal{Status: http.StatusNotFound, Code: "no-session", Path: rest,
-				Reason: "Сессия вида закончилась или не выдавалась: откройте вид заново."})
+				Reason: locale.Pick("The view's session is over or was never given: open the view again.", "Сессия вида закончилась или не выдавалась: откройте вид заново.")})
 			return
 		}
 		if !ok || id != sess.App || !idRe.MatchString(id) {
 			refuse(viewRefusal{Status: http.StatusNotFound, Code: "other-app", App: sess.App, View: sess.View, Path: rest,
-				Reason: "Эта сессия не открывает файлы другого приложения."})
+				Reason: locale.Pick("This session does not open another app's files.", "Эта сессия не открывает файлы другого приложения.")})
 			return
 		}
 		missing := func(why string) {
 			refuse(viewRefusal{Status: http.StatusNotFound, Code: "no-file", App: id, View: sess.View, Path: rel,
-				Reason: "Не загрузился файл " + rel + ": " + why})
+				Reason: locale.Pick("This file did not load: ", "Не загрузился файл ") + rel + ": " + why})
 		}
 		if id == WidgetsApp {
 			s.serveWidget(w, r, sess, rel)
@@ -361,24 +362,24 @@ func (s *ViewServer) Handler() http.Handler {
 		app, err := s.reg.Get(id)
 		if err != nil || app.Manifest == nil || sess.ManagedSum != "" && (!app.Env || app.EnvSum != sess.ManagedSum) {
 			refuse(viewRefusal{Status: http.StatusNotFound, Code: "no-app", App: id, View: sess.View, Path: rel,
-				Reason: "Приложение не установлено или выключено."})
+				Reason: locale.Pick("The app is not installed or is off.", "Приложение не установлено или выключено.")})
 			return
 		}
 		pkg := &Package{Dir: app.Dir, Manifest: app.Manifest}
 		full, err := pkg.ViewFile(rel)
 		if err != nil {
-			missing("такого файла нет среди файлов видов приложения.")
+			missing(locale.Pick("there is no such file among the app's view files.", "такого файла нет среди файлов видов приложения."))
 			return
 		}
 		f, err := os.Open(full)
 		if err != nil {
-			missing("файл не открывается.")
+			missing(locale.Pick("the file cannot be opened.", "файл не открывается."))
 			return
 		}
 		defer f.Close()
 		info, err := f.Stat()
 		if err != nil || info.IsDir() || info.Size() > maxViewBytes {
-			missing("это не файл или он слишком большой.")
+			missing(locale.Pick("it is not a file or it is too big.", "это не файл или он слишком большой."))
 			return
 		}
 		size := info.Size()
@@ -387,7 +388,7 @@ func (s *ViewServer) Handler() http.Handler {
 		if isHTML, isJS := strings.HasPrefix(ct, "text/html"), strings.HasPrefix(ct, "text/javascript"); isHTML || isJS {
 			raw, err := io.ReadAll(io.LimitReader(f, maxViewBytes+1))
 			if err != nil || len(raw) > maxViewBytes {
-				missing("файл не читается или слишком большой.")
+				missing(locale.Pick("the file cannot be read or is too big.", "файл не читается или слишком большой."))
 				return
 			}
 			// The SDK by a path relative to the file, and a page with the session's nonce for the bridge to check.

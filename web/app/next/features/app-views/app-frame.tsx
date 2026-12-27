@@ -781,7 +781,7 @@ const AppFrame = ({
       setReload((n) => n + 1);
       return;
     }
-    let offFiles: (() => void) | null = null;
+    let offFiles: { stop: () => void; sid: string } | null = null;
     const noChat = () => {
       throw new BridgeError('host_unavailable', 'page tools work in a chat the app is on in');
     };
@@ -862,9 +862,12 @@ const AppFrame = ({
         const out = await callFilesMore(machine, sid, op, params);
         // The names of the changed files come by the machine's stream, to this view's sid only.
         if (op === 'watch' && offFiles === null)
-          offFiles = subscribeFileChanges(machine, sid, (paths) => bridge.current?.filesChanged(paths));
+          offFiles = {
+            sid,
+            stop: subscribeFileChanges(machine, sid, (paths) => bridge.current?.filesChanged(paths)),
+          };
         if (op === 'unwatch') {
-          offFiles?.();
+          offFiles?.stop();
           offFiles = null;
         }
         return out;
@@ -1212,9 +1215,9 @@ const AppFrame = ({
     return () => {
       window.clearTimeout(watchdog);
       window.removeEventListener('message', onMessage);
-      if (offFiles !== null && session !== null) {
-        offFiles();
-        void callFilesMore(machine, session, 'unwatch', {}).catch(() => undefined);
+      if (offFiles !== null) {
+        offFiles.stop();
+        void callFilesMore(machine, offFiles.sid, 'unwatch', {}).catch(() => undefined);
       }
       b.dispose();
       bridge.current = null;

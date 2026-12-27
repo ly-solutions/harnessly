@@ -274,10 +274,10 @@ func isRead(method string) bool {
 // --- what may be written while the terminal is off ---------------------------------------------------------------------
 
 // With the terminal off a request that changes anything is refused unless it is on this list: the routes of the chat
-// page, of the layout of agents' tabs and of the page's own files. A route that is not here (the runtime has tens: a
+// page, the workspaces and the page's own files. A route that is not here (the runtime has tens: a
 // tmux session's raw keys, the CLI's, the agents' settings with their MCP servers and rules, the page's config with
-// its permission switch, tailscale…) is not made safe by a guess about what it does. The routes that make tabs look into
-// their bodies, read the way the runtime reads them.
+// its permission switch, tailscale…) is not made safe by a guess about what it does. The route that makes a workspace looks into
+// its body, read the way the runtime reads them.
 
 // writeRoute is one entry of the list: the methods, the path (a segment `*` is any one segment) and, for the routes that
 // can make a shell, a look at the body.
@@ -310,37 +310,14 @@ var writeRoutes = []writeRoute{
 	{methods: "POST", pattern: "/api/v2/conversations/*/side-chat"},
 	{methods: "POST", pattern: "/api/v2/conversations/*/computer/plan"},
 	{methods: "PUT", pattern: "/api/v2/conversations/*/file"},
-	{methods: "POST", pattern: "/api/platform/prompt-queue"},
-	{methods: "POST", pattern: "/api/platform/prompt-text"},
-	{methods: "POST", pattern: "/api/platform/send-now"},
-	{methods: "POST", pattern: "/api/platform/interrupt"},
 	{methods: "POST", pattern: "/api/platform/switch-model"},
-	{methods: "POST", pattern: "/api/platform/commands/run"},
-	{methods: "POST", pattern: "/api/platform/commands/screen"},
 	{methods: "POST", pattern: "/api/platform/conversations"},
 	{methods: "POST", pattern: "/api/platform/side-chat"},
 	{methods: "POST", pattern: "/api/platform/preview/resolve"},
 	{methods: "POST", pattern: "/api/platform/file-preview"},
-	// Workspaces, panes and tabs: what makes a terminal looks into the body.
-	{methods: "PATCH", pattern: "/api/layout"},
-	{methods: "POST", pattern: "/api/layout/pane", check: checkNewPane},
-	{methods: "DELETE PATCH", pattern: "/api/layout/pane/*"},
-	{methods: "POST", pattern: "/api/layout/pane/*/tabs", check: checkNewTab},
-	{methods: "PATCH", pattern: "/api/layout/pane/*/tabs/order"},
-	{methods: "POST DELETE PATCH", pattern: "/api/layout/pane/*/tabs/*", check: checkRestartTab},
-	{methods: "POST", pattern: "/api/layout/pane/*/tabs/*/move"},
+	// Workspaces: a new one may make a terminal, so its body is looked into.
 	{methods: "POST", pattern: "/api/workspace", check: checkNewWorkspace},
-	{methods: "DELETE PATCH", pattern: "/api/workspace/*"},
 	{methods: "PATCH", pattern: "/api/workspace/active"},
-	{methods: "PATCH", pattern: "/api/workspace/reorder"},
-	{methods: "POST", pattern: "/api/workspace/group"},
-	{methods: "DELETE PATCH", pattern: "/api/workspace/group/*"},
-	{methods: "PATCH", pattern: "/api/workspace/group/reorder"},
-	// Files of the page: the editor's save (never the policy or the agent's own files, see protectedWrite) and uploads.
-	{methods: "PUT", pattern: "/api/editor/file"},
-	{methods: "POST", pattern: "/api/upload-file"},
-	{methods: "POST", pattern: "/api/upload-image"},
-	{methods: "POST", pattern: "/api/uploads/cleanup"},
 	// The page's own housekeeping.
 	{methods: "POST", pattern: "/api/push/*"},
 	{methods: "POST", pattern: "/api/auth/logout"},
@@ -387,7 +364,7 @@ func (r writeRoute) allows(method string) bool {
 // under /api (as it came, cleaned, and with each mount point taken off) must be on the list, whatever the runtime makes
 // of it, and the checks of the routes it matches run on the body.
 func (f *routeFilter) writeAllowed(r *http.Request, forms []string) (string, error) {
-	// A slash in an encoded segment is one segment to the runtime's layout routes and two to its other routes: no
+	// A slash in an encoded segment is one segment to some of the runtime's routes and two to others: no
 	// route of the list has one, so nothing is guessed.
 	if strings.Contains(strings.ToLower(r.URL.EscapedPath()), "%2f") {
 		return refusalTerminal + ": the path has an encoded slash", nil
@@ -514,60 +491,6 @@ func (c *bodyCtx) ambiguous(names ...string) bool {
 	return false
 }
 
-// panelAllowed: a panel type that is not a terminal. An absent, empty or unknown one is a terminal tab to the runtime.
-func panelAllowed(v any) bool {
-	s, ok := v.(string)
-	return ok && (s == agents.ClaudePanel || s == agents.CodexPanel || s == "web-browser")
-}
-
-// noCommand: a field that makes nothing run (absent, null or empty).
-func noCommand(v any) bool { return v == nil || v == "" }
-
-// checkNewPane: POST /api/layout/pane splits a pane when it has a source and an orientation, and then makes a tab of
-// the panel type it names; any other is a new pane with a terminal in it.
-func checkNewPane(c *bodyCtx) string {
-	if c.ambiguous("sourcePaneId", "orientation", "panelType") {
-		return refusalTerminal + ": the body names a field twice"
-	}
-	source, _ := c.field("sourcePaneId")
-	orientation, _ := c.field("orientation")
-	if !jsvalue.Truthy(source) || !jsvalue.Truthy(orientation) {
-		return refusalTerminal + ": terminal tabs are not made"
-	}
-	if pt, _ := c.field("panelType"); !panelAllowed(pt) {
-		return refusalTerminal + ": terminal tabs are not made"
-	}
-	return ""
-}
-
-// checkNewTab: POST …/tabs makes a tab of the panel type it names, running a command if it has one.
-func checkNewTab(c *bodyCtx) string {
-	if c.ambiguous("panelType", "command") {
-		return refusalTerminal + ": the body names a field twice"
-	}
-	if pt, _ := c.field("panelType"); !panelAllowed(pt) {
-		return refusalTerminal + ": terminal tabs are not made"
-	}
-	if cmd, _ := c.field("command"); !noCommand(cmd) {
-		return refusalTerminal + ": tabs that run a command are not made"
-	}
-	return ""
-}
-
-// checkRestartTab: POST …/tabs/<id> starts a tab's session again and types the command it has into it.
-func checkRestartTab(c *bodyCtx) string {
-	if c.r.Method != http.MethodPost {
-		return ""
-	}
-	if c.ambiguous("command") {
-		return refusalTerminal + ": the body names a field twice"
-	}
-	if cmd, _ := c.field("command"); !noCommand(cmd) {
-		return refusalTerminal + ": a tab is not restarted with a command"
-	}
-	return ""
-}
-
 // checkNewWorkspace: POST /api/workspace makes a layout whose tab is a terminal, unless it resumes an agent's
 // conversation, which makes the agent's tab.
 func checkNewWorkspace(c *bodyCtx) string {
@@ -633,7 +556,7 @@ func protectedPath(p string, extra map[string]bool) bool {
 }
 
 // protectedWrite refuses a save into the policy file, the kill switch or the agent's own files. The routes that write a
-// project's files take the file's path in the query: the editor's, the chat page's and the uploads'; an upload also names
+// project's files take the file's path in the query: the chat page's and the uploads'; an upload also names
 // its files in the body. A path is judged twice: by its name, and by where it really lands once links are followed.
 // What cannot be worked out (a link loop, too many places it might mean, a body that does not parse) is refused.
 func (f *routeFilter) protectedWrite(r *http.Request, forms []string) string {
@@ -711,10 +634,10 @@ var caseInsensitiveFS = runtime.GOOS == "darwin" || runtime.GOOS == "windows"
 
 // fileWriteRoutes are the routes that write a file named in the query or, for uploads, in the body.
 var fileWriteRoutes = []string{
-	"/api/editor/file", "/api/v2/conversations/*/file", "/api/upload-file", "/api/upload-image", "/api/v2/uploads",
+	"/api/v2/conversations/*/file", "/api/v2/uploads",
 }
 
-func isUploadPattern(p string) bool { return p != "/api/editor/file" && !strings.HasSuffix(p, "/file") }
+func isUploadPattern(p string) bool { return !strings.HasSuffix(p, "/file") }
 
 // maxUploadScan is the most of an upload's body the filter holds to read the names in it; a larger one is refused.
 const maxUploadScan = 32 << 20

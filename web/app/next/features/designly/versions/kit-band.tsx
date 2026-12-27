@@ -1,8 +1,6 @@
 // The project's kit over its view: a project on the kit's draft says so («Показан черновик кита») and goes
-// back to its version; a project on an older version gets a quiet «Есть версия X» with what changed, a look at its
-// pages on that version, «Обновить» and «Остаться»; a project that is the kit's draft publishes it («Опубликовать
-// версию») or puts the kit back. «Править в ките» switches the project onto the draft. Nothing is updated without
-// the person.
+// back to its version; a project that is the kit's draft publishes it («Опубликовать версию») or puts the kit back.
+// A newer version of the kit is not told here: `design kit use` moves a project to it.
 import { useEffect, useState } from 'react';
 import Popover from '@/next/ui/popover';
 import Segmented from '@/next/ui/segmented';
@@ -17,7 +15,6 @@ import {
   fetchProjectKit,
   KIT_ACTION,
   KIT_PART,
-  kitPreviewHref,
   nextVersion,
   publishKitDraft,
   type IKitState,
@@ -36,10 +33,6 @@ export interface IKitBandProps {
   id: string;
   /** The project's kit, read by useProjectKit. */
   info: IProjectKitInfo;
-  /** The library's origin the pages are shown from; null while there is none. */
-  origin: string | null;
-  /** The page on screen. */
-  page: string | null;
   mayEdit: boolean;
   /** Opens another project of the library (the kit's draft). */
   onOpenProject: (id: string) => void;
@@ -57,8 +50,8 @@ export interface IProjectKitInfo {
 }
 
 /** Whether the band has anything to show for the project: it is on a kit or is a kit's draft. */
-// A newer kit version is no reason to stand over the canvas: the project stays on its pinned version, and the kit's
-// own page offers the update. The band shows only for a draft, where there is something to finish.
+// A newer kit version is no reason to stand over the canvas: the project stays on its pinned version
+// (`design kit use` updates it). The band shows only for a draft, where there is something to finish.
 export const hasKitBand = (info: IProjectKitInfo): boolean =>
   info.kit !== null && (!!info.kit.pin?.draft || (info.kit.kitDraftOf !== undefined && info.state !== null));
 
@@ -239,21 +232,10 @@ export const DiscardPop = ({ machine, state, onDone }: IPublishProps) => {
   );
 };
 
-const KitBand = ({
-  machine,
-  id,
-  info,
-  origin,
-  page,
-  mayEdit,
-  onOpenProject,
-  onOpenKit,
-  onKitChanged,
-}: IKitBandProps) => {
+const KitBand = ({ machine, id, info, mayEdit, onOpenProject, onOpenKit, onKitChanged }: IKitBandProps) => {
   const { kit, state, reload, setKit } = info;
   // A kit for viewing only (its maker set it) is not edited from here: no «Править в ките».
   const mayEditKit = mayEdit && state?.mayEdit === true;
-  const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<TKitAction | null>(null);
   const [error, setError] = useState<string | null>(null);
   if (kit === null) return null;
@@ -263,8 +245,7 @@ const KitBand = ({
     try {
       const next = await changeProjectKit(machine, id, action, version);
       setKit(next);
-      setOpen(false);
-      if (action !== KIT_ACTION.stay) onKitChanged();
+      onKitChanged();
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : t('next.versions.failed'));
     } finally {
@@ -328,72 +309,7 @@ const KitBand = ({
     );
   }
 
-  const update = kit.update;
-  if (update === null) return null;
-  return (
-    <div className="hx-kitband" data-tone="quiet">
-      <span className="hx-kitband__actions">
-        <Popover
-          open={open}
-          onOpenChange={setOpen}
-          label={t('next.versions.hasVersion', { version: update.version })}
-          className="hx-kitpop"
-          side="bottom"
-          align="end"
-          trigger={
-            <button type="button" className="hx-kitband__chip">
-              {t('next.versions.hasVersion', { version: update.version })}
-            </button>
-          }
-        >
-          <div className="hx-kitpop__body">
-            <div className="hx-kitpop__title">
-              {t('next.versions.hasVersion', { version: update.version })}
-            </div>
-            {update.notes && <div className="hx-kitpop__text">{update.notes}</div>}
-            {(update.changedCount ?? 0) > 0 && (
-              <div className="hx-kitpop__muted">
-                {plural(update.changedCount ?? 0, 'next.versions.files')}
-              </div>
-            )}
-            {origin !== null && page !== null && (
-              <a
-                className="hx-kitpop__link"
-                href={kitPreviewHref(origin, id, update.version, page)}
-                target="_blank"
-                rel="noreferrer"
-              >
-                <Icon name="eye" size="sm" />
-                {t('next.versions.preview')}
-              </a>
-            )}
-            {error !== null && <div className="hx-kitpop__error">{error}</div>}
-            {mayEdit && (
-              <div className="hx-kitpop__actions">
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  busy={busy === KIT_ACTION.stay}
-                  onClick={() => void act(KIT_ACTION.stay, update.version)}
-                >
-                  {t('next.versions.stay')}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="primary"
-                  busy={busy === KIT_ACTION.use}
-                  onClick={() => void act(KIT_ACTION.use, update.version)}
-                >
-                  {t('next.versions.update')}
-                </Button>
-              </div>
-            )}
-          </div>
-        </Popover>
-      </span>
-      {error !== null && !open && <span className="hx-kitband__error">{error}</span>}
-    </div>
-  );
+  return null;
 };
 
 export default KitBand;

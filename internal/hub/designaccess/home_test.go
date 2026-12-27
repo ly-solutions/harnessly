@@ -1,9 +1,12 @@
 package designaccess
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"github.com/ly-solutions/harnessly/internal/hub/store"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -240,4 +243,25 @@ func TestLibraryChangesWakeOnAccess(t *testing.T) {
 	})
 	rev = wakes("revoke", rev, func(tx *txn) error { return tx.revoke("site", r.ownerU.Email, r.mateU.Email, false) })
 	wakes("team level", rev, func(tx *txn) error { return tx.setTeam("site", r.ownerU.Email, roleView) })
+}
+
+func TestLargeMachineHomeIsCompressedAfterValidation(t *testing.T) {
+	raw := []byte(`{"parts":{"title":"` + strings.Repeat("Slide ", 3000) + `"}}`)
+	ask := httptest.NewRecorder()
+	_, _ = ask.Write(raw)
+	out := httptest.NewRecorder()
+	req := httptest.NewRequest("GET", "/design/home", nil)
+	req.Header.Set("Accept-Encoding", "gzip")
+	if !(&Service{}).machineHome(out, req, ask) || out.Header().Get("Content-Encoding") != "gzip" || out.Body.Len() >= len(raw) {
+		t.Fatal("home not compressed")
+	}
+	z, err := gzip.NewReader(out.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer z.Close()
+	got, err := io.ReadAll(z)
+	if err != nil || !bytes.Equal(got, raw) {
+		t.Fatal("home changed")
+	}
 }

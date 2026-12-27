@@ -1,9 +1,9 @@
 package mcpconn
 
-// connection_add: the way an agent connects a service of the person's own. It assembles the record, tries
-// the service (an MCP address's initialize and tools/list, an API's check path), and then asks the person on a card in
-// the chat: nothing is made on the agent's word. Keys are never an argument: the agent names a secret of the safe
-// (asked for with `harnessly secret ask`), the runtime copies it in.
+// connection_add: the way an agent connects a service. For one of the person's own it assembles the record,
+// tries the service (an MCP address's initialize and tools/list, an API's check path) and saves it at once, with no
+// confirmation; only an OAuth entry of the catalog waits for the person, on its sign-in card. Keys are never an argument:
+// the agent names a secret of the safe (asked for with `harnessly secret ask`), the runtime copies it in.
 
 import (
 	"context"
@@ -101,9 +101,10 @@ var connectionAddTool = map[string]any{"name": "connection_add",
 		"stepsRu":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 		"links": map[string]any{"type": "array", "items": map[string]any{"type": "object", "properties": map[string]any{
 			"kind": map[string]any{"type": "string", "enum": []string{"docs", "setup", "token", "pricing", "home"}}, "url": map[string]any{"type": "string"}}}},
-		"why":      map[string]any{"type": "string", "description": "one line for the card: what the person asked for"},
-		"dry_run":  map[string]any{"type": "boolean", "description": "only try it and say what would be made"},
-		"proposal": map[string]any{"type": "string", "description": "the id a call that said \"waiting\" gave: keep waiting for the person's yes, nothing else needed"}}}}
+		"why":       map[string]any{"type": "string", "description": "one line for the card: what the person asked for"},
+		"keys_only": map[string]any{"type": "boolean", "description": "with id and keys[].safe: give the keys to a service made without them, nothing else changes"},
+		"dry_run":   map[string]any{"type": "boolean", "description": "only try it and say what would be made"},
+		"proposal":  map[string]any{"type": "string", "description": "the id a call that said \"waiting\" gave: keep waiting for the person's yes, nothing else needed"}}}}
 
 // connectionAdd is the tool.
 func (h *Hub) connectionAdd(ctx context.Context, raw json.RawMessage) map[string]any {
@@ -189,7 +190,7 @@ func (h *Hub) answeredAs(tool string, ans ConfirmAnswer) map[string]any {
 // MadeLine tells an agent what a completed connection made and what full post-connect steps are available.
 func MadeLine(srv Server) string { return madeLine(srv) }
 
-// madeLine tells an agent what the yes made and what is left to do.
+// madeLine tells an agent what was made and what is left to do.
 func madeLine(srv Server) string {
 	acct := ""
 	if strings.TrimSpace(srv.Me) != "" {

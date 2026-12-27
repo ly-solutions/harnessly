@@ -700,7 +700,7 @@ func (c *ghClient) OpenMergeRequest(ctx context.Context, project string, in NewM
 	}
 	err := c.send(ctx, http.MethodPost, "repos/"+project+"/pulls", map[string]any{"head": in.Source, "base": in.Target,
 		"title": strings.TrimSpace(in.Title), "draft": in.Draft}, &out)
-	if errors.Is(err, ErrUnreachable) {
+	if errors.Is(err, ErrBadRequest) {
 		// 422: a pull request of the branch is open already, or the branch is not pushed.
 		return "", fmt.Errorf("%w: a pull request of %s may be open already", err, in.Source)
 	}

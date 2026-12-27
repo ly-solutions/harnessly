@@ -22,7 +22,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/nodejson"
 )
 
-// testdata/golden.json: what the previous runtime's dispatcher and handlers answered (testdata/gen, under node) to a
+// testdata/golden.json: what the previous runtime's dispatcher and handlers answered (under node) to a
 // run of requests on fixture tabs and transcripts with a moving clock, and the share files it left after each. The Go
 // route gets the same requests at the same times and must answer and write the same bytes.
 

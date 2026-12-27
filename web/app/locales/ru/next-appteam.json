@@ -1,6 +1,5 @@
 {
   "next.appteam.title": "Каталог команды",
-  "next.appteam.none": "Пока пусто. Опубликуйте приложение для команды: harnessly app publish --team",
   "next.appteam.install": "Поставить",
   "next.appteam.uninstall": "Убрать у команды",
   "next.appteam.mute": "Выключить у меня",
@@ -10,5 +9,6 @@
   "next.appteam.refuse.name": "Занято имя: уже стоит {app}.",
   "next.appteam.refuse.command": "Команда {command} уже у приложения {app}.",
   "next.appteam.refuse.kind": "Тип документа {kind} уже добавляет {app}.",
-  "next.appteam.secrets": "После установки попросит секрет: {names}."
+  "next.appteam.secrets": "После установки попросит секрет: {names}.",
+  "next.appteam.declineFailed": "Отказаться от приложения не вышло"
 }

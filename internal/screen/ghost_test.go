@@ -45,9 +45,13 @@ func TestReadGhost(t *testing.T) {
 
 // No screen captured from the real CLIs shows a suggestion: whatever a box has there is a placeholder or a draft.
 func TestReadGhostFindsNoneOnTheCapturedScreens(t *testing.T) {
-	files, err := filepath.Glob("testdata/tui/*.txt")
-	if err != nil || len(files) == 0 {
-		t.Fatal("no captures", err)
+	var files []string
+	for _, dir := range []string{"testdata", "../typist/testdata"} {
+		found, err := filepath.Glob(dir + "/tui/*.txt")
+		if err != nil || len(found) == 0 {
+			t.Fatal("no captures", dir, err)
+		}
+		files = append(files, found...)
 	}
 	for _, f := range files {
 		raw, err := os.ReadFile(f)

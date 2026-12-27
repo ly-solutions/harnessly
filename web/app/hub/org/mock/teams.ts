@@ -13,7 +13,6 @@ import type {
   Needs,
   Person,
   TeamBlock,
-  TeamExtras,
   TeamsApi,
   TeamsView,
 } from '../api/teams';
@@ -321,10 +320,6 @@ export const teamsMock = (ctx: MockCtx): TeamsApi => {
   let tenantLimit = TENANT_LIMIT;
   // The team «Фронт» also works in the tenant «Платформа»: its limit and environment are its own there.
   const platformState = { tenantLimit: 200_000, teamLimit: 40_000, teamSpent: 16_000 };
-  const machinesPer = new Map<string, number>([
-    ['product:tm-front', 2],
-    ['platform:tm-front', 1],
-  ]);
   const teams = TEAMS.map((t) => ({ ...t }));
   const people = SEED.map((p) => ({ ...p }));
   const limitSetAt = new Map<string, number>();
@@ -469,35 +464,6 @@ export const teamsMock = (ctx: MockCtx): TeamsApi => {
     needs: role === 'admin' ? null : 'tenant_admin',
   });
 
-  const extrasOf = (t: T, slug: string): TeamExtras => {
-    const inPlatform = t.id === 'tm-front';
-    const isPlatform = slug === 'platform';
-    const members = people.filter((p) => p.team === t.id);
-    const now = members.reduce((n, p) => n + (personRow(p).machines ?? 0), 0);
-    const per = machinesPer.get(`${slug}:${t.id}`) ?? 2;
-    const tenantLimitRub = isPlatform ? platformState.tenantLimit : tenantLimit;
-    const tenantSpentRub = isPlatform
-      ? platformState.tenantLimit - 140_000
-      : people.reduce((n, p) => n + p.spent, 0);
-    return {
-      tenants: inPlatform
-        ? [
-            { slug: 'product', name: 'Продукт' },
-            { slug: 'platform', name: 'Платформа' },
-          ]
-        : [{ slug: 'product', name: 'Продукт' }],
-      tenantName: isPlatform ? 'Платформа' : 'Продукт',
-      tenantLimitRub,
-      tenantSpentRub,
-      machinesPerPerson: per,
-      machinesNow: isPlatform ? 3 : now,
-      machinesFree: 6,
-      accounts: isPlatform ? 'Claude Max ×1' : 'Claude Max ×2, Codex ×1',
-      secrets: isPlatform ? 3 : 7,
-      env: isPlatform ? { skills: 2, mcp: 2, repos: 1, docs: 1 } : { skills: 3, mcp: 3, repos: 1, docs: 1 },
-    };
-  };
-
   const view = (slug = 'product'): TeamsView => {
     const platform = slug === 'platform';
     const productBlocks: TeamBlock[] = [
@@ -521,7 +487,6 @@ export const teamsMock = (ctx: MockCtx): TeamsApi => {
           needs: { limit: canTeamLimit ? null : 'tenant_admin' },
           people: members.map(personRow),
           rules: (rules.get(t.id) ?? []).map(ruleRow),
-          extras: extrasOf(t, slug),
         };
       }),
       ...(role === 'admin'
@@ -582,8 +547,6 @@ export const teamsMock = (ctx: MockCtx): TeamsApi => {
       notAccepted: all.filter((p) => p.invited).length,
       notVisiting: all.filter((p) => !p.invited && (p.ago ?? 0) >= 7 * 24).length,
       can: { createTeam: role === 'admin', invite: role !== 'member' },
-      // The mock keeps what the live hub does not: machines per person, accounts and secrets.
-      supports: { teamExtras: true },
       spendKnown: true,
     };
   };
@@ -642,21 +605,6 @@ export const teamsMock = (ctx: MockCtx): TeamsApi => {
         tenantLimit = amount;
       }
       return later(view(s), 500);
-    },
-    setMachinesPerPerson: async (_o, s, teamId, n) => {
-      if (role === 'member') throw new OrgApiError('forbidden', 'У вашей роли нет доступа к этому.');
-      if (!Number.isInteger(n) || n < 1 || n > 3)
-        throw new OrgApiError('invalid_request', 'Машин на человека — от 1 до 3.');
-      machinesPer.set(`${s}:${teamId}`, n);
-      return later(view(s), 400);
-    },
-    setRuleAmount: async (_o, s, ruleId, amount) => {
-      if (role !== 'admin') throw new OrgApiError('forbidden', 'У вашей роли нет доступа к этому.');
-      for (const list of rules.values()) {
-        const r = list.find((x) => x.id === ruleId);
-        if (r) r.amount = amount;
-      }
-      return later(view(s), 400);
     },
     setRole: async (_o, s, personId, next) => {
       const p = find(personId);

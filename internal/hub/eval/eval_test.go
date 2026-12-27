@@ -31,9 +31,6 @@ func TestSlots(t *testing.T) {
 	if _, ok := LatestSlot(days, "11:30", 4, at("2026-11-09 12:00")); ok {
 		t.Fatal("a Monday of a skipped week has no slot")
 	}
-	if s, ok := NextSlot(days, "11:30", 4, at("2026-11-09 12:00")); !ok || !s.Equal(at("2026-11-30 11:30")) {
-		t.Fatalf("next: %v %v", s, ok)
-	}
 	// a slot later today is not the latest one yet; Sunday is day 7
 	if s, ok := LatestSlot([]int{1, 7}, "10:00", 1, at("2026-11-09 09:00")); !ok || !s.Equal(at("2026-11-08 10:00")) {
 		t.Fatalf("latest before the slot: %v %v", s, ok)

@@ -1,7 +1,6 @@
 package screen
 
 import (
-	"os"
 	"testing"
 )
 
@@ -28,22 +27,14 @@ func TestClaudeAside(t *testing.T) {
 		"claude-2.1.341-permission.ansi.txt":           NoAside,
 		"claude-2.1.341-plan.ansi.txt":                 NoAside,
 	} {
-		raw, err := os.ReadFile("testdata/tui/" + file)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := ClaudeAside(StripANSI(string(raw))); got != want {
+		if got := ClaudeAside(StripANSI(fixture(t, file))); got != want {
 			t.Errorf("%s: %q, want %q", file, got, want)
 		}
 	}
 }
 
 func TestTheAgentsOwnWordsAboveTheBoxAreNoAside(t *testing.T) {
-	raw, err := os.ReadFile("testdata/tui/claude-idle-placeholder.ansi.txt")
-	if err != nil {
-		t.Fatal(err)
-	}
-	idle := StripANSI(string(raw))
+	idle := StripANSI(fixture(t, "claude-idle-placeholder.ansi.txt"))
 	printed := "● The login screen reads:\n   Select login method:\n   ❯ 1. Claude account with subscription\n   Esc to cancel\n"
 	if got := ClaudeAside(printed + idle); got != NoAside {
 		t.Fatalf("%q", got)

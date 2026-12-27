@@ -113,6 +113,11 @@ func exerciseSumsRest(t *testing.T, db *DB) {
 			}
 		}
 	}
+	// A second model in b has no price change. A session-wide rewrite of b would touch it too.
+	second := UsageCall{OrgKey: key, Provider: "claude", MsgKey: "extra", SessionKey: "b", Ts: hour, Model: "extra", ListCostMicros: i64(7), ReceivedAt: 1}
+	if ok, err := s.AddCall(ctx, second); err != nil || !ok {
+		t.Fatalf("add second model %v %v", ok, err)
+	}
 	again := func() {
 		t.Helper()
 		if err := db.Tx(ctx, func(s Store) error {
@@ -129,7 +134,7 @@ func exerciseSumsRest(t *testing.T, db *DB) {
 	rowsNow := func() map[string]string {
 		t.Helper()
 		out := map[string]string{}
-		for table, name := range map[string]string{"usage_session_sums": "session_key", "usage_rollup_hour": "model"} {
+		for table, name := range map[string]string{"usage_session_sums": "session_key || '/' || model", "usage_rollup_hour": "model"} {
 			rows, err := db.Query(ctx, `SELECT `+name+`, `+mark+` FROM `+table+` WHERE org_key = ?`, key)
 			if err != nil {
 				t.Fatal(err)
@@ -155,7 +160,7 @@ func exerciseSumsRest(t *testing.T, db *DB) {
 		t.Fatal(err)
 	}
 	first := rowsNow()
-	if len(first) != 6 {
+	if len(first) != 8 {
 		t.Fatalf("%v", first)
 	}
 	again()
@@ -171,21 +176,21 @@ func exerciseSumsRest(t *testing.T, db *DB) {
 	}
 	again()
 	got := rowsNow()
-	for _, table := range []string{"usage_session_sums a", "usage_rollup_hour model-a"} {
+	for _, table := range []string{"usage_session_sums a/model-a", "usage_rollup_hour model-a", "usage_session_sums b/extra", "usage_rollup_hour extra"} {
 		if got[table] != first[table] {
 			t.Errorf("%s was written and did not change", table)
 		}
 	}
-	for _, table := range []string{"usage_session_sums b", "usage_rollup_hour model-b"} {
+	for _, table := range []string{"usage_session_sums b/model-b", "usage_rollup_hour model-b"} {
 		if got[table] == first[table] || got[table] == "" {
 			t.Errorf("%s was not summed anew: %q", table, got[table])
 		}
 	}
-	if len(got) != 4 {
+	if len(got) != 6 {
 		t.Errorf("the sums of removed calls stay: %v", got)
 	}
 	var list int64
-	if err := db.QueryRow(ctx, `SELECT list_cost_micros FROM usage_session_sums WHERE org_key = ? AND session_key = 'b'`, key).Scan(&list); err != nil || list != 910 {
+	if err := db.QueryRow(ctx, `SELECT list_cost_micros FROM usage_session_sums WHERE org_key = ? AND session_key = 'b' AND model = 'model-b'`, key).Scan(&list); err != nil || list != 910 {
 		t.Errorf("sum %d %v", list, err)
 	}
 }

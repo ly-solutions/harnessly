@@ -1,7 +1,8 @@
 package sources
 
 import (
-	"sort"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 
@@ -70,24 +71,24 @@ func (s *Service) Collect(w *metrics.Writer) {
 	st := &s.stats
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	for _, k := range sortedKeys(st.rebinds) {
+	for _, k := range slices.Sorted(maps.Keys(st.rebinds)) {
 		w.Counter("source_rebinds_total", "Managed connections bound to another machine, by reason.", float64(st.rebinds[k]), "reason", k)
 	}
-	for _, k := range sortedKeys(st.commits) {
+	for _, k := range slices.Sorted(maps.Keys(st.commits)) {
 		w.Counter("source_commits_total", "Commits of managed sources, by result.", float64(st.commits[k]), "result", k)
 	}
-	for _, k := range sortedKeys(st.events) {
+	for _, k := range slices.Sorted(maps.Keys(st.events)) {
 		w.Counter("source_events_total", "Events of commits of managed sources, by outcome.", float64(st.events[k]), "outcome", k)
 	}
-	for _, k := range sortedKeys(st.calls) {
+	for _, k := range slices.Sorted(maps.Keys(st.calls)) {
 		w.Counter("source_calls_total", "Calls of agents through the holder of a managed connection, by outcome.", float64(st.calls[k]), "outcome", k)
 	}
-	for _, k := range sortedKeys(st.hooks) {
+	for _, k := range slices.Sorted(maps.Keys(st.hooks)) {
 		w.Counter("source_hooks_total", "Requests to managed webhooks, by outcome.", float64(st.hooks[k]), "outcome", k)
 	}
 	w.Gauge("source_spool_bodies", "Webhook bodies waiting in the spool for their holder.", float64(st.spoolCount))
 	w.Gauge("source_spool_bytes", "Bytes of webhook bodies waiting in the spool.", float64(st.spoolBytes))
-	for _, k := range sortedKeys(st.oauth) {
+	for _, k := range slices.Sorted(maps.Keys(st.oauth)) {
 		route, outcome, _ := strings.Cut(k, "/")
 		w.Counter("source_oauth_requests_total", "Requests to OAuth providers of managed connections, by route and outcome.", float64(st.oauth[k]), "route", route, "outcome", outcome)
 	}
@@ -100,16 +101,7 @@ func (s *Service) Collect(w *metrics.Writer) {
 	}
 	w.Gauge("source_connections_unplaced", "Managed connections waiting for a machine.", float64(st.unplaced))
 	w.Gauge("source_chain_max", "The longest chain of unacknowledged frames a machine reported.", float64(st.chainMax))
-	for _, m := range sortedKeys(st.perMach) {
+	for _, m := range slices.Sorted(maps.Keys(st.perMach)) {
 		w.Gauge("source_bindings", "Managed connections bound to a machine.", float64(st.perMach[m]), "machine", m)
 	}
-}
-
-func sortedKeys[V any](m map[string]V) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
 }

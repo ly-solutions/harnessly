@@ -34,9 +34,11 @@ export interface Origin {
   epoch: string | null;
   /**
    * The page drew its own look over the record (a chat of a machine that is off, shown stopped). The record is still
-   * its source's for the copy, but the machine's next word replaces it at any rev: the look is not the machine's.
+   * its source's for the copy. A machine snapshot can restore it even at the same rev.
    */
   veiled?: true;
+  /** Last manual revision underneath a copy that brought only newer activity. */
+  manual?: { epoch: string | null; rev: number };
 }
 
 export const FROM_CENTRAL: Origin = { src: SOURCE.central, epoch: null };
@@ -63,8 +65,10 @@ export function supersedes(have: Conversation | undefined, next: Version, from: 
   if (!have) return true;
   const held = originOf(have);
   if (isMachine(from)) {
-    if (!isMachine(held) || held.veiled || held.epoch !== from.epoch) return true;
-    return next.rev > have.rev;
+    if (held.manual && held.manual.epoch === from.epoch && next.rev < held.manual.rev) return false;
+    if (!isMachine(held) || held.epoch !== from.epoch) return true;
+    // The offline look hides state and queue, not the revision of the person's last edit.
+    return next.rev > have.rev || (held.veiled === true && next.rev === have.rev);
   }
   if (from.src === SOURCE.cache) return false;
   if (isMachine(held)) return next.lastActivityAt > have.lastActivityAt;
@@ -105,6 +109,22 @@ export function mergeConversation(next: Conversation, from: Origin): Conversatio
   if (have && !supersedes(have, next, from)) return have;
   const stamp = have ? stamps.get(have) : early.get(next.id);
   early.delete(next.id);
+  // The cluster orders copies by activity, which a rename doesn't advance.
+  // Accept its newer activity without undoing a manual name. The next live
+  // revision (including an explicit auto-retitle) is still authoritative.
+  if (
+    from.src === SOURCE.central &&
+    have &&
+    have.machineId === next.machineId &&
+    have.titleSource === 'user'
+  ) {
+    const held = originOf(have);
+    const manual = isMachine(held) ? { epoch: held.epoch, rev: have.rev } : held.manual;
+    if (manual) {
+      from = { ...from, manual };
+      if (next.titleSource !== 'user') next = { ...next, title: have.title, titleSource: have.titleSource };
+    }
+  }
   return store(withLaterState(readNoLess(next, have), stamp, from), from);
 }
 

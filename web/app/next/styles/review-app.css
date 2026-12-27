@@ -515,13 +515,6 @@
   color: var(--hx-fg-3);
   font-size: var(--hx-text-xs);
 }
-.hx-rvapp__subtitle {
-  overflow: hidden;
-  color: var(--hx-fg-3);
-  font-size: var(--hx-text-xs);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 
 /* Discussions */
 .hx-rvapp__threads {
@@ -1117,14 +1110,6 @@ button.hx-rvapp__thread:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-@media (prefers-reduced-motion: reduce) {
-  .hx-rvedit,
-  .hx-rvcommit__form,
-  .hx-rvdef {
-    animation: none;
-    transition: none;
-  }
-}
 
 /* ── the agent's analysis of a comment or a discussion: seen by the person only ── */
 .hx-rvai {
@@ -1231,10 +1216,4 @@ button.hx-rvapp__thread:hover {
   color: var(--hx-fg-1);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-@media (prefers-reduced-motion: reduce) {
-  .hx-rvai {
-    animation: none;
-    transition: none;
-  }
 }

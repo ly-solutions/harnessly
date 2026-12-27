@@ -96,32 +96,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.hx-island__dots {
-  display: flex;
-  gap: 4px;
-  flex: none;
-}
-.hx-island__dots i {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--hx-fg-3);
-  opacity: 0.3;
-  transition:
-    background 300ms ease,
-    opacity 300ms ease,
-    width 300ms var(--site-ease);
-}
-.hx-island__dots i[data-s='now'] {
-  width: 14px;
-  border-radius: 3px;
-  background: var(--hx-accent);
-  opacity: 1;
-}
-.hx-island__dots i[data-s='done'] {
-  background: var(--hx-success);
-  opacity: 0.8;
-}
 .hx-island__act {
   display: inline-flex;
   align-items: center;
@@ -165,12 +139,7 @@
     bottom: 20px;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .hx-island {
-    transition: none;
-    animation: none;
-  }
-}
+
 .hx-site[data-mode='notes'] .hx-island__box {
   display: none;
 }
@@ -181,9 +150,6 @@
 }
 .hx-site[data-mode='notes'][data-run='done'] .hx-island {
   bottom: 80px;
-}
-.hx-site[data-mode='chat'] .hx-island__dots {
-  display: none;
 }
 .hx-island__box {
   position: relative;
@@ -323,8 +289,7 @@
   z-index: 9;
 }
 .hx-site[data-mode='float'] .hx-island__grab,
-.hx-site[data-mode='float'] .hx-island__mini,
-.hx-site[data-mode='float'] .hx-island__dots {
+.hx-site[data-mode='float'] .hx-island__mini {
   display: none;
 }
 .hx-site[data-mode='float'] .hx-island__act i {
@@ -363,17 +328,7 @@
     bottom: calc(8px + env(safe-area-inset-bottom));
   }
 }
-@keyframes hx-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
 
-/* Ours: the log of a design whose conversation has no turns yet. */
-.hx-site__log-empty {
-  color: var(--hx-fg-3);
-  font-size: var(--hx-text-sm);
-}
 /* The folded chat's status: the agent's last line over what it does now. It unfolds by its rows, so a status
    with the line and one without come and go the same way. */
 .hx-island__status {
@@ -468,11 +423,6 @@
   from {
     opacity: 0;
     transform: translateY(4px);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .hx-island__line {
-    animation: none;
   }
 }
 

@@ -397,3 +397,99 @@ func TestAntigravityLiveNowStreamsBeforeTranscriptFlushes(t *testing.T) {
 		t.Fatalf("snap.Now = %+v, want live ACP action summary", snap.Now)
 	}
 }
+
+// A Codex process survived the runtime restart at its prompt. The terminal
+// showed the double-chevron composer, and the next message remained queued
+// indefinitely because the initial unknown state never saw an idle screen.
+func TestCodexFramedComposerWakesQueueOnRestart(t *testing.T) {
+	in := &fakeInput{}
+	r := codexRig(t, in)
+	r.rt.Stop()
+	rule := strings.Repeat("─", 80)
+	r.pane.screen = rule + "\n» \x1b[2mAsk Codex to do anything\x1b[0m\n" + rule + "\n  GPT-6.3 Astra ultra · /work\n  ← for agents · ? for shortcuts\n"
+	r.restart()
+	if res := r.send("resume-one", "continue review", wire.ModeQueue); res.R != wire.ResultQueued {
+		t.Fatalf("send: %+v", res)
+	}
+	for i := 0; i < 60 && len(in.got) == 0; i++ {
+		r.tick(time.Second)
+	}
+	if len(in.got) != 1 || in.got[0].ClientID != "resume-one" || in.got[0].Text != "continue review" {
+		t.Fatalf("after restart state=%s message=%+v calls=%+v", r.state().K, r.message("resume-one").State, in.got)
+	}
+	for range 4 {
+		r.tick(time.Second)
+	}
+	if len(in.got) != 1 || len(r.pane.calls) != 0 {
+		t.Fatalf("message submitted more than once: structured=%+v terminal=%v", in.got, r.pane.calls)
+	}
+}
+
+func TestCodexFramedComposerRecoversOutstandingMessage(t *testing.T) {
+	for _, tc := range []struct {
+		name, prompt           string
+		acknowledged           bool
+		wantPastes, wantEnters int
+	}{
+		{"own draft", "work", false, 0, 1},
+		{"foreign draft", "keep my draft", false, 0, 0},
+		{"menu", " 1. Yes\n   2. No", false, 0, 0},
+		{"empty field", "", false, 1, 1},
+		{"already in transcript", "", true, 0, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := codexRig(t, nil)
+			r.send("old", "work", wire.ModeQueue)
+			if k := r.message("old").State.K; k != wire.MsgInInput {
+				t.Fatalf("before restart: %s (%v)", k, r.pane.calls)
+			}
+			r.rt.Stop()
+			r.clock.Sleep(time.Second)
+			rule := strings.Repeat("─", 80)
+			show := func(draft string) {
+				r.pane.screen = rule + "\n» " + draft + "\n" + rule + "\n  GPT-6.3 Astra ultra · /work\n  ← for agents · ? for shortcuts\n"
+			}
+			show(tc.prompt)
+			accept := func() {
+				r.codexEvent(`{"type":"task_started","turn_id":"restored"}`)
+				r.codexEvent(`{"type":"user_message","message":"work"}`)
+				r.pane.screen = "• Working (1s • esc to interrupt)"
+			}
+			if tc.acknowledged {
+				accept()
+			}
+			before := len(r.pane.calls)
+			r.pane.onSend = func(call string) {
+				switch call {
+				case "paste:work":
+					show("work")
+				case "keys:Enter":
+					accept()
+				}
+			}
+			r.restart()
+			for range 40 {
+				r.tick(time.Second)
+			}
+			pasted, entered := 0, 0
+			for _, call := range r.pane.calls[before:] {
+				switch call {
+				case "keys:Enter":
+					entered++
+				case "paste:work":
+					pasted++
+				default:
+					t.Fatalf("unexpected input %q", call)
+				}
+			}
+			if pasted != tc.wantPastes || entered != tc.wantEnters {
+				t.Fatalf("after restart: got %d pastes, %d Enters; want %d/%d, message=%+v", pasted, entered, tc.wantPastes, tc.wantEnters, r.message("old").State)
+			}
+			if tc.acknowledged || tc.wantEnters == 1 {
+				if k := r.message("old").State.K; k != wire.MsgInTurn && k != wire.MsgAccepted {
+					t.Fatalf("not accepted: %s", k)
+				}
+			}
+		})
+	}
+}

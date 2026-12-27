@@ -13,16 +13,6 @@ import { putDeckSlide, useDeck } from '@/next/stores/deck';
 import Icon from '@/next/ui/icon';
 import { toast } from '@/next/features/designly/sdk/toast';
 
-/** The four bars beside the words while the machine listens. */
-export const DeckWave = () => (
-  <span className="hx-deck-wave" aria-hidden="true">
-    <i />
-    <i />
-    <i />
-    <i />
-  </span>
-);
-
 /** The round mic: grey, red and pulsing while it listens (then it is a stop). */
 export const DeckMic = ({
   on,

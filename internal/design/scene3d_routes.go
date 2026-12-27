@@ -436,15 +436,17 @@ func (a *API) Scene3DToVideo(r *http.Request) Answer {
 	}
 	clip, _ := strField(body, "clip")
 	video, _ := strField(body, "video")
-	if video != "" {
-		if !IsLibraryID(video) {
-			return JSON(r, http.StatusBadRequest, errorBody(locale.Pick("Unknown video", "Неизвестное видео")), noStore())
-		}
-		if gated := a.gate(r, video, RoleEdit); gated != nil {
-			return *gated
-		}
+	if video != "" && !IsLibraryID(video) {
+		return JSON(r, http.StatusBadRequest, errorBody(locale.Pick("Unknown video", "Неизвестное видео")), noStore())
 	}
-	res, err := a.L.Scene3DClipToVideo(id, clip, video, nil)
+	var gated *Answer
+	res, err := a.L.Scene3DClipToVideo(id, clip, video, func(video string) bool {
+		gated = a.gate(r, video, RoleEdit)
+		return gated == nil
+	})
+	if gated != nil {
+		return *gated
+	}
 	if err != nil {
 		return a.deckFail(r, err, "put the clip into the video")
 	}

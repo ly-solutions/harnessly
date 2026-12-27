@@ -18,8 +18,7 @@ import (
 )
 
 const (
-	MaxArg     = 512
-	MaxMessage = 400
+	MaxArg = 512
 
 	// NativeBrowserTab is an intent destination available only to the Mac shell.
 	NativeBrowserTab = "native-browser"
@@ -637,59 +636,6 @@ func (t Targets) Parse(input any) (Command, string) {
 		return Command{Kind: kind.(string)}, ""
 	}
 	return Command{}, locale.Pick("Unknown command: open, show, hide, status", "Неизвестная команда: open, show, hide, status")
-}
-
-// Result is a page's answer to a command, shape-checked, cleaned and clipped: the browser is not trusted.
-type Result struct {
-	OK      bool
-	Message string
-	State   *jsvalue.Object // {visible, open, active}; nil when the page sent none
-}
-
-// CleanState keeps only a well-formed pane state.
-func CleanState(v any) *jsvalue.Object {
-	o, ok := v.(*jsvalue.Object)
-	if !ok {
-		return nil
-	}
-	var visible any
-	if b, isBool := func() (bool, bool) { x, _ := o.Get("visible"); b, ok := x.(bool); return b, ok }(); isBool {
-		visible = b
-	}
-	open := []any{}
-	for _, k := range o.Array("open") {
-		if IsTabKind(k) {
-			open = append(open, k)
-		}
-	}
-	var active any
-	if a, _ := o.Get("active"); IsTabKind(a) {
-		active = a
-	}
-	return jsvalue.NewObject("visible", visible, "open", open, "active", active)
-}
-
-// ParseResult reads a page's answer; nil when the body is not one.
-func ParseResult(input any) *Result {
-	o, ok := input.(*jsvalue.Object)
-	if !ok {
-		return nil
-	}
-	okv, _ := o.Get("ok")
-	b, isBool := okv.(bool)
-	mv, _ := o.Get("message")
-	m, isStr := mv.(string)
-	if !isBool || !isStr {
-		return nil
-	}
-	st, _ := o.Get("state")
-	return &Result{OK: b, Message: cleanMessage(m), State: CleanState(st)}
-}
-
-var spaces = regexp.MustCompile(jscompat.SpaceClass + `+`)
-
-func cleanMessage(s string) string {
-	return jscompat.Slice(jsvalue.TrimJS(spaces.ReplaceAllString(tmux.StripControlChars(s), " ")), MaxMessage)
 }
 
 // RateDecision is a sliding window over the times of the commands let through; a refused one is not counted.

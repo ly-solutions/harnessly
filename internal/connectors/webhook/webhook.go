@@ -12,6 +12,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -312,7 +314,7 @@ func (hookConn) Read(_ context.Context, in connectors.Instance, tool string, arg
 		}
 		var b strings.Builder
 		fmt.Fprintf(&b, "received: %s\nkind: %s\n", rec.At.UTC().Format(time.RFC3339), rec.Kind)
-		for _, k := range sortedKeys(rec.Header) {
+		for _, k := range slices.Sorted(maps.Keys(rec.Header)) {
 			fmt.Fprintf(&b, "%s: %s\n", k, rec.Header[k])
 		}
 		b.WriteString("\n")

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ly-solutions/harnessly/internal/hub/httpx"
 	"github.com/ly-solutions/harnessly/internal/hub/store"
 	"github.com/ly-solutions/harnessly/internal/wire"
 )
@@ -87,7 +88,7 @@ wait:
 	for {
 		select {
 		case rec := <-machine:
-			if s.machineHome(w, rec) {
+			if s.machineHome(w, r, rec) {
 				return true
 			}
 			machine, fromStoreC = nil, stored
@@ -112,7 +113,8 @@ wait:
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set(HomeFromHeader, "store")
-	writeJSON(w, http.StatusOK, homeFromStore{
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	httpx.WriteJSONFor(w, r, http.StatusOK, homeFromStore{
 		Parts:  map[string]any{"storeLibrary": got.lib},
 		Failed: []any{},
 		From:   "store",
@@ -122,7 +124,7 @@ wait:
 }
 
 // machineHome writes the machine's home when it is one: a 200 with JSON, not too big.
-func (s *Service) machineHome(w http.ResponseWriter, rec *httptest.ResponseRecorder) bool {
+func (s *Service) machineHome(w http.ResponseWriter, r *http.Request, rec *httptest.ResponseRecorder) bool {
 	if rec.Code != http.StatusOK || rec.Body.Len() > homeMax || !json.Valid(rec.Body.Bytes()) {
 		return false
 	}
@@ -130,7 +132,6 @@ func (s *Service) machineHome(w http.ResponseWriter, rec *httptest.ResponseRecor
 	h.Set("Content-Type", "application/json")
 	h.Set("Cache-Control", "no-store")
 	h.Set(HomeFromHeader, "machine")
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(rec.Body.Bytes())
+	httpx.WriteRawJSONFor(w, r, http.StatusOK, rec.Body.Bytes())
 	return true
 }

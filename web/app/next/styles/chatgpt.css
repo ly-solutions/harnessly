@@ -418,10 +418,6 @@
   .hx-gpt__bar {
     padding: 0 var(--hx-space-2);
   }
-
-  .hx-gpt__empty {
-    margin-top: 10vh;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {

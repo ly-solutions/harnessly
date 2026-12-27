@@ -4,8 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
-	"sort"
+	"slices"
 	"testing"
 
 	"github.com/ly-solutions/harnessly/internal/dotsignal"
@@ -67,12 +68,7 @@ func TestFeedbackRuleEval(t *testing.T) {
 			t.Errorf("variant %d (%s) failed: %+v", i, v.Scenario, v.Marks)
 		}
 	}
-	var names []string
-	for k := range total {
-		names = append(names, k)
-	}
-	sort.Strings(names)
-	for _, k := range names {
+	for _, k := range slices.Sorted(maps.Keys(total)) {
 		t.Logf("%-28s %d/%d", k, pass[k], total[k])
 	}
 }

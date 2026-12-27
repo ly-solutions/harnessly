@@ -2,11 +2,12 @@ package layoutapi
 
 import (
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -53,13 +54,6 @@ func (f *fakeTmux) took() [][]string {
 	return out
 }
 
-func (f *fakeTmux) CreateSession(name string, cols, rows int, cwd string) error {
-	f.note("create", name, cwd)
-	f.mu.Lock()
-	f.sessions[name] = true
-	f.mu.Unlock()
-	return nil
-}
 func (f *fakeTmux) KillSession(name string) {
 	f.note("kill", name)
 	f.mu.Lock()
@@ -80,45 +74,10 @@ func (f *fakeTmux) SendKeySequence(name string, keys ...string) error {
 	f.note(append([]string{"keys", name}, keys...)...)
 	return nil
 }
-func (f *fakeTmux) ListSessions() []string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	var out []string
-	for s := range f.sessions {
-		out = append(out, s)
-	}
-	sort.Strings(out)
-	return out
-}
-func (f *fakeTmux) KillServer() {
-	f.note("kill-server")
-	f.mu.Lock()
-	f.sessions = map[string]bool{}
-	f.mu.Unlock()
-}
-func (f *fakeTmux) ApplyConfig(string)                { f.note("config") }
 func (f *fakeTmux) Names() tmux.Names                 { return f.names.Names() }
 func (f *fakeTmux) SessionName(w, p, t string) string { return f.names.SessionName(w, p, t) }
 func (f *fakeTmux) ParseSessionName(n string) (string, string, string, bool) {
 	return f.names.ParseSessionName(n)
-}
-func (f *fakeTmux) PaneShellName(id string, legacy bool) (string, bool) {
-	return f.names.PaneShellName(id, legacy)
-}
-func (f *fakeTmux) ResolveExistingDir(p string) string {
-	if p == "" {
-		return f.home
-	}
-	for c := p; ; {
-		if st, err := os.Stat(c); err == nil && st.IsDir() {
-			return c
-		}
-		parent := filepath.Dir(c)
-		if parent == c {
-			return f.home
-		}
-		c = parent
-	}
 }
 func (f *fakeTmux) SessionCwd(string) string         { return f.cwd }
 func (f *fakeTmux) PaneCurrentCommand(string) string { return f.command }
@@ -136,7 +95,6 @@ type fakeStatus struct {
 	launched   []string
 	agentTabs  map[string]string
 	hooks      map[string]bool
-	rescans    int
 }
 
 func newFakeStatus() *fakeStatus {
@@ -160,13 +118,11 @@ func (s *fakeStatus) MarkAgentLaunch(id string, reset bool) {
 }
 func (s *fakeStatus) HooksMissing(id string) bool    { return s.hooks[id] }
 func (s *fakeStatus) AgentTab(session string) string { return s.agentTabs[session] }
-func (s *fakeStatus) Rescan()                        { s.rescans++ }
 
 type fakeAgents struct {
 	unavailable          map[string]*Unavailable
 	started              []StartRequest
 	start                StartResult
-	autoResumed          int
 	selectTier           func(tier string, readOnly bool, route string) (string, *agents.Launch, string)
 	selectPromptProvider func() (string, *agents.Launch, string)
 }
@@ -232,8 +188,6 @@ func (a *fakeAgents) Start(r StartRequest) StartResult {
 	a.started = append(a.started, r)
 	return a.start
 }
-func (a *fakeAgents) RememberStates() {}
-func (a *fakeAgents) AutoResume()     { a.autoResumed++ }
 
 type fakeSync struct {
 	mu      sync.Mutex
@@ -281,7 +235,7 @@ func newRig(t *testing.T) *rig {
 	d := &Deps{
 		Store: store, Tmux: tm, Status: st, Agents: ag, Sync: sy,
 		Intents: paneintents.New(filepath.Join(data, "pane-intents.json"), nil, false),
-		Panel:   panel.NewBridge(publish, sy.ClientCount),
+		Panel:   panel.NewLimiter(),
 		Vault:   vault.NewBridge(publish, sy.ClientCount),
 		Targets: panel.Targets{PortalHost: "a.example.org", ReaderHost: "ai.example.org", GitLabHosts: []string{"gitlab.example.org"}},
 		Session: func(r *http.Request) bool {
@@ -370,10 +324,32 @@ func (r *rig) workspace(name string) (ws, pane, tab string) {
 	return ws, p.String("id"), state.Tabs(p)[0].String("id")
 }
 
-func (f *fakeTmux) CwdAndLastCommand(string) (string, *string) {
-	if f.cwd == "" {
-		return "", nil
+func (f *fakeTmux) CreateSession(name string, cols, rows int, cwd string) error {
+	f.note("create", name, cwd)
+	f.mu.Lock()
+	f.sessions[name] = true
+	f.mu.Unlock()
+	return nil
+}
+
+func (f *fakeTmux) ListSessions() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Sorted(maps.Keys(f.sessions))
+}
+
+func (f *fakeTmux) ResolveExistingDir(p string) string {
+	if p == "" {
+		return f.home
 	}
-	last := "npm run dev"
-	return f.cwd, &last
+	for c := p; ; {
+		if st, err := os.Stat(c); err == nil && st.IsDir() {
+			return c
+		}
+		parent := filepath.Dir(c)
+		if parent == c {
+			return f.home
+		}
+		c = parent
+	}
 }

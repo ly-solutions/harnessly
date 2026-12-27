@@ -2,7 +2,6 @@ package machines
 
 import (
 	"encoding/json"
-	"math"
 	"net/http"
 	neturl "net/url"
 	"os"
@@ -103,20 +102,6 @@ func (s *service) subscribe(r *http.Request, body any) (int, any, http.Header) {
 
 var httpsURL = regexp.MustCompile(`^https://`)
 
-// registerSession: the page names the push endpoint of the session it shows. Nothing reads that mapping any more, so
-// it is answered and not kept.
-func (s *service) registerSession(r *http.Request, body any) (int, any, http.Header) {
-	if r.Method != http.MethodPost {
-		return methodNotAllowed(r, "POST")
-	}
-	if id, _ := field(body, "sessionId"); id == nil || id == "" {
-		return answer(r, 400, errorBody("Invalid body"), nil)
-	} else if _, ok := id.(string); !ok {
-		return answer(r, 400, errorBody("Invalid body"), nil)
-	}
-	return answer(r, 200, okBody, nil)
-}
-
 // clipField is a reported string cut to max UTF-16 units, or a boolean as text; nothing else.
 func clipField(v any, max int) any {
 	switch x := v.(type) {
@@ -153,39 +138,6 @@ func (s *service) diagnostic(r *http.Request, body any) (int, any, http.Header) 
 	// harnessly_logs) gets the same line.
 	journal.Add(journal.Entry{At: time.Now().UnixMilli(), Level: journal.Warn, Source: journal.SourceWeb, Event: "push.subscribe",
 		URL: "/api/push/diagnostic", Text: "push subscription failed in the browser: " + strings.Join(parts, " · ")})
-	return http.StatusNoContent, nil, nil
-}
-
-// viewport: the Home Screen app's geometry as the phone sees it, for layout diagnosis.
-func (s *service) viewport(r *http.Request, body any) (int, any, http.Header) {
-	if r.Method != http.MethodPost {
-		return methodNotAllowed(r, "POST")
-	}
-	var kv []any
-	if m, ok := getOr(body, "moment").(string); ok {
-		kv = append(kv, "moment", jscompat.Slice(m, 20))
-	}
-	standalone, _ := field(body, "standalone")
-	kv = append(kv, "standalone", standalone == true)
-	if ua, ok := getOr(body, "userAgent").(string); ok {
-		kv = append(kv, "userAgent", jscompat.Slice(ua, 300))
-	}
-	sizes := map[string]any{}
-	if o, ok := getOr(body, "sizes").(*jsvalue.Object); ok {
-		for i, k := range o.Keys() {
-			if i >= 30 {
-				break
-			}
-			v, _ := o.Get(k)
-			if f, ok := v.(float64); ok && !math.IsInf(f, 0) && !math.IsNaN(f) {
-				sizes[jscompat.Slice(k, 30)] = jsRound(f*10) / 10
-			} else {
-				sizes[jscompat.Slice(k, 30)] = nil
-			}
-		}
-	}
-	kv = append(kv, "sizes", sizes)
-	s.log("info", "phone viewport", kv...)
 	return http.StatusNoContent, nil, nil
 }
 
@@ -273,21 +225,7 @@ func (s *service) releaseNotice(r *http.Request, body any) (int, any, http.Heade
 		text = locale.Pick("Version "+*version+" — tap to update", "Версия "+*version+" — нажмите, чтобы обновить")
 	}
 	msg := s.message("release", locale.Pick("A new version of "+s.cfg.AppName+" is out", "Вышла новая версия "+s.cfg.AppName), text)
-	sent := 0
-	for _, sub := range s.cfg.Push.Store.Subscriptions() {
-		status, err := s.cfg.Push.Send(sub, msg)
-		if err != nil {
-			s.log("warn", "web push failed", "err", err.Error())
-		}
-		switch {
-		case status == http.StatusNotFound || status == http.StatusGone:
-			if err := s.cfg.Push.Store.Remove(sub.Endpoint); err != nil {
-				s.log("warn", "push subscription not removed", "err", err.Error())
-			}
-		case status >= 200 && status < 300:
-			sent++
-		}
-	}
+	sent := s.sendAll(s.cfg.Push.Store.Subscriptions(), msg)
 	s.log("info", "release announced", "build", build, "version", version, "sent", sent)
 	return answer(r, 200, jsvalue.NewObject("sent", float64(sent), "repeated", false), nil)
 }
@@ -350,7 +288,7 @@ func (s *service) sendAll(subs []push.Subscription, msg push.Message) int {
 			}
 			continue
 		}
-		if err == nil {
+		if err == nil && status >= 200 && status < 300 {
 			sent++
 		}
 	}
@@ -401,19 +339,6 @@ func (s *service) agentNotify(r *http.Request, body any, readerPath, kind string
 	}
 	msg := push.Message{Kind: kind, Title: title, Body: detail, ConversationTitle: title, Detail: detail, Provider: "claude",
 		Tag: s.cfg.TagPrefix + tag, At: s.now().UnixMilli(), URL: url}
-	sent := 0
-	for _, sub := range push.SelectTargets(s.cfg.Push.Store.Subscriptions(), s.cfg.Push.Store.Visible()) {
-		status, err := s.cfg.Push.Send(sub, msg)
-		if err != nil {
-			s.log("warn", "web push failed", "err", err.Error())
-		}
-		if status == http.StatusNotFound || status == http.StatusGone {
-			if err := s.cfg.Push.Store.Remove(sub.Endpoint); err != nil {
-				s.log("warn", "push subscription not removed", "err", err.Error())
-			}
-			continue
-		}
-		sent++
-	}
+	sent := s.sendAll(push.SelectTargets(s.cfg.Push.Store.Subscriptions(), s.cfg.Push.Store.Visible()), msg)
 	return answer(r, 200, jsvalue.NewObject("sent", float64(sent)), nil)
 }

@@ -174,24 +174,24 @@ func TestRecentFeedContextBlockAndDirectHistoryContinuity(t *testing.T) {
 }
 
 func TestFormatFeedBodyNeverRendersEmptyLink(t *testing.T) {
-	got := formatFeedBody("У Тимофея пустая страница.", dotreport.Metadata{
+	got := formatFeedBodyWithFallback("У Тимофея пустая страница.", dotreport.Metadata{
 		Action:     "Посмотри видео",
 		Source:     "",
 		SourceName: "Тимофей · Telegram",
 		At:         "2026-12-07T08:00:00Z",
-	})
+	}, "")
 	if strings.Contains(got, "]()") {
 		t.Fatalf("broken empty markdown link: %q", got)
 	}
 	if !strings.Contains(got, "_Откуда: Тимофей · Telegram · 7 дек, 11:00_") {
 		t.Fatalf("unexpected origin line: %q", got)
 	}
-	withURL := formatFeedBody("У Тимофея пустая страница.", dotreport.Metadata{
+	withURL := formatFeedBodyWithFallback("У Тимофея пустая страница.", dotreport.Metadata{
 		Action:     "Посмотри видео",
 		Source:     "https://t.me/timofeyakov1",
 		SourceName: "Тимофей",
 		At:         "2026-12-07T08:00:00Z",
-	})
+	}, "")
 	if !strings.Contains(withURL, "_Откуда: [Тимофей](https://t.me/timofeyakov1) · 7 дек, 11:00_") {
 		t.Fatalf("unexpected linked origin: %q", withURL)
 	}

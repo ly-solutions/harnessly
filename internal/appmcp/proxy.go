@@ -217,7 +217,7 @@ func (e errLost) Error() string {
 	if inner, ok := e.err.(errLost); ok {
 		return inner.Error()
 	}
-	return fmt.Sprintf("harnessly's runtime restarted while this call was running (%v), so its answer is lost and the "+
+	return fmt.Sprintf("harnessly's runtime did not return a complete answer (%v), so the "+
 		"call may or may not have been done. Check what it changed before repeating it.", e.err)
 }
 
@@ -229,11 +229,18 @@ const (
 )
 
 // post sends one message and returns the JSON-RPC messages of the answer (none for a notification). A runtime that
-// cannot be reached, or answers 502-504 as a gate in front of a starting one does, is asked again until Wait is over.
+// cannot be reached is asked again until Wait is over. Gateway errors may follow an accepted operation.
 // A request that was sent and then lost is not sent twice as it is: a tool call may not be repeatable. A tool call
 // (key is its idempotency key) is made again marked as a repeat, when the runtime that came back knows the keys.
 func (p *Proxy) post(ctx context.Context, msg []byte, key string) ([][]byte, error) {
 	wait, retry := orDefault(p.Wait, DefaultWait), orDefault(p.Retry, DefaultRetry)
+	var env envelope
+	_ = json.Unmarshal(msg, &env)
+	safe := false
+	switch env.Method {
+	case "initialize", "notifications/initialized", "ping", "tools/list", "resources/list", "resources/templates/list", "prompts/list":
+		safe = true
+	}
 	start := time.Now()
 	var lost error
 	for {
@@ -257,7 +264,13 @@ func (p *Proxy) post(ctx context.Context, msg []byte, key string) ([][]byte, err
 		}
 		switch {
 		case how == tryFailed:
+			if lost != nil {
+				return nil, errLost{lost}
+			}
 			return nil, err
+		case how == tryLost && safe:
+			// A stale keep-alive or a stream ending between notifications
+			// must not strand the chat without its tool list.
 		case how == tryLost && key == "":
 			return nil, err
 		case how == tryLost && lost == nil:
@@ -284,7 +297,7 @@ func (p *Proxy) knowsKeys(ctx context.Context) (bool, int, error) {
 	if err != nil {
 		return false, how, err
 	}
-	return header.Get(KeysHeader) != "", tryFailed, nil
+	return header.Get(KeysHeader) == "1", tryFailed, nil
 }
 
 func (p *Proxy) request(ctx context.Context, method string, body []byte) (*http.Request, error) {
@@ -319,54 +332,71 @@ func (p *Proxy) postOnce(ctx context.Context, msg []byte, key string, repeat boo
 			req.Header.Set(RepeatHeader, "1")
 		}
 	}
-	res, err := p.client().Do(req)
+	client := *p.client()
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	req.GetBody = nil
+	res, err := client.Do(req)
 	if err != nil {
 		if notSent(err) {
-			return nil, nil, tryNotSent, err
+			return nil, nil, tryNotSent, errors.New("connection failed")
 		}
-		return nil, nil, tryLost, errLost{err}
+		return nil, nil, tryLost, errLost{errors.New("connection interrupted")}
 	}
 	defer res.Body.Close()
 	header = res.Header
-	switch {
-	case res.StatusCode == http.StatusBadGateway || res.StatusCode == http.StatusServiceUnavailable || res.StatusCode == http.StatusGatewayTimeout:
-		return nil, header, tryNotSent, fmt.Errorf("the runtime answered %d", res.StatusCode)
-	case res.StatusCode == http.StatusAccepted || res.StatusCode == http.StatusNoContent:
+	var env envelope
+	_ = json.Unmarshal(msg, &env)
+	lost := errLost{fmt.Errorf("HTTP %d without a complete reply", res.StatusCode)}
+	if res.StatusCode == http.StatusBadGateway || res.StatusCode == http.StatusServiceUnavailable || res.StatusCode == http.StatusGatewayTimeout {
+		return nil, header, tryLost, lost
+	}
+	if res.StatusCode == http.StatusAccepted || res.StatusCode == http.StatusNoContent {
+		if env.asks() {
+			return nil, header, tryLost, lost
+		}
 		return nil, header, tryFailed, nil
 	}
-	if strings.HasPrefix(res.Header.Get("Content-Type"), "text/event-stream") {
-		err := readEvents(res.Body, func(data []byte) { answers = append(answers, data) })
-		if len(answers) == 0 && err != nil {
-			return nil, header, tryLost, errLost{err}
+	matched := false
+	accept := func(raw []byte) {
+		var reply struct {
+			JSONRPC       string
+			ID            json.RawMessage
+			Method        string
+			Result, Error json.RawMessage
 		}
-		return answers, header, tryFailed, nil
+		if json.Unmarshal(raw, &reply) != nil || reply.JSONRPC != "2.0" {
+			return
+		}
+		if reply.Method == "" {
+			if matched || !SameRequestID(reply.ID, env.ID) || (len(reply.Result) == 0) == (len(reply.Error) == 0) {
+				return
+			}
+			matched = true
+		}
+		answers = append(answers, raw)
 	}
-	body, err := io.ReadAll(res.Body)
-	if err != nil {
-		return nil, header, tryLost, errLost{err}
+	if strings.HasPrefix(res.Header.Get("Content-Type"), "text/event-stream") {
+		_ = readEvents(res.Body, func(raw []byte) bool { accept(raw); return matched })
+	} else {
+		body, readErr := io.ReadAll(res.Body)
+		var line bytes.Buffer
+		if readErr == nil && json.Compact(&line, body) == nil {
+			accept(line.Bytes())
+		}
 	}
-	var line bytes.Buffer
-	if json.Compact(&line, body) != nil {
-		// Not JSON-RPC: a refusal of the runtime's gate (403 with its own body), which the agent reads as words.
-		return nil, header, tryFailed, fmt.Errorf("the runtime answered %d: %s", res.StatusCode, clip(string(bytes.TrimSpace(body)), 300))
+	if !matched && res.StatusCode >= 300 {
+		return nil, header, tryFailed, fmt.Errorf("the runtime answered %d", res.StatusCode)
 	}
-	if res.StatusCode >= 400 && !bytes.Contains(line.Bytes(), []byte(`"jsonrpc"`)) {
-		return nil, header, tryFailed, fmt.Errorf("the runtime answered %d: %s", res.StatusCode, clip(line.String(), 300))
+	if env.asks() && !matched {
+		return nil, header, tryLost, lost
 	}
-	return [][]byte{line.Bytes()}, header, tryFailed, nil
+	return answers, header, tryFailed, nil
 }
 
 // notSent: the request never left this process (nothing listens, the dial timed out), so asking again repeats nothing.
 func notSent(err error) bool {
 	var op *net.OpError
 	return errors.As(err, &op) && op.Op == "dial"
-}
-
-func clip(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	return s[:n] + "…"
 }
 
 // refusal is the answer the agent gets in place of the runtime's. A tool call is answered as a tool's own error, in
@@ -434,7 +464,10 @@ func (p *Proxy) streamOnce(ctx context.Context, missed bool) int {
 	if err != nil {
 		return streamAway
 	}
-	res, err := p.client().Do(req)
+	client := *p.client()
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	req.GetBody = nil
+	res, err := client.Do(req)
 	if err != nil {
 		return streamAway
 	}
@@ -445,29 +478,34 @@ func (p *Proxy) streamOnce(ctx context.Context, missed bool) int {
 	if missed {
 		p.write(listChanged)
 	}
-	_ = readEvents(res.Body, p.write)
+	_ = readEvents(res.Body, func(line []byte) bool { p.write(line); return false })
 	return streamOpened
 }
 
 // readEvents calls each for the data of every server-sent event of r, as one line of JSON.
-func readEvents(r io.Reader, each func([]byte)) error {
+func readEvents(r io.Reader, each func([]byte) bool) error {
 	rd := bufio.NewReaderSize(r, 64<<10)
 	var data []byte
-	flush := func() {
+	flush := func() bool {
 		if msg := bytes.TrimSpace(data); len(msg) > 0 {
 			var line bytes.Buffer
 			if json.Compact(&line, msg) == nil {
-				each(line.Bytes())
+				if each(line.Bytes()) {
+					return true
+				}
 			}
 		}
 		data = data[:0]
+		return false
 	}
 	for {
 		raw, err := rd.ReadBytes('\n')
 		line := bytes.TrimRight(raw, "\r\n")
 		switch {
 		case len(raw) > 0 && len(line) == 0:
-			flush()
+			if flush() {
+				return nil
+			}
 		case bytes.HasPrefix(line, []byte("data:")):
 			if len(data) > 0 {
 				data = append(data, '\n')
@@ -493,4 +531,21 @@ func sleep(ctx context.Context, d time.Duration) bool {
 	case <-t.C:
 		return true
 	}
+}
+
+// SameRequestID compares JSON-RPC ids without conflating numbers and strings.
+// JSON encoders can spell the same string with different escape sequences.
+func SameRequestID(a, b json.RawMessage) bool {
+	a, b = bytes.TrimSpace(a), bytes.TrimSpace(b)
+	if len(a) == 0 || len(b) == 0 {
+		return false
+	}
+	if bytes.Equal(a, b) {
+		return true
+	}
+	if a[0] != '"' || b[0] != '"' {
+		return false
+	}
+	var x, y string
+	return json.Unmarshal(a, &x) == nil && json.Unmarshal(b, &y) == nil && x == y
 }

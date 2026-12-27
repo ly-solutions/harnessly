@@ -1188,108 +1188,6 @@
   },
   {
    "method": "POST",
-   "url": "/api/codex/launch-command",
-   "headers": {
-    "x-cli-token": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    "content-type": "application/json"
-   },
-   "body": "{}",
-   "status": 200,
-   "answerHeaders": {
-    "content-type": "application/json; charset=utf-8",
-    "etag": "\"6ykD3ZxSOi4k953IenuH9XPCHCA\"",
-    "content-length": "103"
-   },
-   "answer": "{\"command\":\"node '$DATA/codex-launcher.js' --workspace-id 'ws-a'\"}",
-   "scrubbed": true,
-   "calls": []
-  },
-  {
-   "method": "POST",
-   "url": "/api/codex/launch-command",
-   "headers": {
-    "cookie": "session-token=good",
-    "content-type": "application/json"
-   },
-   "body": "{\"workspaceId\":\"ws-b\",\"resumeSessionId\":\"019a0c11-2222-7333-8444-555555555555\",\"effort\":\"low\"}",
-   "status": 200,
-   "answerHeaders": {
-    "content-type": "application/json; charset=utf-8",
-    "etag": "\"dg6Ww-FTEOWFdyXBvyD3RpNDNts\"",
-    "content-length": "177"
-   },
-   "answer": "{\"command\":\"node '$DATA/codex-launcher.js' --workspace-id 'ws-b' --resume-session-id '019a0c11-2222-7333-8444-555555555555' --effort 'low'\"}",
-   "scrubbed": true,
-   "calls": []
-  },
-  {
-   "method": "POST",
-   "url": "/api/codex/launch-command",
-   "headers": {
-    "cookie": "session-token=good",
-    "content-type": "application/json"
-   },
-   "body": "{\"effort\":\"turbo\"}",
-   "status": 400,
-   "answerHeaders": {
-    "content-type": "application/json; charset=utf-8",
-    "etag": "\"Cc8ZmMmC_37MntB3inpW8rU5gfs\"",
-    "content-length": "94"
-   },
-   "answer": "{\"error\":\"Недопустимая модель или глубина рассуждения\"}",
-   "scrubbed": false,
-   "calls": []
-  },
-  {
-   "method": "POST",
-   "url": "/api/codex/launch-command",
-   "headers": {
-    "cookie": "session-token=good",
-    "content-type": "application/json"
-   },
-   "body": "{\"resumeSessionId\":\"bad\"}",
-   "status": 500,
-   "answerHeaders": {
-    "content-type": "application/json; charset=utf-8",
-    "etag": "\"0RASGo2Ov7Z-QK4PRCoFaMvFw6Y\"",
-    "content-length": "48"
-   },
-   "answer": "{\"error\":\"Failed to build Codex launch command\"}",
-   "scrubbed": false,
-   "calls": []
-  },
-  {
-   "setup": {
-    "missing": [
-     "codex-cli"
-    ]
-   }
-  },
-  {
-   "method": "POST",
-   "url": "/api/codex/launch-command",
-   "headers": {
-    "cookie": "session-token=good",
-    "content-type": "application/json"
-   },
-   "body": "{}",
-   "status": 409,
-   "answerHeaders": {
-    "content-type": "application/json; charset=utf-8",
-    "etag": "\"0N2HswLTar4E7JT9Fv8KzerG97Q\"",
-    "content-length": "130"
-   },
-   "answer": "{\"error\":\"agent-not-installed\",\"providerId\":\"codex\",\"providerDisplayName\":\"Codex\",\"panelType\":\"codex-cli\",\"suggestedCommand\":null}",
-   "scrubbed": false,
-   "calls": []
-  },
-  {
-   "setup": {
-    "missing": []
-   }
-  },
-  {
-   "method": "POST",
    "url": "/api/cli/tabs",
    "headers": {
     "x-cli-token": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -1387,47 +1285,6 @@
      ""
     ]
    ]
-  },
-  {
-   "method": "POST",
-   "url": "/api/layout/pane/pane-a/tabs?workspace=ws-a",
-   "headers": {
-    "cookie": "session-token=good",
-    "content-type": "application/json"
-   },
-   "body": "{\"panelType\":\"codex-cli\",\"resumeSessionId\":\"019a0c11-2222-7333-8444-555555555555\",\"name\":\"Again\"}",
-   "status": 200,
-   "answerHeaders": {
-    "content-type": "application/json; charset=utf-8",
-    "etag": "\"uI-fZY5d7BM9m_YjKFRSkn3IJWw\"",
-    "content-length": "230"
-   },
-   "answer": "{\"id\":\"tab-id000d\",\"sessionName\":\"tk-ws-a-pane-a-tab-id000d\",\"name\":\"Again\",\"order\":11,\"panelType\":\"codex-cli\",\"agentState\":{\"providerId\":\"codex\",\"sessionId\":\"019a0c11-2222-7333-8444-555555555555\",\"jsonlPath\":null,\"summary\":null}}",
-   "scrubbed": false,
-   "calls": [
-    [
-     "create",
-     "tk-ws-a-pane-a-tab-id000d",
-     "80",
-     "24",
-     ""
-    ],
-    [
-     "register",
-     "tab-id000d",
-     "{\"cliState\":\"inactive\",\"workspaceId\":\"ws-a\",\"tabName\":\"Again\",\"tmuxSession\":\"tk-ws-a-pane-a-tab-id000d\",\"panelType\":\"codex-cli\",\"agentProviderId\":\"codex\",\"agentSessionId\":\"019a0c11-2222-7333-8444-555555555555\",\"lastEvent\":null,\"eventSeq\":0}"
-    ],
-    [
-     "send",
-     "tk-ws-a-pane-a-tab-id000d",
-     "node '$DATA/codex-launcher.js' --workspace-id 'ws-a' --resume-session-id '019a0c11-2222-7333-8444-555555555555' --model 'gpt-5' --effort 'high'"
-    ],
-    [
-     "launch",
-     "tab-id000d",
-     ""
-    ]
-   ]
   }
  ],
  "resume": {
@@ -1472,7 +1329,7 @@
   "eval/runs/33333333-2222-4333-8444-555555555555/request.json": "{\"runId\":\"33333333-2222-4333-8444-555555555555\",\"task\":{\"prompt\":\"p\",\"base\":\"main\",\"checks\":[{\"run\":\"true\"}]},\"arm\":{\"model\":\"opus\",\"harness\":\"personal\"}}",
   "launch-prompts/initial-UUID.txt": "Long task xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
   "workspaces/ws-a/codex-prompt.md": "Work \"carefully\".\nSecond line",
-  "workspaces/ws-a/layout.json": "{\n  \"root\": {\n    \"type\": \"pane\",\n    \"id\": \"pane-a\",\n    \"activeTabId\": \"tab-id000d\",\n    \"tabs\": [\n      {\n        \"id\": \"tab-1\",\n        \"sessionName\": \"tk-ws-a-pane-a-tab-1\",\n        \"name\": \"\",\n        \"order\": 0,\n        \"cwd\": \"$ROOT/projects/proj-a\"\n      },\n      {\n        \"id\": \"tab-2\",\n        \"sessionName\": \"tk-ws-a-pane-a-tab-2\",\n        \"name\": \"Claude\",\n        \"order\": 1,\n        \"panelType\": \"claude-code\",\n        \"cliState\": \"idle\",\n        \"agentState\": {\n          \"providerId\": \"claude\",\n          \"sessionId\": \"425055ec-bbc8-4e3c-87d0-36fa74c1cccb\",\n          \"jsonlPath\": \"$ROOT/home/.claude/projects/$FLATROOT-projects-proj-a/425055ec-bbc8-4e3c-87d0-36fa74c1cccb.jsonl\",\n          \"summary\": \"Old summary\"\n        },\n        \"claudeSessionId\": \"425055ec-bbc8-4e3c-87d0-36fa74c1cccb\",\n        \"meta\": {\n          \"launch\": {\n            \"model\": \"opus\",\n            \"effort\": null\n          }\n        }\n      },\n      {\n        \"id\": \"tab-3\",\n        \"sessionName\": \"tk-ws-a-pane-a-tab-3\",\n        \"name\": \"Codex\",\n        \"order\": 2,\n        \"panelType\": \"codex-cli\",\n        \"cliState\": \"busy\",\n        \"agentState\": {\n          \"providerId\": \"codex\",\n          \"sessionId\": \"019a0c11-2222-7333-8444-555555555555\",\n          \"jsonlPath\": \"$ROOT/home/.codex/sessions/2026/10/18/rollout-2026-10-18T08-00-00-019a0c11-2222-7333-8444-555555555555.jsonl\",\n          \"summary\": null\n        },\n        \"meta\": {\n          \"mode\": \"automation\",\n          \"launch\": {\n            \"model\": \"gpt-5\",\n            \"effort\": \"high\"\n          }\n        }\n      },\n      {\n        \"id\": \"tab-4\",\n        \"sessionName\": \"tk-ws-a-pane-a-tab-4\",\n        \"name\": \"Gone\",\n        \"order\": 3,\n        \"panelType\": \"claude-code\",\n        \"cliState\": \"busy\",\n        \"agentState\": {\n          \"providerId\": \"claude\",\n          \"sessionId\": \"7a1c2d3e-4f50-4617-8899-aabbccddeeff\",\n          \"jsonlPath\": null,\n          \"summary\": null\n        },\n        \"lastUserMessage\": \"last words\"\n      },\n      {\n        \"id\": \"tab-5\",\n        \"sessionName\": \"tk-ws-a-pane-a-tab-5\",\n        \"name\": \"Running\",\n        \"order\": 4,\n        \"panelType\": \"claude-code\",\n        \"cliState\": \"needs-input\",\n        \"agentState\": {\n          \"providerId\": \"claude\",\n          \"sessionId\": \"425055ec-bbc8-4e3c-87d0-36fa74c1cccb\",\n          \"jsonlPath\": null,\n          \"summary\": null\n        }\n      },\n      {\n        \"id\": \"tab-6\",\n        \"sessionName\": \"tk-ws-a-pane-a-tab-6\",\n        \"name\": \"Editor\",\n        \"order\": 5,\n        \"panelType\": \"claude-code\",\n        \"cliState\": \"busy\",\n        \"claudeSessionId\": \"7a1c2d3e-4f50-4617-8899-aabbccddeeff\",\n        \"title\": \"vim title\"\n      },\n      {\n        \"id\": \"tab-id0001\",\n        \"sessionName\": \"tk-ws-a-pane-a-tab-id0001\",\n        \"name\": \"Claude Code\",\n        \"order\": 6,\n        \"cwd\": \"$ROOT/projects\",\n        \"panelType\": \"claude-code\",\n        \"meta\": {\n          \"launch\": {\n            \"model\": \"opus\",\n            \"effort\": \"high\"\n          }\n        },\n        \"lastUserMessage\": \"Fix the build\\nnow 'quoted'\"\n      },\n      {\n        \"id\": \"tab-id0005\",\n        \"sessionName\": \"tk-ws-a-pane-a-tab-id0005\",\n        \"name\": \"Claude Code\",\n        \"order\": 7,\n        \"cwd\": \"$ROOT/projects\",\n        \"panelType\": \"claude-code\",\n        \"lastUserMessage\": \"Long task xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"\n      },\n      {\n        \"id\": \"tab-id0006\",\n        \"sessionName\": \"tk-ws-a-pane-a-tab-id0006\",\n        \"name\": \"Claude Code\",\n        \"order\": 8,\n        \"cwd\": \"$ROOT/projects/proj-c\",\n        \"panelType\": \"claude-code\",\n        \"meta\": {\n          \"launch\": {\n            \"model\": \"sonnet\",\n            \"effort\": null\n          },\n          \"mode\": \"automation\"\n        },\n        \"lastUserMessage\": \"Nightly check\"\n      },\n      {\n        \"id\": \"tab-id0007\",\n        \"sessionName\": \"tk-ws-a-pane-a-tab-id0007\",\n        \"name\": \"Claude Code\",\n        \"order\": 9,\n        \"cwd\": \"$ROOT/projects/proj-a\",\n        \"panelType\": \"claude-code\"\n      },\n      {\n        \"id\": \"tab-id0008\",\n        \"sessionName\": \"tk-ws-a-pane-a-tab-id0008\",\n        \"name\": \"Claude Code\",\n        \"order\": 10,\n        \"cwd\": \"$ROOT/projects\",\n        \"panelType\": \"claude-code\",\n        \"lastUserMessage\": \"From outside\"\n      },\n      {\n        \"id\": \"tab-id000d\",\n        \"sessionName\": \"tk-ws-a-pane-a-tab-id000d\",\n        \"name\": \"Again\",\n        \"order\": 11,\n        \"panelType\": \"codex-cli\",\n        \"agentState\": {\n          \"providerId\": \"codex\",\n          \"sessionId\": \"019a0c11-2222-7333-8444-555555555555\",\n          \"jsonlPath\": null,\n          \"summary\": null\n        },\n        \"meta\": {\n          \"launch\": {\n            \"model\": \"gpt-5\",\n            \"effort\": \"high\"\n          }\n        }\n      }\n    ]\n  },\n  \"activePaneId\": \"pane-a\",\n  \"updatedAt\": \"2026-10-18T09:00:00.000Z\"\n}",
+  "workspaces/ws-a/layout.json": "{\n  \"root\": {\n    \"type\": \"pane\",\n    \"id\": \"pane-a\",\n    \"activeTabId\": \"tab-id0008\",\n    \"tabs\": [\n      {\n        \"id\": \"tab-1\",\n        \"sessionName\": \"tk-ws-a-pane-a-tab-1\",\n        \"name\": \"\",\n        \"order\": 0,\n        \"cwd\": \"$ROOT/projects/proj-a\"\n      },\n      {\n        \"id\": \"tab-2\",\n        \"sessionName\": \"tk-ws-a-pane-a-tab-2\",\n        \"name\": \"Claude\",\n        \"order\": 1,\n        \"panelType\": \"claude-code\",\n        \"cliState\": \"idle\",\n        \"agentState\": {\n          \"providerId\": \"claude\",\n          \"sessionId\": \"425055ec-bbc8-4e3c-87d0-36fa74c1cccb\",\n          \"jsonlPath\": \"$ROOT/home/.claude/projects/$FLATROOT-projects-proj-a/425055ec-bbc8-4e3c-87d0-36fa74c1cccb.jsonl\",\n          \"summary\": \"Old summary\"\n        },\n        \"claudeSessionId\": \"425055ec-bbc8-4e3c-87d0-36fa74c1cccb\",\n        \"meta\": {\n          \"launch\": {\n            \"model\": \"opus\",\n            \"effort\": null\n          }\n        }\n      },\n      {\n        \"id\": \"tab-3\",\n        \"sessionName\": \"tk-ws-a-pane-a-tab-3\",\n        \"name\": \"Codex\",\n        \"order\": 2,\n        \"panelType\": \"codex-cli\",\n        \"cliState\": \"busy\",\n        \"agentState\": {\n          \"providerId\": \"codex\",\n          \"sessionId\": \"019a0c11-2222-7333-8444-555555555555\",\n          \"jsonlPath\": \"$ROOT/home/.codex/sessions/2026/10/18/rollout-2026-10-18T08-00-00-019a0c11-2222-7333-8444-555555555555.jsonl\",\n          \"summary\": null\n        },\n        \"meta\": {\n          \"mode\": \"automation\",\n          \"launch\": {\n            \"model\": \"gpt-5\",\n            \"effort\": \"high\"\n          }\n        }\n      },\n      {\n        \"id\": \"tab-4\",\n        \"sessionName\": \"tk-ws-a-pane-a-tab-4\",\n        \"name\": \"Gone\",\n        \"order\": 3,\n        \"panelType\": \"claude-code\",\n        \"cliState\": \"busy\",\n        \"agentState\": {\n          \"providerId\": \"claude\",\n          \"sessionId\": \"7a1c2d3e-4f50-4617-8899-aabbccddeeff\",\n          \"jsonlPath\": null,\n          \"summary\": null\n        },\n        \"lastUserMessage\": \"last words\"\n      },\n      {\n        \"id\": \"tab-5\",\n        \"sessionName\": \"tk-ws-a-pane-a-tab-5\",\n        \"name\": \"Running\",\n        \"order\": 4,\n        \"panelType\": \"claude-code\",\n        \"cliState\": \"needs-input\",\n        \"agentState\": {\n          \"providerId\": \"claude\",\n          \"sessionId\": \"425055ec-bbc8-4e3c-87d0-36fa74c1cccb\",\n          \"jsonlPath\": null,\n          \"summary\": null\n        }\n      },\n      {\n        \"id\": \"tab-6\",\n        \"sessionName\": \"tk-ws-a-pane-a-tab-6\",\n        \"name\": \"Editor\",\n        \"order\": 5,\n        \"panelType\": \"claude-code\",\n        \"cliState\": \"busy\",\n        \"claudeSessionId\": \"7a1c2d3e-4f50-4617-8899-aabbccddeeff\",\n        \"title\": \"vim title\"\n      },\n      {\n        \"id\": \"tab-id0001\",\n        \"sessionName\": \"tk-ws-a-pane-a-tab-id0001\",\n        \"name\": \"Claude Code\",\n        \"order\": 6,\n        \"cwd\": \"$ROOT/projects\",\n        \"panelType\": \"claude-code\",\n        \"meta\": {\n          \"launch\": {\n            \"model\": \"opus\",\n            \"effort\": \"high\"\n          }\n        },\n        \"lastUserMessage\": \"Fix the build\\nnow 'quoted'\"\n      },\n      {\n        \"id\": \"tab-id0005\",\n        \"sessionName\": \"tk-ws-a-pane-a-tab-id0005\",\n        \"name\": \"Claude Code\",\n        \"order\": 7,\n        \"cwd\": \"$ROOT/projects\",\n        \"panelType\": \"claude-code\",\n        \"lastUserMessage\": \"Long task xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"\n      },\n      {\n        \"id\": \"tab-id0006\",\n        \"sessionName\": \"tk-ws-a-pane-a-tab-id0006\",\n        \"name\": \"Claude Code\",\n        \"order\": 8,\n        \"cwd\": \"$ROOT/projects/proj-c\",\n        \"panelType\": \"claude-code\",\n        \"meta\": {\n          \"launch\": {\n            \"model\": \"sonnet\",\n            \"effort\": null\n          },\n          \"mode\": \"automation\"\n        },\n        \"lastUserMessage\": \"Nightly check\"\n      },\n      {\n        \"id\": \"tab-id0007\",\n        \"sessionName\": \"tk-ws-a-pane-a-tab-id0007\",\n        \"name\": \"Claude Code\",\n        \"order\": 9,\n        \"cwd\": \"$ROOT/projects/proj-a\",\n        \"panelType\": \"claude-code\"\n      },\n      {\n        \"id\": \"tab-id0008\",\n        \"sessionName\": \"tk-ws-a-pane-a-tab-id0008\",\n        \"name\": \"Claude Code\",\n        \"order\": 10,\n        \"cwd\": \"$ROOT/projects\",\n        \"panelType\": \"claude-code\",\n        \"lastUserMessage\": \"From outside\"\n      }\n    ]\n  },\n  \"activePaneId\": \"pane-a\",\n  \"updatedAt\": \"2026-10-18T09:00:00.000Z\"\n}",
   "workspaces/ws-b/layout.json": "{\n  \"root\": {\n    \"type\": \"pane\",\n    \"id\": \"pane-id0002\",\n    \"tabs\": [\n      {\n        \"id\": \"tab-id0003\",\n        \"sessionName\": \"tk-ws-b-pane-id0002-tab-id0003\",\n        \"name\": \"\",\n        \"order\": 0,\n        \"cwd\": \"$ROOT/projects\"\n      },\n      {\n        \"id\": \"tab-id0004\",\n        \"sessionName\": \"tk-ws-b-pane-id0002-tab-id0004\",\n        \"name\": \"Codex\",\n        \"order\": 1,\n        \"cwd\": \"$ROOT/projects\",\n        \"panelType\": \"codex-cli\"\n      },\n      {\n        \"id\": \"tab-id0009\",\n        \"sessionName\": \"tk-ws-b-pane-id0002-tab-id0009\",\n        \"name\": \"Helper\",\n        \"order\": 2,\n        \"cwd\": \"$ROOT/projects\",\n        \"panelType\": \"claude-code\",\n        \"meta\": {\n          \"launch\": {\n            \"model\": \"sonnet\",\n            \"effort\": null\n          }\n        },\n        \"lastUserMessage\": \"From the CLI\"\n      }\n    ],\n    \"activeTabId\": \"tab-id0009\"\n  },\n  \"activePaneId\": \"pane-id0002\",\n  \"updatedAt\": \"2026-10-18T09:00:00.000Z\"\n}",
   "workspaces/ws-id000a/layout.json": "{\n  \"root\": {\n    \"type\": \"pane\",\n    \"id\": \"pane-id000b\",\n    \"tabs\": [\n      {\n        \"id\": \"tab-id000c\",\n        \"sessionName\": \"tk-ws-id000a-pane-id000b-tab-id000c\",\n        \"name\": \"\",\n        \"order\": 0,\n        \"cwd\": \"$ROOT/projects/proj-c\",\n        \"panelType\": \"claude-code\",\n        \"agentState\": {\n          \"providerId\": \"claude\",\n          \"sessionId\": \"425055ec-bbc8-4e3c-87d0-36fa74c1cccb\",\n          \"jsonlPath\": null,\n          \"summary\": null\n        },\n        \"claudeSessionId\": \"425055ec-bbc8-4e3c-87d0-36fa74c1cccb\",\n        \"meta\": {\n          \"launch\": {\n            \"model\": \"opus\",\n            \"effort\": null\n          }\n        }\n      }\n    ],\n    \"activeTabId\": \"tab-id000c\"\n  },\n  \"activePaneId\": \"pane-id000b\",\n  \"updatedAt\": \"2026-10-18T09:00:00.000Z\"\n}",
   "workspaces.json": "{\n  \"workspaces\": [\n    {\n      \"id\": \"ws-a\",\n      \"name\": \"Alpha\",\n      \"directories\": [\n        \"$ROOT/projects/proj-a\",\n        \"$ROOT/projects\",\n        \"$ROOT/projects/proj-c\"\n      ]\n    },\n    {\n      \"id\": \"ws-b\",\n      \"name\": \"Beta\",\n      \"directories\": [\n        \"$ROOT/projects\"\n      ]\n    },\n    {\n      \"id\": \"ws-id000a\",\n      \"name\": \"Gamma\",\n      \"directories\": [\n        \"$ROOT/projects/proj-c\"\n      ]\n    }\n  ],\n  \"groups\": [],\n  \"sidebarCollapsed\": false,\n  \"sidebarWidth\": 240,\n  \"updatedAt\": \"2026-10-18T09:00:00.000Z\"\n}"

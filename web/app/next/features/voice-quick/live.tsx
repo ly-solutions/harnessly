@@ -1,9 +1,10 @@
 // The quick settings of the voice mode (the wave): the microphone with its level, the voice that answers (a row that
-// opens the voices) and whether speaking over it stops it. The machine's own settings (Settings → Accounts → ChatGPT),
+// opens the voices) and whether speaking over it stops it. The machine's own settings (Settings → Voice input),
 // saved the way that page does.
 import { useRef, useState } from 'react';
 import { saveVoiceSettings, settingsOf, type IVoiceSettings } from '@/next/features/voice-live/api';
 import { useVoiceState } from '@/next/features/voice-live/use-voice-state';
+import { voiceSetup } from '@/next/features/voice-live/voice-setup';
 import { MicHead, useMic } from '@/next/features/voice-quick/mic';
 import {
   QuickFoot,
@@ -93,11 +94,7 @@ const LiveQuick = ({ machine, inCall = false, sub, setSub, onNavigate }: ILiveQu
           </>
         )}
       </QuickRows>
-      {state && !state.ready && (
-        <p className="hx-ctx__used hx-vq__note">
-          {t(state.subscription ? 'next.chatgpt.voice.noLogin' : 'next.chatgpt.voice.offHint')}
-        </p>
-      )}
+      {state && !state.ready && <p className="hx-ctx__used hx-vq__note">{voiceSetup(state).hint}</p>}
       <QuickFoot section="voice" onNavigate={onNavigate} />
     </div>
   );

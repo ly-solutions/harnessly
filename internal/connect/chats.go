@@ -46,8 +46,7 @@ func (s *Server) SetChat(conv, device, dir string) (ChatRoute, error) {
 	}
 	c := ChatRoute{Conv: conv, Device: d.ID, Dir: dir, At: time.Now().UTC()}
 	s.chats[conv] = c
-	s.saveChats()
-	return c, nil
+	return c, s.saveChats()
 }
 
 // ClearChat puts a chat back on this machine; false when it was not switched.
@@ -59,7 +58,7 @@ func (s *Server) ClearChat(conv string) bool {
 		return false
 	}
 	delete(s.chats, conv)
-	s.saveChats()
+	_ = s.saveChats() // told in the journal by keep
 	return true
 }
 
@@ -96,15 +95,10 @@ func (s *Server) loadChats() {
 }
 
 // saveChats writes the switched chats; s.mu is held.
-func (s *Server) saveChats() {
+func (s *Server) saveChats() error {
 	list := make([]ChatRoute, 0, len(s.chats))
 	for _, c := range s.chats {
 		list = append(list, c)
 	}
-	raw, _ := json.MarshalIndent(list, "", "  ")
-	_ = os.MkdirAll(s.Dir, 0o700)
-	tmp := filepath.Join(s.Dir, ".chats.json.tmp")
-	if os.WriteFile(tmp, raw, 0o600) == nil {
-		_ = os.Rename(tmp, filepath.Join(s.Dir, "chats.json"))
-	}
+	return s.keep("chats.json", list)
 }

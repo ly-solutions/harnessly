@@ -154,7 +154,8 @@ export const AgentSignIn = ({
       </div>
     );
   }
-  if (login.state === 'done' || sent) {
+  const failed = login.state === 'failed' || login.state === 'expired';
+  if (login.state === 'done' || (sent && !failed)) {
     return (
       <div className="mut sm" role="status" style={{ marginTop: 4 }}>
         {login.state === 'done'
@@ -163,7 +164,7 @@ export const AgentSignIn = ({
       </div>
     );
   }
-  if (login.state === 'failed' || login.state === 'expired') {
+  if (failed) {
     return (
       <div style={{ marginTop: 6 }}>
         <div className="mut sm" role="alert">

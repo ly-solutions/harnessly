@@ -161,15 +161,6 @@
     max-height: 36dvh;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .hx-help {
-    animation: none;
-  }
-  .hx-help__row,
-  .hx-help__sub {
-    transition: none;
-  }
-}
 
 /* The sections of the contents: a quiet name over its pages. */
 .hx-help__section {

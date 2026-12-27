@@ -2,9 +2,9 @@
 // «Подключено», «Добавить модель» (compact tiles across Providers / Voice & media / Own),
 // «Сброс лимитов» (Day / Week / Month with icons & clean 24h HH:MM inputs, persisted in Hub PersonSettings),
 // and «Кто делает фоновую работу» (inline quick summary of active background features + link to all).
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Group, SetButton } from '@/next/features/settings/rows';
-import { plural, t } from '@/next/i18n';
+import { locale, plural, t } from '@/next/i18n';
 import type { MachineAgent, Provider } from '@/next/protocol/v2';
 import { DEFAULT_LIMIT_RESET, type LimitResetSettings } from '@/next/stores/me';
 import Icon from '@/next/ui/icon';
@@ -52,18 +52,13 @@ export interface IModelsHubProps {
   onOpenSmart: () => void;
 }
 
-const WEEKDAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'] as const;
+/** «Mon»…«Sun» in the page's language; 1 January 2024 was a Monday. */
+const weekdays = (): string[] => {
+  const name = new Intl.DateTimeFormat(locale(), { weekday: 'short', timeZone: 'UTC' });
+  return Array.from({ length: 7 }, (_, day) => name.format(Date.UTC(2024, 0, 1 + day)));
+};
 
 const pad2 = (n: number) => String(n).padStart(2, '0');
-
-const moreBgLabel = (n: number): string => {
-  const mod100 = n % 100;
-  const mod10 = n % 10;
-  if (mod100 >= 11 && mod100 <= 14) return `Ещё ${n} функций`;
-  if (mod10 === 1) return `Ещё ${n} функция`;
-  if (mod10 >= 2 && mod10 <= 4) return `Ещё ${n} функции`;
-  return `Ещё ${n} функций`;
-};
 
 const normalizeTime24 = (raw: string, fallback: string, hourOnly = false): string => {
   const m = raw.trim().match(/^(\d{1,2})(?::(\d{1,2}))?$/);
@@ -94,8 +89,14 @@ const Time24Input = ({
   const [focused, setFocused] = useState(false);
   const shown = focused ? draft : value;
 
+  const dropped = useRef(false);
+
   const commit = () => {
     setFocused(false);
+    if (dropped.current) {
+      dropped.current = false;
+      return;
+    }
     const clean = normalizeTime24(draft, value, hourOnly);
     setDraft(clean);
     if (clean !== value) onCommit(clean);
@@ -121,8 +122,8 @@ const Time24Input = ({
         if (e.key === 'Enter') {
           e.currentTarget.blur();
         } else if (e.key === 'Escape') {
-          setDraft(value);
-          setFocused(false);
+          // The blur comes at once, with what was typed still in hand: it must not be saved.
+          dropped.current = true;
           e.currentTarget.blur();
         }
       }}
@@ -139,9 +140,9 @@ export const agentSummary = (agent: MachineAgent | undefined, provider: Provider
     const count = agent.models.length;
     return {
       label: name,
-      summary: count > 0 ? plural(count, 'next.extProviders.models') : 'Подключено',
+      summary: count > 0 ? plural(count, 'next.extProviders.models') : t('next.settings.models.connected'),
       tone: 'ok' as const,
-      status: 'В сети',
+      status: t('next.settings.models.online'),
     };
   }
   if (agent.status === 'login-required') {
@@ -149,14 +150,14 @@ export const agentSummary = (agent: MachineAgent | undefined, provider: Provider
       label: name,
       summary: t('next.settings.models.connect'),
       tone: 'warn' as const,
-      status: 'Нужен вход',
+      status: t('next.settings.hosts.needAuth'),
     };
   }
   return {
     label: name,
     summary: t('next.settings.models.connect'),
     tone: 'off' as const,
-    status: 'Не установлен',
+    status: t('next.settings.hosts.notInstalled'),
   };
 };
 
@@ -310,7 +311,9 @@ const ModelsHubSection = ({
           </span>
           <div className="hx-set__row-text">
             <span className="hx-set__row-label">{t('next.settings.models.resetDay')}</span>
-            <span className="hx-set__row-hint">{`Каждый день в ${dayTime}`}</span>
+            <span className="hx-set__row-hint">
+              {t('next.settings.models.everyDayAt', { time: dayTime })}
+            </span>
           </div>
           <div className="hx-set__rs-ctl">
             <span className="hx-set__rs-at">{t('next.settings.models.resetAt')}</span>
@@ -333,7 +336,9 @@ const ModelsHubSection = ({
           </span>
           <div className="hx-set__row-text">
             <span className="hx-set__row-label">{t('next.settings.models.resetWeek')}</span>
-            <span className="hx-set__row-hint">{`${WEEKDAYS[prefs.weekDay]} в ${prefs.weekTime}`}</span>
+            <span className="hx-set__row-hint">
+              {t('next.settings.models.weekdayAt', { day: weekdays()[prefs.weekDay], time: prefs.weekTime })}
+            </span>
           </div>
           <div className="hx-set__rs-ctl">
             <div
@@ -341,7 +346,7 @@ const ModelsHubSection = ({
               role="radiogroup"
               aria-label={t('next.settings.models.resetWeek')}
             >
-              {WEEKDAYS.map((day, idx) => (
+              {weekdays().map((day, idx) => (
                 <button
                   key={day}
                   type="button"
@@ -371,7 +376,9 @@ const ModelsHubSection = ({
           </span>
           <div className="hx-set__row-text">
             <span className="hx-set__row-label">{t('next.settings.models.resetMonth')}</span>
-            <span className="hx-set__row-hint">{`${prefs.monthDay}-го числа в ${prefs.monthTime}`}</span>
+            <span className="hx-set__row-hint">
+              {t('next.settings.models.monthDayAt', { day: prefs.monthDay, time: prefs.monthTime })}
+            </span>
           </div>
           <div className="hx-set__rs-ctl">
             <div className="hx-set__rs-stp">
@@ -426,7 +433,9 @@ const ModelsHubSection = ({
           </span>
           <div className="hx-set__row-text">
             <span className="hx-set__row-label">
-              {moreBgCount > 0 ? moreBgLabel(moreBgCount) : t('next.settings.section.smart')}
+              {moreBgCount > 0
+                ? plural(moreBgCount, 'next.settings.models.moreBg')
+                : t('next.settings.section.smart')}
             </span>
             <span className="hx-set__row-hint">{t('next.settings.models.moreBg')}</span>
           </div>

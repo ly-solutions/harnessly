@@ -1,5 +1,5 @@
 // «Открыть»: leads to the machine's runtime; the address comes from the hub when the button is pressed.
-import { createContext, useContext, useState } from 'react';
+import { createContext, useState } from 'react';
 
 import { OrgApiError, orgErrorText } from '../../../org/api/errors';
 import { useOrg } from '../../../org/context';
@@ -53,4 +53,3 @@ export const useOpenMachine = (): OpenMachine => {
 
 /** The screen's opener, for the rows of the lists. */
 export const OpenCtx = createContext<OpenMachine | null>(null);
-export const useRowOpen = () => useContext(OpenCtx);

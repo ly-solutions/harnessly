@@ -130,6 +130,14 @@ func (st *state) add(now time.Time, key string) {
 	st.Counts[""]++
 }
 
+// takeBack undoes an add of the same day.
+func (st *state) takeBack(now time.Time, key string) {
+	if st.Day == day(now) && st.Counts[key] > 0 {
+		st.Counts[key]--
+		st.Counts[""]--
+	}
+}
+
 type store struct{ dir string }
 
 func (s *store) file() string { return filepath.Join(s.dir, "rules.json") }

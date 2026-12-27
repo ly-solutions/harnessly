@@ -242,19 +242,6 @@ func TestCodexTranscriptTail(t *testing.T) {
 	}
 }
 
-func TestExhaustedResetFreshIgnoresOldSample(t *testing.T) {
-	now := float64(20_000)
-	data := Data{"ts": now - 60, "five_hour": Data{"used_percentage": float64(100), "resets_at": now + 800, "at": now - 600},
-		"seven_day": Data{"used_percentage": float64(100), "resets_at": now + 900}}
-	if got := ExhaustedResetFresh(data, now, 300); got != now+900 {
-		t.Fatalf("got %v, want the fresh weekly reset", got)
-	}
-	delete(data, "seven_day")
-	if got := ExhaustedResetFresh(data, now, 300); got != 0 {
-		t.Fatalf("old sample still blocked launch: %v", got)
-	}
-}
-
 func TestRefused(t *testing.T) {
 	now := float64(20_000)
 	cases := []struct {
@@ -277,5 +264,16 @@ func TestRefused(t *testing.T) {
 		if got := Refused(tc.data, now); got != tc.want {
 			t.Errorf("%s: Refused = %v, want %v", tc.name, got, tc.want)
 		}
+	}
+}
+
+func TestBackgroundReserveExpiresAtReset(t *testing.T) {
+	d := Data{"seven_day": map[string]any{"used_percentage": 79.0, "resets_at": 100.0, "at": 30.0}}
+	if !BackgroundReserved(d, 99) || BackgroundReserved(d, 100) {
+		t.Fatal("expired quota window")
+	}
+	d["five_hour"] = map[string]any{"used_percentage": 80.0, "resets_at": 200.0}
+	if !BackgroundReserved(d, 101) {
+		t.Fatal("active quota window")
 	}
 }

@@ -71,34 +71,37 @@ func pageEntry(raw json.RawMessage) json.RawMessage {
 
 // keepLonger is the entry to store: when it repeats the stored revision with less of its output (an event or a page
 // carries 4 KB), the stored output stays.
-func keepLonger(ctx context.Context, q store.Q, o Owner, conv, id string, rev int64, x obj, raw json.RawMessage) json.RawMessage {
+func keepLonger(ctx context.Context, q store.Q, o Owner, conv, id string, rev int64, x obj, raw json.RawMessage) (json.RawMessage, error) {
 	in, ok := outputOf(x)
 	if !ok || len(in.Text) < toolOutputMax-utf8.UTFMax {
-		return raw
+		return raw, nil
 	}
 	var haveRev int64
 	var body string
 	err := q.QueryRow(ctx, `SELECT rev, body FROM history_entries WHERE machine_id = ? AND conv_id = ? AND entry_id = ?`,
 		o.MachineID, conv, id).Scan(&haveRev, &body)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, err // do not replace a possibly longer output if the read failed
+	}
 	if err != nil || haveRev != rev {
-		return raw
+		return raw, nil
 	}
 	have, ok := object(json.RawMessage(body))
 	if !ok {
-		return raw
+		return raw, nil
 	}
 	if kept, ok := outputOf(have); !ok || len(kept.Text) <= len(in.Text) {
-		return raw
+		return raw, nil
 	}
 	x["output"] = have["output"]
 	b, err := json.Marshal(x)
 	if err != nil {
-		return raw
+		return raw, nil
 	}
 	if sameJSON(json.RawMessage(body), b) {
-		return json.RawMessage(body) // as it is stored, so that the entry sent again writes nothing
+		return json.RawMessage(body), nil // as it is stored, so that the entry sent again writes nothing
 	}
-	return b
+	return b, nil
 }
 
 // EntryOutput is the whole output of one tool entry of the person's chat, as `GET …/entries/<id>/output` gives it.

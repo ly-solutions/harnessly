@@ -10,11 +10,6 @@ export interface ISize {
   height: number;
 }
 
-export interface IPoint {
-  x: number;
-  y: number;
-}
-
 export const DEVICE_FRAME = { none: 'none', notch: 'notch', island: 'island', punch: 'punch' } as const;
 export type TDeviceFrame = (typeof DEVICE_FRAME)[keyof typeof DEVICE_FRAME];
 
@@ -23,12 +18,6 @@ export type TDevicePlatform = (typeof DEVICE_PLATFORM)[keyof typeof DEVICE_PLATF
 
 export const PREVIEW_BROWSER = { none: 'none', safari: 'safari', chrome: 'chrome' } as const;
 export type TPreviewBrowserId = (typeof PREVIEW_BROWSER)[keyof typeof PREVIEW_BROWSER];
-
-export const PREVIEW_BROWSER_LABELS = {
-  none: t('lib.hlPreviewDevices.noBrowserBars'),
-  safari: 'Safari iOS',
-  chrome: 'Chrome Android',
-} satisfies Record<TPreviewBrowserId, string>;
 
 export interface IDeviceSpec {
   id: string;
@@ -151,66 +140,3 @@ export const PREVIEW_DEVICES = [
 
 export type TPreviewDevice = (typeof PREVIEW_DEVICES)[number];
 export type TPreviewDeviceId = TPreviewDevice['id'];
-
-export const deviceById = (id: TPreviewDeviceId): TPreviewDevice =>
-  PREVIEW_DEVICES.find((device) => device.id === id) ?? PREVIEW_DEVICES[0];
-
-/** Safari with the address bar at the bottom: a 56 address pill over a 44 toolbar, above the home indicator area. */
-export const SAFARI_BOTTOM_BAR = 100;
-/** Chrome Android: the toolbar under the status bar. */
-export const CHROME_TOP_BAR = 56;
-
-/** The browser a device shows: the person's choice when the device supports it, the device's own browser otherwise. */
-export const browserFor = (device: IDeviceSpec, chosen?: TPreviewBrowserId): TPreviewBrowserId =>
-  chosen && device.browsers.includes(chosen) ? chosen : device.browsers[0];
-
-export interface IDeviceLayout {
-  /** Outer size of the body with the bezel. */
-  body: ISize;
-  screen: ISize;
-  viewport: ISize;
-  /** Where the page frame starts inside the screen; the viewport spans the full width. */
-  viewportTop: number;
-  /** Chrome above and below the viewport, within the screen. */
-  topBar: number;
-  bottomBar: number;
-}
-
-/**
- * The page's visible viewport on a device. Without browser chrome the page runs the whole screen and the status bar and
- * the home indicator draw over it. Safari leaves the status bar and its bottom bar; Chrome leaves the status bar, its
- * toolbar and the gesture bar.
- */
-export const deviceLayout = (device: IDeviceSpec, browser: TPreviewBrowserId): IDeviceLayout | null => {
-  const { screen } = device;
-  if (!screen) return null;
-  let topBar = 0;
-  let bottomBar = 0;
-  if (browser === PREVIEW_BROWSER.safari) {
-    topBar = device.statusBar;
-    bottomBar = SAFARI_BOTTOM_BAR + device.homeInset;
-  } else if (browser === PREVIEW_BROWSER.chrome) {
-    topBar = device.statusBar + CHROME_TOP_BAR;
-    bottomBar = device.homeInset;
-  }
-  return {
-    body: { width: screen.width + device.bezel * 2, height: screen.height + device.bezel * 2 },
-    screen,
-    viewport: { width: screen.width, height: screen.height - topBar - bottomBar },
-    viewportTop: topBar,
-    topBar,
-    bottomBar,
-  };
-};
-
-/** Where the page frame's top-left corner sits inside the device body: the origin for picks reported in page pixels. */
-export const viewportOrigin = (device: IDeviceSpec, layout: IDeviceLayout): IPoint => ({
-  x: device.bezel,
-  y: device.bezel + layout.viewportTop,
-});
-
-/** Scale and on-screen size of a device in the stage. An unmeasured stage (0×0) gets a tiny positive scale, not 0. */
-export const fitDevice = (device: ISize, stage: ISize): ISize & { scale: number } => {
-  const scale = Math.max(0.05, Math.min(1, stage.width / device.width, stage.height / device.height));
-  return { scale, width: Math.floor(device.width * scale), height: Math.floor(device.height * scale) };
-};

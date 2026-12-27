@@ -33,7 +33,6 @@ type fakeKeeper struct {
 	calls    []call
 	applied  bool
 	cliState string
-	recover  func(string) (bool, string)
 	sources  []status.AgentSource
 }
 
@@ -57,11 +56,9 @@ func (k *fakeKeeper) ApplyHookMeta(p, s string, meta status.HookMeta) (string, s
 	return "tab-1", k.cliState, k.applied
 }
 
-func (k *fakeKeeper) MarkAgentLaunch(tabID string, reset bool)   { k.note("launch", tabID, reset) }
-func (k *fakeKeeper) MarkAgentGone(tabID string, endLaunch bool) { k.note("gone", tabID, endLaunch) }
-func (k *fakeKeeper) RecoverUnknown(tabID string) (bool, string) { return k.recover(tabID) }
-func (k *fakeKeeper) Poll()                                      { k.note("poll") }
-func (k *fakeKeeper) SynthesizeEvent(session, event string)      { k.note("synth", session, event) }
+func (k *fakeKeeper) MarkAgentLaunch(tabID string, reset bool) { k.note("launch", tabID, reset) }
+func (k *fakeKeeper) Poll()                                    { k.note("poll") }
+func (k *fakeKeeper) SynthesizeEvent(session, event string)    { k.note("synth", session, event) }
 
 func (k *fakeKeeper) AgentSources() []status.AgentSource {
 	k.mu.Lock()
@@ -160,10 +157,6 @@ func (p *fakePanes) SendResumeLine(n, line string) error {
 	return nil
 }
 
-type fakeTabs map[string]FoundTab
-
-func (f fakeTabs) FindTab(id string) (FoundTab, bool) { t, ok := f[id]; return t, ok }
-
 type fakeVisibility struct{ marks []string }
 
 func (v *fakeVisibility) MarkVisible(id string) { v.marks = append(v.marks, "+"+id) }
@@ -179,18 +172,22 @@ type rig struct {
 	keeper  *fakeKeeper
 	sink    *fakeSink
 	panes   *fakePanes
+	tabs    map[string]FoundTab
 	vis     *fakeVisibility
 	running map[int]bool
 	srv     *httptest.Server
 	mu      sync.Mutex
-	mirror  []string
 }
 
 func newRig(t *testing.T) *rig {
 	r := &rig{t: t, keeper: &fakeKeeper{applied: true, cliState: "inactive"}, sink: &fakeSink{}, vis: &fakeVisibility{},
 		panes: &fakePanes{sessions: map[string]int{}, safe: true}, running: map[int]bool{}}
-	r.keeper.recover = func(string) (bool, string) { return false, "no-entry" }
 	sid := "11111111-2222-4333-8444-555555555555"
+	r.tabs = map[string]FoundTab{
+		"tab-1":  {WorkspaceID: "ws", Directories: []string{"/w"}, Tab: tab("tab-1", "s1", agents.ClaudePanel, &sid)},
+		"tab-2":  {WorkspaceID: "ws", Directories: []string{"/w"}, Tab: tab("tab-2", "s2", agents.ClaudePanel, nil)},
+		"tab-3":  {WorkspaceID: "ws", Directories: []string{"/w1", "/w2"}, Cwd: "", Tab: tab("tab-3", "s3", agents.ClaudePanel, &sid)},
+		"tab-sh": {WorkspaceID: "ws", Tab: tab("tab-sh", "s4", "terminal", nil)}}
 	r.cfg = &Config{
 		Keeper:  r.keeper,
 		TokenOK: func(req *http.Request) bool { return req.Header.Get("x-app-token") == token },
@@ -202,12 +199,7 @@ func newRig(t *testing.T) *rig {
 		},
 		Access:        func() Access { return ParseAccess("localhost") },
 		CodexSessions: r.sink,
-		Tabs: fakeTabs{
-			"tab-1":  {WorkspaceID: "ws", Directories: []string{"/w"}, Tab: tab("tab-1", "s1", agents.ClaudePanel, &sid)},
-			"tab-2":  {WorkspaceID: "ws", Directories: []string{"/w"}, Tab: tab("tab-2", "s2", agents.ClaudePanel, nil)},
-			"tab-3":  {WorkspaceID: "ws", Directories: []string{"/w1", "/w2"}, Cwd: "", Tab: tab("tab-3", "s3", agents.ClaudePanel, &sid)},
-			"tab-sh": {WorkspaceID: "ws", Tab: tab("tab-sh", "s4", "terminal", nil)},
-		},
+
 		Panes: r.panes,
 		Agents: map[string]Agent{agents.Claude: {
 			ReadSessionID: func(t agents.TabAgent) string {
@@ -234,12 +226,9 @@ func newRig(t *testing.T) *rig {
 			}
 			return "", false
 		},
-		LaunchOf:           func(session string) *agents.Launch { m := "opus"; return &agents.Launch{Model: &m} },
-		KillTree:           func(pid int) int { return 3 },
-		Visibility:         r.vis,
-		MirrorVisibility:   func(id string, v bool) { r.mu.Lock(); defer r.mu.Unlock(); r.mirror = append(r.mirror, id) },
-		SessionProcessPath: "/api/app/session-process",
-		Timings:            Timings{ShellReady: time.Millisecond, ShellSettle: 30 * time.Millisecond, ShellPoll: 2 * time.Millisecond, BackstopPoll: 2 * time.Millisecond, BackstopWait: 20 * time.Millisecond, BackstopGrace: 5 * time.Millisecond},
+		LaunchOf:   func(session string) *agents.Launch { m := "opus"; return &agents.Launch{Model: &m} },
+		Visibility: r.vis,
+		Timings:    Timings{ShellReady: time.Millisecond, ShellSettle: 30 * time.Millisecond, ShellPoll: 2 * time.Millisecond, BackstopPoll: 2 * time.Millisecond, BackstopWait: 20 * time.Millisecond, BackstopGrace: 5 * time.Millisecond},
 	}
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "state-mode.json"), []byte(`{"goSlices":["core"]}`), 0o600); err != nil {
@@ -421,32 +410,7 @@ func TestCodexHook(t *testing.T) {
 	}
 }
 
-// --- agent-launch, recover-unknown, visibility
-
-func TestAgentLaunch(t *testing.T) {
-	r := newRig(t)
-	expect(t, r.do("POST", "/api/status/agent-launch", "application/json", `{"tabId":"t"}`, false), 401, `{"error":"Unauthorized"}`)
-	expect(t, r.do("GET", "/api/status/agent-launch", "", "", true), 405, `{"error":"Method not allowed"}`)
-	expect(t, r.post("/api/status/agent-launch", `{}`), 400, `{"error":"tabId is required"}`)
-	expect(t, r.post("/api/status/agent-launch", `{"tabId":"tab-1"}`), 204, "")
-	expect(t, r.post("/api/status/agent-launch", `{"tabId":"tab-1","resetAgentSession":true}`), 204, "")
-	expect(t, r.post("/api/status/agent-launch", `{"tabId":"tab-1","resetAgentSession":"yes"}`), 204, "")
-	expect(t, r.post("/api/status/agent-launch", `{"tabId":7}`), 204, "")
-	l := r.keeper.named("launch")
-	if len(l) != 3 || l[0].args[1] != false || l[1].args[1] != true || l[2].args[1] != false {
-		t.Fatalf("%+v", l)
-	}
-}
-
-func TestRecoverUnknown(t *testing.T) {
-	r := newRig(t)
-	expect(t, r.post("/api/tmux/recover-unknown", `{"tabId":1}`), 400, `{"error":"tabId required"}`)
-	expect(t, r.post("/api/tmux/recover-unknown", `{"tabId":"t"}`), 200, `{"recovered":false,"reason":"no-entry"}`)
-	r.keeper.recover = func(string) (bool, string) { return true, "" }
-	expect(t, r.post("/api/tmux/recover-unknown", `{"tabId":"t"}`), 200, `{"recovered":true}`)
-	r.keeper.recover = func(string) (bool, string) { panic("tmux") }
-	expect(t, r.post("/api/tmux/recover-unknown", `{"tabId":"t"}`), 500, `{"error":"recover-unknown failed"}`)
-}
+// --- visibility
 
 func TestVisibility(t *testing.T) {
 	r := newRig(t)
@@ -457,47 +421,33 @@ func TestVisibility(t *testing.T) {
 	if !slices.Equal(r.vis.marks, []string{"+d1", "-d1"}) {
 		t.Fatal(r.vis.marks)
 	}
-	deadline := time.Now().Add(time.Second)
-	for {
-		r.mu.Lock()
-		n := len(r.mirror)
-		r.mu.Unlock()
-		if n == 2 || time.Now().After(deadline) {
-			if n != 2 {
-				t.Fatalf("mirrored %d", n)
-			}
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
+}
+
+// --- resume
+
+// resume brings the agent of a tab back; the tab is one of the rig's.
+func (r *rig) resume(id string) (string, error) {
+	r.t.Helper()
+	found, ok := r.tabs[id]
+	if !ok {
+		r.t.Fatalf("no tab %s", id)
+	}
+	return r.cfg.Resume(found)
+}
+
+func (r *rig) resumes(id, want string) {
+	r.t.Helper()
+	if got, err := r.resume(id); err != nil || got != want {
+		r.t.Fatalf("resume %s: %q %v, want %q", id, got, err, want)
 	}
 }
 
-// --- session-process
-
-func TestSessionProcessAnswers(t *testing.T) {
+func TestResume(t *testing.T) {
 	r := newRig(t)
-	got := r.do("GET", "/api/app/session-process", "", "", true)
-	if got.code != 405 || got.body != "" || got.header.Get("Allow") != "POST" {
-		t.Fatalf("%+v", got)
-	}
-	expect(t, r.do("POST", "/api/app/session-process", "application/json", `{}`, false), 401, `{"error":"Unauthorized"}`)
-	expect(t, r.post("/api/app/session-process", `{"tabId":"tab-1","action":"stop"}`), 400, `{"error":"Нужны tabId и action"}`)
-	expect(t, r.post("/api/app/session-process", `{"tabId":"nope","action":"kill"}`), 404, `{"error":"Разговор не найден"}`)
-	// No tmux session: nothing to kill, nothing marked.
-	expect(t, r.post("/api/app/session-process", `{"tabId":"tab-1","action":"kill"}`), 200, `{"killed":0}`)
-	r.panes.sessions["s1"] = 100
-	expect(t, r.post("/api/app/session-process", `{"tabId":"tab-1","action":"kill"}`), 200, `{"killed":3}`)
-	if g := r.keeper.named("gone"); len(g) != 1 || g[0].args[0] != "tab-1" || g[0].args[1] != true {
-		t.Fatalf("%+v", g)
-	}
-}
-
-func TestSessionProcessResume(t *testing.T) {
-	r := newRig(t)
-	expect(t, r.post("/api/app/session-process", `{"tabId":"tab-sh","action":"resume"}`), 409, `{"error":"У разговора нет сессии, которую можно поднять"}`)
+	r.resumes("tab-sh", "no-session")
 	// The machine rebooted: the session is made again in the tab's folder (the workspace's first without one).
 	r.keeper.sources = []status.AgentSource{{TabID: "tab-3", CliState: "inactive", EventSeq: 4}}
-	expect(t, r.post("/api/app/session-process", `{"tabId":"tab-3","action":"resume"}`), 200, `{"result":"resumed"}`)
+	r.resumes("tab-3", "resumed")
 	if !slices.Equal(r.panes.created, []string{"s3@/w1"}) || !slices.Equal(r.panes.sent, []string{"s3: claude --resume 11111111-2222-4333-8444-555555555555 --model 'opus' # ws"}) {
 		t.Fatalf("%v %v", r.panes.created, r.panes.sent)
 	}
@@ -512,27 +462,27 @@ func TestSessionProcessResume(t *testing.T) {
 		t.Fatalf("%+v", s)
 	}
 	// Already running.
-	expect(t, r.post("/api/app/session-process", `{"tabId":"tab-3","action":"resume"}`), 200, `{"result":"running"}`)
+	r.resumes("tab-3", "running")
 	// A tab that lost its id recovers it; a busy terminal refuses.
 	r.panes.sessions["s2"] = 7
 	r.panes.safe = false
-	expect(t, r.post("/api/app/session-process", `{"tabId":"tab-2","action":"resume"}`), 409, `{"error":"Во вкладке занят терминал — сначала освободите его"}`)
+	r.resumes("tab-2", "busy-shell")
 	r.panes.safe = true
 	// A terminal busy only for a moment (a shell still starting, GitHub #52) is waited for, not refused.
 	r.panes.mu.Lock()
 	r.panes.busyFor = 3
 	r.panes.mu.Unlock()
-	expect(t, r.post("/api/app/session-process", `{"tabId":"tab-2","action":"resume"}`), 200, `{"result":"resumed"}`)
+	r.resumes("tab-2", "resumed")
 	if last := r.panes.sent[len(r.panes.sent)-1]; !strings.Contains(last, "22222222-2222-4222-8222-222222222222") {
 		t.Fatal(last)
 	}
 }
 
-func TestSessionProcessBackstopStaysQuietAfterAHook(t *testing.T) {
+func TestResumeBackstopStaysQuietAfterAHook(t *testing.T) {
 	r := newRig(t)
 	r.panes.sessions["s1"] = 5
 	r.keeper.sources = []status.AgentSource{{TabID: "tab-1", CliState: "inactive", EventSeq: 1}}
-	expect(t, r.post("/api/app/session-process", `{"tabId":"tab-1","action":"resume"}`), 200, `{"result":"resumed"}`)
+	r.resumes("tab-1", "resumed")
 	r.keeper.mu.Lock()
 	r.keeper.sources = []status.AgentSource{{TabID: "tab-1", CliState: "idle", EventSeq: 2}}
 	r.keeper.mu.Unlock()
@@ -542,19 +492,17 @@ func TestSessionProcessBackstopStaysQuietAfterAHook(t *testing.T) {
 	}
 }
 
-func TestSessionProcessErrors(t *testing.T) {
+func TestResumeErrors(t *testing.T) {
 	r := newRig(t)
 	bad := "not-a-uuid"
-	r.cfg.Tabs.(fakeTabs)["tab-bad"] = FoundTab{WorkspaceID: "ws", Tab: tab("tab-bad", "s9", agents.ClaudePanel, &bad)}
+	r.tabs["tab-bad"] = FoundTab{WorkspaceID: "ws", Tab: tab("tab-bad", "s9", agents.ClaudePanel, &bad)}
 	r.panes.sessions["s9"] = 9
-	got := r.post("/api/app/session-process", `{"tabId":"tab-bad","action":"resume"}`)
-	if got.code != 500 || got.body != "Internal Server Error" || got.header.Get("Content-Type") != "text/plain" {
-		t.Fatalf("%+v", got)
+	if _, err := r.resume("tab-bad"); !errors.Is(err, ErrResumeLine) {
+		t.Fatal(err)
 	}
 	r.panes.createE = errors.New("tmux")
-	got = r.post("/api/app/session-process", `{"tabId":"tab-1","action":"resume"}`)
-	if got.code != 500 {
-		t.Fatalf("%+v", got)
+	if _, err := r.resume("tab-1"); err == nil || errors.Is(err, ErrResumeLine) {
+		t.Fatal(err)
 	}
 }
 
@@ -568,7 +516,7 @@ func TestRoutesOnlyWithTheSlice(t *testing.T) {
 		req := httptest.NewRequest("POST", "/api/status/hook", nil)
 		paths["hook"] = paths["hook"] || rt.Match(req)
 	}
-	if len(c) != 4 || !paths["hook"] {
+	if len(c) != 2 || !paths["hook"] {
 		t.Fatalf("%d routes", len(c))
 	}
 }

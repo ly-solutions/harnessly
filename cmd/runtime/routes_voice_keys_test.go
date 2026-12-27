@@ -85,6 +85,44 @@ func TestVoiceKeyIsMaskedByTheRuntimesStore(t *testing.T) {
 	}
 }
 
+func TestGeminiLiveKeyIsPrivateAndSeparateFromDictation(t *testing.T) {
+	dir := t.TempDir()
+	d := deps{DataDir: dir, Home: t.TempDir(), SessionOK: func(r *http.Request) bool { return r.Header.Get("X-Test") == "in" }}
+	t.Setenv("CODEX_HOME", d.Home)
+	t.Setenv("RUNTIME_VOICE_SUBSCRIPTION", "")
+	key := strings.Repeat("m", 28) + "GEM1"
+	keys := voiceKeysRoutes(d, nil)[0].Handler
+	live := voiceLiveRoutes(d)[0].Handler
+	check := func(h http.Handler, method, path, body string, status int, match string) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest(method, platformAPI+"/voice/"+path, strings.NewReader(body))
+		if status != http.StatusUnauthorized {
+			r.Header.Set("X-Test", "in")
+		}
+		h.ServeHTTP(w, r)
+		if w.Code != status || !strings.Contains(w.Body.String(), match) || strings.Contains(w.Body.String(), key) {
+			t.Fatalf("unexpected status, payload or exposed key for %s %s (%d)", method, path, w.Code)
+		}
+	}
+	body := `{"key":"` + key + `"}`
+	check(keys, "PUT", "keys/gemini", body, http.StatusUnauthorized, "")
+	check(live, "PUT", "live/settings", `{"provider":"gemini"}`, http.StatusOK, `"ready":false`)
+	check(keys, "PUT", "keys/gemini", body, http.StatusOK, "…GEM1")
+	check(live, "GET", "live", "", http.StatusOK, `"route":"gemini"`)
+	if info, err := os.Stat(filepath.Join(dir, "providers", "gemini.key")); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatal("Gemini key must be stored privately")
+	}
+	if strings.Contains(string(voiceStore(dir).Redact([]byte(key))), key) {
+		t.Fatal("Gemini key is not masked")
+	}
+	if _, _, err := voiceCredentials(dir)("gemini"); err == nil {
+		t.Fatal("live key made available to dictation")
+	}
+	check(keys, "DELETE", "keys/gemini", "", http.StatusOK, `"gemini":{"configured":false`)
+	check(live, "GET", "live", "", http.StatusOK, `"ready":false`)
+}
+
 // The ChatGPT plan's model runs on the Codex CLI's sign-in by a plan, and on no other.
 func TestVoiceChatGPTLogin(t *testing.T) {
 	home, data := t.TempDir(), t.TempDir()

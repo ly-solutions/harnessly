@@ -2,8 +2,9 @@ package hlcli
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/ly-solutions/harnessly/internal/design"
@@ -54,12 +55,7 @@ func (c *cli) designDeck(args []string) error {
 		picked = " (picked by the person)"
 	}
 	c.out("Theme %s, font %s%s. Themes: %s\n", out.Theme, out.Font, picked, strings.Join(out.Themes, ", "))
-	keys := make([]string, 0, len(out.Vars))
-	for k := range out.Vars {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
+	for _, k := range slices.Sorted(maps.Keys(out.Vars)) {
 		c.out("  %s\t%s\n", k, out.Vars[k])
 	}
 	return nil

@@ -109,25 +109,14 @@ func TestCorePromptRoutes(t *testing.T) {
 	}
 	waitFor("cat", func() bool { return tm.PaneCurrentCommand(session) == "cat" })
 
-	a := call("POST", platformAPI+"/prompt-text", `{"tabId":"`+tabID+`","text":"hello from the route","messageId":"m-1"}`, asPerson...)
-	if a.status != 200 || !strings.Contains(a.body, `"via":"paste"`) || a.header.Get("ETag") == "" {
-		t.Fatalf("prompt-text: %+v", a)
+	if err := c.promptService().SubmitText(session, "hello from the runtime"); err != nil {
+		t.Fatal(err)
 	}
-	waitFor("the typed prompt", func() bool { s, _ := tm.Capture(session); return strings.Contains(s, "hello from the route") })
-	if a := call("POST", "/agents"+platformAPI+"/prompt-text", `{"tabId":"`+tabID+`","text":"hello from the route","messageId":"m-1"}`, asPerson...); a.status != 200 ||
-		!strings.Contains(a.body, `"via":"duplicate"`) {
-		t.Fatalf("the same message id again: %+v", a)
-	}
+	waitFor("the typed prompt", func() bool { s, _ := tm.Capture(session); return strings.Contains(s, "hello from the runtime") })
 
 	// Refusals, in the previous runtime's order and shapes.
-	if a := call("POST", platformAPI+"/prompt-text", `{"tabId":"x","text":"y"}`, "Content-Type", "application/json"); a.status != 401 || a.body != `{"error":"Unauthorized"}` {
+	if a := call("POST", platformAPI+"/switch-model", `{"session":"x","model":"y"}`, "Content-Type", "application/json"); a.status != 401 || a.body != `{"error":"Unauthorized"}` {
 		t.Errorf("no session, no token: %+v", a)
-	}
-	if a := call("POST", platformAPI+"/prompt-text", `{"tabId":"x","text":"y"}`, asToken...); a.status != 403 || a.body != "" {
-		t.Errorf("a token is no person: %+v", a)
-	}
-	if a := call("GET", platformAPI+"/prompt-queue", "", asPerson...); a.status != 405 || a.body != "" || a.header.Get("Allow") != "" {
-		t.Errorf("composer 405: %+v", a)
 	}
 	if a := call("POST", platformAPI+"/switch-model", `{}`, asToken...); a.status != 403 || a.body != `{"error":"Forbidden"}` || a.header.Get("Cache-Control") != "" {
 		t.Errorf("switch-model 403: %+v", a)
@@ -135,63 +124,25 @@ func TestCorePromptRoutes(t *testing.T) {
 	if a := call("GET", platformAPI+"/switch-model", "", asPerson...); a.status != 405 || a.header.Get("Allow") != "POST" || a.header.Get("Cache-Control") != "no-store" {
 		t.Errorf("switch-model 405: %+v", a)
 	}
-	if a := call("POST", platformAPI+"/commands/run", `{}`, "Cookie", "session-token=ok", "Content-Type", "text/plain"); a.status != 415 || a.body != `{"error":"Нужен JSON"}` {
-		t.Errorf("commands/run 415: %+v", a)
-	}
-	if a := call("POST", platformAPI+"/prompt-text", `{"tabId":`, asPerson...); a.status != 400 || a.body != "Invalid JSON" {
+	if a := call("POST", platformAPI+"/switch-model", `{"tabId":`, asPerson...); a.status != 400 || a.body != "Invalid JSON" {
 		t.Errorf("broken JSON: %+v", a)
 	}
 	big := `{"tabId":"` + strings.Repeat("x", promptBodyLimit) + `"}`
-	if a := call("POST", platformAPI+"/prompt-text", big, asPerson...); a.status != 413 || a.body != "Body exceeded 1mb limit" {
+	if a := call("POST", platformAPI+"/switch-model", big, asPerson...); a.status != 413 || a.body != "Body exceeded 1mb limit" {
 		t.Errorf("too big: %d %.60s", a.status, a.body)
 	}
 
-	// The raw tmux routes take the cli-token too, and only the runtime's own sessions.
-	if a := call("GET", "/api/tmux/capture?session="+session, "", asToken...); a.status != 200 || !strings.Contains(a.body, "hello from the route") {
-		t.Errorf("capture: %+v", a)
-	}
-	if a := call("GET", "/api/tmux/capture?session=someone-else", "", asToken...); a.status != 404 {
-		t.Errorf("a foreign session: %+v", a)
-	}
-	if a := call("POST", "/api/tmux/capture", "{}", asToken...); a.status != 405 || a.header.Get("Allow") != "GET" {
-		t.Errorf("capture 405: %+v", a)
-	}
-
-	// A queued message for this terminal tab stays queued (no agent to take it) and the pages hear of it.
-	if a := call("POST", platformAPI+"/prompt-queue", `{"tabId":"`+tabID+`","action":"add","text":"later"}`, asPerson...); a.status != 200 || !strings.Contains(a.body, `"delivery":"queued"`) {
-		t.Fatalf("queue add: %+v", a)
-	}
-	if q := c.promptService().Queue().List(tabID); len(q) != 1 {
-		t.Fatalf("queue %v", q)
-	}
-	// Stop: Escape once, and the tab settles.
-	if a := call("POST", platformAPI+"/interrupt", `{"tabId":"`+tabID+`"}`, asPerson...); a.status != 204 || a.body != "" {
-		t.Errorf("interrupt: %+v", a)
-	}
 	// Closing the tab drops its queue.
+	if _, err := c.promptService().Queue().Add(tabID, "later", nil); err != nil {
+		t.Fatal(err)
+	}
 	c.manager().RemoveTab(tabID)
 	if q := c.promptService().Queue().All(); len(q) != 0 {
 		t.Errorf("a closed tab keeps its queue: %v", q)
 	}
 
 	c.stop()
-	if a := call("POST", platformAPI+"/prompt-text", `{"tabId":"x","text":"y"}`, asPerson...); a.status != 503 {
+	if a := call("POST", platformAPI+"/switch-model", `{"tabId":"x","text":"y"}`, asPerson...); a.status != 503 {
 		t.Errorf("a stopped core: %+v", a)
-	}
-}
-
-func TestIsUploadImage(t *testing.T) {
-	for p, want := range map[string]bool{
-		"/data/uploads/ws/tab/a.png":  true,
-		"/data/uploads/ws/tab/a.JPEG": true,
-		"/data/uploads/ws/tab/a.pdf":  false,
-		"/data/uploads":               false,
-		"/data/uploads/../etc/x.png":  false,
-		"/data/uploadsx/a.png":        false,
-		"/data/uploads/a.png\x00.txt": false,
-	} {
-		if got := isUploadImage("/data/uploads", p); got != want {
-			t.Errorf("%q: %v", p, got)
-		}
 	}
 }

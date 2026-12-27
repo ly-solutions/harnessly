@@ -27,17 +27,12 @@ export interface MeLimits {
   /** When the server last counted; null until it has counted anything. */
   measuredUntil: string | null;
   limits: MeLimit[];
-  /** «Попросить больше» needs a request the hub's endpoint takes (amount, reason, scope); the page hides it for now. */
-  askTo: { name: string } | null;
-  pendingRequest: { at: string } | null;
 }
 
 export interface MeUsage {
   currency: HubCurrency;
   days: { day: string; cost: number }[];
   byModel: { model: string; cost: number }[];
-  /** A guess at the month's end at the current pace; the hub does not give one. */
-  forecast: number | null;
 }
 
 export interface MeSession {

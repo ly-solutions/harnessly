@@ -21,8 +21,8 @@ import { ensureFeed, feedStore } from '@/next/stores/conversation';
 const M = 'm-1' as MachineId;
 const C = 'tab-35' as ConvId;
 const CH = `conv:${C}` as const;
-const copy = (turns: unknown[]) =>
-  page.getPage.mockResolvedValue({ ok: true, value: { turns, entries: [], beforeTurnId: null } });
+const copy = (turns: unknown[], machineId = M) =>
+  page.getPage.mockResolvedValue({ ok: true, value: { machineId, turns, entries: [], beforeTurnId: null } });
 
 describe('the cluster copy of an open chat', () => {
   beforeEach(() => {
@@ -51,6 +51,17 @@ describe('the cluster copy of an open chat', () => {
     await Promise.resolve();
     expect(feedStore.get(C)?.rows).toHaveLength(1);
     expect(resumeOf(M, CH).cursor).not.toBeNull();
+  });
+
+  it('ignores a copy that belongs to a different machine', async () => {
+    ensureFeed(C, M);
+    noteCursor(M, CH, { epoch: 'e', seq: 9 });
+    copy([{ id: 'turn-1', conversationId: C, entryIds: [], startedAt: 1 }], 'm-2');
+    renderHook(() => useCentralFeed(M, C));
+    await waitFor(() => expect(page.getPage).toHaveBeenCalled());
+    await Promise.resolve();
+    expect(feedStore.get(C)?.loaded).toBe(false);
+    expect(resumeOf(M, CH).cursor?.seq).toBe(9);
   });
 
   it('forgets the machine cursor once the copy replaces the feed', async () => {

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/url"
 	"regexp"
 	"slices"
@@ -58,11 +59,7 @@ func apiPolls(srv Server) map[string]pollingAPI {
 // APIPollTools describes the documented GET operations used by connection scouting.
 func APIPollTools(srv Server) []ToolSpec {
 	ops := apiPolls(srv)
-	names := make([]string, 0, len(ops))
-	for name := range ops {
-		names = append(names, name)
-	}
-	slices.Sort(names)
+	names := slices.Sorted(maps.Keys(ops))
 	readOnly := true
 	tools := make([]ToolSpec, 0, len(names))
 	for _, name := range names {

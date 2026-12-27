@@ -26,6 +26,7 @@ import { useNotifications } from './notifications';
 import { navOf } from './nav';
 import { Btn, Icon, initial, LayerCtx, usePop } from './ui';
 import { withBase } from '../lib/base';
+import { t } from '../lib/i18n';
 import { canOpen } from './screens/machines/calc';
 import { useMachineAttention } from './screens/machines/use-machines';
 import { useHxTheme } from './theme';
@@ -580,7 +581,10 @@ export const HxShell = ({ children }: { children: ReactNode }) => {
       <SideCtx.Provider value={setSide}>
         <div className="hx-root hb hd-host" data-hx-theme={theme} data-live={live ? '1' : undefined}>
           <div className="hx-app hd-app" data-side-m={side ? 'open' : ''}>
-            <DesktopWorkspaceSwitch />
+            <DesktopWorkspaceSwitch
+              label={(name) => t('desktop.workspaces', { name })}
+              failed={t('desktop.workspacesFailed')}
+            />
             <aside className="hx-sidebar hd-side">
               <div className="hx-brand">
                 <span className="hx-brand__mark hx-brand__mark--logo">

@@ -1,6 +1,6 @@
 import { t } from '@/lib/i18n';
 import { useEffect, type KeyboardEvent } from 'react';
-import { ChevronLeft, ChevronRight, Download, FileText, Music, Play } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Download } from 'lucide-react';
 import ZoomableImage from '@/components/agents/inspector/zoomable-image';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import type { TAttachmentKind } from '@/lib/attachment-media';
@@ -11,12 +11,6 @@ export interface IAttachmentView {
   url: string;
   name: string;
 }
-
-export const AttachmentIcon = ({ kind }: { kind: TAttachmentKind }) => {
-  if (kind === 'video') return <Play aria-hidden="true" />;
-  if (kind === 'audio') return <Music aria-hidden="true" />;
-  return <FileText aria-hidden="true" />;
-};
 
 const AttachmentBody = ({
   item,

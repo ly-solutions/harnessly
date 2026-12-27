@@ -180,6 +180,9 @@ const Screen = () => {
       .map((it) => ({ item: it, layerName: lm.short }));
   });
 
+  // The groups a person switches for themselves (docs/hub/environment.md, «Groups»).
+  const optional = chain.flatMap((l) => (l.groups ?? []).filter((g) => !g.required));
+
   const openAddForCat = () => {
     openSheet({ mode: 'add', step: 'home' });
   };
@@ -221,6 +224,15 @@ const Screen = () => {
         </div>
         <div className="v2-erow__meta" onClick={(e) => e.stopPropagation()}>
           <span className={`pill ${st.cls}`}>{st.label}</span>
+          {member && data.own.items.has(it.itemId) && (
+            <button
+              type="button"
+              className="v2-rbtn"
+              onClick={() => void actions.ownRemove(it.itemId, it.name, space)}
+            >
+              Убрать
+            </button>
+          )}
           {!member && (
             <button type="button" className="v2-rbtn" onClick={openItem}>
               {inherited ? 'Открыть' : 'Настроить'}
@@ -326,6 +338,36 @@ const Screen = () => {
           </div>
           <div className="v2-list">
             {inheritedEntries.map(({ item, layerName }) => renderRow(item, true, layerName))}
+          </div>
+        </div>
+      )}
+
+      {member && optional.length > 0 && (
+        <div className="t-card viz-card dash-tile hd-card flat" style={{ marginBottom: 14 }}>
+          <div className="ch">
+            <h3>По желанию</h3>
+          </div>
+          <div className="v2-list">
+            {optional.map((g) => (
+              <div key={g.id} className="v2-erow">
+                <div className="v2-erow__main">
+                  <span className="nm">{g.name}</span>
+                  {g.hint && <div className="mut sm">{g.hint}</div>}
+                </div>
+                <div className="v2-erow__meta">
+                  <button
+                    type="button"
+                    className="hx-switch"
+                    role="switch"
+                    aria-checked={g.defaultOn}
+                    aria-label={`Группа «${g.name}»`}
+                    onClick={() => void actions.mineGroup(g.id, g.name, !g.defaultOn, space)}
+                  >
+                    <i />
+                  </button>
+                </div>
+              </div>
+            ))}
           </div>
         </div>
       )}

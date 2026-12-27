@@ -3,7 +3,7 @@
 // browser's, kept in the person's settings (synced-prefs.ts). The key is the one Legacy's pane keeps the same switch
 // under, so both interfaces of a browser agree: '0' is off, absent is everything on, and a JSON record of the kinds is
 // on with some kinds off (Legacy reads anything but '0' as on).
-import { notePrefWrite } from '@/next/core/pref-write';
+import { followStorage, notePrefWrite } from '@/next/core/pref-write';
 import { useSyncExternalStore } from 'react';
 import { PANE_AUTO_KINDS, type TPaneAutoKind, type TPaneAutoKinds } from '@/next/features/pane/intents';
 
@@ -76,9 +76,6 @@ const write = (next: IPaneAuto): void => {
 
 export const paneAutoStateSnapshot = (): IPaneAuto => (current ??= read());
 
-/** On unless the person switched it off in this browser. */
-export const paneAutoSnapshot = (): boolean => paneAutoStateSnapshot().on;
-
 export const setPaneAuto = (next: boolean): void => write({ ...paneAutoStateSnapshot(), on: next });
 
 export const setPaneAutoKind = (kind: TPaneAutoKind, on: boolean): void => {
@@ -88,19 +85,18 @@ export const setPaneAutoKind = (kind: TPaneAutoKind, on: boolean): void => {
 
 const subscribe = (listener: () => void) => {
   listeners.add(listener);
-  const onStorage = (event: StorageEvent) => {
-    if (event.key !== KEY) return;
-    current = null;
-    listener();
-  };
-  window.addEventListener('storage', onStorage);
   return () => {
     listeners.delete(listener);
-    window.removeEventListener('storage', onStorage);
   };
 };
 
-export const usePaneAuto = (): boolean => useSyncExternalStore(subscribe, paneAutoSnapshot, () => true);
-
 export const usePaneAutoState = (): IPaneAuto =>
   useSyncExternalStore(subscribe, paneAutoStateSnapshot, () => ALL_ON);
+
+followStorage(
+  (key) => key === KEY,
+  () => {
+    current = null;
+    for (const listener of [...listeners]) listener();
+  },
+);

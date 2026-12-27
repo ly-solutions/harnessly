@@ -61,7 +61,7 @@ func TestV14ObjectLinkRanksToolsAndRejectsCrossTicketEvidence(t *testing.T) {
 	if _, err = s.d.DB.Exec(ctx, "INSERT INTO connection_tools(connection_id,epoch,hash,tools,updated_at) VALUES (?,1,'catalog',?,0)", c.ID, string(catalog)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.UpsertWatchItem(ctx, "u1", WatchItem{Kind: KindCase, Title: "Other support account", Notes: "resolved " + link + "0"}); err != nil {
+	if _, err = s.upsertForTargets(ctx, "u1", WatchItem{Kind: KindCase, Title: "Other support account", Notes: "resolved " + link + "0"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	message := func(i int, text string) eventbus.Event {

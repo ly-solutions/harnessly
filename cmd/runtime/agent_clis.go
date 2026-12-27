@@ -14,6 +14,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/agents/cliupdate"
 	"github.com/ly-solutions/harnessly/internal/codexaccounts"
 	"github.com/ly-solutions/harnessly/internal/gate"
+	"github.com/ly-solutions/harnessly/internal/locale"
 	"github.com/ly-solutions/harnessly/internal/preflight"
 	"github.com/ly-solutions/harnessly/internal/providers"
 )
@@ -240,10 +241,10 @@ func cliChecks(list []cliupdate.Status) []machineCheck {
 		switch s.State {
 		case cliupdate.StateOK:
 			if s.Latest != "" {
-				parts = append(parts, "последняя версия")
+				parts = append(parts, locale.Pick("latest version", "последняя версия"))
 			}
 		case cliupdate.StateUpdating:
-			parts = append(parts, "обновляется до "+s.Latest)
+			parts = append(parts, locale.Pick("updating to ", "обновляется до ")+s.Latest)
 		case cliupdate.StateManaged:
 			parts = append(parts, s.Detail)
 			c.FixCommand = manualUpdateCommand(s.CLI)
@@ -254,14 +255,14 @@ func cliChecks(list []cliupdate.Status) []machineCheck {
 			c.Fixable = true
 		}
 		if !s.UpdatedAt.IsZero() && s.From != s.To {
-			parts = append(parts, "обновлён "+s.From+" → "+s.To+" "+s.UpdatedAt.Local().Format("02.01 15:04"))
+			parts = append(parts, locale.Pick("updated ", "обновлён ")+s.From+" → "+s.To+" "+s.UpdatedAt.Local().Format("02.01 15:04"))
 		}
 		if s.Path != "" {
 			parts = append(parts, s.Path)
 		}
 		c.Detail = strings.Join(parts, " · ")
 		if !c.OK && s.State == cliupdate.StateShadowed {
-			c.FixCommand = "ln -sfn <новая копия> " + s.Path
+			c.FixCommand = "ln -sfn " + locale.Pick("<new copy>", "<новая копия>") + " " + s.Path
 		}
 		out = append(out, c)
 	}

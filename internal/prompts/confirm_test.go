@@ -74,32 +74,6 @@ func TestSomeoneElsesDraftStillBlocks(t *testing.T) {
 	}
 }
 
-func TestAnAgentOfUnknownStateTakesTheQueueWhenItsScreenIsReady(t *testing.T) {
-	deliver := func(screen, foreground string) ([]string, int) {
-		r := newRig(t, tui(t, screen), Tab{CliState: StateUnknown})
-		r.panes.mu.Lock()
-		r.panes.current = foreground
-		r.panes.mu.Unlock()
-		it, _ := r.svc.Queue().Add("tab-1", "сразу", nil)
-		r.svc.TakeNewPrompt("tab-1", it.ID, false)
-		r.clock.Advance(0)
-		return r.panes.sent(), len(queueTexts(r, "tab-1"))
-	}
-	if sent, left := deliver("claude-idle-placeholder.ansi.txt", "claude"); !reflect.DeepEqual(sent, []string{"line:сразу"}) || left != 0 {
-		t.Fatalf("agent ready: sent %v, left %d", sent, left)
-	}
-	// A working screen still waits, whatever the state says.
-	if sent, left := deliver("claude-busy-spinner.ansi.txt", "claude"); len(sent) != 0 || left != 1 {
-		t.Fatalf("busy screen: sent %v", sent)
-	}
-	// A bare shell, or a pane tmux says nothing about, never gets the text: it would run as a command.
-	for _, shell := range []string{"zsh", "bash", ""} {
-		if sent, left := deliver("claude-idle-placeholder.ansi.txt", shell); len(sent) != 0 || left != 1 {
-			t.Fatalf("foreground %q: sent %v", shell, sent)
-		}
-	}
-}
-
 // questionScreen is Claude's AskUserQuestion dialog with three options, the cursor on row `at` (3 = «Type something.»,
 // 4 = «Chat about this»).
 func questionScreen(at int) string {
@@ -117,75 +91,6 @@ func questionScreen(at int) string {
 		chat = "❯ 5. Chat about this"
 	}
 	return s + "────────\n" + chat + "\nEnter to select · ↑/↓ to navigate · Esc to cancel\n"
-}
-
-// A message written while the agent asks a question is the person's answer in words: the dialog is closed by «Chat
-// about this» (the cursor walked to it) and the message goes in, instead of waiting behind the dialog for ever.
-func TestAMessageWrittenDuringAQuestionClosesItAndGoesIn(t *testing.T) {
-	r := newRig(t, questionScreen(0), Tab{CliState: StateNeedsInput})
-	idle := tui(t, "claude-idle-placeholder.ansi.txt")
-	at := 0
-	r.panes.mu.Lock()
-	r.panes.onSend = func(call string) {
-		switch {
-		case call == "keys:Down" && at < 4:
-			at++
-			r.panes.setScreen(questionScreen(at))
-		case call == "keys:Enter" && at == 4:
-			at = -1
-			r.panes.setScreen(idle)
-		}
-	}
-	r.panes.mu.Unlock()
-	it, _ := r.svc.Queue().Add("tab-1", "иконки надо", nil)
-	r.svc.TakeNewPrompt("tab-1", it.ID, false)
-	r.clock.Advance(0)
-	want := []string{"keys:Down", "keys:Down", "keys:Down", "keys:Down", "keys:Enter", "line:иконки надо"}
-	if got := r.panes.sent(); !reflect.DeepEqual(got, want) || len(queueTexts(r, "tab-1")) != 0 {
-		t.Fatalf("sent %v, queue %v", got, queueTexts(r, "tab-1"))
-	}
-}
-
-// «Обсудить в чате» on the question card: the same walk, nothing typed.
-func TestChatAboutThisFromTheCard(t *testing.T) {
-	r := newRig(t, questionScreen(2), Tab{CliState: StateNeedsInput})
-	at := 2
-	r.panes.mu.Lock()
-	r.panes.onSend = func(call string) {
-		if call == "keys:Down" && at < 4 {
-			at++
-			r.panes.setScreen(questionScreen(at))
-		}
-		if call == "keys:Enter" && at == 4 {
-			r.panes.setScreen(tui(t, "claude-idle-placeholder.ansi.txt"))
-		}
-	}
-	r.panes.mu.Unlock()
-	if res := r.svc.AnswerQuestion([]byte(`{"session":"` + testSession + `","chat":true}`)); res.Status != 200 {
-		t.Fatalf("answer: %+v", res)
-	}
-	if got := r.panes.sent(); !reflect.DeepEqual(got, []string{"keys:Down", "keys:Down", "keys:Enter"}) {
-		t.Fatalf("sent %v", got)
-	}
-}
-
-// The question of Claude Code 2.1.341, which has no «Chat about this» row: one Esc.
-func TestChatAboutAQuestionWithoutAChatRow(t *testing.T) {
-	r := newRig(t, tui(t, "claude-2.1.341-question.ansi.txt"), Tab{CliState: StateNeedsInput})
-	idle := tui(t, "claude-2.1.341-idle-placeholder.ansi.txt")
-	r.panes.mu.Lock()
-	r.panes.onSend = func(call string) {
-		if call == "keys:Escape" {
-			r.panes.setScreen(idle)
-		}
-	}
-	r.panes.mu.Unlock()
-	if res := r.svc.AnswerQuestion([]byte(`{"session":"` + testSession + `","chat":true}`)); res.Status != 200 {
-		t.Fatalf("answer: %+v", res)
-	}
-	if got := r.panes.sent(); !reflect.DeepEqual(got, []string{"keys:Escape"}) {
-		t.Fatalf("sent %v", got)
-	}
 }
 
 // pictureDriver is an idle Claude pane for a message of pictures alone: once they are pasted, the input line holds their
@@ -249,5 +154,58 @@ func TestAPicturesOnlyMessageThatLeftTheInputIsSentAtOnce(t *testing.T) {
 	d := newPictureDriver(t, 0)
 	if got := Deliver(item(picturesOnly), d, reg, false, ""); got != OutcomeSent || !reflect.DeepEqual(d.calls, []string{"images:a.png", "enter"}) {
 		t.Fatalf("%v %v", got, d.calls)
+	}
+}
+
+func TestAnAgentOfUnknownStateTakesTheQueueWhenItsScreenIsReady(t *testing.T) {
+	deliver := func(screen, foreground string) ([]string, int) {
+		r := newRig(t, tui(t, screen), Tab{CliState: StateUnknown})
+		r.panes.mu.Lock()
+		r.panes.current = foreground
+		r.panes.mu.Unlock()
+		_, _ = r.svc.Queue().Add("tab-1", "сразу", nil)
+		r.svc.Schedule("tab-1", 0)
+		r.clock.Advance(0)
+		return r.panes.sent(), len(queueTexts(r, "tab-1"))
+	}
+	if sent, left := deliver("claude-idle-placeholder.ansi.txt", "claude"); !reflect.DeepEqual(sent, []string{"line:сразу"}) || left != 0 {
+		t.Fatalf("agent ready: sent %v, left %d", sent, left)
+	}
+	// A working screen still waits, whatever the state says.
+	if sent, left := deliver("claude-busy-spinner.ansi.txt", "claude"); len(sent) != 0 || left != 1 {
+		t.Fatalf("busy screen: sent %v", sent)
+	}
+	// A bare shell, or a pane tmux says nothing about, never gets the text: it would run as a command.
+	for _, shell := range []string{"zsh", "bash", ""} {
+		if sent, left := deliver("claude-idle-placeholder.ansi.txt", shell); len(sent) != 0 || left != 1 {
+			t.Fatalf("foreground %q: sent %v", shell, sent)
+		}
+	}
+}
+
+// A message written while the agent asks a question is the person's answer in words: the dialog is closed by «Chat
+// about this» (the cursor walked to it) and the message goes in, instead of waiting behind the dialog for ever.
+func TestAMessageWrittenDuringAQuestionClosesItAndGoesIn(t *testing.T) {
+	r := newRig(t, questionScreen(0), Tab{CliState: StateNeedsInput})
+	idle := tui(t, "claude-idle-placeholder.ansi.txt")
+	at := 0
+	r.panes.mu.Lock()
+	r.panes.onSend = func(call string) {
+		switch {
+		case call == "keys:Down" && at < 4:
+			at++
+			r.panes.setScreen(questionScreen(at))
+		case call == "keys:Enter" && at == 4:
+			at = -1
+			r.panes.setScreen(idle)
+		}
+	}
+	r.panes.mu.Unlock()
+	_, _ = r.svc.Queue().Add("tab-1", "иконки надо", nil)
+	r.svc.Schedule("tab-1", 0)
+	r.clock.Advance(0)
+	want := []string{"keys:Down", "keys:Down", "keys:Down", "keys:Down", "keys:Enter", "line:иконки надо"}
+	if got := r.panes.sent(); !reflect.DeepEqual(got, want) || len(queueTexts(r, "tab-1")) != 0 {
+		t.Fatalf("sent %v, queue %v", got, queueTexts(r, "tab-1"))
 	}
 }

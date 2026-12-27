@@ -3,7 +3,6 @@
 // stretched to the picture, so it can be drawn at any size of the picture's shape.
 
 export const MARK_COLORS = ['#ff3b5c', '#ffd60a', '#ffffff'] as const;
-export type TMarkColor = (typeof MARK_COLORS)[number];
 
 /** The mark the server's brief calls «bright magenta»: `erase` and `note` are written in it, opaque. */
 export const MAGENTA = '#ff00ff';

@@ -15,7 +15,7 @@ import {
 import DeckPlayer, { type IDeckSeek } from '@/next/features/designly/deck/deck-player';
 import { useDeckRec } from '@/next/features/designly/deck/use-deck-rec';
 import type { IDeckPart, IDeckRecording, IDeckSlide } from '@/next/features/designly/deck/types';
-import { t } from '@/next/i18n';
+import { locale, t } from '@/next/i18n';
 import type { MachineId } from '@/next/protocol/v2';
 
 export interface IDeckCutProps {
@@ -30,7 +30,7 @@ export interface IDeckCutProps {
 const partText = (part: IDeckPart) =>
   part.kind === 'pause'
     ? t('next.deck.cut.pause', {
-        s: ((part.t1 - part.t0) / 1000).toLocaleString(undefined, { maximumFractionDigits: 1 }),
+        s: ((part.t1 - part.t0) / 1000).toLocaleString(locale(), { maximumFractionDigits: 1 }),
       })
     : part.text;
 

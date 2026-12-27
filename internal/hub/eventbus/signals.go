@@ -3,6 +3,7 @@ package eventbus
 import (
 	"context"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -251,11 +252,16 @@ func sleepCtx(ctx context.Context, d time.Duration) {
 
 // sweepSignals drops the signals older than SignalRetention.
 func (b *Bus) sweepSignals(ctx context.Context) (int64, error) {
-	before := store.Ms(b.now().Add(-SignalRetention))
+	marks := strings.TrimSuffix(strings.Repeat("?, ", len(SignalTypes)), ", ")
+	args := make([]any, 0, len(SignalTypes)+1)
+	for _, t := range SignalTypes {
+		args = append(args, t)
+	}
+	args = append(args, store.Ms(b.now().Add(-SignalRetention)))
 	var total int64
 	for {
-		res, err := b.db.Exec(ctx, `DELETE FROM bus_events WHERE seq IN (SELECT seq FROM bus_events WHERE owner_id = '' AND type IN (?, ?) AND received_at < ? ORDER BY seq LIMIT 1000)`,
-			TypeRevisionCommitted, TypeAccessChanged, before)
+		res, err := b.db.Exec(ctx, `DELETE FROM bus_events WHERE seq IN (SELECT seq FROM bus_events WHERE owner_id = '' AND type IN (`+marks+`) AND received_at < ? ORDER BY seq LIMIT 1000)`,
+			args...)
 		if err != nil {
 			return total, err
 		}

@@ -636,7 +636,9 @@ As built (machines):
 - `GET …/kpis/{kpi}/series` — one KPI by `day` (default) or `week` (7-day buckets from `from`, the last cut at `to`);
   a bucket below 5 sessions is `null`. `split=team` adds a line per team. `markers` are the changes of the scope's
   chain in the period; a marker's `verdict` is that change's effect on this KPI (`mixed` when another change falls in
-  its windows). Unknown KPI — 404.
+  its windows). With `markers=details` each marker also carries `kind` as in `…/changes` and `day` in the same time zone
+  as the points. With `markers=none` the comparison line gets the same points and splits with an empty `markers` array
+  and the hub skips the effect windows. Omitting the parameter keeps the original marker shape. Unknown KPI — 404.
 - **Changes** are kept in `org_changes` (migration 0008, additive). `GET …/changes` (view) lists the scope's changes and
   its ancestors', oldest first, `from`/`to` bounding `at`. `POST …/changes` (manage of the body's `scope`, the
   organization when it is left out) takes `at` as a day (its midnight in the organization's zone) or RFC 3339, not later

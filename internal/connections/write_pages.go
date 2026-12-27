@@ -395,13 +395,10 @@ func (c *bookStackClient) UpdatePage(ctx context.Context, id string, in PageUpda
 
 // ---- MediaWiki ----
 
-func (c *mediaWikiClient) editPage(ctx context.Context, title, text string) (*Page, error) {
+// write posts one action of the MediaWiki API with an edit token.
+func (c *mediaWikiClient) write(ctx context.Context, form url.Values, res interface{ failure() (code, info string) }) error {
 	if c.conn.Method == "none" || c.token == "" {
-		return nil, fmt.Errorf("%w: writing requires a signed-in MediaWiki connection", ErrDenied)
-	}
-	title = strings.TrimSpace(title)
-	if title == "" {
-		return nil, fmt.Errorf("%w: title is required", ErrBadRequest)
+		return fmt.Errorf("%w: writing requires a signed-in MediaWiki connection", ErrDenied)
 	}
 	var tok struct {
 		Query struct {
@@ -411,25 +408,47 @@ func (c *mediaWikiClient) editPage(ctx context.Context, title, text string) (*Pa
 		} `json:"query"`
 	}
 	if err := c.call(ctx, &tok, "action", "query", "meta", "tokens", "type", "csrf"); err != nil {
-		return nil, err
+		return err
 	}
 	csrf := tok.Query.Tokens.CSRFToken
 	if csrf == "" {
-		return nil, fmt.Errorf("%w: no edit token", ErrDenied)
+		return fmt.Errorf("%w: no edit token", ErrDenied)
 	}
 	api := c.conn.APIURL
 	if api == "" {
 		api = Join(c.conn.BaseURL, "/api.php")
 	}
-	form := url.Values{
-		"action":        {"edit"},
-		"title":         {title},
-		"text":          {text},
-		"token":         {csrf},
-		"format":        {"json"},
-		"formatversion": {"2"},
-	}
+	form.Set("token", csrf)
+	form.Set("format", "json")
+	form.Set("formatversion", "2")
 	h := Header("Content-Type", "application/x-www-form-urlencoded", "Authorization", Bearer(c.token))
+	if _, err := c.h.JSON(ctx, Request{Method: http.MethodPost, URL: api, Header: h, Body: []byte(form.Encode())}, res); err != nil {
+		return err
+	}
+	code, info := res.failure()
+	if code == "" && info == "" {
+		return nil
+	}
+	reason := ErrServiceResponse
+	switch code = strings.ToLower(code); {
+	case strings.Contains(code, "denied") || strings.Contains(code, "auth") || strings.Contains(code, "permission") || code == "protectedpage":
+		reason = ErrDenied
+	case code == "articleexists":
+		reason = ErrBadRequest
+	}
+	return &RejectedError{Message: cleanServiceMessage(info, c.token, csrf), reason: reason}
+}
+
+// editPage writes a page's text; a create refuses a title that is taken.
+func (c *mediaWikiClient) editPage(ctx context.Context, title, text string, create bool) (*Page, error) {
+	title = strings.TrimSpace(title)
+	if title == "" {
+		return nil, fmt.Errorf("%w: title is required", ErrBadRequest)
+	}
+	form := url.Values{"action": {"edit"}, "title": {title}, "text": {text}}
+	if create {
+		form.Set("createonly", "1")
+	}
 	var res struct {
 		mwEnvelope
 		Edit struct {
@@ -437,15 +456,8 @@ func (c *mediaWikiClient) editPage(ctx context.Context, title, text string) (*Pa
 			Title  string `json:"title"`
 		} `json:"edit"`
 	}
-	if _, err := c.h.JSON(ctx, Request{Method: http.MethodPost, URL: api, Header: h, Body: []byte(form.Encode())}, &res); err != nil {
+	if err := c.write(ctx, form, &res); err != nil {
 		return nil, err
-	}
-	if res.Error != nil {
-		code := strings.ToLower(res.Error.Code)
-		if strings.Contains(code, "denied") || strings.Contains(code, "auth") || strings.Contains(code, "permission") || code == "readapidenied" || code == "protectedpage" {
-			return nil, &RejectedError{Message: cleanServiceMessage(res.Error.Info, c.token, csrf), reason: ErrDenied}
-		}
-		return nil, &RejectedError{Message: cleanServiceMessage(res.Error.Info, c.token, csrf), reason: ErrServiceResponse}
 	}
 	if res.Edit.Title != "" {
 		title = res.Edit.Title
@@ -454,18 +466,27 @@ func (c *mediaWikiClient) editPage(ctx context.Context, title, text string) (*Pa
 }
 
 func (c *mediaWikiClient) CreatePage(ctx context.Context, in PageCreate) (*Page, error) {
-	return c.editPage(ctx, in.Title, in.Body)
+	return c.editPage(ctx, in.Title, in.Body, true)
 }
 
 func (c *mediaWikiClient) UpdatePage(ctx context.Context, id string, in PageUpdate) (*Page, error) {
 	title := strings.TrimSpace(id)
-	if in.Title != nil && strings.TrimSpace(*in.Title) != "" {
-		title = strings.TrimSpace(*in.Title)
+	renamed := false
+	if in.Title != nil && strings.TrimSpace(*in.Title) != "" && strings.TrimSpace(*in.Title) != title {
+		to := strings.TrimSpace(*in.Title)
+		var res mwEnvelope
+		if err := c.write(ctx, url.Values{"action": {"move"}, "from": {title}, "to": {to}}, &res); err != nil {
+			return nil, err
+		}
+		title, renamed = to, true
 	}
-	if in.Body == nil {
-		return nil, fmt.Errorf("%w: body is required to update a MediaWiki page", ErrBadRequest)
+	if in.Body != nil {
+		return c.editPage(ctx, title, *in.Body, false)
 	}
-	return c.editPage(ctx, title, *in.Body)
+	if !renamed {
+		return nil, fmt.Errorf("%w: nothing to update", ErrBadRequest)
+	}
+	return c.Page(ctx, title)
 }
 
 // ---- Wiki.js ----

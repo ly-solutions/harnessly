@@ -5,6 +5,7 @@ import {
   ESTIMATED_TURN_PX,
   feedWindow,
   OVERSCAN,
+  rangeForKeys,
   RESERVE,
   sameWindow,
   VIRTUAL_FROM,
@@ -14,6 +15,27 @@ const keys = (n: number) => Array.from({ length: n }, (_, index) => `t${index}`)
 const none = new Map<string, number>();
 
 describe('feedWindow', () => {
+  it('does not draw hundreds of rich answers together in a mid-sized chat', () => {
+    const small = bottomWindow(keys(260), none);
+    const large = bottomWindow(keys(1300), none);
+    expect(small.end - small.start).toBeLessThan(64);
+    expect(small.end - small.start).toBe(large.end - large.start);
+  });
+
+  it('restores a bounded slice after a reconnect, rewind or a replaced page', () => {
+    const list = keys(10_000);
+    for (const [a, b] of [
+      ['gone', 'missing'],
+      ['gone', list[50]],
+      [list[50], 'gone'],
+      [list[40], list[5]],
+    ]) {
+      const range = rangeForKeys(list, { startKey: a, endKey: b });
+      expect(range.end - range.start).toBeGreaterThan(0);
+      expect(range.end - range.start).toBeLessThanOrEqual(2 * OVERSCAN);
+    }
+    expect(rangeForKeys(list, { startKey: list[198], endKey: list[245] })).toEqual({ start: 198, end: 246 });
+  });
   it('draws everything below the threshold', () => {
     expect(feedWindow(keys(VIRTUAL_FROM - 1), none, 5000, 800)).toMatchObject({
       start: 0,

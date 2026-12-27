@@ -2,7 +2,7 @@
 // People, the budget and the limits of the team, and what a new person gets. Its own chunk.
 import './teams/teams.css';
 
-import { type CSSProperties, useState } from 'react';
+import { type CSSProperties } from 'react';
 
 import { useNow } from '../../lib/hooks';
 import { navigate, Redirect } from '../../lib/router';
@@ -15,8 +15,8 @@ import { Btn, Icon, initial } from '../ui';
 import { Head } from '../shell';
 import { InviteSheet, NewTeamSheet } from './teams/extra';
 import { TeamEditSheet } from './teams/team-edit';
-import { budgetOf, envSummary, machinesHint, seenOf, ROLE_HINT, secretsText, teamLead } from './teams/model';
-import { machinesPerPerson, setRole } from './teams/ops';
+import { budgetOf, seenOf, ROLE_HINT } from './teams/model';
+import { setRole } from './teams/ops';
 import { LoadFailed, Problem, TeamsSkeleton } from './teams/parts';
 import { PersonOrTeamSheet, type Subject } from './teams/sheet';
 import { useUrl } from './teams/url';
@@ -111,27 +111,8 @@ const PeopleGroup = ({
   </div>
 );
 
-const Limits = ({
-  b,
-  base,
-  apply,
-  onLimit,
-  canMachines,
-  extras,
-}: {
-  b: TeamBlock;
-  base: string;
-  apply: (op: Op) => Promise<boolean>;
-  onLimit: () => void;
-  canMachines: boolean;
-  /** The hub keeps machines per person, shared accounts and secrets; when it does not, the rows are not drawn. */
-  extras: boolean;
-}) => {
+const Limits = ({ b, onLimit }: { b: TeamBlock; onLimit: () => void }) => {
   const bud = budgetOf(b);
-  const x = b.extras;
-  const per = x?.machinesPerPerson ?? null;
-  const { shell } = useOrg();
-  const goEnv = () => navigate(`${base}/env?team=${encodeURIComponent(b.id ?? '')}`);
   return (
     <div className="hx-set__group">
       <div className="hx-set__group-title">Лимиты</div>
@@ -158,63 +139,6 @@ const Limits = ({
             </span>
           )}
         </div>
-        {extras && (
-          <>
-            <div className="hx-set__row">
-              <div className="hx-set__row-text">
-                <span className="hx-set__row-label">Машин на человека</span>
-                <span className="hx-set__row-hint">{machinesHint(b)}</span>
-              </div>
-              <div className="hx-set__seg" role="radiogroup" data-off={!canMachines || undefined}>
-                {[1, 2, 3].map((n) => (
-                  <button
-                    key={n}
-                    type="button"
-                    className="hx-set__seg-item"
-                    role="radio"
-                    aria-checked={per === n}
-                    disabled={!canMachines}
-                    onClick={() => {
-                      if (b.id && per !== n) void apply(machinesPerPerson(b.id, n));
-                    }}
-                  >
-                    {n}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="hx-set__row">
-              <div className="hx-set__row-text">
-                <span className="hx-set__row-label">Общие аккаунты</span>
-                <span className="hx-set__row-hint">Агенты людей команды входят через общие подписки</span>
-              </div>
-              <button
-                type="button"
-                className="hx-set__link"
-                disabled={!shell.features?.includes('env')}
-                onClick={goEnv}
-              >
-                {x?.accounts ?? '—'}
-                <Icon i="chevron-right" size="sm" />
-              </button>
-            </div>
-            <div className="hx-set__row">
-              <div className="hx-set__row-text">
-                <span className="hx-set__row-label">Секреты</span>
-                <span className="hx-set__row-hint">Приходят на машины команды, значения не видны никому</span>
-              </div>
-              <button
-                type="button"
-                className="hx-set__link"
-                disabled={!shell.features?.includes('env')}
-                onClick={goEnv}
-              >
-                {secretsText(x?.secrets)}
-                <Icon i="chevron-right" size="sm" />
-              </button>
-            </div>
-          </>
-        )}
       </div>
     </div>
   );
@@ -244,14 +168,7 @@ const Body = ({
   <>
     {problem && <Problem text={problem} onClose={clearProblem} />}
     <PeopleGroup b={b} now={now} apply={apply} onOpen={(id) => url.open({ p: id })} />
-    <Limits
-      b={b}
-      base={base}
-      apply={apply}
-      extras={view.supports.teamExtras}
-      canMachines={b.can.limit && !!b.id}
-      onLimit={() => url.open({ dlg: 'limit', p: null })}
-    />
+    <Limits b={b} onLimit={() => url.open({ dlg: 'limit', p: null })} />
     {env && (
       <div className="hx-set__group">
         <div className="hx-set__group-title">Окружение</div>
@@ -266,7 +183,7 @@ const Body = ({
             </span>
             <span className="hb-row__t">
               <b>Новый человек получит</b>
-              <small>{envSummary(b)}</small>
+              <small>Скиллы, MCP, репозитории и документы — из организации, тенанта и команды</small>
             </span>
             <Icon i="chevron-right" size="sm" />
           </button>
@@ -293,37 +210,21 @@ const Page = ({ teamId }: { teamId: string | null }) => {
   const { scope, shell, base } = useOrg();
   const url = useUrl(CARDS);
   const now = useNow(60_000);
-  const [tn, setTn] = useState<string | null>(null);
-  const [seen, setSeen] = useState<{ slug: string; name: string }[]>([]);
-  const own = scope.kind === 'org' ? 'all' : scope.tenant.slug;
-  const slug = tn ?? own;
+  const slug = scope.kind === 'org' ? 'all' : scope.tenant.slug;
   const { view, error, reload, refresh, apply, problem, clearProblem } = useTeams(slug);
 
   const b = view ? (view.teams.find((t) => (teamId ? t.id === teamId : t.id !== null)) ?? null) : null;
   const subTeams = view && b?.id ? view.teams.filter((t) => t.id !== null && t.parentTeamId === b.id) : [];
-  const tenants = b?.extras?.tenants;
-  if (
-    tenants &&
-    tenants.length >= 2 &&
-    (seen.length !== tenants.length || seen.some((s, i) => s.slug !== tenants[i].slug))
-  ) {
-    setSeen(tenants);
-  }
-  const tabs = seen.length >= 2 ? seen : [];
-  const current = tabs.find((t) => t.slug === slug);
-  const tenantName =
-    b?.extras?.tenantName ?? current?.name ?? (scope.kind === 'tenant' ? scope.tenant.name : null);
   // The tenant to invite to: the open one, else the tenant of the team (in the «all» view the slug names none).
   const invitee =
     shell.tenants.find((t) => t.slug === slug) ?? shell.tenants.find((t) => t.id === b?.tenantId) ?? null;
   const admin = shell.viewer.role === 'admin';
 
-  const lead = b ? teamLead(b) : '';
   return (
     <>
       <Head
         title={b ? `Команда ${b.name}` : 'Команда'}
-        lead={b?.leadName ? `Лид — ${b.leadName}. Состав и лимиты меняет лид.` : lead}
+        lead={b?.leadName ? `Лид — ${b.leadName}. Состав и лимиты меняет лид.` : b ? 'Руководителя нет' : ''}
         acts={
           b && view ? (
             <>
@@ -346,18 +247,6 @@ const Page = ({ teamId }: { teamId: string | null }) => {
           ) : undefined
         }
       />
-      {tabs.length > 0 && (
-        <div className="hb-tenants" role="group" aria-label="Пространство">
-          {tabs.map((t) => (
-            <button key={t.slug} type="button" aria-pressed={t.slug === slug} onClick={() => setTn(t.slug)}>
-              {t.name}
-            </button>
-          ))}
-        </div>
-      )}
-      {tabs.length > 0 && tenantName && (
-        <div className="hb-note">Лимиты и окружение ниже — для {tenantName}</div>
-      )}
       {error != null ? (
         <LoadFailed error={error} onRetry={reload} />
       ) : !view ? (

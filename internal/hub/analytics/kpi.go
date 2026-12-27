@@ -8,7 +8,7 @@ import (
 	"sort"
 )
 
-// The twelve KPI of docs/hub/analytics.md, «KPI»: each a function of the sessions' metrics.
+// The KPI of docs/hub/analytics.md, «KPI»: each a function of the sessions' metrics.
 
 // minSessions is the fewest sessions a value is shown for.
 const minSessions = 5
@@ -101,8 +101,7 @@ type kSession struct {
 	TeamID     string
 	Start, End int64 // epoch ms; End is the end, or the last update of a running session
 	M          kMetrics
-	PaidMicros int64 // its money and its subagents'
-	ListMicros int64 // the same work at API prices: what «Деньги на MR» counts
+	ListMicros int64 // the session and its subagents at API prices, used by money_per_mr
 	NoMoney    bool  // its money is not the scope's (a personal account in an organization's KPI): not in money_per_mr
 }
 
@@ -325,7 +324,7 @@ func noise(vs []float64) *float64 {
 	return &n
 }
 
-// computeKPIs gives the twelve for the period against the comparison; weeks are the 8 weeks before the period, each a
+// computeKPIs gives the KPIs for the period against the comparison; weeks are the 8 weeks before the period, each a
 // week's sessions, for the noise.
 func computeKPIs(cur []kSession, curDays float64, cmp []kSession, cmpDays float64, weeks [][]kSession) []KpiValue {
 	out := make([]KpiValue, 0, len(kpis))

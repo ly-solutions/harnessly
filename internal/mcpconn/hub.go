@@ -19,7 +19,6 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -97,17 +96,39 @@ func (s *Service) dial(ctx context.Context, srv Server, force bool) (caller, err
 
 // withServer can retry setup before issuing the operation: refresh OAuth or restart a stopped process.
 // After fn starts only protocol reads such as tools/list are safe to retry, and an operation refused with 401.
-func (s *Service) withServer(ctx context.Context, id string, lookup func(string) (Server, error), retryRead bool, fn func(caller) (json.RawMessage, error)) (json.RawMessage, error) {
+func (s *Service) withServer(ctx context.Context, id string, lookup func(string) (Server, error), retryRead bool, fn func(caller) (json.RawMessage, error)) (result json.RawMessage, callErr error) {
 	srv, err := lookup(id)
 	if err != nil {
 		return nil, err
+	}
+	// Pin invalidation to the server selected for this operation. The request id
+	// can be an alias and it may already point elsewhere by the time the call fails.
+	if !retryRead {
+		defer func() {
+			if callErr != nil {
+				refresh := (srv.Transport == HTTP || srv.Transport == SSE) && (errors.Is(callErr, ErrBadRequest) || errors.Is(callErr, ErrOutcomeUnknown) || errors.Is(callErr, ErrUnreachable))
+				s.forgetSpecs(srv, refresh)
+			}
+		}()
 	}
 	if !srv.Enabled {
 		return nil, fmt.Errorf("%w: the connection is turned off", ErrNotFound)
 	}
 	var last error
 	for try := range 2 {
-		c, err := s.dial(ctx, srv, try > 0 && srv.Auth == AuthOAuth)
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if try > 0 {
+			fresh, err := lookup(id)
+			if err != nil {
+				return nil, err
+			}
+			if !sameConnection(srv, fresh) {
+				return nil, ErrAccountChanged
+			}
+		}
+		c, err := s.dial(ctx, srv, srv.Auth == AuthOAuth && errors.Is(last, ErrDenied))
 		if err == nil {
 			if err := CheckPinnedAccount(ctx); err != nil {
 				c.close()
@@ -119,13 +140,11 @@ func (s *Service) withServer(ctx context.Context, id string, lookup func(string)
 			if err == nil {
 				return out, nil
 			}
+			if local, ok := c.(localCaller); ok && (ctx.Err() != nil || retryRead && errors.Is(err, ErrUnreachable)) {
+				runner.dropUnused(srv.ID, local.p)
+			}
 			// A 401 is a refusal before anything was done: with a renewed token the operation goes once more.
 			if !retryRead && (try > 0 || srv.Auth != AuthOAuth || statusOf(err) != http.StatusUnauthorized) {
-				if srv.Transport == Stdio && ctx.Err() != nil {
-					// Given up: a server that hangs starts anew for the next request. One that stopped does so by itself,
-					// and one that answered with an error works.
-					runner.dropUnused(srv.ID)
-				}
 				if last = toolOutcome(err); statusOf(err) == http.StatusForbidden {
 					return nil, errToolRefused // one tool's rights say nothing about the sign-in
 				}
@@ -134,66 +153,254 @@ func (s *Service) withServer(ctx context.Context, id string, lookup func(string)
 		}
 		last = err
 		retry := errors.Is(err, ErrUnreachable) || errors.Is(err, ErrDenied) && srv.Auth == AuthOAuth
-		if !retry || errors.Is(err, ErrNoRuntime) || ctx.Err() != nil {
+		if try > 0 || !retry || errors.Is(err, ErrNoRuntime) || errors.Is(err, errBroken) || ctx.Err() != nil {
 			break
 		}
-		if srv.Transport == Stdio {
-			runner.dropUnused(srv.ID)
-		}
-		select {
-		case <-ctx.Done():
-		case <-time.After(500 * time.Millisecond):
+		if !errors.Is(err, errSessionExpired) {
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(500 * time.Millisecond):
+			}
 		}
 	}
 	if errors.Is(last, ErrSignInRequired) || errors.Is(last, ErrDenied) {
-		s.setState(id, StateSignIn)
+		_, _ = s.update(srv.ID, func(x *Server) error {
+			if !sameConnection(srv, *x) {
+				return ErrAccountChanged
+			}
+			s.applyCheck(x, nil, ErrSignInRequired)
+			return nil
+		})
 	}
 	return nil, last
 }
 
+// A retry cannot follow a newly merged alias or use a different sign-in.
+func sameConnection(a, b Server) bool {
+	return a.Enabled == b.Enabled && a.AuthRevision == b.AuthRevision && accountStamp(a, nil, nil) == accountStamp(b, nil, nil)
+}
+
 type specCache struct {
 	at    time.Time
+	stamp [32]byte
 	tools []ToolSpec
 }
 
-var (
-	specsMu sync.Mutex
-	specs   = map[string]specCache{}
-)
+const specsFresh = 5 * time.Minute
 
-const specsFresh = 10 * time.Minute
-
-// ToolSpecs is the server's tools with their schemas, kept for a few minutes.
+// ToolSpecs caches remote discovery only within this service. Local servers
+// can restart or announce tools/list_changed at any time. Ask the running
+// process directly, without starting an extra process for a check.
 func (s *Service) ToolSpecs(ctx context.Context, id string) ([]ToolSpec, error) {
-	specsMu.Lock()
-	c, ok := specs[id]
-	specsMu.Unlock()
-	if ok && time.Since(c.at) < specsFresh {
-		return c.tools, nil
-	}
-	tools, err := s.readSpecs(ctx, id, s.Get)
+	srv, err := s.Get(id)
 	if err != nil {
 		return nil, err
 	}
-	specsMu.Lock()
-	specs[id] = specCache{at: time.Now(), tools: tools}
-	specsMu.Unlock()
-	return tools, nil
+	if !srv.Enabled {
+		return nil, ErrNotFound
+	}
+	if srv.State == StateSignIn || srv.State == StateDenied {
+		return nil, ErrSignInRequired
+	}
+	return s.specsOf(ctx, srv, true)
 }
 
-// ToolSpecsExact reads fresh schemas for the selected account, without following aliases or a legacy schema cache.
-func (s *Service) ToolSpecsExact(ctx context.Context, id string) ([]ToolSpec, error) {
-	return s.readSpecs(ctx, id, s.activeExact)
-}
+// A shared safe entry can rotate without writing the connection file.
+func (s *Service) specsOf(ctx context.Context, srv Server, allowCached bool) ([]ToolSpec, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if srv.Transport == API {
+		return nil, ErrBadRequest
+	}
+	cacheable := srv.Transport != Stdio && ctx.Value(accountPinKey{}) == nil
+	var stamp [32]byte
+	if cacheable {
+		header, err := s.authorize(ctx, srv, false)
+		if err != nil {
+			return nil, err
+		}
+		stamp = accountStamp(srv, header, nil)
+	}
+	s.mu.Lock()
+	c, ok := s.specs[srv.ID]
+	epoch, pending := s.specEpoch, s.relist[srv.ID]
+	if cacheable && allowCached && pending == nil && ok && c.stamp == stamp && time.Since(c.at) < specsFresh {
+		s.mu.Unlock()
+		return cloneSpecs(c.tools), nil
+	}
+	if s.specReads == nil {
+		s.specReads = make(map[string]uint64)
+	}
+	s.specSerial++
+	serial := s.specSerial
+	s.specReads[srv.ID] = serial
+	s.mu.Unlock()
 
-func (s *Service) readSpecs(ctx context.Context, id string, lookup func(string) (Server, error)) ([]ToolSpec, error) {
 	var tools []ToolSpec
-	_, err := s.withServer(ctx, id, lookup, true, func(c caller) (json.RawMessage, error) {
+	_, err := s.withServer(ctx, srv.ID, s.activeExact, true, func(c caller) (json.RawMessage, error) {
 		var err error
 		tools, err = readToolSpecs(ctx, c)
 		return nil, err
 	})
-	return tools, err
+	if err != nil {
+		s.mu.Lock()
+		if s.specReads[srv.ID] == serial {
+			delete(s.specReads, srv.ID)
+			if cacheable {
+				s.forgetSpecsLocked(srv, false)
+			}
+		}
+		s.mu.Unlock()
+		return nil, err
+	}
+	short, _ := toolSummaries(tools, nil)
+	var entry specCache
+	if cacheable {
+		entry = specCache{at: time.Now(), stamp: stamp, tools: cloneSpecs(tools)}
+	}
+
+	// Publish both representations together. A rejection during a slow
+	// tools/list must not put its old pages back into search or the cache.
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.specReads[srv.ID] != serial {
+		// A later discovery owns publication, even when the names and descriptions match.
+		return nil, ErrAccountChanged
+	}
+	delete(s.specReads, srv.ID)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if s.relist[srv.ID] != pending {
+		return nil, ErrAccountChanged
+	}
+	unchanged := epoch == s.specEpoch
+	if !unchanged {
+		// A settings write can replace the account without changing tool
+		// names. Even an uncached read must not return the old annotations
+		// to the caller. An unrelated connection's update is harmless.
+		current, err := s.readAll()
+		if err != nil {
+			return nil, err
+		}
+		if !slices.ContainsFunc(current.Servers, func(x Server) bool {
+			return x.ID == srv.ID && x.State == srv.State && x.CheckedAt.Equal(srv.CheckedAt) && sameConnection(srv, x)
+		}) {
+			return nil, ErrAccountChanged
+		}
+	}
+	if !slices.Equal(srv.Tools, short) || srv.State == StateUnreachable {
+		_, err = s.updateCheckLocked(ctx, srv, func(x *Server) error {
+			s.applyCheck(x, short, nil)
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	delete(s.relist, srv.ID)
+	if cacheable && unchanged {
+		if s.specs == nil {
+			s.specs = make(map[string]specCache)
+		}
+		s.specs[srv.ID] = entry
+	}
+	return tools, nil
+}
+
+// pendingList is local to one canonical connection. Do not retry a tool
+// call to find out whether the server changed; only re-read its catalog.
+type pendingList struct {
+	checkedAt time.Time
+	revision  int64
+	busy      bool
+	retryAt   time.Time
+}
+
+func (s *Service) forgetSpecs(srv Server, refresh bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.forgetSpecsLocked(srv, refresh)
+}
+
+func (s *Service) forgetSpecsLocked(srv Server, refresh bool) {
+	id := srv.ID
+	delete(s.specReads, id)
+	s.specEpoch++
+	delete(s.specs, id)
+	if refresh {
+		if s.relist == nil {
+			s.relist = make(map[string]*pendingList)
+		}
+		s.relist[id] = &pendingList{checkedAt: srv.CheckedAt, revision: srv.AuthRevision}
+	}
+}
+
+// refreshRemoteList runs on demand, never on a background timer. Searches
+// during an outage omit stale tools. Only one of them tries discovery.
+func (s *Service) refreshRemoteList(ctx context.Context, srv Server) Server {
+	s.mu.Lock()
+	pending := s.relist[srv.ID]
+	if pending == nil || !pending.checkedAt.Equal(srv.CheckedAt) || pending.revision != srv.AuthRevision {
+		s.mu.Unlock()
+		return srv
+	}
+	srv.Tools = nil
+	if pending.busy || s.now().Before(pending.retryAt) || ctx.Err() != nil {
+		s.mu.Unlock()
+		return srv
+	}
+	pending.busy = true
+	s.mu.Unlock()
+
+	specs, err := s.ToolSpecsExact(ctx, srv.ID)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	pending.busy = false
+	if err != nil {
+		pending.retryAt = s.now().Add(5 * time.Second)
+		return srv
+	}
+	if current := s.relist[srv.ID]; current != nil && current != pending {
+		return srv
+	}
+	srv.Tools, _ = toolSummaries(specs, nil)
+	srv.State, srv.Problem = StateOK, ""
+	return srv
+}
+
+// Callers may edit raw schemas or annotations in their own copy.
+func cloneSpecs(tools []ToolSpec) []ToolSpec {
+	out := slices.Clone(tools)
+	for i, t := range out {
+		out[i].InputSchema = slices.Clone(t.InputSchema)
+		out[i].OutputSchema = slices.Clone(t.OutputSchema)
+		out[i].Meta = slices.Clone(t.Meta)
+		if t.Annotations != nil {
+			a := *t.Annotations
+			if a.ReadOnlyHint != nil {
+				v := *a.ReadOnlyHint
+				a.ReadOnlyHint = &v
+			}
+			if a.DestructiveHint != nil {
+				v := *a.DestructiveHint
+				a.DestructiveHint = &v
+			}
+			out[i].Annotations = &a
+		}
+	}
+	return out
+}
+
+// ToolSpecsExact reads fresh schemas for the selected account, without following aliases or a legacy schema cache.
+func (s *Service) ToolSpecsExact(ctx context.Context, id string) ([]ToolSpec, error) {
+	srv, err := s.activeExact(id)
+	if err != nil {
+		return nil, err
+	}
+	return s.specsOf(ctx, srv, false)
 }
 
 // CallTool calls one tool of the server and answers the tools/call result as it came.
@@ -209,6 +416,9 @@ func (s *Service) CallToolExact(ctx context.Context, id, tool string, args json.
 func (s *Service) callTool(ctx context.Context, id, tool string, args json.RawMessage, lookup func(string) (Server, error)) (json.RawMessage, error) {
 	if len(args) == 0 || string(args) == "null" {
 		args = json.RawMessage("{}")
+	}
+	if !json.Valid(args) {
+		return nil, ErrBadRequest
 	}
 	return s.withServer(ctx, id, lookup, false, func(c caller) (json.RawMessage, error) {
 		return c.call(ctx, "tools/call", map[string]any{"name": tool, "arguments": args})
@@ -428,7 +638,7 @@ func (h *Hub) tool(ctx context.Context, name string, raw json.RawMessage) map[st
 			Limit int `json:"limit"`
 		}
 		_ = json.Unmarshal(raw, &l)
-		out := h.searchTools(a.Query, l.Limit)
+		out := h.searchTools(ctx, a.Query, l.Limit)
 		if ws := words(a.Query); len(ws) > 0 {
 			limit := l.Limit
 			if limit <= 0 || limit > 50 {
@@ -501,7 +711,7 @@ func (h *Hub) tool(ctx context.Context, name string, raw json.RawMessage) map[st
 			return textResult(srv.Slug+" is an API: use api_request", true)
 		}
 		if h.ReadOnly {
-			if ok, err := h.localReadOnly(ctx, srv, a.Tool, a.Arguments, toolSpecs); err != nil {
+			if ok, err := h.localReadOnly(ctx, srv, a.Tool, a.Arguments, h.S.ToolSpecsExact); err != nil {
 				return textResult(h.why(srv, err), true)
 			} else if !ok {
 				return textResult(srv.Slug+"."+a.Tool+" is not a read this chat can call: use a tool marked read-only, a find_/get_/list_ tool behind the gateway or one SELECT", true)
@@ -695,7 +905,7 @@ func scoreOf(ws []string, texts ...string) int {
 }
 
 // searchTools ranks the tools of every turned-on connection by the query.
-func (h *Hub) searchTools(query string, limit int) string {
+func (h *Hub) searchTools(ctx context.Context, query string, limit int) string {
 	ws := words(query)
 	if len(ws) == 0 {
 		return "Give a query: what you need to do."
@@ -709,7 +919,7 @@ func (h *Hub) searchTools(query string, limit int) string {
 		score int
 	}
 	var hits []hit
-	for _, srv := range h.S.Enabled() {
+	for _, srv := range h.S.discovered(ctx, h.S.Enabled()) {
 		e, _ := entryOf(srv)
 		ctxScore := scoreOf(ws, srv.Name, e.BlurbRu, e.Blurb, kindWordsRu[e.Kind])
 		for _, t := range srv.Tools {
@@ -801,9 +1011,6 @@ func (h *Hub) manage(ctx context.Context, ref, action string) map[string]any {
 	}
 	switch action {
 	case "check":
-		specsMu.Lock()
-		delete(specs, srv.ID)
-		specsMu.Unlock()
 		srv, err = h.S.Check(ctx, srv.ID)
 	case "on", "off":
 		srv, err = h.S.SetEnabled(srv.ID, action == "on")
@@ -863,7 +1070,7 @@ var wordRe = regexp.MustCompile(`[\p{L}\p{N}]+`)
 func (h *Hub) find(ctx context.Context, query string) string {
 	words := words(query)
 	score := func(texts ...string) int { return scoreOf(words, strings.Join(texts, " ")) }
-	list := h.localAccounts()
+	list := h.S.discovered(ctx, h.localAccounts())
 	var b strings.Builder
 	if len(list) == 0 {
 		b.WriteString("Nothing is connected yet.\n")

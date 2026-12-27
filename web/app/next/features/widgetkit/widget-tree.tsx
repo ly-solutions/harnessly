@@ -31,6 +31,7 @@ import type {
   IWStagesProps,
   TWidgetNode,
 } from './primitives.gen';
+import { writeClipboard } from '@/next/core/clipboard';
 
 export type { TWidgetNode } from './primitives.gen';
 
@@ -776,6 +777,7 @@ function Media({ items }: { items: TMediaItem[] }) {
           <button
             type="button"
             className="hx-w-viewer__close"
+            autoFocus
             aria-label="Закрыть просмотр"
             onClick={() => setOpen(null)}
           >
@@ -821,7 +823,7 @@ function Keys({ items: all }: { items: IWKeysPropsItemsItem[] }) {
   const press = (key: IWKeysPropsItemsItem, i: number) => {
     if (!host || host.readOnly) return;
     if (key.action === 'copy' && key.text) {
-      void navigator.clipboard?.writeText(key.text);
+      void writeClipboard(key.text);
       return;
     }
     const action: IWidgetAction = {

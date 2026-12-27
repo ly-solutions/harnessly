@@ -1010,17 +1010,7 @@ a.hx-brand__name {
     display: none;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .hx-brand,
-  .hx-user,
-  .hx-railtip,
-  .hx-item__mark,
-  :is(.hx-nav__kids, .hx-tree__kids) > div,
-  .hx-item[data-launch],
-  .hx-project__mark {
-    transition: none;
-  }
-}
+
 .hx-user {
   position: relative;
 }
@@ -1440,36 +1430,14 @@ button.hx-nav__add {
 .hx-machine[data-health='off'] .hx-machine__dot {
   background: var(--hx-fg-3);
 }
-@keyframes hx-dl-pop-in {
-  from {
-    opacity: 0;
-    transform: translateY(-6px) scale(0.97);
-    filter: blur(4px);
-  }
-}
-@keyframes hx-dl-pop-out {
-  to {
-    opacity: 0;
-    transform: translateY(-4px) scale(0.98);
-    filter: blur(2px);
-  }
-}
+
 @keyframes hx-plus-in {
   from {
     opacity: 0;
     transform: translateY(4px) scale(0.97);
   }
 }
-@keyframes hx-rec-ring {
-  from {
-    opacity: 0.6;
-    transform: scale(0.5);
-  }
-  to {
-    opacity: 0;
-    transform: scale(1.6);
-  }
-}
+
 @keyframes hx-slot-in {
   from {
     opacity: 0;
@@ -1606,18 +1574,6 @@ button.hx-nav__add {
   color: var(--hx-fg-3);
   font-size: var(--hx-text-xs);
 }
-.hx-snote__retry {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--hx-accent);
-  font: inherit;
-  font-weight: var(--hx-weight-medium);
-  cursor: pointer;
-}
-.hx-snote__retry:hover {
-  text-decoration: underline;
-}
 
 .hx-machine__chip:focus-visible,
 .hx-machine[data-hover='true'] .hx-machine__chip {
@@ -1674,19 +1630,6 @@ button.hx-nav__add {
 .hx-project__open .hx-nav__chev {
   margin-left: 0;
 }
-button.hx-project__add {
-  flex: none;
-}
-.hx-project:hover .hx-project__add,
-.hx-project:focus-within .hx-project__add {
-  opacity: 1;
-}
-@media (hover: none) {
-  .hx-project__add {
-    opacity: 1;
-  }
-}
-.hx-app[data-side='closed'] .hx-project__add,
 .hx-app[data-side='closed'] .hx-favgroup .hx-item__end {
   display: none;
 }
@@ -2101,21 +2044,6 @@ html[data-theme='dark'] .hx-metis-mark {
 }
 .hx-nav__item--metis[aria-current='page'] .hx-metis__name {
   font-weight: var(--hx-weight-semibold);
-}
-.hx-metis__second {
-  font-weight: var(--hx-weight-regular);
-  color: var(--hx-fg-2);
-}
-@media (prefers-reduced-motion: reduce) {
-  .hx-nav__item.hx-nav__item--metis,
-  .hx-metis-mark,
-  .hx-metis__ear-left,
-  .hx-metis__ear-right,
-  .hx-metis__eye,
-  .hx-metis__pupil {
-    animation: none !important;
-    transition: none;
-  }
 }
 
 /* The inbox layout of the chat list (features/sidebar/group.ts, inboxOf): one list across the projects. */

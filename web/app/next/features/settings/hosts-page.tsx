@@ -34,6 +34,8 @@ import type { IDesignEngine } from '@/next/features/designly/api';
 import Icon from '@/next/ui/icon';
 import LoadFailed from '@/next/ui/load-failed';
 import { toast } from '@/next/ui/toast';
+import { writeClipboard } from '@/next/core/clipboard';
+import { formatBytes } from '@/next/ui/transfer';
 
 export interface IHostsListPageProps {
   rows: readonly IMachineRow[] | null;
@@ -95,7 +97,7 @@ export const HostsListPage = ({
   const [copied, setCopied] = useState(false);
 
   const copyCmd = () => {
-    void navigator.clipboard.writeText(INSTALL_CMD).then(
+    void writeClipboard(INSTALL_CMD).then(
       () => {
         setCopied(true);
         toast(t('next.settings.checks.copied'));
@@ -351,12 +353,6 @@ export const HostsListPage = ({
   );
 };
 
-const fmtGiB = (bytes: number): string => {
-  if (!Number.isFinite(bytes) || bytes <= 0) return '0 ГБ';
-  const gb = bytes / 1024 ** 3;
-  return gb >= 10 ? `${Math.round(gb)} ГБ` : `${gb.toFixed(1)} ГБ`;
-};
-
 const loadTone = (pct: number): 'ok' | 'warn' | 'bad' => (pct >= 85 ? 'bad' : pct >= 70 ? 'warn' : 'ok');
 
 export interface IHostDetailPageProps {
@@ -439,14 +435,15 @@ const checkTitle = (c: IMachineCheck): string => {
   if (c.id === 'git') return 'Git';
   if (c.id === 'cli') return 'CLI';
   if (c.id === 'ffmpeg') return 'ffmpeg';
-  if (c.id === 'voice_engine') return 'Голос';
-  if (c.id === 'apps_boundary' || c.id === 'apps_boundary_kernel') return 'Изоляция';
-  if (c.id === 'preview_dns') return 'Превью DNS';
-  if (c.id === 'git_identity') return 'Git-подпись';
+  if (c.id === 'voice_engine') return t('next.settings.hosts.tool.voice');
+  if (c.id === 'apps_boundary' || c.id === 'apps_boundary_kernel')
+    return t('next.settings.hosts.tool.isolation');
+  if (c.id === 'preview_dns') return t('next.settings.hosts.tool.previewDns');
+  if (c.id === 'git_identity') return t('next.settings.hosts.tool.gitIdentity');
   if (c.id === 'local_bin_path') return 'PATH ~/.local/bin';
-  if (c.id === 'linger') return 'Фон systemd';
-  if (c.id === 'disk') return 'Диск';
-  if (c.id === 'agent_cli') return 'Агенты CLI';
+  if (c.id === 'linger') return t('next.settings.hosts.tool.linger');
+  if (c.id === 'disk') return t('next.settings.hosts.disk');
+  if (c.id === 'agent_cli') return t('next.settings.hosts.tool.agentCli');
   return checkLabel(c);
 };
 
@@ -494,7 +491,7 @@ export const HostDetailPage = ({
         ? `${plural(a?.models.length ?? 0, 'next.extProviders.models')}${ver}`
         : st === 'auth'
           ? t('next.settings.hosts.needAuth')
-          : 'Не установлен';
+          : t('next.settings.hosts.notInstalled');
     return { provider, st, label, sub };
   });
 
@@ -616,7 +613,7 @@ export const HostDetailPage = ({
           aria-label={`${ready} / ${total}`}
         >
           <b>{ready}</b>
-          <em>{`из ${total}`}</em>
+          <em>{t('next.settings.hosts.of', { n: total })}</em>
         </span>
         <div className="hx-set__vh-t">
           <b>
@@ -636,7 +633,7 @@ export const HostDetailPage = ({
       {/* Live machine load (CPU / RAM / Disk, board #139) */}
       {load && cpuPct !== null && memPct !== null && diskPct !== null && (
         <div className="hx-set__group">
-          <div className="hx-set__group-title">Нагрузка</div>
+          <div className="hx-set__group-title">{t('next.settings.hosts.load')}</div>
           <div className="hx-set__vmload">
             <div className="hx-set__vmload-c" data-tone={loadTone(cpuPct)}>
               <div className="hx-set__vmload-h">
@@ -646,27 +643,41 @@ export const HostDetailPage = ({
               <div className="hx-set__vmload-bar">
                 <i style={{ width: `${cpuPct}%` }} />
               </div>
-              <small>{load.busyAgents > 0 ? `Агентов в работе: ${load.busyAgents}` : 'Свободна'}</small>
+              <small>
+                {load.busyAgents > 0
+                  ? t('next.settings.hosts.busyAgents', { n: load.busyAgents })
+                  : t('next.settings.hosts.free')}
+              </small>
             </div>
             <div className="hx-set__vmload-c" data-tone={loadTone(memPct)}>
               <div className="hx-set__vmload-h">
-                <span>Память</span>
+                <span>{t('next.settings.hosts.memory')}</span>
                 <b>{`${memPct}%`}</b>
               </div>
               <div className="hx-set__vmload-bar">
                 <i style={{ width: `${memPct}%` }} />
               </div>
-              <small>{`${fmtGiB(load.memUsed)} из ${fmtGiB(load.memTotal)}`}</small>
+              <small>
+                {t('next.settings.hosts.usedOf', {
+                  used: formatBytes(load.memUsed),
+                  total: formatBytes(load.memTotal),
+                })}
+              </small>
             </div>
             <div className="hx-set__vmload-c" data-tone={loadTone(diskPct)}>
               <div className="hx-set__vmload-h">
-                <span>Диск</span>
+                <span>{t('next.settings.hosts.disk')}</span>
                 <b>{`${diskPct}%`}</b>
               </div>
               <div className="hx-set__vmload-bar">
                 <i style={{ width: `${diskPct}%` }} />
               </div>
-              <small>{`Свободно ${fmtGiB(load.diskFree)} из ${fmtGiB(load.diskTotal)}`}</small>
+              <small>
+                {t('next.settings.hosts.freeOf', {
+                  free: formatBytes(load.diskFree),
+                  total: formatBytes(load.diskTotal),
+                })}
+              </small>
             </div>
           </div>
         </div>
@@ -684,9 +695,9 @@ export const HostDetailPage = ({
           <div className="hx-set__seg" role="radiogroup" aria-label={t('next.settings.hosts.env')}>
             {(
               [
-                ['all', 'Все'],
-                ['ok', 'Есть'],
-                ['missing', 'Нет'],
+                ['all', t('next.settings.hosts.filterAll')],
+                ['ok', t('next.settings.hosts.filterOk')],
+                ['missing', t('next.settings.hosts.filterMissing')],
               ] as const
             ).map(([id, text]) => (
               <button
@@ -704,7 +715,7 @@ export const HostDetailPage = ({
         </div>
         {shownAgents.length > 0 && (
           <div className="hx-lk__cat">
-            <div className="hx-set__cat-t">Агенты</div>
+            <div className="hx-set__cat-t">{t('next.settings.hosts.agents')}</div>
             <div className="hx-set__envg">
               {shownAgents.map((a) => {
                 const installId = `install:${a.provider}`;
@@ -719,7 +730,8 @@ export const HostDetailPage = ({
                       data-st={busy ? 'busy' : a.st}
                       onClick={() => onOpenAgent(a.provider)}
                       onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
+                        // Not a key pressed on the tile's own button.
+                        if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
                           e.preventDefault();
                           onOpenAgent(a.provider);
                         }
@@ -769,7 +781,7 @@ export const HostDetailPage = ({
         )}
         {shownTools.length > 0 && (
           <div className="hx-lk__cat">
-            <div className="hx-set__cat-t">Инструменты</div>
+            <div className="hx-set__cat-t">{t('next.settings.hosts.tools')}</div>
             <div className="hx-set__envg">
               {shownTools.map((tool) => {
                 const busy = Boolean(tool.installId && installingIds?.has(tool.installId));

@@ -178,19 +178,6 @@
 }
 
 /* A new element of the feed or a list plays when it is inserted, without data-play */
-.hx-pop {
-  animation: hx-in-up var(--hx-dur-md) var(--hx-ease-out) backwards;
-}
-.hx-pop-right {
-  animation: hx-pop-right var(--hx-dur-md) var(--hx-ease-out) backwards;
-  transform-origin: 100% 100%;
-}
-@keyframes hx-pop-right {
-  from {
-    opacity: 0;
-    transform: translateY(12px) scale(0.96);
-  }
-}
 @keyframes hx-pulse {
   0%,
   100% {
@@ -202,25 +189,12 @@
     transform: scale(0.75);
   }
 }
-@keyframes hx-caret {
-  50% {
-    opacity: 0;
-  }
-}
 @keyframes hx-shimmer {
   from {
     background-position: -200% 0;
   }
   to {
     background-position: 200% 0;
-  }
-}
-@keyframes hx-type {
-  from {
-    clip-path: inset(0 100% 0 0);
-  }
-  to {
-    clip-path: inset(0 0 0 0);
   }
 }
 
@@ -281,7 +255,17 @@
       .hx-deck__spin[data-corner='1'],
       .hx-mk[data-kind='task'] .hx-mk__icon[data-i='loader-circle'],
       .hx-srch__ans-wait > i,
-      .hx-isle__think > i
+      .hx-isle__think > i,
+      .hx-hubhead .hx-head-btn[data-busy] .hx-icon,
+      .hx-hubsig[data-tone='busy'] .hx-icon[data-i='loader-circle'],
+      .hx-fold__spin,
+      .hx-net[data-state='retry'] .hx-net__icon,
+      .hx-extp__spin,
+      .hx-note__dot[data-busy]::after,
+      .hx-rta__ic[data-state='running'] .hx-icon,
+      .hx-rtw__dot[data-state='running'] .hx-icon,
+      .hx-w-progress__row[data-state='running'] .hx-w-progress__icon svg,
+      .hx-w-work__spin
     ) {
     animation-duration: 2.4s !important;
     animation-iteration-count: infinite !important;

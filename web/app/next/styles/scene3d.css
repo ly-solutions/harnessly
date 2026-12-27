@@ -894,8 +894,7 @@ li[data-resolved='true'] .hx-scene3d__pinno {
   .hx-scene3d__fold-side {
     display: inline-grid;
   }
-  .hx-scene3d__wide,
-  .hx-scene3d__engine {
+  .hx-scene3d__wide {
     display: none;
   }
   .hx-scene3d__draft {
@@ -962,11 +961,6 @@ li[data-resolved='true'] .hx-scene3d__pinno {
   color: var(--hx-fg-3);
   font-size: var(--hx-text-xs);
   margin-top: 2px;
-}
-.hx-scene3d__fixnote {
-  margin: 0;
-  color: var(--hx-fg-2);
-  font-size: var(--hx-text-xs);
 }
 .hx-scene3d__clipbar {
   display: flex;

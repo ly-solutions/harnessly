@@ -500,6 +500,10 @@ func (f *Feed) Held(fn func(wire.Entry)) bool {
 	return true
 }
 
+// HasOlderEntries says that the first entry held here is only the start
+// of the loaded window. It never pages in or wakes a released transcript.
+func (f *Feed) HasOlderEntries() bool { return f.more }
+
 func (f *Feed) held(fn func(wire.Entry)) {
 	for _, e := range f.b.entries {
 		if e.T == wire.EntryUser || e.T == wire.EntrySay {

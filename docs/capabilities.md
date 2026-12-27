@@ -14,8 +14,8 @@
 The answer is open, like `/api/config`: it names no person, secret or address. It only reads settings that already exist
 (the hub's feature flags, `RUNTIME_WEB_FEATURES` and the runtime's service settings); none of them changed.
 
-The web reads it with `web/app/platform/capabilities.ts`. A server that does not answer is an older one: the client then
-knows nothing, which is not «off».
+A server that does not answer is an older one: a client then knows nothing, which is not «off». The web does not read it
+yet; it goes by the machine's features and `RUNTIME_WEB_FEATURES`.
 
 ## The check that keeps the page honest
 

@@ -12,24 +12,18 @@ export const CATCHING_UP_EXIT_MS = 240;
 /** The bar comes only after this: a catch-up that ends at once does not flash it. */
 export const CATCHING_UP_DELAY_MS = 300;
 
-/** The conversation is not read yet; shown after a moment, so a fast answer does not flash. */
-export const FeedLoading = () =>
-  useDelayed(true) ? (
-    <div className="hx-feed__loading" role="status" data-busy="true">
-      <Spinner />
-      <span>{t('next.feed.loading')}</span>
-    </div>
-  ) : null;
-
-/** Older turns are on their way. */
-export const OlderLoading = () => (
-  <span
-    className="hx-feed__olderspin"
-    role="status"
-    aria-label={t('next.feed.olderLoading')}
-    data-busy="true"
-  >
+/** Show the wait on the first frame, before a long history starts rendering. */
+export const FeedLoading = () => (
+  <div className="hx-feed__loading" role="status" data-busy="true">
     <Spinner />
+    <span>{t('next.feed.loading')}</span>
+  </div>
+);
+
+export const OlderLoading = () => (
+  <span className="hx-feed__olderspin" role="status" data-busy="true">
+    <Spinner />
+    <span>{t('next.feed.olderLoading')}</span>
   </span>
 );
 

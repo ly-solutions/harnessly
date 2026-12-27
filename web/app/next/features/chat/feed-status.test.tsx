@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Feed, { type IFeedProps } from '@/next/features/chat/feed';
 import { CATCHING_UP_DELAY_MS, CATCHING_UP_EXIT_MS } from '@/next/features/chat/feed-status';
 import type { FeedItem, ModelSwitchItem } from '@/next/features/chat/types';
-import { SKELETON_DELAY_MS } from '@/next/ui/skeleton';
 import { t } from '@/next/i18n';
 
 beforeEach(() => vi.useFakeTimers());
@@ -45,10 +44,8 @@ const wait = (ms: number) =>
   });
 
 describe('what the feed says about how much of the conversation it holds', () => {
-  it('waits for the conversation with a ring and a line in the middle, no skeleton, after a moment', () => {
+  it('waits for the conversation with a ring and a line in the middle, from the first render', () => {
     const view = render(<Feed {...props({ items: null })} />);
-    expect(view.container.querySelector('.hx-feed__loading')).toBeNull();
-    wait(SKELETON_DELAY_MS);
     const loading = view.container.querySelector('.hx-feed__loading');
     expect(loading?.getAttribute('role')).toBe('status');
     expect(loading?.textContent).toBe(t('next.feed.loading'));
@@ -58,8 +55,24 @@ describe('what the feed says about how much of the conversation it holds', () =>
     expect(view.container.querySelector('.hx-feed__progress')).toBeNull();
   });
 
+  it('replaces loading with a retry or the conversation and leaves a new chat empty', () => {
+    const view = render(<Feed {...props({ items: null })} />);
+    const loading = () => view.queryByText(t('next.feed.loading'));
+    expect(loading()).not.toBeNull();
+    view.rerender(<Feed {...props({ items: null, failed: true, onRetryLoad: () => {} })} />);
+    expect(loading()).toBeNull();
+    expect(view.getByText(t('next.load.feed'))).toBeTruthy();
+    view.rerender(<Feed {...props({ items: null })} />);
+    expect(loading()).not.toBeNull();
+    view.rerender(<Feed {...props()} />);
+    expect(loading()).toBeNull();
+    view.rerender(<Feed {...props({ items: [] })} />);
+    expect(loading()).toBeNull();
+  });
+
   it('shows a small ring at the top while older turns come, and no start of the conversation', () => {
     const view = render(<Feed {...props({ hasOlder: true, loadingOlder: true })} />);
+    expect(view.getByText(t('next.feed.olderLoading'))).toBeTruthy();
     expect(view.container.querySelector('.hx-feed__older .hx-feed__olderspin .hx-spin')).not.toBeNull();
     expect(view.container.querySelector('.hx-sk')).toBeNull();
     expect(view.container.querySelector('.hx-feed__start')).toBeNull();

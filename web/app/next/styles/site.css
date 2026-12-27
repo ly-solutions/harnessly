@@ -16,6 +16,15 @@
   grid-template-columns: var(--site-chat) minmax(0, 1fr);
   column-gap: 12px;
 }
+/* The slot exists before the lazy terminal stylesheet loads. Keep it out of the grid from the first paint. */
+.hx-site__term {
+  position: absolute;
+  z-index: 9;
+  left: 12px;
+  bottom: 12px;
+  width: var(--site-chat, 372px);
+  pointer-events: none;
+}
 .hx-site__chat {
   display: flex;
   flex-direction: column;
@@ -55,22 +64,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.hx-site__log {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding: 4px 12px 168px;
-  width: var(--site-chat);
-  box-sizing: border-box;
-}
-.hx-site__log-in {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
 .hx-site-msg {
   display: flex;
   flex-direction: column;
@@ -82,24 +75,6 @@
 }
 .hx-site-msg[data-who='user'] {
   align-items: flex-end;
-}
-.hx-site-msg[data-who='user'] .hx-site-msg__text {
-  max-width: 86%;
-  padding: 8px 12px;
-  border-radius: 16px 16px 4px 16px;
-  background: var(--hx-bg-hover);
-  white-space: pre-line;
-}
-.hx-site-msg__text {
-  font-size: var(--hx-text-sm);
-  line-height: 20px;
-  color: var(--hx-fg-1);
-}
-.hx-site-msg__targets {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 4px;
 }
 .hx-site__view {
   display: flex;
@@ -117,10 +92,6 @@
   border: 1px solid var(--hx-border);
   border-radius: 16px;
   background: var(--hx-bg-raised);
-}
-.hx-site__pick[aria-pressed='true'] {
-  background: var(--hx-accent-soft);
-  color: var(--hx-accent);
 }
 .hx-site-modes {
   position: relative;
@@ -168,24 +139,6 @@
 .hx-site[data-pick='true'] .hx-browser__page {
   cursor: crosshair;
 }
-.hx-site-ghost {
-  position: fixed;
-  z-index: 50;
-  background: #0f0f13 center top / 100% auto no-repeat;
-  pointer-events: none;
-}
-.hx-site[data-pick='true'] .hx-hot {
-  pointer-events: auto;
-  cursor: pointer;
-}
-.hx-site[data-pick='true'] .hx-hot:is(:hover, :focus-visible) {
-  outline-color: var(--hx-accent);
-  background: color-mix(in srgb, var(--hx-accent) 8%, transparent);
-}
-.hx-site[data-pick='true'] .hx-hot:is(:hover, :focus-visible) .hx-hot__label {
-  opacity: 1;
-  transform: none;
-}
 .hx-site[data-mode='chat'] .hx-island {
   left: 20px;
   bottom: 20px;
@@ -200,41 +153,6 @@
   left: calc(12px + (100% - 24px) / 2 - 190px);
   width: 380px;
   opacity: 0.92;
-}
-.hx-site-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 26px;
-  padding: 0 3px 0 8px;
-  border-radius: 8px;
-  background: var(--hx-accent-soft);
-  color: var(--hx-accent);
-  font-size: var(--hx-text-xs);
-  font-weight: var(--hx-weight-medium);
-  white-space: nowrap;
-  animation: hx-pin-in 300ms var(--site-ease) backwards;
-}
-.hx-site-chip[data-static='true'] {
-  padding-right: 8px;
-  animation: none;
-}
-.hx-site-chip__x {
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  border: 0;
-  border-radius: 5px;
-  background: none;
-  color: inherit;
-  cursor: pointer;
-  opacity: 0.7;
-}
-.hx-site-chip__x:hover {
-  opacity: 1;
-  background: color-mix(in srgb, var(--hx-accent) 14%, transparent);
 }
 .hx-site[data-mode='chat'] .hx-island__act i {
   display: none;
@@ -257,13 +175,7 @@
     display: none;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .hx-site,
-  .hx-site-msg {
-    transition: none;
-    animation: none;
-  }
-}
+
 .hx-site[data-mode='notes'] .hx-island__box {
   display: none;
 }
@@ -274,9 +186,6 @@
 }
 .hx-site[data-mode='notes'][data-run='done'] .hx-island {
   bottom: 80px;
-}
-.hx-site[data-mode='chat'] .hx-island__dots {
-  display: none;
 }
 .hx-browser__bar {
   flex: none;
@@ -327,10 +236,6 @@
 .hx-browser__url:hover,
 .hx-browser__url[aria-expanded='true'] {
   background: var(--hx-bg-active);
-}
-.hx-browser__lock {
-  flex: none;
-  color: var(--hx-fg-3);
 }
 .hx-browser__page-name {
   flex: none;
@@ -396,12 +301,6 @@
 .hx-browser__anchor {
   position: relative;
 }
-.hx-browser__sep {
-  width: 1px;
-  height: 20px;
-  margin: 0 6px;
-  background: var(--hx-border);
-}
 .hx-site-menu {
   position: absolute;
   top: calc(100% + 8px);
@@ -436,11 +335,6 @@
   padding: 6px 10px 6px 8px;
   color: var(--hx-fg-1);
   font: inherit;
-}
-.hx-site__doc {
-  position: relative;
-  width: 100%;
-  background: var(--img) center top / 100% auto no-repeat;
 }
 .hx-site[data-resizing='dev'] .hx-devtools__grab::after {
   opacity: 0.5;
@@ -505,9 +399,6 @@
   padding: 0 0 6px 12px;
   height: 40px;
 }
-.hx-site__log {
-  width: auto;
-}
 .hx-site[data-resizing='island'] .hx-island__box,
 .hx-site[data-resizing='mini'] .hx-island__mini {
   transition: none;
@@ -542,8 +433,7 @@
 }
 @media (max-width: 700px) {
   .hx-browser__tool-label,
-  .hx-browser__path,
-  .hx-browser__sep {
+  .hx-browser__path {
     display: none;
   }
   .hx-browser__addr {
@@ -607,9 +497,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.hx-site[data-mode='float'] .hx-site__log {
-  padding: 12px 12px 150px;
-}
 .hx-site__fres {
   position: absolute;
   right: 0;
@@ -643,8 +530,7 @@
   z-index: 9;
 }
 .hx-site[data-mode='float'] .hx-island__grab,
-.hx-site[data-mode='float'] .hx-island__mini,
-.hx-site[data-mode='float'] .hx-island__dots {
+.hx-site[data-mode='float'] .hx-island__mini {
   display: none;
 }
 .hx-site[data-mode='float'] .hx-island__act i {
@@ -742,26 +628,6 @@
   max-width: 50%;
   font-weight: var(--hx-weight-medium);
 }
-.hx-tab__url {
-  display: none;
-  min-width: 0;
-  overflow: hidden;
-  color: var(--hx-fg-3);
-  text-overflow: ellipsis;
-}
-.hx-tab[aria-selected='true'] .hx-tab__url {
-  display: block;
-  flex: 0 1 auto;
-}
-.hx-tab__chev {
-  flex: none;
-  margin-left: auto;
-  color: var(--hx-fg-3);
-  transition: transform 420ms var(--hx-ease-out);
-}
-.hx-tab[aria-expanded='true'] .hx-tab__chev {
-  transform: rotate(180deg);
-}
 .hx-tab__x {
   flex: none;
   display: grid;
@@ -781,9 +647,6 @@
     width 240ms var(--site-ease),
     opacity 160ms ease,
     background 160ms ease;
-}
-.hx-tab__chev + .hx-browser__load + .hx-tab__x {
-  margin-left: 0;
 }
 .hx-tab:is(:hover, :focus-within) .hx-tab__x {
   width: 22px;
@@ -831,38 +694,9 @@
 .hx-browser__page[data-kind='design'] {
   background: #1b1b21;
 }
-.hx-site-chip {
-  max-width: 100%;
-}
-.hx-site-chip__n {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 16px;
-  height: 16px;
-  border-radius: 50% 50% 50% 3px;
-  background: var(--hx-accent);
-  color: #fff;
-  font-size: 10px;
-  font-weight: var(--hx-weight-semibold);
-}
-.hx-site-chip__label {
-  flex: none;
-}
-.hx-site-chip__text {
-  min-width: 0;
-  max-width: 200px;
-  overflow: hidden;
-  color: var(--hx-fg-2);
-  font-weight: var(--hx-weight-regular, 400);
-  text-overflow: ellipsis;
-}
 @container (max-width: 900px) {
   .hx-tab[aria-selected='true'] {
     min-width: 150px;
-  }
-  .hx-tab[aria-selected='true'] .hx-tab__url {
-    display: none;
   }
   .hx-tab[aria-selected='true'] .hx-tab__name {
     max-width: none;
@@ -877,9 +711,6 @@
   }
   .hx-tab[aria-selected='true'] {
     min-width: 0;
-  }
-  .hx-browser__bar > .hx-browser__sep {
-    display: none;
   }
   .hx-browser__bar > .hx-head-btn:is([aria-label='Вперёд'], [aria-label='Назад'], [aria-label='Обновить']) {
     width: 32px;
@@ -942,8 +773,7 @@
 }
 /* A phone has no keyboard to press them on: the shortcuts are not told. */
 @media (max-width: 900px), (hover: none) {
-  .hx-more__kbd,
-  .hx-newtab__keys {
+  .hx-more__kbd {
     display: none;
   }
 }
@@ -1213,10 +1043,6 @@
 .hx-site[data-resizing='vp'] {
   cursor: ew-resize;
 }
-.hx-site[data-inspect='true'] .hx-hot {
-  pointer-events: auto;
-  cursor: default;
-}
 .hx-site[data-inspect='true'] #hx-site-doc {
   cursor: default;
 }
@@ -1366,21 +1192,6 @@
     var(--hx-shadow-overlay),
     0 24px 60px rgba(12, 14, 34, 0.22);
 }
-.hx-site__doc {
-  transition:
-    filter 600ms var(--hx-ease-out),
-    opacity 600ms var(--hx-ease-out);
-}
-.hx-site__doc[data-build='stale']:not([data-out='true']) {
-  filter: blur(10px) saturate(0.6);
-  opacity: 0.5;
-}
-.hx-site__doc:not([data-build='none']) :is(.hx-hot, .hx-npin, .hx-insp) {
-  visibility: hidden;
-}
-.hx-site__doc[data-out='true'] .hx-bsk {
-  opacity: 0;
-}
 .hx-pane > .hx-browser {
   flex: 1;
   border: 0;
@@ -1393,196 +1204,6 @@
   }
   .hx-pane .hx-strip__max {
     display: none;
-  }
-}
-.hx-newtab {
-  display: flex;
-  justify-content: center;
-  min-height: 100%;
-  padding: 32px 24px 120px;
-}
-.hx-newtab__in {
-  width: 100%;
-  max-width: 640px;
-}
-.hx-newtab__search {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 40px;
-  margin-bottom: 20px;
-  padding: 0 8px 0 12px;
-  border-radius: 12px;
-  background: var(--hx-bg-hover);
-  box-shadow: 0 0 0 8px var(--hx-bg-raised);
-  color: var(--hx-fg-3);
-  transition: box-shadow 160ms ease;
-}
-.hx-newtab__search:focus-within {
-  box-shadow:
-    0 0 0 8px var(--hx-bg-raised),
-    0 0 0 2px var(--hx-focus);
-}
-.hx-newtab__search input {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  outline: 0;
-  background: none;
-  color: var(--hx-fg-1);
-  font: inherit;
-  font-size: var(--hx-text-sm);
-}
-.hx-newtab__search input::placeholder {
-  color: var(--hx-fg-3);
-}
-.hx-newtab__keys {
-  display: flex;
-  gap: 3px;
-}
-.hx-newtab__keys kbd {
-  min-width: 18px;
-  height: 18px;
-  padding: 0 4px;
-  border-radius: 5px;
-  background: var(--hx-bg-active);
-  color: var(--hx-fg-3);
-  font: inherit;
-  font-size: 11px;
-  line-height: 18px;
-  text-align: center;
-}
-.hx-newtab__group {
-  margin-bottom: 18px;
-  animation: hx-sk-in 240ms ease backwards;
-}
-.hx-newtab__group[data-only='phone'] {
-  display: none;
-}
-.hx-newtab__label {
-  margin: 0 8px 6px;
-  color: var(--hx-fg-3);
-  font-size: var(--hx-text-xs);
-  font-weight: var(--hx-weight-medium);
-}
-.hx-newtab__item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  padding: 6px 8px;
-  border: 0;
-  border-radius: 10px;
-  background: none;
-  color: var(--hx-fg-1);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  transition: background 120ms ease;
-}
-.hx-newtab__item[data-sel='true'] {
-  background: var(--hx-bg-active);
-}
-.hx-newtab__item:focus-visible {
-  outline: 2px solid var(--hx-focus);
-  outline-offset: -2px;
-}
-.hx-newtab__ico {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 52px;
-  height: 32px;
-  overflow: hidden;
-  border-radius: 7px;
-  background: var(--hx-bg-hover) var(--img) center top / cover no-repeat;
-  box-shadow: inset 0 0 0 1px var(--hx-border);
-  color: var(--hx-fg-2);
-}
-.hx-newtab__ico[style*='--img'] .hx-icon {
-  display: none;
-}
-.hx-newtab__text {
-  display: flex;
-  flex: 1;
-  align-items: baseline;
-  gap: 10px;
-  min-width: 0;
-}
-.hx-newtab__name {
-  flex: none;
-  max-width: 60%;
-  overflow: hidden;
-  font-size: var(--hx-text-sm);
-  font-weight: var(--hx-weight-medium);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.hx-newtab__desc {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--hx-fg-3);
-  font-size: var(--hx-text-xs);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.hx-newtab__items {
-  display: flex;
-  flex-direction: column;
-}
-.hx-newtab__group[data-layout='tiles'] .hx-newtab__items {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
-  gap: 4px;
-}
-.hx-newtab__group[data-layout='tiles'] .hx-newtab__item {
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 10px;
-}
-.hx-newtab__group[data-layout='tiles'] .hx-newtab__ico {
-  width: 32px;
-  height: 32px;
-  border-radius: 9px;
-}
-.hx-newtab__group[data-layout='tiles'] .hx-newtab__text {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 0;
-  width: 100%;
-}
-.hx-newtab__group[data-layout='tiles'] .hx-newtab__name {
-  max-width: 100%;
-}
-.hx-newtab__item[data-add='true'] .hx-newtab__ico {
-  background: none;
-  box-shadow: inset 0 0 0 1px var(--hx-border-strong);
-  border: 0;
-}
-.hx-newtab__item[data-add='true'] .hx-newtab__name {
-  color: var(--hx-fg-2);
-}
-.hx-newtab__empty {
-  margin: 8px;
-  color: var(--hx-fg-3);
-  font-size: var(--hx-text-sm);
-}
-@media (max-width: 700px) {
-  .hx-newtab {
-    padding: 16px 12px 120px;
-  }
-  .hx-newtab__group[data-only='phone'] {
-    display: block;
-  }
-  .hx-newtab__keys {
-    display: none;
-  }
-  .hx-newtab__group[data-layout='tiles'] .hx-newtab__items {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 .hx-pane .hx-strip__tabs {
@@ -1738,12 +1359,6 @@
 .hx-site :is(.hx-site__menu, .hx-site__back, .hx-site__swap, .hx-site__open) {
   display: none;
 }
-@media (hover: none) {
-  .hx-site__doc[data-build='stale']:not([data-out='true']) {
-    filter: none;
-    opacity: 0.45;
-  }
-}
 @media (pointer: coarse) {
   .hx-tab__x {
     min-width: 32px;
@@ -1821,7 +1436,6 @@
     text-align: center;
   }
   .hx-site[data-mode='chat'] .hx-site__chat-head > .hx-spacer,
-  .hx-site__chat-x,
   .hx-site[data-mode='chat'] .hx-site__split,
   .hx-site[data-mode='chat'] .hx-site__fres {
     display: none;
@@ -1831,10 +1445,6 @@
     flex: none;
     width: 40px;
     height: 40px;
-  }
-  .hx-site[data-mode='chat'] .hx-site__log {
-    width: auto;
-    padding: 8px 8px 168px;
   }
   .hx-site[data-mode='chat'] .hx-island {
     left: 8px;
@@ -1885,26 +1495,7 @@
     transform: translateY(14px) scale(0.97);
   }
 }
-@keyframes hx-dl-in {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-}
-@keyframes hx-dl-pop-in {
-  from {
-    opacity: 0;
-    transform: translateY(-6px) scale(0.97);
-    filter: blur(4px);
-  }
-}
-@keyframes hx-dl-pop-out {
-  to {
-    opacity: 0;
-    transform: translateY(-4px) scale(0.98);
-    filter: blur(2px);
-  }
-}
+
 @keyframes hx-float-in {
   from {
     opacity: 0;
@@ -1919,22 +1510,7 @@
     transform: scaleX(1);
   }
 }
-@keyframes hx-pin-in {
-  from {
-    opacity: 0;
-    transform: scale(0.4);
-  }
-}
-@keyframes hx-sk-in {
-  from {
-    opacity: 0;
-  }
-}
-@keyframes hx-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
+
 @keyframes hx-tab-in {
   from {
     max-width: 0;
@@ -1978,13 +1554,6 @@
   height: 100%;
   border: 0;
   background: var(--hx-bg-raised);
-}
-/* Not in the design: a field or a pill let go of snaps back without the slide. */
-@media (prefers-reduced-motion: reduce) {
-  .hx-island__box,
-  .hx-island__mini {
-    transition: none;
-  }
 }
 
 /* The phone's own interface in a case (status bar, the browser's bars), the overview of all sizes, the phone's QR. */
@@ -2188,7 +1757,7 @@
   transform: translateX(14px);
 }
 
-/* ── A design that is opening (features/designly/site-skeleton.tsx) ──
+/* ── A design that is opening ──
    The frame holds the page where it will be: the bars of a page, and a calm line of what is going on. The page
    itself loads in the same place, unseen, and takes it by the crossfade of ui/swap.tsx. */
 .hx-site__fswap,
@@ -3303,7 +2872,7 @@
     --out: inset(0 100% 0 0);
   }
   .hx-guide__turn[data-loaded='true'] + .hx-guide__shot {
-    animation-name: hx-turn-in;
+    animation-name: hx-guide-turn-in;
   }
   .hx-guide__turn[data-backward='false'] + .hx-guide__shot {
     --in: inset(0 0 0 100%);
@@ -3323,7 +2892,7 @@
     opacity: 0.65;
   }
 }
-@keyframes hx-turn-in {
+@keyframes hx-guide-turn-in {
   from {
     clip-path: var(--in, inset(0 100% 0 0));
   }
@@ -3416,7 +2985,7 @@
     animation: hx-pencil 0.75s var(--arrived) ease-out backwards;
   }
   .hx-guide__ink .hx-guide__headstroke {
-    animation: hx-reveal 0.2s calc(var(--arrived) + 0.75s) backwards;
+    animation: hx-guide-reveal 0.2s calc(var(--arrived) + 0.75s) backwards;
   }
   .hx-guide__scribble {
     animation: hx-write 1s var(--arrived) ease both;
@@ -3442,7 +3011,7 @@
     stroke-dashoffset: 0;
   }
 }
-@keyframes hx-reveal {
+@keyframes hx-guide-reveal {
   from {
     opacity: 0;
   }
@@ -3722,7 +3291,7 @@
     animation: hx-type-start 1.55s step-end backwards;
   }
   .hx-guide__typing tspan {
-    animation: hx-reveal 0.01s backwards;
+    animation: hx-guide-reveal 0.01s backwards;
   }
   .hx-guide__typing path {
     animation: hx-type-caret 1.26s 1.55s steps(6, jump-start) both;
@@ -3801,7 +3370,7 @@
 }
 @media (prefers-reduced-motion: no-preference) {
   .hx-guide__share {
-    animation: hx-reveal 0.38s 0.55s both;
+    animation: hx-guide-reveal 0.38s 0.55s both;
   }
 }
 .hx-guide__sketch[data-detail='threads'] .hx-guide__shot {
@@ -3885,7 +3454,7 @@
     --run: 5.2s;
   }
   .hx-guide__annotation [data-hover] {
-    animation: hx-reveal var(--run)
+    animation: hx-guide-reveal var(--run)
       linear(0 0%, 0 var(--enter), 1 var(--enter), 1 var(--leave), 0 var(--leave), 0 100%) 0.35s both;
   }
   .hx-guide__annotation [data-hover='i'] {
@@ -3912,7 +3481,7 @@
     animation: hx-pick-route var(--run) 0.35s both;
   }
   .hx-guide__sketch[data-detail='target'] .hx-guide__selected {
-    animation: hx-reveal 0.15s 5.03s backwards;
+    animation: hx-guide-reveal 0.15s 5.03s backwards;
   }
   .hx-guide__sketch[data-detail='target'] .hx-guide__pointer circle {
     animation: hx-guide-tap 0.5s 4.93s;
@@ -3932,13 +3501,13 @@
     animation: hx-guide-tap 0.5s 3.48s;
   }
   .hx-guide__sketch .hx-guide__plane .hx-guide__response img:last-of-type {
-    animation: hx-reveal 0.32s 1.95s reverse both;
+    animation: hx-guide-reveal 0.32s 1.95s reverse both;
   }
   .hx-guide__working {
-    animation: hx-reveal 0.18s 1.95s reverse both;
+    animation: hx-guide-reveal 0.18s 1.95s reverse both;
   }
   .hx-guide__finished {
-    animation: hx-reveal 0.24s 2.15s backwards;
+    animation: hx-guide-reveal 0.24s 2.15s backwards;
   }
 }
 @keyframes hx-pick-route {
@@ -4117,11 +3686,6 @@
   }
   .hx-guide p {
     font-size: 14px;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .hx-site-load__dots i {
-    animation: none;
   }
 }
 
@@ -4351,15 +3915,6 @@
     display: none;
   }
 }
-.hx-devzoom {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 6px 4px 10px;
-}
-.hx-devzoom .hx-zoomctl {
-  margin-left: auto;
-}
 
 /* The edit card over the site or the pane: it stands under or over its block, inside the board (--px/--py,
    features/designly/note-place.ts), follows the zoom, and is moved by its row's ground (--mx/--my once moved), always
@@ -4517,9 +4072,7 @@
    wide each; forward, «Скачать» and «Поделиться» are in «…». The page's name has the room that is left. The bar's menus are
    sheets (.hx-sheet-phone) with their rows a finger tall. */
 @media (max-width: 900px) {
-  .hx-browser__bar > .hx-browser__fwd,
-  .hx-browser__bar > .hx-browser__share,
-  .hx-browser__bar > .hx-browser__download {
+  .hx-browser__bar > .hx-browser__share {
     display: none;
   }
   .hx-browser__bar {
@@ -4706,6 +4259,10 @@
   color: var(--hx-fg-3);
   font-size: 11px;
 }
+/* A manual reload can hold its splash beyond the frame's ready event. */
+.hx-vparea:has(> .hx-site__loading-layer:not(:empty)) ~ .hx-phonepill {
+  visibility: hidden;
+}
 /* The phone's pill: beside a phone or a tablet, level with its top, standing up (phone-pill.tsx); lying along
    the phone's top where its right has no room. Dragged like the zoom pill (floating-pill.tsx). */
 .hx-phonepill {
@@ -4847,8 +4404,7 @@
   padding: 0 6px;
   gap: 4px;
 }
-.hx-browser__bar[data-compact='true']
-  :is(.hx-browser__reload, .hx-browser__fwd, .hx-browser__dev, .hx-browser__path) {
+.hx-browser__bar[data-compact='true'] :is(.hx-browser__reload, .hx-browser__dev, .hx-browser__path) {
   display: none;
 }
 .hx-browser__bar[data-compact='true'] .hx-browser__addr {

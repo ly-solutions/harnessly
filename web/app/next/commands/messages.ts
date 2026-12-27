@@ -50,6 +50,7 @@ import type {
   MessageKind,
   MessageMode,
   MessageRef,
+  DesktopOrigin,
   PromoteTo,
 } from '@/next/protocol/v2';
 
@@ -60,6 +61,8 @@ export interface Outgoing {
   attachments?: AttachmentRef[];
   /** The places it points at (a design, a document…): the runtime writes their block under the text. */
   refs?: MessageRef[];
+  /** The Harnessly Desktop it is written from (lib/native/local-browser.ts): it goes aside, not in the text. */
+  desktop?: DesktopOrigin;
   mode?: MessageMode;
   kind?: MessageKind;
 }
@@ -154,6 +157,7 @@ export function newView(
     text: out.text,
     attachments: out.attachments ?? [],
     refs: out.refs ?? [],
+    ...(out.desktop ? { desktop: out.desktop } : {}),
     mode: out.mode ?? 'queue',
     ...(out.keepQueue ? { keepQueue: true } : {}),
     kind: out.kind ?? 'prompt',
@@ -182,6 +186,7 @@ export async function adoptParkedMessages(machine: MachineId, conv: ConvId): Pro
       ...(send.keepQueue ? { keepQueue: true } : {}),
       kind: send.kind,
       ...(send.refs ? { refs: send.refs } : {}),
+      ...(send.desktop ? { desktop: send.desktop } : {}),
     }),
   );
   for (const clientId of taken) submit(clientId);
@@ -228,6 +233,7 @@ async function dispatch(clientId: ClientId): Promise<void> {
       ...(m.keepQueue ? { keepQueue: true } : {}),
       kind: m.kind,
       ...(m.refs && m.refs.length > 0 ? { refs: m.refs } : {}),
+      ...(m.desktop ? { desktop: m.desktop } : {}),
     },
     clientId,
   );
@@ -304,6 +310,7 @@ export function retryMessage(clientId: ClientId): OpHandle | null {
         text: m.text,
         attachments: m.attachments,
         refs: m.refs,
+        ...(m.desktop ? { desktop: m.desktop } : {}),
         mode: m.mode,
         ...(m.keepQueue ? { keepQueue: true } : {}),
         kind: m.kind,
@@ -345,6 +352,7 @@ export function resendRefused(clientId: ClientId): ClientId | null {
     text: m.text,
     attachments: m.attachments,
     refs: m.refs,
+    ...(m.desktop ? { desktop: m.desktop } : {}),
     mode: m.mode,
     ...(m.keepQueue ? { keepQueue: true } : {}),
     kind: m.kind,
@@ -564,5 +572,3 @@ export function startOutbox(): () => void {
     for (const id of [...resendTimers.keys()]) forgetResend(id);
   };
 }
-
-export const isInFlight = (clientId: ClientId): boolean => inFlight.has(clientId);

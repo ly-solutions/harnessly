@@ -45,7 +45,7 @@ var pageTools = []ReadTool{
 var pageWriteTools = []ReadTool{
 	{"create_page", "Create a new wiki page.",
 		json.RawMessage(`{"type":"object","properties":{"space":{"type":"string"},"parent":{"type":"string"},"title":{"type":"string"},"body":{"type":"string"}},"required":["title"]}`), false},
-	{"update_page", "Update an existing wiki page by its id.",
+	{"update_page", "Update an existing wiki page by its id. The body replaces the page's text; in Notion it is added at the end.",
 		json.RawMessage(`{"type":"object","properties":{"id":{"type":"string"},"title":{"type":"string"},"body":{"type":"string"}},"required":["id"]}`), false},
 }
 

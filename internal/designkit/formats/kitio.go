@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/ly-solutions/harnessly/internal/designkit"
@@ -132,21 +134,6 @@ func (k *Kit) Export(format string) ([]byte, *Report, error) {
 		return out, rep, nil
 	}
 	return nil, nil, fmt.Errorf("unknown format %q: dtcg, css, tailwind, tailwind4, design-md", format)
-}
-
-// DefaultFile is where an export goes by default, next to the kit.
-func DefaultFile(format string) string {
-	switch format {
-	case "dtcg":
-		return "tokens.dtcg.json"
-	case "css":
-		return "tokens.export.css"
-	case "tailwind", "tailwind3":
-		return "tailwind.preset.js"
-	case "tailwind4":
-		return "tailwind.theme.css"
-	}
-	return "DESIGN.md"
 }
 
 // ImportOptions steer an import into a kit folder.
@@ -441,7 +428,7 @@ func (k *Kit) addComponents(res *StorybookResult, opt ImportOptions, rep *Report
 		kind, _, _ := strings.Cut(strings.SplitN(t, " — ", 2)[1], ":")
 		counts[kind]++
 	}
-	for _, kind := range sortedKeys(counts) {
+	for _, kind := range slices.Sorted(maps.Keys(counts)) {
 		rep.todo("%d components: %s (see each component's `todo` in design-system.json, `kit check` warns while it stays)", counts[kind], kind)
 	}
 	if !opt.DryRun && added > 0 {

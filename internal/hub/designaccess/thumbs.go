@@ -12,6 +12,7 @@ import (
 
 	"github.com/ly-solutions/harnessly/internal/hub/store"
 	"github.com/ly-solutions/harnessly/internal/safego"
+	"github.com/ly-solutions/harnessly/internal/thumbnail"
 )
 
 // The cards of the library are the pictures of the projects' first boards, which the machine draws and serves
@@ -220,7 +221,14 @@ func (s *Service) serveThumb(w http.ResponseWriter, r *http.Request, u store.Use
 		}
 		return none()
 	}
-	etag := `"` + sha[:16] + `"`
+	sha = sha[:16]
+	if q.Get("preview") == "small" {
+		if preview := thumbnail.Small(b); len(preview) < len(b) {
+			b = preview
+			sha += "-mini1"
+		}
+	}
+	etag := `"` + sha + `"`
 	w.Header().Set("ETag", etag)
 	// The picture may be of an earlier version of the board: it is checked again each time, as the machine's earlier one.
 	w.Header().Set("Cache-Control", "private, no-cache")

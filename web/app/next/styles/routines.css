@@ -24,8 +24,7 @@
   --automation-page-width: 1200px;
   --automation-gutter: clamp(28px, 3.8cqi, 48px);
 }
-[data-theme='dark'] .hx-automation,
-.hx-look[data-mode='dark'] .hx-automation {
+[data-theme='dark'] .hx-automation {
   --err: var(--hx-danger);
   --warn: var(--hx-warning);
   --ok: var(--hx-success);

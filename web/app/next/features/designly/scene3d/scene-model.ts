@@ -39,8 +39,6 @@ export const timeOf = (meta: IScene3dMeta, frame: number): number => (frame - me
 export const frameOf = (meta: IScene3dMeta, seconds: number): number =>
   Math.min(meta.end, Math.max(meta.start, Math.round(meta.start + seconds * (meta.fps || 24))));
 
-export const durationOf = (meta: IScene3dMeta): number => Math.max(0, timeOf(meta, meta.end));
-
 /** «0:07.5» for the timeline. */
 export const clock = (seconds: number): string => {
   const tenths = Math.round(Math.max(0, seconds) * 10);
@@ -78,9 +76,6 @@ export const pathTo = (objects: readonly IScene3dObject[], name: string): string
   return out;
 };
 
-/** The name Blender gave an object, the glTF's node name: dots are kept; a name three.js made unique has a «_1» tail. */
-export const sceneName = (n: string): string => n;
-
 export const CHECK = {
   tris: 'tris',
   textures: 'textures',
@@ -114,10 +109,6 @@ export const checksOf = (meta: IScene3dMeta, triLimit = 2_000_000): ISceneCheck[
 /** A marker list in frame order, for the timeline's ticks. */
 export const markersOf = (meta: IScene3dMeta): IScene3dMarker[] =>
   [...meta.markers].sort((a, b) => a.f - b.f);
-
-/** The horizontal field of view for a vertical one at an aspect (degrees), for the viewer's camera. */
-export const hFov = (vfov: number, aspect: number): number =>
-  (2 * Math.atan(Math.tan((vfov * Math.PI) / 360) * aspect) * 180) / Math.PI;
 
 /** Whether an object with a visibility track is on at a frame: the last entry at or before it; before the first, the first. */
 export const visibleAt = (vis: readonly (readonly number[])[], frame: number): boolean => {

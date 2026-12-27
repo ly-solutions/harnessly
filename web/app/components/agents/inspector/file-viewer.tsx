@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { appFetch } from '@/lib/app-path';
 import { fileDownloadUrl, filePreviewUrl } from '@/lib/file-preview-url';
 import type { IViewableFile } from '@/lib/hl-artifacts';
+import { writeClipboard } from '@/next/core/clipboard';
 
 export { filePreviewUrl };
 
@@ -106,9 +107,7 @@ export const FileViewerContent = ({
           className="tw-icon-btn"
           title={t('inspector.fileViewer.copyPath')}
           onClick={() =>
-            void navigator.clipboard
-              .writeText(file.path)
-              .then(() => toast.success(t('inspector.fileViewer.pathCopied')))
+            void writeClipboard(file.path).then(() => toast.success(t('inspector.fileViewer.pathCopied')))
           }
         >
           <Copy />

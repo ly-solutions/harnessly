@@ -231,6 +231,23 @@ func TestHandoffIsHeardAndTheVoiceIsToldNotToPretend(t *testing.T) {
 	}
 }
 
+func TestLongCallStillHandsOverAndResumesBySequence(t *testing.T) {
+	c := &Call{wake: make(chan struct{})}
+	for range maxEvents + 5 {
+		c.push(Event{Type: "assistant", Text: "…"})
+	}
+	c.push(Event{Type: "task", ID: "last"})
+	if evs, _, _ := c.Events(maxEvents + 5); len(evs) != 1 || evs[0].ID != "last" || evs[0].Seq != maxEvents+6 {
+		t.Fatalf("lost a late task: %d events", len(evs))
+	}
+	if evs, _, _ := c.Events(0); len(evs) != maxEvents || evs[0].Seq != 7 {
+		t.Fatal("wrong replay window")
+	}
+	if evs, _, _ := c.Events(maxEvents + 6); len(evs) != 0 {
+		t.Fatal("duplicate task after reconnect")
+	}
+}
+
 // «GPT туповат» (15.11): the voice guessed what was on the board. It is only ears and mouth now: questions about the
 // screen and the work go to the agent, and both modes have the hand-over on the key route.
 func TestTheVoiceHandsOverWhatItCannotSee(t *testing.T) {

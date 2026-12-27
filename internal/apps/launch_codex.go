@@ -3,9 +3,10 @@ package apps
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/ly-solutions/harnessly/internal/agents"
@@ -141,11 +142,7 @@ func (l *Launcher) codexServers(a Installed, token string) ([]agents.CodexAppSer
 	if pkg == nil || len(pkg.MCP) == 0 {
 		return nil, nil
 	}
-	names := make([]string, 0, len(pkg.MCP))
-	for name := range pkg.MCP {
-		names = append(names, name)
-	}
-	sort.Strings(names)
+	names := slices.Sorted(maps.Keys(pkg.MCP))
 	origin, tokenHeaders := "", []string(nil)
 	var out []agents.CodexAppServer
 	for _, name := range names {

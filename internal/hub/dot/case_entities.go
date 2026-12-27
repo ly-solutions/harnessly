@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"regexp"
 	"slices"
@@ -217,11 +218,7 @@ func caseEntityRows(raw any, field string) []any {
 }
 
 func (s *Service) pollCaseEntityGroup(ctx context.Context, g caseEntityGroup) error {
-	keys := make([]string, 0, len(g.targets))
-	for key := range g.targets {
-		keys = append(keys, key)
-	}
-	slices.Sort(keys)
+	keys := slices.Sorted(maps.Keys(g.targets))
 	if g.kind == "issue" || g.tool == "list_merge_requests" {
 		args := map[string]any{"limit": len(keys)}
 		listField := "issuesPage"

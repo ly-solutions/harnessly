@@ -143,7 +143,7 @@ func TestMetisV13UTCSlotOverlapCrossTimezone(t *testing.T) {
 	mskCallStart := mskAt(2027, 1, 9, 15, 0)
 	mskCallEnd := mskAt(2027, 1, 9, 16, 0)
 
-	res, err := s.CheckUTCSlotOverlaps(ctx, "u1", mskCallStart.UnixMilli(), mskCallEnd.UnixMilli(), "", true)
+	res, err := s.checkUTCSlotOverlapsWithCoverage(ctx, "u1", mskCallStart.UnixMilli(), mskCallEnd.UnixMilli(), "", true, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +155,7 @@ func TestMetisV13UTCSlotOverlapCrossTimezone(t *testing.T) {
 	}
 
 	// Non-overlapping Moscow slot when calendar is partial must report status=unknown + partial_signin, never blindly free.
-	resFree, err := s.CheckUTCSlotOverlaps(ctx, "u1", mskAt(2027, 1, 9, 9, 0).UnixMilli(), mskAt(2027, 1, 9, 10, 0).UnixMilli(), "", true)
+	resFree, err := s.checkUTCSlotOverlapsWithCoverage(ctx, "u1", mskAt(2027, 1, 9, 9, 0).UnixMilli(), mskAt(2027, 1, 9, 10, 0).UnixMilli(), "", true, false)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -259,12 +259,6 @@
   font-weight: var(--hx-weight-semibold);
   letter-spacing: -0.01em;
 }
-.hx-appgrid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: var(--hx-space-3);
-  width: min(960px, 100%);
-}
 .hx-appcard {
   position: relative;
   display: flex;
@@ -286,10 +280,6 @@
 }
 .hx-appcard[data-muted] .hx-appcard__open {
   opacity: 0.55;
-}
-.hx-appcard--skel {
-  border-style: dashed;
-  box-shadow: none;
 }
 .hx-appcard__open {
   display: flex;
@@ -322,28 +312,6 @@
   background: var(--hx-accent-soft);
   color: var(--hx-accent);
 }
-.hx-appcard__name {
-  font-weight: var(--hx-weight-semibold);
-}
-.hx-appcard__desc {
-  display: -webkit-box;
-  overflow: hidden;
-  color: var(--hx-fg-2);
-  font-size: var(--hx-text-sm);
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-.hx-appcard__state {
-  margin-top: auto;
-  padding-top: var(--hx-space-2);
-  color: var(--hx-fg-3);
-  font-size: var(--hx-text-xs, var(--hx-text-sm));
-}
-.hx-appcard__more {
-  position: absolute;
-  top: var(--hx-space-2);
-  right: var(--hx-space-2);
-}
 .hx-appslist__empty {
   display: flex;
   flex-direction: column;
@@ -368,28 +336,6 @@
     transform: none;
   }
 }
-.hx-appslist__help {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--hx-space-2);
-  align-self: flex-start;
-  margin: var(--hx-space-3) 0 0 12px;
-  padding: 4px 0;
-  border: 0;
-  background: none;
-  color: var(--hx-fg-3);
-  font: inherit;
-  font-size: var(--hx-text-sm);
-  cursor: pointer;
-  transition: color var(--hx-dur-sm) var(--hx-ease-out);
-}
-.hx-appslist__help:hover {
-  color: var(--hx-fg-1);
-}
-.hx-appslist__help:focus-visible {
-  outline: 2px solid var(--hx-accent);
-  outline-offset: 2px;
-}
 .hx-appslist__none {
   margin: 0;
   color: var(--hx-fg-3);
@@ -399,31 +345,6 @@
   .hx-appslist .hx-appmain__menu {
     display: inline-flex;
   }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .hx-appmain,
-  .hx-appmain__col,
-  .hx-appmain__float,
-  .hx-appmain__island,
-  .hx-insp,
-  .hx-appslist {
-    animation: none;
-    transition: none;
-  }
-}
-.hx-appslist__switches {
-  margin-inline-start: auto;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: flex-end;
-  gap: var(--hx-space-2) var(--hx-space-4);
-}
-.hx-appslist__safe {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
 }
 
 /* hl.files.pick: the host's dialog where the person picks a file for an app. */
@@ -614,21 +535,6 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-}
-
-/* The limits chip in the field: as tall as its round buttons, and it gives way before the words do. */
-.hx-appisland__box > .hx-lim {
-  flex: 0 1 auto;
-  align-self: center;
-}
-.hx-appisland__box > .hx-lim .hx-lim__chip {
-  max-width: 100%;
-  height: 32px;
-  overflow: hidden;
-}
-.hx-appisland__box > .hx-lim .hx-lim__pop {
-  left: auto;
-  right: -4px;
 }
 
 /* A space keeps its bottom free for the field over it: the board's and the document's own tools stay in sight. */

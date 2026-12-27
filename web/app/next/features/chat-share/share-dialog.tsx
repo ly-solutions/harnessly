@@ -8,7 +8,9 @@ import {
   captureSnapshot,
   downloadUrl,
   previewUrl,
+  listShares,
   publishShare,
+  revokeShare,
   activeGuestSnapshots,
   type IGuestSnapshot,
   createGuestShare,
@@ -22,6 +24,7 @@ import Modal from '@/next/features/shell/modal';
 import { t } from '@/next/i18n';
 import type { MachineId } from '@/next/protocol/v2';
 import { toast } from '@/next/ui/toast';
+import { writeClipboard } from '@/next/core/clipboard';
 
 export interface IChatShare {
   machine: MachineId;
@@ -49,6 +52,29 @@ const ShareForm = ({ share, onClose }: { share: IChatShare; onClose: () => void 
       live = false;
     };
   }, [share.machine, guestUrl]);
+  // The links of this chat that are on: one published by mistake is turned off here.
+  const [links, setLinks] = useState<IShare[]>([]);
+  useEffect(() => {
+    let live = true;
+    listShares(share.machine, share.tabId).then((rows) => {
+      if (live) setLinks(rows);
+    });
+    return () => {
+      live = false;
+    };
+  }, [share.machine, share.tabId, link]);
+  const turnOff = async (row: IShare) => {
+    setBusy(true);
+    setError(null);
+    if (await revokeShare(share.machine, row.id)) {
+      setLinks((items) => items.filter((item) => item.id !== row.id));
+      if (link?.id === row.id) {
+        setLink(null);
+        setGuestUrl(null);
+      }
+    } else say('unavailable');
+    setBusy(false);
+  };
   const revokePrevious = async (row: IGuestSnapshot) => {
     setBusy(true);
     if (await revokeGuestShare(row.machine, row.id)) {
@@ -99,7 +125,7 @@ const ShareForm = ({ share, onClose }: { share: IChatShare; onClose: () => void 
   };
 
   const copy = (url: string) => {
-    void navigator.clipboard?.writeText(url).then(() => toast(t('next.chatShare.copied')));
+    void writeClipboard(url).then(() => toast(t('next.chatShare.copied')));
   };
 
   return (
@@ -189,6 +215,21 @@ const ShareForm = ({ share, onClose }: { share: IChatShare; onClose: () => void 
             <button type="button" className="hx-btn" disabled={busy} onClick={() => void toggleGuest()}>
               {guestUrl ? t('next.chatShare.guestRevoke') : t('next.chatShare.guestCreate')}
             </button>
+          </section>
+        )}
+        {links.length > 0 && (
+          <section>
+            <h3>{t('next.chatShare.activeLinks')}</h3>
+            {links.map((row) => (
+              <p key={row.id}>
+                <a href={row.url} target="_blank" rel="noopener noreferrer">
+                  {row.url}
+                </a>{' '}
+                <button type="button" className="hx-btn" disabled={busy} onClick={() => void turnOff(row)}>
+                  {t('next.chatShare.turnOff')}
+                </button>
+              </p>
+            ))}
           </section>
         )}
         {activeGuests.some((row) => row.id !== link?.id) && (

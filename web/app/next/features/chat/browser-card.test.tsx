@@ -73,6 +73,30 @@ describe('isBrowserTool & groupSteps', () => {
 });
 
 describe('BrowserCard', () => {
+  it('routes a full profile to cloud tab management even from the Mac browser', () => {
+    chatPanes.update(CONV, MACHINE, (pane) => ({ ...pane, view: { 'desktop-browser-location': 'mac' } }));
+    const failed = {
+      ...tool('full', 'mcp__harnessly__chrome_navigate'),
+      ok: false,
+      output: { text: 'RUNTIME_BROWSER_MAX_TABS: browser profile full (8/8)', truncated: null },
+    };
+    render(
+      <ImageHost.Provider value={{ machine: MACHINE, conv: CONV }}>
+        <BrowserCard tools={[failed]} live={false} />
+      </ImageHost.Provider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Управление вкладками/ }));
+    chatPanes.flush();
+    expect(chatPaneOf(CONV)).toMatchObject({
+      open: true,
+      active: 'agent-browser',
+      view: {
+        'desktop-browser-location': 'machine',
+        'browser-manage-tabs': true,
+        'browser-open-url': null,
+      },
+    });
+  });
   it('streams tabs metadata when live, closes socket when finished, and opens sidebar on click', () => {
     const tools = [tool('b1', 'mcp__harnessly__chrome_open', 'https://twork.example/vpn')];
     const { rerender } = render(

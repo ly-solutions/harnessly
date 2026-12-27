@@ -14,6 +14,14 @@ import (
 	"github.com/ly-solutions/harnessly/internal/secrets"
 )
 
+// endGuestLinks ends the links to a removed or switched off app's views; a failure is told in the journal, for the links
+// would live again with the app.
+func endGuestLinks(guests *apps.Guests, id string) {
+	if _, err := guests.RevokeApp(id); err != nil {
+		agent.Log("warn", "apps: links of an app not ended", agent.F{K: "id", V: id}, agent.F{K: "error", V: err.Error()})
+	}
+}
+
 // Extensions as a person manages them, under the same flag as the slots (HARNESSLY_UI_SLOTS=on). The person's
 // page session only; the CLI has the same actions as `harnessly app …` (routes_apps.go, this file's cli routes).
 //
@@ -256,7 +264,7 @@ func appExtRoutes(d deps, reg *apps.Registry, guests *apps.Guests, version strin
 				return
 			}
 			if off {
-				_, _ = guests.RevokeApp(parts[0])
+				endGuestLinks(guests, parts[0])
 			}
 			agent.Log("info", "extensions: switched", agent.F{K: "id", V: parts[0]}, agent.F{K: "off", V: off})
 			v, _ := one(parts[0])
@@ -284,7 +292,7 @@ func appExtRoutes(d deps, reg *apps.Registry, guests *apps.Guests, version strin
 				fail(w, err)
 				return
 			}
-			_, _ = guests.RevokeApp(parts[0])
+			endGuestLinks(guests, parts[0])
 			agent.Log("info", "extensions: removed", agent.F{K: "id", V: parts[0]}, agent.F{K: "purge", V: b.Purge})
 			secretJSON(w, http.StatusOK, map[string]any{"removed": parts[0], "purged": b.Purge})
 
@@ -400,7 +408,7 @@ func appExtRoutes(d deps, reg *apps.Registry, guests *apps.Guests, version strin
 			return
 		}
 		if b.Off {
-			_, _ = guests.RevokeApp(b.ID)
+			endGuestLinks(guests, b.ID)
 		}
 		secretJSON(w, http.StatusOK, map[string]any{"id": b.ID, "disabled": b.Off})
 	}

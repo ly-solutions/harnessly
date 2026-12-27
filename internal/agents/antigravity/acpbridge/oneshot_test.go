@@ -47,3 +47,20 @@ func TestOneShotAnswersOnceWithoutTools(t *testing.T) {
 		t.Fatalf("picture to an agent without images: %v", err)
 	}
 }
+
+func TestOneShotUsesSelectedModel(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("FAKE_AGY_ACP", "1")
+	req := OneShot{Agy: exe, Cwd: t.TempDir(), Model: "claude-y-low", Prompt: []map[string]any{{"type": "text", "text": "hello"}}}
+	var out strings.Builder
+	if err := Ask(t.Context(), req, func(s string) { out.WriteString(s) }); err != nil || out.String() != "ok claude-y\n" {
+		t.Fatal(err, out.String())
+	}
+	req.Model = "not-listed"
+	if err := Ask(t.Context(), req, func(string) { t.Error("used an unselected default") }); err == nil {
+		t.Fatal("missing model accepted")
+	}
+}

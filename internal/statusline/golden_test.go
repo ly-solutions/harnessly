@@ -20,7 +20,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/nodejson"
 )
 
-// testdata/golden.json: what the previous runtime's dispatcher and handler answered (testdata/gen, under node) to the
+// testdata/golden.json: what the previous runtime's dispatcher and handler answered (under node) to the
 // same posts on the same files, the files each post changed and what it broadcast.
 
 type goldenStep struct {
@@ -237,58 +237,4 @@ func checkHeaders(t *testing.T, where string, a answer, want map[string]string, 
 			t.Errorf("%s: unexpected %s: %s", where, k, a.header.Get(k))
 		}
 	}
-}
-
-// TS_GOLDEN points at generated status lines the generator posted (GEN_RANDOM), one after another on one set of
-// files: every answer, broadcast and file change must be the previous runtime's.
-func TestGeneratedStatusLines(t *testing.T) {
-	file := os.Getenv("TS_GOLDEN")
-	if file == "" {
-		t.Skip("TS_GOLDEN not set")
-	}
-	raw, err := os.ReadFile(file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var set struct {
-		Now   int64             `json:"now"`
-		Token string            `json:"token"`
-		Data  map[string]string `json:"data"`
-		Cases []struct {
-			Body       string            `json:"body"`
-			Status     int               `json:"status"`
-			Answer     string            `json:"answer"`
-			Broadcasts []string          `json:"broadcasts"`
-			Changed    map[string]string `json:"changed"`
-		} `json:"cases"`
-	}
-	if err := json.Unmarshal(raw, &set); err != nil {
-		t.Fatal(err)
-	}
-	f := newFixture(t, set.Token, set.Data, set.Now)
-	f.write(filepath.Join(f.root, "home", ".claude", "settings.json"), `{"statusLine":{"type":"command","command":"cat"}}`)
-	seen := f.files()
-	failed := 0
-	for i, c := range set.Cases {
-		a := f.post("POST", "/api/status/statusline", map[string]string{"x-cli-token": set.Token, "content-type": "application/json"}, c.Body, true)
-		ok := a.status == c.Status && string(a.body) == c.Answer && len(a.broadcasts) == len(c.Broadcasts)
-		for j := 0; ok && j < len(a.broadcasts); j++ {
-			ok = a.broadcasts[j] == c.Broadcasts[j]
-		}
-		now := f.files()
-		for name, content := range now {
-			want, changed := c.Changed[name]
-			if changed != (seen[name] != content) || changed && !sameFile(name, content, want) {
-				ok = false
-			}
-		}
-		seen = now
-		if !ok {
-			failed++
-			if failed <= 5 {
-				t.Errorf("case %d %s\n got %d %s %v\nwant %d %s %v %v", i, c.Body, a.status, a.body, a.broadcasts, c.Status, c.Answer, c.Broadcasts, c.Changed)
-			}
-		}
-	}
-	t.Logf("%d cases, %d differ", len(set.Cases), failed)
 }

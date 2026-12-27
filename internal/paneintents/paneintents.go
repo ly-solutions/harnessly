@@ -25,7 +25,7 @@ const (
 )
 
 // An intent is `{id, command, createdAt, appliedAt, appliedOn}`: command is `{kind:'open', tab, target?, auto?, reload?}` or
-// `{kind:'show'}`, times are epoch milliseconds, appliedAt and appliedOn null until a page first applied it.
+// `{kind:'show'}` or `{kind:'hide'}`, times are epoch milliseconds, appliedAt and appliedOn null until a page first applied it.
 
 func isRecord(v any) (*jsvalue.Object, bool) { o, ok := v.(*jsvalue.Object); return o, ok }
 
@@ -35,7 +35,7 @@ func isCommand(v any) bool {
 		return false
 	}
 	kind, _ := o.Get("kind")
-	if kind == "show" {
+	if kind == "show" || kind == "hide" {
 		return true
 	}
 	tab, _ := o.Get("tab")
@@ -426,6 +426,9 @@ func describeCommand(cmd *jsvalue.Object) string {
 	if cmd.String("kind") == "show" {
 		return locale.Pick("show the pane", "показать панель")
 	}
+	if cmd.String("kind") == "hide" {
+		return locale.Pick("hide the pane", "скрыть панель")
+	}
 	s := locale.Pick("open \""+cmd.String("tab")+"\"", "открыть «"+cmd.String("tab")+"»")
 	if reload, _ := cmd.Get("reload"); reload == true {
 		s = locale.Pick("reload \""+cmd.String("tab")+"\"", "обновить «"+cmd.String("tab")+"»")
@@ -444,14 +447,21 @@ func Describe(intents []*jsvalue.Object) []string {
 	var out []string
 	for _, it := range intents {
 		what := describeCommand(it.Object("command"))
+		hide := it.Object("command").String("kind") == "hide"
 		when := clock(createdAt(it))
 		at, _ := it.Number("appliedAt")
 		if v, _ := it.Get("appliedAt"); v == nil {
+			if hide {
+				out = append(out, when+" "+what+locale.Pick(" — no open page took it", " — открытой страницы не нашлось"))
+				continue
+			}
 			out = append(out, when+" "+what+locale.Pick(" — waiting, it will open when the person comes to the conversation", " — ждёт, откроется, когда человек придёт в разговор"))
 			continue
 		}
 		status := locale.Pick(" — opened ", " — открыто ")
-		if it.Object("command").String("tab") == "design" {
+		if hide {
+			status = locale.Pick(" — done ", " — сделано ")
+		} else if it.Object("command").String("tab") == "design" {
 			status = locale.Pick(" — request delivered, check design state for visibility ", " — запрос доставлен, видимость проверьте через design state ")
 		}
 		line := when + " " + what + status + clock(at)

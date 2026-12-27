@@ -87,15 +87,3 @@ func (s *Store) writeConfig(view *jsvalue.Object, file any) error {
 	s.written = key
 	return nil
 }
-
-// AutomationToken is getOrCreateAutomationApiToken: the config's token (whatever value a truthy one is), made and
-// saved on first use.
-func (s *Store) AutomationToken() (any, error) {
-	if o, ok := s.ReadConfig().(*jsvalue.Object); ok {
-		if v, _ := o.Get("automationApiToken"); jsvalue.Truthy(v) {
-			return v, nil
-		}
-	}
-	token := s.Secret()
-	return token, s.UpdateConfig(jsvalue.NewObject("automationApiToken", token))
-}

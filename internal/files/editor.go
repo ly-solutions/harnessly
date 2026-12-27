@@ -329,9 +329,6 @@ var (
 	errChanged = func() *EditorError {
 		return &EditorError{409, locale.Pick("The file changed after it was opened. Copy your edits and load the current version.", "Файл изменился после открытия. Скопируйте свои правки и загрузите актуальную версию.")}
 	}
-	errUnsupported = func() *EditorError {
-		return &EditorError{415, locale.Pick("The text contains unsupported characters.", "Текст содержит неподдерживаемые символы.")}
-	}
 	writeLocks = keyedLocks{held: map[string]*keyedLock{}}
 )
 
@@ -365,46 +362,6 @@ func (k *keyedLocks) lock(key string) func() {
 		}
 		k.mu.Unlock()
 	}
-}
-
-// WriteProjectFile saves a file of a tab's project over the revision the page opened, through the descriptor it
-// checked: no truncation on open, no final link followed. loneSurrogate says the text held a lone UTF-16 surrogate,
-// which the previous runtime could not write back as it came.
-func WriteProjectFile(root, relative, content, revision string, loneSurrogate bool) (Object, *EditorError) {
-	realRoot, target, err := resolveInProject(root, relative)
-	if err != nil {
-		return nil, editorFail(err)
-	}
-	data := []byte(content)
-	if ee := checkText(data, editorLimit(target)); ee != nil {
-		return nil, ee
-	}
-	if loneSurrogate {
-		return nil, errUnsupported()
-	}
-	defer writeLocks.lock(target)()
-	f, err := openNoFollow(target, syscall.O_RDWR)
-	if err != nil {
-		return nil, editorFail(err)
-	}
-	defer f.Close()
-	current, ee := readBounded(f)
-	if ee != nil {
-		return nil, ee
-	}
-	if revisionOf(realRoot, target, current) != revision {
-		return nil, errChanged()
-	}
-	if _, err := f.WriteAt(data, 0); err != nil {
-		return nil, editorFail(err)
-	}
-	if err := f.Truncate(int64(len(data))); err != nil {
-		return nil, editorFail(err)
-	}
-	if err := f.Sync(); err != nil {
-		return nil, editorFail(err)
-	}
-	return Object{{"path", relative}, {"content", content}, {"revision", revisionOf(realRoot, target, data)}, {"bytes", len(data)}}, nil
 }
 
 // SaveProjectFile saves a file of a tab's project over the revision the page opened, whole or not at all: the text goes

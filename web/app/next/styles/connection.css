@@ -61,7 +61,7 @@
 }
 .hx-net[data-state='retry'] .hx-net__icon {
   color: var(--hx-ink-fg3);
-  animation: hx-net-spin 1s linear infinite;
+  animation: hx-spin 1s linear infinite;
 }
 .hx-net:is([data-state='back'], [data-state='closing']) .hx-net__icon {
   color: var(--hx-ink-fg);
@@ -95,6 +95,22 @@
   transition:
     opacity 200ms ease,
     transform 160ms var(--hx-ease-out);
+}
+.hx-net__saver {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  background: transparent;
+  color: inherit;
+  border: 1px solid var(--hx-ink-fg3);
+}
+.hx-net__saver[aria-pressed='true'] {
+  border-color: currentColor;
+}
+@media (max-width: 560px) {
+  .hx-net__saver {
+    display: none;
+  }
 }
 .hx-net__now-short {
   display: none;
@@ -141,11 +157,6 @@
     opacity: 0;
     filter: blur(3px);
     transform: translate(-50%, -10px) scale(0.96);
-  }
-}
-@keyframes hx-net-spin {
-  to {
-    transform: rotate(360deg);
   }
 }
 /* «Вышла новая версия»: the same pill, an accent icon, a reload and a way to put it away. */

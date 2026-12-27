@@ -28,11 +28,6 @@ func CallLocalContext(ctx context.Context, client *http.Client, dataDir, tokenHe
 	return status, data, err
 }
 
-// CallLocalMax is CallLocal that reads up to max bytes of the answer and gives its headers too.
-func CallLocalMax(client *http.Client, dataDir, tokenHeader, route string, body any, timeout time.Duration, max int64) (int, http.Header, []byte, error) {
-	return callLocalMax(context.Background(), client, dataDir, tokenHeader, route, body, timeout, max)
-}
-
 // agentAddress reads the port and the local token of the machine agent of dataDir.
 func agentAddress(dataDir string) (port, token string, err error) {
 	raw, err := os.ReadFile(filepath.Join(dataDir, "agent.json"))

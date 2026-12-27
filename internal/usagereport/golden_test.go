@@ -17,7 +17,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/nodejson"
 )
 
-// testdata/golden.json: what the previous runtime's dispatcher and handler answered (testdata/gen, under node) on the
+// testdata/golden.json: what the previous runtime's dispatcher and handler answered (under node) on the
 // same transcripts, and the facts file it wrote after each request. Each request must be answered alike, and a facts
 // file it wrote must be the one written here.
 

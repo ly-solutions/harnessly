@@ -4,7 +4,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -44,125 +43,6 @@ func TestWaitGone(t *testing.T) {
 	_ = os.WriteFile(file, []byte("текст"), 0o600)
 	if WaitGone(file, 120*time.Millisecond) {
 		t.Fatal("a file that stays reads as gone")
-	}
-}
-
-type scriptRig struct {
-	dir, script, handoff string
-	cfg                  EditorConfig
-}
-
-func newScriptRig(t *testing.T) *scriptRig {
-	t.Helper()
-	if _, err := exec.LookPath("sh"); err != nil {
-		t.Skip("no sh")
-	}
-	dir := t.TempDir()
-	r := &scriptRig{dir: dir, script: filepath.Join(dir, "bin", "prompt-editor"), handoff: filepath.Join(dir, "handoff")}
-	r.cfg = EditorConfig{Dir: r.handoff, Script: r.script, UnkeyedSocket: "legacy", HumanEditorVar: "HS_HUMAN_EDITOR",
-		Markers: []string{"VISUAL=" + r.script}}
-	if err := WriteEditorScript(r.cfg); err != nil {
-		t.Fatal(err)
-	}
-	return r
-}
-
-func (r *scriptRig) run(t *testing.T, buffer string, env ...string) {
-	t.Helper()
-	cmd := exec.Command(r.script, buffer)
-	cmd.Env = append(os.Environ(), append([]string{"TMUX=", "TMUX_PANE=", "HS_HUMAN_EDITOR="}, env...)...)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("script: %v %s", err, out)
-	}
-}
-
-func (r *scriptRig) left(t *testing.T) []string {
-	entries, _ := os.ReadDir(r.handoff)
-	out := []string{}
-	for _, e := range entries {
-		out = append(out, e.Name())
-	}
-	return out
-}
-
-func read(t *testing.T, file string) string {
-	raw, err := os.ReadFile(file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(raw)
-}
-
-func TestEditorScriptAppendsOnce(t *testing.T) {
-	r := newScriptRig(t)
-	if st, _ := os.Stat(r.script); st.Mode().Perm() != 0o700 {
-		t.Errorf("script mode %v", st.Mode())
-	}
-	buffer := filepath.Join(r.dir, "prompt.md")
-	_ = os.WriteFile(buffer, []byte("[Image #1]"), 0o600)
-	_ = os.WriteFile(filepath.Join(r.handoff, "7.txt"), []byte(" первая строка\nвторая"), 0o600)
-	r.run(t, buffer, "TMUX_PANE=%7")
-	if got := read(t, buffer); got != "[Image #1] первая строка\nвторая" {
-		t.Fatalf("buffer %q", got)
-	}
-	if left := r.left(t); len(left) != 0 {
-		t.Errorf("left %v", left)
-	}
-}
-
-func TestEditorScriptKeysPanesBySocket(t *testing.T) {
-	r := newScriptRig(t)
-	buffer := filepath.Join(r.dir, "prompt.md")
-	_ = os.WriteFile(buffer, nil, 0o600)
-	_ = os.WriteFile(filepath.Join(r.handoff, "7.txt"), []byte("вкладка на старом"), 0o600)
-	_ = os.WriteFile(filepath.Join(r.handoff, "current-7.txt"), []byte("вкладка на новом"), 0o600)
-	r.run(t, buffer, "TMUX=/tmp/tmux-1000/current,123,0", "TMUX_PANE=%7")
-	if got := read(t, buffer); got != "вкладка на новом" {
-		t.Fatalf("current server: %q", got)
-	}
-	r.run(t, buffer, "TMUX=/tmp/tmux-1000/legacy,99,0", "TMUX_PANE=%7")
-	if got := read(t, buffer); got != "вкладка на новомвкладка на старом" {
-		t.Fatalf("legacy server: %q", got)
-	}
-	if left := r.left(t); len(left) != 0 {
-		t.Errorf("left %v", left)
-	}
-	if HandoffFile(r.cfg, "legacy", "%7") != filepath.Join(r.handoff, "7.txt") || HandoffFile(r.cfg, "current", "%7") != filepath.Join(r.handoff, "current-7.txt") {
-		t.Error("hand-off names differ from the script's")
-	}
-}
-
-func TestEditorScriptOpensTheHumanEditor(t *testing.T) {
-	r := newScriptRig(t)
-	buffer := filepath.Join(r.dir, "prompt.md")
-	_ = os.WriteFile(buffer, nil, 0o600)
-	_ = os.WriteFile(filepath.Join(r.handoff, "8.txt"), []byte("чужая вкладка"), 0o600)
-	human := filepath.Join(r.dir, "human-editor")
-	_ = os.WriteFile(human, []byte("#!/bin/sh\necho \"редактор человека\" > \"$1\"\n"), 0o700)
-	r.run(t, buffer, "TMUX_PANE=%7", "HS_HUMAN_EDITOR="+human)
-	if got := read(t, buffer); got != "редактор человека\n" {
-		t.Fatalf("buffer %q", got)
-	}
-	if left := r.left(t); !reflect.DeepEqual(left, []string{"8.txt"}) {
-		t.Errorf("left %v", left)
-	}
-}
-
-func TestEditorEnvPrefixKeepsTheHumanEditor(t *testing.T) {
-	if _, err := exec.LookPath("bash"); err != nil {
-		t.Skip("no bash")
-	}
-	r := newScriptRig(t)
-	cmd := exec.Command("bash", "-c", EditorEnvPrefix(r.cfg)+" env")
-	cmd.Env = append(os.Environ(), "VISUAL=code --wait")
-	out, err := cmd.Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{"HS_HUMAN_EDITOR=code --wait", "VISUAL=" + r.script, "EDITOR=" + r.script} {
-		if !strings.Contains(string(out), want+"\n") {
-			t.Errorf("missing %q", want)
-		}
 	}
 }
 

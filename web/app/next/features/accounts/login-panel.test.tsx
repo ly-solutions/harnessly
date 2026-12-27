@@ -12,13 +12,19 @@ afterEach(cleanup);
 const OFF: AgentAccount = { signedIn: false, method: null, plan: null, who: null };
 const ON: AgentAccount = { signedIn: true, method: 'subscription', plan: 'Max', who: null };
 
-const setup = (login: LoginState, account = OFF, via: 'subscription' | 'console' = 'subscription') => {
+const setup = (
+  login: LoginState,
+  account = OFF,
+  via: 'subscription' | 'console' = 'subscription',
+  renew = false,
+) => {
   const onLogin = vi.fn(() => Promise.resolve(null as string | null));
   const onSubmitCode = vi.fn(() => Promise.resolve(null as string | null));
   const onCancel = vi.fn(() => Promise.resolve());
   const onLogout = vi.fn(() => Promise.resolve(null as string | null));
   render(
     <LoginPanel
+      renew={renew}
       via={via}
       account={account}
       login={login}
@@ -32,6 +38,15 @@ const setup = (login: LoginState, account = OFF, via: 'subscription' | 'console'
 };
 
 describe('the in-page sign-in', () => {
+  it('renews a rejected subscription without logging out first', async () => {
+    const { onLogin, onLogout } = setup({ k: 'idle' }, ON, 'subscription', true);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Sign in again with ChatGPT' }));
+    });
+    expect(onLogin).toHaveBeenCalledWith('subscription');
+    expect(onLogout).not.toHaveBeenCalled();
+  });
+
   it('starts the login on the machine', async () => {
     const { onLogin } = setup({ k: 'idle' });
     await act(async () => {

@@ -21,7 +21,7 @@ func TestWatcherGuard(t *testing.T) {
 		ok                           bool
 	}{
 		{"GET", "/api/v2/conversations/tab-1/turns", token, "", true},
-		{"GET", "/m/abc/agents/api/layout", token, "", true},
+		{"GET", "/m/abc/agents/api/workspace", token, "", true},
 		{"GET", "/api/v2/conversations/tab-_home/download", token, "", false},
 		{"GET", "/agents/api/platform/file-preview", token, "", false},
 		{"POST", "/api/v2/cmd/send", token, "", false},

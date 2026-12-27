@@ -47,7 +47,7 @@ COPY web/*.go ./web/
 FROM gosrc AS build
 COPY --from=web /src/web/dist ./web/dist
 ARG VERSION=dev
-# Where anonymous telemetry goes (docs/telemetry.md); empty, the image sends nothing.
+# Where anonymous telemetry goes (docs/self-host/telemetry.md); empty, the image sends nothing.
 ARG HARNESSLY_TELEMETRY_URL=
 ARG HARNESSLY_TELEMETRY_KEY=
 ARG TARGETOS

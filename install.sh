@@ -30,7 +30,7 @@ harnessly installer
 
   --version X.Y.Z   install this release (default: the one of the channel)
   --channel NAME    stable (the default: the release the project named stable) or latest (every release); kept for
-                    the next runs and for the "new version" notice (or HARNESSLY_CHANNEL; docs/update-channels.md)
+                    the next runs and for the "new version" notice (or HARNESSLY_CHANNEL; docs/self-host/update-channels.md)
   --port N          the page's port on 127.0.0.1 (default 8022)
   --prefix DIR      where bin/ goes (default ~/.local)
   --no-service      install the programs only, do not start anything
@@ -38,7 +38,7 @@ harnessly installer
   --no-browser      skip optional browser libraries, Xvfb and fonts (or HARNESSLY_NO_BROWSER=1)
   --disable-telemetry
                     send no anonymous error reports to harnessly's makers, now and after updates (or
-                    HARNESSLY_TELEMETRY=off, DO_NOT_TRACK=1; docs/telemetry.md)
+                    HARNESSLY_TELEMETRY=off, DO_NOT_TRACK=1; docs/self-host/telemetry.md)
   --archive FILE    install a locally built release archive (trusted input)
   --check           check this machine (system, tools, disk, port, network, CA) and install nothing
   --ca-file FILE    PEM file with your company's CA certificates (downloads and every component trust it)
@@ -727,11 +727,13 @@ set_env_line() {
 	mv "$_tmp" "$ENV_FILE"
 }
 
-# env_file_runtime prints the RUNTIME_*=value lines the env file sets, for launchd, which reads no env file.
-env_file_runtime() {
+# env_file_vars prints the RUNTIME_* and network variables the env file sets, for launchd, which reads no env file. The
+# file is read in an empty environment: the proxy of the installer's own shell is not the service's.
+env_file_vars() {
 	[ -f "$ENV_FILE" ] || return 0
-	# shellcheck disable=SC1090
-	(set -a && . "$ENV_FILE" >/dev/null 2>&1 && env) | grep -E '^RUNTIME_[A-Z0-9_]+=' |
+	# shellcheck disable=SC2016 # the script is for sh -c to expand
+	env -i HOME="$HOME" PATH="$PATH" sh -c 'set -a && . "$1" >/dev/null 2>&1 && env' sh "$ENV_FILE" |
+		grep -E '^(RUNTIME_[A-Z0-9_]+|SSL_CERT_FILE|NODE_EXTRA_CA_CERTS|CURL_CA_BUNDLE|GIT_SSL_CAINFO|REQUESTS_CA_BUNDLE|HTTPS?_PROXY|https?_proxy|NO_PROXY|no_proxy|npm_config_registry|PIP_INDEX_URL)=' |
 		grep -Ev '^RUNTIME_(GATE_LISTEN|GATE_UPSTREAM|APP_BASE_PATH)=' || true
 }
 
@@ -797,8 +799,8 @@ start_launchd() {
     <key>RUNTIME_GATE_UPSTREAM</key><string></string>
     <key>RUNTIME_APP_BASE_PATH</key><string>/</string>
     <key>PATH</key><string>$BIN:/opt/homebrew/bin:/usr/local/bin:$PATH</string>
-$(net_lines | while IFS='=' read -r k v; do printf '    <key>%s</key><string>%s</string>\n' "$k" "$v"; done)
-$(env_file_runtime | while IFS= read -r line; do printf '    <key>%s</key><string>%s</string>\n' "${line%%=*}" "$(xml_escape "${line#*=}")"; done)
+    <key>AGENT_DATA_DIR</key><string>$(xml_escape "$(browser_data_dir)")</string>
+$(env_file_vars | while IFS= read -r line; do printf '    <key>%s</key><string>%s</string>\n' "${line%%=*}" "$(xml_escape "${line#*=}")"; done)
   </dict>
   <key>WorkingDirectory</key><string>$HOME</string>
   <key>RunAtLoad</key><true/>

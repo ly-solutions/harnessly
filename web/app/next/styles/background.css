@@ -607,11 +607,6 @@ button.hx-bg__main:hover {
     opacity: 0.35;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .hx-wait__face:not([data-more])::after {
-    animation: none;
-  }
-}
 
 /* The column on the phone: there is no room beside the chat, so it is a bottom sheet over a scrim — the
    header's button raises it, the scrim or a swipe down folds it. «Что сейчас происходит», the pictures, the subagents

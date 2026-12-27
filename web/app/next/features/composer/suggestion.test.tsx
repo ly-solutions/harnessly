@@ -83,6 +83,22 @@ describe('the hint of the next message', () => {
     expect(fireEvent.keyDown(field(), { key: 'Tab' })).toBe(true);
   });
 
+  it('shows and accepts all lines of a long hint without adding its source or sending it', () => {
+    const text = 'Check the failing browser scenario.\n' + 'LongIdentifier'.repeat(20);
+    const onSubmit = vi.fn();
+    const onDone = vi.fn();
+    render(
+      <Host onSubmit={onSubmit} over={{ suggestion: { key: 'long', text, source: 'Model', onDone } }} />,
+    );
+    expect(shown()?.querySelector('.hx-composer__nexttext')?.textContent).toBe(text);
+    expect(field().value).toBe('');
+    fireEvent.keyDown(field(), { key: 'Tab' });
+    expect(field().value).toBe(text);
+    expect(onDone).toHaveBeenCalledOnce();
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(shown()).toBeNull();
+  });
+
   it('leaves Tab alone with a modifier, inside an IME composition and with no hint', () => {
     const { unmount } = render(<Host />);
     expect(fireEvent.keyDown(field(), { key: 'Tab', shiftKey: true })).toBe(true);
@@ -107,15 +123,15 @@ describe('the hint of the next message', () => {
     expect(shown()?.textContent).toBe(`${HINT}Tab`);
   });
 
-  it('shows while the agent is working, and Tab puts it in the field', () => {
-    render(<Host over={{ mode: 'working' }} />);
+  it('shows in a new empty chat, and does not show while the agent is working', () => {
+    const { rerender } = render(<Host over={{ mode: 'new' }} />);
     expect(shown()?.textContent).toBe(`${HINT}Tab`);
-    expect(fireEvent.keyDown(field(), { key: 'Tab' })).toBe(false);
-    expect(field().value).toBe(HINT);
+    rerender(<Host over={{ mode: 'working' }} />);
     expect(shown()).toBeNull();
   });
 
   it.each<[string, Partial<IComposerProps>]>([
+    ['the agent is working', { mode: 'working' }],
     ['the agent asks', { mode: 'answer' }],
     ['there is a draft', { value: 'mine' }],
     [

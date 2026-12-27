@@ -464,11 +464,16 @@ func (s *Service) Recipients(ctx context.Context, source string, facts map[strin
 	off := map[string]bool{}
 	for rows.Next() {
 		var u string
-		if rows.Scan(&u) == nil {
-			off[u] = true
+		if err := rows.Scan(&u); err != nil {
+			rows.Close()
+			return nil, err
 		}
+		off[u] = true
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err // part of the list would bring the template back to a person who left it
+	}
 	out := make([]string, 0, len(people))
 	for _, u := range people {
 		if !off[u] {

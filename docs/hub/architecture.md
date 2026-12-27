@@ -7,7 +7,7 @@ does not keep conversations: agents, code, transcripts and every agent login sta
 It is one static Go binary, `cmd/hub`, in this repository (AGPL-3.0, `CGO_ENABLED=0` like the rest). The same binary
 runs a self-hosted installation and the public cloud; what differs is configuration ([OSS and cloud](#oss-and-cloud)).
 
-The exact contract (every endpoint, frame and variable) is [api.md](api.md); who builds what is [plan.md](plan.md).
+The exact contract (every endpoint, frame and variable) is [api.md](api.md).
 
 ## Components
 

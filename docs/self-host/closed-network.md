@@ -11,7 +11,7 @@ Example names below are `example.corp`.
 | `install.sh` | `raw.githubusercontent.com`, `github.com/ly-solutions/harnessly/releases` | the installer and the release archives | Install from the hub: `curl <hub>/install \| sh -s -- --token …`, the programs come from the hub's `/dl`. Without a hub: [offline bundle](../hub/machine.md) (`--offline`) or `--mirror` |
 | installer | `claude.ai/install.sh` | Claude Code | Put Claude Code on the machine yourself (your package source); the check «Claude Code / Codex» in Settings tells when it is missing |
 | runtime | `<hub>/dl/…` | updates of the machine's programs | Inside: the hub. `RUNTIME_UPDATE_CHECK_URL` for a mirror of the GitHub API |
-| runtime | `huggingface.co`, `cdn.jsdelivr.net` | the built-in voice input: model files, browser engine | Mirror the same paths inside and set `RUNTIME_VOICE_MODEL_HOST` and `RUNTIME_VOICE_RUNTIME_HOST`, or leave voice off (no address is opened until someone turns it on) |
+| runtime | `huggingface.co`, `github.com` | the built-in voice input: the model file, the recognition engine | Put the files (`ggml-….bin`; `whisper-server-<os>-<arch>` with `whisper-server.sha256`) in folders of your own and set their addresses in `RUNTIME_VOICE_MODEL_BASE` and `RUNTIME_VOICE_BINARY_BASE`, place them by hand ([voice.md](../voice.md)), or leave voice off (no address is opened until someone turns it on) |
 | runtime | `storage.googleapis.com/chrome-for-testing-public` | Chrome of the agent's browser | `RUNTIME_BROWSER=off`, or install Chrome and point `RUNTIME_BROWSER` at it |
 | agent | `api.anthropic.com`, `api.openai.com` | the model of Claude Code / Codex | Your own model gateway: see «Model provider» below |
 | design | `unpkg.com` (React, Babel) | the design engine's scripts | Nothing: React and Babel are served from the binary; only a release engine of other versions asks unpkg (see [design engine](../design-engine.md)) |
@@ -159,10 +159,10 @@ SHA-256).
    `network.json`: `{"name": "Example Bank", "key": "<base64>"}`) and switches **Require a signature** on
    (`requireSigned`, or `RUNTIME_APPS_REQUIRE_SIGNED=1` on one machine).
 4. `harnessly app install ./app.hlapp` checks the signature first. A refusal says why, in words:
-   - unsigned: «пакет не подписан, а в этом контуре устанавливаются только подписанные приложения»;
-   - another publisher: «подпись не от доверенного издателя: пакет подписан «X» (ключ …), а в контуре доверяют другим
-     издателям — попросите администратора хаба добавить этот ключ»;
-   - changed after signing: «подпись не сходится с пакетом: пакет изменили после подписи» — always refused, signature
+   - unsigned: "the package is not signed, and only signed apps are installed here";
+   - another publisher: "the signature is not of a trusted publisher: the package is signed by “X” (key …), and other
+     publishers are trusted here; ask the hub's administrator to add this key";
+   - changed after signing: "the signature does not match the package: the package was changed after signing …" — always refused, signature
      required or not.
 
 A signed `.hlapp` can be published straight from the file: `harnessly app publish ./app.hlapp --channel stable --team`

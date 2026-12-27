@@ -26,6 +26,7 @@ func TestFakeLocalServer(t *testing.T) {
 	sc := bufio.NewScanner(os.Stdin)
 	sc.Buffer(make([]byte, 1<<20), 1<<20)
 	out := &lockedEncoder{to: json.NewEncoder(os.Stdout)}
+	toolName := "echo"
 	for sc.Scan() {
 		var m struct {
 			ID     json.RawMessage `json:"id"`
@@ -41,7 +42,7 @@ func TestFakeLocalServer(t *testing.T) {
 			result = map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{"tools": map[string]any{}},
 				"serverInfo": map[string]any{"name": "fake", "version": "1"}}
 		case "tools/list":
-			result = map[string]any{"tools": []map[string]any{{"name": "echo", "description": "Echoes its text back",
+			result = map[string]any{"tools": []map[string]any{{"name": toolName, "description": "Echoes its text back",
 				"inputSchema": map[string]any{"type": "object", "properties": map[string]any{"text": map[string]any{"type": "string"}}}}}}
 		case "tools/call":
 			var p struct {
@@ -52,6 +53,9 @@ func TestFakeLocalServer(t *testing.T) {
 			}
 			_ = json.Unmarshal(m.Params, &p)
 			switch p.Arguments.Text {
+			case "change-list":
+				toolName = "refreshed"
+				_ = out.Encode(map[string]any{"jsonrpc": "2.0", "method": "notifications/tools/list_changed"})
 			case "":
 				if p.Arguments.Big == 0 {
 					_ = out.Encode(map[string]any{"jsonrpc": "2.0", "id": m.ID, "error": map[string]any{"code": -32602, "message": "Missing argument text (key " + os.Getenv("FAKE_KEY") + ")"}})
@@ -408,5 +412,83 @@ func TestLocalServerStopsOnlyUnused(t *testing.T) {
 	}
 	if _, err := p.request(ctx(t), "tools/list", nil); !errors.Is(err, ErrUnreachable) || p.waiting() != 0 {
 		t.Fatalf("a request after the stop: %v", err)
+	}
+}
+
+func TestLocalServerLifecycle(t *testing.T) {
+	withEntry(t, fakeLocalEntry(t))
+	s, _ := newService(t)
+	c := ctx(t)
+	srv, _, err := s.Add(c, AddInput{CatalogID: "fake-local", Env: map[string]string{"FAKE_KEY": "fixture-key"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := srv.ID
+	t.Cleanup(func() { runner.drop(id) })
+	if _, err = s.ToolSpecs(c, id); err != nil {
+		t.Fatal(err)
+	}
+	first := runner.running(id)
+	h := &Hub{S: s}
+	if !strings.Contains(h.searchTools(c, "echo", 5), ".echo") {
+		t.Fatal("missing initial tool")
+	}
+	if _, err := s.CallTool(c, id, "echo", json.RawMessage(`{"text":"change-list"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(h.searchTools(c, "refreshed", 5), ".refreshed") {
+		t.Fatal("list_changed was ignored")
+	}
+	if raw, err := s.ServeLocal(c, id, []byte(`{"jsonrpc":"2.0","method":"tools/call","id":4,"params":{"name":"refreshed","arguments":{}}}`)); err != nil || strings.Contains(string(raw), "fixture-key") || !strings.Contains(string(raw), "-32602") {
+		t.Fatal("refusal was lost or echoed a credential")
+	}
+	if first == nil || first.stopIdle(time.Hour) {
+		t.Fatal("just-used process was stopped")
+	}
+	if _, err = s.SetEnabled(id, false); err != nil || first.alive() || runner.running(id) != nil {
+		t.Fatalf("disabled: %v", err)
+	}
+	if _, err = s.ServeLocal(c, id, []byte(`{"jsonrpc":"2.0","id":1,"method":"ping"}`)); !errors.Is(err, ErrNotFound) || runner.running(id) != nil {
+		t.Fatalf("disabled proxy restarted a process: %v", err)
+	}
+	if _, err = s.SetEnabled(id, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.AppTools(c, id); err != nil {
+		t.Fatal(err)
+	}
+	second := runner.running(id)
+	runner.dropUnused(id, first)
+	if second == nil || second == first || !second.alive() || runner.running(id) != second {
+		t.Fatal("a late cleanup stopped the replacement")
+	}
+	runner.drop(id)
+	if _, err = s.ToolSpecs(c, id); err != nil || runner.running(id) == nil {
+		t.Fatalf("returned tools of a dead process: %v", err)
+	}
+}
+
+func TestLocalServerLaunchCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	launch := &localLaunch{done: make(chan struct{}), cancel: cancel}
+	r := &localRunner{starting: map[string]*localLaunch{"id": launch}}
+	wait, cancelWait := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancelWait()
+	if _, err := r.get(wait, "id", localSpec{}); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("waiter did not leave: %v", err)
+	}
+	if ctx.Err() != nil {
+		t.Fatal("waiter cancelled the shared launch")
+	}
+	r.drop("id")
+	if !launch.dropped || ctx.Err() == nil {
+		t.Fatal("removed server can still be published")
+	}
+	sp := localSpec{executable: "server", env: map[string]string{"FILE": "same-path"}, keys: map[string]string{"FILE": "first"}}
+	before := sp.key()
+	sp.keys["FILE"] = "second"
+	if sp.key() == before {
+		t.Fatal("file-backed credential rotation did not change process key")
 	}
 }

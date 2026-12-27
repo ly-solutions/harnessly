@@ -130,7 +130,9 @@ const SkillsSection = ({
             <Icon name="search" size="sm" />
             <input
               type="search"
-              placeholder={tab === 'mcp' ? 'Найти MCP-сервер' : 'Найти скилл'}
+              placeholder={
+                tab === 'mcp' ? t('next.settings.skills.findMcp') : t('next.settings.skills.findSkill')
+              }
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
@@ -138,7 +140,7 @@ const SkillsSection = ({
               <button
                 type="button"
                 className="hx-lk__srch-x"
-                aria-label="Очистить"
+                aria-label={t('next.settings.clearSearch')}
                 onClick={() => setQuery('')}
               >
                 <Icon name="x" size="sm" />
@@ -203,7 +205,11 @@ const SkillsSection = ({
                 className="hx-set__row hx-env-more"
                 onClick={() => setExpanded((v) => !v)}
               >
-                <span>{expanded ? 'Свернуть' : `Показать ещё ${hiddenCount} (всего ${items.length})`}</span>
+                <span>
+                  {expanded
+                    ? t('next.settings.skills.fold')
+                    : t('next.settings.skills.showMore', { n: hiddenCount, total: items.length })}
+                </span>
                 <Icon name={expanded ? 'chevron-up' : 'chevron-down'} size="sm" />
               </button>
             )}

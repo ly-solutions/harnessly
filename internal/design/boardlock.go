@@ -4,7 +4,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"maps"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -210,12 +212,7 @@ func foldNode(n *html.Node, editable map[string]string, w *strings.Builder, part
 // lockError is the refusal of a write that breaks a lock; it names the first key that no longer fits.
 func lockError(title string, t PageTemplate, board string, parts map[string]string) error {
 	what := ""
-	keys := make([]string, 0, len(t.Parts))
-	for k := range t.Parts {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
+	for _, k := range slices.Sorted(maps.Keys(t.Parts)) {
 		if parts[k] != t.Parts[k] {
 			what = k
 			break
@@ -291,27 +288,4 @@ func (l *Library) BoardLockReason(project, absPath string) string {
 		}
 	}
 	return ""
-}
-
-// UnbindTemplate drops the record of a board: it becomes an ordinary one. Who may do it (the app's owner) is the
-// caller's to decide.
-func (l *Library) UnbindTemplate(project, pageRef string) error {
-	l.hist.chain.Lock()
-	defer l.hist.chain.Unlock()
-	m := l.ReadModel(project)
-	if m == nil {
-		return docErr(DocErrNotFound, "No such board", "Такой доски нет")
-	}
-	p, ok := m.Page(pageRef)
-	if !ok {
-		return docErr(DocErrNotFound, "No such board", "Такой доски нет")
-	}
-	if _, has := p.Template(); !has {
-		return nil
-	}
-	p.setTemplate(nil)
-	if _, err := l.writePage(project, p); err != nil {
-		return docErr(DocErrFailed, "Could not save the board", "Не удалось сохранить доску")
-	}
-	return nil
 }

@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -61,31 +62,40 @@ func (s *Service) PushSelf(ctx context.Context, userID, text string) (string, er
 
 // selfPushConnection is the person's own connection with a direct action the hub may use.
 func (s *Service) selfPushConnection(ctx context.Context, userID string) (Connection, string, error) {
-	rows, err := s.db.Query(ctx, `SELECT `+connCols+` FROM connections WHERE managed = 1 AND owner_id = ? AND scope = ? AND kind = 'connector' ORDER BY created_at, id`,
-		userID, ScopeUser)
+	found, err := s.ownConnectors(ctx, userID)
 	if err != nil {
-		return Connection{}, "", err
-	}
-	defer rows.Close()
-	var found []Connection
-	for rows.Next() {
-		c, err := scanConnection(rows)
-		if err != nil {
-			return Connection{}, "", err
-		}
-		found = append(found, c)
-	}
-	if err := rows.Err(); err != nil {
 		return Connection{}, "", err
 	}
 	for _, p := range selfPush {
 		for _, c := range found {
-			if c.Config["connector"] == p.connector && c.Config[hubproto.ConfigOriginID] != "" && c.Version > 0 {
+			if c.Config["connector"] == p.connector {
 				return c, p.action, nil
 			}
 		}
 	}
 	return Connection{}, "", ErrNoSelfPush
+}
+
+// ownConnectors are the person's own connectors the hub may act through, oldest first. The rows are closed when it
+// returns: a call to the holder must not keep a connection of the database.
+func (s *Service) ownConnectors(ctx context.Context, userID string) ([]Connection, error) {
+	rows, err := s.db.Query(ctx, `SELECT `+connCols+` FROM connections WHERE managed = 1 AND owner_id = ? AND scope = ? AND kind = 'connector' ORDER BY created_at, id`,
+		userID, ScopeUser)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Connection
+	for rows.Next() {
+		c, err := scanConnection(rows)
+		if err != nil {
+			return nil, err
+		}
+		if c.Config[hubproto.ConfigOriginID] != "" && c.Version > 0 {
+			out = append(out, c)
+		}
+	}
+	return out, rows.Err()
 }
 
 // SendTelegramChat sends a message to chatID through the person's own managed telegram-account connection.
@@ -99,30 +109,15 @@ func (s *Service) SendTelegramChat(ctx context.Context, userID, chatID, text str
 	if r := []rune(text); len(r) > selfPushMax {
 		text = string(r[:selfPushMax-1]) + "…"
 	}
-	rows, err := s.db.Query(ctx, `SELECT `+connCols+` FROM connections WHERE managed = 1 AND owner_id = ? AND scope = ? AND kind = 'connector' ORDER BY created_at, id`,
-		userID, ScopeUser)
+	found, err := s.ownConnectors(ctx, userID)
 	if err != nil {
 		return "", err
 	}
-	defer rows.Close()
-	var target Connection
-	for rows.Next() {
-		c, err := scanConnection(rows)
-		if err != nil {
-			return "", err
-		}
-		if c.Config["connector"] == "telegram-account" && c.Config[hubproto.ConfigOriginID] != "" && c.Version > 0 {
-			target = c
-			break
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return "", err
-	}
-	if target.ID == "" {
+	i := slices.IndexFunc(found, func(c Connection) bool { return c.Config["connector"] == "telegram-account" })
+	if i < 0 {
 		return "", ErrNoSelfPush
 	}
-	return s.sendTelegram(ctx, target, chatID, text, "", "")
+	return s.sendTelegram(ctx, found[i], chatID, text, "", "")
 }
 
 // SendWatchTelegram sends the original message through the same Telegram account that received it.

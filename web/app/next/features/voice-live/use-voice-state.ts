@@ -1,4 +1,4 @@
-// The voice mode's state of a machine (whether the person turned it on, signed in, has the subscription), kept fresh:
+// The voice mode's state of a machine (provider, readiness and preferences), kept fresh:
 // a read that failed (the machine was briefly off the hub) is asked again, and a setting saved later comes in.
 import { useEffect, useState, type Dispatch, type SetStateAction } from 'react';
 import {
@@ -15,24 +15,27 @@ export const useVoiceState = (
   const [state, setState] = useState<IVoiceState | null>(null);
   useEffect(() => {
     if (!machine) return;
-    let live = true;
+    let pending = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const load = (tries: number) => {
       loadVoiceState(machine).then(
         (st) => {
-          if (live) setState(st);
+          if (pending) setState(st);
         },
         () => {
-          if (live) timer = setTimeout(() => load(tries + 1), voiceStateRetryDelay(tries));
+          if (pending) timer = setTimeout(() => load(tries + 1), voiceStateRetryDelay(tries));
         },
       );
     };
     load(0);
     const off = onVoiceState(machine, (st) => {
-      if (live) setState(st);
+      // A save is newer than the initial read, even if that read takes longer.
+      pending = false;
+      clearTimeout(timer);
+      setState(st);
     });
     return () => {
-      live = false;
+      pending = false;
       clearTimeout(timer);
       off();
     };
@@ -40,5 +43,6 @@ export const useVoiceState = (
   return [state, setState];
 };
 
-/** The voice button stands where the person turned the voice mode on (or the subscription offers it). */
-export const voiceOffered = (state: IVoiceState | null): boolean => !!(state?.ready || state?.subscription);
+/** Keep a selected provider reachable even when its key or sign-in is missing. */
+export const voiceOffered = (state: IVoiceState | null): boolean =>
+  !!(state?.ready || state?.provider || state?.subscription);

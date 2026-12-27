@@ -1,6 +1,7 @@
 // The portable pack over HTTP: Sinopia projects with the kits they are pinned to, as one file. The runtime
 // does the work (internal/design/pack_routes.go); here is only the asking and the reading of its answers. A refusal
 // comes back in the runtime's own words and is shown as it is.
+import { t } from '@/next/i18n';
 import { platformPath, runtimePath } from '@/next/core/net/machine';
 import type { MachineId } from '@/next/protocol/v2';
 
@@ -171,4 +172,28 @@ export const importPack = async (
     };
   }
   return { ok: true, plan: planOf(body) };
+};
+
+/** A Claude Design export or a project ZIP has a different endpoint from a portable pack.
+ *  Installation is immediate, so the caller confirms before sending the archive. */
+export const importProjectZip = async (m: MachineId, file: File): Promise<TPackImport> => {
+  const res = await fetch(runtimePath(platformPath('/design/library/import'), m), {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/zip', 'X-Design-Filename': encodeURIComponent(file.name) },
+    body: file,
+  });
+  const body = rec(await res.json().catch(() => null));
+  const id = str(body.id);
+  if (!res.ok || !id) {
+    return { ok: false, message: str(body.error) || t('next.pack.uploadFailed'), conflict: [] };
+  }
+  return {
+    ok: true,
+    plan: {
+      projects: [{ id, as: id, title: str(body.title) || id, status: PACK_STATUS.added }],
+      kits: [],
+      warnings: [],
+    },
+  };
 };

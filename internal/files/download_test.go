@@ -7,11 +7,12 @@ import (
 	"compress/gzip"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -85,11 +86,7 @@ func TestZipFolderKeepsSecretsAndLinksOut(t *testing.T) {
 		t.Fatalf("disposition %q", got)
 	}
 	names := zipNames(t, rec.Body.Bytes())
-	var list []string
-	for n := range names {
-		list = append(list, n)
-	}
-	sort.Strings(list)
+	list := slices.Sorted(maps.Keys(names))
 	want := []string{"proj/", "proj/empty/", "proj/in-link", "proj/index.html", "proj/src/", "proj/src/app.js", "proj/src/fonts/", "proj/src/fonts/Inter.woff2", "proj/src/inside.txt"}
 	if strings.Join(list, ",") != strings.Join(want, ",") {
 		t.Fatalf("entries\n got %v\nwant %v", list, want)

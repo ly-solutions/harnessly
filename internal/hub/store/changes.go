@@ -9,8 +9,7 @@ import (
 
 // Change sources.
 const (
-	ChangeManual   = "manual"
-	ChangeDetected = "detected"
+	ChangeManual = "manual"
 )
 
 // Change is a change of a scope of an organization the KPI are compared around.

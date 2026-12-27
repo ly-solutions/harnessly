@@ -167,3 +167,110 @@ func TestCodexStillInBox(t *testing.T) {
 		t.Error("no box, or an empty message, reads as waiting")
 	}
 }
+
+func TestCodexFramedComposerAfterRestart(t *testing.T) {
+	const rule = "────────────────────────────────────────"
+	const footer = "  GPT-6.3 Astra ultra · /work\n  ← for agents · ? for shortcuts"
+	frame := func(prompt string) string {
+		return "Previous answer\n\x1b[2m" + rule + "\x1b[0m\n" + prompt + "\n" + rule + "\n" + footer
+	}
+	for _, tt := range []struct {
+		name, prompt, want string
+	}{
+		{"idle", "»", ""},
+		{"plain placeholder", "» Ask Codex to do anything", ""},
+		{"styled placeholder", "\x1b[0m» \x1b[2mAsk Codex to do anything\x1b[0m", ""},
+		{"cursor", "» \x1b[7mA\x1b[27m\x1b[2msk Codex to do anything", ""},
+		{"nonbreaking space", "»\u00a0continue", "continue"},
+		{"draft", "\x1b[0m»\x1b[0m save «this» draft", "save «this» draft"},
+		{"multiline", "» first row\n  second row", "first row"},
+		{"legacy", "› preserve input", "preserve input"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			pane := frame(tt.prompt)
+			state := Read(pane)
+			if !IsCodexComposerReady(state.Plain) || !state.InputLine || state.Input != tt.want || state.Busy || state.Menu != nil {
+				t.Fatalf("unrecognised idle composer: %+v", state)
+			}
+			if state.Plain != StripANSI(pane) || InputLineRow(pane) != 2 {
+				t.Fatal("capture or input row changed")
+			}
+		})
+	}
+	if !CodexStillInBox(StripANSI(frame("» first row\n  second row")), "first row second row") ||
+		!CodexStillInBox(StripANSI(frame("» [Pasted Content 1204 chars]")), strings.Repeat("x", 1204)) {
+		t.Fatal("draft lost while submitting")
+	}
+	if CodexStillInBox(StripANSI(frame("» Ask Codex to do anything")), "previous answer") {
+		t.Fatal("old answer treated as current draft")
+	}
+}
+
+func TestCodexDoubleChevronOutsideComposer(t *testing.T) {
+	const rule = "────────────────────────────"
+	for _, pane := range []string{
+		"» quoted answer",
+		rule + "\n» quoted answer",
+		"» quoted answer\n" + rule,
+		rule + "\n»glued\n" + rule,
+		rule + "\n» 1. Yes, proceed\n  2. No\n" + rule,
+		rule + "\n» [x] Run tests\n" + rule,
+		rule + "\n» Input disabled.\n" + rule,
+		rule + "\n» old quote\n" + rule + "\nmessage\n" + rule + "\nother output\n" + rule,
+	} {
+		if IsCodexComposerReady(pane) || Read(pane).InputLine || CodexStillInBox(pane, "quoted answer") {
+			t.Errorf("not a composer: %q", pane)
+		}
+	}
+}
+
+func TestCodexFramedComposerDoesNotOwnOtherText(t *testing.T) {
+	const rule = "────────────────────────────────────────"
+	const status = "  GPT-6.3 Astra ultra · /work"
+	for _, tt := range []struct{ prompt, text string }{
+		{"» keep my draft", "work"},
+		{"» keep my draft", "my draft"},
+		{"» keep my draft", "keep my"},
+		{"» Ask Codex to do anything", "Ask Codex"},
+		{"» [Pasted Content 110 chars]", "my note"},
+		{"»  1. Yes\n   2. No", "Yes"},
+	} {
+		pane := lines(rule, tt.prompt, rule, status)
+		if CodexStillInBox(pane, tt.text) {
+			t.Errorf("%q matched %q", tt.text, tt.prompt)
+		}
+	}
+	for _, pane := range []string{
+		lines(rule, "» a quotation", rule),
+		lines("› earlier", rule, "»  1. Yes", "   2. No", rule, status),
+		lines("› earlier", rule, "»   [x] Run tests", rule, status),
+		lines("› earlier", rule, "» Input disabled.", rule, status),
+	} {
+		if IsCodexComposerReady(pane) || Read(pane).InputLine {
+			t.Errorf("unexpected input in %q", pane)
+		}
+	}
+}
+
+func TestCodexLimitLineAboveFramedComposer(t *testing.T) {
+	const rule = "────────────────────────────────────────"
+	const notice = "■ You've hit your usage limit. Try again at 6:05 PM."
+	if got := CodexLimitLine(lines(notice, "", rule, "»", rule)); got != "You've hit your usage limit. Try again at 6:05 PM." {
+		t.Fatalf("limit: %q", got)
+	}
+	if got := CodexLimitLine(lines(notice, "", "• Done", rule, "»", rule)); got != "" {
+		t.Fatalf("stale limit: %q", got)
+	}
+}
+
+func TestCodexSingleChevronExcludesFooter(t *testing.T) {
+	for _, pane := range []string{
+		"› keep my draft\n\n  gpt-5.6-sol high · /tmp/workspace",
+		"› keep my draft\n  gpt-5.6-sol high · /tmp/workspace",
+		"› keep my draft\n────────────────────────\n  gpt-5.6-sol high · /tmp/workspace",
+	} {
+		if CodexStillInBox(pane, "work") || CodexStillInBox(pane, "my draft") || !CodexStillInBox(pane, "keep my draft") {
+			t.Fatalf("misread draft in %q", pane)
+		}
+	}
+}

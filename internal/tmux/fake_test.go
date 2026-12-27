@@ -614,7 +614,7 @@ func TestShellLaunchCommandEnvironment(t *testing.T) {
 		"NODE_ENV=test", "HOME=" + dir, "SHELL=" + shell, "PATH=/service/private/bin", "KUBECONFIG=/machine/kube config's.yaml",
 		"TELEPORT_IDENTITY_FILE=/machine/identity", "TELEPORT_PROXY=proxy.example:443", "GATEWAY_SECRET=private", "TERM=dumb", "LC_TIME=C",
 	}})
-	cmd := exec.Command("/bin/sh", "-c", tm.ShellLaunchCommand())
+	cmd := exec.Command("/bin/sh", "-c", tm.shellLaunchCommand(nil))
 	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "GATEWAY_SECRET=also-private", "TMUX=/test/socket"}
 	out, err := cmd.Output()
 	if err != nil {
@@ -628,8 +628,8 @@ func TestShellLaunchCommandEnvironment(t *testing.T) {
 	if !reflect.DeepEqual(lines, want) {
 		t.Fatalf("%q", lines)
 	}
-	if !strings.HasPrefix(tm.ShellLaunchCommand(), `exec env -i TMUX="$TMUX" TMUX_PANE="$TMUX_PANE" HOME=`) || !strings.HasSuffix(tm.ShellLaunchCommand(), "'"+shell+"' -l") {
-		t.Fatalf("%s", tm.ShellLaunchCommand())
+	if !strings.HasPrefix(tm.shellLaunchCommand(nil), `exec env -i TMUX="$TMUX" TMUX_PANE="$TMUX_PANE" HOME=`) || !strings.HasSuffix(tm.shellLaunchCommand(nil), "'"+shell+"' -l") {
+		t.Fatalf("%s", tm.shellLaunchCommand(nil))
 	}
 }
 
@@ -645,7 +645,7 @@ func TestShellLaunchCommandExecsUnderFish(t *testing.T) {
 		t.Fatal(err)
 	}
 	tm := NewConfig(Config{Names: Names{Socket: "main"}, Nice: 10, Env: []string{"HOME=" + dir, "SHELL=" + shell}})
-	out, err := exec.Command("fish", "--no-config", "-c", tm.ShellLaunchCommand()).Output()
+	out, err := exec.Command("fish", "--no-config", "-c", tm.shellLaunchCommand(nil)).Output()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -669,15 +669,6 @@ func TestSessionNames(t *testing.T) {
 		if _, _, _, ok := tm.ParseSessionName(name); ok {
 			t.Errorf("%s parsed", name)
 		}
-	}
-	if n, ok := tm.PaneShellName("tab-1_x", false); !ok || n != "nw-shell-tab-1_x" {
-		t.Fatalf("%s %v", n, ok)
-	}
-	if n, ok := tm.PaneShellName("tab-1", true); !ok || n != "od-shell-tab-1" {
-		t.Fatalf("%s %v", n, ok)
-	}
-	if _, ok := tm.PaneShellName("a/b", false); ok {
-		t.Fatal("bad tab id accepted")
 	}
 	if !tm.IsAppSession("od-x") || !tm.IsAppSession("nw-x") || tm.IsAppSession("x") {
 		t.Fatal("IsAppSession")
@@ -806,13 +797,12 @@ func TestCreateSessionPaneEnv(t *testing.T) {
 	if string(out) != "tab-c|it's $secret|unset|"+dir {
 		t.Fatalf("%q", out)
 	}
-	shellOfTab, _ := tm.PaneShellName("tab-d", false)
-	_ = tm.CreateSession(shellOfTab, 80, 24, dir)
+	_ = tm.CreateSession("nw-shell-tab-d", 80, 24, dir)
 	_ = tm.CreateSession(tm.NewSessionName(), 80, 24, dir)
 	if !reflect.DeepEqual(asked, []string{"tab-c", "tab-d", ""}) {
 		t.Fatalf("tabs asked for: %q", asked)
 	}
-	if tm.ShellLaunchCommand() == command {
+	if tm.shellLaunchCommand(nil) == command {
 		t.Fatal("the plain launch command has no pane variables")
 	}
 }

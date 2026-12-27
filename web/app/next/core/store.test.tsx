@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, render } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   batch,
   createKeyedStore,
@@ -14,6 +14,24 @@ import {
 afterEach(() => setScheduler('sync'));
 
 describe('store', () => {
+  it('flushes once if the window lost its frame API while the fallback timer was pending', () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal('requestAnimationFrame', () => 1);
+      setScheduler('frame');
+      const s = createStore(0);
+      const heard = vi.fn();
+      s.subscribe(heard);
+      s.set(1);
+      vi.stubGlobal('cancelAnimationFrame', undefined);
+      vi.advanceTimersByTime(110);
+      expect(heard).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
   it('notifies once per batch, and once per frame with the frame scheduler', () => {
     const queued: (() => void)[] = [];
     setScheduler((run) => queued.push(run));

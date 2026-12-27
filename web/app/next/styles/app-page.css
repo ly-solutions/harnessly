@@ -270,8 +270,3 @@
     min-height: 200px;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .hx-apppage {
-    animation: none;
-  }
-}

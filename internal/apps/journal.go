@@ -109,13 +109,3 @@ func (r *Registry) ReadJournal(id string, n int) ([]JournalEntry, error) {
 	}
 	return out, nil
 }
-
-// ClassOfMethod is the class of what a bridge method does: its right's class, low for a method that needs none.
-func ClassOfMethod(method string) string {
-	if right := methodPermission[method]; right != "" {
-		if p, _, ok := surfacePermission(right); ok {
-			return p.Class
-		}
-	}
-	return ClassLow
-}

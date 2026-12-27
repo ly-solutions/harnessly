@@ -122,7 +122,7 @@ func RunStage(run WorkerRun) string {
 		return StageWatch
 	case TriggerWake:
 		return StageCase
-	case TriggerUserReply, triggerDraftRewrite:
+	case TriggerUserReply:
 		return StageReply
 	}
 	if strings.HasPrefix(run.ID, replayWorkerPrefix) {
@@ -147,8 +147,8 @@ func (s *Service) recordFilterAttempt(ctx context.Context, run WorkerRun, v Filt
 	if v.CostUSD <= 0 && v.TokensIn <= 0 {
 		return
 	}
-	_ = s.RecordCost(ctx, CostEntry{ID: costFiltPref + run.ID + ":" + strconv.Itoa(attempt), UserID: run.UserID, RunID: run.ID,
-		Stage: StageFilter, Arm: v.Arm, Model: v.Model, Via: v.Via, TokensIn: v.TokensIn, TokensOut: v.TokensOut, CostUSD: v.CostUSD})
+	s.noted(s.RecordCost(ctx, CostEntry{ID: costFiltPref + run.ID + ":" + strconv.Itoa(attempt), UserID: run.UserID, RunID: run.ID,
+		Stage: StageFilter, Arm: v.Arm, Model: v.Model, Via: v.Via, TokensIn: v.TokensIn, TokensOut: v.TokensOut, CostUSD: v.CostUSD}))
 }
 
 func (s *Service) recordAttachCost(ctx context.Context, run WorkerRun, e BusDeltaContext) {
@@ -160,12 +160,6 @@ func (s *Service) recordAttachCost(ctx context.Context, run WorkerRun, e BusDelt
 		CostUSD: usd}); err != nil {
 		s.d.Log.Warn("dot cost: attachments not kept", "run", run.ID, "error", err)
 	}
-}
-
-// recordRunCost keeps what a run cost by its machine's report: the agent's own count and its session, which
-// ReconcileCosts later matches with usage_calls.
-func (s *Service) recordRunCost(ctx context.Context, runID string, costUSD *float64, sessionKey string) {
-	s.recordRunCostWithTelemetry(ctx, runID, costUSD, sessionKey, "", "")
 }
 
 // recordRunCostWithTelemetry records machine-reported spend together with parsed CLI telemetry
@@ -197,7 +191,10 @@ func (s *Service) recordRunCostWithTelemetry(ctx context.Context, runID string, 
 		model = tel.Model
 	}
 	var source string
-	_ = s.d.DB.QueryRow(ctx, `SELECT source FROM dot_costs WHERE id = ?`, costRunPref+runID).Scan(&source)
+	if err := orNone(s.d.DB.QueryRow(ctx, `SELECT source FROM dot_costs WHERE id = ?`, costRunPref+runID).Scan(&source)); err != nil {
+		s.d.Log.Warn("dot cost: the run's price not read", "run", runID, "error", err)
+		return
+	}
 	if source == CostFromUsage {
 		return // usage_calls already priced it
 	}

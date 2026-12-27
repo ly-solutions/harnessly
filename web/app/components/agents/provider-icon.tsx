@@ -12,16 +12,6 @@ import { t } from '@/lib/i18n';
  */
 export type TProviderStatus = 'idle' | 'working' | 'needs-input' | 'ready' | 'done' | 'failed' | 'gone';
 
-export const PROVIDER_STATUSES: readonly TProviderStatus[] = [
-  'idle',
-  'working',
-  'needs-input',
-  'ready',
-  'done',
-  'failed',
-  'gone',
-];
-
 export const PROVIDER_LABELS: Record<string, string> = {
   chat: t('agents.providerIcon.chat'),
   claude: 'Claude',

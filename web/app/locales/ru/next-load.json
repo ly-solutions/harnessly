@@ -2,7 +2,6 @@
   "next.load.openingApp": "Открываем приложение…",
   "next.load.failed": "Не загрузилось",
   "next.load.retry": "Повторить",
-  "next.load.retrying": "Повторяем",
   "next.load.noAnswer": "Нет ответа от машины",
   "next.load.screen": "Экран не открылся",
   "next.load.chats": "Чаты не загрузились",

@@ -19,13 +19,11 @@ func TestStoreWritesWhatTheOldRuntimeWrote(t *testing.T) {
 		t.Fatal(err)
 	}
 	var cases []struct {
-		Input        string          `json:"input"`
-		Entry        Entry           `json:"entry"`
-		AfterAdd     string          `json:"afterAdd"`
-		Dismissed    json.RawMessage `json:"dismissed"`
-		AfterDismiss string          `json:"afterDismiss"`
-		Bak          *string         `json:"bak"`
-		Clipped      json.RawMessage `json:"clipped"`
+		Input    string          `json:"input"`
+		Entry    Entry           `json:"entry"`
+		AfterAdd string          `json:"afterAdd"`
+		Bak      *string         `json:"bak"`
+		Clipped  json.RawMessage `json:"clipped"`
 	}
 	if err := json.Unmarshal(raw, &cases); err != nil {
 		t.Fatal(err)
@@ -42,20 +40,6 @@ func TestStoreWritesWhatTheOldRuntimeWrote(t *testing.T) {
 		}
 		if got, _ := os.ReadFile(file); string(got) != c.AfterAdd {
 			t.Errorf("#%d after add:\n%s\nwant\n%s", i, got, c.AfterAdd)
-		}
-		dismissed, err := s.Dismiss("t2", 77)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var got any = nil
-		if dismissed != nil {
-			got = dismissed.Clip()
-		}
-		if !sameJSON(nodejson.Marshal(got), c.Dismissed) {
-			t.Errorf("#%d dismissed %s want %s", i, nodejson.Marshal(got), c.Dismissed)
-		}
-		if after, _ := os.ReadFile(file); string(after) != c.AfterDismiss {
-			t.Errorf("#%d after dismiss:\n%s\nwant\n%s", i, after, c.AfterDismiss)
 		}
 		bak, err := os.ReadFile(file + ".bak")
 		if (c.Bak == nil) != (err != nil) || c.Bak != nil && string(bak) != *c.Bak {
@@ -87,9 +71,13 @@ func TestStoreKeepsTheNewest200AndSkipsUnchangedWrites(t *testing.T) {
 	if st.Mode().Perm() != 0o600 {
 		t.Fatalf("mode %v", st.Mode())
 	}
+	entries := s.All()
+	if err := s.write(entries); err != nil {
+		t.Fatal(err)
+	}
 	before := st.ModTime()
 	_ = os.Chtimes(file, before.Add(-3600e9), before.Add(-3600e9))
-	if _, err := s.Dismiss("absent", 1); err != nil {
+	if err := s.write(entries); err != nil {
 		t.Fatal(err)
 	}
 	if st, _ := os.Stat(file); !st.ModTime().Equal(before.Add(-3600e9)) {
@@ -120,7 +108,14 @@ func TestStatsMergeAndCleanup(t *testing.T) {
 	if n := s.CleanupOrphans(projects); n != 1 || s.Read(id) != nil || s.Read(keep) == nil {
 		t.Fatalf("removed %d", n)
 	}
-	if SessionIDOfTranscript("/x/"+keep+".jsonl") != keep || SessionIDOfTranscript("/x/agent-1.jsonl") != "" {
-		t.Fatal("session id of a transcript")
+}
+
+func TestAListThatCannotBeReadIsNotReplaced(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "session-history.json")
+	if err := os.Mkdir(file, 0o700); err != nil { // reading it fails, and not because it is missing
+		t.Fatal(err)
+	}
+	if err := (&Store{File: file}).Add(Entry{ID: "x", TabID: "t"}); err == nil {
+		t.Fatal("a list of one took the place of what could not be read")
 	}
 }

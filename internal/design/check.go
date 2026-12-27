@@ -2,6 +2,7 @@ package design
 
 import (
 	"bytes"
+	_ "embed"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -319,32 +320,28 @@ func pageContent(root map[string]any) (text, media int) {
 	return text, media
 }
 
-var clickPrepare = `(() => {
-  window.open = () => null;
-  document.addEventListener('submit', (event) => event.preventDefault(), true);
-  document.addEventListener('click', (event) => {
-    const link = event.target && event.target.closest ? event.target.closest('a[href]') : null;
-    if (link && !link.getAttribute('href').startsWith('#')) event.preventDefault();
-  }, true);
-  const seen = new Set();
-  const found = [];
-  const walk = (root) => {
-    for (const node of root.querySelectorAll('button,[role="button"],[role="switch"],[role="tab"],[role="checkbox"],input[type="checkbox"],input[type="radio"],summary')) {
-      if (seen.has(node) || node.closest('[data-tk-library-bar]') || node.disabled || node.getAttribute('aria-disabled') === 'true') continue;
-      const r = node.getBoundingClientRect();
-      if (r.width < 4 || r.height < 4 || r.bottom < 0 || r.top > innerHeight * 3) continue;
-      seen.add(node);
-      found.push(node);
-    }
-    for (const host of root.querySelectorAll('*')) if (host.shadowRoot) walk(host.shadowRoot);
-  };
-  walk(document);
-  window.__tkClickables = found.slice(0, ` + strconv.Itoa(clickLimit) + `);
-  return window.__tkClickables.map((node) => (node.getAttribute('aria-label') || node.textContent || node.getAttribute('title') || node.tagName).replace(/\s+/g, ' ').trim().slice(0, 40));
-})()`
+//go:embed check_hit.js
+var clickPrepare string
 
-func clickAt(i int) string {
-	return fmt.Sprintf(`(() => { const node = window.__tkClickables && window.__tkClickables[%d]; if (node && node.isConnected) node.click(); })()`, i)
+// clickInput sends browser input to the point the page just hit-tested. No forced
+// activation: a control must actually receive the resulting trusted click.
+func clickInput(cdp *cdpPipe, session string, mobile bool, x, y float64) error {
+	if mobile {
+		points := []any{map[string]any{"x": x, "y": y}}
+		if _, err := cdp.send("Input.dispatchTouchEvent", map[string]any{"type": "touchStart", "touchPoints": points}, session); err != nil {
+			return err
+		}
+		_, err := cdp.send("Input.dispatchTouchEvent", map[string]any{"type": "touchEnd", "touchPoints": []any{}}, session)
+		return err
+	}
+	for _, event := range []string{"mousePressed", "mouseReleased"} {
+		if _, err := cdp.send("Input.dispatchMouseEvent", map[string]any{
+			"type": event, "x": x, "y": y, "button": "left", "clickCount": 1,
+		}, session); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // shotErrors is the error list a shot's event handler and its clicks share.
@@ -371,23 +368,81 @@ func (s *shotErrors) list() []string {
 	return append([]string{}, s.errs...)
 }
 
-// clickThrough clicks the board's controls one by one; an error after a click is named by the control it came from.
-func clickThrough(cdp *cdpPipe, session string, errs *shotErrors) {
-	res, err := cdp.send("Runtime.evaluate", map[string]any{"expression": clickPrepare, "returnByValue": true}, session)
-	if err != nil {
+// clickThrough checks reachability before changing the board. Split the old action
+// budget between desktop and phone, keeping up to clickLimit hit tests in each view.
+func clickThrough(cdp *cdpPipe, session string, mobile bool, errs *shotErrors) {
+	eval := func(expr string) (any, error) {
+		res, err := cdp.send("Runtime.evaluate", map[string]any{"expression": expr, "returnByValue": true}, session)
+		if err != nil {
+			return nil, err
+		}
+		r, _ := res["result"].(map[string]any)
+		if res["exceptionDetails"] != nil || r == nil {
+			return nil, fmt.Errorf("%s", locale.Pick("Cannot check controls", "Не удалось проверить элементы управления"))
+		}
+		return r["value"], nil
+	}
+	// The capture is complete. Block requests from the probe, including local
+	// writes, then restore the tab for the next navigation.
+	if _, err := cdp.send("Network.setBlockedURLs", map[string]any{"urls": []string{"*"}}, session); err != nil {
+		errs.push(line(err.Error()))
 		return
 	}
-	var labels []any
-	if r, ok := res["result"].(map[string]any); ok {
-		labels, _ = r["value"].([]any)
+	defer func() {
+		if _, err := cdp.send("Network.setBlockedURLs", map[string]any{"urls": []string{}}, session); err != nil {
+			errs.push(line(locale.Pick("Could not restore requests after the check: ", "Не удалось восстановить запросы после проверки: ") + err.Error()))
+		}
+	}()
+	value, err := eval(clickPrepare + "(" + strconv.Itoa(clickLimit) + ")")
+	if err != nil {
+		errs.push(line(err.Error()))
+		return
 	}
-	for i, label := range labels {
+	controls, _ := value.([]any)
+	left := clickLimit / 2
+	for i, entry := range controls {
+		control, _ := entry.(map[string]any)
+		label, _ := control["label"].(string)
+		prefix := locale.Pick("click \""+label+"\": ", "клик «"+label+"»: ")
+		if control["blocked"] == true {
+			errs.push(line(prefix + locale.Pick("the control is covered or cannot receive pointer events", "элемент перекрыт или не принимает нажатия")))
+			continue
+		}
+		if left == 0 || control["safe"] != true {
+			continue
+		}
+		v, err := eval(fmt.Sprintf("window.__tkCheck.aim(%d)", i))
+		if err != nil {
+			errs.push(line(prefix + err.Error()))
+			return
+		}
+		pos, _ := v.(map[string]any)
+		x, okX := pos["x"].(float64)
+		y, okY := pos["y"].(float64)
+		if !okX || !okY {
+			continue // an earlier action hid, covered or replaced the control
+		}
+		left--
 		before := errs.len()
-		_, _ = cdp.send("Runtime.evaluate", map[string]any{"expression": clickAt(i)}, session)
+		if err := clickInput(cdp, session, mobile, x, y); err != nil {
+			errs.push(line(prefix + err.Error()))
+			return
+		}
 		time.Sleep(clickSettle)
+		result, err := eval("window.__tkCheck.finish()")
+		if err != nil {
+			errs.push(line(prefix + err.Error()))
+			return
+		}
+		switch result {
+		case "missed":
+			errs.push(locale.Pick("the control did not receive the click", "нажатие не дошло до элемента"))
+		case "panel":
+			errs.push(locale.Pick("the tab did not show its panel", "вкладка не показала свою панель"))
+		}
 		errs.mu.Lock()
 		for at := before; at < len(errs.errs); at++ {
-			errs.errs[at] = line(locale.Pick("click \""+jscompat.String(label)+"\": ", "клик «"+jscompat.String(label)+"»: ") + errs.errs[at])
+			errs.errs[at] = line(prefix + errs.errs[at])
 		}
 		errs.mu.Unlock()
 	}
@@ -510,6 +565,11 @@ func shoot(cdp *cdpPipe, session, url string, view shotView, file string, clicks
 	if _, err := cdp.send("Emulation.setDeviceMetricsOverride", map[string]any{"width": view.Width, "height": view.Height, "deviceScaleFactor": 1, "mobile": view.Mobile}, session); err != nil {
 		return fail(err)
 	}
+	if clicks {
+		if _, err := cdp.send("Emulation.setTouchEmulationEnabled", map[string]any{"enabled": view.Mobile}, session); err != nil {
+			return fail(err)
+		}
+	}
 	if _, err := cdp.send("Page.navigate", map[string]any{"url": url}, session); err != nil {
 		return fail(err)
 	}
@@ -563,9 +623,7 @@ func shoot(cdp *cdpPipe, session, url string, view shotView, file string, clicks
 	var tiles []string
 	if clicks && !blank {
 		tiles = shootTiles(cdp, session, view, file)
-	}
-	if !view.Mobile && !blank && clicks {
-		clickThrough(cdp, session, errs)
+		clickThrough(cdp, session, view.Mobile, errs)
 	}
 	failMu.Lock()
 	f := append([]string{}, failed...)

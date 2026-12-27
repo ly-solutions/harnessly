@@ -3,6 +3,8 @@ package design
 import (
 	"context"
 	"encoding/json"
+	"image/color"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -45,6 +47,51 @@ func TestMP4FramesFollowTheKeptTime(t *testing.T) {
 	// A recording with no events is its first slide.
 	if got := mp4Frames(slides, nil, []deckSpan{{0, 1000}}, 1000); !reflect.DeepEqual(got, []mp4Frame{{"A", 0, 1000}}) {
 		t.Errorf("no events: %+v", got)
+	}
+}
+
+// A recording stores click indices, even if a board uses non-consecutive marker values.
+// A nested light should never show through its hidden card, including a reverse turn.
+func TestMP4HarbourSparseSteps(t *testing.T) {
+	l := readyLibrary(t, map[string]string{"Harbour.dc.html": layersHead + `
+<div data-step="7" style="position:absolute;left:0;top:0;width:100px;height:80px;background:#f00"></div>
+<div data-step="240"><div data-step="7" style="position:absolute;left:120px;top:0;width:100px;height:80px;background:#00f"></div></div>
+</body></html>`}, nil)
+	sh, done, err := l.exportShooter(t.Context(), "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer done()
+	steps := []int{0, 1, 2, 1, 0}
+	dir := t.TempDir()
+	files := make([]string, len(steps))
+	for i := range steps {
+		files[i] = filepath.Join(dir, strconv.Itoa(i)+".png")
+	}
+	if _, _, err := l.captureBoard(t.Context(), sh.br, sh.base, sh.base+BoardHref("demo", "Harbour.dc.html"), 320, 180, 1, steps, files); err != nil {
+		t.Fatal(err)
+	}
+	for i, path := range files {
+		f, err := os.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		im, err := png.Decode(f)
+		f.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		white := color.RGBA{255, 255, 255, 255}
+		west, east := white, white
+		if steps[i] >= 1 {
+			west = color.RGBA{255, 0, 0, 255}
+		}
+		if steps[i] >= 2 {
+			east = color.RGBA{0, 0, 255, 255}
+		}
+		if color.RGBAModel.Convert(im.At(50, 40)) != west || color.RGBAModel.Convert(im.At(170, 40)) != east {
+			t.Errorf("frame %d (step %d) has the wrong harbour lights", i, steps[i])
+		}
 	}
 }
 

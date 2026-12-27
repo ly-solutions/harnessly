@@ -14,27 +14,6 @@ export const CHIP_TONE: Record<TChipTone, string> = {
   accent: 'bg-(--t-accent-purple-bg) text-(--t-accent-purple)',
 };
 
-export const TONE_TEXT: Record<TTone, string> = {
-  ok: 'text-(--t-status-success)',
-  bad: 'text-(--t-status-danger)',
-  warn: 'text-(--t-status-warning)',
-  flat: 'text-(--t-text-secondary)',
-};
-
-export const TONE_FILL: Record<TTone, string> = {
-  ok: 'fill-(--t-status-success)',
-  bad: 'fill-(--t-status-danger)',
-  warn: 'fill-(--t-status-warning)',
-  flat: 'fill-(--t-text-secondary)',
-};
-
-export const TONE_BG: Record<TTone, string> = {
-  ok: 'bg-(--t-status-success)',
-  bad: 'bg-(--t-status-danger)',
-  warn: 'bg-(--t-status-warning)',
-  flat: 'bg-(--t-text-muted)',
-};
-
 export const Chip = ({
   tone = 'flat',
   children,
@@ -195,17 +174,6 @@ export const KpiRow = ({ children }: { children: ReactNode }) => (
   </div>
 );
 
-export const KeyValues = ({ rows }: { rows: { label: string; value: string }[] }) => (
-  <dl className="ts-kv">
-    {rows.map((r) => (
-      <div key={r.label}>
-        <dt>{r.label}</dt>
-        <dd>{r.value}</dd>
-      </div>
-    ))}
-  </dl>
-);
-
 interface IPaneProps {
   chip?: ReactNode;
   title: string;
@@ -254,24 +222,6 @@ export const PaneHeading = ({ children }: { children: ReactNode }) => (
 
 export const Note = ({ children }: { children: ReactNode }) => (
   <p className="mt-2 text-[12px] leading-relaxed text-(--t-text-secondary)">{children}</p>
-);
-
-export const RowButton = ({
-  onClick,
-  children,
-  className,
-}: {
-  onClick: () => void;
-  children: ReactNode;
-  className?: string;
-}) => (
-  <button
-    type="button"
-    onClick={onClick}
-    className={cx('w-full cursor-pointer text-left hover:bg-(--t-surface-hover)', className)}
-  >
-    {children}
-  </button>
 );
 
 export const KeyValuesRow = ({ rows }: { rows: { label: string; value: string }[] }) => (

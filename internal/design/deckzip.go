@@ -18,7 +18,7 @@ import (
 // Archives of a project: «ZIP проекта» is its project/ folder (the boards with everything they load), «Весь
 // проект» is what makes the project whole elsewhere: the description, the pages, notes and comments (meta/) and the
 // boards. The service folders (names starting with a dot: recordings, exports, thumbnails, the agent's notes) stay
-// out, as do files that look like credentials; a link is followed only to a file inside the project itself.
+// out, as do agent instructions and files that look like credentials. A link is followed only inside the project.
 
 func init() {
 	RegisterDeckExporter(DeckExportZip, DeckExporter{Ext: "zip", Run: func(ctx context.Context, run DeckExportRun) error {
@@ -78,7 +78,7 @@ func zipProject(ctx context.Context, run DeckExportRun, whole bool) error {
 		}
 		written[filepath.ToSlash(rel)] = true
 		done += n
-		if total > 0 {
+		if total > 0 && run.Progress != nil {
 			run.Progress(float64(done) / float64(total))
 		}
 	}
@@ -106,6 +106,15 @@ func zipProject(ctx context.Context, run DeckExportRun, whole bool) error {
 			if rel == "_harnessly" || strings.HasPrefix(rel, "_harnessly/") || written[prefix+mount+"/"+rel] {
 				continue
 			}
+			if ctx.Err() != nil {
+				kitRoot.Close()
+				return ctx.Err()
+			}
+			if p.size > deckZipMax-total {
+				kitRoot.Close()
+				return errors.New(locale.Pick("The project is too big for one archive", "Проект слишком велик для одного архива"))
+			}
+			total += p.size
 			if _, err := deckZipFile(zw, kitRoot, p, prefix+mount+"/"+rel); err != nil {
 				kitRoot.Close()
 				return err
@@ -135,16 +144,13 @@ func deckZipList(ctx context.Context, root, from string) ([]deckZipEntry, int64,
 			return ctx.Err()
 		}
 		if err != nil {
-			if d != nil && d.IsDir() && p != from {
-				return fs.SkipDir
-			}
-			return nil
+			return err
 		}
 		if p == from {
 			return nil
 		}
 		rel, _ := filepath.Rel(root, p)
-		if strings.HasPrefix(d.Name(), ".") || deckSecrets.Secret(filepath.ToSlash(rel)) {
+		if packDropped(filepath.ToSlash(rel)) {
 			if d.IsDir() {
 				return fs.SkipDir
 			}
@@ -160,7 +166,7 @@ func deckZipList(ctx context.Context, root, from string) ([]deckZipEntry, int64,
 				return nil
 			}
 			inner, _ := filepath.Rel(root, r)
-			if deckSecrets.Secret(filepath.ToSlash(inner)) || deckServicePath(inner) {
+			if packDropped(filepath.ToSlash(inner)) {
 				return nil
 			}
 			real = r
@@ -196,14 +202,17 @@ var deckZipStored = map[string]bool{
 }
 
 func deckZipFile(zw *zip.Writer, inside *os.Root, e deckZipEntry, name string) (int64, error) {
-	f, err := inside.OpenFile(e.real, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	f, err := inside.OpenFile(e.real, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
-		return 0, nil
+		return 0, err
 	}
 	defer f.Close()
 	st, err := f.Stat()
-	if err != nil || !st.Mode().IsRegular() {
-		return 0, nil
+	if err != nil {
+		return 0, err
+	}
+	if !st.Mode().IsRegular() || st.Size() != e.size {
+		return 0, errors.New(locale.Pick("The project changed during export. Try again.", "Проект изменился во время экспорта. Попробуйте ещё раз."))
 	}
 	method := zip.Deflate
 	if deckZipStored[strings.ToLower(filepath.Ext(name))] {
@@ -213,7 +222,7 @@ func deckZipFile(zw *zip.Writer, inside *os.Root, e deckZipEntry, name string) (
 	if err != nil {
 		return 0, err
 	}
-	return io.Copy(w, io.LimitReader(f, e.size))
+	return io.CopyN(w, f, e.size)
 }
 
 // deckServicePath says a path inside the project lies in a service folder (or is a service file): a part of it starts

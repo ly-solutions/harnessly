@@ -21,7 +21,6 @@ const (
 	DeckCommentsDir  = "meta/comments"
 	// DeckThemeCSS is written on every theme or font change; the boards link it.
 	DeckThemeCSS     = "project/deck-theme.css"
-	DeckMediaDir     = ".media"
 	DeckRecDir       = ".media/rec"
 	DeckExportsDir   = ".media/exports"
 	DeckPublishedDir = ".media/published"
@@ -396,15 +395,18 @@ type DeckPatchRequest struct {
 	Artifact string `json:"artifact"`
 	Page     string `json:"page"`
 	// File names a board of the project (at its root) instead of a deck page: a canvas board has no page of its own.
-	File  string             `json:"file,omitempty"`
-	Tpl   int                `json:"tpl"`
-	Op    DeckPatchOp        `json:"op"`
-	Was   *string            `json:"was,omitempty"`
-	HTML  *string            `json:"html,omitempty"`
-	Style map[string]*string `json:"style,omitempty"`
-	X     *float64           `json:"x,omitempty"`
-	Y     *float64           `json:"y,omitempty"`
-	Unit  string             `json:"unit,omitempty"`
+	File string      `json:"file,omitempty"`
+	Tpl  int         `json:"tpl"`
+	Op   DeckPatchOp `json:"op"`
+	// TextKey is optional for older clients. A static, unique source id can
+	// follow a renumbered element. Without one only the original slot is safe.
+	TextKey string             `json:"textKey,omitempty"`
+	Was     *string            `json:"was,omitempty"`
+	HTML    *string            `json:"html,omitempty"`
+	Style   map[string]*string `json:"style,omitempty"`
+	X       *float64           `json:"x,omitempty"`
+	Y       *float64           `json:"y,omitempty"`
+	Unit    string             `json:"unit,omitempty"`
 	// image: Src is the picture's path in the project (assets/<name>-<n>.png). An img gets it as its src, any other
 	// element as a covering background-image. Prompt and Job are remembered on the element (data-gen-prompt,
 	// data-gen-job); Was is the element's fingerprint, as for style.
@@ -537,17 +539,4 @@ func DeckExporterOf(f DeckExportFormat) (DeckExporter, bool) {
 	defer deckExportersMu.Unlock()
 	e, ok := deckExporters[f]
 	return e, ok
-}
-
-// DeckExportersRegistered are the formats that have an exporter, in DeckExportFormats' order.
-func DeckExportersRegistered() []DeckExportFormat {
-	deckExportersMu.Lock()
-	defer deckExportersMu.Unlock()
-	out := []DeckExportFormat{}
-	for _, f := range DeckExportFormats {
-		if _, ok := deckExporters[f]; ok {
-			out = append(out, f)
-		}
-	}
-	return out
 }

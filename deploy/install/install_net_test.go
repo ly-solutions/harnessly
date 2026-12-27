@@ -76,6 +76,26 @@ func TestNetworkSettingsReachTheContainer(t *testing.T) {
 		"-e HTTPS_PROXY=http://proxy.example.com:3128", "-e NO_PROXY=127.0.0.1,localhost,::1,127.0.0.1")
 }
 
+// The container is made anew by an update: what the flags of an earlier run gave it is read from the old one.
+func TestUpdateOfAContainerKeepsItsNetwork(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	old := []string{"FAKE_UID=1000", "FAKE_OLD_CONTAINER=1", "FAKE_OLD_CA=/etc/company.pem"}
+	args := []string{"--token", "hx_ctr", "--profile", "container", "--image", "x/y:1", "--wait", "2"}
+	if r := e.run(old, args...); r.code != 0 {
+		t.Fatalf("exit %d\n%s\n%s", r.code, r.out, r.err)
+	}
+	mustContain(t, "calls", e.calledWith(), "docker run -d -v /etc/company.pem:/etc/harnessly/ca.pem:ro,z -e HTTPS_PROXY=http://old.example.com:3128 -e SSL_CERT_FILE=/etc/harnessly/ca.pem --name")
+
+	e2 := newEnv(t)
+	if r := e2.run(old, append(args, "--proxy", "http://new.example.com:3128")...); r.code != 0 {
+		t.Fatalf("exit %d\n%s\n%s", r.code, r.out, r.err)
+	}
+	calls := e2.calledWith()
+	mustContain(t, "calls", calls, "-e HTTPS_PROXY=http://new.example.com:3128", "-v /etc/company.pem:/etc/harnessly/ca.pem:ro,z")
+	mustNotContain(t, "calls", calls, "old.example.com")
+}
+
 func TestNetworkOptionsAreChecked(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)

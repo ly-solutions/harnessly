@@ -6,9 +6,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
-	"time"
 
-	"github.com/ly-solutions/harnessly/internal/hub/auth"
 	"github.com/ly-solutions/harnessly/internal/hub/eventbus"
 	"github.com/ly-solutions/harnessly/internal/hub/httpx"
 	"github.com/ly-solutions/harnessly/internal/hub/sources"
@@ -333,51 +331,4 @@ func (s *Service) TestWatcher(ctx context.Context, owner string, spec watchspec.
 		out = append(out, t)
 	}
 	return out, nil
-}
-
-// ---- HTTP
-
-func (s *Service) mountWatchers(mux *http.ServeMux) {
-	call := func(op string, fill func(r *http.Request, in *WatcherRequest)) http.Handler {
-		return s.d.Require(s.withGate(func(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
-			var in WatcherRequest
-			if r.Method == http.MethodPost || r.Method == http.MethodPut {
-				if err := readJSON(r, &in); err != nil {
-					return err
-				}
-			}
-			if fill != nil {
-				fill(r, &in)
-			}
-			ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
-			defer cancel()
-			out, err := s.WatcherCall(ctx, p.User.ID, "", op, in)
-			if err != nil {
-				return err
-			}
-			status := http.StatusOK
-			if op == "watcher.create" {
-				status = http.StatusCreated
-			}
-			httpx.WriteJSON(w, status, out)
-			return nil
-		}))
-	}
-	id := func(r *http.Request, in *WatcherRequest) { in.ID = r.PathValue("id") }
-	conn := func(r *http.Request, in *WatcherRequest) { in.Connection = r.PathValue("connection") }
-	mux.Handle("GET /api/dot/watchers", call("watcher.list", func(r *http.Request, in *WatcherRequest) {
-		in.All = r.URL.Query().Get("all") == "1"
-	}))
-	mux.Handle("POST /api/dot/watchers", call("watcher.create", nil))
-	mux.Handle("POST /api/dot/watchers/check", call("watcher.check", nil))
-	mux.Handle("POST /api/dot/watchers/test", call("watcher.test", nil))
-	mux.Handle("GET /api/dot/watchers/recipes", call("watcher.recipes", nil))
-	mux.Handle("GET /api/dot/watchers/{id}", call("watcher.get", id))
-	mux.Handle("PUT /api/dot/watchers/{id}", call("watcher.update", id))
-	mux.Handle("DELETE /api/dot/watchers/{id}", call("watcher.stop", id))
-	mux.Handle("GET /api/dot/watchers/{id}/firings", call("watcher.history", id))
-	mux.Handle("GET /api/dot/cards", call("card.list", nil))
-	mux.Handle("GET /api/dot/cards/{connection}", call("card.get", conn))
-	mux.Handle("PUT /api/dot/cards/{connection}", call("card.set", conn))
-	mux.Handle("GET /api/dot/events/reference", call("events.reference", nil))
 }

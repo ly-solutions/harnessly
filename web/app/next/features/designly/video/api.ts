@@ -10,9 +10,7 @@ import {
   readVideoComment,
   readVideoOverlays,
   readVideoRenderJob,
-  readVideoScene,
   readVideoScreen,
-  readVideoSettings,
   readVideoState,
 } from '@/next/features/designly/video/wire';
 import type {
@@ -20,13 +18,9 @@ import type {
   IVideoCommentDraft,
   IVideoOverlay,
   IVideoRenderJob,
-  IVideoScene,
   IVideoScreen,
-  IVideoSettings,
   IVideoState,
-  IVideoTransition,
   TVideoFormat,
-  TVideoSettingsPatch,
 } from '@/next/features/designly/video/types';
 
 type TPath = `/${string}`;
@@ -83,35 +77,6 @@ export const fetchVideo = async (
 ): Promise<IVideoState> =>
   must(readVideoState(await readOrSnapshot(m, video(`?${q({ artifact })}`), { signal, cache: 'no-store' })));
 
-export const putVideoSettings = async (
-  m: MachineId,
-  artifact: string,
-  settings: TVideoSettingsPatch,
-): Promise<IVideoSettings> => {
-  const answer = await runtimeJson<{ settings: unknown }>(
-    m,
-    video('/settings'),
-    jsonInit('PUT', { artifact, settings }),
-  );
-  return readVideoSettings(answer.settings);
-};
-
-/** A scene's duration (ms, null: automatic) and transition (null: the board's own). */
-export const putVideoScene = async (
-  m: MachineId,
-  artifact: string,
-  page: string,
-  dur: number | null,
-  transition: IVideoTransition | null,
-): Promise<IVideoScene> => {
-  const answer = await runtimeJson<{ scene: unknown }>(
-    m,
-    video('/scene'),
-    jsonInit('PUT', { artifact, page, dur, transition }),
-  );
-  return must(readVideoScene(answer.scene));
-};
-
 export const addVideoComment = async (
   m: MachineId,
   artifact: string,
@@ -135,16 +100,6 @@ export const resolveVideoComment = async (
 };
 
 // ---- frames (WP2a's route)
-
-/** A scene's frame at `at` ms as a JPEG, for an `<img>`. */
-export const videoFrameHref = (
-  m: MachineId,
-  artifact: string,
-  page: string,
-  at: number,
-  format: TVideoFormat,
-  draft: boolean,
-) => runtimePath(video(`/frame?${q({ artifact, page, at, format, ...(draft ? { draft: 1 } : {}) })}`), m);
 
 // ---- renders (WP2b's routes)
 

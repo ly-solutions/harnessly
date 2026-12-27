@@ -79,11 +79,6 @@ html[data-theme='dark'] .hx-backdrop__grain {
 .hx-stage[data-backdrop] .hx-chatmiss {
   background: var(--hx-bg-raised);
 }
-@media (prefers-reduced-motion: reduce) {
-  .hx-backdrop {
-    transition: none;
-  }
-}
 
 /* The message of the person. */
 html[data-look-bubble='solid'] .hx-bubble {
@@ -524,13 +519,6 @@ html[data-look-density='cozy'] .hx-msg {
   justify-content: space-between;
   padding: 4px 4px 0 16px;
   font-size: var(--hx-text-lg);
-}
-@media (prefers-reduced-motion: reduce) {
-  .hx-lk-dot,
-  .hx-lk-knob__tick,
-  .hx-lk-preset__sw {
-    transition: none;
-  }
 }
 
 /* A look's live effect (features/looks/fx-layer.tsx): a transparent sandboxed frame over the chat's stage, or under it

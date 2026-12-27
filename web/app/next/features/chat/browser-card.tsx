@@ -193,15 +193,25 @@ const BrowserCard = ({ tools, live }: IBrowserCardProps) => {
   }, [url, cacheKey]);
 
   const summary = latestSummary(tools);
-  const title = tabTitle || summary || t('next.browserCard.subtitle');
+  const full = tools.some(
+    (entry) =>
+      /chrome_(open|navigate|request_login)$/.test(entry.tool) &&
+      entry.output?.text.includes('RUNTIME_BROWSER_MAX_TABS: browser profile full'),
+  );
+  const action = t(full ? 'next.browserCard.manage' : 'next.browserCard.open');
+  const title = full ? t('next.browserCard.full') : tabTitle || summary || t('next.browserCard.subtitle');
   const domain = hostOf(tabUrl);
-  const subtitle = domain ? `${domain} · ${t('next.browserCard.subtitle')}` : t('next.browserCard.subtitle');
-  const showViewport = live || snapshot !== null;
+  const subtitle = full
+    ? action
+    : domain
+      ? `${domain} · ${t('next.browserCard.subtitle')}`
+      : t('next.browserCard.subtitle');
+  const showViewport = !full && (live || snapshot !== null);
   const hasError = tools.some((entry) => entry.ok === false);
 
   const onOpen = () => {
     if (!host) return;
-    focusAgentBrowser(host.machine, host.conv);
+    focusAgentBrowser(host.machine, host.conv, full);
   };
 
   return (
@@ -212,7 +222,7 @@ const BrowserCard = ({ tools, live }: IBrowserCardProps) => {
       data-err={hasError ? 'true' : undefined}
       onClick={onOpen}
       disabled={!host}
-      aria-label={`${title} — ${t('next.browserCard.open')}`}
+      aria-label={`${title} — ${action}`}
     >
       <span className="hx-bcard__head">
         <span className="hx-bcard__ico" aria-hidden="true">
@@ -223,7 +233,7 @@ const BrowserCard = ({ tools, live }: IBrowserCardProps) => {
           <span className="hx-bcard__title">{title}</span>
           <span className="hx-bcard__sub">{subtitle}</span>
         </span>
-        <span className="hx-bcard__open" title={t('next.browserCard.open')} aria-hidden="true">
+        <span className="hx-bcard__open" title={action} aria-hidden="true">
           <Icon name="panel-right" size="sm" />
         </span>
       </span>

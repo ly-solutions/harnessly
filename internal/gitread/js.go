@@ -1,8 +1,6 @@
 package gitread
 
 import (
-	"math"
-	"strconv"
 	"strings"
 	"unicode/utf16"
 	"unicode/utf8"
@@ -21,58 +19,6 @@ func jsSpace(r rune) bool {
 }
 
 func jsTrim(s string) string { return strings.TrimFunc(s, jsSpace) }
-
-// jsFields is s.trim().split(/\s+/) without the single empty field an empty string gives.
-func jsFields(s string) []string { return strings.FieldsFunc(s, jsSpace) }
-
-// jsParseInt is parseInt(s, 10): leading whitespace, a sign and the longest run of digits; ok is false for NaN.
-func jsParseInt(s string) (float64, bool) {
-	s = strings.TrimLeftFunc(s, jsSpace)
-	neg := false
-	if s != "" && (s[0] == '-' || s[0] == '+') {
-		neg = s[0] == '-'
-		s = s[1:]
-	}
-	n := 0
-	for n < len(s) && s[n] >= '0' && s[n] <= '9' {
-		n++
-	}
-	if n == 0 {
-		return math.NaN(), false
-	}
-	v, _ := strconv.ParseFloat(s[:n], 64)
-	if neg {
-		v = -v
-	}
-	return v, true
-}
-
-// jsIntOr is parseInt(s, 10) || fallback, as an int.
-func jsIntOr(s string, fallback int) int {
-	v, ok := jsParseInt(s)
-	if !ok || v == 0 {
-		return fallback
-	}
-	return int(v)
-}
-
-// jsMillis is parseInt(s, 10) * 1000; nil stands for NaN, which JSON.stringify writes as null.
-func jsMillis(s string) *float64 {
-	v, ok := jsParseInt(s)
-	if !ok {
-		return nil
-	}
-	v *= 1000
-	return &v
-}
-
-// jsNumber is String(n) for a non-negative integer-valued number.
-func jsNumber(v float64) string {
-	if v < 1e21 {
-		return strconv.FormatFloat(v, 'f', -1, 64)
-	}
-	return strconv.FormatFloat(v, 'e', -1, 64)
-}
 
 // jsPrefix is s.slice(0, n): the first n UTF-16 code units.
 func jsPrefix(s string, n int) string {

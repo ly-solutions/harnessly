@@ -3,8 +3,6 @@ package journal
 import (
 	"bufio"
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"net"
 	"net/http"
@@ -134,13 +132,6 @@ func Fill(ctx context.Context, e Entry) Entry {
 		e.App = app
 	}
 	return e
-}
-
-// NewTrace is a fresh trace id.
-func NewTrace(prefix string) string {
-	var b [6]byte
-	_, _ = rand.Read(b[:])
-	return prefix + hex.EncodeToString(b[:])
 }
 
 // HTTPOptions say which requests the middleware writes down.

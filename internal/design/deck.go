@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -186,10 +188,6 @@ func validateDeckVars(vars map[string]string) error {
 	return nil
 }
 
-// DeckThemeCSS is the stylesheet the boards link: the theme's variables and the font, sorted so the same settings give
-// the same bytes.
-func DeckThemeCSSOf(s DeckSettings) string { return deckThemeCSS(s, "", DeckFonts[s.Font]) }
-
 // deckThemeCSS is DeckThemeCSSOf with the font's @font-face rules (a kit font's) in front and its stack.
 func deckThemeCSS(s DeckSettings, faces, stack string) string {
 	vars := map[string]string{}
@@ -205,11 +203,7 @@ func deckThemeCSS(s DeckSettings, faces, stack string) string {
 	for k, v := range theme { // a theme may name its own
 		vars[k] = v
 	}
-	keys := make([]string, 0, len(vars))
-	for k := range vars {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
+	keys := slices.Sorted(maps.Keys(vars))
 	var b strings.Builder
 	b.WriteString("/* Written by the runtime from meta/deck.json: change the deck's theme and font in its settings. */\n" + faces + ":root{")
 	for _, k := range keys {
@@ -409,7 +403,7 @@ var (
 	boardBodyRe       = regexp.MustCompile(`(?is)<body\b[^>]*>(.*)</body>`)
 	boardScriptsRe    = regexp.MustCompile(`(?is)<script\b[^>]*>.*?</script>`)
 	slideTagRe        = regexp.MustCompile(`(?is)<[a-z][a-z0-9-]*\b[^>]*>`)
-	slideStepAttrRe   = regexp.MustCompile(`(?i)\bdata-step\s*=\s*(?:"([^"]*)"|'([^']*)'|(\d+))`)
+	slideStepAttrRe   = regexp.MustCompile(`(?i)\bdata-step\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))`)
 	slideLabelAttrRe  = regexp.MustCompile(`(?i)\bdata-step-label\s*=\s*(?:"([^"]*)"|'([^']*)')`)
 	slideBlockAttrRe  = regexp.MustCompile(`(?i)\bdata-block\s*=\s*(?:"([^"]*)"|'([^']*)')`)
 	slideMotionAttrRe = regexp.MustCompile(`(?i)\bdata-motion\s*=\s*(?:"([^"]*)"|'([^']*)')`)
@@ -458,10 +452,12 @@ func ParseSlideMeta(html string) ([]DeckStepInfo, string) {
 		if sm == nil {
 			continue
 		}
-		n, err := strconv.Atoi(firstAttrGroup(sm))
-		if err != nil || n <= 0 || n > 200 {
+		// The player and PPTX both floor fractions and group large markers into the last step.
+		value, err := strconv.ParseFloat(firstAttrGroup(sm), 64)
+		if err != nil || math.IsNaN(value) || math.IsInf(value, 0) || value < 1 {
 			continue
 		}
+		n := int(min(value, 200))
 		info := byN[n]
 		if info == nil {
 			info = &DeckStepInfo{N: n}

@@ -115,7 +115,6 @@ type Scene3DBake struct {
 
 // The statuses of the model and of a frame.
 const (
-	Scene3DNone     = "none"
 	Scene3DBuilding = "building"
 	Scene3DReady    = "ready"
 	Scene3DFailed   = "failed"

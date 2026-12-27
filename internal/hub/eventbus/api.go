@@ -231,11 +231,15 @@ func (b *Bus) listEvents(w http.ResponseWriter, r *http.Request, pr *auth.Princi
 	if v.Get("after") == "" && v.Get("before") == "" && v.Get("newest") == "1" {
 		q.Before = -1
 	}
-	events, err := b.List(r.Context(), q)
+	p, err := b.page(r.Context(), q)
 	if err != nil {
 		return err
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"events": events})
+	ans := map[string]any{"events": p.events}
+	if p.more {
+		ans["next"] = p.seen // a filtered page may be empty while the journal goes on
+	}
+	httpx.WriteJSON(w, http.StatusOK, ans)
 	return nil
 }
 
@@ -279,22 +283,23 @@ func (b *Bus) stream(w http.ResponseWriter, r *http.Request, pr *auth.Principal)
 	quiet := time.Now()
 	for {
 		q.Limit = 200
-		events, err := b.List(ctx, q)
+		p, err := b.page(ctx, q)
 		if err != nil {
 			return nil // the connection is gone or the database is: the page reconnects
 		}
-		for _, e := range events {
+		for _, e := range p.events {
 			data, _ := json.Marshal(e)
 			fmt.Fprintf(w, "id: %d\nevent: bus\ndata: %s\n\n", e.Seq, data)
 		}
-		if n := len(events); n > 0 {
-			q.After = events[n-1].Seq
+		q.After = max(q.After, p.seen)
+		if len(p.events) > 0 {
 			fl.Flush()
 			quiet = time.Now()
-			if n == q.Limit {
-				continue // a backlog: read on without waiting
-			}
-		} else if time.Since(quiet) > 15*time.Second {
+		}
+		if p.more {
+			continue // a backlog: read on without waiting
+		}
+		if len(p.events) == 0 && time.Since(quiet) > 15*time.Second {
 			fmt.Fprint(w, ": ping\n\n")
 			fl.Flush()
 			quiet = time.Now()

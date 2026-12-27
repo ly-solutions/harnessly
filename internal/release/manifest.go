@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 )
@@ -194,14 +193,4 @@ func (v Version) Less(o Version) bool {
 		return v.Minor < o.Minor
 	}
 	return v.Patch < o.Patch
-}
-
-// SortedKeys is a helper for stable output.
-func SortedKeys[V any](m map[string]V) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
 }

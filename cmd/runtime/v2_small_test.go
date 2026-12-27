@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ly-solutions/harnessly/internal/bgmodel"
 	"github.com/ly-solutions/harnessly/internal/convo"
 	"github.com/ly-solutions/harnessly/internal/limits"
 	"github.com/ly-solutions/harnessly/internal/wire"
@@ -135,27 +136,40 @@ func TestAHintIsAskedOfTheChatsProviderAndNoMoreThanTheHourLets(t *testing.T) {
 	}
 }
 
-func TestWorkingHintIncludesTitleAndHistory(t *testing.T) {
-	s, calls := smallFake("Прогони тесты на новом роуте\n", nil)
+func TestStructuredHintActionContextAndStopWhenDone(t *testing.T) {
+	s, calls := smallFake(`{"prompt":"Посмотри упавший тест e2e и поправь селектор","confidence":0.86,"reason":"blocker","safety_class":"local_edit"}`, nil)
 	ask := convo.SuggestAsk{
-		Provider: wire.ProviderCodex,
-		Title:    "Оплата и возвраты",
-		Working:  true,
-		Message:  "добавь возвраты",
+		Provider:      wire.ProviderCodex,
+		Title:         "Оплата и возвраты",
+		FirstMessage:  "Сделай форму оплаты и возвраты",
+		ActionContext: "ERROR pnpm test:e2e: button not found",
+		ReturnAfter:   2 * time.Hour,
+		Message:       "добавь возвраты",
+		Replies:       []string{"Возвраты готовы"},
 		History: []convo.SuggestTurn{
 			{Message: "сделай форму оплаты", Replies: []string{"Форма готова"}},
 		},
 	}
 	got, err := s.Suggest(ask)
-	if err != nil || got != "Прогони тесты на новом роуте" {
+	if err != nil || got != "Посмотри упавший тест e2e и поправь селектор" {
 		t.Fatalf("%q %v", got, err)
 	}
 	c := (*calls)[0]
 	prompt := c.Req.Messages[0].Blocks[0].Text
-	if !strings.Contains(c.Req.System, "still working") ||
-		!strings.Contains(prompt, "<title>\nОплата и возвраты\n</title>") ||
-		!strings.Contains(prompt, "<earlier-answer>\nФорма готова\n</earlier-answer>") {
-		t.Fatalf("unexpected working prompt/system:\nsystem=%q\nprompt=%q", c.Req.System, prompt)
+	if !strings.Contains(prompt, "<goal>\nСделай форму оплаты и возвраты\n</goal>") ||
+		!strings.Contains(prompt, "<action-context>\nERROR pnpm test:e2e: button not found\n</action-context>") ||
+		!strings.Contains(prompt, "<return-after>") {
+		t.Fatalf("unexpected prompt:\n%s", prompt)
+	}
+	// Stop when done or low confidence.
+	for _, out := range []string{
+		`{"prompt":"Что-то ещё","confidence":0.9,"reason":"done","safety_class":"read_only"}`,
+		`{"prompt":"Может проверим","confidence":0.4,"reason":"check","safety_class":"read_only"}`,
+	} {
+		sf, _ := smallFake(out, nil)
+		if got, err := sf.Suggest(ask); err != nil || got != "" {
+			t.Errorf("expected suppression for %s, got %q err=%v", out, got, err)
+		}
 	}
 }
 
@@ -253,10 +267,13 @@ func TestACodexCallReadsThePersonsConfigAndHasNothingToActWith(t *testing.T) {
 	if err != nil || got != "Форма оплаты" {
 		t.Fatalf("%q %v", got, err)
 	}
-	for _, want := range []string{"mcp_servers.mail.enabled=false", "features.shell_tool=false", "features.hooks=false", "notify=[]", `web_search="disabled"`, "--ephemeral", "gpt-5-mini"} {
+	for _, want := range []string{"mcp_servers.mail.enabled=false", "features.shell_tool=false", "features.hooks=false", "features.view_image=false", "--sandbox", "read-only", `approval_policy="never"`, "notify=[]", `web_search="disabled"`, "--ephemeral", "gpt-5-mini"} {
 		if !slices.Contains(args(), want) {
 			t.Errorf("no %q in %q", want, args())
 		}
+	}
+	if slices.Contains(args(), "include_apply_patch_tool=false") || slices.Contains(args(), "tools.view_image=false") {
+		t.Fatal("obsolete CLI setting prevents Codex from starting")
 	}
 	if slices.Contains(args(), "--ignore-user-config") {
 		t.Error("the config names the provider the chat runs on")
@@ -311,5 +328,83 @@ func TestWhoTurnedClaudesSuggestionsOffGetsNoneMade(t *testing.T) {
 	ask.Provider = wire.ProviderCodex
 	if got, _ := s.Suggest(ask); got == "" {
 		t.Fatal("Claude's switch is Claude's")
+	}
+}
+
+func TestHintUsesSelectedPlanAndIsolatedModel(t *testing.T) {
+	s, calls := smallFake("Проверь результат", nil)
+	runner := &bgmodel.Runner{Store: &bgmodel.Store{Path: filepath.Join(t.TempDir(), "background.json")}}
+	s.hintsRunner = runner
+	s.spare = func(c wire.Conversation) bool { return c.Provider == wire.ProviderCodex && c.Model == nil }
+	ask := convo.SuggestAsk{Provider: wire.ProviderAntigravity, Model: &wire.Model{ID: "private", Profile: "private"}, Message: "check"}
+	if _, err := s.Suggest(ask); !errors.Is(err, convo.ErrHintReserve) || len(*calls) != 0 {
+		t.Fatal(err)
+	}
+	choice := bgmodel.Choice{Provider: bgmodel.AgentCodex, Model: "gpt-6.1-terra"}
+	if _, err := runner.Store.Set(bgmodel.FeatureNextPrompt, &choice); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.Suggest(ask); err != nil || got == "" || len(*calls) != 1 {
+		t.Fatal(got, err)
+	}
+	c := (*calls)[0]
+	if c.Provider != wire.ProviderCodex || c.Model != choice.Model || !c.Alone || c.Profile != "" {
+		t.Fatal(c)
+	}
+	s.spare = func(wire.Conversation) bool { return false }
+	if _, err := s.Suggest(ask); !errors.Is(err, convo.ErrHintReserve) || len(*calls) != 1 {
+		t.Fatal(err)
+	}
+}
+
+func TestSmallCatalogChoices(t *testing.T) {
+	for p, id := range map[wire.Provider]string{wire.ProviderCodex: "gpt-6.1-terra", wire.ProviderAntigravity: "claude-sonnet-5-5-low"} {
+		models := func(wire.Provider) []wire.AgentModel { return []wire.AgentModel{{ID: "other"}, {ID: id}} }
+		if got := cheapModel(p, models); got != id {
+			t.Fatal(got)
+		}
+	}
+}
+
+func TestHintOutputRejectsInvalidOrUnsafeEnvelopes(t *testing.T) {
+	good := `{"prompt":"Check the form","confidence":0.65,"reason":"check","safety_class":"read_only"}`
+	for _, raw := range []string{good, "\x60\x60\x60json\n" + good + "\n\x60\x60\x60", "Check the form\n"} {
+		if got := parseHintOutput(raw); got != "Check the form" {
+			t.Errorf("valid format: %q", got)
+		}
+	}
+	for _, raw := range []string{
+		`{"prompt":"unfinished"`, "[" + good + "]", good + " trailing", "DONE", "NULL",
+		"\x60\x60\x60json\n" + good, "Check\nthe form", `{"prompt":"Check the form"}`,
+		strings.Replace(good, "read_only", "external_action", 1),
+		strings.Replace(good, "read_only", "irreversible", 1),
+		strings.Replace(good, "check", "done", 1),
+		strings.Replace(good, "0.65", "1.01", 1),
+		strings.Replace(good, "0.65", "0.64", 1),
+	} {
+		if got := parseHintOutput(raw); got != "" {
+			t.Errorf("unsafe format returned %q", got)
+		}
+	}
+}
+
+func TestHintInputRedactsEverySourceBeforeClipping(t *testing.T) {
+	value := "synthetic-private-value"
+	t.Setenv("TEST_HINT_API_KEY", value)
+	s, calls := smallFake("Check the form", nil)
+	_, err := s.Suggest(convo.SuggestAsk{
+		Provider: wire.ProviderCodex, Model: &wire.Model{ID: "account-model", Profile: "vendor"},
+		Title: value, FirstMessage: value, ActionContext: value, Message: value, Replies: []string{value},
+		History: []convo.SuggestTurn{{Message: value, Replies: []string{value}}},
+	})
+	if err != nil || len(*calls) != 1 {
+		t.Fatalf("model call failed: %v", err)
+	}
+	call := (*calls)[0]
+	if call.Provider != wire.ProviderCodex || call.Profile != "vendor" || call.Model != "account-model" || !call.Alone {
+		t.Fatal("the hint left its isolated account")
+	}
+	if strings.Contains(call.Req.Messages[0].Blocks[0].Text, value) {
+		t.Fatal("secret in the hint request")
 	}
 }

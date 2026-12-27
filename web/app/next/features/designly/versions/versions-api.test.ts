@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   KIT_PART,
-  kitPreviewHref,
   fetchProjectHistory,
   nextVersion,
   restoreProjectVersion,
@@ -18,13 +17,10 @@ describe('versions-api', () => {
     expect(nextVersion('1.2.3-rc.1', KIT_PART.patch)).toBe('1.2.4');
   });
 
-  it('addresses a page at a version and on another kit version', () => {
+  it('addresses a page at a version', () => {
     const rev = 'a'.repeat(40);
     expect(versionPageHref('http://127.0.0.1:7/', 'deck', rev, 'Слайд 1.dc.html?x=1')).toBe(
       `http://127.0.0.1:7/a/deck/r/${rev}/${encodeURIComponent('Слайд 1.dc.html')}`,
-    );
-    expect(kitPreviewHref('http://127.0.0.1:7', 'deck', '0.6.0', 'lib/page.html')).toBe(
-      'http://127.0.0.1:7/a/deck/k/0.6.0/lib/page.html',
     );
   });
 

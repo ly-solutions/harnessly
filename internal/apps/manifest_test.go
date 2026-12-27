@@ -178,9 +178,6 @@ func TestRange(t *testing.T) {
 			t.Errorf("%q: want an error", bad)
 		}
 	}
-	if CompareVersions("1.2.0", "1.10.0") >= 0 {
-		t.Error("1.2.0 sorts before 1.10.0")
-	}
 }
 
 func TestFilePermissionMasks(t *testing.T) {

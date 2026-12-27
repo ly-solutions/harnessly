@@ -2,7 +2,7 @@
 // items and how many more there are. Text that is not JSON says where it breaks; the code is a click away.
 import { useState } from 'react';
 import Icon from '@/next/ui/icon';
-import { t } from '@/next/i18n';
+import { plural, t } from '@/next/i18n';
 
 type TJson = null | boolean | number | string | TJson[] | { [key: string]: TJson };
 
@@ -44,8 +44,8 @@ const Node = ({ name, value, depth }: { name: string | null; value: TJson; depth
     : Object.entries(value);
   const shown = all ? entries : entries.slice(0, SHOWN);
   const summary = Array.isArray(value)
-    ? t('next.jtree.items', { n: entries.length })
-    : t('next.jtree.keys', { n: entries.length });
+    ? plural(entries.length, 'next.jtree.items')
+    : plural(entries.length, 'next.jtree.keys');
   return (
     <div className="hx-jtree__node">
       <button type="button" className="hx-jtree__row" aria-expanded={open} onClick={() => setOpen((o) => !o)}>

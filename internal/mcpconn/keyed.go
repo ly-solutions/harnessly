@@ -187,6 +187,7 @@ func (s *Service) setEnv(ctx context.Context, id string, in, safeRefs map[string
 	if srv.Transport != Stdio && srv.Transport != API {
 		return Server{}, fmt.Errorf("%w: not a keyed server", ErrBadRequest)
 	}
+	id = srv.ID
 	old, _ := s.localEnvOf(srv)
 	oldCred, _ := s.readCred(id)
 	merged := map[string]string{}
@@ -250,7 +251,7 @@ func (s *Service) checkKeyed(ctx context.Context, srv Server) (Server, error) {
 		}
 		tok, err := s.accessToken(ctx, srv.ID, false)
 		if err != nil {
-			return s.update(srv.ID, func(x *Server) error {
+			return s.updateCheck(ctx, srv, func(x *Server) error {
 				s.applyCheck(x, nil, err)
 				x.Problem = managedProblemOf(provider, err)
 				return nil
@@ -273,13 +274,10 @@ func (s *Service) checkKeyed(ctx context.Context, srv Server) (Server, error) {
 			if lerr != nil {
 				cerr = lerr
 			} else {
-				var p *localProc
-				if p, cerr = runner.get(ctx, srv.ID, s.localSpecOf(srv, env)); cerr == nil {
-					tools, cerr = p.tools(ctx)
-				}
+				tools, cerr = s.checkLocal(ctx, srv, env)
 			}
 		}
-		return s.update(srv.ID, func(x *Server) error {
+		return s.updateCheck(ctx, srv, func(x *Server) error {
 			s.applyCheck(x, tools, cerr)
 			x.Problem = managedProblemOf(provider, cerr)
 			return nil
@@ -287,8 +285,8 @@ func (s *Service) checkKeyed(ctx context.Context, srv Server) (Server, error) {
 	}
 	env, err := s.localEnvOf(srv)
 	if err != nil {
-		return s.update(srv.ID, func(x *Server) error {
-			x.State, x.CheckedAt = StateSignIn, s.now().UTC()
+		return s.updateCheck(ctx, srv, func(x *Server) error {
+			s.applyCheck(x, nil, ErrSignInRequired)
 			return nil
 		})
 	}
@@ -302,12 +300,9 @@ func (s *Service) checkKeyed(ctx context.Context, srv Server) (Server, error) {
 			cerr = fmt.Errorf("%w: HTTP 401", ErrSignInExpired)
 		}
 	} else {
-		var p *localProc
-		if p, cerr = runner.get(ctx, srv.ID, s.localSpecOf(srv, env)); cerr == nil {
-			tools, cerr = p.tools(ctx)
-		}
+		tools, cerr = s.checkLocal(ctx, srv, env)
 	}
-	return s.update(srv.ID, func(x *Server) error {
+	return s.updateCheck(ctx, srv, func(x *Server) error {
 		s.applyCheck(x, tools, cerr)
 		x.Problem = problemOf(cerr)
 		return nil
@@ -648,7 +643,7 @@ func (s *Service) callAPI(ctx context.Context, id string, in APIRequest, lookup 
 		// The keys worked and now are refused: the session ran out. The connection asks to sign in again (its page
 		// and the agent's connections list say so) until the person pastes a new key and it checks out.
 		expired := fmt.Errorf("%w: HTTP 401", ErrSignInExpired)
-		_, _ = s.update(id, func(x *Server) error {
+		_, _ = s.update(srv.ID, func(x *Server) error {
 			x.State, x.Problem, x.CheckedAt = StateSignIn, problemOf(expired), s.now().UTC()
 			return nil
 		})

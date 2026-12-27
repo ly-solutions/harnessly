@@ -23,7 +23,7 @@ import (
 // the variable env, which has the last word, or the person, whose word lies in the file of the data folder.
 type followSwitch struct {
 	dataDir, file, env string
-	// locked says the installation keeps it on for everybody (docs/installation.md); nil never does.
+	// locked says the installation keeps it on for everybody (docs/hub/installation.md); nil never does.
 	locked func() bool
 }
 

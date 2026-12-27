@@ -2,7 +2,6 @@ package gitread
 
 import (
 	"errors"
-	"github.com/ly-solutions/harnessly/internal/agents/roots"
 	"io"
 	"math"
 	"os"
@@ -13,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/ly-solutions/harnessly/internal/agents/roots"
 
 	"golang.org/x/text/collate"
 	"golang.org/x/text/language"

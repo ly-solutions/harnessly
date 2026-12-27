@@ -133,10 +133,3 @@
     padding: 0 16px;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .hx-kind::before,
-  .hx-kind__opt,
-  .hx-dock[data-kind] .hx-composer {
-    transition: none;
-  }
-}

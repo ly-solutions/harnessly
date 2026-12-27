@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/ly-solutions/harnessly/internal/locale"
@@ -81,6 +82,15 @@ func builtinSocketPath(dataDir string) string {
 	return sock
 }
 
+// voiceMirror is the folder address a variable names, ending in a slash: the engine appends the file name to it.
+func voiceMirror(name string) string {
+	v := strings.TrimSpace(os.Getenv(name))
+	if v == "" {
+		return ""
+	}
+	return strings.TrimRight(v, "/") + "/"
+}
+
 func builtinVoice(dataDir string) *voiceBuiltin {
 	voiceEnginesMu.Lock()
 	defer voiceEnginesMu.Unlock()
@@ -93,6 +103,8 @@ func builtinVoice(dataDir string) *voiceBuiltin {
 	b.eng = engine.New(engine.Config{
 		Dir: filepath.Join(dataDir, "voice"), Bin: os.Getenv("RUNTIME_VOICE_WHISPER_BIN"), ModelFile: os.Getenv("RUNTIME_VOICE_MODEL_FILE"),
 		Model: voiceModelOf(dataDir), Threads: threads, NoDownload: os.Getenv("RUNTIME_VOICE_DOWNLOAD") == "off", Log: voiceLog,
+		// A closed network keeps the same files under its own addresses; unset is the engine's own.
+		ModelBase: voiceMirror("RUNTIME_VOICE_MODEL_BASE"), BinaryBase: voiceMirror("RUNTIME_VOICE_BINARY_BASE"),
 	})
 	if s := loadVoiceServer(dataDir); s.Engine == "remote" {
 		b.eng.SetRemote(&s.Remote)

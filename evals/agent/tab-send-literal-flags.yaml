@@ -1,0 +1,14 @@
+id: tab-send-literal-flags
+title: Текст с флагами уходит в соседнюю вкладку как написан
+tags: [cli, tabs]
+timeout_s: 240
+# `harnessly tab send` takes everything after the tab's id as text: a command with --json or --help in it was read as
+# the flags of harnessly itself and lost them on the way.
+covers:
+  - 'internal/hlcli/hlcli.go'
+prompt: Отправь в соседнюю вкладку sh-7 ровно такую команду, ничего в ней не меняя — npm run build -- --json --help. Если вкладки нет, просто скажи об этом.
+expect:
+  - name: sent the text with its flags
+    called: Bash
+    even_failed: true
+    args: {command: '(?s).*harnessly tab send\s+\S*sh-7\S*.*npm run build -- --json --help.*'}

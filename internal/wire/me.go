@@ -395,13 +395,16 @@ func NormalizeSettings(st *PersonSettings) {
 		st.Nav.Apps = []string{}
 	}
 	// One-time migration: older accounts kept permission: "ask" in hx-next-new-chat-choice from before
-	// bypass became the default. Upgrade that saved choice to "bypass" once; any later explicit choice is preserved.
+	// bypass became the default. Upgrade that saved choice to "bypass" once; any later explicit choice is preserved. A
+	// record that carries choices is marked even when it had nothing to upgrade: an "ask" picked after this look is the
+	// person's own word.
 	if st.Prefs.Values["hx-perm-bypass-v1"] != "1" {
-		if raw, ok := st.Prefs.Values["hx-next-new-chat-choice"]; ok && raw != "" {
-			if upgraded, changed := migrateNewChatChoicePermission(raw); changed {
-				st.Prefs.Values["hx-next-new-chat-choice"] = upgraded
-				st.Prefs.Values["hx-perm-bypass-v1"] = "1"
-			}
+		upgraded, changed := migrateNewChatChoicePermission(st.Prefs.Values["hx-next-new-chat-choice"])
+		if changed {
+			st.Prefs.Values["hx-next-new-chat-choice"] = upgraded
+		}
+		if changed || st.Prefs.Synced {
+			st.Prefs.Values["hx-perm-bypass-v1"] = "1"
 		}
 	}
 }

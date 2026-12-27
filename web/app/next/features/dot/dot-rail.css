@@ -523,6 +523,7 @@ html[data-theme='light'] .hx-dot-tl__m {
 .hx-dot-crh {
   max-height: 300px;
   overflow-y: auto;
+  overflow-anchor: none;
   scrollbar-width: none;
   margin: 0 -6px;
   padding: 0 6px;
@@ -659,6 +660,10 @@ html[data-theme='dark'] .hx-dot-tp {
 }
 .hx-dot-tp__p {
   margin: 0;
+  max-height: min(30vh, 152px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
   font-size: var(--hx-text-sm);
   line-height: 19px;
   color: var(--hx-fg-2);

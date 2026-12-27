@@ -2,27 +2,9 @@ package machine
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
-	"strconv"
 	"testing"
-	"time"
 )
-
-func TestCleanCommandLine(t *testing.T) {
-	for in, want := range map[string]string{
-		"/usr/bin/vim notes.md":                     "vim notes.md",
-		"/usr/bin/node /opt/app/dist/server.js --x": "server --x",
-		"python3 /home/u/tool.py a":                 "tool.py a",
-		"node":                                      "node",
-		"/usr/local/bin/bun run.mjs":                "run",
-		"":                                          "",
-	} {
-		if got := cleanCommandLine(in); got != want {
-			t.Errorf("%q: %q, want %q", in, got, want)
-		}
-	}
-}
 
 func TestPeers(t *testing.T) {
 	home := t.TempDir()
@@ -54,23 +36,4 @@ func TestPeers(t *testing.T) {
 	if got := Peers(t.TempDir()); got == nil || len(got) != 0 {
 		t.Fatal("no sessions folder should list []")
 	}
-}
-
-func TestNewestChild(t *testing.T) {
-	sh := exec.Command("sh", "-c", "sleep 30 & sleep 0.2; sleep 31 & wait")
-	if err := sh.Start(); err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = sh.Process.Kill(); _ = sh.Wait() }()
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		if child := newestChild(sh.Process.Pid); child > 0 {
-			args, _ := processArgs(child)
-			if args == "sleep 31" {
-				return
-			}
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	t.Fatalf("the newest child of %s was not found", strconv.Itoa(sh.Process.Pid))
 }

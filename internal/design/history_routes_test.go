@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -30,9 +29,6 @@ type routeCase struct {
 }
 
 func TestHistoryRoutesMatchGolden(t *testing.T) {
-	if _, err := exec.LookPath("unzip"); err != nil {
-		t.Skip("no unzip")
-	}
 	old := syscall.Umask(0o022)
 	defer syscall.Umask(old)
 	raw, err := os.ReadFile("testdata/history/routes-golden.json")

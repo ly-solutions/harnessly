@@ -1216,7 +1216,7 @@ a.hx-w-progress__row:hover {
   color: var(--hx-tone-accent-fg);
 }
 .hx-w-progress__row[data-state='running'] .hx-w-progress__icon svg {
-  animation: hx-w-spin 1.2s linear infinite;
+  animation: hx-spin 1.2s linear infinite;
 }
 .hx-w-progress__row[data-state='skipped'] b,
 .hx-w-progress__row[data-state='queued'] b {
@@ -1246,11 +1246,6 @@ a.hx-w-progress__row:hover {
   flex: none;
   padding-top: 2px;
   font-variant-numeric: tabular-nums;
-}
-@keyframes hx-w-spin {
-  to {
-    transform: rotate(360deg);
-  }
 }
 @media (prefers-reduced-motion: reduce) {
   .hx-w-progress__row[data-state='running'] .hx-w-progress__icon svg {
@@ -1530,7 +1525,7 @@ a.hx-w-progress__row:hover {
   border: 2px solid var(--hx-bg-active);
   border-top-color: var(--hx-fg-1);
   border-radius: var(--hx-radius-full);
-  animation: hx-w-spin 0.9s linear infinite;
+  animation: hx-spin 0.9s linear infinite;
 }
 .hx-w-work__now {
   display: flex;

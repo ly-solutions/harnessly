@@ -535,21 +535,6 @@ func (ps *Processes) Stop(app, chat, id string) (Process, error) {
 	return p.Process, nil
 }
 
-// StopApp ends every process of an app in a chat ("" chat: in every chat).
-func (ps *Processes) StopApp(app, chat string) {
-	ps.mu.Lock()
-	var running []*proc
-	for _, p := range ps.byID {
-		if p.app == app && (chat == "" || p.chat == chat) && p.Running {
-			running = append(running, p)
-		}
-	}
-	ps.mu.Unlock()
-	for _, p := range running {
-		_, _ = ps.Stop(app, p.chat, p.ID)
-	}
-}
-
 // List is the processes of an app in a chat, the oldest first.
 func (ps *Processes) List(app, chat string) []Process {
 	ps.mu.Lock()

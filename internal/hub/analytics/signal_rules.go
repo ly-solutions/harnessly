@@ -3,6 +3,7 @@ package analytics
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -249,7 +250,7 @@ func (s *Service) toolErrorSignals(ctx context.Context, st store.Store, x *orgSc
 	if err != nil {
 		return nil, err
 	}
-	ks, err := kSessionsOf(ctx, st, x.loc, ss, true)
+	ks, err := kSessionsOf(ctx, st, "tool_errors", ss, true)
 	if err != nil {
 		return nil, err
 	}
@@ -321,11 +322,7 @@ func (s *Service) priceSignals(ctx context.Context, st store.Store, x *orgScope)
 			calls[r.Model] += r.Unpriced
 		}
 	}
-	models := make([]string, 0, len(calls))
-	for m := range calls {
-		models = append(models, m)
-	}
-	slices.Sort(models)
+	models := slices.Sorted(maps.Keys(calls))
 	var out []found
 	for _, m := range models {
 		out = append(out, found{rule: ruleModelNoPrice, key: strings.ToLower(m), severity: "warn", weight: float64(calls[m]),

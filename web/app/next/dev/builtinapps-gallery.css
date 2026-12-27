@@ -1,5 +1,0 @@
-/* The settings' column, for the screenshot of the built-in apps' group. */
-.hx-bapps-gallery {
-  width: min(680px, calc(100vw - 32px));
-  margin: 40px auto;
-}

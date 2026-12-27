@@ -3,8 +3,9 @@ package history
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -166,11 +167,7 @@ func redactWalk(v any, found map[string]int, deadline time.Time) any {
 	case map[string]any:
 		// The keys too: a secret can be a key (a map of tokens). Two keys that become the same placeholder are one entry,
 		// their values merged. In the keys' order, so the same event always comes out the same.
-		keys := make([]string, 0, len(t))
-		for k := range t {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
+		keys := slices.Sorted(maps.Keys(t))
 		out := make(map[string]any, len(t))
 		for _, k := range keys {
 			item := redactWalk(t[k], found, deadline)

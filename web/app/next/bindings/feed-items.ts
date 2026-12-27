@@ -311,6 +311,8 @@ export class ItemsBuilder {
   private wentOn = new WeakMap<TurnItem, TurnItem>();
   private last: FeedItem[] | null = null;
   private stale = true;
+  private lastNow: Now | null = null;
+  private nowChanged = false;
 
   constructor(
     private conv: ConvId,
@@ -321,10 +323,40 @@ export class ItemsBuilder {
     this.stale = true;
   }
 
+  /** A progress notification changes only the live line. A structural
+   * notification in the same store batch always wins. */
+  invalidateNow(): void {
+    this.nowChanged = true;
+  }
+
   /** The items as of now; the same array until something they read changes. */
   snapshot(): FeedItem[] | null {
+    if (!this.stale && this.nowChanged) {
+      const current = nowStore.get(this.conv) ?? null;
+      const id = current?.turnId ?? this.lastNow?.turnId;
+      const cached = id && this.turns.get(id);
+      if (current !== this.lastNow && this.last) {
+        const index = this.last.findLastIndex((row) => row.kind === 'turn' && row.key === id);
+        if (
+          !cached ||
+          this.last[index] !== cached.item ||
+          cached.item.turn.status !== 'live' ||
+          (this.lastNow && this.lastNow.turnId !== id)
+        ) {
+          this.stale = true;
+        } else {
+          const item = { ...cached.item, now: current };
+          this.turns.set(item.key, { ...cached, now: current, item });
+          this.last = this.last.slice();
+          this.last[index] = item;
+        }
+      }
+      this.lastNow = current;
+    }
+    this.nowChanged = false;
     if (this.stale) {
       this.last = this.build();
+      this.lastNow = nowStore.get(this.conv) ?? null;
       this.stale = false;
     }
     return this.last;
@@ -411,6 +443,14 @@ export class ItemsBuilder {
       else items.push(item);
     }
     for (const id of [...this.outgoing.keys()]) if (!kept.has(id)) this.outgoing.delete(id);
+    // A cold chat can get an empty cache page before its history. Keep the initial loading
+    // state (and its retry deadline) until there is something to draw or the runtime answers.
+    // A page cursor must reach Feed so it can request the previous page.
+    if (items.length === 0 && feed.beforeTurnId === null) {
+      const chat = conversationsStore.get(this.conv);
+      const emptyChat = chat && chat.lastTurn === null && chat.lastPromptAt <= chat.createdAt;
+      if (feed.error || (feed.source === 'cached' && !emptyChat)) return null;
+    }
     markWentOn(items, this.wentOn);
 
     return this.last && sameList(this.last, items) ? this.last : items;
@@ -528,25 +568,33 @@ export class ItemsBuilder {
     const turn = view.turn!;
     const promptEntry = entryStore.get(key(this.conv, id));
     const prompt = promptEntry ? userOf(promptEntry) : this.sentPrompt(id);
-    const answerEntry = turn.answerEntryId ? entryStore.get(key(this.conv, turn.answerEntryId)) : undefined;
+    // A snapshot names the last reply at the time it was taken. Live steps update the counts
+    // but not that id. Only a reply at the actual tail may sit below the work while the turn runs.
+    const answerId = turn.status === 'live' ? view.entryIds.at(-1) : turn.answerEntryId;
+    const answerEntry = answerId ? entryStore.get(key(this.conv, answerId)) : undefined;
     const answer = answerEntry?.t === 'say' ? answerEntry : null;
     const woke = promptEntry?.t === 'subagent' ? promptEntry : null;
     const peer = promptEntry?.t === 'peer' ? promptEntry : null;
     const note = promptEntry?.t === 'notice' ? promptEntry : null;
     const held = view.entryIds
-      .filter((x) => x !== id && x !== turn.answerEntryId)
+      .filter((x) => x !== id && x !== answer?.id)
       .map((x) => entryStore.get(key(this.conv, x)))
       .filter((e): e is Entry => e !== undefined);
     // The steps the turn counts that the page holds: its opener when an agent's return woke it, its answer, the rest
     // but the person's messages steered into it (no step of the count).
     const counted = held.filter((e) => e.t !== 'user').length + (woke ? 1 : 0) + (answer ? 1 : 0);
-    const partial = turn.status !== 'live' && held.length > 0 && counted < turn.stepCount;
+    // A reconnect can leave only the tail of a running turn. Recover its opener and earlier steps now.
+    const partial =
+      turn.status === 'live'
+        ? counted < turn.stepCount || (!promptEntry && held.length > 0)
+        : held.length > 0 && counted < turn.stepCount;
     // «Stopped» is said under the turn (TurnEnd): the transcript's interrupt line is no step to draw.
     const entries: Entry[] = held.filter((e) => e.t !== 'interrupt');
     entries.push(...this.unmarkedGates(id, entries));
     // A finished turn that has steps but none loaded yet is folded with its answer only: they load when it unfolds.
     const notLoaded = turn.status !== 'live' && turn.stepCount - (woke ? 1 : 0) > 0 && held.length === 0;
-    const steps = notLoaded ? null : entries;
+    const have = this.turns.get(id);
+    const steps = notLoaded ? null : have && sameList(have.steps, entries) ? have.steps : entries;
     const nowOfTurn = now && now.turnId === id ? now : null;
     const wait = stalled ? 'machine' : null;
     const settled = turn.status === 'live' && !turnRuns(this.conv, turn);
@@ -557,7 +605,6 @@ export class ItemsBuilder {
     const auto = autoMarkOf(promptId, promptMessage, goes);
     const cleared = promptMessage?.cleared;
 
-    const have = this.turns.get(id);
     if (
       have &&
       have.view.turn === turn &&
@@ -572,7 +619,7 @@ export class ItemsBuilder {
       have.asks === asks &&
       have.auto === auto &&
       have.cleared === cleared &&
-      sameList(have.steps, steps)
+      have.steps === steps
     ) {
       return have.item;
     }
@@ -634,7 +681,10 @@ export function useFeedItems(conv: ConvId, machine: MachineId): FeedItem[] | nul
       };
       const offs = [
         feedStore.subscribeKey(conv, bump),
-        nowStore.subscribeKey(conv, bump),
+        nowStore.subscribeKey(conv, () => {
+          builder.invalidateNow();
+          notify();
+        }),
         gatesStore.subscribeKey(conv, bump),
         fedStore.subscribeKey(conv, bump),
         convMessagesStore.subscribeKey(conv, bump),

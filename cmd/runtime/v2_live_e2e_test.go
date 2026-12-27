@@ -667,17 +667,17 @@ func TestV2LiveRuntimeEndToEnd(t *testing.T) {
 	if session == "" || !found || !strings.HasPrefix(tab, "tab-") {
 		t.Fatalf("no tmux session of %s (%q)", id, session)
 	}
-	var layout json.RawMessage
-	if code := call("GET", "/api/layout?workspace="+ws, nil, &layout); code != 200 || !strings.Contains(string(layout), tab) {
-		t.Fatalf("the layout before the delete: %d %s", code, layout)
+	layoutFile := filepath.Join(home, ".hl", "workspaces", ws, "layout.json")
+	if layout, err := os.ReadFile(layoutFile); err != nil || !strings.Contains(string(layout), tab) {
+		t.Fatalf("the layout before the delete: %v %s", err, layout)
 	}
 	if res := do(wire.OpConversationDelete, wire.ConversationDeleteCmd{OpID: "del1", ID: id}); res.R != wire.ResultAccepted {
 		t.Fatalf("delete: %+v", res)
 	}
 	waitFor("the tmux session to end", 20*time.Second, func() bool { return sessionOf() == "" })
 	waitFor("the tab to leave the layout", 10*time.Second, func() bool {
-		layout = nil
-		return call("GET", "/api/layout?workspace="+ws, nil, &layout) == 200 && !strings.Contains(string(layout), tab)
+		layout, err := os.ReadFile(layoutFile)
+		return err == nil && !strings.Contains(string(layout), tab)
 	})
 
 	// --- a folder made a project, seen at once and by a socket that comes later ----------------------------------

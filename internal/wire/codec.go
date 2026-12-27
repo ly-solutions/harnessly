@@ -449,15 +449,6 @@ func DecodeServerFrame(b []byte) (ServerFrame, error) {
 
 func decodeEvent(b []byte) (Event, error) { return decodeTagged(b, "type", "event", events) }
 
-// DecodeEvent reads and checks one event; an unknown type or field is an error.
-func DecodeEvent(b []byte) (Event, error) {
-	e, err := decodeEvent(b)
-	if err != nil {
-		return nil, err
-	}
-	return e, e.Validate()
-}
-
 func eventJSON(e Event, plain any) ([]byte, error) {
 	return tagged("type", string(e.EventType()), plain)
 }

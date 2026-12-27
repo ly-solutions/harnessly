@@ -124,6 +124,16 @@ describe('readDeckMessage', () => {
     ).toMatchObject({ kind: 'block', ratio: 0, gen: null });
   });
 
+  it('preserves the captured text address without truncating it into another key', () => {
+    const msg = { type: 'tk:deck-text', tpl: 3, was: 'Same', html: 'Next' };
+    for (const textKey of ['id:third', 'slot:button:4:3']) {
+      expect(readDeckMessage({ ...msg, textKey })).toMatchObject({ k: 'text', tpl: 3, textKey });
+    }
+    for (const textKey of [null, 7, '', 'id:', 'id:{{ title }}', 'slot:button:0', 'id:' + 'x'.repeat(257)]) {
+      expect(readDeckMessage({ ...msg, textKey })).toBeNull();
+    }
+  });
+
   it('cleans the markup of an edited text', () => {
     const message = readDeckMessage({
       type: 'tk:deck-text',

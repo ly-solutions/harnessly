@@ -8,11 +8,12 @@ package design
 import (
 	"encoding/json"
 	"html"
+	"maps"
 	"net/http"
 	"net/url"
 	"path"
 	"regexp"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -264,12 +265,7 @@ func playBoard(c *designkit.Canvas, folder, dir string, q url.Values) (string, b
 	b.WriteString("<x-import component-from-global-scope=\"" + html.EscapeString(c.NamespaceOf(c.Component(comp))+"."+comp) + "\"")
 	vals := map[string]any{}
 	declared := declaredProps(c, comp)
-	keys := make([]string, 0, len(props))
-	for k := range props {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
+	for _, k := range slices.Sorted(maps.Keys(props)) {
 		if !propAllowed(k, declared) || !safePropName(k) {
 			continue
 		}

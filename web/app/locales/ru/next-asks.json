@@ -19,7 +19,6 @@
   "next.asks.comment": "Комментарий",
   "next.asks.reply": "Ответить",
   "next.asks.cancel": "Снять вопрос",
-  "next.asks.send": "Отправить",
   "next.asks.commentHint": "Комментарий агенту (уйдёт вместе с кнопкой)",
   "next.asks.replyHint": "Ваш ответ агенту",
   "next.asks.readByAgent": "Агент прочитал",

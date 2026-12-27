@@ -740,14 +740,10 @@ func (s *Service) ProjectPaths(ctx context.Context, host, name string) []string 
 	return out
 }
 
-// GitLabView is what a tab shows of a merge request or a commit; nil when GitLab does not give it to this token.
-func (s *Service) GitLabView(ctx context.Context, raw string) (*jsvalue.Object, error) {
-	return s.gitlabView(ctx, raw, nil)
-}
-
 // gitlabExtra adds to a finished view what the richer change view carries; it sees the item GitLab answered with.
 type gitlabExtra func(view *jsvalue.Object, item any, a *access, project any, ref *mrRef)
 
+// gitlabView is what a tab shows of a merge request or a commit; nil when GitLab does not give it to this token.
 func (s *Service) gitlabView(ctx context.Context, raw string, extra gitlabExtra) (*jsvalue.Object, error) {
 	ref := s.gitlabRefOf(raw)
 	if ref == nil {

@@ -20,14 +20,11 @@ describe('push bridge', () => {
     expect(parsePushNavigation('x')).toBeNull();
   });
 
-  it('sorts worker messages and ignores foreign ones', () => {
-    const message = { kind: 'done', title: 'Done', tabId: 't1' };
-    expect(readWorkerMessage({ type: 'hl:push-message', message })).toEqual({ kind: 'push', message });
+  it('reads a click from the worker and ignores foreign ones', () => {
     expect(readWorkerMessage({ type: 'hl:open-conversation', tabId: 't1', workspaceId: 'w1' })).toEqual({
       kind: 'open',
       navigation: { tabId: 't1', workspaceId: 'w1' },
     });
-    expect(readWorkerMessage({ type: 'hl:push-message', message: { title: 'no kind' } })).toBeNull();
     expect(readWorkerMessage({ type: 'hl:open-conversation' })).toBeNull();
     expect(readWorkerMessage({ type: 'something-else' })).toBeNull();
     expect(readWorkerMessage(undefined)).toBeNull();

@@ -1,6 +1,7 @@
 // The slides down the left of the editor (the board's .pr-strip): a numbered picture of each board, the one on screen
 // ringed, and «＋ слайд», which asks the agent for a slide after the current one. In the chat's sidebar the same strip
 // runs along the bottom without numbers (deck.css).
+import { useDataSaver } from '@/next/core/net/data-saver';
 import { useEffect, useRef, useState } from 'react';
 import { t } from '@/next/i18n';
 import Icon from '@/next/ui/icon';
@@ -145,8 +146,36 @@ const DeckStrip = ({
     }
     return true;
   };
-  const srcs = boards.map((board) => (making(board.path) ? null : thumb(board.path)));
-  const turns = stripTurns(srcs, settled, STRIP_PICTURES_AT_ONCE, waitingRetry);
+  // The slot queue must see only visible thumbnails. Native lazy images outside the
+  // viewport would hold all its slots and starve a jump straight to the last slide.
+  const saving = useDataSaver();
+  const observe = saving && typeof IntersectionObserver !== 'undefined';
+  const [visible, setVisible] = useState<ReadonlySet<string>>(() => new Set());
+  const paths = JSON.stringify(boards.map((board) => board.path));
+  useEffect(() => {
+    const root = ref.current;
+    if (!observe || !root) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        setVisible((previous) => {
+          const next = new Set(previous);
+          for (const entry of entries) {
+            const path = (entry.target as HTMLElement).dataset.path!;
+            if (entry.isIntersecting) next.add(path);
+            else next.delete(path);
+          }
+          return next;
+        });
+      },
+      { root, rootMargin: '64px' },
+    );
+    for (const row of root.querySelectorAll('.hx-deck-th__wrap')) observer.observe(row);
+    return () => observer.disconnect();
+  }, [observe, paths]);
+  const srcs = boards.map((board, i) =>
+    making(board.path) || (observe && i !== index && !visible.has(board.path)) ? null : thumb(board.path),
+  );
+  const turns = stripTurns(srcs, settled, saving ? 2 : STRIP_PICTURES_AT_ONCE, waitingRetry);
   const offered = onLayout && layouts && layouts.length > 0 ? layouts : null;
   // The slide on screen stays in view as the arrows turn the slides.
   useEffect(() => {
@@ -174,6 +203,7 @@ const DeckStrip = ({
           <div
             key={board.path}
             className="hx-deck-th__wrap"
+            data-path={board.path}
             data-dragging={dragIdx === i ? '1' : undefined}
             data-drop={dropPos}
             data-open={isOpen ? '1' : undefined}

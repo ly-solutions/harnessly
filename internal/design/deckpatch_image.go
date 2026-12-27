@@ -48,8 +48,7 @@ func pictureSrcOK(src string) bool {
 
 // SlotAttr marks an empty place for a picture (with an optional SlotPromptAttr, the brief it can be drawn from).
 const (
-	SlotAttr       = "data-image-slot"
-	SlotPromptAttr = "data-image-prompt"
+	SlotAttr = "data-image-slot"
 )
 
 // cleanPrompt is a brief fit for an attribute: one line, no template braces.

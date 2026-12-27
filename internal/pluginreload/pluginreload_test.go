@@ -59,13 +59,9 @@ func asJSON(m Mark) map[string]any {
 	return out
 }
 
-// The decisions against the previous runtime's own (testdata/gen.mjs; GOLDEN_FILE names a larger one-off run).
+// The decisions against the previous runtime's own.
 func TestDecisionsMatchThePreviousRuntime(t *testing.T) {
-	file := os.Getenv("GOLDEN_FILE")
-	if file == "" {
-		file = filepath.Join("testdata", "ts-golden.json")
-	}
-	raw, err := os.ReadFile(file)
+	raw, err := os.ReadFile(filepath.Join("testdata", "ts-golden.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

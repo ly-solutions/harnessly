@@ -1,8 +1,9 @@
 package main
 
 import (
+	"maps"
 	"net/http"
-	"sort"
+	"slices"
 	"sync"
 	"time"
 
@@ -69,7 +70,7 @@ func uiEvent(in uiEventIn, now time.Time) (telemetry.Event, bool) {
 		return telemetry.Event{}, false
 	}
 	props := jsvalue.NewObject()
-	for _, key := range sortedKeys(allowed) {
+	for _, key := range slices.Sorted(maps.Keys(allowed)) {
 		v, has := in.Props[key]
 		if !has {
 			continue
@@ -97,15 +98,6 @@ func uiEvent(in uiEventIn, now time.Time) (telemetry.Event, bool) {
 		at = t
 	}
 	return telemetry.Event{Name: in.Name, At: at, Properties: props}, true
-}
-
-func sortedKeys(m map[string]map[string]bool) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
 }
 
 func uiEventRoutes(d deps, queue func() *telemetry.Queue) []gate.Route {

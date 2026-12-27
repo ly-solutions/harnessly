@@ -14,7 +14,7 @@ type BoardWrite struct{ Project, File string }
 func BoardFiles(in GuardInput) []string {
 	var out []string
 	if in.ToolName != "Bash" {
-		for _, f := range append([]string{in.ToolInput.FilePath, in.ToolInput.Path}, patchTargets(in.ToolInput.Command)...) {
+		for _, f := range namedPaths(in) {
 			if f != "" && !filepath.IsAbs(f) && in.Cwd != "" {
 				f = filepath.Join(in.Cwd, f)
 			}
@@ -59,7 +59,7 @@ func BoardWrites(in GuardInput) []BoardWrite {
 	}
 	cwd := in.Cwd
 	var out []BoardWrite
-	for _, f := range append([]string{in.ToolInput.FilePath, in.ToolInput.NotebookPath, in.ToolInput.Path}, patchTargets(in.ToolInput.Command)...) {
+	for _, f := range namedPaths(in) {
 		if f == "" {
 			continue
 		}

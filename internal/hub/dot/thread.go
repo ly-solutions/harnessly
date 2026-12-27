@@ -2,11 +2,9 @@ package dot
 
 import (
 	"context"
-	"net/http"
 	"strconv"
 	"strings"
 
-	"github.com/ly-solutions/harnessly/internal/hub/auth"
 	"github.com/ly-solutions/harnessly/internal/hub/httpx"
 	"github.com/ly-solutions/harnessly/internal/hub/store"
 )
@@ -71,33 +69,6 @@ func (s *Service) openThread(ctx context.Context, owner, parent, index string) (
 		ORDER BY created_at DESC, id DESC LIMIT ?
 	) sub ORDER BY created_at, id`, owner, thread.ID, maxMessagesOut)
 	return thread, err
-}
-
-func (s *Service) handleReadThread(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
-	thread, err := s.openThread(r.Context(), p.User.ID, r.PathValue("id"), r.URL.Query().Get("topic"))
-	if err != nil {
-		return err
-	}
-	httpx.WriteJSON(w, http.StatusOK, thread)
-	return nil
-}
-
-func (s *Service) handleWriteThread(w http.ResponseWriter, r *http.Request, p *auth.Principal) error {
-	var input struct {
-		Body string `json:"body"`
-	}
-	if err := readJSON(r, &input); err != nil {
-		return err
-	}
-	text := strings.TrimSpace(input.Body)
-	if text == "" {
-		return httpx.Invalid("body", "Напишите ответ в треде")
-	}
-	ctx, owner := r.Context(), p.User.ID
-	if _, err := s.openThread(ctx, owner, r.PathValue("id"), r.URL.Query().Get("topic")); err != nil {
-		return err
-	}
-	return httpx.New(http.StatusConflict, "open_thread_conversation", "Откройте обычный чат треда, чтобы ответить")
 }
 
 func (s *Service) threadSummaries(ctx context.Context, owner string, roots []Message) ([]ThreadSummary, error) {

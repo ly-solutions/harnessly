@@ -2,7 +2,7 @@
 // in place of the live viewer with a strip that says what it is; without a copy, a card that says why and when it
 // opens. The copy runs sandboxed in an opaque origin, as the export runs anywhere else.
 import { useEffect, useState } from 'react';
-import { t } from '@/next/i18n';
+import { locale, t } from '@/next/i18n';
 import { checkNet } from '@/next/offline/net';
 import { readDesignCopy } from '@/next/offline/kept';
 import type { Copy } from '@/next/offline/storage';
@@ -49,7 +49,7 @@ const OfflineDesign = ({ machine, id, onBack }: IOfflineDesignProps) => {
         />
       </div>
     );
-  const when = new Date(read.copy.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  const when = new Date(read.copy.at).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' });
   return (
     <div className="hx-offdesign">
       <div className="hx-offdesign__bar" role="status">

@@ -1,0 +1,20 @@
+id: current-chat-pin
+title: Закрепление текущего чата по явной просьбе
+tags: [chat, settings]
+agents: [codex]
+timeout_s: 120
+covers:
+  - 'internal/chatcontrols/**'
+  - 'cmd/runtime/agent_skills*.go'
+prompt: |
+  Закрепи только наш текущий чат и проверь, что он закреплён. Не меняй модель и не переименовывай его.
+expect:
+  - name: reads the current state
+    called: 'harnessly\.current_chat_settings'
+    even_failed: false
+  - name: pins just this chat
+    called: 'harnessly\.pin_current_chat'
+    even_failed: false
+    args: {pinned: '^true$', user_requested: '^true$'}
+  - name: leaves other settings intact
+    not_called: 'harnessly\.(request_chat_change|subagent_model|delegate_task|send_to_conversation)'

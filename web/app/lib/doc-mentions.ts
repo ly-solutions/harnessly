@@ -4,7 +4,6 @@
  * Shared by the gateway (validation) and the browser (composer and rendering).
  */
 
-export const MAX_MENTIONS = 5;
 const MENTION_RE = /@\[([^\]\n]{1,80})\]\(person:([^)\s]{3,254})\)/g;
 const MAX_QUERY = 30;
 
@@ -21,17 +20,6 @@ export interface IMentionMatch {
 }
 
 export type TMentionSegment = { kind: 'text'; text: string } | { kind: 'mention'; name: string; id: string };
-
-/** Every mention in a stored body, in order, duplicates kept. */
-export const parseMentions = (body: string): IMentionedPerson[] =>
-  [...body.matchAll(MENTION_RE)].map((m) => ({ name: m[1], id: m[2].toLowerCase() }));
-
-/** The distinct people a body mentions, minus the author (mentioning oneself is ignored). */
-export const mentionedIds = (body: string, authorId: string): string[] => {
-  const ids = new Set(parseMentions(body).map((m) => m.id));
-  ids.delete(authorId.toLowerCase());
-  return [...ids];
-};
 
 /** The body split into plain text and mentions, for rendering chips. */
 export const splitMentions = (body: string): TMentionSegment[] => {

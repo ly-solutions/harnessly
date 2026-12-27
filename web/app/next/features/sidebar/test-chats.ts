@@ -1,6 +1,6 @@
 // Test chats: chats an agent made to check something. The sidebar and the search leave them out unless the
 // person asks to see them; a chat that is open is never taken away from under the person.
-import { notePrefWrite } from '@/next/core/pref-write';
+import { followStorage, notePrefWrite } from '@/next/core/pref-write';
 import { useSyncExternalStore } from 'react';
 import type { ISidebarChat } from './types';
 
@@ -19,16 +19,8 @@ const read = (): boolean => {
 
 const subscribe = (listener: () => void) => {
   listeners.add(listener);
-  // The person's settings brought another device's choice (stores/synced-prefs.ts).
-  const onStorage = (event: StorageEvent) => {
-    if (event.key !== KEY) return;
-    shown = null;
-    listener();
-  };
-  window.addEventListener('storage', onStorage);
   return () => {
     listeners.delete(listener);
-    window.removeEventListener('storage', onStorage);
   };
 };
 
@@ -64,3 +56,11 @@ export const withoutTestChats = (
 /** Whether any chat is a test chat: the item that shows them is there only then. */
 export const hasTestChats = (chats: readonly ISidebarChat[] | null): boolean =>
   chats !== null && chats.some((chat) => chat.test === true);
+
+followStorage(
+  (key) => key === KEY,
+  () => {
+    shown = null;
+    for (const listener of [...listeners]) listener();
+  },
+);

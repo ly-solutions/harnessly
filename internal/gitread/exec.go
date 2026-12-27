@@ -28,15 +28,6 @@ type execError struct {
 
 func (e *execError) Error() string { return fmt.Sprintf("git: exit %d: %v", e.code, e.err) }
 
-// exitCode is the exit code of a failed run, -1 for any other failure.
-func exitCode(err error) int {
-	var ee *execError
-	if errors.As(err, &ee) {
-		return ee.code
-	}
-	return -1
-}
-
 // stdoutOf is what a failed run wrote before it failed.
 func stdoutOf(err error) string {
 	var ee *execError

@@ -74,7 +74,6 @@ const view = (): TeamsView => ({
   notAccepted: 0,
   notVisiting: 0,
   can: { createTeam: true, invite: true },
-  supports: { teamExtras: true },
   spendKnown: true,
 });
 

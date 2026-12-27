@@ -21,6 +21,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/hub/store"
 	"github.com/ly-solutions/harnessly/internal/hubproto"
 	"github.com/ly-solutions/harnessly/internal/safego"
+	"github.com/ly-solutions/harnessly/internal/textcut"
 )
 
 // OAuth of a managed connection lives in the hub (docs/hub/sources.md «OAuth в хабе», decision of 27.11): the client
@@ -474,10 +475,7 @@ func (s *Service) finish(ctx context.Context, id string, epoch int64, body []byt
 var errBadAnswer = &OAuthError{Code: hubproto.OAuthWaiting, Message: "Провайдер ответил без ключа доступа"}
 
 func trimErr(s string) string {
-	if len(s) > 300 {
-		return s[:300]
-	}
-	return s
+	return textcut.Bytes(s, 300)
 }
 
 // tokens is a token endpoint's answer.
@@ -745,6 +743,9 @@ func (s *Service) oauthMachines(ctx context.Context, c Connection) []string {
 		}
 	}
 	rows.Close()
+	if rows.Err() != nil {
+		return nil
+	}
 	out := []string{}
 	if b.Machine != "" && s.link.Online(b.Machine) {
 		for _, id := range ids {
@@ -857,6 +858,9 @@ func (s *Service) takeSpool(ctx context.Context, machine string, batch hubproto.
 		}
 	}
 	rows.Close()
+	if rows.Err() != nil {
+		return out
+	}
 	for _, w := range lost {
 		s.log.Info("oauth: the machine came back without the answer, the old token again", "connection", w.id, "machine", machine, "epoch", w.x.Epoch)
 		s.abortRefresh(ctx, w.id, w.x, "the machine came back without the answer")
@@ -942,6 +946,9 @@ func (s *Service) oauthTick(ctx context.Context) {
 		}
 	}
 	rows.Close()
+	if rows.Err() != nil {
+		return
+	}
 	for _, r := range all {
 		if r.in != "" {
 			var x intent

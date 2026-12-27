@@ -99,7 +99,7 @@ func same(a, b *wire.Now) bool {
 	if a.Retry != b.Retry && (a.Retry == nil || b.Retry == nil || *a.Retry != *b.Retry) {
 		return false
 	}
-	return a.TurnID == b.TurnID && eqStr(a.Thought, b.Thought) && eqStr(a.Word, b.Word) && eqAction(a.Action, b.Action)
+	return a.TurnID == b.TurnID && a.Phase == b.Phase && eqStr(a.Thought, b.Thought) && eqStr(a.Word, b.Word) && eqAction(a.Action, b.Action)
 }
 
 func eqStr(a, b *string) bool { return a == nil && b == nil || a != nil && b != nil && *a == *b }

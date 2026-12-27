@@ -14,7 +14,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/providers"
 )
 
-// testdata/launch-golden.json holds the lines the previous runtime's own builders typed (testdata/launch/gen.mjs).
+// testdata/launch-golden.json holds the lines the previous runtime's own builders typed.
 func TestLaunchLinesMatchThePreviousRuntime(t *testing.T) {
 	raw, err := os.ReadFile("testdata/launch-golden.json")
 	if err != nil {

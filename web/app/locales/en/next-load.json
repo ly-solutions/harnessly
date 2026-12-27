@@ -2,7 +2,6 @@
   "next.load.openingApp": "Opening app…",
   "next.load.failed": "Could not load",
   "next.load.retry": "Retry",
-  "next.load.retrying": "Retrying",
   "next.load.noAnswer": "The machine did not answer",
   "next.load.screen": "The screen did not open",
   "next.load.chats": "Chats did not load",

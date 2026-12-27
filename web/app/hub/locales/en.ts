@@ -8,9 +8,7 @@ export const en: Record<Key, Entry> = {
   'common.saved': 'Saved',
   'common.copy': 'Copy',
   'common.retry': 'Retry',
-  'common.retryAgain': 'Try again',
   'common.loading': 'Loading…',
-  'common.or': 'or',
   // ---- frame and the picture
   'notFound.title': 'There is no such page',
   'notFound.text': 'Check the address or go back to the start.',
@@ -356,4 +354,7 @@ export const en: Record<Key, Entry> = {
   'switches.err.feature': 'The switch needs a name.',
   'switches.saved': 'Row saved.',
   'switches.deleted': 'Row deleted.',
+
+  'desktop.workspaces': 'Workspaces · {name}',
+  'desktop.workspacesFailed': 'The list of workspaces did not open.',
 };

@@ -2,10 +2,6 @@ package convo
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
-	"io/fs"
-	"os"
 	"path"
 	"strings"
 	"time"
@@ -26,6 +22,9 @@ type ImportTab struct {
 	// the first that is there. The tab's own title and name are not in it: they are what the terminal shows (the
 	// agent's process, the folder), not what the chat is about. A conversation with none is named by its first message.
 	Title string
+	// A Codex hook's preview is a fallback when the rollout is not available yet.
+	// Unlike a title, it must never overwrite a chat or block automatic naming.
+	promptPreview string
 	// Pane is the tab's terminal title, kept only to recognise it as a name an earlier import took by mistake.
 	Pane string
 	// Name is the tab's own name, "Claude Code" until the person renames it.
@@ -67,6 +66,12 @@ func TabFromLayout(tab *jsvalue.Object, cwd, metaKey string) (ImportTab, bool) {
 		t.Provider = wire.ProviderClaude
 	case "codex-cli":
 		t.Provider = wire.ProviderCodex
+		// Codex updates its legacy summary on each prompt. Only a verified
+		// preview can stand in for the missing first message, never for a rename.
+		if codexPromptTitle(t.Title, str(tab, "lastUserMessage")) {
+			t.promptPreview = titleOf(t.Title)
+		}
+		t.Title = ""
 	default:
 		return ImportTab{}, false
 	}
@@ -130,18 +135,18 @@ func (r *Runtime) RetitleImported(t ImportTab) {
 	title := titleOf(t.Title)
 	retitle := func(c *conv, now time.Time) {
 		c.launchUltracode = t.LaunchUltracode // the tab's launch is Legacy's to remember, and may be read again
+		if c.titles.At != 0 || c.titles.Person {
+			return // a title chosen here or in the agent supersedes the legacy tab
+		}
 		if title == "" {
 			// A chat an earlier import named by the terminal's label (the agent's process, the folder) gets its first message.
 			if c.rec.TitleSource == wire.TitleFromAgent && c.labelTitled(t) {
 				if first, _ := c.firstExchange(); first != "" {
-					c.rec.Title, c.rec.TitleSource = titleOf(first), wire.TitleFromFirstMessage
+					c.rec.Title, c.rec.TitleSource = ruleTitle(firstMessageTitle(first)), wire.TitleFromFirstMessage
 					c.recResult(now)
 				}
 			}
 			return
-		}
-		if c.titles.At != 0 {
-			return // named here since: the tab's title is older news
 		}
 		fromName := c.rec.TitleSource == wire.TitleFromUser && c.rec.Title == t.Name
 		if c.rec.Title == title || c.rec.TitleSource != wire.TitleFromAgent && !fromName {
@@ -166,62 +171,6 @@ func (r *Runtime) RetitleImported(t ImportTab) {
 	_ = r.call(context.Background(), t.ID, retitle)
 }
 
-// LegacyQueue reads Legacy's prompt-queue.json: tab id → its messages, oldest first. An entry that does not have its
-// fields' types is skipped, as Legacy's own loader does; a missing file is no queue.
-func LegacyQueue(file string) (map[string][]outbox.LegacyItem, error) {
-	raw, err := os.ReadFile(file)
-	if errors.Is(err, fs.ErrNotExist) {
-		return map[string][]outbox.LegacyItem{}, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	var byTab map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &byTab); err != nil {
-		return nil, err
-	}
-	out := map[string][]outbox.LegacyItem{}
-	for tab, list := range byTab {
-		var entries []json.RawMessage
-		if json.Unmarshal(list, &entries) != nil {
-			continue
-		}
-		for _, e := range entries {
-			if it, ok := legacyItem(e); ok {
-				out[tab] = append(out[tab], it)
-			}
-		}
-	}
-	return out, nil
-}
-
-func legacyItem(raw json.RawMessage) (outbox.LegacyItem, bool) {
-	var e struct {
-		ID        *string          `json:"id"`
-		Text      *string          `json:"text"`
-		CreatedAt *float64         `json:"createdAt"`
-		Images    *[]string        `json:"images"`
-		Status    *json.RawMessage `json:"status"`
-		RetriedAt *json.RawMessage `json:"retriedAt"`
-	}
-	if json.Unmarshal(raw, &e) != nil || e.ID == nil || e.Text == nil || e.CreatedAt == nil || e.Images == nil {
-		return outbox.LegacyItem{}, false
-	}
-	it := outbox.LegacyItem{ID: *e.ID, Text: *e.Text, Images: *e.Images, CreatedAt: wire.Ms(*e.CreatedAt)}
-	if e.Status != nil {
-		var s string
-		it.Failed = json.Unmarshal(*e.Status, &s) == nil && s == "failed"
-	}
-	if e.RetriedAt != nil {
-		// A message the person asked for again lives from then.
-		var at float64
-		if json.Unmarshal(*e.RetriedAt, &at) == nil && wire.Ms(at) > it.CreatedAt {
-			it.CreatedAt = wire.Ms(at)
-		}
-	}
-	return it, true
-}
-
 // Import takes Legacy's tabs and their queues: each tab not known yet becomes a conversation, unknown until its
 // probes say more, its queue in order. Importing twice changes nothing.
 func (r *Runtime) Import(tabs []ImportTab, queues map[string][]outbox.LegacyItem) int {
@@ -239,6 +188,9 @@ func (r *Runtime) Import(tabs []ImportTab, queues map[string][]outbox.LegacyItem
 			TitleSource: wire.TitleFromAgent, CreatedAt: created, LastActivityAt: created, LastPromptAt: created, SeenAt: ms(now),
 			State: wire.AgentState{K: wire.StateUnknown, Since: ms(now)}, Rev: 1,
 			Session: t.Session, TranscriptPath: t.TranscriptPath, AgentSessionID: t.AgentSessionID}
+		if t.Provider == wire.ProviderCodex && rec.Title == "" {
+			rec.TitleSource = wire.TitleFromFirstMessage
+		}
 		rec.Test = t.Test
 		if t.From != nil {
 			rec.From = t.From
@@ -266,7 +218,9 @@ func (r *Runtime) Import(tabs []ImportTab, queues map[string][]outbox.LegacyItem
 			c.lastTurn()
 			if c.rec.Title == "" {
 				if first, _ := c.firstExchange(); first != "" {
-					c.rec.Title, c.rec.TitleSource = titleOf(first), wire.TitleFromFirstMessage
+					c.rec.Title, c.rec.TitleSource = ruleTitle(firstMessageTitle(first)), wire.TitleFromFirstMessage
+				} else if t.promptPreview != "" {
+					c.rec.Title, c.rec.TitleSource = t.promptPreview, wire.TitleFromFirstMessage
 				}
 			}
 			c.change(c.box.Import(items, now), now)

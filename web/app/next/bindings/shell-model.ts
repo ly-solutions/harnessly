@@ -2,6 +2,8 @@
 // components take plain props; this is where the stores become them. Every action is a command that settles with
 // words (outcome.ts), so a row is busy until the machine answers and says why when it does not.
 import { useCallback, useMemo, useState } from 'react';
+import { gptTabKey } from '@/next/features/chatgpt/model';
+import { useGptLists } from '@/next/features/chatgpt/store';
 import { shortModelName } from '@/next/features/composer/agents';
 import { useBeta } from '@/next/stores/beta';
 import { hubChatAddress } from '@/next/core/hub-address';
@@ -376,22 +378,8 @@ export const chatLookOf = (
   return { status, ...(waitsFor ? { waitsFor } : {}), ...(dialog ? { dialog } : {}) };
 };
 
-/** What a tab over the window shows of its chat, and what its tidying reads (features/shell/tab-tidy). */
-export type ITabChat = Pick<ISidebarChat, 'id' | 'title' | 'status' | 'waitsFor' | 'dialog'> & {
-  /** No message of the person's and nothing on its way: the chat was opened and left as it came. */
-  empty?: boolean;
-  lastActivityAt?: number;
-};
-
-/** A chat nothing was done in yet: no turn, no message waiting in its queue, the agent not at work. */
-export const isEmptyChat = (
-  c: Pick<Conversation, 'lastTurn' | 'queue' | 'state' | 'lastPromptAt' | 'createdAt'>,
-) =>
-  c.lastTurn === null &&
-  c.queue.count === 0 &&
-  c.lastPromptAt <= c.createdAt &&
-  c.state.k !== 'working' &&
-  c.state.k !== 'starting';
+/** What a tab over the window shows of its chat. */
+export type ITabChat = Pick<ISidebarChat, 'id' | 'title' | 'status' | 'waitsFor' | 'dialog'>;
 
 /**
  * The chats of every machine for the tabs over the window: a tab may hold a chat of a machine other than the open one,
@@ -437,21 +425,34 @@ export const oneListOf = (
 export function useTabChats(): ReadonlyMap<string, ITabChat> {
   const convs = useEveryChat();
   const down = useDownMachines();
+  const active = useActiveMachine();
+  const talks = useGptLists();
   return useMemo(() => {
     const away = new Set(down);
-    return new Map(
+    const chats = new Map(
       convs.map((c): [string, ITabChat] => [
         c.id,
         {
           id: c.id,
           title: c.title || t('next.shellData.untitled'),
           ...chatLookOf(c, !away.has(c.machineId)),
-          empty: isEmptyChat(c),
-          lastActivityAt: c.lastActivityAt,
         },
       ]),
     );
-  }, [convs, down]);
+    for (const [machine, list] of talks) {
+      for (const chat of list) {
+        const tab = {
+          id: chat.id,
+          title: chat.title || t('next.chatgpt.newChat'),
+          status: chat.running ? CHAT_STATUS.thinking : CHAT_STATUS.none,
+        };
+        chats.set(gptTabKey(chat.id, machine), tab);
+        // Earlier links omitted ?m= and resolve against the active machine.
+        if (machine === active) chats.set(gptTabKey(chat.id), tab);
+      }
+    }
+    return chats;
+  }, [convs, down, active, talks]);
 }
 
 /** Picking another machine while a chat of the open one is on screen: the screen goes to the picked machine's start
@@ -631,6 +632,7 @@ export function useShellModel(): IShellModel {
         ...(c.parentId ? { parentId: c.parentId } : {}),
         pinned: c.pinned,
         ...(c.test ? { test: true } : {}),
+        ...(c.historyGone ? { gone: true } : {}),
         ...(c.from ? { from: { app: c.from.app, label: c.from.label } } : {}),
         // The person's projects hold the chats of every machine; a machine's own project (the person's sidebar off)
         // is not one of another machine's, so such a chat stands outside the groups.
@@ -647,6 +649,7 @@ export function useShellModel(): IShellModel {
                 id: c.launch.id,
                 prompt: c.launch.prompt,
                 model: c.model ? shortModelName(c.model.id) : c.provider,
+                named: c.titleSource === 'user' && !!c.title,
               },
             }
           : {}),

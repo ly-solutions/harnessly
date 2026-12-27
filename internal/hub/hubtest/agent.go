@@ -9,7 +9,6 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -532,6 +531,3 @@ func (p *Person) Machine(spaceID string, runtime http.Handler) *Agent {
 	a.Connect()
 	return a
 }
-
-// ErrUnexpected is for tests that want a handler to fail without a protocol code.
-var ErrUnexpected = errors.New("boom")

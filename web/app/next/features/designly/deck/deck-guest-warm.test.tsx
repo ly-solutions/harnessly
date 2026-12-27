@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DeckGuest from '@/next/features/designly/deck/deck-guest';
 import { DECK_OPENS } from '@/next/features/designly/deck/types';
 
@@ -91,6 +91,20 @@ describe('a guest turns the slides of a deck', () => {
     press('ArrowLeft');
     // «one» was drawn before: it is on screen with no load.
     expect(onScreen()).toEqual(['one.dc.html']);
+  });
+
+  it('holds a warmed guest board, then swaps the live board on each turn', () => {
+    show();
+    loadAndDraw('one');
+    const one = vi.spyOn(frameOf('one')!.contentWindow!, 'postMessage');
+    const two = vi.spyOn(frameOf('two')!.contentWindow!, 'postMessage');
+    loadAndDraw('two');
+    expect(two).toHaveBeenCalledWith({ type: 'tk:deck-live', on: false }, '*');
+    press('ArrowRight');
+    expect(one).toHaveBeenCalledWith({ type: 'tk:deck-live', on: false }, '*');
+    expect(two).toHaveBeenCalledWith({ type: 'tk:deck-live', on: true }, '*');
+    press('ArrowLeft');
+    expect(one).toHaveBeenCalledWith({ type: 'tk:deck-live', on: true }, '*');
   });
 
   it('turns to a slide drawn ahead without waiting', () => {

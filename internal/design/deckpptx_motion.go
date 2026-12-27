@@ -59,12 +59,25 @@ func (t *deckTab) tell(message string) error {
 	return err
 }
 
+// Keep the same numbering as deckStepOf in the player. A nested picture cannot appear before
+// both its own step and its containing card, even when the card's number is larger.
+const deckStepValue = `((el) => {
+  const v = Math.floor(Number(el.getAttribute('data-step')));
+  return v > 0 && Number.isFinite(v) ? Math.min(v, 200) : 0;
+})`
+
+const deckMediaStep = `((el) => {
+  let step = 0;
+  for (let n = el; n; n = n.parentElement) step = Math.max(step, ` + deckStepValue + `(n));
+  return step;
+})`
+
 // deckStep brings the board to its n-th click as the player does (past the last one it stays at the last) and says what
 // steps it has. With rest, everything a step sets in motion is at its end at once.
 const deckStep = `(async (n, rest) => {
   await new Promise((ok) => setTimeout(ok, 0));
   const all = [...document.querySelectorAll('[data-step]')];
-  const of = (el) => { const v = Math.floor(Number(el.getAttribute('data-step'))); return v > 0 && Number.isFinite(v) ? Math.min(v, 200) : 0; };
+  const of = ` + deckStepValue + `;
   const steps = [...new Set(all.map(of).filter((v) => v))].sort((a, b) => a - b);
   // A plain page has no player's script in it to hide what has not come yet.
   if (steps.length && !document.documentElement.hasAttribute('data-tk-deck') && !document.getElementById('tk-steps')) {
@@ -74,7 +87,10 @@ const deckStep = `(async (n, rest) => {
     document.head.append(css);
   }
   const upTo = n > 0 ? steps[Math.min(n, steps.length) - 1] || 0 : 0;
-  for (const el of all) el.toggleAttribute('data-step-on', of(el) <= upTo);
+  for (const el of all) {
+    const behind = el.parentElement?.closest('[data-step]:not([data-step-on])');
+    el.toggleAttribute('data-step-on', !behind && of(el) <= upTo);
+  }
   if (rest) {
     const still = () => document.getAnimations().forEach((a) => {
       try { if (Number.isFinite(a.effect.getComputedTiming().endTime)) a.finish(); else a.pause(); } catch (e) {}
@@ -118,9 +134,20 @@ const deckTracks = `(async (moment) => {
   await new Promise((ok) => setTimeout(ok, 120));
   const held = window.__tkHeld, pathOf = ` + deckPathOf + `;
   held.moment = moment + 1;
-  const end = (a) => Number(a.effect.getComputedTiming().endTime);
-  const mine = [...held.seen].filter(([a, m]) => m === moment && a.effect && a.effect.target && a.effect.target.isConnected).map(([a]) => a);
-  const once = mine.filter((a) => Number.isFinite(end(a)) && end(a) > 0 && end(a) <= 20000);
+  // Read timing before seeking. Reading it between writes to currentTime can flush the page for
+  // every animation on every sample, and looking up the parent tracks by pairs is quadratic.
+  const timings = new Map(), targets = new Map();
+  for (const [a, m] of held.seen) {
+    if (m !== moment || !a.effect?.target?.isConnected) continue;
+    const c = a.effect.getComputedTiming();
+    if (!Number.isFinite(c.endTime) || c.endTime <= 0 || c.endTime > 20000) continue;
+    timings.set(a, c);
+    if (a.effect.pseudoElement) continue;
+    const el = a.effect.target;
+    if (!targets.has(el)) targets.set(el, []);
+    targets.get(el).push(c);
+  }
+  const once = [...timings.keys()], end = (a) => timings.get(a).endTime;
   const own = once.filter((a) => !a.effect.pseudoElement);
   const seek = (t) => once.forEach((a) => { try { a.currentTime = Math.min(t, end(a) + 1); } catch (e) {} });
   const angle = (cs) => {
@@ -142,13 +169,14 @@ const deckTracks = `(async (moment) => {
       clip: cs.clipPath, dash: cs.strokeDasharray + '|' + cs.strokeDashoffset };
   };
   const tracks = new Map(), when = new Map();
-  for (const el of new Set(own.map((a) => a.effect.target))) {
+  for (const el of targets.keys()) {
     tracks.set(el, []);
     const at = new Set([0]);
-    for (const a of own) {
-      if (!a.effect.target.contains(el)) continue;
-      const c = a.effect.getComputedTiming(), from = c.delay, long = c.endTime - c.delay - c.endDelay;
-      for (let k = 0; k <= 12; k++) at.add(Math.max(0, Math.round((from + (long * k) / 12) * 10) / 10));
+    for (let n = el; n; n = n.parentElement) {
+      for (const c of targets.get(n) || []) {
+        const from = c.delay, long = c.endTime - c.delay - c.endDelay;
+        for (let k = 0; k <= 12; k++) at.add(Math.min(c.endTime, Math.max(0, Math.round((from + (long * k) / 12) * 10) / 10)));
+      }
     }
     at.forEach((t) => { if (!when.has(t)) when.set(t, []); when.get(t).push(el); });
   }
@@ -285,9 +313,19 @@ func (t *deckTab) readMotion(ctx context.Context, sl deckSlideSrc, k float64) (d
 			m.tracks = append(m.tracks, tr)
 		}
 		m.turnMs = append(m.turnMs, got.TurnMs)
-		if n == 0 {
-			m.clips, m.paths, m.left = captureDeckAnimClips(ctx, t, k)
+		// A loop hidden inside a later step isn't visible on entry. Only record a region once,
+		// at the step that reveals it, within the same budget for the entire slide.
+		value := 0
+		if n > 0 {
+			value = steps[n-1]
 		}
+		clips, paths, left := captureDeckAnimClips(ctx, t, k, value, pptxAnimClipMaxPerSld-len(m.clips))
+		for i := range clips {
+			clips[i].Step = n
+		}
+		m.clips = append(m.clips, clips...)
+		m.paths = append(m.paths, paths...)
+		m.left = m.left || left
 	}
 	// What moves inside a recorded clip is in the clip. What a later click moves again keeps its first way. What moves by
 	// less than anyone sees does not move.

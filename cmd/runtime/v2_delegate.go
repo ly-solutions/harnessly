@@ -18,6 +18,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/agent"
 	browsertools "github.com/ly-solutions/harnessly/internal/agentbrowser/tools"
 	"github.com/ly-solutions/harnessly/internal/apps"
+	"github.com/ly-solutions/harnessly/internal/chatcontrols"
 	"github.com/ly-solutions/harnessly/internal/chatrole"
 	"github.com/ly-solutions/harnessly/internal/coreapi/layoutapi"
 	"github.com/ly-solutions/harnessly/internal/delegation"
@@ -281,7 +282,7 @@ func (v *v2Live) serveDelegation(done <-chan struct{}) {
 		if v.live != nil {
 			computer = livesession.ChatTools{M: v.live, Conv: id, Why: why}
 		}
-		return toolsets{t, hand, pics, clips, video, scene, design.KitTools{L: video.L}, place, browser, desktop, computer, notices, widgets, look, routines}
+		return toolsets{t, v.chatControls(id), hand, pics, clips, video, scene, design.KitTools{L: video.L}, place, browser, desktop, computer, notices, widgets, look, routines}
 	}
 	set := previewOf(v.d)
 	set.agentTools.Store(&tools)
@@ -296,6 +297,29 @@ func (v *v2Live) serveDelegation(done <-chan struct{}) {
 			v.delegation.Sweep()
 		}
 	}
+}
+
+// Only the non-walled branch above registers these tools. Bind them to this
+// request's socket and verify the current layout again on a write.
+func (v *v2Live) chatControls(id string) chatcontrols.Tools {
+	t := chatcontrols.Tools{
+		Runtime: v.rt, Caller: id, MachineID: v2Machine, Owner: os.Getenv("RUNTIME_OWNER_EMAIL"),
+		Allowed: func(c wire.Conversation) bool {
+			if v.c.v2.Load() != v {
+				return false
+			}
+			l := v.c.tabLaunch(c.Session)
+			return l.Conversation == c.ID && !l.ReadOnly && !l.SubscriptionOnly && len(l.Apps) == 0
+		},
+		Agents: func(ctx context.Context) ([]wire.MachineAgent, error) {
+			snapshot, err := v.machine.Snapshot(ctx, false)
+			return snapshot.Machine.Agents, err
+		},
+	}
+	t.Switch = func(ctx context.Context, c wire.Conversation, p wire.Provider, profile string, cmd wire.ModelCmd) wire.CmdResult {
+		return v.rt.SwitchModel(design.WithPerson(ctx, c.Person), cmd, p, profile)
+	}
+	return t
 }
 
 // openDelivered opens a file the agent handed over in its conversation's pane, once: the request is kept with the

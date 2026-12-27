@@ -191,7 +191,7 @@
   --dp-z-modal: 100;
   --dp-z-sheet: 100;
 
-  /* ── Overlay stacking (docs/migrations/overlay-contract.md) ──
+  /* ── Overlay stacking ──
        z-index = family base + --t-overlay-order × --t-overlay-z-step.
        The component writes --t-overlay-order: a blocking layer (Modal,
        BottomSheet, SideSheet) takes its 1-based position in the
@@ -203,8 +203,7 @@
 
        Popovers still outrank the bottom sheet of the same order: a SelectMenu
        / picker opened INSIDE a sheet portals to document.body as the sheet's
-       sibling. Guarded by libs/shared/styles/overlay-layers.test.ts and
-       src/styles/overlay-tokens.test.ts. */
+       sibling. */
   --t-overlay-z-step: 10;
   --modal-z-index: 1000; /* backdrop; content +1 */
   --side-sheet-z-index: 1000; /* backdrop; panel +1 */

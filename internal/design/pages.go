@@ -102,4 +102,11 @@ func (l *Library) notFoundPage() string {
 	return l.shell(locale.Pick("Not found", "Не найдено"), `<a class="back" href="/">`+locale.Pick("← All designs", "← Все макеты")+`</a><p class="empty">`+locale.Pick("There is no such design.", "Такого макета нет.")+`</p>`, "")
 }
 
-func (l *Library) clientScript() string { return l.text("client.js") }
+// clientScript is the board script in the deployment's language: one script, with the Russian words put in as a table.
+func (l *Library) clientScript() string {
+	script := l.text("client.js")
+	if locale.Russian() {
+		script = strings.Replace(script, "{}/*texts*/", strings.TrimSpace(l.text("client.ru.json")), 1)
+	}
+	return script
+}

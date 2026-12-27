@@ -78,6 +78,8 @@ type deckPdfDeck struct {
 }
 
 type deckPdfKeep struct {
+	// step lets one look of the keeper run at a time; only it changes decks, under mu, and it asks the store without mu.
+	step  sync.Mutex
 	mu    sync.Mutex
 	decks map[string]*deckPdfDeck
 	// edits is the keeper's own memory of whether its person may edit a deck another runtime marked, under mu.
@@ -505,13 +507,21 @@ func (l *Library) keepDeckPdf(id string, now time.Time) {
 		return
 	}
 	keep := l.deckPdfs()
+	keep.step.Lock()
+	defer keep.step.Unlock()
+	// A slow store must not hold the pages that read a deck's state: they wait for mu, never for step.
+	set := func(change func()) {
+		keep.mu.Lock()
+		defer keep.mu.Unlock()
+		change()
+	}
 	keep.mu.Lock()
-	defer keep.mu.Unlock()
 	d := keep.decks[id]
 	if d == nil {
 		d = &deckPdfDeck{}
 		keep.decks[id] = d
 	}
+	keep.mu.Unlock()
 	if d.job != "" {
 		j, _, ok := l.DeckExportJobOf(id, d.job)
 		if ok && (j.State == DeckJobQueued || j.State == DeckJobRunning) {
@@ -527,12 +537,14 @@ func (l *Library) keepDeckPdf(id string, now time.Time) {
 				_ = writeFileAtomic(l.deckFile(id, deckPdfRevFile), []byte(strconv.FormatInt(d.jobRev, 10)+"\n"))
 			}
 		}
-		if ok && j.State == DeckJobFailed {
-			d.failedRev, d.failed = d.jobRev, j.Error
-		} else {
-			d.failedRev, d.failed = 0, nil
-		}
-		d.job = ""
+		set(func() {
+			if ok && j.State == DeckJobFailed {
+				d.failedRev, d.failed = d.jobRev, j.Error
+			} else {
+				d.failedRev, d.failed = 0, nil
+			}
+			d.job = ""
+		})
 	}
 	rev, at, from := l.deckPdfRevs(id)
 	if rev <= from {
@@ -564,10 +576,10 @@ func (l *Library) keepDeckPdf(id string, now time.Time) {
 	j, err := l.StartDeckExport(id, DeckExportPDF, "", true)
 	if err != nil {
 		msg := line(err.Error())
-		d.failedRev, d.failed = rev, &msg
+		set(func() { d.failedRev, d.failed = rev, &msg })
 		return
 	}
-	d.job, d.jobRev, d.started, d.staleSince = j.ID, rev, now, time.Time{}
+	set(func() { d.job, d.jobRev, d.started, d.staleSince = j.ID, rev, now, time.Time{} })
 }
 
 // deckPdfStatus adds what the keeper knows to the published state: whether the PDF is kept, built now or behind the

@@ -23,10 +23,11 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/ly-solutions/harnessly/internal/automationdef"
@@ -119,6 +120,8 @@ func (o Options) skills() []skill {
 		{"apps", "upstream/agent-skills/plugins/harnessly/skills/apps", true},
 		{"widgets", "upstream/agent-skills/plugins/harnessly/skills/widgets", true},
 		{"metis", "upstream/agent-skills/plugins/harnessly/skills/metis", true},
+		{"watchers", "upstream/agent-skills/plugins/harnessly/skills/watchers", true},
+		{"design-kit", "upstream/agent-skills/plugins/harnessly/skills/design-kit", true},
 		{"boards", "upstream/agent-skills/plugins/boards/skills/boards", o.Boards},
 		{"artifacts", "upstream/artifacts/skills/artifacts", o.Artifacts},
 	}
@@ -320,12 +323,7 @@ func syncTree(root, manifestPath string, want map[string]file) (Result, error) {
 	}
 	kept := map[string]string{}
 
-	rels := make([]string, 0, len(want))
-	for rel := range want {
-		rels = append(rels, rel)
-	}
-	sort.Strings(rels)
-	for _, rel := range rels {
+	for _, rel := range slices.Sorted(maps.Keys(want)) {
 		f := want[rel]
 		target := filepath.Join(root, filepath.FromSlash(rel))
 		h := sum(f.data)

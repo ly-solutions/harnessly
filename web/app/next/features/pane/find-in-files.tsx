@@ -67,6 +67,7 @@ const FindInFiles = ({ find, state, onState, onOpen, onClose }: IFindInFilesProp
     asking.current?.abort();
     const text = query.trim();
     if (text === '') {
+      setBusy(false);
       onState({ query, searched: '', found: null, failure: null });
       return;
     }
@@ -101,6 +102,9 @@ const FindInFiles = ({ find, state, onState, onOpen, onClose }: IFindInFilesProp
     [],
   );
   const type = (query: string) => {
+    // A late answer to the text before would put that text back into the field.
+    asking.current?.abort();
+    setBusy(false);
     onState({ ...state, query });
     window.clearTimeout(timer.current);
     if (query.trim().length >= MIN_CHARS) timer.current = window.setTimeout(() => run(query), TYPE_MS);

@@ -29,6 +29,7 @@ import { SETTING_OFF, SETTING_ON } from '@/next/features/search/sources-api';
 import { SUBJECT, type TSearchSubject } from '@/next/features/search/subject';
 import { layoutKey, layoutOf, steadyLists, type TShownLayout } from '@/next/core/steady-order';
 import type { SettingsSection } from '@/next/routes/routes';
+import { writeClipboard } from '@/next/core/clipboard';
 
 export interface ISearchScope {
   id: string;
@@ -431,7 +432,7 @@ const SearchDialog = ({
   const act = (row: ISearchRow, id: TSideAct) => {
     if (id === SIDE_ACT.copy) {
       const url = urlOf(row) ?? rowDetail?.detail.link ?? null;
-      if (url !== null) void navigator.clipboard.writeText(url).then(() => setCopied(row.id));
+      if (url !== null) void writeClipboard(url).then(() => setCopied(row.id));
       return;
     }
     if (id === SIDE_ACT.widget && smart && row.widget?.kind === ROW_WIDGET.toggle) {

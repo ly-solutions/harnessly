@@ -338,7 +338,7 @@ func (l *Library) NewProjectPrompt(title, brief string) string {
 			brief,
 			"",
 			"Make the boards next to `project/_board-template.html`: a copy of the template under the name you need with the `.dc.html` extension,",
-			"markup inside `<main class=\"board\">`. Build them from the UI kit's components (`window." + t.KitGlobal + "`, README in `project/_ds/*/`);",
+			"markup inside `<main class=\"board\">`. Build them from the UI kit's components (`window." + t.KitGlobal + "`, README in `project/ds/*/` or `project/_ds/*/`);",
 			"for how that looks in live boards, see the neighbouring projects of the library. Every new `*.dc.html` in `project/` appears",
 			"in the library by itself. When the boards are ready, check them: `" + t.CLI + " design check <id> --board \"<board file>\"`.",
 		}, "\n")
@@ -349,7 +349,7 @@ func (l *Library) NewProjectPrompt(title, brief string) string {
 		brief,
 		"",
 		"Доски делай рядом с `project/_board-template.html`: копия шаблона под нужным именем с расширением `.dc.html`,",
-		"разметка внутри `<main class=\"board\">`. Собирай их из компонентов UI-кита (`window." + t.KitGlobal + "`, README в `project/_ds/*/`);",
+		"разметка внутри `<main class=\"board\">`. Собирай их из компонентов UI-кита (`window." + t.KitGlobal + "`, README в `project/ds/*/` или `project/_ds/*/`);",
 		"как это выглядит в живых досках — смотри соседние проекты библиотеки. Каждая новая `*.dc.html` в `project/` появляется",
 		"в библиотеке сама. Когда доски готовы, проверь их: `" + t.CLI + " design check <id> --board \"<файл доски>\"`.",
 	}, "\n")

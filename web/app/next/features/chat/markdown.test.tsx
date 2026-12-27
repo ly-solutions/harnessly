@@ -11,6 +11,14 @@ import { RefContext } from '@/next/features/chat/ref-chip';
 
 afterEach(cleanup);
 
+it('keeps literal text beginning with paths: separate from a report with clickable files', () => {
+  const { container, rerender } = render(<Markdown md={'paths:Report **ready**'} />);
+  expect(container.textContent).toBe('paths:Report ready');
+  rerender(<Markdown paths md={'Report **ready**'} />);
+  expect(container.textContent).toBe('Report ready');
+  expect(container.querySelector('strong')?.textContent).toBe('ready');
+});
+
 it('opens an exact issue or numeric-project MR without turning commands or bare IIDs into chips', () => {
   const onOpen = vi.fn();
   render(

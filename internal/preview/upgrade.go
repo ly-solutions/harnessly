@@ -5,9 +5,10 @@ import (
 	"context"
 	"crypto/tls"
 	"io"
+	"maps"
 	"net"
 	"net/http"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -185,12 +186,7 @@ func (p *Proxy) dialUpgrade(r *http.Request, c *Claim, rt *route) (net.Conn, *bu
 	}
 	var b strings.Builder
 	b.WriteString(r.Method + " " + rt.path + " HTTP/1.1\r\n")
-	names := make([]string, 0, len(h))
-	for k := range h {
-		names = append(names, k)
-	}
-	sort.Strings(names)
-	for _, k := range names {
+	for _, k := range slices.Sorted(maps.Keys(h)) {
 		if k == "content-length" {
 			continue
 		}

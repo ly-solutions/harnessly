@@ -16,10 +16,4 @@ describe('the hub client', () => {
     expect(err).toBeInstanceOf(HubError);
     expect((err as HubError).kind).toBe('failed');
   });
-  it('posts the request and waits for the answer', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(Response.json({}));
-    vi.stubGlobal('fetch', fetchMock);
-    await liveHub('https://hub.example').askMore('please');
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('https://hub.example/api/me/limit-requests');
-  });
 });

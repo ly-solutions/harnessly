@@ -12,13 +12,6 @@ interface IBase {
   timestamp: number;
 }
 
-export interface IImageRef {
-  path?: string;
-  url?: string;
-  mediaType?: string;
-  name?: string;
-}
-
 /** Files and images an agent sent to the person with its file-sending tool. */
 export interface ISentFiles {
   /** Absolute paths, resolved against the agent's folder. */
@@ -309,24 +302,3 @@ export type ITimelineEntry =
   | ITimelineMcpToolCall
   | ITimelinePatchApply
   | ITimelineExecCommandStream;
-
-/** How the page shows a message it sent before the transcript has it. */
-export interface IPendingMessageOptions {
-  images?: string[];
-  /** Hide the pending entry once the transcript has the message. */
-  autoHide?: boolean;
-  queued?: boolean;
-  launch?: boolean;
-  attachmentPlaceholder?: string;
-  /** Skip the row when the transcript already holds this message stamped at or after this time. */
-  recordedSince?: number;
-}
-
-/** A slash command typed on the page, shown at once and replaced by the transcript's entry later. */
-export const PENDING_SLASH_COMMAND_EVENT = 'hl:pending-slash-command';
-
-export interface IPendingSlashCommandDetail {
-  sessionName: string;
-  name: string;
-  args: string;
-}

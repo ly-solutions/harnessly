@@ -10,8 +10,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -130,11 +132,7 @@ func (f *Fleet) Select(only []string) ([]Host, error) {
 		}
 	}
 	if len(want) > 0 {
-		var miss []string
-		for n := range want {
-			miss = append(miss, n)
-		}
-		sort.Strings(miss)
+		miss := slices.Sorted(maps.Keys(want))
 		return nil, fmt.Errorf("not in the fleet: %s", strings.Join(miss, ", "))
 	}
 	return out, nil

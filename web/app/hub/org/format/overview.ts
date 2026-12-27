@@ -11,9 +11,6 @@ export const rub = (n: number): string => {
   return `${dec(n, 0)} ${shownSymbol()}`;
 };
 
-/** Thousands only, without the currency: «12,7 тыс». */
-export const thousands = (n: number): string => (inRubles() ? `${dec(n / 1000)} тыс` : dec(n, 0));
-
 export const usd = (n: number): string => `$${dec(n, n < 10 ? 1 : 0)}`;
 
 /**
@@ -39,8 +36,6 @@ export const tokens = (n: number): string => {
   if (n >= 1000) return `${dec(n / 1000, 0)} тыс`;
   return dec(n, 0);
 };
-
-export const num = dec;
 
 const days = new Intl.PluralRules('ru');
 const dayWord = (n: number): string => {
@@ -77,6 +72,3 @@ export const resetText = (iso: string, now: number): string => {
 };
 
 export const toneOf = (pct: number): 'ok' | 'warn' | 'bad' => (pct >= 80 ? 'bad' : pct >= 60 ? 'warn' : 'ok');
-
-export const ESTIMATE_NOTE =
-  'Расход — оценка по ценам моделей: у этих аккаунтов нет месячной платы. Денежные лимиты на них пока не действуют, потому что организация их не оплачивает.';

@@ -159,6 +159,3 @@ func (s Store) raced(ctx context.Context, n MemoryNote) (MemoryNote, error) {
 	}
 	return cur, ErrMemoryChanged
 }
-
-// MemoryTombstoneVersion is the version of a deleted note (hubproto.MemoryTombstone).
-const MemoryTombstoneVersion = "deleted"

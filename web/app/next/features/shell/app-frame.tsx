@@ -3,7 +3,7 @@ import { MainFieldArea, OneFieldRoot } from '@/next/features/composer/one-field'
 import { PortalContext } from '@/next/ui/portal';
 import useDrawerSwipe from '@/next/features/shell/use-drawer-swipe';
 import useSideMotion from '@/next/features/shell/use-side-motion';
-import useRailPeek from '@/next/features/shell/use-rail-peek';
+import useRailPeek, { RailPeekContext } from '@/next/features/shell/use-rail-peek';
 import useSidebarResize, {
   paintSidebarWidth,
   readSidebarWidth,
@@ -13,12 +13,13 @@ import { PRESENCE } from '@/next/ui/presence';
 import { useCssTips } from '@/next/ui/css-tips';
 import { usePhone } from '@/next/ui/use-media';
 import { drawerState } from '@/next/features/shell/drawer-state';
+import { t } from '@/next/i18n';
 import DesktopWorkspaceSwitch from '@/next/features/shell/desktop-workspace-switch';
 
 export interface IAppFrameProps {
   /** The desktop sidebar is folded to its rail. */
   rail: boolean;
-  /** A screen that takes the whole window (an app, a design): the open sidebar is narrower there. */
+  /** A screen that takes the whole window (an app, a design): the phone drawer is narrower there. */
   full?: boolean;
   /** The phone drawer is out. */
   drawerOpen: boolean;
@@ -122,9 +123,14 @@ const AppFrame = ({
         data-sidebar={sidebarless ? 'none' : undefined}
       >
         {/* Under the desktop's shared sidebar the servers are listed there: no switcher of the page's own. */}
-        {!sidebarless && <DesktopWorkspaceSwitch />}
+        {!sidebarless && (
+          <DesktopWorkspaceSwitch
+            label={(name) => t('next.desktop.workspaces', { name })}
+            failed={t('next.desktop.workspacesFailed')}
+          />
+        )}
         <div ref={scrimRef} className="hx-scrim" aria-hidden="true" onClick={() => onDrawerChange(false)} />
-        {sidebar}
+        <RailPeekContext.Provider value={peek === PRESENCE.open}>{sidebar}</RailPeekContext.Provider>
         {!sidebarless && (
           <div
             className="hx-side-split"

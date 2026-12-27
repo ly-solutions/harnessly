@@ -35,7 +35,14 @@ import { type IGuardDenial, parseGuardDenial } from '@/next/features/app-views/g
 import { parseWidgetRefs } from '@/next/features/app-views/widgets';
 import { loadOutput } from '@/next/commands/pages';
 import CopyButton from '@/next/features/chat/copy-button';
-import { groupLabel, type IStepLine, stepLine, stepMeta, stepPreview } from '@/next/features/chat/step-line';
+import {
+  groupLabel,
+  isCodeStep,
+  type IStepLine,
+  stepLine,
+  stepMeta,
+  stepPreview,
+} from '@/next/features/chat/step-line';
 import Icon, { type TIconName } from '@/next/ui/icon';
 import { useSeen } from '@/next/ui/presence';
 import { plural, t } from '@/next/i18n';
@@ -215,7 +222,7 @@ const ToolStep = memo(({ entry }: { entry: ToolEntry }) => {
         type="button"
         className="hx-tool__head"
         disabled={!has}
-        title={line.command ?? undefined}
+        title={isCodeStep(entry.tool, entry.summary) ? undefined : (line.command ?? undefined)}
         onClick={() => setOpen((value) => !value)}
       >
         {entry.ok === null ? (
@@ -301,32 +308,37 @@ const ToolStep = memo(({ entry }: { entry: ToolEntry }) => {
   );
 });
 
-const ToolGroup = ({ tools }: { tools: ToolEntry[] }) => {
-  const [open, setOpen] = useState(false);
-  const seen = useSeen(open);
-  const icons = [...new Set(tools.map((tool) => toolView(tool.tool).icon))].slice(0, 3);
-  const running = tools.some((tool) => tool.ok === null);
-  return (
-    <div className="hx-tools" aria-expanded={open}>
-      <button type="button" className="hx-tools__head" onClick={() => setOpen((value) => !value)}>
-        <span className="hx-tools__icons">
-          {running ? (
-            <span className="hx-tool__spin" aria-hidden="true" />
-          ) : (
-            icons.map((icon) => <Icon key={icon} name={icon} size="sm" />)
-          )}
-        </span>
-        <span className="hx-tools__label">{groupLabel(tools, lineOf)}</span>
-        <Icon name="chevron-right" size="sm" className="hx-tools__chev" />
-      </button>
-      <div className="hx-tools__body">
-        <div className="hx-tools__list">
-          {seen && tools.map((tool) => <ToolStep key={tool.id} entry={tool} />)}
+const ToolGroup = memo(
+  ({ tools }: { tools: ToolEntry[] }) => {
+    const [open, setOpen] = useState(false);
+    const seen = useSeen(open);
+    const icons = [...new Set(tools.map((tool) => toolView(tool.tool).icon))].slice(0, 3);
+    const running = tools.some((tool) => tool.ok === null);
+    return (
+      <div className="hx-tools" aria-expanded={open}>
+        <button type="button" className="hx-tools__head" onClick={() => setOpen((value) => !value)}>
+          <span className="hx-tools__icons">
+            {running ? (
+              <span className="hx-tool__spin" aria-hidden="true" />
+            ) : (
+              icons.map((icon) => <Icon key={icon} name={icon} size="sm" />)
+            )}
+          </span>
+          <span className="hx-tools__label">{groupLabel(tools, lineOf)}</span>
+          <Icon name="chevron-right" size="sm" className="hx-tools__chev" />
+        </button>
+        <div className="hx-tools__body">
+          <div className="hx-tools__list">
+            {seen && tools.map((tool) => <ToolStep key={tool.id} entry={tool} />)}
+          </div>
         </div>
       </div>
-    </div>
-  );
-};
+    );
+  },
+  (before, after) =>
+    before.tools.length === after.tools.length &&
+    before.tools.every((tool, index) => tool === after.tools[index]),
+);
 
 const Think = ({ entry }: { entry: ThinkEntry }) => (
   <div className="hx-think">
@@ -451,6 +463,10 @@ export const Answers = ({ entry, via }: { entry: AnswersEntry; via?: string | nu
 
 /** Three or more tools in a row read as one line; a live turn keeps its last run open to show progress. */
 const GROUP_FROM = 3;
+// Keep the newest steps, errors and open calls visible. Earlier successes in
+// a long running command stream stay accessible in stable, expandable groups.
+const KEEP_RECENT = 10;
+const SUCCESS_GROUP = 24;
 
 type TStepNode =
   | { kind: 'entry'; entry: Entry }
@@ -514,8 +530,23 @@ export const groupSteps = (rawSteps: Entry[], live: boolean): TStepNode[] => {
   const out: TStepNode[] = [];
   let run: ToolEntry[] = [];
   const flush = (last: boolean) => {
-    if (run.length >= GROUP_FROM && !(live && last)) out.push({ kind: 'tools', tools: run });
-    else run.forEach((entry) => out.push({ kind: 'entry', entry }));
+    if (run.length >= GROUP_FROM && !(live && last)) {
+      out.push({ kind: 'tools', tools: run });
+    } else if (run.length >= SUCCESS_GROUP + KEEP_RECENT) {
+      let start = 0;
+      const cutoff = run.length - KEEP_RECENT;
+      for (let i = 0; i < cutoff; i++) {
+        if (run[i].ok !== true) {
+          while (start <= i) out.push({ kind: 'entry', entry: run[start++] });
+        } else if (i - start + 1 === SUCCESS_GROUP) {
+          out.push({ kind: 'tools', tools: run.slice(start, i + 1) });
+          start = i + 1;
+        }
+      }
+      while (start < run.length) out.push({ kind: 'entry', entry: run[start++] });
+    } else {
+      run.forEach((entry) => out.push({ kind: 'entry', entry }));
+    }
     run = [];
   };
   steps.forEach((entry) => {
@@ -581,86 +612,81 @@ const ToolOrImages = ({ entry }: { entry: ToolEntry }) => {
 };
 
 /** One step of the work, by kind; answers and the messages steered into the turn are drawn by the turn (see splitAtMessages). */
-const Step = ({ entry, renderGate }: { entry: Entry; renderGate?: (permissionId: string) => ReactNode }) => {
-  switch (entry.t) {
-    case 'say':
-      return <Md md={entry.md} />;
-    case 'think':
-      return <Think entry={entry} />;
-    case 'tool': {
-      const out = peerOutOf(entry);
-      if (out) return <PeerOutStep out={out} />;
-      const ask = askCallOf(entry);
-      if (ask) return <AskStep call={ask} ran={entry.ok !== false} />;
-      const widgets = widgetsOf(entry);
-      if (widgets.length > 0)
-        return (
+const Step = memo(
+  ({ entry, renderGate }: { entry: Entry; renderGate?: (permissionId: string) => ReactNode }) => {
+    switch (entry.t) {
+      case 'say':
+        return <Md md={entry.md} />;
+      case 'think':
+        return <Think entry={entry} />;
+      case 'tool': {
+        const out = peerOutOf(entry);
+        if (out) return <PeerOutStep out={out} />;
+        const ask = askCallOf(entry);
+        if (ask) return <AskStep call={ask} ran={entry.ok !== false} />;
+        const widgets = widgetsOf(entry);
+        if (widgets.length > 0)
+          return (
+            <>
+              <ToolOrImages entry={entry} />
+              {widgets.map((id) => (
+                <ChatWidget key={id} id={id} />
+              ))}
+            </>
+          );
+        if (cardOutputPending(entry))
+          return (
+            <>
+              <ToolOrImages entry={entry} />
+              <CardOutput entry={entry} />
+            </>
+          );
+        const hubCard = hubCardOf(entry);
+        if (hubCard)
+          return (
+            <>
+              <ToolOrImages entry={entry} />
+              <HubCard card={hubCard} />
+            </>
+          );
+        const card = appCardOf(entry);
+        return card ? (
           <>
             <ToolOrImages entry={entry} />
-            {widgets.map((id) => (
-              <ChatWidget key={id} id={id} />
-            ))}
+            <AppCard card={card} />
           </>
-        );
-      if (cardOutputPending(entry))
-        return (
-          <>
-            <ToolOrImages entry={entry} />
-            <CardOutput entry={entry} />
-          </>
-        );
-      const hubCard = hubCardOf(entry);
-      if (hubCard)
-        return (
-          <>
-            <ToolOrImages entry={entry} />
-            <HubCard card={hubCard} />
-          </>
-        );
-      const card = appCardOf(entry);
-      return card ? (
-        <>
+        ) : (
           <ToolOrImages entry={entry} />
-          <AppCard card={card} />
-        </>
-      ) : (
-        <ToolOrImages entry={entry} />
-      );
+        );
+      }
+      case 'compaction':
+        return <Compaction entry={entry} />;
+      case 'notice':
+        if (entry.code === SYSTEM_NOTE) return <SystemNote entry={entry} />;
+        if (entry.code === HOOK_FAILED) return <HookNotice entry={entry} />;
+        return <Notice entry={entry} />;
+      case 'answers':
+        return <Answers entry={entry} />;
+      case 'peer':
+        // Another agent's message delivered into the running turn stands where the agent read it.
+        return <PeerNotes entry={entry} />;
+      case 'gate':
+        return renderGate ? <>{renderGate(entry.permissionId)}</> : null;
+      default:
+        return null;
     }
-    case 'compaction':
-      return <Compaction entry={entry} />;
-    case 'notice':
-      if (entry.code === SYSTEM_NOTE) return <SystemNote entry={entry} />;
-      if (entry.code === HOOK_FAILED) return <HookNotice entry={entry} />;
-      return <Notice entry={entry} />;
-    case 'answers':
-      return <Answers entry={entry} />;
-    case 'peer':
-      // Another agent's message delivered into the running turn stands where the agent read it.
-      return <PeerNotes entry={entry} />;
-    case 'gate':
-      return renderGate ? <>{renderGate(entry.permissionId)}</> : null;
-    default:
-      return null;
-  }
-};
+  },
+);
 
 const Steps = ({ steps, live, renderGate }: IStepsProps) => {
   const nodes = groupSteps(steps, live);
-  let lastBrowser = -1;
-  for (let i = nodes.length - 1; i >= 0; i--) {
-    if (nodes[i].kind === 'browser') {
-      lastBrowser = i;
-      break;
-    }
-  }
+  const lastBrowser = nodes.findLastIndex((node) => node.kind === 'browser');
   return (
     <>
       {nodes.map((node, index) => {
         if (node.kind === 'tools') return <ToolGroup key={node.tools[0].id} tools={node.tools} />;
         if (node.kind === 'browser') {
-          const active =
-            live && (index === lastBrowser || node.tools.some((entry) => entry.ok === undefined));
+          const active = live && (index === lastBrowser || node.tools.some((entry) => entry.ok === null));
           return <BrowserCard key={node.tools[0].id} tools={node.tools} live={active} />;
         }
         if (node.kind === 'subs') return <SubsBlock key={node.agents[0].id} agents={node.agents} />;

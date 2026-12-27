@@ -45,53 +45,6 @@ const (
 	secondPasteEnter = 600 * time.Millisecond
 )
 
-func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
-
-// EditorScript is the shell script Claude runs for Ctrl+G: it appends the pane's hand-off file to the buffer file ($1)
-// once, taking it with mv so a second run cannot take it again; otherwise it runs the person's editor (vi when none).
-func EditorScript(cfg EditorConfig) string {
-	v := cfg.HumanEditorVar
-	return "#!/bin/sh\n" +
-		"# Prompt editor: Claude Code runs it for Ctrl+G. A hand-off file the runtime left for this pane is appended to the\n" +
-		"# prompt, so the text arrives as typed and not as a paste; without one the person's editor opens. Pane ids repeat\n" +
-		"# across tmux servers, so a pane is keyed by its server too, except on " + cfg.UnkeyedSocket + ".\n" +
-		"dir=" + shellQuote(cfg.Dir) + "\n" +
-		"key=${TMUX_PANE#%}\n" +
-		"socket=${TMUX%%,*}\n" +
-		"socket=${socket##*/}\n" +
-		`[ -n "$key" ] && [ -n "$socket" ] && [ "$socket" != ` + shellQuote(cfg.UnkeyedSocket) + ` ] && key="$socket-$key"` + "\n" +
-		`if [ -n "$key" ] && mv "$dir/$key.txt" "$dir/$key.$$.taking" 2>/dev/null; then` + "\n" +
-		`  cat "$dir/$key.$$.taking" >> "$1"` + "\n" +
-		`  rm -f "$dir/$key.$$.taking"` + "\n" +
-		"  exit 0\n" +
-		"fi\n" +
-		"editor=${" + v + ":-vi}\n" +
-		`[ "$editor" = "$0" ] && editor=vi` + "\n" +
-		`exec sh -c "$editor \"\$@\"" sh "$@"` + "\n"
-}
-
-// WriteEditorScript writes the script (0700, as a temporary file renamed over it) and makes its folder and the hand-off
-// folder (0700).
-func WriteEditorScript(cfg EditorConfig) error {
-	if err := os.MkdirAll(filepath.Dir(cfg.Script), 0o700); err != nil {
-		return err
-	}
-	if err := os.MkdirAll(cfg.Dir, 0o700); err != nil {
-		return err
-	}
-	tmp := cfg.Script + "." + strconv.Itoa(os.Getpid()) + ".tmp"
-	if err := os.WriteFile(tmp, []byte(EditorScript(cfg)), 0o700); err != nil {
-		return err
-	}
-	return os.Rename(tmp, cfg.Script)
-}
-
-// EditorEnvPrefix goes in front of a Claude command line. The pane's shell reads the person's editor before VISUAL is
-// replaced: assignments in front of a command are expanded left to right.
-func EditorEnvPrefix(cfg EditorConfig) string {
-	return cfg.HumanEditorVar + `="${VISUAL:-$EDITOR}" VISUAL=` + shellQuote(cfg.Script) + ` EDITOR=` + shellQuote(cfg.Script)
-}
-
 // Procs reads the process table; the machine's by default.
 type Procs struct {
 	Children func(pid int) []int

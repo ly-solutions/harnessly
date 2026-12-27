@@ -1,6 +1,7 @@
 package convo
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -25,6 +26,9 @@ func newHintRig(t *testing.T) *hintRig {
 	h.deps = func(d *Deps) {
 		d.NextPrompt = func() wire.NextPromptMode { return h.mode }
 		d.Suggester = func(ask SuggestAsk) (string, error) {
+			if !h.spare {
+				return "", ErrHintReserve
+			}
 			h.asks = append(h.asks, ask)
 			return h.answer, h.err
 		}
@@ -119,13 +123,13 @@ func TestTheModelMakesTheHintWhenTheAgentHasNone(t *testing.T) {
 
 func TestNoHintWhereItMustNotBe(t *testing.T) {
 	for name, set := range map[string]func(h *hintRig){
-		"native only":          func(h *hintRig) { h.mode = wire.NextPromptNative },
-		"near the plan's end":  func(h *hintRig) { h.spare = false },
-		"the model failed":     func(h *hintRig) { h.err = errors.New("boom") },
-		"nothing to add":       func(h *hintRig) { h.answer = "Да, продолжай дальше" },
-		"a secret":             func(h *hintRig) { h.answer = "Впиши s3cr3t в конфиг" },
-		"the last message":     func(h *hintRig) { h.answer = "сделай форму оплаты!" },
-		"a turn long finished": func(h *hintRig) { h.tick(hintFresh + time.Minute) },
+		"native only":         func(h *hintRig) { h.mode = wire.NextPromptNative },
+		"near the plan's end": func(h *hintRig) { h.spare = false },
+		"the model failed":    func(h *hintRig) { h.err = errors.New("boom") },
+		"nothing to add":      func(h *hintRig) { h.answer = "Да, продолжай дальше" },
+		"a secret":            func(h *hintRig) { h.answer = "Впиши s3cr3t в конфиг" },
+		"the last message":    func(h *hintRig) { h.answer = "сделай форму оплаты!" },
+		"a turn too old":      func(h *hintRig) { h.tick(hintReturnMax + time.Hour) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newHintRig(t)
@@ -248,40 +252,153 @@ func TestUsefulHint(t *testing.T) {
 	}
 }
 
-func TestWorkingHintAndUpgradeOnTurnDone(t *testing.T) {
+func TestWorkingTurnRefusesSuggestAndReturnChatUsesReturnAfter(t *testing.T) {
 	h := newHintRig(t)
 	h.tick(time.Second)
 	h.user("Добавь поддержку возвратов")
 	h.tick(time.Second)
-	// Running turn: suggest asks immediately with Working=true and broader history + title.
-	h.answer = "После реализации возвратов добавь тесты на частичный возврат"
-	if res := h.suggest(); res.R != wire.ResultAccepted {
-		t.Fatalf("%+v", res)
+	// Running turn: working hints are disabled by default.
+	if res := h.suggest(); res.R != wire.ResultRefused || res.Code != wire.RefuseBadRequest {
+		t.Fatalf("expected working suggest refused, got %+v", res)
 	}
-	h.tick(time.Second)
-	if len(h.asks) != 1 || !h.asks[0].Working || h.asks[0].Title == "" || len(h.asks[0].History) != 1 ||
-		h.asks[0].History[0].Message != "Сделай форму оплаты" || len(h.asks[0].History[0].Replies) != 1 {
-		t.Fatalf("unexpected working ask: %+v", h.asks)
+	if len(h.asks) != 0 {
+		t.Fatalf("expected no model calls while working, got %+v", h.asks)
 	}
-	if p := h.record().NextPrompt; p == nil || p.Text != h.answer {
-		t.Fatalf("working hint not set: %+v", p)
-	}
-	// Turn finishes: working hint stays visible, and a new suggest upgrades it even within hintGap.
 	h.say("Возвраты готовы, но вебхук пока не проверял")
 	h.turnEnd()
-	h.tick(time.Second)
-	if p := h.record().NextPrompt; p == nil {
-		t.Fatal("working hint should remain visible until upgraded")
-	}
+	// Returning to the chat after >30 min generates a chat_return hint scoped to this chat's work.
+	h.tick(hintFresh + 15*time.Minute)
 	h.answer = "Проверь обработку вебхука возврата и напиши тест"
 	if res := h.suggest(); res.R != wire.ResultAccepted {
 		t.Fatalf("%+v", res)
 	}
-	h.waited()
-	if len(h.asks) != 2 || h.asks[1].Working {
-		t.Fatalf("expected post-turn upgrade ask: %+v", h.asks)
+	h.tick(time.Second)
+	if len(h.asks) != 1 || h.asks[0].ReturnAfter <= hintFresh || h.asks[0].FirstMessage != "Сделай форму оплаты" {
+		t.Fatalf("expected chat_return ask with goal and ReturnAfter, got %+v", h.asks)
 	}
 	if p := h.record().NextPrompt; p == nil || p.Text != h.answer {
-		t.Fatalf("upgraded hint not set: %+v", p)
+		t.Fatalf("return hint not set: %+v", p)
+	}
+}
+
+func TestHintRetryOnceAndOnlyWhileCurrent(t *testing.T) {
+	for _, mode := range []string{"success", "failure", "stale"} {
+		t.Run(mode, func(t *testing.T) {
+			h := newHintRig(t)
+			h.err = errors.New("timeout")
+			h.suggest()
+			h.waited()
+			if len(h.asks) != 1 {
+				t.Fatal(len(h.asks))
+			}
+			if mode == "success" {
+				h.err = nil
+			}
+			if mode == "stale" {
+				h.user("Другой вопрос")
+				h.tick(time.Second)
+			}
+			h.tick(hintGap + time.Second)
+			h.tick(hintGap + time.Second)
+			want := 2
+			if mode == "stale" {
+				want = 1
+			}
+			if len(h.asks) != want || (h.record().NextPrompt != nil) != (mode == "success") {
+				t.Fatalf("calls=%d hint=%v", len(h.asks), h.record().NextPrompt)
+			}
+		})
+	}
+}
+
+func TestHintFallbackAfterAnUnusableNativeLine(t *testing.T) {
+	h := newHintRig(t)
+	h.poke(func(c *conv) {
+		c.ghostOnScreen("Run a check", h.clock.Now())
+		if c.rec.NextPrompt != nil {
+			t.Fatal("terminal observation without a page request")
+		}
+	})
+	h.suggest()
+	h.poke(func(c *conv) {
+		for _, bad := range []string{"Продолжай", "Use s3cr3t here", "sudo command"} {
+			c.ghostOnScreen(bad, h.clock.Now())
+		}
+		if c.rec.NextPrompt != nil || c.hint.until.IsZero() {
+			t.Fatal("a filtered native line consumed the request")
+		}
+	})
+	h.waited()
+	if len(h.asks) != 1 || h.record().NextPrompt == nil || h.record().NextPrompt.By != wire.NextPromptByModel {
+		t.Fatalf("model calls = %d, hint = %+v", len(h.asks), h.record().NextPrompt)
+	}
+}
+
+func TestHintEverywherePreservesTheProviderAndProfile(t *testing.T) {
+	for _, provider := range []wire.Provider{wire.ProviderCodex, wire.ProviderAntigravity, wire.ProviderClaude} {
+		t.Run(string(provider), func(t *testing.T) {
+			h := newHintRig(t)
+			model := &wire.Model{ID: "selected", Profile: "account"}
+			h.poke(func(c *conv) {
+				// Keep the fixture transcript and vary just the routing of the finished turn.
+				c.rec.Provider, c.rec.Model = provider, model
+			})
+			h.suggest()
+			h.suggest()
+			h.waited()
+			if len(h.asks) != 1 || h.asks[0].Provider != provider || h.asks[0].Model != model {
+				t.Fatalf("routing or deduplication: %+v", h.asks)
+			}
+			if p := h.record().NextPrompt; p == nil || p.Text != h.answer || p.By != wire.NextPromptByModel {
+				t.Fatalf("hint = %+v", p)
+			}
+		})
+	}
+}
+
+func TestHintRetriesADeadlineOnceAndKeepsTheGap(t *testing.T) {
+	h := newHintRig(t)
+	h.err = context.DeadlineExceeded
+	h.suggest()
+	h.waited()
+	if len(h.asks) != 1 || h.record().NextPrompt != nil {
+		t.Fatal("a timeout should not be an answer")
+	}
+	h.tick(hintGap)
+	h.tick(time.Second)
+	h.tick(hintGap * 2)
+	if len(h.asks) != 2 || h.record().NextPrompt != nil {
+		t.Fatalf("expected a single retry, got %d attempts", len(h.asks))
+	}
+}
+
+func TestHintActionContextHasOnlyToolKindsAndStatus(t *testing.T) {
+	h := newHintRig(t)
+	h.tick(time.Second)
+	h.user("Проверь форму")
+	h.tick(time.Second)
+	h.tool("command-1", "echo private-argument")
+	h.line(`"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"command-1","content":"private-output","is_error":true}]}`)
+	h.say("Проверка пока не прошла")
+	h.turnEnd()
+	h.tick(time.Second)
+	h.suggest()
+	h.waited()
+	if len(h.asks) != 1 || h.asks[0].ActionContext != "ERROR command" {
+		t.Fatalf("unexpected action context: %+v", h.asks)
+	}
+}
+
+func TestHintReturnReconsidersAnEmptyTurnOnlyOnce(t *testing.T) {
+	h := newHintRig(t)
+	h.answer = ""
+	h.suggest()
+	h.waited()
+	h.tick(hintFresh + time.Minute)
+	h.suggest()
+	h.suggest()
+	h.tick(time.Second)
+	if len(h.asks) != 2 || h.asks[1].ReturnAfter < hintFresh {
+		t.Fatalf("expected one return call: %+v", h.asks)
 	}
 }

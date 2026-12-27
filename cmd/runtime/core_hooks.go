@@ -59,6 +59,9 @@ func hookConfigFromEnv(configFile string) hookConfig {
 type keeperRef struct{ c *core }
 
 func (k keeperRef) HandleProviderEvent(p, s string, ev agents.Event, at *float64) bool {
+	if v := k.c.v2.Load(); v != nil && v.starter != nil && v.starter.staging(s, p, ev.AgentSession, ev.Kind == agents.SessionStart) {
+		return true
+	}
 	m := k.c.manager()
 	if m == nil {
 		return false
@@ -76,6 +79,9 @@ func (k keeperRef) HandleProviderEvent(p, s string, ev agents.Event, at *float64
 }
 
 func (k keeperRef) ApplyHookMeta(p, s string, meta status.HookMeta) (string, string, bool) {
+	if v := k.c.v2.Load(); v != nil && v.starter != nil && meta.SessionID != nil && v.starter.staging(s, p, meta.SessionID.Value(), meta.StartRollout) {
+		return "", "", false
+	}
 	if m := k.c.manager(); m != nil {
 		tab, state, ok := m.ApplyHookMeta(p, s, meta)
 		// The chat of the session follows the transcript the hook named.
@@ -91,19 +97,6 @@ func (k keeperRef) MarkAgentLaunch(tabID string, reset bool) {
 	if m := k.c.manager(); m != nil {
 		m.MarkAgentLaunch(tabID, reset)
 	}
-}
-
-func (k keeperRef) MarkAgentGone(tabID string, endLaunch bool) {
-	if m := k.c.manager(); m != nil {
-		m.MarkAgentGone(tabID, endLaunch)
-	}
-}
-
-func (k keeperRef) RecoverUnknown(tabID string) (bool, string) {
-	if m := k.c.manager(); m != nil {
-		return m.RecoverUnknown(tabID)
-	}
-	return false, "no-entry"
 }
 
 func (k keeperRef) Poll() {
@@ -134,7 +127,7 @@ func (s codexSink) CodexSession(session string, info agents.SessionInfo, _ bool)
 	}
 }
 
-// FindTab is a layout tab by id, with its workspace (coreapi.TabLookup).
+// FindTab is a layout tab by id, with its workspace.
 func (c *core) FindTab(tabID string) (coreapi.FoundTab, bool) {
 	layouts := coreLayouts{store: c.store, cache: c.layoutTabs}
 	for _, ws := range layouts.Workspaces() {
@@ -263,7 +256,6 @@ func (c *core) hookAPI() *coreapi.Config {
 			return v.permissionRequest(ctx, session, request)
 		},
 		CodexSessions: codexSink{c},
-		Tabs:          c,
 		Panes:         c.cfg.Tmux,
 		Agents:        c.resumeAgents(),
 		RecoverSession: func(session, _ string) (string, bool) {
@@ -287,10 +279,8 @@ func (c *core) hookAPI() *coreapi.Config {
 			l := c.tabLaunch(session)
 			return &l
 		},
-		KillTree:           func(pid int) int { return proc.KillTree(pid, 3*time.Second, 150*time.Millisecond, nil) },
-		Visibility:         c.visibility(),
-		SessionProcessPath: platformAPI + "/session-process",
-		Log:                coreLog,
+		Visibility: c.visibility(),
+		Log:        coreLog,
 	}
 }
 
@@ -320,8 +310,8 @@ func newSharedPusher(dataDir string, h hookConfig) *push.Sender {
 	return push.New(push.Config{Dir: dataDir, Subject: h.PushSubject, TagPrefix: h.PushTagPrefix, Log: coreLog, Summary: pushSummary{dataDir: dataDir}, APNs: newAgentAPNs(dataDir)})
 }
 
-// resumeForQueue brings a gone agent back for a queued message: the session-process resume. A line that cannot be built
-// gives the launch up; a tmux call that failed is tried again.
+// resumeForQueue brings a gone agent back for a queued message. A line that cannot be built gives the
+// launch up; a tmux call that failed is tried again.
 func (c *core) resumeForQueue(tabID string) string {
 	found, ok := c.FindTab(tabID)
 	if !ok {

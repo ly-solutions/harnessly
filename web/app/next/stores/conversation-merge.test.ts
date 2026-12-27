@@ -154,6 +154,15 @@ describe('the one rule of the conversation list', () => {
     expect(originOf(held()).veiled).toBeUndefined();
   });
 
+  it('keeps a manual title through a late pre-rename snapshot while the chat is veiled', () => {
+    mergeConversation(chat({ title: 'Manual', titleSource: 'user', rev: 5 }), fromLive('e1'));
+    veilConversation(ID, (c) => ({ ...c, state: { k: 'stopped' } as never }));
+    mergeConversation(chat({ title: 'Earlier', titleSource: 'agent', rev: 4 }), fromSnapshot('e1'));
+    expect(held()).toMatchObject({ title: 'Manual', titleSource: 'user', rev: 5 });
+    mergeConversation(chat({ title: 'Retitled', titleSource: 'agent', rev: 6 }), fromLive('e1'));
+    expect(held().title).toBe('Retitled');
+  });
+
   it('the machine list is merged in one update: its chats are never all gone on the way', () => {
     for (const id of ['tab-1', 'tab-2', 'tab-3']) mergeConversation(chat({ id, rev: 7 }), FROM_CACHE);
     mergeConversation(chat({ id: 'tab-other', machineId: 'm-2' as MachineId }), FROM_CACHE);

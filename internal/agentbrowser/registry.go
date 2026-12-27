@@ -244,6 +244,72 @@ func (i *Instance) removeLocked(id string) {
 	i.changedLocked()
 }
 
+// A targetCreated event may already represent a reservation. At capacity wait
+// for attribution before counting, then refresh once before refusing the open.
+func (i *Instance) reserveTab(ctx context.Context, conv string) error {
+	limit := i.manager.cfg.MaxTabs
+	refreshed := false
+	for {
+		i.mu.Lock()
+		if limit <= 0 || len(i.pages)+i.creating < limit {
+			i.creating++
+			i.mu.Unlock()
+			return nil
+		}
+		if i.creating > 0 {
+			done := make(chan struct{}, 1)
+			i.changes[done] = true
+			i.mu.Unlock()
+			select {
+			case <-ctx.Done():
+			case <-done:
+			}
+			i.mu.Lock()
+			delete(i.changes, done)
+			i.mu.Unlock()
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			continue
+		}
+		if c := i.conn; !refreshed && c != nil {
+			i.mu.Unlock()
+			if err := i.reconcile(ctx, c, false); err != nil {
+				return fmt.Errorf("cannot verify browser tab capacity: %w", err)
+			}
+			refreshed = true
+			continue
+		}
+		var own, closable, other, unassigned, internal int
+		for _, p := range i.pages {
+			switch {
+			case !Shown(p.URL) || p.provisional:
+				internal++
+			case p.Conversation == "":
+				unassigned++
+			case p.Conversation != conv:
+				other++
+			default:
+				own++
+				if p.Control != "person" {
+					closable++
+				}
+			}
+		}
+		total := len(i.pages)
+		i.mu.Unlock()
+		action := ""
+		if closable > 0 {
+			action = " Use chrome_tabs and chrome_close_tab only for an unneeded tab in this chat."
+		}
+		return fmt.Errorf("RUNTIME_BROWSER_MAX_TABS: browser profile full (%d/%d). "+
+			"This chat: %d, closable: %d. Other chats: %d, unassigned: %d, internal: %d.%s "+
+			"Ask the person to use Manage tabs on the browser card (right pane > Agent browser > On the machine, "+
+			"expand Other chats if needed) and close a selected tab, then retry the original open once.",
+			total, limit, own, closable, other, unassigned, internal, action)
+	}
+}
+
 // NewTab creates a separate window without waiting for work on any existing tab.
 func (i *Instance) NewTab(ctx context.Context, conv, by, url string) (Tab, error) {
 	return i.newTab(ctx, conv, by, url, nil)
@@ -263,15 +329,15 @@ func (i *Instance) newTab(ctx context.Context, conv, by, url string, login *logi
 		return Tab{}, errors.New("invalid tab author")
 	}
 	// targetCreated precedes createTarget's reply. Do not expose this brief unowned state.
-	i.mu.Lock()
-	if limit := i.manager.cfg.MaxTabs; limit > 0 && len(i.pages)+i.creating >= limit {
-		i.mu.Unlock()
-		return Tab{}, fmt.Errorf("%d tabs are open in this browser, the most it keeps (RUNTIME_BROWSER_MAX_TABS): "+
-			"close one first (chrome_close_tab)", limit)
+	if err := i.reserveTab(ctx, conv); err != nil {
+		return Tab{}, err
 	}
-	i.creating++
-	i.mu.Unlock()
-	defer i.finishCreating()
+	reserved := true
+	defer func() {
+		if reserved {
+			i.finishCreating()
+		}
+	}()
 	url = NormalizeURL(url)
 	if url == "" {
 		url = "about:blank"
@@ -318,13 +384,19 @@ func (i *Instance) newTab(ctx context.Context, conv, by, url string, login *logi
 		i.current[conv] = r.ID
 	}
 	i.changedLocked()
+	i.finishCreatingLocked()
+	reserved = false
 	i.mu.Unlock()
-	if login != nil {
+	if login != nil || by == "agent" {
 		defer func() {
 			if err != nil {
 				cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 				defer cancel()
-				_ = i.CloseTab(cleanup, p.ID)
+				if login != nil {
+					_ = i.CloseTab(cleanup, p.ID)
+				} else {
+					_ = i.AgentCloseTab(cleanup, conv, p.ID)
+				}
 			}
 		}()
 	}
@@ -418,7 +490,12 @@ func (i *Instance) CloseTab(ctx context.Context, id string) error {
 func (i *Instance) finishCreating() {
 	i.mu.Lock()
 	defer i.mu.Unlock()
+	i.finishCreatingLocked()
+}
+
+func (i *Instance) finishCreatingLocked() {
 	i.creating--
+	i.notifyLocked()
 	if i.creating == 0 {
 		// Pages created externally during the same interval remain visible and unowned.
 		for _, p := range i.pages {

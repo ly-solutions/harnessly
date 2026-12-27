@@ -135,10 +135,3 @@
 .hx-otp__input::selection {
   background: transparent;
 }
-@media (prefers-reduced-motion: reduce) {
-  .hx-otp[data-state='busy'] .hx-otp__cell,
-  .hx-otp[data-state='invalid'],
-  .hx-otp:focus-within .hx-otp__cell[data-active]::after {
-    animation: none;
-  }
-}

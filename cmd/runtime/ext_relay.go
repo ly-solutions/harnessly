@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/extproviders"
@@ -42,13 +43,24 @@ func extRelay(dataDir string, gpt *providers.GPTProxy) http.Handler {
 			Credential: func(context.Context) (string, error) { return svc.Key(p) },
 		}
 		if p.Proxy != "" {
-			tr := extproviders.ProxyTransport(p.Proxy)
-			tr.ResponseHeaderTimeout = 5 * time.Minute
-			relay.Client = &http.Client{Transport: tr,
-				CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+			relay.Client = proxiedClient(p.Proxy)
 		}
 		relay.ServeHTTP(w, r)
 	})
+}
+
+// proxiedClients holds a client for each proxy address, so connections through it are used again.
+var proxiedClients sync.Map
+
+func proxiedClient(proxy string) *http.Client {
+	if c, ok := proxiedClients.Load(proxy); ok {
+		return c.(*http.Client)
+	}
+	tr := extproviders.ProxyTransport(proxy)
+	tr.ResponseHeaderTimeout, tr.IdleConnTimeout = 5*time.Minute, 90*time.Second
+	c, _ := proxiedClients.LoadOrStore(proxy, &http.Client{Transport: tr,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }})
+	return c.(*http.Client)
 }
 
 // extAlias is the name Claude Code asks the proxy for a model of an OpenAI-compatible provider by: the provider's id

@@ -11,7 +11,6 @@ import (
 	"io"
 	"net/http"
 	"strings"
-	"time"
 )
 
 // Relay is the Responses endpoint a Codex chat on a relayed profile (xAI) talks to, on the runtime's own address. It
@@ -62,10 +61,7 @@ func (rl *Relay) client() *http.Client {
 	if rl.Client != nil {
 		return rl.Client
 	}
-	return &http.Client{
-		Transport:     &http.Transport{Proxy: http.ProxyFromEnvironment, ResponseHeaderTimeout: 5 * time.Minute, TLSHandshakeTimeout: 15 * time.Second},
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}
+	return vendorClient
 }
 
 func (rl *Relay) ServeHTTP(w http.ResponseWriter, r *http.Request) {

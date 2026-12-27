@@ -341,6 +341,12 @@ func (c Conversation) Validate() error {
 	}
 	if p := c.PendingModel; p != nil {
 		errs = append(errs, need("pendingModel.id", p.ID))
+		if p.Provider != "" || p.Profile != "" {
+			errs = append(errs, in("pendingModel.provider", p.Provider, Providers))
+		}
+		if p.Profile != "" {
+			errs = append(errs, profileIDErr(p.Profile))
+		}
 		if p.Effort != nil {
 			errs = append(errs, in("pendingModel.effort", *p.Effort, Efforts))
 		}
@@ -350,6 +356,9 @@ func (c Conversation) Validate() error {
 	}
 	for _, sw := range c.ModelLog {
 		errs = append(errs, under("modelLog.to", sw.To.Validate()))
+		if sw.ToProvider != "" {
+			errs = append(errs, in("modelLog.toProvider", sw.ToProvider, Providers))
+		}
 		if sw.From != nil {
 			errs = append(errs, under("modelLog.from", sw.From.Validate()))
 		}
@@ -408,6 +417,11 @@ func (t Turn) Validate() error {
 		errs = append(errs, fmt.Errorf("failure: on a %s turn", t.Status))
 	case t.Failure != nil:
 		errs = append(errs, in("failure.code", t.Failure.Code, TurnFailureCodes))
+		if reason := t.Failure.ExitCause; reason != "" {
+			if t.Failure.Code != TurnFailedAgentExited || (reason != ExitTerminalLost && reason != ExitMemoryPressure) {
+				errs = append(errs, errors.New("failure.exitCause: expected a terminal loss reason on an agent exit"))
+			}
+		}
 	}
 	if t.Status == TurnLive && t.EndedAt != nil {
 		errs = append(errs, errors.New("endedAt: on a live turn"))
@@ -645,7 +659,14 @@ func (w WorkflowRun) Validate() error {
 	return errors.Join(errs...)
 }
 
-func (n Now) Validate() error { return turnID("turnId", n.TurnID) }
+func (n Now) Validate() error {
+	if n.Phase != "" {
+		if err := in("phase", n.Phase, ActivityPhases); err != nil {
+			return err
+		}
+	}
+	return turnID("turnId", n.TurnID)
+}
 
 func (s MachineSnapshot) Validate() error { return under("machine", s.Machine.Validate()) }
 
@@ -975,8 +996,20 @@ func (c SendCmd) Validate() error {
 		errs = append(errs, need(fmt.Sprintf("attachmentIds[%d]", i), id))
 	}
 	errs = append(errs, refsValid(c.Refs))
+	errs = append(errs, desktopValid("desktop", c.Desktop))
 	return errors.Join(errs...)
 }
+
+// desktopValid checks where a message says it was written from: absent, or a desktop's device id.
+func desktopValid(field string, d *DesktopOrigin) error {
+	if d != nil && !desktopDevice.MatchString(d.Device) {
+		return errors.New(field + ".device: not a device id")
+	}
+	return nil
+}
+
+// desktopDevice is a device id as Harnessly Desktop names itself (internal/desktoporigin.DeviceRe).
+var desktopDevice = regexp.MustCompile(`^dv_[A-Za-z0-9]{6,64}$`)
 
 func scoped(opID, conv string) error {
 	return errors.Join(need("opId", opID), convID("conversationId", conv))
@@ -1058,7 +1091,7 @@ func (c ConversationCreateCmd) Validate() error {
 		errs = append(errs, errors.New("projectId: either projectId or cwd"))
 	}
 	if c.First != nil {
-		errs = append(errs, need("first.clientId", c.First.ClientID), refsValid(c.First.Refs))
+		errs = append(errs, need("first.clientId", c.First.ClientID), refsValid(c.First.Refs), desktopValid("first.desktop", c.First.Desktop))
 	}
 	if c.Launch != nil {
 		errs = append(errs, need("launch.id", c.Launch.ID))
@@ -1077,7 +1110,9 @@ func (c ConversationCreateCmd) Validate() error {
 
 func byID(opID, id string) error { return errors.Join(need("opId", opID), convID("id", id)) }
 
-func (c ConversationRenameCmd) Validate() error { return byID(c.OpID, c.ID) }
+func (c ConversationRenameCmd) Validate() error {
+	return errors.Join(byID(c.OpID, c.ID), need("title", strings.TrimSpace(c.Title)))
+}
 
 func (c ConversationRetitleCmd) Validate() error { return byID(c.OpID, c.ID) }
 func (c ConversationSummarizeCmd) Validate() error {
@@ -1258,6 +1293,15 @@ func (r HandoffDraftRequest) Validate() error {
 
 func (c ModelCmd) Validate() error {
 	errs := []error{byID(c.OpID, c.ID), need("model", c.Model)}
+	if c.Provider != "" || c.Profile != "" {
+		errs = append(errs, in("provider", c.Provider, Providers))
+		if c.Profile != "" {
+			errs = append(errs, profileIDErr(c.Profile))
+		}
+		if c.Permission != nil {
+			errs = append(errs, errors.New("permission: changed separately from the account"))
+		}
+	}
 	if c.Effort != nil {
 		errs = append(errs, in("effort", *c.Effort, Efforts))
 	}

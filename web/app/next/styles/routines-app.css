@@ -62,18 +62,7 @@
 }
 .hx-rta__ic[data-state='running'] .hx-icon,
 .hx-rtw__dot[data-state='running'] .hx-icon {
-  animation: hx-rta-spin 1.2s linear infinite;
-}
-@keyframes hx-rta-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .hx-rta__ic[data-state='running'] .hx-icon,
-  .hx-rtw__dot[data-state='running'] .hx-icon {
-    animation: none;
-  }
+  animation: hx-spin 1.2s linear infinite;
 }
 .hx-rta__kind,
 .hx-rta__state {

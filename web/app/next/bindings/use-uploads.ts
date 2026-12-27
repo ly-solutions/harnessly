@@ -2,7 +2,9 @@
 // draft. A failed one stays with its reason and a retry until it is removed; nothing uploads for ever (the upload ends
 // on silence).
 import { useCallback, useEffect, useEffectEvent, useMemo } from 'react';
+import { savingData } from '@/next/core/net/data-saver';
 import { createKeyedStore, flush, useKey } from '@/next/core/store';
+import { onReadsForgotten } from '@/next/stores/kept-reads';
 import {
   newUploadSession,
   UPLOAD_FAILURE,
@@ -85,6 +87,13 @@ const localRows = createKeyedStore<DraftKey, ILocal[]>();
 const NO_ROWS: readonly ILocal[] = [];
 const hashQueues = new Map<DraftKey, Promise<void>>();
 const fittedImages = new WeakMap<File, { limit: number; file: File }>();
+
+onReadsForgotten(() => {
+  for (const key of [...localRows.keys()])
+    for (const row of localRows.get(key) ?? NO_ROWS) removeLocal(key, row.id);
+  hashQueues.clear();
+  contentsOf.clear();
+});
 
 function removeLocal(key: DraftKey, id: string): void {
   const rows = localRows.get(key);
@@ -195,6 +204,7 @@ export function useUploads(
       const central = appConfig().centralUploads;
       const intoHub =
         central &&
+        session.id === null &&
         (connectionStore.get(machine)?.k !== 'live' || (toHub && file.size <= HUB_ATTACH_MAX_BYTES));
       const toMachine = () =>
         uploadFile(machine, file, (sent, total) => progressOf(id, sent, total, mark), abort.signal, session);
@@ -204,6 +214,7 @@ export function useUploads(
         ? keepInHub(machine, file, (sent, total) => progressOf(id, sent, total, mark), abort.signal).then(
             (kept) =>
               !kept.ok &&
+              !abort.signal.aborted &&
               kept.code !== UPLOAD_FAILURE.aborted &&
               kept.code !== UPLOAD_FAILURE.tooLarge &&
               connectionStore.get(machine)?.k === 'live'
@@ -273,9 +284,12 @@ export function useUploads(
             return;
           }
           contents.set(id, content);
-          void start(row).catch(() => {
+          const transfer = start(row).catch(() => {
             if (!abort.signal.aborted) fail(id, t('next.upload.network'), true);
           });
+          // The rows and local previews already exist. On a constrained uplink, let
+          // this photo finish before decoding and uploading the next one.
+          if (savingData() && row.kind === 'image') await transfer;
         } catch {
           if (!abort.signal.aborted) fail(id, t('next.upload.network'), true);
         }
@@ -362,8 +376,10 @@ export function useUploads(
   );
 
   const reset = useCallback(() => {
-    for (const row of localRows.get(key) ?? NO_ROWS) removeLocal(key, row.id);
-  }, [key]);
+    // The creation acknowledgement belongs to the field that submitted,
+    // never to files picked later in another tab or retried in the meantime.
+    for (const row of local) if (localRows.get(key)?.includes(row)) removeLocal(key, row.id);
+  }, [key, local]);
 
   // A picture marked in the editor (features/image-edit) comes as a file picked with «+»; one marked from an
   // attachment of this field takes its place.
@@ -379,6 +395,7 @@ export function useUploads(
       id: a.id,
       name: a.name,
       kind: a.kind,
+      mime: a.mime,
       status: 'ready',
       error: null,
     })),

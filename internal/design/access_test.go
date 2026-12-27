@@ -614,9 +614,6 @@ func TestGuardSearchRefusalNamesNoProjectAndFindsTheLibrary(t *testing.T) {
 	root := filepath.Join(base, "design-artifacts")
 	makeProject(t, root, "secret", "Тайный план", otherV2)
 	l := New(Config{DataDir: data, LibraryDir: root})
-	if err := l.SetAccess(snapshot(map[string]Grant{"secret": {Role: "none"}}, map[string]string{"secret": "none"})); err == nil {
-		t.Log("grant with role none is refused by Validate, as it should be")
-	}
 	if err := l.SetAccess(snapshot(map[string]Grant{}, map[string]string{"secret": "none"})); err != nil {
 		t.Fatal(err)
 	}

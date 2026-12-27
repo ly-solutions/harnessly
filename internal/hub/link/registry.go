@@ -204,16 +204,22 @@ func (r *Registry) Reconnect(machineID string) {
 	}
 }
 
-// Online lists the machines with a live link, sorted.
-func (r *Registry) Online() []string {
+// OnlineHere are the machines linked to this replica now.
+func (r *Registry) OnlineHere() []string {
 	r.mu.Lock()
+	defer r.mu.Unlock()
 	var out []string
 	for id, l := range r.links {
 		if !l.Closed() {
 			out = append(out, id)
 		}
 	}
-	r.mu.Unlock()
+	return out
+}
+
+// Online lists the machines with a live link, sorted.
+func (r *Registry) Online() []string {
+	out := r.OnlineHere()
 	if r.cluster != nil {
 		for _, id := range r.cluster.remoteOnline() {
 			if !slices.Contains(out, id) {

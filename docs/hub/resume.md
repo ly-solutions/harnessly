@@ -24,7 +24,10 @@ nothing is cut.
 
 Every 15 seconds the uploader looks for stable transcripts, including chats
 that predate the switch. It processes up to four per pass, foreground first.
-The revision includes file size and modification time. After a write the source
+The transcript revision includes file size and modification time. The uploader
+also tracks a digest of the title locally. A rename alone refreshes the sealed
+bundle and keeps its operation ID, so a retry on a machine that has already
+opened this transcript returns the same chat. After a write the source
 reads back the current blob, checks its SHA-256, decrypts, decompresses and
 validates the portable bundle. It rechecks verified snapshots daily. Missing
 revisions are rebuilt. A failed store read or write is retried after a minute.

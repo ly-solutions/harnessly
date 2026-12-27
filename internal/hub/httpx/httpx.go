@@ -255,20 +255,6 @@ func contains(prefixes []netip.Prefix, a netip.Addr) bool {
 	return false
 }
 
-// TrustedForwardedProto says whether the request reached a trusted proxy over https.
-func TrustedForwardedProto(r *http.Request, trusted []netip.Prefix) string {
-	host, _, _ := net.SplitHostPort(r.RemoteAddr)
-	if a, err := netip.ParseAddr(host); err == nil && contains(trusted, a.Unmap()) {
-		if p := r.Header.Get("X-Forwarded-Proto"); p == "https" || p == "http" {
-			return p
-		}
-	}
-	if r.TLS != nil {
-		return "https"
-	}
-	return "http"
-}
-
 // Time formats a time the way the hub API sends times: RFC 3339 in UTC.
 func Time(t time.Time) string { return t.UTC().Format(time.RFC3339) }
 

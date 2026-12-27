@@ -59,7 +59,6 @@ import { opensOutside, openOutside } from '@/next/features/chat/pane-sites';
 import { useSubagents } from '@/next/bindings/subagents';
 import { AutomationPane, syncAutomationIntents } from '@/next/bindings/automation-chat';
 import { setPaneOpen } from '@/next/bindings/pane-open';
-import { usePaneOpenBeside } from '@/next/bindings/pane-beside';
 import LazyFileEditor from '@/next/features/pane/editor/lazy';
 import { useFileLook } from '@/next/features/pane/use-file-changes';
 import {
@@ -82,10 +81,13 @@ import { onSideAsk } from '@/next/stores/side-ask';
 import Icon from '@/next/ui/icon';
 import LazyView from '@/next/ui/lazy-view';
 import { CLIENT_ID } from '@/next/bindings/agent-terminal';
+import { openPaneShell, restorePaneShells } from '@/next/bindings/pane-shell';
+import type { ChatTerminal } from '@/next/features/chat/types';
+import { useOffline } from '@/next/offline/net';
 import { pageText } from '@/next/bindings/outcome';
-import { closeTerminal, loadOpenTarget, loadTasks, loadTerminals, openTerminal } from '@/next/commands/pages';
+import { closeTerminal, loadOpenTarget, loadTasks } from '@/next/commands/pages';
 import { machineApi, runtimeSocket } from '@/next/core/net/machine';
-import { useLinkRestored } from '@/next/stores/connection';
+import { useConnection, useLinkRestored } from '@/next/stores/connection';
 import { nativeShell } from '@/next/lib/native/native';
 import {
   BROWSER_LOCATION_VIEW,
@@ -128,6 +130,7 @@ import { claimedBySpace } from '@/next/features/pane/space-claim';
 import { objectPlaceOf } from '@/next/features/pane/doc-link';
 import {
   liftedTitle,
+  endsHidden,
   requestOf,
   requestsOf,
   type IPaneIntent,
@@ -152,6 +155,7 @@ import {
 } from '@/next/stores/pane-state';
 import { conversationsStore, convsLoadedStore } from '@/next/stores/conversations';
 import { useAppsDebug } from '@/next/features/app-views/debug-mode';
+import { OPEN_PANE_TAB_EVENT, type IPaneTabRequest } from '@/next/legacy/handed';
 
 // The views a tab shows come in their own chunk the first time that tab opens, not with the page (a shell is xterm).
 const later =
@@ -673,7 +677,9 @@ interface IPaneBodyProps {
   maxed: boolean;
   onToggleMax: () => void;
   onClose: () => void;
-  revealAgentTerminal: (() => void) | null;
+  terminal: ChatTerminal | null;
+  newShell: () => void;
+  shellsOnline: boolean;
   side: ReturnType<typeof useSideChat>;
   /** The side chat opens over the window until it is docked; docked, it is a tab here. */
   sideDocked: boolean;
@@ -702,7 +708,6 @@ const PaneBody = (props: IPaneBodyProps) => {
   const sideKey = useKeyHint('global.sideChat');
   const { conv, machineName, setTabs, active, setActive, edits, guard } = props;
   const tabs = props.besideDesign ? props.tabs.filter((x) => x.kind !== 'designly') : props.tabs;
-  const [opening, setOpening] = useState(false);
   const subagents = useSubagents(conv.id);
   const running =
     subagents.filter((x) => x.status === 'running').length +
@@ -797,14 +802,16 @@ const PaneBody = (props: IPaneBodyProps) => {
       hint: t('next.pane.planHint'),
     },
     { id: 'files', group: 'chat', icon: 'files', name: t('next.pane.files'), hint: t('next.pane.filesHint') },
-    ...(props.revealAgentTerminal
+    ...(props.terminal
       ? [
           {
             id: 'terminal',
             group: 'vm',
             icon: 'square-terminal',
-            name: t('next.pane.agentTerminal'),
-            hint: t('next.pane.agentTerminalHint'),
+            name: t(props.terminal.kind === 'project' ? 'next.term.project' : 'next.pane.agentTerminal'),
+            hint: t(
+              props.terminal.kind === 'project' ? 'next.term.projectHint' : 'next.pane.agentTerminalHint',
+            ),
             kbd: '⌃`',
           },
         ]
@@ -917,7 +924,7 @@ const PaneBody = (props: IPaneBodyProps) => {
       return;
     }
     if (id === 'terminal') {
-      props.revealAgentTerminal?.();
+      props.terminal?.open();
       return;
     }
     if (id === 'designly') {
@@ -959,20 +966,7 @@ const PaneBody = (props: IPaneBodyProps) => {
       else add({ id: nextId(), kind: 'browser', hist: [], hi: -1 });
       return;
     }
-    if (id !== 'shell' || opening) return;
-    setOpening(true);
-    void openTerminal(conv.machineId, conv.id).then((res) => {
-      setOpening(false);
-      if ('ok' in res) {
-        add({ id: nextId(), kind: 'shell', terminal: res.value.id });
-        return;
-      }
-      const limit = res.r === 'refused' && res.code === 'conflict';
-      toast(limit ? t('next.pane.shellLimit') : t('next.pane.shellFailed'), {
-        tone: 'error',
-        description: limit ? undefined : pageText(res),
-      });
-    });
+    if (id === 'shell') props.newShell();
   };
 
   const removeTab = (id: string) => {
@@ -1290,7 +1284,10 @@ const PaneBody = (props: IPaneBodyProps) => {
           tools={fileTools()}
         />
       )}
-      {tab?.kind === 'shell' && (
+      {tab?.kind === 'shell' && !props.shellsOnline && (
+        <div role="status">{t(shells ? 'next.failure.network' : 'next.pane.shellFailed')}</div>
+      )}
+      {tab?.kind === 'shell' && props.shellsOnline && (
         <ShellView
           key={tab.id}
           url={machineApi(conv.machineId).ws(
@@ -1365,7 +1362,7 @@ const PRUNE_MS = 2000;
 export const useRightPane = (
   conv: Conversation | null,
   machineName: string,
-  revealAgentTerminal: (() => void) | null,
+  terminal: ChatTerminal | null,
   strip: ReactNode = null,
   /** The pane stands beside an open design, not a chat. */
   besideDesign = false,
@@ -1385,20 +1382,13 @@ export const useRightPane = (
   // The chat's pane is read as the chat is: the first frame of another chat already draws its own pane.
   const paneKey = paneKeyOf(convId, view);
   const state = useShownChatPane(paneKey);
-  // Beside a design the pane opens at its side, never over it: the chat's own «wide» is for the chat's page (a pane
-  // widened there must not cover the design opened from it). Widened here, it stays so only while the design is open.
-  const [wideBeside, setWideBeside] = useState(false);
-  const maxed = besideDesign ? wideBeside : state.maxed;
+  // The key already isolates each design from its chat. Read visibility and size alongside its tabs,
+  // so switching views neither resets an open design pane nor carries a maximised pane into another chat.
+  const { open, maxed } = state;
   const setState = (change: (pane: IChatPane) => IChatPane) => {
     if (paneKey) chatPanes.update(paneKey, machineId, change);
   };
-  // Beside a design the pane is out only once it is opened there (pane-beside).
-  const [open, setOpen] = usePaneOpenBeside(
-    state.open,
-    (next) => setState((s) => (s.open === next ? s : { ...s, open: next })),
-    besideDesign,
-    paneKey,
-  );
+  const setOpen = (next: boolean) => setState((s) => (s.open === next ? s : { ...s, open: next }));
   // The chat on screen now, for what answers after the person went to another one.
   const shownConv = useRef(convId);
   useEffect(() => {
@@ -1499,10 +1489,7 @@ export const useRightPane = (
   };
 
   const setTabs = (change: (list: TTab[]) => TTab[]) => setState((s) => ({ ...s, tabs: change(s.tabs) }));
-  const setMaxed = (next: boolean) => {
-    if (besideDesign) setWideBeside(next);
-    else setState((s) => (s.maxed === next ? s : { ...s, maxed: next }));
-  };
+  const setMaxed = (next: boolean) => setState((s) => (s.maxed === next ? s : { ...s, maxed: next }));
   const setActive = (id: string) =>
     setState((s) => ({ ...s, active: id, unread: s.unread.filter((x) => x !== id) }));
 
@@ -1530,41 +1517,20 @@ export const useRightPane = (
 
   // The shells that did not come are asked again with a button on the toast, and by themselves when the link returns.
   const [terminalsAttempt, setTerminalsAttempt] = useState(0);
-  const linkBack = useLinkRestored(conv?.machineId ?? null);
+  const linkBack = useLinkRestored(machineId);
+  const connection = useConnection(machineId);
+  const offline = useOffline();
+  const shellsOnline =
+    !!machineId && hasFeature(machineId, 'terminal') && !offline && connection?.k === 'live';
   useEffect(() => {
-    if (!open || !conv || !hasFeature(conv.machineId, 'terminal')) return;
+    if (!open || !conv || !shellsOnline) return;
     const asked = `${paneKey ?? conv.id}|${terminalsAttempt}|${linkBack}`;
     if (restored.current === asked) return;
     restored.current = asked;
-    const forConv = paneKey ?? conv.id;
-    const ours = new Set(chatPaneOf(forConv).tabs.flatMap((x) => (x.kind === 'shell' ? [x.terminal] : [])));
-    void loadTerminals(conv.machineId, conv.id).then((res) => {
-      if (!('ok' in res)) {
-        toast(t('next.load.terminals'), {
-          tone: 'error',
-          description: pageText(res),
-          action: { label: t('next.load.retry'), onClick: () => setTerminalsAttempt((n) => n + 1) },
-        });
-        return;
-      }
-      const live = new Set(res.value.map((x) => x.id));
-      chatPanes.update(forConv, conv.machineId, (s) => {
-        // A kept shell tab whose shell the machine ended (a restart, a timeout) goes; a shell opened since the question
-        // went out stays.
-        const dead = s.tabs.filter(
-          (x) => x.kind === 'shell' && ours.has(x.terminal) && !live.has(x.terminal),
-        );
-        const known = new Set(s.tabs.flatMap((x) => (x.kind === 'shell' ? [x.terminal] : [])));
-        const back: TTab[] = res.value
-          .filter((x) => !known.has(x.id))
-          .map((x) => ({ id: nextId(), kind: 'shell', terminal: x.id }));
-        if (back.length === 0 && dead.length === 0) return s;
-        const tabs = [...back, ...s.tabs.filter((x) => !dead.includes(x))];
-        const active = dead.some((x) => x.id === s.active) ? (tabs[0]?.id ?? '') : s.active;
-        return { ...s, tabs, active, unread: s.unread.filter((id) => tabs.some((x) => x.id === id)) };
-      });
+    void restorePaneShells(conv.machineId, conv.id, paneKey ?? conv.id, () => {
+      setTerminalsAttempt((n) => n + 1);
     });
-  }, [open, conv, paneKey, terminalsAttempt, linkBack]);
+  }, [open, conv, paneKey, terminalsAttempt, linkBack, shellsOnline]);
 
   useEffect(() => {
     if (!open) return;
@@ -1738,8 +1704,10 @@ export const useRightPane = (
           const id = legacy.show(effect.kind, effect.target, effect.background);
           if (id && !effect.background) front = id;
         }
-      } else if (effect?.k === 'terminal') revealAgentTerminal?.();
-      else if (effect?.k === 'side' && !still) {
+      } else if (effect?.k === 'terminal') {
+        // A replayed intent may reveal the agent, but must never start a shell.
+        if (terminal?.kind === 'agent') terminal.open();
+      } else if (effect?.k === 'side' && !still) {
         if (docked) dockSide();
         else openFloat();
       }
@@ -1789,6 +1757,7 @@ export const useRightPane = (
     markIntents(intents);
     const { asked, quiet } = requestsOf(intents, besideDesign && !open);
     applyRequests([...quiet, ...asked], false, new Set(quiet), true);
+    if (endsHidden(intents)) setOpen(false);
   };
   // The designs the chat's agent works on: with the person's words asking to edit one, it opens full screen.
   const [works, setWorks] = useState<{ conv: string | null; works: readonly IDesignWork[] }>(NO_WORKS);
@@ -1851,6 +1820,22 @@ export const useRightPane = (
     applyRequests([{ k: 'browser', target: address, reload: false }], true),
   );
   useEffect(() => onOpenAddressTab(showAddress), []);
+
+  // A plain click on a document, a task or a merge request inside an old tool's content (lib/hl-pane-link.ts): taken
+  // here, else the link opens a tab of the browser.
+  const showLinked = useEffectEvent((event: Event) => {
+    const { kind, target = null } = (event as CustomEvent<IPaneTabRequest>).detail;
+    if (!conv) return;
+    if (kind === 'browser') applyRequests([{ k: 'browser', target, reload: false }], true);
+    else if (legacy.on && (kind === 'artifacts' || kind === 'gitlab' || kind === 'task'))
+      applyRequests([{ k: 'legacy', kind, target, reload: false }], true);
+    else return;
+    event.preventDefault();
+  });
+  useEffect(() => {
+    window.addEventListener(OPEN_PANE_TAB_EVENT, showLinked);
+    return () => window.removeEventListener(OPEN_PANE_TAB_EVENT, showLinked);
+  }, []);
 
   // A sent note's chip opens its design in the pane's Designly tab; the viewer turns to the note's page itself.
   const showNotePage = useEffectEvent((design: string) => {
@@ -2063,12 +2048,16 @@ export const useRightPane = (
   useEffect(() => onOpenAttached(showAttached), []);
 
   // On the phone the pane is a sheet over the chat: the agent's terminal opens under the chat, so the sheet goes.
-  const revealTerminalOver =
-    revealAgentTerminal &&
-    (() => {
-      if (phone) setOpen(false);
-      revealAgentTerminal();
-    });
+  const terminalOver =
+    terminal?.kind === 'agent' && (phone || maxed)
+      ? {
+          ...terminal,
+          open: () => {
+            setOpen(false);
+            terminal.open();
+          },
+        }
+      : terminal;
   const header = conv ? { open, onToggle: () => (open ? setOpen(false) : show()) } : null;
   const drawer = conv && (
     <PaneDrawer
@@ -2100,7 +2089,9 @@ export const useRightPane = (
         maxed={maxed}
         onToggleMax={() => setMaxed(!maxed)}
         onClose={() => setOpen(false)}
-        revealAgentTerminal={revealTerminalOver}
+        terminal={terminalOver}
+        newShell={() => void openPaneShell(conv.machineId, conv.id, 'new', paneKey ?? conv.id)}
+        shellsOnline={shellsOnline}
         side={side}
         sideDocked={docked}
         onFloatSide={floatSide}

@@ -26,6 +26,7 @@ func TestMain(m *testing.M) {
 	}
 	// The tests hold the permissions as they are when on; the ones of the switch turn them off (permissions_test.go).
 	SetPermissions(true)
+	os.Setenv("RUNTIME_LOCALE", "ru")
 	os.Exit(m.Run())
 }
 

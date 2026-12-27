@@ -109,7 +109,7 @@ func newFixture(t *testing.T) *fixture {
 		}
 	}
 	write(filepath.Join(f.launchers, "go"), "#!/bin/sh\n# Installed by harnessly ("+Marker+")\nexit 99\n")
-	write(filepath.Join(f.real, "go"), "#!/bin/sh\necho \"dir=$PWD args=$* slot=$HARNESSLY_HEAVY_SLOT procs=$GOMAXPROCS flags=$GOFLAGS path=$PATH\"\nexit ${FAKE_EXIT:-0}\n")
+	write(filepath.Join(f.real, "go"), "#!/bin/sh\necho \"dir=$PWD args=$* slot=$HARNESSLY_HEAVY_SLOT procs=$GOMAXPROCS flags=$GOFLAGS mem=$GOMEMLIMIT path=$PATH\"\nexit ${FAKE_EXIT:-0}\n")
 	f.env = map[string]string{
 		"PATH":                 f.launchers + ":" + f.real,
 		"HARNESSLY_HEAVY_DIR":  f.slots,
@@ -131,6 +131,7 @@ func (f *fixture) run(args ...string) int {
 			return out
 		},
 		Stdout: &f.stdout, Stderr: &f.stderr, CPUs: 4, Poll: 20 * time.Millisecond,
+		MemoryMax: func() int64 { return 25 << 30 },
 		Exec: func(path string, argv, env []string) error {
 			f.execd = append([]string{path}, argv...)
 			return nil
@@ -180,7 +181,7 @@ func TestAHeavyCallTakesASlotAndRunsGently(t *testing.T) {
 		t.Fatalf("exit %d: %s", code, f.stderr.String())
 	}
 	out := f.stdout.String()
-	for _, want := range []string{"args=test ./x", "slot=1", "procs=2", "flags=-p=2", "path=" + f.real + "\n"} {
+	for _, want := range []string{"args=test ./x", "slot=1", "procs=2", "flags=-p=2", "mem=2048MiB", "path=" + f.real + "\n"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the tool saw %q, want %q in it", out, want)
 		}
@@ -197,6 +198,81 @@ func TestAHeavyCallTakesASlotAndRunsGently(t *testing.T) {
 	}
 }
 
+func TestGoMemoryUsesTheProfileShareAndPreservesOverrides(t *testing.T) {
+	for _, tc := range []struct {
+		capBytes int64
+		slots    int
+		want     string
+	}{
+		{0, 2, ""},
+		{25 << 30, 2, "1280MiB"},
+		{25 << 30, 4, "640MiB"},
+		{4 << 30, 2, "384MiB"},
+		{512 << 20, 2, "128MiB"},
+		{128 << 30, 1, "2048MiB"},
+	} {
+		e := Env{MemoryMax: func() int64 { return tc.capBytes }}
+		for slot := 1; slot <= tc.slots; slot++ {
+			got := e.childEnv(nil, "go", slot, tc.slots)
+			if v := getEnv(got, "GOMEMLIMIT"); v != tc.want {
+				t.Errorf("cap %d, slot %d of %d: got %q, want %q", tc.capBytes, slot, tc.slots, v, tc.want)
+			}
+		}
+	}
+	// Explicit settings and other tools should not even read the cgroup.
+	e := Env{MemoryMax: func() int64 {
+		t.Fatal("unexpected memory lookup")
+		return 0
+	}}
+	for _, v := range []string{"off", "768MiB", "3GiB", ""} {
+		got := e.childEnv([]string{"GOMEMLIMIT=" + v}, "go", 1, 2)
+		if getEnv(got, "GOMEMLIMIT") != v {
+			t.Errorf("GOMEMLIMIT=%q was replaced", v)
+		}
+	}
+	if got := getEnv(e.childEnv(nil, "vitest", 1, 2), "GOMEMLIMIT"); got != "" {
+		t.Errorf("vitest got GOMEMLIMIT=%s", got)
+	}
+}
+
+func TestCgroupMemoryMaxFollowsTheProfile(t *testing.T) {
+	root := t.TempDir()
+	self := filepath.Join(root, "self")
+	parent := filepath.Join(root, "profile")
+	child := filepath.Join(parent, "job")
+	if err := os.MkdirAll(child, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write := func(name, value string) {
+		t.Helper()
+		if err := os.WriteFile(name, []byte(value+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(self, "8:cpu:/other\n0::/profile/job")
+	write(filepath.Join(root, "memory.max"), "max")
+	for _, tc := range []struct {
+		parent, child string
+		want          int64
+	}{
+		{"max", "max", 0},
+		{"max", "invalid", 0},
+		{"26843545600", "max", 25 << 30},
+		{"26843545600", "34359738368", 25 << 30},
+		{"26843545600", "4294967296", 4 << 30},
+	} {
+		write(filepath.Join(parent, "memory.max"), tc.parent)
+		write(filepath.Join(child, "memory.max"), tc.child)
+		if got := cgroupMemoryMax(self, root); got != tc.want {
+			t.Errorf("%s/%s: got %d, want %d", tc.parent, tc.child, got, tc.want)
+		}
+	}
+	write(self, "8:memory:/profile/job")
+	if cgroupMemoryMax(self, root) != 0 || cgroupMemoryMax(filepath.Join(root, "missing"), root) != 0 {
+		t.Fatal("no v2 membership should mean no automatic limit")
+	}
+}
+
 func TestTheToolsExitCodeComesBack(t *testing.T) {
 	f := newFixture(t)
 	f.env["FAKE_EXIT"] = "3"
@@ -208,9 +284,10 @@ func TestTheToolsExitCodeComesBack(t *testing.T) {
 func TestTheCallersOwnParallelismStays(t *testing.T) {
 	f := newFixture(t)
 	f.env["GOFLAGS"] = "-mod=mod -p=1"
+	f.env["GOMEMLIMIT"] = "1250MiB"
 	f.run("go", "build", "./...")
-	if !strings.Contains(f.stdout.String(), "flags=-mod=mod -p=1 ") {
-		t.Errorf("GOFLAGS rewritten: %s", f.stdout.String())
+	if !strings.Contains(f.stdout.String(), "flags=-mod=mod -p=1 mem=1250MiB ") {
+		t.Errorf("caller settings rewritten: %s", f.stdout.String())
 	}
 }
 
@@ -262,7 +339,7 @@ func TestTheSecondSlotIsUsedOnABiggerMachine(t *testing.T) {
 	lock := f.holdSlot(t, 1)
 	defer lock.Close()
 	f.env["HARNESSLY_HEAVY_SLOTS"] = "2"
-	if code := f.run("go", "test", "./..."); code != 0 || !strings.Contains(f.stdout.String(), "slot=2") {
+	if code := f.run("go", "test", "./..."); code != 0 || !strings.Contains(f.stdout.String(), "slot=2") || !strings.Contains(f.stdout.String(), "mem=1280MiB") {
 		t.Fatalf("exit %d, output %q", code, f.stdout.String())
 	}
 }

@@ -161,8 +161,3 @@ button.hx-vacts__row:hover {
     transform: translateY(4px);
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .hx-vacts__row {
-    animation: none;
-  }
-}

@@ -235,23 +235,6 @@ export const tilesOf = (v: TeamsView, lead: boolean): Tiles => {
   };
 };
 
-/** «Руководитель — Аня · работает в тенантах Продукт и Платформа», as far as the hub knows it. */
-export const teamLead = (b: TeamBlock): string => {
-  const tenants = b.extras?.tenants ?? [];
-  const where =
-    tenants.length === 0
-      ? null
-      : tenants.length === 1
-        ? `работает в тенанте ${tenants[0]!.name}`
-        : `работает в тенантах ${tenants
-            .slice(0, -1)
-            .map((t) => t.name)
-            .join(', ')} и ${tenants[tenants.length - 1]!.name}`;
-  return [b.leadName ? `Руководитель — ${b.leadName}` : 'Руководителя нет', where]
-    .filter(Boolean)
-    .join(' · ');
-};
-
 // ───────────────────────── the limit slider ─────────────────────────
 
 export const PERSON_STEPS = [5_000, 10_000, 15_000, 20_000, 30_000, 50_000, 80_000];
@@ -364,41 +347,13 @@ export interface Budget {
 }
 
 export const budgetOf = (b: TeamBlock): Budget => {
-  const x = b.extras;
-  const free =
-    x?.tenantLimitRub != null && x.tenantSpentRub != null
-      ? Math.max(0, x.tenantLimitRub - x.tenantSpentRub)
-      : null;
   return {
     value: b.limitRub === null ? 'без лимита' : kRub(b.limitRub),
-    hint: `Потрачено ${kRub(b.spentRub)}${free === null ? '' : ` · у тенанта свободно ещё ${kRub(free)}`}`,
+    hint: `Потрачено ${kRub(b.spentRub)}`,
     w: b.limitRub ? Math.min(1, b.spentRub / b.limitRub) : 0,
     warn: !!b.limitRub && b.spentRub / b.limitRub > 0.85,
   };
 };
-
-const machinesWord = (n: number) => `${n} ${plural(n, 'машина', 'машины', 'машин')}`;
-
-export const machinesHint = (b: TeamBlock): string => {
-  const x = b.extras;
-  if (!x || x.machinesNow == null) return 'Сколько машин может быть у каждого человека команды';
-  return `Сейчас у команды ${machinesWord(x.machinesNow)}${x.machinesFree != null ? ` · у тенанта свободно ${x.machinesFree}` : ''}`;
-};
-
-export const personMeta = (p: Person, now: number): string => {
-  const seen = seenOf(p, now);
-  if (p.invited) return 'приглашение отправлено';
-  return `${p.machines == null ? 'машин —' : machinesWord(p.machines)} · ${seen.text}`;
-};
-
-export const envSummary = (b: TeamBlock): string => {
-  const e = b.extras?.env;
-  if (!e) return 'Скиллы, MCP, репозитории и документы — из организации, тенанта и команды';
-  return `Скиллы: ${e.skills} · MCP: ${e.mcp} · репы: ${e.repos} · доки: ${e.docs} — из организации, тенанта и команды`;
-};
-
-export const secretsText = (n: number | null | undefined): string =>
-  n == null ? '—' : `${n} ${plural(n, 'секрет', 'секрета', 'секретов')}`;
 
 // ───────────────────────── optimistic patches ─────────────────────────
 
@@ -538,11 +493,6 @@ export const patchNewTeam = (v: TeamsView, name: string, parentTeamId?: string |
   const teams = at < 0 ? [...v.teams, block] : [...v.teams.slice(0, at), block, ...v.teams.slice(at)];
   return settle({ ...v, teams });
 };
-
-export const patchMachines = (v: TeamsView, teamId: string, n: number): TeamsView => ({
-  ...v,
-  teams: v.teams.map((t) => (t.id === teamId ? { ...t, extras: { ...t.extras, machinesPerPerson: n } } : t)),
-});
 
 export const patchRename = (v: TeamsView, teamId: string, name: string): TeamsView => ({
   ...v,

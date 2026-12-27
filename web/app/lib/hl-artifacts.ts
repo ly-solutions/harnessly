@@ -193,9 +193,6 @@ export const collectPeerMessages = (entries: ITimelineEntry[]): IPeerMessage[] =
     })
     .reverse();
 
-export const countArtifacts = (entries: ITimelineEntry[]) =>
-  collectArtifacts(entries).filter((link) => link.group !== 'other' && link.group !== 'mr').length;
-
 const ABSOLUTE_PATH = /(?:^|[\s'"=(])(\/(?:[\w.@+-]+\/)*[\w.@+-]+)/g;
 
 const HIDDEN_WORK_PATH = /^\/(proc|sys|dev|tmp\/claude-[^/]+\/[^/]+\/tasks)\b/;
@@ -226,55 +223,6 @@ export const collectWorkPaths = (entries: readonly ITimelineEntry[], cwd: string
   if (cwd) paths.add(cwd);
   addWorkPaths(paths, entries);
   return workPathList(paths);
-};
-
-export interface ITouchedFile {
-  path: string;
-  action: 'created' | 'edited';
-  timestamp: number;
-  count: number;
-}
-
-/** Files the agent wrote or edited through its tools, newest first. */
-export const collectTouchedFiles = (entries: readonly ITimelineEntry[]): ITouchedFile[] => {
-  const files = new Map<string, ITouchedFile>();
-  const add = (path: string, action: ITouchedFile['action'], timestamp: number) => {
-    if (!path) return;
-    const existing = files.get(path);
-    files.set(path, {
-      path,
-      action: existing?.action === 'created' ? 'created' : action,
-      timestamp: Math.max(timestamp, existing?.timestamp ?? 0),
-      count: (existing?.count ?? 0) + 1,
-    });
-  };
-  for (const entry of entries) {
-    if (
-      entry.type === 'tool-call' &&
-      entry.filePath &&
-      ['Write', 'Edit', 'MultiEdit', 'NotebookEdit'].includes(entry.toolName)
-    ) {
-      add(
-        entry.filePath,
-        entry.toolName === 'Write' || /^Create /.test(entry.summary) ? 'created' : 'edited',
-        entry.timestamp,
-      );
-    } else if (entry.type === 'patch-apply') {
-      for (const file of entry.files)
-        add(
-          file.path,
-          file.status === 'add' || file.status === 'added' ? 'created' : 'edited',
-          entry.timestamp,
-        );
-    }
-  }
-  return [...files.values()].sort((a, b) => b.timestamp - a.timestamp);
-};
-
-/** Folds the files the entries wrote or edited into `edited`, keeping the time of the latest write of each. */
-export const addEditedPaths = (edited: Map<string, number>, entries: readonly ITimelineEntry[]) => {
-  for (const file of collectTouchedFiles(entries))
-    edited.set(file.path, Math.max(file.timestamp, edited.get(file.path) ?? 0));
 };
 
 export type TFileKind = 'image' | 'video' | 'markdown' | 'html' | 'pdf' | 'text';

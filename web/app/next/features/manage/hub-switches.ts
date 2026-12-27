@@ -30,11 +30,6 @@ export const loadHubSwitches = (hubUrl: string | null): Promise<IHubSwitches> =>
   return pending;
 };
 
-/** Forget the answer (tests, and a person who signed in again). */
-export const resetHubSwitches = (): void => {
-  pending = null;
-};
-
 const KEPT = 'hub-switches';
 const readSwitches = (v: unknown): IHubSwitches => {
   const body = (v ?? {}) as Partial<IHubSwitches>;

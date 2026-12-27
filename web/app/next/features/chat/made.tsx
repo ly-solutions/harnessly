@@ -36,6 +36,7 @@ import { isOutsideClick } from '@/next/features/chat/ref-chip';
 import type { TTracker } from '@/next/features/chat/tracker-mark';
 import type { IOutputsContext } from '@/next/features/chat/outputs';
 import { viaOf } from '@/next/features/chat/delegation';
+import { writeClipboard } from '@/next/core/clipboard';
 
 const TrackerMark = lazy(() => import('@/next/features/chat/tracker-mark'));
 // The share window (Sinopia's access dialog) is loaded on «Поделиться» only, as link-card.tsx does.
@@ -317,7 +318,7 @@ interface IMadeLinkProps {
 }
 
 const copyText = (text: string, done: string) =>
-  void navigator.clipboard.writeText(text).then(
+  void writeClipboard(text).then(
     () => toast(done),
     () => toast(t('next.shellData.noClipboard'), { tone: 'error' }),
   );

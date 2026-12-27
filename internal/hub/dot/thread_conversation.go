@@ -101,8 +101,8 @@ func (s *Service) openThreadConversation(ctx context.Context, owner string, thre
 		var remote *hubproto.Error
 		if errors.Is(err, httpx.ErrMachineOffline) || (errors.As(err, &remote) &&
 			(remote.Code == hubproto.CodePolicyDenied || remote.Code == hubproto.CodeUnsupported || remote.Code == hubproto.CodeInvalid || remote.Code == hubproto.CodeNoLogin)) {
-			_, _ = s.d.DB.Exec(context.WithoutCancel(ctx), `DELETE FROM dot_thread_chats
-				WHERE user_id=? AND thread_id=? AND launch_key=? AND conversation_id=''`, owner, thread.ID, chat.launchKey)
+			s.noted(s.d.DB.Exec(context.WithoutCancel(ctx), `DELETE FROM dot_thread_chats
+				WHERE user_id=? AND thread_id=? AND launch_key=? AND conversation_id=''`, owner, thread.ID, chat.launchKey))
 		}
 		return threadConversation{}, err
 	}

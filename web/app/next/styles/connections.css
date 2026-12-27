@@ -477,30 +477,6 @@ html[data-theme='dark'] .hx-conn-glyph[data-mcp='posthog'] {
 }
 
 /* Its tools */
-.hx-mcp-tools__toggle {
-  display: inline-flex;
-  align-items: center;
-  align-self: flex-start;
-  gap: 4px;
-  margin-top: 2px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--hx-fg-3);
-  font: inherit;
-  font-size: var(--hx-text-xs);
-  cursor: pointer;
-  transition: color var(--hx-dur-xs) ease;
-}
-.hx-mcp-tools__toggle:hover {
-  color: var(--hx-fg-1);
-}
-.hx-mcp-tools__chev {
-  transition: transform 240ms var(--hx-ease-out);
-}
-.hx-mcp-tools__toggle[aria-expanded='true'] .hx-mcp-tools__chev {
-  transform: rotate(180deg);
-}
 .hx-mcp-tools__list {
   display: grid;
   gap: 8px;
@@ -548,11 +524,6 @@ html[data-theme='dark'] .hx-conn-glyph[data-mcp='posthog'] {
   color: var(--hx-fg-3);
   font-size: var(--hx-text-xs);
 }
-.hx-mcp-env__links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 16px;
-}
 
 /* A token: the header it goes in, and the token */
 .hx-mcp-head {
@@ -564,13 +535,6 @@ html[data-theme='dark'] .hx-conn-glyph[data-mcp='posthog'] {
 @media (max-width: 600px) {
   .hx-mcp-head {
     grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .hx-mcp-tools__chev {
-    animation: none;
-    transition: none;
   }
 }
 
@@ -642,38 +606,10 @@ html[data-theme='dark'] .hx-conn-glyph[data-mcp='posthog'] {
 }
 
 /* «Может быть триггером» and the form of a trigger on an MCP connection's page. */
-.hx-trg__chips {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 10px;
-}
 
 .hx-trg__lead {
   color: var(--hx-fg-2);
   font-size: var(--hx-text-sm);
-}
-
-.hx-trg__chip {
-  padding: 3px 10px;
-  border: 1px solid var(--hx-border);
-  border-radius: 999px;
-  background: none;
-  color: var(--hx-fg-1);
-  font: inherit;
-  font-size: var(--hx-text-sm);
-  cursor: pointer;
-}
-
-.hx-trg__chip:hover,
-.hx-trg__chip[aria-pressed='true'] {
-  background: var(--hx-bg-hover);
-}
-
-.hx-trg__chip:focus-visible {
-  outline: 2px solid var(--hx-focus);
-  outline-offset: 1px;
 }
 
 .hx-trg__form {

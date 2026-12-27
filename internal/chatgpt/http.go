@@ -10,11 +10,40 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/ly-solutions/harnessly/internal/sameorigin"
+	"github.com/ly-solutions/harnessly/internal/viewonly"
 )
 
 // Guard lets a request through or answers it itself: the runtime lets only the person's own page in (a page session,
 // same origin), never an agent's cli-token.
 type Guard func(w http.ResponseWriter, r *http.Request) bool
+
+// PageGuard is shared by the chat list, edits and both event streams. A named
+// machine's personal integration belongs to its owner. Local password login
+// signs the subject "user"; hub sessions name the person in the signed subject.
+func PageGuard(owner string, sessionOK func(*http.Request) bool, claims func(*http.Request) map[string]any) Guard {
+	owner = strings.TrimSpace(owner)
+	return func(w http.ResponseWriter, r *http.Request) bool {
+		if sameorigin.Refuse(w, r) {
+			return false
+		}
+		if !sessionOK(r) {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Unauthorized"})
+			return false
+		}
+		var signed map[string]any
+		if claims != nil {
+			signed = claims(r)
+		}
+		sub, _ := signed["sub"].(string)
+		if signed["level"] == viewonly.Level || owner != "" && sub != "user" && !strings.EqualFold(owner, strings.TrimSpace(sub)) {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "Forbidden"})
+			return false
+		}
+		return true
+	}
+}
 
 const (
 	smallBodyMax = 64 << 10
@@ -78,6 +107,8 @@ func (s *Service) route(w http.ResponseWriter, r *http.Request, p []string) {
 		answer(w, map[string]any{"models": ms}, err)
 	case len(p) == 1 && p[0] == "chats" && m == http.MethodGet:
 		writeJSON(w, http.StatusOK, map[string]any{"chats": s.Chats()})
+	case len(p) == 2 && p[0] == "chats" && p[1] == "events" && m == http.MethodGet:
+		s.serveChanges(w, r)
 	case len(p) == 1 && p[0] == "chats" && m == http.MethodPost:
 		var in struct {
 			Model  string `json:"model"`
@@ -108,7 +139,8 @@ func (s *Service) routeChat(w http.ResponseWriter, r *http.Request, id string, p
 		if !readJSON(w, r, smallBodyMax, &in) {
 			return
 		}
-		answer(w, map[string]bool{"ok": true}, s.Rename(id, in.Title))
+		result, err := s.rename(id, in.Title)
+		answer(w, result, err)
 	case len(p) == 0 && m == http.MethodDelete:
 		answer(w, map[string]bool{"ok": true}, s.Delete(id))
 	case len(p) == 1 && p[0] == "messages" && m == http.MethodPost:
@@ -170,6 +202,38 @@ func (s *Service) routeChat(w http.ResponseWriter, r *http.Request, id string, p
 	}
 }
 
+func startEvents(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store, no-transform")
+	w.Header().Set("X-Accel-Buffering", "no")
+	w.WriteHeader(http.StatusOK)
+}
+
+// serveChanges invalidates the list, without carrying names or messages. Subscribe
+// before each notification so an edit racing the page's read is never missed.
+// The first event also covers changes during a disconnect.
+func (s *Service) serveChanges(w http.ResponseWriter, r *http.Request) {
+	startEvents(w)
+	rc := http.NewResponseController(w)
+	ticker := time.NewTicker(heartbeat)
+	defer ticker.Stop()
+	const changed = "event: changed\ndata: {}\n\n"
+	next, event := s.chats.changes(), changed
+	for {
+		if _, err := io.WriteString(w, event); err != nil || rc.Flush() != nil {
+			return
+		}
+		select {
+		case <-r.Context().Done():
+			return
+		case <-ticker.C:
+			event = ": ping\n\n"
+		case <-next:
+			next, event = s.chats.changes(), changed
+		}
+	}
+}
+
 // serveStream follows the answer being written as server-sent events: delta {text}, done {message}; a chat with no
 // answer running ends at once with idle.
 func (s *Service) serveStream(w http.ResponseWriter, r *http.Request, id string) {
@@ -177,10 +241,7 @@ func (s *Service) serveStream(w http.ResponseWriter, r *http.Request, id string)
 		answer(w, nil, err)
 		return
 	}
-	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store, no-transform")
-	w.Header().Set("X-Accel-Buffering", "no")
-	w.WriteHeader(http.StatusOK)
+	startEvents(w)
 	flusher, _ := w.(http.Flusher)
 	send := func(ev string, v any) bool {
 		raw, _ := json.Marshal(v)

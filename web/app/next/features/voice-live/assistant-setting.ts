@@ -73,11 +73,3 @@ export const setVoiceAssistant = async (machine: MachineId, on: boolean): Promis
   notify();
   return true;
 };
-
-/** For tests: forget what was read, or set a machine's value. */
-export const resetVoiceAssistant = (machine?: MachineId, on?: boolean) => {
-  values.clear();
-  loading.clear();
-  if (machine !== undefined && on !== undefined) values.set(machine, on);
-  notify();
-};

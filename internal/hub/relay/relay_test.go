@@ -3,6 +3,7 @@ package relay_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -536,7 +537,7 @@ func TestAgentErrorsBecomeTheContractsAnswers(t *testing.T) {
 		{"not found", hubtest.Fail(hubproto.CodeNotFound, "no such job"), 404, "not_found"},
 		{"invalid", hubtest.Fail(hubproto.CodeInvalid, "bad envelope"), 400, "invalid_request"},
 		{"failed", hubtest.Fail(hubproto.CodeFailed, "disk full"), 502, "machine_error"},
-		{"no code", hubtest.ErrUnexpected, 502, "machine_error"},
+		{"no code", errors.New("boom"), 502, "machine_error"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

@@ -96,18 +96,25 @@ func (a AppMCP) offered(ctx context.Context) []proxied {
 
 func (a AppMCP) list(ctx context.Context, app, version, server string) []RemoteTool {
 	key := app + "\x00" + version + "\x00" + server
-	if tools, ok := a.Cache.get(key); ok {
+	tools, entry, ok := a.Cache.get(key)
+	if ok {
 		return tools
 	}
 	tools, err := a.ListServer(ctx, app, server)
+	if ctx.Err() != nil {
+		return nil
+	}
 	if err != nil {
-		a.Cache.put(key, nil, false)
+		a.Cache.put(key, entry, nil, false)
 		if a.Failed != nil {
 			a.Failed(ctx, app, "tools/list "+server, err)
 		}
 		return nil
 	}
-	a.Cache.put(key, tools, true)
+	if !a.Cache.put(key, entry, tools, true) {
+		// The package or its access changed while discovery was running.
+		return nil
+	}
 	return tools
 }
 
@@ -176,6 +183,9 @@ func (a AppMCP) Call(ctx context.Context, name string, args *jsvalue.Object) *js
 	}
 	raw, err := a.CallServer(ctx, t.app, t.server, t.tool, in)
 	if err != nil {
+		// The next lookup must not keep advertising a tool rejected by a
+		// restarted server. Never retry this invocation here.
+		a.Cache.Forget(t.app)
 		if a.Failed != nil {
 			a.Failed(ctx, t.app, "tools/call "+t.server+"."+t.tool, err)
 		}
@@ -221,7 +231,7 @@ func ProxyToolName(app, server, tool string) string {
 // RemoteTools keeps the tool lists of apps' servers for a while: a list for 5 minutes, a failure for 30 seconds.
 type RemoteTools struct {
 	mu   sync.Mutex
-	kept map[string]remoteList
+	kept map[string]*remoteList
 	now  func() time.Time
 }
 
@@ -230,24 +240,29 @@ type remoteList struct {
 	until time.Time
 }
 
-func NewRemoteTools() *RemoteTools { return &RemoteTools{kept: map[string]remoteList{}, now: time.Now} }
+func NewRemoteTools() *RemoteTools {
+	return &RemoteTools{kept: map[string]*remoteList{}, now: time.Now}
+}
 
-func (c *RemoteTools) get(key string) ([]RemoteTool, bool) {
+// An in-flight lookup only owns the entry it started with. Forget removes
+// that entry even when no successful tools/list has completed yet.
+func (c *RemoteTools) get(key string) ([]RemoteTool, *remoteList, bool) {
 	if c == nil {
-		return nil, false
+		return nil, nil, false
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	l, ok := c.kept[key]
-	if !ok || c.now().After(l.until) {
-		return nil, false
+	l := c.kept[key]
+	if l == nil || (!l.until.IsZero() && !c.now().Before(l.until)) {
+		l = &remoteList{}
+		c.kept[key] = l
 	}
-	return l.tools, true
+	return l.tools, l, !l.until.IsZero()
 }
 
-func (c *RemoteTools) put(key string, tools []RemoteTool, ok bool) {
+func (c *RemoteTools) put(key string, entry *remoteList, tools []RemoteTool, ok bool) bool {
 	if c == nil {
-		return
+		return true
 	}
 	keep := 5 * time.Minute
 	if !ok {
@@ -255,7 +270,13 @@ func (c *RemoteTools) put(key string, tools []RemoteTool, ok bool) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.kept[key] = remoteList{tools: tools, until: c.now().Add(keep)}
+	if c.kept[key] != entry {
+		return false
+	}
+	if ok || entry.until.IsZero() {
+		*entry = remoteList{tools: tools, until: c.now().Add(keep)}
+	}
+	return true
 }
 
 // Forget drops the lists of an app's servers: its package changed, or it was turned on again.

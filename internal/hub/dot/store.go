@@ -532,11 +532,6 @@ func (s *Service) getMessage(ctx context.Context, userID, msgID string) (Message
 	return m, err
 }
 
-// CompleteMessageAction marks an inline action button on a message as done and persists it.
-func (s *Service) CompleteMessageAction(ctx context.Context, userID, msgID, actionID, doneText string) (Message, error) {
-	return s.completeMessageAction(ctx, userID, msgID, actionID, doneText, nil)
-}
-
 func (s *Service) completeMessageAction(ctx context.Context, userID, msgID, actionID, doneText string, text *string) (Message, error) {
 	m, err := s.getMessage(ctx, userID, msgID)
 	if err != nil {
@@ -585,11 +580,11 @@ func (s *Service) completeMessageAction(ctx context.Context, userID, msgID, acti
 					m.Actions[i].Chat = &chat
 				}
 				if m.WatchItemID != "" && convID != "" {
-					_, _ = s.AddItemLink(ctx, userID, m.WatchItemID, ItemLink{
+					s.noted(s.AddItemLink(ctx, userID, m.WatchItemID, ItemLink{
 						RefKind: "chat",
 						RefID:   convID,
 						Title:   label,
-					})
+					}))
 				}
 			}
 			m.Actions[i].Done = true
@@ -621,7 +616,7 @@ func (s *Service) completeMessageAction(ctx context.Context, userID, msgID, acti
 			return m, nil
 		}
 		st := StatusDone
-		_, _ = s.UpdateWatchItem(ctx, userID, m.WatchItemID, WatchPatch{Status: &st})
+		s.noted(s.UpdateWatchItem(ctx, userID, m.WatchItemID, WatchPatch{Status: &st}))
 	}
 	return m, nil
 }
@@ -782,17 +777,6 @@ func (s *Service) ActiveSlotCount(ctx context.Context, userID string) (int, erro
 	return n, err
 }
 
-// HasActiveDedupe checks if there is already a queued or running worker for this dedupe key.
-func (s *Service) HasActiveDedupe(ctx context.Context, userID, dedupeKey string) (bool, error) {
-	if dedupeKey == "" {
-		return false, nil
-	}
-	var n int
-	err := s.d.DB.QueryRow(ctx, `SELECT COUNT(*) FROM dot_worker_runs WHERE user_id = ? AND dedupe_key = ? AND status IN (?, ?)`,
-		userID, dedupeKey, RunQueued, RunRunning).Scan(&n)
-	return n > 0, err
-}
-
 // HasRecentOrActiveDedupe checks if there is a queued/running worker OR a run created within cooldown for this dedupe key.
 // A failed run is not "recent": the same event coming again is sorted.
 func (s *Service) HasRecentOrActiveDedupe(ctx context.Context, userID, dedupeKey string, cooldown time.Duration) (bool, error) {
@@ -807,11 +791,6 @@ func (s *Service) HasRecentOrActiveDedupe(ctx context.Context, userID, dedupeKey
 	return n > 0, err
 }
 
-// UpsertWatchItem creates a new watch item or updates an existing active one with the same external_ref or title.
-func (s *Service) UpsertWatchItem(ctx context.Context, userID string, in WatchItem) (WatchItem, error) {
-	return s.upsertForTargets(ctx, userID, in, nil)
-}
-
 func (s *Service) upsertForTargets(ctx context.Context, userID string, in WatchItem, targets map[string]bool) (WatchItem, error) {
 	in.Title = strings.TrimSpace(in.Title)
 	in.ExternalRef = strings.TrimSpace(in.ExternalRef)
@@ -821,14 +800,18 @@ func (s *Service) upsertForTargets(ctx context.Context, userID string, in WatchI
 	}
 	var existingID string
 	if in.ExternalRef != "" {
-		_ = s.d.DB.QueryRow(ctx, `SELECT id FROM dot_watch_items
+		if err := orNone(s.d.DB.QueryRow(ctx, `SELECT id FROM dot_watch_items
 			WHERE user_id = ? AND status IN (?, ?) AND LOWER(external_ref) = LOWER(?) ORDER BY updated_at DESC LIMIT 1`,
-			userID, StatusActive, StatusFired, in.ExternalRef).Scan(&existingID)
+			userID, StatusActive, StatusFired, in.ExternalRef).Scan(&existingID)); err != nil {
+			return WatchItem{}, err
+		}
 	}
 	if existingID == "" {
-		_ = s.d.DB.QueryRow(ctx, `SELECT id FROM dot_watch_items
+		if err := orNone(s.d.DB.QueryRow(ctx, `SELECT id FROM dot_watch_items
 			WHERE user_id = ? AND status IN (?, ?) AND LOWER(title) = LOWER(?) ORDER BY updated_at DESC LIMIT 1`,
-			userID, StatusActive, StatusFired, in.Title).Scan(&existingID)
+			userID, StatusActive, StatusFired, in.Title).Scan(&existingID)); err != nil {
+			return WatchItem{}, err
+		}
 	}
 	if existingID != "" {
 		if targets != nil {

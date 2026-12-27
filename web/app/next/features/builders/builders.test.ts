@@ -27,13 +27,13 @@ describe('builders for a picker', () => {
     const opts = builderOptions(pool, ['blender']);
     expect(opts.map((o) => o.value)).toEqual([AUTO, 'b1', 'b3']);
     expect(opts[0].label).toContain('(1)');
-    expect(opts[1].label).toBe('render-1 · 1 из 2 · blender, gpu');
+    expect(opts[1].label).toBe('render-1 · 1 of 2 · blender, gpu');
     expect(opts[2]).toMatchObject({ disabled: true });
     expect(opts[2].label).toContain('offline');
   });
 
   it('says auto runs here when there is no builder', () => {
-    expect(builderOptions({ hub: false, builders: [] })[0].label).toContain('на этой машине');
+    expect(builderOptions({ hub: false, builders: [] })[0].label).toContain('on this machine');
     expect(fitting([b({})], ['gpu', 'Blender'])).toHaveLength(1);
   });
 

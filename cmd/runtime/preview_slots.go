@@ -1061,5 +1061,5 @@ func appViewSessionOf(p string) (apps.Session, bool) {
 
 // isSDKPath says whether a path is one of the SDK's own files.
 func isSDKPath(p string) bool {
-	return strings.HasPrefix(p, "/__hl/") || strings.Contains(p, "/__hl/")
+	return strings.Contains(p, "/__hl/")
 }

@@ -185,3 +185,94 @@ func TestLaunchNeedsOnlyLocalServers(t *testing.T) {
 		t.Fatalf("proxied: %v", got)
 	}
 }
+
+func TestAppMCPForgetDuringList(t *testing.T) {
+	on := []string{"example.crm"}
+	var calls []proxyCall
+	lists := 0
+	a := proxyFixture(&on, &calls, &lists)
+	list := a.ListServer
+	a.ListServer = func(ctx context.Context, app, server string) ([]RemoteTool, error) {
+		a.Cache.Forget(app)
+		return list(ctx, app, server)
+	}
+	if len(a.Tools()) != 0 {
+		t.Fatal("an invalidated in-flight list was returned")
+	}
+	a.ListServer = list
+	if len(a.Tools()) != 1 || lists != 2 {
+		t.Fatal("stale tools cached after forget")
+	}
+	a.CallServer = func(context.Context, string, string, string, map[string]any) (json.RawMessage, error) {
+		return nil, errors.New("connection closed")
+	}
+	if failed, _ := a.Call(context.Background(), "example-crm_api_whoami", nil).Get("isError"); failed != true {
+		t.Fatal("failed call reported success")
+	}
+	if len(a.Tools()) != 1 || lists != 3 {
+		t.Fatal("a failed server kept its list")
+	}
+}
+
+func TestAppMCPListReinitializesAfterExpiry(t *testing.T) {
+	withNetwork(t, DeployNetwork{Internal: []string{"127.0.0.1"}})
+	var starts, writes int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var msg struct {
+			Method string
+			ID     int
+			Params struct{ Cursor string }
+		}
+		_ = json.NewDecoder(r.Body).Decode(&msg)
+		sid := r.Header.Get("Mcp-Session-Id")
+		w.Header().Set("Content-Type", "application/json")
+		var result any
+		switch msg.Method {
+		case "initialize":
+			if sid != "" || r.Header.Get("Mcp-Protocol-Version") != "" {
+				t.Error("old session in initialize")
+			}
+			starts++
+			if starts == 1 {
+				w.Header().Set("Mcp-Session-Id", "old")
+			} else {
+				w.Header().Set("Mcp-Session-Id", "new")
+			}
+			result = map[string]string{"protocolVersion": "2025-06-18"}
+		case "notifications/initialized":
+			w.WriteHeader(202)
+			return
+		case "tools/list":
+			if r.Header.Get("Mcp-Protocol-Version") != "2025-06-18" {
+				t.Error("protocol version missing")
+			}
+			switch {
+			case sid == "old" && msg.Params.Cursor == "" && msg.ID == 2:
+				result = map[string]any{"tools": []RemoteTool{{Name: "old"}}, "nextCursor": "p2"}
+			case sid == "old" && msg.Params.Cursor == "p2" && msg.ID == 3:
+				w.WriteHeader(404)
+				return
+			case sid == "new" && msg.Params.Cursor == "" && msg.ID == 2:
+				result = map[string]any{"tools": []RemoteTool{{Name: "new"}}}
+			default:
+				t.Error("page requested on a different session")
+				w.WriteHeader(400)
+				return
+			}
+		case "tools/call":
+			writes++
+			w.WriteHeader(404)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": msg.ID, "result": result})
+	}))
+	defer srv.Close()
+	server := MCPServer{URL: srv.URL}
+	tools, err := ListTools(context.Background(), server)
+	if err != nil || len(tools) != 1 || tools[0].Name != "new" || starts != 2 {
+		t.Fatalf("tools=%v starts=%d err=%v", tools, starts, err)
+	}
+	if _, err := CallTool(context.Background(), server, "write", nil); err == nil || writes != 1 || starts != 3 {
+		t.Fatalf("writes=%d starts=%d err=%v", writes, starts, err)
+	}
+}

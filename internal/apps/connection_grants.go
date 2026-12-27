@@ -3,12 +3,12 @@ package apps
 import (
 	"encoding/json"
 	"errors"
-	"io/fs"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+
+	"github.com/ly-solutions/harnessly/internal/privatefile"
 )
 
 // A server of .mcp.json that names a connection ("connection": "<catalog id>") reaches the person's own sign-in, so an
@@ -23,16 +23,13 @@ var connectionGrantsMu sync.Mutex
 
 func (r *Registry) connectionGrantsPath() string { return filepath.Join(r.Root, connectionGrantsFile) }
 
-func (r *Registry) readConnectionGrants() map[string][]string {
+func (r *Registry) readConnectionGrants() (map[string][]string, error) {
 	out := map[string][]string{}
-	raw, err := os.ReadFile(r.connectionGrantsPath())
-	if err == nil {
-		_ = json.Unmarshal(raw, &out)
-	}
+	err := privatefile.ReadJSON(r.connectionGrantsPath(), &out)
 	if out == nil {
 		out = map[string][]string{}
 	}
-	return out
+	return out, err
 }
 
 func (r *Registry) writeConnectionGrants(m map[string][]string) error {
@@ -69,7 +66,8 @@ func (r *Registry) ConnectionAccess(app, id string) string {
 	connectionGrantsMu.Lock()
 	defer connectionGrantsMu.Unlock()
 	out := ""
-	for _, e := range r.readConnectionGrants()[app] {
+	grants, _ := r.readConnectionGrants()
+	for _, e := range grants[app] {
 		if gid, access := splitGrant(e); gid == id && (out == "" || access == AccessAll) {
 			out = access
 		}
@@ -133,7 +131,10 @@ func (r *Registry) grantConnectionAccess(app, catalogID, id, access string) erro
 	}
 	connectionGrantsMu.Lock()
 	defer connectionGrantsMu.Unlock()
-	m := r.readConnectionGrants()
+	m, err := r.readConnectionGrants()
+	if err != nil {
+		return err
+	}
 	m[app] = slices.DeleteFunc(m[app], func(e string) bool { gid, _ := splitGrant(e); return gid == id })
 	entry := id
 	if access == AccessRead {
@@ -148,7 +149,10 @@ func (r *Registry) grantConnectionAccess(app, catalogID, id, access string) erro
 func (r *Registry) RevokeConnection(app, id string) error {
 	connectionGrantsMu.Lock()
 	defer connectionGrantsMu.Unlock()
-	m := r.readConnectionGrants()
+	m, err := r.readConnectionGrants()
+	if err != nil {
+		return err
+	}
 	m[app] = slices.DeleteFunc(m[app], func(e string) bool {
 		gid, _ := splitGrant(e)
 		return gid == id || strings.HasPrefix(gid, accountGrantKey(id, ""))
@@ -160,12 +164,10 @@ func (r *Registry) RevokeConnection(app, id string) error {
 func (r *Registry) dropConnectionGrants(app string) {
 	connectionGrantsMu.Lock()
 	defer connectionGrantsMu.Unlock()
-	m := r.readConnectionGrants()
-	if _, ok := m[app]; !ok {
+	m, err := r.readConnectionGrants()
+	if _, ok := m[app]; !ok || err != nil {
 		return
 	}
 	delete(m, app)
-	if err := r.writeConnectionGrants(m); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return
-	}
+	_ = r.writeConnectionGrants(m)
 }

@@ -46,7 +46,9 @@ func TestChatRoutes(t *testing.T) {
 	}
 	// Revoking the device puts its chats back.
 	_, _ = s.SetChat("c3", "laptop", "/home/me")
-	s.Revoke("laptop")
+	if _, err := s.Revoke("laptop"); err != nil {
+		t.Fatal(err)
+	}
 	if _, ok := s.ChatOf("c3"); ok {
 		t.Fatal("revoked device keeps a chat")
 	}

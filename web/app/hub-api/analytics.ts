@@ -62,6 +62,9 @@ export type SeriesPoint = { day: string; value: number | null; n: number };
 
 export type ChangeMarker = {
   changeId: string;
+  // markers=details on an organization's series. The day is local to the chart, while at is UTC.
+  kind?: ChangeKind;
+  day?: string;
   at: string;
   title: string;
   layer: 'org' | 'tenant' | 'team'; // the level the change was made at

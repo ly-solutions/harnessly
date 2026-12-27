@@ -13,8 +13,7 @@
    ::view-transition-new(root) by platform/theme.tsx. */
 
 /* midnight */
-html[data-theme='light'][data-palette='midnight'],
-.hx-look[data-mode='light'][data-palette='midnight'] {
+html[data-theme='light'][data-palette='midnight'] {
   --hx-bg-app: oklch(0.995 0.0055 262);
   --hx-bg-rail: oklch(0.972 0.022 262);
   --hx-bg-stage: oklch(0.985 0.011 262);
@@ -35,8 +34,7 @@ html[data-theme='light'][data-palette='midnight'],
   --hx-bg-window: oklch(0.997 0.0044 262);
   --hx-bg-canvas: oklch(0.94 0.0264 262);
 }
-html[data-theme='dark'][data-palette='midnight'],
-.hx-look[data-mode='dark'][data-palette='midnight'] {
+html[data-theme='dark'][data-palette='midnight'] {
   --hx-bg-backdrop: oklch(0.11 0.022 262);
   --hx-bg-app: oklch(0.165 0.022 262);
   --hx-bg-rail: oklch(0.14 0.022 262);
@@ -60,8 +58,7 @@ html[data-theme='dark'][data-palette='midnight'],
 }
 
 /* forest */
-html[data-theme='light'][data-palette='forest'],
-.hx-look[data-mode='light'][data-palette='forest'] {
+html[data-theme='light'][data-palette='forest'] {
   --hx-bg-app: oklch(0.995 0.0045 158);
   --hx-bg-rail: oklch(0.972 0.018 158);
   --hx-bg-stage: oklch(0.985 0.009 158);
@@ -82,8 +79,7 @@ html[data-theme='light'][data-palette='forest'],
   --hx-bg-window: oklch(0.997 0.0036 158);
   --hx-bg-canvas: oklch(0.94 0.0216 158);
 }
-html[data-theme='dark'][data-palette='forest'],
-.hx-look[data-mode='dark'][data-palette='forest'] {
+html[data-theme='dark'][data-palette='forest'] {
   --hx-bg-backdrop: oklch(0.11 0.018 158);
   --hx-bg-app: oklch(0.165 0.018 158);
   --hx-bg-rail: oklch(0.14 0.018 158);
@@ -107,8 +103,7 @@ html[data-theme='dark'][data-palette='forest'],
 }
 
 /* sand */
-html[data-theme='light'][data-palette='sand'],
-.hx-look[data-mode='light'][data-palette='sand'] {
+html[data-theme='light'][data-palette='sand'] {
   --hx-bg-app: oklch(0.995 0.004 70);
   --hx-bg-rail: oklch(0.972 0.016 70);
   --hx-bg-stage: oklch(0.985 0.008 70);
@@ -129,8 +124,7 @@ html[data-theme='light'][data-palette='sand'],
   --hx-bg-window: oklch(0.997 0.0032 70);
   --hx-bg-canvas: oklch(0.94 0.0192 70);
 }
-html[data-theme='dark'][data-palette='sand'],
-.hx-look[data-mode='dark'][data-palette='sand'] {
+html[data-theme='dark'][data-palette='sand'] {
   --hx-bg-backdrop: oklch(0.11 0.016 70);
   --hx-bg-app: oklch(0.165 0.016 70);
   --hx-bg-rail: oklch(0.14 0.016 70);
@@ -154,8 +148,7 @@ html[data-theme='dark'][data-palette='sand'],
 }
 
 /* rose */
-html[data-theme='light'][data-palette='rose'],
-.hx-look[data-mode='light'][data-palette='rose'] {
+html[data-theme='light'][data-palette='rose'] {
   --hx-bg-app: oklch(0.995 0.0045 350);
   --hx-bg-rail: oklch(0.972 0.018 350);
   --hx-bg-stage: oklch(0.985 0.009 350);
@@ -176,8 +169,7 @@ html[data-theme='light'][data-palette='rose'],
   --hx-bg-window: oklch(0.997 0.0036 350);
   --hx-bg-canvas: oklch(0.94 0.0216 350);
 }
-html[data-theme='dark'][data-palette='rose'],
-.hx-look[data-mode='dark'][data-palette='rose'] {
+html[data-theme='dark'][data-palette='rose'] {
   --hx-bg-backdrop: oklch(0.11 0.018 350);
   --hx-bg-app: oklch(0.165 0.018 350);
   --hx-bg-rail: oklch(0.14 0.018 350);
@@ -201,8 +193,7 @@ html[data-theme='dark'][data-palette='rose'],
 }
 
 /* lagoon */
-html[data-theme='light'][data-palette='lagoon'],
-.hx-look[data-mode='light'][data-palette='lagoon'] {
+html[data-theme='light'][data-palette='lagoon'] {
   --hx-bg-app: oklch(0.995 0.0055 205);
   --hx-bg-rail: oklch(0.972 0.022 205);
   --hx-bg-stage: oklch(0.985 0.011 205);
@@ -223,8 +214,7 @@ html[data-theme='light'][data-palette='lagoon'],
   --hx-bg-window: oklch(0.997 0.0044 205);
   --hx-bg-canvas: oklch(0.94 0.0264 205);
 }
-html[data-theme='dark'][data-palette='lagoon'],
-.hx-look[data-mode='dark'][data-palette='lagoon'] {
+html[data-theme='dark'][data-palette='lagoon'] {
   --hx-bg-backdrop: oklch(0.11 0.022 205);
   --hx-bg-app: oklch(0.165 0.022 205);
   --hx-bg-rail: oklch(0.14 0.022 205);
@@ -248,8 +238,7 @@ html[data-theme='dark'][data-palette='lagoon'],
 }
 
 /* contrast: black and white surfaces, strong lines and text, a deep blue accent that white text still reads on */
-html[data-theme='light'][data-palette='contrast'],
-.hx-look[data-mode='light'][data-palette='contrast'] {
+html[data-theme='light'][data-palette='contrast'] {
   --hx-bg-app: #ffffff;
   --hx-bg-rail: #ffffff;
   --hx-bg-stage: #ffffff;
@@ -271,8 +260,7 @@ html[data-theme='light'][data-palette='contrast'],
   --hx-bg-window: #ffffff;
   --hx-bg-canvas: oklch(0.92 0 0);
 }
-html[data-theme='dark'][data-palette='contrast'],
-.hx-look[data-mode='dark'][data-palette='contrast'] {
+html[data-theme='dark'][data-palette='contrast'] {
   --hx-bg-backdrop: #000000;
   --hx-bg-app: #000000;
   --hx-bg-rail: #000000;

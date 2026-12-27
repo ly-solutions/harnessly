@@ -22,9 +22,3 @@ export const canonicalVaultOrigin = (value: unknown): string | null => {
   if (!HOST.test(url.hostname) || url.origin.length > MAX_ORIGIN) return null;
   return url.origin;
 };
-
-/** Exact scheme, host and port: a subdomain, a parent domain or another port is another site. */
-export const sameVaultOrigin = (a: unknown, b: unknown): boolean => {
-  const left = canonicalVaultOrigin(a);
-  return left !== null && left === canonicalVaultOrigin(b);
-};

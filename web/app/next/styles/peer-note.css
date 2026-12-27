@@ -266,14 +266,6 @@ button.hx-pnote__head:focus-visible {
     line-clamp: 2;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .hx-pnote__gist,
-  .hx-pnote__body,
-  .hx-pnote__chev {
-    transition: none;
-    animation: none;
-  }
-}
 
 /* ── The harness's note: one quiet line, its details under a fold ── */
 .hx-sysnote {

@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -99,12 +100,7 @@ func (s *Store) codexView(path string, raw []byte, m map[string]any) wire.AgentS
 	}
 	mcp := []wire.AgentMcp{}
 	servers, _ := m["mcp_servers"].(map[string]any)
-	names := make([]string, 0, len(servers))
-	for name := range servers {
-		names = append(names, name)
-	}
-	slices.Sort(names)
-	for _, name := range names {
+	for _, name := range slices.Sorted(maps.Keys(servers)) {
 		server, _ := servers[name].(map[string]any)
 		entry := wire.AgentMcp{Name: name, Kind: wire.McpStdio, Enabled: true}
 		if command, ok := server["command"].(string); ok {

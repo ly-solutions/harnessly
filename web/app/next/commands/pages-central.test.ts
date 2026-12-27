@@ -13,13 +13,14 @@ vi.mock('@/next/core/net/machine', () => ({
 import { loadEntries, loadOlderTurns, loadOutput, loadRewound, searchMessages } from '@/next/commands/pages';
 import { centralStore } from '@/next/stores/central';
 import { connectionStore } from '@/next/stores/connection';
-import { key, turnStore } from '@/next/stores/conversation';
+import { entryStore, feedStore, key, reloadStore, turnStore } from '@/next/stores/conversation';
+import { forgetReads } from '@/next/stores/kept-reads';
 
 const page = {
   turns: [],
   entries: [],
   beforeTurnId: null,
-  conversation: {},
+  conversation: { id: 'tab-1' },
   machineId: 'a',
   machine: 'online',
 };
@@ -37,7 +38,20 @@ const keep = (off: string[] = []) =>
 describe('a chat history from the cluster copy', () => {
   beforeEach(() => {
     net.getPage.mockReset();
+    for (const id of [...entryStore.keys()]) entryStore.delete(id);
+    for (const id of [...turnStore.keys()]) turnStore.delete(id);
+    feedStore.delete('tab-1');
+    reloadStore.delete('tab-1');
     for (const m of [...connectionStore.keys()]) connectionStore.delete(m);
+  });
+
+  it('falls back to the machine on a repeated cursor and stops if neither source advances', async () => {
+    keep();
+    connectionStore.set('a', { k: 'live' } as never);
+    net.getPage.mockResolvedValue({ ok: true, value: { ...page, beforeTurnId: 't5' } });
+    expect(await loadOlderTurns('a', 'tab-1', 't5')).toMatchObject({ r: 'failed' });
+    expect(urls()).toHaveLength(2);
+    expect(feedStore.get('tab-1')).toBeUndefined();
   });
 
   it('reads older turns from the copy while the cluster still calls the machine online', async () => {
@@ -47,7 +61,7 @@ describe('a chat history from the cluster copy', () => {
     const res = await loadOlderTurns('a', 'tab-1', 't5');
     expect('ok' in res).toBe(true);
     expect(urls()).toEqual([
-      '/gw/history/conversations/tab-1?limit=20&before=t5&caps=delegation,workflows,profiles,msgstatus,links,appssync,machineinfo,antigravity,runsin,designkey,projectremoved,nextprompt,gatereasons',
+      '/gw/history/conversations/tab-1?limit=20&before=t5&caps=delegation,workflows,profiles,msgstatus,links,appssync,machineinfo,antigravity,runsin,designkey,projectremoved,nextprompt,gatereasons,modelswitch,historygone',
     ]);
   });
 
@@ -60,7 +74,7 @@ describe('a chat history from the cluster copy', () => {
     const res = await loadOlderTurns('a', 'tab-1', 't5');
     expect('ok' in res).toBe(true);
     expect(urls()[1]).toBe(
-      '/m/a/conversations/tab-1/turns?before=t5&limit=20&caps=delegation,workflows,profiles,msgstatus,links,appssync,machineinfo,antigravity,runsin,designkey,projectremoved,nextprompt,gatereasons',
+      '/m/a/conversations/tab-1/turns?before=t5&limit=20&caps=delegation,workflows,profiles,msgstatus,links,appssync,machineinfo,antigravity,runsin,designkey,projectremoved,nextprompt,gatereasons,modelswitch,historygone',
     );
   });
 
@@ -83,12 +97,122 @@ describe('a chat history from the cluster copy', () => {
     net.getPage.mockReset();
     net.getPage
       .mockResolvedValueOnce({ ok: true, value: { turnId: 't9', entries: [] } })
-      .mockResolvedValueOnce({ ok: true, value: { turnId: 't9', entries: [step] } });
+      .mockResolvedValueOnce({ ok: true, value: { turnId: 't9', entries: [{ ...step, turnId: 't9' }] } });
     await loadEntries('a', 'tab-1', 't9');
     expect(urls()).toEqual([
       '/gw/history/conversations/tab-1/turns/t9/entries',
       '/m/a/conversations/tab-1/turns/t9/entries',
     ]);
+  });
+
+  it('recovers a live turn when the copy only holds the last tool', async () => {
+    keep();
+    turnStore.set(key('tab-1', 'live'), {
+      turn: { id: 'live', status: 'live', stepCount: 1 } as never,
+      entryIds: [],
+    });
+    const tail = { t: 'tool', id: 'tool', turnId: 'live', at: 2, rev: 1 };
+    const opener = { t: 'user', id: 'live', turnId: 'live', at: 1, rev: 1 };
+    net.getPage
+      .mockResolvedValueOnce({ ok: true, value: { turnId: 'live', entries: [tail] } })
+      .mockResolvedValueOnce({ ok: true, value: { turnId: 'live', entries: [opener, tail] } });
+    await loadEntries('a', 'tab-1', 'live');
+    expect(turnStore.get(key('tab-1', 'live'))?.entryIds).toEqual(['live', 'tool']);
+  });
+
+  it('discards a late page after a rewind reuses the turn id', async () => {
+    keep();
+    const show = (startedAt: number) =>
+      turnStore.set(key('tab-1', 't'), {
+        turn: { id: 't', status: 'live', startedAt, stepCount: 1 } as never,
+        entryIds: [],
+      });
+    show(10);
+    const stale = { t: 'think', id: 'old', turnId: 't', at: 11, rev: 1 };
+    net.getPage.mockResolvedValueOnce({ ok: true, value: { turnId: 't', entries: [stale] } });
+    const pending = loadEntries('a', 'tab-1', 't');
+    show(20);
+    expect(await pending).toEqual({ r: 'refused', code: 'conflict' });
+    expect(urls()).toHaveLength(1);
+    expect(entryStore.get(key('tab-1', 'old'))).toBeUndefined();
+    expect(turnStore.get(key('tab-1', 't'))?.entryIds).toEqual([]);
+  });
+
+  it('allows the step count to advance while a page of the same turn arrives', async () => {
+    keep();
+    const show = (stepCount: number) =>
+      turnStore.set(key('tab-1', 't'), {
+        turn: { id: 't', status: 'live', startedAt: 10, stepCount } as never,
+        entryIds: [],
+      });
+    show(0);
+    const entries = [
+      { t: 'user', id: 't', turnId: 't', at: 10, rev: 1 },
+      { t: 'think', id: 'step', turnId: 't', at: 11, rev: 1 },
+    ];
+    net.getPage.mockResolvedValueOnce({ ok: true, value: { turnId: 't', entries } });
+    const pending = loadEntries('a', 'tab-1', 't');
+    show(1);
+    expect(await pending).toEqual({ ok: true, value: true });
+    expect(turnStore.get(key('tab-1', 't'))?.entryIds).toEqual(['t', 'step']);
+  });
+
+  it('does not use an old session or a discarded feed to start a second request', async () => {
+    keep();
+    net.getPage.mockResolvedValue({ ok: true, value: { turnId: 't', entries: [] } });
+    const first = loadEntries('a', 'tab-1', 't');
+    forgetReads();
+    expect(await first).toEqual({ r: 'refused', code: 'conflict' });
+    const second = loadEntries('a', 'tab-1', 't');
+    reloadStore.set('tab-1', 1);
+    expect(await second).toEqual({ r: 'refused', code: 'conflict' });
+    expect(urls()).toHaveLength(2);
+  });
+
+  it('requires a page of the requested turn and unique entries before trusting the copy', async () => {
+    keep();
+    const entry = { t: 'think', id: 'x', turnId: 't', at: 1, rev: 1 };
+    for (const invalid of [
+      { turnId: 'other', entries: [entry] },
+      { turnId: 't', entries: [{ ...entry, turnId: 'other' }] },
+      { turnId: 't', entries: [entry, entry] },
+    ]) {
+      net.getPage
+        .mockResolvedValueOnce({ ok: true, value: invalid })
+        .mockResolvedValueOnce({ ok: true, value: { turnId: 't', entries: [entry] } });
+      expect(await loadEntries('a', 'tab-1', 't')).toEqual({ ok: true, value: true });
+    }
+    expect(urls().filter((url) => url.startsWith('/m/a/'))).toHaveLength(3);
+    expect(turnStore.get(key('tab-1', 't'))?.entryIds).toEqual(['x']);
+    expect(turnStore.has(key('tab-1', 'other'))).toBe(false);
+  });
+
+  it('rejects older pages of a different machine or conversation while offline', async () => {
+    keep(['a']);
+    for (const wrong of [
+      { ...page, machineId: 'b' },
+      { ...page, conversation: { id: 'tab-other' } },
+    ]) {
+      net.getPage.mockResolvedValueOnce({ ok: true, value: wrong });
+      expect(await loadOlderTurns('a', 'tab-1', 't')).toMatchObject({ r: 'failed' });
+    }
+    expect(urls()).toHaveLength(2);
+  });
+
+  it('keeps new tool output when its old full text arrives late', async () => {
+    keep();
+    const k = key('tab-1', 'tool');
+    const old = { t: 'tool', id: 'tool', turnId: 't', rev: 1 };
+    const next = { ...old, rev: 2, output: { text: 'fresh', truncated: null } };
+    entryStore.set(k, old as never);
+    net.getPage.mockResolvedValueOnce({
+      ok: true,
+      value: { entryId: 'tool', output: { text: 'old', truncated: null } },
+    });
+    const pending = loadOutput('a', 'tab-1', 'tool');
+    entryStore.set(k, next as never);
+    expect(await pending).toEqual({ r: 'refused', code: 'conflict' });
+    expect(entryStore.get(k)).toBe(next);
   });
 
   it('asks a machine that is there for the steps of a turn the copy holds fewer of than the turn counts', async () => {
@@ -120,7 +244,7 @@ describe('a chat history from the cluster copy', () => {
     net.getPage.mockResolvedValue({ ok: true, value: { turns: [], entries: [], beforeTurnId: null } });
     await loadOlderTurns('a', 'tab-1', 't5');
     expect(urls()).toEqual([
-      '/m/a/conversations/tab-1/turns?before=t5&limit=20&caps=delegation,workflows,profiles,msgstatus,links,appssync,machineinfo,antigravity,runsin,designkey,projectremoved,nextprompt,gatereasons',
+      '/m/a/conversations/tab-1/turns?before=t5&limit=20&caps=delegation,workflows,profiles,msgstatus,links,appssync,machineinfo,antigravity,runsin,designkey,projectremoved,nextprompt,gatereasons,modelswitch,historygone',
     ]);
   });
 
@@ -132,7 +256,7 @@ describe('a chat history from the cluster copy', () => {
       .mockResolvedValueOnce({ ok: true, value: { turns: [], entries: [], beforeTurnId: null } });
     await loadOlderTurns('a', 'tab-1', 't0');
     expect(urls()[1]).toBe(
-      '/m/a/conversations/tab-1/turns?before=t0&limit=20&caps=delegation,workflows,profiles,msgstatus,links,appssync,machineinfo,antigravity,runsin,designkey,projectremoved,nextprompt,gatereasons',
+      '/m/a/conversations/tab-1/turns?before=t0&limit=20&caps=delegation,workflows,profiles,msgstatus,links,appssync,machineinfo,antigravity,runsin,designkey,projectremoved,nextprompt,gatereasons,modelswitch,historygone',
     );
   });
 
@@ -203,7 +327,7 @@ describe('a chat history from the cluster copy', () => {
     });
     await loadRewound('a', 'tab-1', 0);
     expect(urls()).toEqual([
-      '/gw/history/conversations/tab-1/rewinds/0/turns?caps=delegation,workflows,profiles,msgstatus,links,appssync,machineinfo,antigravity,runsin,designkey,projectremoved,nextprompt,gatereasons',
+      '/gw/history/conversations/tab-1/rewinds/0/turns?caps=delegation,workflows,profiles,msgstatus,links,appssync,machineinfo,antigravity,runsin,designkey,projectremoved,nextprompt,gatereasons,modelswitch,historygone',
     ]);
   });
 });

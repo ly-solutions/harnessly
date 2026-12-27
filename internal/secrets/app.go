@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/ly-solutions/harnessly/internal/privatefile"
 )
 
 // sharedMissFresh is how long a secret the shared safe did not have is not asked for again by HasApp.
@@ -196,22 +198,25 @@ func (s *Store) HasApp(app, name string) bool {
 func (s *Store) sharedMarks() string { return filepath.Join(s.dir, "app-shared.json") }
 
 func (s *Store) marked(full string) bool {
-	raw, err := os.ReadFile(s.sharedMarks())
+	s.marksMu.Lock()
+	defer s.marksMu.Unlock()
 	var names []string
-	return err == nil && json.Unmarshal(raw, &names) == nil && slices.Contains(names, full)
+	return privatefile.ReadJSON(s.sharedMarks(), &names) == nil && slices.Contains(names, full)
 }
 
 func (s *Store) mark(full string, on bool) {
+	s.marksMu.Lock()
+	defer s.marksMu.Unlock()
 	var names []string
-	if raw, err := os.ReadFile(s.sharedMarks()); err == nil {
-		_ = json.Unmarshal(raw, &names)
+	if privatefile.ReadJSON(s.sharedMarks(), &names) != nil {
+		return
 	}
 	names = slices.DeleteFunc(names, func(n string) bool { return n == full })
 	if on {
 		names = append(names, full)
 	}
-	if raw, err := json.Marshal(names); err == nil && os.MkdirAll(s.dir, 0o700) == nil {
-		_ = os.WriteFile(s.sharedMarks(), raw, 0o600)
+	if raw, err := json.Marshal(names); err == nil {
+		_ = privatefile.Replace(s.sharedMarks(), raw)
 	}
 }
 

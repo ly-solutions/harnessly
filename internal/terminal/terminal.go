@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -208,9 +209,12 @@ func (s *Server) makeRoom(clientID string) bool {
 		}
 		keep = append(keep, c)
 	}
+	// A pointer beyond len still keeps a detached client's output and input queues alive.
+	clear(s.conns[len(keep):])
 	s.conns = keep
 	for len(s.conns) >= s.cfg.MaxConnections {
 		drop = append(drop, s.conns[0])
+		s.conns[0] = nil
 		s.conns = s.conns[1:]
 	}
 	room := len(s.conns) < s.cfg.MaxConnections
@@ -478,6 +482,15 @@ func (c *conn) readSocket() {
 	}
 }
 
+// forget removes only this connection. A replacement with the same client ID stays.
+func (s *Server) forget(c *conn) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if i := slices.Index(s.conns, c); i >= 0 {
+		s.conns = slices.Delete(s.conns, i, i+1)
+	}
+}
+
 // close ends the connection once. A detaching close leaves the session; the page is told why only when the session
 // itself ended.
 func (c *conn) close(code websocket.StatusCode, reason string, detaching bool) {
@@ -486,14 +499,7 @@ func (c *conn) close(code websocket.StatusCode, reason string, detaching bool) {
 		c.detaching = c.detaching || detaching
 		c.mu.Unlock()
 		close(c.done)
-		c.s.mu.Lock()
-		for i, other := range c.s.conns {
-			if other == c {
-				c.s.conns = append(c.s.conns[:i], c.s.conns[i+1:]...)
-				break
-			}
-		}
-		c.s.mu.Unlock()
+		c.s.forget(c)
 		if c.cmd.Process != nil {
 			_ = c.cmd.Process.Signal(syscall.SIGHUP)
 		}

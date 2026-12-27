@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -22,12 +23,13 @@ import (
 	"syscall"
 	"time"
 
+	"go.yaml.in/yaml/v3"
+
 	"github.com/ly-solutions/harnessly/internal/agent"
 	"github.com/ly-solutions/harnessly/internal/agentnet"
 	"github.com/ly-solutions/harnessly/internal/apps"
 	"github.com/ly-solutions/harnessly/internal/timescale"
 	"github.com/ly-solutions/harnessly/internal/widgetcatalog"
-	"go.yaml.in/yaml/v3"
 )
 
 // StandConfig is what every stand of a machine is made from.
@@ -255,11 +257,7 @@ func (s *Stand) writeHome(cfg StandConfig) error {
 			env[k] = v
 		}
 	}
-	keys := make([]string, 0, len(env))
-	for k := range env {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
+	keys := slices.Sorted(maps.Keys(env))
 	var b strings.Builder
 	for _, k := range keys {
 		b.WriteString(k + "=" + agentnet.Quote(env[k]) + "\n")
@@ -289,12 +287,7 @@ func (s *Stand) start(cfg StandConfig) error {
 		// Landlock is the stand's boundary, as a container is: Codex's own bubblewrap sandbox cannot start inside it
 		// (nor on machines without user namespaces), and with it every command of Codex fails.
 		"RUNTIME_CODEX_SANDBOX=container"}
-	keys := make([]string, 0, len(cfg.RuntimeEnv))
-	for k := range cfg.RuntimeEnv {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
+	for _, k := range slices.Sorted(maps.Keys(cfg.RuntimeEnv)) {
 		if runtimeEnvKey.MatchString(k) {
 			env = append(env, k+"="+cfg.RuntimeEnv[k])
 		}

@@ -413,11 +413,6 @@ func textOf(raw []byte) string {
 	return strings.Join(parts, "\n")
 }
 
-// errNullLine: the previous runtime read `null` as an entry and failed on it, giving up the whole file.
-type errNullLine struct{}
-
-func (errNullLine) Error() string { return "a transcript line is null" }
-
 // eachLine calls on for every non-empty line, as Node's readline splits them (\n, \r\n and a lone \r), invalid UTF-8
 // replaced as Node decodes it.
 func eachLine(path string, on func(line []byte) error) error {
@@ -466,18 +461,12 @@ func eachLine(path string, on func(line []byte) error) error {
 	}
 }
 
-// parseLine is JSON.parse of a line as an entry: ok false when it does not parse; a null entry fails the file.
-func parseLine(line []byte) (object, bool, error) {
-	if !valid(line) {
-		return nil, false, nil
+// parseLine is a line as an entry: ok false when it is no JSON object.
+func parseLine(line []byte) (object, bool) {
+	if !valid(line) || line[skipWS(line, 0)] != '{' {
+		return nil, false
 	}
-	switch line[skipWS(line, 0)] {
-	case '{':
-		return objectOf(line[skipWS(line, 0):]), true, nil
-	case 'n':
-		return nil, false, errNullLine{}
-	}
-	return object{}, true, nil // a number, string, array or boolean: every field undefined
+	return objectOf(line[skipWS(line, 0):]), true
 }
 
 func newFacts(provider, sessionID string, sidechain bool) *Facts {
@@ -534,9 +523,9 @@ func (p *Projects) ParseClaude(path string) (*Facts, error) {
 		if bytes.Contains(line, fileHistoryMark) || bytes.Contains(line, progressMark) {
 			return nil
 		}
-		e, ok, err := parseLine(line)
-		if err != nil || !ok {
-			return err
+		e, ok := parseLine(line)
+		if !ok {
+			return nil
 		}
 		if !sessionSet {
 			if s, ok := e.str("sessionId"); ok {
@@ -740,9 +729,9 @@ func (p *Projects) ParseCodex(path string) (*Facts, error) {
 		facts.firstPromptOnce(text)
 	}
 	err := eachLine(path, func(line []byte) error {
-		e, ok, err := parseLine(line)
-		if err != nil || !ok {
-			return err
+		e, ok := parseLine(line)
+		if !ok {
+			return nil
 		}
 		payload := objectOf(e.raw("payload"))
 		ts := tsSec(e)

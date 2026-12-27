@@ -372,10 +372,17 @@ export const purgeDesign = (m: MachineId, id: string) =>
  * The picture of a board. `fresh` waits for the picture of the board as it is now instead of an earlier one: for an
  * address that already moves with the board's file (a deck's strip), which an earlier picture would otherwise keep.
  */
-export const thumbPath = (m: MachineId, id: string, board: string, version: number | string, fresh = false) =>
+export const thumbPath = (
+  m: MachineId,
+  id: string,
+  board: string,
+  version: number | string,
+  fresh = false,
+  small = false,
+) =>
   runtimePath(
     platformPath(
-      `/design/library/thumb?artifact=${encodeURIComponent(id)}&board=${encodeURIComponent(board)}&v=${encodeURIComponent(version)}${fresh ? '&fresh=1' : ''}`,
+      `/design/library/thumb?artifact=${encodeURIComponent(id)}&board=${encodeURIComponent(board)}&v=${encodeURIComponent(version)}${fresh ? '&fresh=1' : ''}${small ? '&preview=small' : ''}`,
     ),
     m,
   );

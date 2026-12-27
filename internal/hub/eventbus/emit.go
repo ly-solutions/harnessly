@@ -7,8 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -260,7 +262,7 @@ func (in emitBody) event(owner string, now time.Time) (Event, []FieldError) {
 		errs = append(errs, FieldError{"facts", fmt.Sprintf("не больше %d фактов", factsMax)})
 	}
 	e.Facts = map[string]string{}
-	for _, k := range sortedKeys(in.Facts) {
+	for _, k := range slices.Sorted(maps.Keys(in.Facts)) {
 		f := "facts." + k
 		if len(k) > factKey || !factRe.MatchString(k) {
 			errs = append(errs, FieldError{f, "имя факта: латиница, цифры и _, с буквы, до 40 символов"})

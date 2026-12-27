@@ -133,12 +133,6 @@
   font-size: var(--hx-text-sm);
   font-variant-numeric: tabular-nums;
 }
-.hb .ef-foot {
-  margin: 0;
-  color: var(--hx-fg-3);
-  font-size: var(--hx-text-xs);
-  line-height: 1.5;
-}
 .hb .ef-sk {
   display: flex;
   flex-direction: column;

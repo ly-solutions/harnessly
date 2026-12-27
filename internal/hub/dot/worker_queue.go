@@ -19,7 +19,7 @@ func (s *Service) queuedWorkers(ctx context.Context) ([]WorkerRun, error) {
 	rows, err := s.d.DB.Query(ctx, `SELECT id,user_id,trigger_kind,source_kind,safety_mode,dedupe_key,prompt_context,watch_item_id,created_at,machine_id,COALESCE(error,''),COALESCE(recover_at,0)
 		FROM dot_worker_runs r WHERE status=? AND (`+explicitSQL("r.")+` OR NOT EXISTS(SELECT 1 FROM dot_settings p WHERE p.user_id=r.user_id AND p.paused<>0)) AND COALESCE(filter_verdict,'') NOT LIKE '{"parked":%' AND COALESCE(filter_verdict,'') NOT LIKE '{"orbatch":%'
 		ORDER BY CASE
-			WHEN trigger_kind IN (?,?) THEN 0
+			WHEN trigger_kind=? THEN 0
 			WHEN recover_at>0 THEN 1
             WHEN trigger_kind IN (?,?,?,?) OR (trigger_kind=? AND prompt_context LIKE '%"urgent":true%') THEN 1
 			WHEN trigger_kind=? AND prompt_context LIKE '%"type":"chat.message"%' THEN 2
@@ -27,7 +27,7 @@ func (s *Service) queuedWorkers(ctx context.Context) ([]WorkerRun, error) {
 			WHEN trigger_kind=? THEN 4
 			WHEN trigger_kind=? THEN 5
 			ELSE 6 END, created_at, id
-		LIMIT 60`, RunQueued, TriggerUserReply, triggerDraftRewrite, TriggerWake, triggerPlanWatch, triggerWatchMatch, triggerWatchRepair,
+		LIMIT 60`, RunQueued, TriggerUserReply, TriggerWake, triggerPlanWatch, triggerWatchMatch, triggerWatchRepair,
 		TriggerDelta, TriggerDelta, TriggerDelta, triggerRoutine, TriggerScout)
 	if err != nil {
 		return nil, err

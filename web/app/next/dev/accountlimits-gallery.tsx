@@ -1,7 +1,7 @@
 // The limits of the connected accounts and the news of Codex resets on made-up data, for the eye and for screenshots:
 // ?dev=accountlimits. ?theme=light|dark&lang=en|ru the look. Never part of a production path.
 import '@/next/styles/order';
-import '@/next/dev/providers-gallery.css';
+import '@/next/dev/accountlimits-gallery.css';
 import { useEffect } from 'react';
 import { OtherMachinesLimits } from '@/next/bindings/account-limits';
 import { seedLimits } from '@/next/bindings/use-limits';

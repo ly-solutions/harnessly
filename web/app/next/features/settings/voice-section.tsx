@@ -15,7 +15,7 @@ import {
 import DictionaryGroup from '@/next/features/settings/dictionary-group';
 import { engineChoices } from '@/next/features/settings/voice-engines';
 import type { SpeechKeys } from '@/next/features/providers/speech-keys';
-import { t } from '@/next/i18n';
+import { locale, t } from '@/next/i18n';
 import type { VoiceEngineId, VoiceSettings, VoiceWord } from '@/next/stores/me';
 import { VOICE_LANGS, type IVoicePrefs, type TVoiceLang } from '@/next/stores/voice';
 
@@ -77,7 +77,7 @@ const sizeText = (bytes: number | undefined): string | null => {
   const mb = bytes / 1_000_000;
   if (mb < 1000) return t('next.settings.voice.size.mb', { n: String(Math.round(mb)) });
   return t('next.settings.voice.size.gb', {
-    n: (mb / 1000).toLocaleString(undefined, { maximumFractionDigits: 1 }),
+    n: (mb / 1000).toLocaleString(locale(), { maximumFractionDigits: 1 }),
   });
 };
 

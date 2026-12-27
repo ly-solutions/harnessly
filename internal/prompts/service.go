@@ -15,17 +15,13 @@ import (
 )
 
 const (
-	// settleDelay: after a stop the prompt box takes a moment to come back; typing earlier lands in the old turn.
-	settleDelay = 700 * time.Millisecond
-	retryDelay  = 1500 * time.Millisecond
+	retryDelay = 1500 * time.Millisecond
 	// blockedRetry: a menu or foreign text in the box, or an agent not resumed yet, is looked at again this late.
 	blockedRetry = 5 * time.Second
 	// resumeBurst resumes at most go out within resumeWindow, whatever the number of queues waiting on a gone agent:
 	// the rest wait their turn (ten chats resumed in the same second when a hung NFS folder came back).
 	resumeBurst  = 3
 	resumeWindow = 20 * time.Second
-	// steerHandOver: Claude writes a steered message to its transcript and screen within this long after Enter.
-	steerHandOver = 300 * time.Millisecond
 	// noTabGrace: a tab the keeper does not know, or one without its tmux session, this long has its queue given up.
 	noTabGrace = 30 * time.Second
 	// maxDeliveryTries: a message whose typing failed this many times in a row is given up; the tries back off from
@@ -35,8 +31,6 @@ const (
 	// occupiedLimit: an agent input box that holds someone else's text this long gives the queue up, so the person sees
 	// why nothing goes out instead of a queue that waits without a word.
 	occupiedLimit = 10 * time.Minute
-	// mirrorKeySettle: the TUI redraws after a mirrored key within this long.
-	mirrorKeySettle = 250 * time.Millisecond
 	// composerIDMax is the longest composer message id kept.
 	composerIDMax = 64
 )
@@ -57,8 +51,6 @@ type Config struct {
 	Procs Procs
 	// ReadTranscript reads a transcript's tail as lines (ReadTranscriptTail when nil).
 	ReadTranscript func(path string) ([]string, bool)
-	// IsUploadImage says whether a path is a picture this machine stored for uploads; nil refuses every picture.
-	IsUploadImage func(path string) bool
 	// IsShell says whether a pane's foreground program is only its shell (tmux.SafeShells when nil).
 	IsShell func(command string) bool
 	// TerminalOff says that the machine's policy has switched the terminal off for the hub (nil: it is on). While it is,
@@ -107,9 +99,6 @@ func New(cfg Config) *Service {
 	}
 	if cfg.IsShell == nil {
 		cfg.IsShell = func(c string) bool { return tmux.SafeShells[c] }
-	}
-	if cfg.IsUploadImage == nil {
-		cfg.IsUploadImage = func(string) bool { return false }
 	}
 	if cfg.TerminalOff == nil {
 		cfg.TerminalOff = func() bool { return false }
@@ -211,12 +200,6 @@ func (s *Service) PendingDelivery(tabID string) bool {
 	return pending
 }
 
-// TabSettled: the tab's agent went idle or ready-for-review; its queue goes out 700 ms later.
-func (s *Service) TabSettled(tabID string) { s.Schedule(tabID, settleDelay) }
-
-// LaunchEnded: the tab's launch ended (SessionStart); its queue goes out 700 ms later.
-func (s *Service) LaunchEnded(tabID string) { s.Schedule(tabID, settleDelay) }
-
 // TabRemoved drops a closed tab's queue (the pages are told it is empty) and its pending delivery.
 func (s *Service) TabRemoved(tabID string) {
 	s.mu.Lock()
@@ -230,22 +213,6 @@ func (s *Service) TabRemoved(tabID string) {
 	delete(s.waits, tabID)
 	s.mu.Unlock()
 	s.queue.Drop(tabID)
-}
-
-// Retry asks again for a message delivery gave up on: it waits in its place and goes out now, and a launch that had
-// failed is tried again. False when the tab has no message with that id.
-func (s *Service) Retry(tabID, id string) (Item, bool) {
-	item, ok := s.queue.Retry(tabID, id)
-	if !ok {
-		return Item{}, false
-	}
-	s.mu.Lock()
-	s.relaunch[tabID] = true
-	delete(s.tries, id)
-	delete(s.occupied, tabID)
-	s.mu.Unlock()
-	s.Schedule(tabID, 0)
-	return item, true
 }
 
 // waiting logs what the tab's queue waits on when that changed since the last look: a queue that does not move says
@@ -565,233 +532,18 @@ func (s *Service) Pump(tabID string, ready bool, d DeliveryDriver) PumpOutcome {
 	return out
 }
 
-// --- adding, steering, send now -----------------------------------------------------------------------------------
-
-// Delivery of a new message.
-const (
-	DeliverySteered = "steered"
-	DeliveryQueued  = "queued"
-)
-
-// TakeNewPrompt hands a message just queued to the agent, as Codex does: Enter queues — an agent that is not working
-// takes it from the queue at once, a working one when its turn ends; only "now" (⌘↵) puts it into the running turn
-// (steer). A message the screen refuses stays queued.
-func (s *Service) TakeNewPrompt(tabID, id string, now bool) string {
-	if tab, ok := s.cfg.Tabs.Tab(tabID); !ok || tab.CliState != StateBusy || !now {
-		s.Schedule(tabID, 0)
-		return DeliveryQueued
-	}
-	if r := s.Steer(tabID, id); r.OK {
-		return DeliverySteered
-	}
-	return DeliveryQueued
-}
-
-// Steer outcomes: sent is typed into the running turn now (the agent reads it at its next step); delivered, the agent
-// held it already and nothing was typed.
-const (
-	SteerSent      = "sent"
-	SteerDelivered = "delivered"
-)
-
-// SteerResult is how a steer ended.
-type SteerResult struct {
-	OK bool
-	// Outcome is SteerSent or SteerDelivered when OK.
-	Outcome string
-	Status  int
-	Message string
-	// Code names the refusal for programs (CodeNotQueued), the message being for people.
-	Code string
-}
-
-// Steer sends a queued message now, into the running turn if there is one; a menu or foreign text still stops it and the
-// message goes back to the head. A Claude message steered into a running Bash or MCP call is then handed over like
-// "send now", so it does not wait for the call to end.
-func (s *Service) Steer(tabID, id string) SteerResult {
-	tab, ok := s.cfg.Tabs.Tab(tabID)
-	if !ok || tab.Session == "" {
-		return SteerResult{Status: 404, Message: msgNoTab.String()}
-	}
-	if s.cfg.TerminalOff() {
-		// Looked at before the message is taken out of the queue: a refusal leaves it where it was.
-		text := ""
-		for _, it := range s.queue.List(tabID) {
-			if it.ID == id {
-				text = it.Text
-			}
-		}
-		if !s.mayType(tab, text) {
-			return SteerResult{Status: 403, Message: msgTerminalOff.String()}
-		}
-	}
-	var res SteerResult
-	if !s.flights.run(tabID, func() {
-		item, ok := s.queue.Take(tabID, id)
-		if !ok {
-			res = SteerResult{Status: 409, Message: msgNotQueued.String(), Code: CodeNotQueued}
-			return
-		}
-		// the agent holds it already (a repeated press, or it was typed into its own box): a second copy is not typed.
-		if s.isRecorded(tabID, item) {
-			s.info("steered prompt already with the agent", "tabId", tabID, "promptId", item.ID)
-			res = SteerResult{OK: true, Outcome: SteerDelivered}
-			return
-		}
-		steeredAt := s.clock.Now()
-		unlock := hold(tab.Session)
-		defer unlock()
-		out := Deliver(item, s.deliveryDriver(tab), s.reg, true, tabID)
-		if out == OutcomeFailed && s.isRecorded(tabID, item) {
-			out = OutcomeSent
-		}
-		if out == OutcomeSent {
-			s.info("steered prompt sent", "tabId", tabID, "enterMs", s.clock.Now().Sub(steeredAt).Milliseconds())
-			if tab.Provider != ProviderCodex {
-				s.handOverSteered(tabID, tab.Session, item.Text, steeredAt)
-			}
-			res = SteerResult{OK: true, Outcome: SteerSent}
-			return
-		}
-		s.queue.Restore(tabID, item)
-		status := 409
-		if out == OutcomeFailed {
-			status = 500
-		}
-		res = SteerResult{Status: status, Message: steerErrors[out].String()}
-	}) {
-		return SteerResult{Status: 409, Message: msgInFlight.String()}
-	}
-	return res
-}
-
-// handOverSteered: only while the tab still works, 300 ms after the Enter, the chord hands a running call over so the
-// steered message reaches the agent now. The steer is done either way.
-func (s *Service) handOverSteered(tabID, session, text string, steeredAt time.Time) {
-	if tab, ok := s.cfg.Tabs.Tab(tabID); !ok || tab.CliState != StateBusy {
-		return
-	}
-	s.clock.Sleep(steerHandOver)
-	if r := SendQueuedNow(text, s.sendNowDriver(tabID, session), s.clock, max(1, steeredAt.UnixMilli())); !r.OK {
-		s.warn("steered message was not handed to the agent", "tabId", tabID, "status", r.Status, "message", r.Message)
-	}
-}
-
-// SendNow presses Claude's "send now" for a message waiting in its own queue; false when the tab has no session. The
-// chord types nothing, so its id is the tab and the text: a second press within 30 s answers delivered.
-func (s *Service) SendNow(tabID, text string) (SendNowResult, bool) {
-	tab, ok := s.cfg.Tabs.Tab(tabID)
-	if !ok || tab.Session == "" {
-		return SendNowResult{}, false
-	}
-	if !s.mayType(tab, text) {
-		return sendNowFailure(403, msgTerminalOff.String(), false), true
-	}
-	var res SendNowResult
-	if !s.flights.run(tabID, func() {
-		id := "send-now:" + tabID + ":" + sha1Hex(text, 16)
-		if !s.reg.Claim(id, RouteSendNow, tabID, text) {
-			res = SendNowResult{OK: true, Outcome: "delivered"}
-			return
-		}
-		unlock := hold(tab.Session)
-		res = SendQueuedNow(text, s.sendNowDriver(tabID, tab.Session), s.clock, 0)
-		unlock()
-		if !(res.OK && res.Outcome == "sent") {
-			s.reg.Release(id)
-		}
-	}) {
-		return sendNowFailure(409, msgInFlight.String(), false), true
-	}
-	return res, true
-}
-
 // --- the composer's text ------------------------------------------------------------------------------------------
 
 var (
 	// ErrNoTab: the tab is unknown or has no tmux session.
 	ErrNoTab = errors.New("no such tab")
-	// ErrCodexNeedsSubmit: Codex takes the composer's text only submitted.
-	ErrCodexNeedsSubmit = errors.New("codex text must be submitted")
-	// ErrTerminalOff: the machine's policy keeps the terminal off, and the text is a shell command (a bash-mode line) or
-	// the pane holds no agent that would read it.
-	ErrTerminalOff = chatguard.ErrTerminalOff
 )
-
-// Ways the composer's text went in.
-const (
-	ViaEditor    = "editor"
-	ViaPaste     = "paste"
-	ViaCodex     = "codex"
-	ViaDuplicate = "duplicate"
-	ViaFailed    = "failed"
-)
-
-// TypePrompt puts the composer's text into a tab: a Claude tab through Claude's editor (or a paste), submitted unless
-// submit is false; a Codex tab pasted and submitted with its box watched (ViaFailed when Codex kept it in the box). A
-// messageID that went in within 30 s is not typed again (ViaDuplicate). A Claude text that could not be typed frees
-// its id, so a retry may go.
-func (s *Service) TypePrompt(tabID, text string, submit bool, messageID string, steps *Steps) (string, error) {
-	tab, ok := s.cfg.Tabs.Tab(tabID)
-	if !ok || tab.Session == "" {
-		return "", ErrNoTab
-	}
-	codex := tab.Provider == ProviderCodex
-	if codex && !submit {
-		return "", ErrCodexNeedsSubmit
-	}
-	if !s.mayType(tab, text) {
-		return "", ErrTerminalOff
-	}
-	if !s.reg.Claim(messageID, RoutePromptText, tabID, text) {
-		return ViaDuplicate, nil
-	}
-	defer hold(tab.Session)()
-	if codex {
-		sent := SubmitCodex(text, false, s.codexDriver(tab.Session), s.clock)
-		steps.Mark("enter")
-		if !sent {
-			return ViaFailed, nil
-		}
-		s.enter.Note(tab.Session)
-		return ViaCodex, nil
-	}
-	var via string
-	var err error
-	if submit {
-		via, err = s.editor.submitPromptText(tab.Session, text, steps)
-	} else {
-		via, err = s.editor.typePromptText(tab.Session, text, steps)
-	}
-	if err != nil {
-		s.reg.Release(messageID)
-		return "", err
-	}
-	return via, nil
-}
 
 // SubmitText types a text into a Claude pane the composer's way (its editor, or a paste) and submits it.
 func (s *Service) SubmitText(session, text string) error {
 	defer hold(session)()
 	_, err := s.editor.submitPromptText(session, text, nil)
 	return err
-}
-
-// Interrupt presses Escape in the tab and reports the interrupt (the status machine moves the tab to idle); false
-// for an unknown tab, a tab without a session, or a key tmux did not take.
-func (s *Service) Interrupt(tabID string) bool {
-	tab, ok := s.cfg.Tabs.Tab(tabID)
-	if !ok || tab.Session == "" {
-		return false
-	}
-	unlock := hold(tab.Session)
-	sent := s.cfg.Panes.SendRawKeys(tab.Session, "Escape") == nil
-	unlock()
-	if !sent {
-		return false
-	}
-	s.cfg.Events.Interrupted(tabID, tab.Session)
-	return true
 }
 
 // MinPaneCols and MinPaneRows: smaller panes wrap the prompt box and spinner, so their screen is not read for a menu.
@@ -858,20 +610,7 @@ func (s *Service) questionOnScreen(session string) bool {
 	return key != ""
 }
 
-// mayType says whether text may go into the tab's pane now. With the terminal on, always: what the pane holds is the
-// person's business. With it off, only an agent that runs under the pane and is in its foreground (not a shell, which
-// would run the text, and not a program the agent was left for) takes it, and a line that starts a bash mode is no text.
-func (s *Service) mayType(tab Tab, text string) bool {
-	if !s.cfg.TerminalOff() {
-		return true
-	}
-	if chatguard.BashMode(text) {
-		return false
-	}
-	return s.mayTypeAnything(tab)
-}
-
-// mayTypeAnything is mayType for what is not text (a key that would answer a prompt): the agent has to be there.
+// mayTypeAnything: with the terminal off, keys go only to an agent that is there to read them.
 func (s *Service) mayTypeAnything(tab Tab) bool {
 	if !s.cfg.TerminalOff() {
 		return true

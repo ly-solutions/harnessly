@@ -2,9 +2,9 @@ package claude
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"slices"
-	"sort"
 	"strconv"
 )
 
@@ -37,11 +37,7 @@ func MediaDeny(path string) []string {
 	if json.Unmarshal(raw, &cfg) != nil {
 		return nil
 	}
-	names := make([]string, 0, len(cfg.Servers))
-	for n := range cfg.Servers {
-		names = append(names, n)
-	}
-	sort.Strings(names)
+	names := slices.Sorted(maps.Keys(cfg.Servers))
 	var out []string
 	for _, n := range names {
 		for _, t := range mediaTools {

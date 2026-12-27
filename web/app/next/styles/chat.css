@@ -31,47 +31,6 @@
 }
 
 /* A conversation drawn elsewhere, or nothing to show. */
-.hx-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--hx-space-3);
-  margin: 18vh auto 0;
-  max-width: 360px;
-  text-align: center;
-  animation: hx-fade-in var(--hx-dur-md) var(--hx-ease-out) both;
-}
-.hx-empty__icon {
-  width: 28px;
-  height: 28px;
-  color: var(--hx-fg-3);
-}
-.hx-empty__text {
-  margin: 0;
-  font-size: var(--hx-text-md);
-  color: var(--hx-fg-2);
-}
-.hx-pill-btn {
-  height: 34px;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--hx-space-2);
-  padding: 0 var(--hx-space-4);
-  border: 1px solid var(--hx-border-strong);
-  border-radius: var(--hx-radius-full);
-  background: var(--hx-bg-raised);
-  font-size: var(--hx-text-sm);
-  cursor: pointer;
-  transition: background var(--hx-dur-sm);
-}
-.hx-pill-btn:hover {
-  background: var(--hx-bg-hover);
-}
-.hx-pill-btn svg {
-  width: var(--hx-icon-sm);
-  height: var(--hx-icon-sm);
-  color: var(--hx-fg-2);
-}
 
 @media (max-width: 900px) {
   .hx-header__name {
@@ -209,23 +168,22 @@
   height: 12px;
   margin: 0 auto;
 }
-/* The conversation on its way: a ring and a line in the middle of the feed. */
-.hx-feed__loading {
+/* Keep the first load visible even in a short chat pane. */
+.hx-feed__loading,
+.hx-feed__olderspin {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: var(--hx-space-2);
-  margin: 30vh auto 0;
-  color: var(--hx-fg-3);
+  color: var(--hx-fg-2);
   font-size: var(--hx-text-sm);
-  animation: hx-fade-in var(--hx-dur-md) var(--hx-ease-out) both;
 }
-/* Older turns on their way, at the top. */
-.hx-feed__olderspin {
-  display: flex;
-  justify-content: center;
-  color: var(--hx-fg-3);
-  animation: hx-fade-in var(--hx-dur-md) var(--hx-ease-out) both;
+.hx-feed__loading {
+  margin: min(30vh, 30cqh) auto 0;
+}
+.hx-feed__loading .hx-spin,
+.hx-feed__olderspin .hx-spin {
+  color: var(--hx-accent);
 }
 /* Nothing older: where the conversation begins. */
 .hx-feed__start {
@@ -283,18 +241,6 @@
     left: 100%;
   }
 }
-.hx-feed__failed {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--hx-space-2);
-  margin: 18vh auto 0;
-  color: var(--hx-fg-2);
-  font-size: var(--hx-text-md);
-}
-.hx-feed__failed > .hx-icon {
-  color: var(--hx-danger);
-}
 
 /* «Down»: centred over the dock (so over the chat column, whatever is open beside it), while the reader is away. */
 .hx-tonew {
@@ -329,6 +275,14 @@
   opacity: 1;
   pointer-events: auto;
   transform: translate(-50%, 0);
+}
+.hx-tonew[data-new]::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--hx-accent);
+  animation: hx-in-scale 260ms var(--hx-ease-out) backwards;
 }
 .hx-tonew:hover {
   background: var(--hx-bg-hover);
@@ -534,12 +488,7 @@
 .hx-mk[data-open='true'] .hx-mk__chev {
   transform: rotate(180deg);
 }
-@media (prefers-reduced-motion: reduce) {
-  .hx-mk__fold,
-  .hx-mk__chev {
-    transition: none;
-  }
-}
+
 .hx-msg-user {
   display: flex;
   flex-direction: column;
@@ -1187,10 +1136,11 @@
 .hx-now__status {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 2px 6px;
+  flex-wrap: wrap;
   min-width: 0;
-  height: 22px;
-  white-space: nowrap;
+  min-height: 22px;
+  line-height: 20px;
   font-size: 12.5px;
   color: var(--hx-fg-3);
   font-variant-numeric: tabular-nums;
@@ -1243,6 +1193,17 @@
 .hx-now[data-wait='machine'] .hx-now__star {
   animation: none;
   color: var(--hx-warning);
+}
+.hx-now[data-wait='machine'] .hx-now__word {
+  flex: 1 1 0;
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@container (max-width: 520px) {
+  .hx-now__hint {
+    display: none;
+  }
 }
 .hx-now[data-wait='machine'] .hx-now__label {
   animation: none;
@@ -2141,6 +2102,30 @@ html[data-theme='dark'] .hx-ref[data-type='link'] {
   flex: none;
 }
 
+.hx-turnend[data-exited] {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+}
+.hx-turnend[data-exited] .hx-turnend__ic {
+  margin-top: 2px;
+}
+.hx-turnend[data-exited] .hx-turnend__why {
+  display: block;
+  margin-top: 2px;
+  color: var(--hx-fg-1);
+}
+.hx-turnend[data-exited] .hx-turnend__why::before {
+  content: none;
+}
+.hx-turnend[data-exited] .hx-turnend__why::first-letter {
+  text-transform: uppercase;
+}
+.hx-turnend[data-exited] .hx-turnend__acts {
+  grid-column: 2;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
 /* Compaction: a rule across the feed; what the agent keeps opens under it. */
 .hx-compact {
   display: flex;
@@ -2352,6 +2337,12 @@ html[data-theme='dark'] .hx-ref[data-type='link'] {
   .hx-turnend__acts {
     grid-column: 2;
   }
+  .hx-turnend[data-exited] .hx-btn {
+    min-height: 40px;
+    height: auto;
+    max-width: 100%;
+    white-space: normal;
+  }
   .hx-msg-user {
     max-width: 88%;
   }
@@ -2362,6 +2353,7 @@ html[data-theme='dark'] .hx-ref[data-type='link'] {
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .hx-tonew[data-new]::before,
   .hx-work[data-live='true'] .hx-tool,
   .hx-msg-user .hx-bubble,
   .hx-turnwrap[data-enter='true'],
@@ -3379,12 +3371,6 @@ html[data-theme='dark'] .hx-ref[data-type='link'] {
     background: none;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .hx-made__row,
-  .hx-made__chev {
-    transition: none;
-  }
-}
 
 /* Inline built-in browser preview card inside a turn's steps. */
 .hx-bcard {
@@ -3531,14 +3517,5 @@ html[data-theme='dark'] .hx-ref[data-type='link'] {
   50% {
     opacity: 0.55;
     transform: scale(0.88);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .hx-bcard,
-  .hx-bcard__open {
-    transition: none;
-  }
-  .hx-bcard[data-live='true'] .hx-bcard__dot {
-    animation: none;
   }
 }

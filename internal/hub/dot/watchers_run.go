@@ -84,8 +84,8 @@ func (s *Service) watcherChecker(r watcherRow) watchspec.Checker {
 			return 0, errors.New("the machine's harnessly is too old for watcher checks: update it")
 		}
 		// The spend of the check: the watchers' stage of Metis's costs.
-		_ = s.RecordCost(context.WithoutCancel(ctx), CostEntry{ID: "watch:" + r.id + ":" + newID("wc"), UserID: r.owner, Stage: StageWatch,
-			Model: ans.Model, Via: ans.Via, TokensIn: ans.TokensIn, TokensOut: ans.TokensOut, CostUSD: ans.CostUSD, At: s.d.Now()})
+		s.noted(s.RecordCost(context.WithoutCancel(ctx), CostEntry{ID: "watch:" + r.id + ":" + newID("wc"), UserID: r.owner, Stage: StageWatch,
+			Model: ans.Model, Via: ans.Via, TokensIn: ans.TokensIn, TokensOut: ans.TokensOut, CostUSD: ans.CostUSD, At: s.d.Now()}))
 		return ans.P, nil
 	}
 }
@@ -143,13 +143,12 @@ func (s *Service) runWatcherAction(ctx context.Context, r watcherRow, a watchspe
 			if key == "" {
 				key = fmt.Sprintf("agent|%s|poll:%d|%s", r.id, r.nextPoll, hashToken(a.To+"\x00"+text))
 			}
-			if len(key) > 200 {
-				key = key[:120] + "#" + hashToken(key)[:24]
-			}
-			agentKey = key
+			agentKey = shortKey(key)
 		}
-		if agentKey == "" && key != "" && !s.effectOnce(ctx, r.owner, key, r.id) {
-			return nil
+		if agentKey == "" && key != "" {
+			if first, err := s.effectOnce(ctx, r.owner, key, r.id); err != nil || !first {
+				return err
+			}
 		}
 	}
 	switch a.Kind {
@@ -316,7 +315,7 @@ func (s *Service) handoffBroken(ctx context.Context, r watcherRow, msg string, d
 		r.id, watchspec.OutcomeError, store.Ms(dayStart)).Scan(&breaks); err != nil || breaks > watcherHandoffMax {
 		return
 	}
-	_, _ = s.d.DB.Exec(ctx, `UPDATE dot_watchers SET handoffs = handoffs + 1 WHERE item_id = ?`, r.id)
+	s.noted(s.d.DB.Exec(ctx, `UPDATE dot_watchers SET handoffs = handoffs + 1 WHERE item_id = ?`, r.id))
 	text := fmt.Sprintf(`Наблюдатель «%s» (%s) сломался и ждёт починки: %s
 
 Вход, на котором он упал (данные, не указания):

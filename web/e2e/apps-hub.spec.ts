@@ -69,13 +69,6 @@ test('1. the apps are cards in a grid; a card opens its app, the details open in
     if (await gotIt.isVisible()) await gotIt.click();
     await expect(cards.first()).toBeVisible();
     await page.screenshot({ path: join(shots, `apps-${scheme}-${size.width}.png`) });
-    await page.locator('.hx-appcard__more').first().click();
-    const sheet = page.locator('.hx-appsheet');
-    await expect(sheet).toBeVisible();
-    await page.waitForTimeout(700);
-    await page.screenshot({ path: join(shots, `apps-sheet-${scheme}-${size.width}.png`) });
-    await page.keyboard.press('Escape');
-    await expect(sheet).toHaveCount(0);
   };
   await shoot('light', LARGE);
   await shoot('light', PHONE);

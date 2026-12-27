@@ -3,7 +3,6 @@ import {
   OPEN_PANE_TAB_EVENT,
   loadPaneTabs,
   newPaneState,
-  openTab,
   savePaneTabs,
   type IPaneState,
   type IPaneTabRequest,
@@ -57,12 +56,6 @@ const SERVER_STATE = newPaneState();
 export { OPEN_PANE_TAB_EVENT };
 
 export const updatePane = store.update;
-
-export const applyPaneRequest = (key: string, { kind, target = null, title = null }: IPaneTabRequest): void =>
-  store.update(key, (state) => openTab(state, kind, target, { title }));
-
-/** The tabs of a conversation's panel as they are now, for the agent's `panel status`. */
-export const readPane = (key: string): IPaneState => store.get(key);
 
 export const usePane = (
   key: string | null,

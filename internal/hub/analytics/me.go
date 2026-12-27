@@ -488,7 +488,7 @@ func (s *Service) meKPIs(w http.ResponseWriter, r *http.Request, p *auth.Princip
 	if err != nil {
 		return err
 	}
-	kv, err := kpisOf(ctx, st, loc, ss, sp, cmp, false)
+	kv, err := kpisOf(ctx, st, ss, sp, cmp, false)
 	if err != nil {
 		return err
 	}
@@ -503,10 +503,10 @@ func kpiRange(sp, cmp span) (int64, int64) {
 	return min(cmp.from.UnixMilli(), noiseFrom.UnixMilli()), max(sp.to.UnixMilli(), cmp.to.UnixMilli())
 }
 
-// kpisOf are the twelve KPI of the live top-level sessions ss (those of kpiRange). orgMoney counts only the
+// kpisOf are the KPIs of the live top-level sessions ss (those of kpiRange). orgMoney counts only the
 // organization's money in money_per_mr: a personal account's sessions are left out of it.
-func kpisOf(ctx context.Context, st store.Store, loc *time.Location, ss []store.AgentSession, sp, cmp span, orgMoney bool) ([]KpiValue, error) {
-	ks, err := kSessionsOf(ctx, st, loc, ss, orgMoney)
+func kpisOf(ctx context.Context, st store.Store, ss []store.AgentSession, sp, cmp span, orgMoney bool) ([]KpiValue, error) {
+	ks, err := kSessionsOf(ctx, st, "", ss, orgMoney)
 	if err != nil {
 		return nil, err
 	}
@@ -528,15 +528,24 @@ func kpisOfK(ks []kSession, sp, cmp span) []KpiValue {
 	return out
 }
 
-// kSessionsOf turns sessions into what the KPI see, with their money.
-func kSessionsOf(ctx context.Context, st store.Store, loc *time.Location, ss []store.AgentSession, orgMoney bool) ([]kSession, error) {
-	pay, err := usage.NewPayer(ctx, st, loc, accountIDs(ss))
-	if err != nil {
-		return nil, err
-	}
-	money, err := moneyOf(ctx, st, pay, ss)
-	if err != nil {
-		return nil, err
+// kSessionsOf prepares the sessions for one KPI (only), or for all of them when only is empty.
+// Only money_per_mr uses costs, and it uses list prices including subagents. The paid amounts,
+// subscription splits and sorted model lists of the sessions screen are never part of a KPI.
+func kSessionsOf(ctx context.Context, st store.Store, only string, ss []store.AgentSession, orgMoney bool) ([]kSession, error) {
+	var list map[store.SessionRef]int64
+	if only == "" || only == "money_per_mr" {
+		refs := make([]store.SessionRef, len(ss))
+		for i, x := range ss {
+			refs[i] = store.SessionRef{OrgKey: x.OrgKey, Provider: x.Provider, SessionKey: x.SessionKey}
+		}
+		sums, _, err := st.SessionSums(ctx, refs)
+		if err != nil {
+			return nil, err
+		}
+		list = make(map[store.SessionRef]int64, len(refs))
+		for _, sum := range sums {
+			list[sum.SessionRef] += sum.ListCostMicros
+		}
 	}
 	ks := make([]kSession, len(ss))
 	for i, x := range ss {
@@ -544,9 +553,9 @@ func kSessionsOf(ctx context.Context, st store.Store, loc *time.Location, ss []s
 		if x.EndedAt != nil {
 			end = *x.EndedAt
 		}
-		m := money[store.SessionRef{OrgKey: x.OrgKey, Provider: x.Provider, SessionKey: x.SessionKey}]
-		ks[i] = kSession{UserID: x.UserID, TeamID: x.TeamID, Start: x.StartedAt, End: end, M: kMetricsOf(x.Metrics), PaidMicros: m.paid, ListMicros: m.list,
-			NoMoney: orgMoney && x.Funding != store.FundingOrg}
+		ks[i] = kSession{UserID: x.UserID, TeamID: x.TeamID, Start: x.StartedAt, End: end, M: kMetricsOf(x.Metrics),
+			ListMicros: list[store.SessionRef{OrgKey: x.OrgKey, Provider: x.Provider, SessionKey: x.SessionKey}],
+			NoMoney:    orgMoney && x.Funding != store.FundingOrg}
 	}
 	// startedIn finds a period's sessions by their start.
 	slices.SortStableFunc(ks, func(a, b kSession) int { return cmp.Compare(a.Start, b.Start) })

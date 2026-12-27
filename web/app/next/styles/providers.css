@@ -140,11 +140,6 @@
     padding-left: 16px;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .hx-reveal {
-    transition: none;
-  }
-}
 
 .hx-preset__where {
   margin: 0;
@@ -196,15 +191,6 @@
   margin: 0;
   padding-top: 0;
   border-top: 0;
-}
-.hx-acct__how {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  margin: 0 16px 18px var(--hx-acct-indent);
-}
-.hx-acct__how .hx-segmented {
-  align-self: flex-start;
 }
 .hx-seen {
   display: flex;

@@ -66,11 +66,7 @@
     opacity: 0.45;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .hx-appview__skeleton-bar {
-    animation: none;
-  }
-}
+
 /* A view that did not start: the reason and the ways on, where the frame was. */
 .hx-appfail {
   display: flex;
@@ -185,11 +181,6 @@
   }
   50% {
     opacity: 1;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .hx-appcard--loading {
-    animation: none;
   }
 }
 
@@ -422,13 +413,7 @@
   flex: 1;
   min-height: 0;
 }
-@media (prefers-reduced-motion: reduce) {
-  .hx-spacewait__line,
-  .hx-spacewait__tile,
-  .hx-spacewait__sheet {
-    animation: none;
-  }
-}
+
 /* A kept browser tab of the pane (kept-frames.tsx): its bar and page fill the place it stands over. */
 .hx-keptframe--browser > * {
   flex: 1;

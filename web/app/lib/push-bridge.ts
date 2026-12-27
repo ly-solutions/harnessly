@@ -1,7 +1,4 @@
-import type { IPushMessage } from '@/lib/push-message';
-
 /** What the service worker (public/sw.js) says to a page, and where it keeps a click for a page that was asleep. */
-export const SW_PUSH_MESSAGE = 'hl:push-message';
 export const SW_OPEN_CONVERSATION = 'hl:open-conversation';
 export const SW_CLEAR_NOTIFICATIONS = 'clear-notifications';
 export const PUSH_NAV_CACHE = 'push-nav';
@@ -22,19 +19,15 @@ export const parsePushNavigation = (raw: unknown): IPushNavigation | null => {
   return { tabId, workspaceId: typeof workspaceId === 'string' && workspaceId ? workspaceId : null };
 };
 
-export type TWorkerMessage =
-  { kind: 'push'; message: IPushMessage } | { kind: 'open'; navigation: IPushNavigation };
+export interface IWorkerMessage {
+  kind: 'open';
+  navigation: IPushNavigation;
+}
 
-/** Sorts a message from the worker into what the page does with it; foreign messages are ignored. */
-export const readWorkerMessage = (data: unknown): TWorkerMessage | null => {
+/** A click the worker passed to the page; foreign messages are ignored. */
+export const readWorkerMessage = (data: unknown): IWorkerMessage | null => {
   if (!data || typeof data !== 'object') return null;
   const body = data as Record<string, unknown>;
-  if (body.type === SW_PUSH_MESSAGE) {
-    const message = body.message;
-    if (message && typeof message === 'object' && typeof (message as { kind?: unknown }).kind === 'string')
-      return { kind: 'push', message: message as IPushMessage };
-    return null;
-  }
   if (body.type === SW_OPEN_CONVERSATION) {
     const navigation = parsePushNavigation(body);
     return navigation ? { kind: 'open', navigation } : null;

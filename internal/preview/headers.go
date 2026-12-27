@@ -1,8 +1,9 @@
 package preview
 
 import (
+	"maps"
 	"net/http"
-	"sort"
+	"slices"
 	"strings"
 )
 
@@ -61,12 +62,7 @@ var hopByHop = map[string]bool{"connection": true, "keep-alive": true, "proxy-co
 
 // writeTo puts the headers on a response, leaving out the connection's own.
 func (h Headers) writeTo(dst http.Header) {
-	names := make([]string, 0, len(h))
-	for k := range h {
-		names = append(names, k)
-	}
-	sort.Strings(names)
-	for _, k := range names {
+	for _, k := range slices.Sorted(maps.Keys(h)) {
 		if hopByHop[k] {
 			continue
 		}

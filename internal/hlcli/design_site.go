@@ -2,9 +2,10 @@ package hlcli
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/url"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -183,20 +184,10 @@ func (c *cli) designProps(args []string) error {
 		c.out("Every board stands as it is drawn (no settings picked).\n")
 		return nil
 	}
-	boards := make([]string, 0, len(out.Props.Boards))
-	for b := range out.Props.Boards {
-		boards = append(boards, b)
-	}
-	sort.Strings(boards)
-	for _, b := range boards {
+	for _, b := range slices.Sorted(maps.Keys(out.Props.Boards)) {
 		c.out("%s\n", b)
 		vals := out.Props.Boards[b]
-		names := make([]string, 0, len(vals))
-		for k := range vals {
-			names = append(names, k)
-		}
-		sort.Strings(names)
-		for _, k := range names {
+		for _, k := range slices.Sorted(maps.Keys(vals)) {
 			raw, _ := json.Marshal(vals[k])
 			c.out("  %s=%s\n", k, raw)
 		}

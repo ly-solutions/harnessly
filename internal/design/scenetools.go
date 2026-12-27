@@ -126,7 +126,8 @@ func (t SceneTools) Call(ctx context.Context, name string, args *jsvalue.Object)
 	case "scene_outputs":
 		return t.outputs(args)
 	case "scene_to_video":
-		res, err := t.L.Scene3DClipToVideo(t.Project, argStr(args, "clip"), argStr(args, "video"), nil)
+		res, err := t.L.Scene3DClipToVideo(t.Project, argStr(args, "clip"), argStr(args, "video"),
+			func(video string) bool { return t.L.CanFor(video, RoleEdit, PersonIn(ctx)) })
 		if err != nil {
 			return mcpserver.TextResult(err.Error(), true)
 		}

@@ -25,6 +25,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/filestore"
 	"github.com/ly-solutions/harnessly/internal/hub/httpx"
 	"github.com/ly-solutions/harnessly/internal/hub/store"
+	"github.com/ly-solutions/harnessly/internal/textcut"
 )
 
 // The worker's routes on the hub, with its bearer token (HUB_RENDER_TOKEN).
@@ -442,9 +443,7 @@ func (s *Service) pageBlob(ctx context.Context, spaceID, sha string) ([]byte, er
 }
 
 func (s *Service) finish(ctx context.Context, w http.ResponseWriter, id, state, why string) error {
-	if len(why) > 500 {
-		why = why[:500]
-	}
+	why = textcut.Bytes(why, 500)
 	if _, err := s.db.Exec(ctx, `UPDATE design_render_jobs SET state = ?, error = ?, lease_ms = 0, updated_ms = ? WHERE id = ?`,
 		state, why, s.now().UnixMilli(), id); err != nil {
 		return err

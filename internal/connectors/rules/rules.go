@@ -547,9 +547,28 @@ func (e *Engine) Tick(ctx context.Context) []Started {
 	for _, j := range todo {
 		if s, ok := e.fire(ctx, j, conns); ok {
 			started = append(started, s)
+		} else if j.t.Notify == nil {
+			e.putBack(now, j.run)
 		}
 	}
 	return started
+}
+
+// putBack keeps a run whose chat did not start for the next tick (staleAfter bounds the tries); it was not one of the
+// day's runs.
+func (e *Engine) putBack(now time.Time, r Run) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	st, err := e.st.load()
+	if err != nil {
+		e.d.Log.Warn("rules: run lost, the state does not read", "error", err)
+		return
+	}
+	st.Pending = append(st.Pending, r)
+	st.takeBack(now, r.Conn+"|"+r.Template)
+	if err := e.st.save(st); err != nil {
+		e.d.Log.Warn("rules: state not kept", "error", err)
+	}
 }
 
 type job struct {

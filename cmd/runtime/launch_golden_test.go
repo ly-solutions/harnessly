@@ -4,11 +4,13 @@ import (
 	"encoding/json"
 	"io"
 	"io/fs"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -76,20 +78,12 @@ func (g *goldenTmux) SendKeySequence(name string, keys ...string) error {
 func (g *goldenTmux) ListSessions() []string {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	var out []string
-	for s := range g.sessions {
-		out = append(out, s)
-	}
-	sort.Strings(out)
-	return out
+	return slices.Sorted(maps.Keys(g.sessions))
 }
 func (g *goldenTmux) Names() tmux.Names                 { return g.names.Names() }
 func (g *goldenTmux) SessionName(w, p, t string) string { return g.names.SessionName(w, p, t) }
 func (g *goldenTmux) ParseSessionName(n string) (string, string, string, bool) {
 	return g.names.ParseSessionName(n)
-}
-func (g *goldenTmux) PaneShellName(id string, legacy bool) (string, bool) {
-	return g.names.PaneShellName(id, legacy)
 }
 func (g *goldenTmux) ResolveExistingDir(p string) string {
 	for c := p; c != ""; {
@@ -114,11 +108,6 @@ func (g *goldenTmux) PaneCurrentCommand(name string) string {
 func (g *goldenTmux) PanePID(string) int                         { return 0 }
 func (g *goldenTmux) Capture(string) (string, bool)              { return "line\n", true }
 func (g *goldenTmux) CheckTerminalProcess(string) (bool, string) { return true, "bash" }
-func (g *goldenTmux) KillServer()                                {}
-func (g *goldenTmux) ApplyConfig(string)                         {}
-func (g *goldenTmux) CwdAndLastCommand(name string) (string, *string) {
-	return g.cwd[name], nil
-}
 func (g *goldenTmux) SessionsOfPane(pane, socket string) []string {
 	var out []string
 	for _, p := range g.panes[pane] {
@@ -182,7 +171,6 @@ func (s layoutStatus) RemoveTab(string)                  {}
 func (s layoutStatus) MarkAgentLaunch(id string, r bool) { s.k.MarkAgentLaunch(id, r) }
 func (s layoutStatus) HooksMissing(string) bool          { return false }
 func (s layoutStatus) AgentTab(string) string            { return "" }
-func (s layoutStatus) Rescan()                           {}
 
 type goldenSync struct{}
 
@@ -228,7 +216,7 @@ func normalCalls(calls [][]string) []string {
 }
 
 // The launch routes, the core's agent tab start and the startup resume answer as the previous runtime's own handlers
-// did on the same files (testdata/launch-routes-golden.json from testdata/launch-routes/gen.mjs): statuses, the headers
+// did on the same files (testdata/launch-routes-golden.json): statuses, the headers
 // a caller acts on, bodies, what was typed into tmux and told the keeper, and the files left.
 func TestLaunchRoutesMatchThePreviousRuntime(t *testing.T) {
 	raw, err := os.ReadFile("testdata/launch-routes-golden.json")
@@ -287,6 +275,9 @@ func TestLaunchRoutesMatchThePreviousRuntime(t *testing.T) {
 		write(unscrub(name), unscrub(content), 0o700)
 	}
 	write(filepath.Join(root, "dist", "eval-runner.js"), "", 0o600)
+	// The eval runner starts with node, which a runner of CI may not have; the answer says whether it started.
+	write(filepath.Join(root, "node-bin", "node"), "#!/bin/sh\n", 0o700)
+	t.Setenv("PATH", filepath.Join(root, "node-bin")+string(os.PathListSeparator)+os.Getenv("PATH"))
 	write(filepath.Join(data, "bin", "prompt-editor"), "#!/bin/sh\n", 0o700)
 	write(filepath.Join(data, "codex-launcher.js"), "// launcher\n", 0o700)
 
@@ -312,7 +303,7 @@ func TestLaunchRoutesMatchThePreviousRuntime(t *testing.T) {
 		MCP: codex.MCP{Server: "acme-preview", TokenEnv: "ACME_PREVIEW_TOKEN"}, MCPPath: "/api/cli/preview/mcp", TokenHeaders: []string{"x-cli-token", "x-old-token"}})
 	var missing []string
 	ag := goldenAgents{coreAgents: core, missing: &missing}
-	starter := launch.New(launch.Config{Store: store, Lines: launchLines{core}, Availability: ag.Availability,
+	starter := launch.New(launch.Config{Store: store, Lines: lines{core}, Availability: ag.Availability,
 		Keeper: func() launch.Keeper { return keeper }, WorkspaceRoot: projects, Home: home, DataDir: data, DataDirLabel: "~/.acme-ai",
 		EnvPrefix: "ACME_", PromptDir: filepath.Join(data, "launch-prompts"), Now: func() float64 { return float64(fixed.UnixMilli()) }})
 	core.starter, core.launchOn = starter, func() bool { return true }

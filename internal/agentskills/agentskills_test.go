@@ -207,15 +207,17 @@ func TestTheUsersOwnFilesAreNeverTouched(t *testing.T) {
 func fakeSource(version string, extra bool) fstest.MapFS {
 	m := fstest.MapFS{
 		"MANIFEST.sha256": {Data: []byte("manifest " + version)},
-		"upstream/agent-skills/plugins/harnessly/skills/harnessly/SKILL.md": {Data: []byte("---\nname: harnessly\n---\nv" + version)},
-		"upstream/agent-skills/plugins/harnessly/skills/apps/SKILL.md":      {Data: []byte("---\nname: harnessly\n---\nv" + version)},
-		"upstream/agent-skills/plugins/harnessly/skills/widgets/SKILL.md":   {Data: []byte("---\nname: widgets\n---\nv" + version)},
-		"upstream/agent-skills/plugins/harnessly/skills/metis/SKILL.md":     {Data: []byte("---\nname: metis\n---\nv" + version)},
-		"upstream/agent-skills/plugins/boards/skills/boards/SKILL.md":       {Data: []byte("---\nname: boards\n---\nv" + version)},
-		"upstream/agent-skills/plugins/boards/skills/boards/scripts/boards": {Data: []byte("#!/bin/sh\necho v" + version)},
-		"upstream/artifacts/skills/artifacts/SKILL.md":                      {Data: []byte("---\nname: artifacts\n---\nv" + version)},
-		"upstream/artifacts/bin/artifacts.mjs":                              {Data: []byte("// v" + version)},
-		"upstream/artifacts/src/cli.mjs":                                    {Data: []byte("// cli v" + version)},
+		"upstream/agent-skills/plugins/harnessly/skills/harnessly/SKILL.md":  {Data: []byte("---\nname: harnessly\n---\nv" + version)},
+		"upstream/agent-skills/plugins/harnessly/skills/apps/SKILL.md":       {Data: []byte("---\nname: harnessly\n---\nv" + version)},
+		"upstream/agent-skills/plugins/harnessly/skills/widgets/SKILL.md":    {Data: []byte("---\nname: widgets\n---\nv" + version)},
+		"upstream/agent-skills/plugins/harnessly/skills/metis/SKILL.md":      {Data: []byte("---\nname: metis\n---\nv" + version)},
+		"upstream/agent-skills/plugins/harnessly/skills/watchers/SKILL.md":   {Data: []byte("---\nname: watchers\n---\nv" + version)},
+		"upstream/agent-skills/plugins/harnessly/skills/design-kit/SKILL.md": {Data: []byte("---\nname: design-kit\n---\nv" + version)},
+		"upstream/agent-skills/plugins/boards/skills/boards/SKILL.md":        {Data: []byte("---\nname: boards\n---\nv" + version)},
+		"upstream/agent-skills/plugins/boards/skills/boards/scripts/boards":  {Data: []byte("#!/bin/sh\necho v" + version)},
+		"upstream/artifacts/skills/artifacts/SKILL.md":                       {Data: []byte("---\nname: artifacts\n---\nv" + version)},
+		"upstream/artifacts/bin/artifacts.mjs":                               {Data: []byte("// v" + version)},
+		"upstream/artifacts/src/cli.mjs":                                     {Data: []byte("// cli v" + version)},
 	}
 	if extra {
 		m["upstream/agent-skills/plugins/harnessly/skills/harnessly/references/more.md"] = &fstest.MapFile{Data: []byte("more " + version)}
@@ -515,7 +517,7 @@ func TestProvisionAntigravitySkills(t *testing.T) {
 	if _, err := Provision(o); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"harnessly", "apps", "widgets", "metis", "boards", "artifacts"} {
+	for _, name := range []string{"harnessly", "apps", "widgets", "metis", "watchers", "design-kit", "boards", "artifacts"} {
 		p := filepath.Join(agyCfg, "skills", name, "SKILL.md")
 		if !exists(p) {
 			t.Errorf("missing antigravity skill %s", p)

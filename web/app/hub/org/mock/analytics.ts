@@ -6,7 +6,6 @@ import type {
   AnalyticsFrame,
   AnalyticsQuery,
   Change,
-  EffPulse,
   FrameWeek,
   Kpi,
   KpiChart,
@@ -549,7 +548,6 @@ const chartFor = (ctx: MockCtx, q: AnalyticsQuery, kpiId: KpiId): KpiChart => {
 };
 
 export const analyticsMock = (ctx: MockCtx): AnalyticsApi => {
-  let pulse: EffPulse = { week: '2026-11-16', answered: false, current: null };
   return {
     analyticsFrame: () => {
       const all = weeks();
@@ -654,10 +652,5 @@ export const analyticsMock = (ctx: MockCtx): AnalyticsApi => {
         ],
         300,
       ),
-    efficiencyPulse: () => later(pulse, 200),
-    savePulse: (marks) => {
-      pulse = { week: pulse.week, answered: true, current: marks };
-      return later(pulse, 200);
-    },
   };
 };

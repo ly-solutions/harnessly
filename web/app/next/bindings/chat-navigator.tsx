@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import SearchDialog, { type ISearchRow } from '@/next/features/search/search-dialog';
 import { filterGroups, navigatorGroups, sourceOf } from '@/next/features/navigator/rows';
-import { t } from '@/next/i18n';
+import { locale, t } from '@/next/i18n';
 import type { ConvId } from '@/next/protocol/v2';
 import { revealMessage } from '@/next/stores/reveal';
 
@@ -14,7 +14,7 @@ interface IChatNavigator {
 }
 
 const clock = (ms: number) =>
-  new Date(ms).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  new Date(ms).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
 
 const ChatNavigator = ({ open, onClose, conv }: IChatNavigator) => {
   const [query, setQuery] = useState('');

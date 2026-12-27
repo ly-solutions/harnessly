@@ -49,6 +49,14 @@ const item = (steps: Entry[], status: 'live' | 'done'): TurnItem =>
     endNote: null,
   }) as unknown as TurnItem;
 
+it('loads a partial running turn without a click and keeps the visible tail', () => {
+  const onLoadSteps = vi.fn(() => new Promise<boolean>(() => {}));
+  const live = { ...item([say('a', 'tail')], 'live'), partial: true };
+  render(<TurnView item={live} open={false} machineName="vm" handlers={{ ...handlers, onLoadSteps }} />);
+  expect(onLoadSteps).toHaveBeenCalledWith(live.turn.id);
+  expect(screen.getByText('tail')).toBeTruthy();
+});
+
 describe('splitAtMessages', () => {
   it('cuts the work where the person steered a message in', () => {
     const { parts, messages } = splitAtMessages([say('a', 'до'), user('u', 'эй'), say('b', 'после')]);

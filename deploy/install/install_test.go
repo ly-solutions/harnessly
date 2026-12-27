@@ -65,6 +65,12 @@ exec "$@"`,
 	"docker": `case "$1" in
 info) [ -z "$FAKE_NO_ENGINE" ] || exit 1; exit 0 ;;
 volume) if [ "$2" = inspect ]; then [ -n "$FAKE_VOLUME_EXISTS" ] && exit 0; exit 1; fi ;;
+inspect) [ -n "$FAKE_OLD_CONTAINER" ] || exit 1
+	case "$3" in
+	*Mounts*) echo "$FAKE_OLD_CA" ;;
+	*Env*) printf 'PATH=/bin\nHTTPS_PROXY=http://old.example.com:3128\nSSL_CERT_FILE=/etc/harnessly/ca.pem\n' ;;
+	esac
+	exit 0 ;;
 exec) if [ "$4" = unlink ]; then echo "agent unlink (container)" >> "$FAKE_CALLS"; [ -z "$FAKE_UNLINK_FAIL" ] || { echo "could not reach the hub" >&2; exit 1; }; exit 0; fi
 	[ ! -f "$FAKE_DIR/unlinked" ] || exit 1; echo "linked to https://hub.example.com as abcdefghijklmnopqrst"; exit 0 ;;
 esac
@@ -441,6 +447,22 @@ func TestInstallAgainKeepsThePolicyAndTheManifest(t *testing.T) {
 	man := e.read(e.path("/etc/harnessly/install-manifest"))
 	if man != manBefore {
 		t.Errorf("the manifest changed:\n--- before\n%s--- after\n%s", manBefore, man)
+	}
+}
+
+// On macOS the profile an update leaves out is the installed one too, and a plain check looks at the only one there is.
+func TestMacNeedsNoProfileToUpdateOrCheck(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	mac := []string{"FAKE_UNAME_S=Darwin", "FAKE_UNAME_M=arm64"}
+	if r := e.run(mac, "--update"); r.code == 0 || !strings.Contains(r.err, "no harnessly install") {
+		t.Fatalf("an update of nothing: %d\n%s", r.code, r.err)
+	}
+	if r := e.run(mac, "--check"); strings.Contains(r.err, "--profile full") {
+		t.Fatalf("a plain check asked for the profile: %s", r.err)
+	}
+	if r := e.run(mac, "--token", "hx_a", "--profile", "dir"); r.code == 0 || !strings.Contains(r.err, "--profile full") {
+		t.Fatalf("the dir profile went on: %d\n%s", r.code, r.err)
 	}
 }
 

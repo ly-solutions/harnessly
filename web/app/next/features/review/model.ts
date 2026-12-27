@@ -1,6 +1,6 @@
 // What the review screen shows, whatever it came from (a merge request, a commit, the work of a chat): the list of
 // changed files with their patches, the change's metadata, and a way to load both whole versions of one file when it
-// is opened. The sources (sources.ts) turn the runtime's answers into this shape; the screen knows nothing else.
+// is opened. The sources (the callers of the screen) turn the runtime's answers into this shape; the screen knows nothing else.
 
 export const FILE_STATUS = {
   added: 'added',

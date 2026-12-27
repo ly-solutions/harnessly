@@ -82,6 +82,7 @@ describe('v2 closed lists', () => {
     GoneReason: v2.GONE_REASONS,
     TurnStatus: v2.TURN_STATUSES,
     TurnFailureCode: v2.TURN_FAILURE_CODES,
+    ActivityPhase: v2.ACTIVITY_PHASES,
     FileOp: v2.FILE_OPS,
     OutputKind: v2.OUTPUT_KINDS,
     OutputOp: v2.OUTPUT_OPS,
@@ -583,7 +584,7 @@ describe('backend profiles', () => {
   });
   it('asks for the cap', () => {
     expect(v2.CAPS_QUERY).toBe(
-      'caps=delegation,workflows,profiles,msgstatus,links,appssync,machineinfo,antigravity,runsin,designkey,projectremoved,nextprompt,gatereasons',
+      'caps=delegation,workflows,profiles,msgstatus,links,appssync,machineinfo,antigravity,runsin,designkey,projectremoved,nextprompt,gatereasons,modelswitch,historygone',
     );
   });
 });

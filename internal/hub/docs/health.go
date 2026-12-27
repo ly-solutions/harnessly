@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -138,11 +139,7 @@ func (s *Service) runHealth(ctx context.Context) {
 // healthPass probes each service once, keeps the answers and tells the administrators what changed.
 func (s *Service) healthPass(ctx context.Context) {
 	targets := s.targets()
-	names := make([]string, 0, len(targets))
-	for name := range targets {
-		names = append(names, name)
-	}
-	slices.Sort(names)
+	names := slices.Sorted(maps.Keys(targets))
 	errs := make([]error, len(names))
 	var wg sync.WaitGroup
 	for i, name := range names {
