@@ -232,10 +232,12 @@ func (c *conv) applySwitch(t *switchTarget, now time.Time) {
 	old := c.rec
 	resume := same && old.AgentSessionID != ""
 	history := slices.Clone(c.previous)
+	lifetime, cancelPreparation := context.WithCancel(context.Background())
+	c.cancelPreparation = cancelPreparation
 	c.switching = true
 	c.spawn(func() any {
 		var r preparedSwitch
-		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+		ctx, cancel := context.WithTimeout(lifetime, 45*time.Second)
 		defer cancel()
 		// Avoid building a history artifact while a person is editing the pane.
 		pane := c.d.Machine.Pane(old.Session)
@@ -269,24 +271,29 @@ func (c *conv) applySwitch(t *switchTarget, now time.Time) {
 				}
 			}
 		}
-		r.candidate, r.err = launcher.PrepareReplacement(ctx, old, t.Provider, t.Model, resume)
+		if ctx.Err() == nil {
+			r.candidate, r.err = launcher.PrepareReplacement(ctx, old, t.Provider, t.Model, resume)
+		} else {
+			r.err = ctx.Err()
+		}
+		// The actor may exit before taking this result from its mailbox.
+		// Transfer ownership only when the callback actually starts.
+		r.guard(lifetime, c.d.Handoffs, old.ID)
 		return r
 	}, func(result any) {
 		c.switching = false
+		c.cancelPreparation = nil
+		defer cancelPreparation()
 		at := c.d.Clock.Now()
 		r, ok := result.(preparedSwitch)
 		if !ok {
 			c.switchFailure(t, wire.RefuseInternal, at)
 			return
 		}
-		defer func() {
-			if r.candidate != nil {
-				r.candidate.Abort()
-			}
-			if r.artifact != "" {
-				_ = c.d.Handoffs.Release(old.ID, r.artifact)
-			}
-		}()
+		if r.claim != nil && !r.claim() {
+			return
+		}
+		defer r.release(c.d.Handoffs, old.ID)
 		if c.switchTo != t || c.deletedAt != 0 {
 			return
 		}
@@ -337,8 +344,8 @@ func (c *conv) applySwitch(t *switchTarget, now time.Time) {
 			if r.segment.Size > 0 || r.segment.SessionID != "" {
 				c.previous = append(c.previous, r.segment)
 			}
+			c.forgetReaders(old)
 			c.rec.AgentSessionID, c.rec.TranscriptPath = "", ""
-			c.fd.Close()
 			c.openFeed()
 			c.fd.Load()
 			c.rec.Goal = nil
@@ -361,12 +368,33 @@ func (c *conv) applySwitch(t *switchTarget, now time.Time) {
 	})
 }
 
+func (c *conv) cancelPendingPreparation() {
+	if c.cancelPreparation != nil {
+		c.cancelPreparation()
+	}
+}
+
 type preparedSwitch struct {
+	claim     func() bool
 	candidate Replacement
 	artifact  string
 	stamp     fileStamp
 	segment   previousTranscript
 	err       error
+}
+
+func (r *preparedSwitch) guard(ctx context.Context, store *handoff.ArtifactStore, id string) {
+	held := *r
+	r.claim = context.AfterFunc(ctx, func() { held.release(store, id) })
+}
+
+func (r *preparedSwitch) release(store *handoff.ArtifactStore, id string) {
+	if r.candidate != nil {
+		r.candidate.Abort()
+	}
+	if r.artifact != "" {
+		_ = store.Release(id, r.artifact)
+	}
 }
 
 func (c *conv) switchSuccess(now time.Time) {

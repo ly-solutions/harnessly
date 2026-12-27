@@ -200,6 +200,7 @@ export class RealtimeClient {
         if (this.conn.k === 'offline' || this.conn.k === 'stale') this.reconnectNow();
       }),
       this.env.on('visible', () => {
+        if (this.conn.k === 'offline' && this.conn.cause === 'unauthorized') return;
         if (this.conn.k === 'offline' || this.conn.k === 'stale') this.reconnectNow();
         else if (this.conn.k === 'live') this.ping();
       }),
@@ -389,6 +390,7 @@ export class RealtimeClient {
         return;
       case 'error':
         if (frame.ch) {
+          if (!this.subs.has(frame.ch)) return;
           this.o.sink.channelError(this.machine, frame.ch, frame.code);
           if (frame.code === 'bad-channel') this.forget(frame.ch);
           else this.subAgain(frame.ch);
@@ -429,6 +431,9 @@ export class RealtimeClient {
   private onSnapshot(s: SnapshotFrame): void {
     const sub = this.subs.get(s.ch);
     if (!sub || !this.epoch) return;
+    // A snapshot from an earlier subscription must not roll back an event
+    // already applied on this epoch. Equal seq still completes a replay.
+    if (sub.cursor?.epoch === this.epoch && s.seq < sub.cursor.seq) return;
     sub.cursor = { epoch: this.epoch, seq: s.seq };
     sub.resyncing = false;
     sub.refusals = 0;
@@ -618,6 +623,12 @@ export class RealtimeClient {
     const { clock } = this.o;
     for (const t of Object.values(this.timers)) clock.clearTimeout(t);
     this.timers = {};
+    // Retries belong to the old socket. The next welcome subscribes all
+    // held channels itself, and a stopped client should retain no timers.
+    for (const sub of this.subs.values()) {
+      clock.clearTimeout(sub.retry);
+      sub.retry = undefined;
+    }
   }
 
   private setConn(c: Connection): void {

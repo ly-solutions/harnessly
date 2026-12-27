@@ -6,6 +6,7 @@
 
 import { conversationsStore, useConversation } from '@/next/stores/conversations';
 import { mergeAgentState } from '@/next/stores/conversation-merge';
+import { onReadsForgotten } from '@/next/stores/kept-reads';
 import type { AgentStamp, AgentState, ConvId, Turn } from '@/next/protocol/v2';
 
 /** The states in which the agent is out of any turn: a turn the feed still holds live is over for the chat. */
@@ -15,6 +16,7 @@ const outOfTurn: ReadonlySet<AgentState['k']> = new Set(OUT_OF_TURN);
 // The chats whose own channel stamps the agent state. A runtime from before the stamps says nothing of the state
 // there, and the feed of such a chat goes by its turns, as it did.
 const stamped = new Set<ConvId>();
+onReadsForgotten(() => stamped.clear());
 
 /** The chat's agent state; null while the list does not hold the chat. */
 export const agentStateOf = (conv: ConvId): AgentState | null => conversationsStore.get(conv)?.state ?? null;

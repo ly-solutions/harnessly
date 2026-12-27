@@ -26,8 +26,9 @@ import {
   UNPARK_STEPS_MS,
   unparkInCluster,
 } from '@/next/commands/cluster-queue';
-import { newView } from '@/next/commands/messages';
+import { adoptParkedMessages, newView } from '@/next/commands/messages';
 import { centralStore } from '@/next/stores/central';
+import { forgetReads } from '@/next/stores/kept-reads';
 import { forgetMessage, messagesStore, putLocal } from '@/next/stores/messages';
 import type { ClientId, ConvId } from '@/next/protocol/v2';
 
@@ -157,6 +158,53 @@ describe('the cluster lets go of a message the person took back', () => {
   afterEach(() => vi.useRealTimers());
 
   const kept = { ok: true, value: { id: 'q', state: 'queued', createdAt: 1, send: null } };
+
+  it('discards a pending list instead of importing and sending it for the next person', async () => {
+    keep(['a']);
+    const send = sendOf({ ...newView('a', 'prior', CONV, { text: 'old copy' }), conversationId: CONV });
+    net.getPage.mockResolvedValue({ ok: true, value: [{ ...kept.value, send }] });
+    const pending = adoptParkedMessages('a', CONV);
+    forgetReads();
+    keep(['a']);
+    await pending;
+    expect(messagesStore.has(send.clientId)).toBe(false);
+    expect(net.sendBody).not.toHaveBeenCalled();
+  });
+
+  it('does not park the next queued message or delete a new copy after switching sessions', async () => {
+    keep(['a']);
+    let finish!: () => void;
+    net.sendBody.mockImplementationOnce(() => new Promise((resolve) => (finish = () => resolve(kept))));
+    const one = message('pending');
+    const sending = parkInCluster(one.clientId);
+    const next = parkInCluster(message('following').clientId);
+    const removing = unparkInCluster(one, true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(net.sendBody).toHaveBeenCalledTimes(1);
+    forgetReads();
+    keep(['a']);
+    finish();
+    expect(await Promise.all([sending, next, removing])).toEqual([false, false, 'unknown']);
+    expect(net.sendBody).toHaveBeenCalledTimes(1);
+    expect(net.sendPage).not.toHaveBeenCalled();
+    // The old response cannot masquerade as confirmation for this session.
+    net.sendBody.mockResolvedValue(kept);
+    expect(await parkInCluster(message('pending').clientId)).toBe(true);
+    expect(net.sendBody).toHaveBeenCalledTimes(2);
+  });
+
+  it('wakes a sleeping delete immediately and never retries it for another account', async () => {
+    keep(['a']);
+    net.sendPage.mockResolvedValue({ r: 'failed', code: 'network', status: null });
+    const removing = unparkInCluster(message('sleeping'), true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(net.sendPage).toHaveBeenCalledTimes(1);
+    forgetReads();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await Promise.race([removing, Promise.resolve(null)])).toBe('unknown');
+    await vi.advanceTimersByTimeAsync(UNPARK_STEPS_MS[0] + 1);
+    expect(net.sendPage).toHaveBeenCalledTimes(1);
+  });
 
   it('hands a machine its messages over one after another, in the order they were written', async () => {
     keep(['a']);

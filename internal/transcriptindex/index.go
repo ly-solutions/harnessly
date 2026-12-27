@@ -19,6 +19,7 @@ package transcriptindex
 import (
 	"bytes"
 	"os"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -207,9 +208,10 @@ func (s *Sub) Close() {
 		return
 	}
 	s.closed = true
+	s.sink = nil
 	for i, x := range f.subs {
 		if x == s {
-			f.subs = append(f.subs[:i], f.subs[i+1:]...)
+			f.subs = slices.Delete(f.subs, i, i+1)
 			break
 		}
 	}
@@ -221,18 +223,28 @@ func (s *Sub) Close() {
 	if !empty {
 		return
 	}
+	var ended []*place
 	s.ix.mu.Lock()
 	f.mu.Lock()
 	if !f.followed() && s.ix.files[f.path] == f {
 		// Nobody keeps the file: those who only rode along end here too.
 		for _, p := range f.subs {
 			p.closed = true
+			if follower, ok := p.sink.(*place); ok {
+				ended = append(ended, follower)
+			}
+			p.sink = nil
 		}
 		f.subs, f.statBy = nil, nil
 		delete(s.ix.files, f.path)
 	}
 	f.mu.Unlock()
 	s.ix.mu.Unlock()
+	// Seat takes the follower lock before the index. Remove ended places
+	// only after releasing both locks, and only if still the same place.
+	for _, p := range ended {
+		p.fo.remove(f.path, p)
+	}
 }
 
 // Closed says the subscription has ended: by Close, or with the file's last subscriber that kept it.
@@ -248,6 +260,13 @@ func (s *Sub) Seat(offset int64, ino uint64) {
 	f := s.f
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	s.seatLocked(offset, ino)
+}
+
+// seatLocked allows a buffered reader to reset its old data and cursor
+// together. No Sync can deliver lines between the two changes.
+func (s *Sub) seatLocked(offset int64, ino uint64) {
+	f := s.f
 	if s.closed {
 		return
 	}
@@ -275,9 +294,13 @@ func (s *Sub) Seat(offset int64, ino uint64) {
 // makes the look a stat of its own; without it a look another subscriber made within Options.Fresh answers. partial
 // says the file ends in a line still being written past the subscriber's place.
 func (s *Sub) Sync(force bool) (st State, partial bool) {
+	s.f.mu.Lock()
+	defer s.f.mu.Unlock()
+	return s.syncLocked(force)
+}
+
+func (s *Sub) syncLocked(force bool) (st State, partial bool) {
 	f, ix := s.f, s.ix
-	f.mu.Lock()
-	defer f.mu.Unlock()
 	if s.closed || !s.seated || s.lost {
 		return Lost, false
 	}
@@ -366,30 +389,57 @@ func (ix *Index) read(f *file) {
 	}
 	defer fh.Close()
 	block := int64(ix.o.Block)
+	// Only retain the unfinished line for this look. Reusing the suffix
+	// avoids reading a long line's prefix again at every block doubling.
 	var buf []byte
 	for f.offset < f.size {
 		n := min(block, f.size-f.offset)
+		have := len(buf)
 		if int64(cap(buf)) < n {
-			buf = make([]byte, n)
+			grown := make([]byte, n)
+			copy(grown, buf)
+			buf = grown
+		} else {
+			buf = buf[:n]
 		}
-		got, _ := fh.ReadAt(buf[:n], f.offset)
+		got, err := fh.ReadAt(buf[have:], f.offset+int64(have))
 		tally.Read(got)
 		ix.bytes.Add(int64(got))
-		complete := bytes.LastIndexByte(buf[:got], '\n') + 1
+		if err != nil {
+			// A concurrent truncation or a temporary read error is not proof
+			// of an incomplete last line. The next reader must stat again.
+			f.statBy = nil
+			return
+		}
+		complete := bytes.LastIndexByte(buf[have:], '\n') + 1
 		if complete == 0 {
-			if int64(got) < n || f.offset+n >= f.size {
-				f.tail = f.size // the last line is still being written
+			if f.offset+n >= f.size {
+				f.tail = f.size
 				return
 			}
-			block *= 2 // a line longer than the block is read whole
+			block *= 2
 			continue
 		}
+		complete += have
 		blk := &span{path: f.path, base: f.offset, data: buf[:complete]}
+		wanted = false
 		for _, s := range f.subs {
 			ix.hand(s, blk)
+			wanted = wanted || s.seated && !s.lost
 		}
 		f.offset += int64(complete)
-		block = int64(ix.o.Block)
+		if !wanted {
+			return
+		}
+		if f.offset+int64(len(buf)-complete) == f.size {
+			if complete < len(buf) {
+				f.tail = f.size
+			}
+			return
+		}
+		buf = buf[:copy(buf, buf[complete:])]
+		// After doubling, the suffix can itself exceed one normal block.
+		block = max(int64(ix.o.Block), int64(len(buf))+1)
 	}
 }
 

@@ -27,7 +27,7 @@ import { dbNameOf, idbKV, startPersistence, type KV, type Persistence } from '@/
 import { hub, type HubOptions } from '@/next/core/realtime/hub';
 import { clearPersonData } from '@/next/core/session';
 import { batch, createStore } from '@/next/core/store';
-import { startOutbox } from '@/next/commands/messages';
+import { retireOutbox, startOutbox } from '@/next/commands/messages';
 import {
   httpMeSource,
   initialPrefsPending,
@@ -39,13 +39,21 @@ import {
   type MeSource,
   type MeState,
 } from '@/next/stores/me';
+import { refreshProfileSidebar, resetProfileSidebar } from '@/next/stores/profile-sidebar';
 import { forgetCentralList, refreshCentral } from '@/next/stores/central';
+import { draftsStore, type DraftKey } from '@/next/stores/drafts';
 import { connectionStore } from '@/next/stores/connection';
-import { machinesStore, mergeMachines, putMachines, type FleetMachine } from '@/next/stores/machines';
+import {
+  machineLoadStore,
+  machinesStore,
+  mergeMachines,
+  putMachines,
+  type FleetMachine,
+} from '@/next/stores/machines';
 import { seedLimits } from '@/next/bindings/use-limits';
 import { queuedChatsStore, watchQueuedChats } from '@/next/commands/queued-chats';
 import { parsePage, type Machine, type MachineId } from '@/next/protocol/v2';
-import { keepRead, keptRead } from '@/next/stores/kept-reads';
+import { keepRead, keptRead, retireRequests } from '@/next/stores/kept-reads';
 
 /** IndexedDB gets this long to give back the cached chats before the network starts. */
 export const CACHE_WAIT_MS = 300;
@@ -88,6 +96,7 @@ async function loadMachines(
     !('ok' in r) && (r.r === 'refused' ? r.code === 'timeout' : r.code === 'http' && r.status === 503);
   while (starting(res) && !gone() && !appConfig().workspaceAccess) {
     await new Promise((resolve) => setTimeout(resolve, STARTING_RETRY_MS));
+    if (gone()) break;
     res = await getPage(clusterApi('/machines'), readFleet, savingData() ? 20_000 : 10_000);
   }
   if ('ok' in res) return Array.isArray(res.value) ? res.value : [LOCAL];
@@ -98,11 +107,29 @@ async function loadMachines(
   return res.status === 404 ? [LOCAL] : { code: 'http' };
 }
 
+const checkingRuntime = new Map<MachineId, { request: AbortController; again: boolean }>();
+
+function stopRuntimeCheck(m: MachineId) {
+  checkingRuntime.get(m)?.request.abort();
+  checkingRuntime.delete(m);
+}
+
 /** GET /api/v2/hello: a machine without v2 is listed as an older runtime, its chats are not (spec §8). Only an answer
  *  says so — an older protocol, no such page, a page that is not v2's; a machine that did not answer (timeout, network,
  *  a gateway's 5xx) is not «outdated», its socket keeps trying and the pill says «Нет связи». */
-async function checkRuntime(m: MachineId): Promise<boolean> {
-  const res = await getPage(machineApi(m).http('/hello'), parsePage.hello, 10000);
+async function checkRuntime(m: MachineId, preferred: MachineId | null, mode: 'boot' | 'added' | 'retry') {
+  const pending = checkingRuntime.get(m);
+  if (pending) {
+    if (mode === 'retry') pending.again = true;
+    return;
+  }
+  const check = { request: new AbortController(), again: false };
+  checkingRuntime.set(m, check);
+  const res = await getPage(machineApi(m).http('/hello'), parsePage.hello, 10000, check.request.signal);
+  // A new connection can have exactly the same ID as the machine we dropped.
+  if (checkingRuntime.get(m) !== check) return;
+  checkingRuntime.delete(m);
+  if (!machinesStore.has(m)) return;
   const outdated = isOutdated(res);
   // A /hello that did not answer says nothing new: the socket, which opens beside it, may have told already.
   machinesStore.patch(m, (v) => {
@@ -113,7 +140,11 @@ async function checkRuntime(m: MachineId): Promise<boolean> {
     const { hangs: _hangs, ...answered } = v;
     return { ...answered, runtime: 'v2' };
   });
-  return !outdated;
+  if (mode === 'retry') {
+    if (machinesStore.get(m)?.runtime === 'v2') joinFleet(m, preferred);
+    else if (check.again) void checkRuntime(m, preferred, 'retry');
+  } else if (outdated) dropOutdated(m, preferred);
+  else if (mode === 'boot') pokeAgentCLIs(m);
 }
 
 const isOutdated = (res: Awaited<ReturnType<typeof getPage<{ proto: number }>>>): boolean => {
@@ -153,9 +184,13 @@ const writeHint = (person: string): void => {
 };
 
 let booted: Promise<BootState> | null = null;
+let closing: Promise<void> | null = null;
 /** Bumped by shutdownNext: a boot that was let go finishes without touching the next person's stores. */
 let generation = 0;
 let persistence: Persistence | null = null;
+let stopEarlyDrafts: (() => void) | null = null;
+const earlyDrafts = new Set<DraftKey>();
+const defaultKV = (person: string) => idbKV(dbNameOf(person));
 let stopOutbox: (() => void) | null = null;
 let stopDraftSync: (() => void) | null = null;
 let stopQueuedChats: (() => void) | null = null;
@@ -183,10 +218,18 @@ const flushOnHidden = () => {
  */
 export const ME_FIRST_SCREEN_MS = 3000;
 
-const withinCacheWait = (ready: Promise<void>) =>
-  Promise.race([ready, new Promise<void>((r) => pageClock().setTimeout(r, CACHE_WAIT_MS))]);
+function within<T>(ready: Promise<T>, ms: number, fallback: T): Promise<T> {
+  const clock = pageClock();
+  let timer: unknown;
+  const timeout = new Promise<T>((resolve) => {
+    timer = clock.setTimeout(() => resolve(fallback), ms);
+  });
+  return Promise.race([ready, timeout]).finally(() => clock.clearTimeout(timer));
+}
 
 const signOut = (me: MeState): BootState => {
+  generation++;
+  stopSessionWork();
   confirmOfflineOwner(null);
   forgetOfflinePage();
   forgetThisComputer();
@@ -200,7 +243,8 @@ const signOut = (me: MeState): BootState => {
 };
 
 /** The person me confirmed: their cache and outbox (a different person than the hint is a clean start). */
-async function adopt(me: Extract<MeState, { k: 'ready' }>, openKV: (person: string) => KV): Promise<void> {
+async function adopt(me: Extract<MeState, { k: 'ready' }>, o: BootOptions): Promise<void> {
+  const mine = generation;
   const person = personKey(me.me);
   confirmOfflineOwner(person);
   // «Этот компьютер»: what this browser keeps for the person, a pass renewed, a pairing the install asked for.
@@ -211,17 +255,42 @@ async function adopt(me: Extract<MeState, { k: 'ready' }>, openKV: (person: stri
     await persistence.enableOutbox();
   } else {
     // Another person than the one this browser served last: nothing of the previous one is kept in memory.
+    const replacing = persistence !== null;
+    const running = bootStore.get().k === 'ready';
     persistence?.stop();
-    clearPersonData();
-    meStore.set(me);
-    persistence = startPersistence(openKV(person), { person });
-    await withinCacheWait(persistence.ready);
-    // The hub's list of the chats is asked alongside me and may have come first: it went with the emptied stores,
-    // and with every machine off nothing else draws the chats. It is asked anew, as the person me named, never put
-    // back from what the page held.
-    forgetCentralList();
-    void refreshCentral();
+    stopEarlyDrafts?.();
+    stopEarlyDrafts = null;
+    if (replacing && running) {
+      stopFollowingFleet();
+      fleetVersion++;
+    }
+    // A deep link can open a chat from the central list before /machines
+    // is ready, even before the first-screen timeout. With no cached owner
+    // its socket and edits already belong to this session.
+    if (replacing) {
+      cancelFleetReads();
+      clearPersonData();
+      meStore.set(me);
+      if (running) set({ k: 'starting' });
+    }
+    persistence = startPersistence((o.kv ?? defaultKV)(person), {
+      person,
+      earlyDrafts: replacing ? undefined : earlyDrafts,
+    });
+    earlyDrafts.clear();
+    keepRead('me', me.me);
+    if (replacing && running) void restartFleet(mine, me.me.settings.defaultMachine, o);
+    await within(persistence.ready, CACHE_WAIT_MS, undefined);
+    if (mine !== generation) return;
+    // Only replacing another person's stores discarded the first list.
+    // Keep an in-flight read on a cold start instead of requesting it twice.
+    if (replacing) {
+      forgetCentralList();
+      void refreshCentral();
+      void refreshProfileSidebar();
+    }
   }
+  if (mine !== generation) return;
   writeHint(person);
   stopOutbox = startOutbox();
   stopDraftSync = startDraftSync();
@@ -238,7 +307,7 @@ export const ME_RETRY_MS = [1000, 2000, 4000, 8000, 15000, 30000] as const;
 
 let stopMeRetry: (() => void) | null = null;
 
-function retryMe(mine: number, openKV: (person: string) => KV): void {
+function retryMe(mine: number, o: BootOptions): void {
   stopMeRetry?.();
   const clock = pageClock();
   let attempt = 0;
@@ -262,7 +331,7 @@ function retryMe(mine: number, openKV: (person: string) => KV): void {
     if (done || mine !== generation) return stop();
     if (me.k === 'ready') {
       stop();
-      await adopt(me, openKV);
+      await adopt(me, o);
       return;
     }
     if (me.k === 'signed-out') {
@@ -292,6 +361,9 @@ export function bootNext(o: BootOptions = {}): Promise<BootState> {
   const mine = generation;
   const gone = () => mine !== generation;
   booted ??= (async () => {
+    // An unmount may still be flushing the previous person's drafts.
+    if (closing) await closing;
+    if (gone()) return bootStore.get();
     if (typeof window !== 'undefined') {
       window.addEventListener('pagehide', flushOnHide);
       document.addEventListener('visibilitychange', flushOnHidden);
@@ -300,12 +372,16 @@ export function bootNext(o: BootOptions = {}): Promise<BootState> {
       // How the page itself fares, a line a minute.
       stopPerf = startPerfJournal();
     }
-    const openKV = o.kv ?? ((person: string) => idbKV(dbNameOf(person)));
+    const openKV = o.kv ?? defaultKV;
     const hint = o.lastPerson === undefined ? readHint() : o.lastPerson;
     // Drafts and chats of the last person draw at once; their outbox waits until me says it is still them.
     if (hint) {
-      persistence = startPersistence(openKV(hint), { person: hint, outbox: false });
-      await withinCacheWait(persistence.ready);
+      persistence = startPersistence(openKV(hint), { person: hint, outbox: false, pendingOwner: true });
+      await within(persistence.ready, CACHE_WAIT_MS, undefined);
+      if (gone()) return bootStore.get();
+    } else {
+      // A late /me can arrive after the first edit, including an explicit clear.
+      stopEarlyDrafts = draftsStore.subscribeAll((keys) => keys.forEach((key) => earlyDrafts.add(key)));
     }
     setMeSource(o.me ?? httpMeSource());
     // The person's choices kept in the browser follow the settings from here (stores/synced-prefs.ts).
@@ -319,15 +395,16 @@ export function bootNext(o: BootOptions = {}): Promise<BootState> {
     if (shownMe && meStore.get().k === 'loading') meStore.set({ k: 'ready', me: shownMe });
     const shownMachines = hint ? keptMachines() : null;
     // The person's machines are asked alongside me: one after the other cost the first screen a round trip.
-    const machinesAsked = loadMachines(gone);
+    const atStart = fleetVersion;
+    const machinesAsked = loadMachines(() => gone() || atStart !== fleetVersion);
     const meAsked = loadMe().finally(() => {
       if (!gone()) initialPrefsPending.set(false);
     });
     if (shownMachines) {
-      startMachines(shownMachines, shownMe?.settings.defaultMachine ?? null, o, gone);
-      void settleMe(meAsked, mine, openKV);
+      startMachines(shownMachines, shownMe?.settings.defaultMachine ?? null, o);
+      void settleMe(meAsked, mine, o);
       const machines = await machinesAsked;
-      if (gone()) return bootStore.get();
+      if (gone() || atStart !== fleetVersion) return bootStore.get();
       if (machines === 'signed-out') return signOut({ k: 'signed-out' });
       // Offline or a failing list: the kept machines stay, their sockets say what is reachable.
       if (!Array.isArray(machines)) return bootStore.get();
@@ -336,31 +413,28 @@ export function bootNext(o: BootOptions = {}): Promise<BootState> {
       for (const m of machines) if (m.usage !== undefined) seedLimits(m.id, m.usage);
       return bootStore.get();
     }
-    const me = await Promise.race([
-      meAsked,
-      new Promise<MeState>((r) => pageClock().setTimeout(() => r({ k: 'loading' }), ME_FIRST_SCREEN_MS)),
-    ]);
+    const me = await within<MeState>(meAsked, ME_FIRST_SCREEN_MS, { k: 'loading' });
     if (gone()) return bootStore.get();
     if (me.k === 'signed-out') return signOut(me);
-    if (me.k === 'ready') await adopt(me, openKV);
+    if (me.k === 'ready') await adopt(me, o);
     else if (me.k === 'loading') {
       // me is late: the machines draw now, and the answer, when it comes, is taken as the first one would have been.
       void meAsked.then(async (late) => {
         if (mine !== generation) return;
-        if (late.k === 'ready') await adopt(late, openKV);
+        if (late.k === 'ready') await adopt(late, o);
         else if (late.k === 'signed-out') signOut(late);
-        else retryMe(mine, openKV);
+        else retryMe(mine, o);
       });
     }
     // me did not answer as it should (a runtime restarting, a reply that is not a record): the machines still load,
     // and me is asked again until it answers; its person's outbox starts then, without a reload.
-    else retryMe(mine, openKV);
+    else retryMe(mine, o);
     const machines = await machinesAsked;
     if (gone()) return bootStore.get();
-    if (machines === 'signed-out') return set({ k: 'signed-out' });
+    if (machines === 'signed-out') return signOut({ k: 'signed-out' });
     if (!Array.isArray(machines)) return set({ k: 'failed', code: machines.code });
     keepRead(MACHINES_KEY, machines);
-    return startMachines(machines, me.k === 'ready' ? me.me.settings.defaultMachine : null, o, gone);
+    return startMachines(machines, me.k === 'ready' ? me.me.settings.defaultMachine : null, o);
   })();
   return booted;
 }
@@ -380,25 +454,38 @@ function keptMachines(): FleetMachine[] | null {
 }
 
 /** me as it comes after the first screen drew from what was kept: taken as the first answer would have been. */
-async function settleMe(
-  asked: Promise<MeState>,
-  mine: number,
-  openKV: (person: string) => KV,
-): Promise<void> {
+async function settleMe(asked: Promise<MeState>, mine: number, o: BootOptions): Promise<void> {
   const me = await asked;
   if (mine !== generation) return;
-  if (me.k === 'ready') await adopt(me, openKV);
+  if (me.k === 'ready') await adopt(me, o);
   else if (me.k === 'signed-out') signOut(me);
-  else retryMe(mine, openKV);
+  else retryMe(mine, o);
+}
+
+/** Replacing the hinted owner stopped the hub. An incremental refresh cannot start it.
+ * Use the same standalone fallback and 503 handling as a cold boot. */
+async function restartFleet(mine: number, preferred: MachineId | null, o: BootOptions) {
+  const gone = () => mine !== generation;
+  let machines = await loadMachines(gone);
+  if (gone()) return;
+  if (machines === 'signed-out') return signOut({ k: 'signed-out' });
+  if (!Array.isArray(machines)) {
+    const cached = keptMachines();
+    if (cached) return startMachines(cached, preferred, o);
+    // One bounded retry for a transient GET failure. Do not retry commands.
+    await new Promise((resolve) => setTimeout(resolve, STARTING_RETRY_MS));
+    if (gone()) return;
+    machines = await loadMachines(gone);
+    if (gone()) return;
+    if (machines === 'signed-out') return signOut({ k: 'signed-out' });
+    if (!Array.isArray(machines)) return set({ k: 'failed', code: machines.code });
+  }
+  keepRead(MACHINES_KEY, machines);
+  return startMachines(machines, preferred, o);
 }
 
 /** Opens the page on a list of machines: their sockets, each one's /hello behind them, and the fleet's stream. */
-function startMachines(
-  machines: FleetMachine[],
-  preferred: MachineId | null,
-  o: BootOptions,
-  gone: () => boolean,
-): BootState {
+function startMachines(machines: FleetMachine[], preferred: MachineId | null, o: BootOptions): BootState {
   batch(() => {
     putMachines(machines);
     // the limits the hub remembers draw before any machine answers.
@@ -412,11 +499,7 @@ function startMachines(
   for (const m of machines) {
     // A machine the list already calls unreachable is not asked: its socket says when it is back.
     if (m.reach === 'unreachable') continue;
-    void checkRuntime(m.id).then((v2) => {
-      if (v2) return pokeAgentCLIs(m.id);
-      if (gone()) return;
-      dropOutdated(m.id, preferred);
-    });
+    void checkRuntime(m.id, preferred, 'boot');
   }
   if (fromHub(machines)) followFleet(o.fleetSource);
   return set({ k: 'ready', machines: all });
@@ -451,8 +534,14 @@ function stopFollowingFleet(): void {
   stopFleetNudge = null;
 }
 
-let fleetReading = false;
-let fleetAgain = false;
+let fleetVersion = 0;
+let fleetReading: { request: AbortController; again: boolean } | null = null;
+
+function cancelFleetReads() {
+  fleetReading?.request.abort();
+  fleetReading = null;
+  for (const m of checkingRuntime.keys()) stopRuntimeCheck(m);
+}
 
 /**
  * Reads the person's machines again and brings the open page to the answer: one reading at a time, and a request that
@@ -460,23 +549,29 @@ let fleetAgain = false;
  */
 export async function refreshFleet(): Promise<void> {
   if (fleetReading) {
-    fleetAgain = true;
+    fleetReading.again = true;
     return;
   }
-  const mine = generation;
-  fleetReading = true;
+  const reading = { request: new AbortController(), again: false };
+  fleetReading = reading;
   try {
     do {
-      fleetAgain = false;
-      const res = await getPage(clusterApi('/machines'), readFleet, savingData() ? 20_000 : 10_000);
-      if (mine !== generation) return;
+      reading.again = false;
+      const res = await getPage(
+        clusterApi('/machines'),
+        readFleet,
+        savingData() ? 20_000 : 10_000,
+        reading.request.signal,
+      );
+      if (fleetReading !== reading) return;
       if ('ok' in res && Array.isArray(res.value)) {
+        fleetVersion++;
         keepRead(MACHINES_KEY, res.value);
         applyFleet(res.value);
       }
-    } while (fleetAgain && mine === generation);
+    } while (reading.again && fleetReading === reading);
   } finally {
-    fleetReading = false;
+    if (fleetReading === reading) fleetReading = null;
   }
 }
 
@@ -488,7 +583,6 @@ export async function refreshFleet(): Promise<void> {
 export function applyFleet(list: FleetMachine[]): void {
   const st = bootStore.get();
   if (st.k !== 'ready') return;
-  const mine = generation;
   const me = meStore.get();
   const preferred = me.k === 'ready' ? me.me.settings.defaultMachine : null;
   const listed = new Set(list.map((m) => m.id));
@@ -499,8 +593,9 @@ export function applyFleet(list: FleetMachine[]): void {
   const again = list.filter((m) => !had.has(m.id) && outdated(m.id));
   const removed = st.machines.filter((m) => !listed.has(m));
   const machines = [...st.machines.filter((m) => listed.has(m)), ...added.map((m) => m.id)];
+  const available = new Set(machines);
   const next = pickActive(
-    list.filter((m) => machines.includes(m.id)),
+    list.filter((m) => available.has(m.id)),
     preferred,
   );
   batch(() => {
@@ -508,21 +603,21 @@ export function applyFleet(list: FleetMachine[]): void {
     mergeMachines(list, (m) => connectionStore.get(m)?.k === 'live');
     for (const m of added) if (m.usage !== undefined) seedLimits(m.id, m.usage);
     for (const m of removed) hub.drop(m, next);
-    for (const m of forgotten) machinesStore.delete(m);
+    for (const m of forgotten) {
+      stopRuntimeCheck(m);
+      machineLoadStore.delete(m);
+      machinesStore.delete(m);
+    }
     for (const m of added) hub.add(m.id, next);
     if (added.length > 0 || removed.length > 0) set({ k: 'ready', machines });
   });
   for (const m of added) {
     if (m.reach === 'unreachable') continue;
-    void checkRuntime(m.id).then((v2) => {
-      if (!v2 && mine === generation) dropOutdated(m.id, preferred);
-    });
+    void checkRuntime(m.id, preferred, 'added');
   }
   for (const m of again) {
     if (m.reach === 'unreachable') continue;
-    void checkRuntime(m.id).then(() => {
-      if (mine === generation && machinesStore.get(m.id)?.runtime === 'v2') joinFleet(m.id, preferred);
-    });
+    void checkRuntime(m.id, preferred, 'retry');
   }
 }
 
@@ -557,10 +652,13 @@ function dropOutdated(m: MachineId, preferred: MachineId | null): void {
   });
 }
 
-/** The page lets this person go (sign-out, another account): sockets, outbox, cache and stores. */
-export async function shutdownNext(): Promise<void> {
-  const p = persistence;
-  persistence = null;
+function stopSessionWork() {
+  stopEarlyDrafts?.();
+  stopEarlyDrafts = null;
+  earlyDrafts.clear();
+  stopMeRetry?.();
+  stopFollowingFleet();
+  cancelFleetReads();
   stopOutbox?.();
   stopOutbox = null;
   stopDraftSync?.();
@@ -570,24 +668,37 @@ export async function shutdownNext(): Promise<void> {
   stopBackRefresh?.();
   stopBackRefresh = null;
   queuedChatsStore.set(null);
+}
+
+/** The page lets this person go (sign-out, another account): sockets, outbox, cache and stores. */
+export async function shutdownNext(): Promise<void> {
+  booted = null;
+  generation++;
+  if (closing) return closing;
+  retireRequests();
+  retireOutbox();
+  resetProfileSidebar();
+  const p = persistence;
+  persistence = null;
+  stopSessionWork();
   stopJournal?.();
   stopJournal = null;
   stopPerf?.();
   stopPerf = null;
-  stopFollowingFleet();
-  fleetAgain = false;
   if (typeof window !== 'undefined') {
     window.removeEventListener('pagehide', flushOnHide);
     document.removeEventListener('visibilitychange', flushOnHidden);
   }
-  booted = null;
-  generation += 1;
-  stopMeRetry?.();
-  // What was typed in the last second still reaches the person's own database.
-  await p?.flushNow();
-  p?.stop();
-  clearPersonData();
-  bootStore.set({ k: 'starting' });
+  const finish = () => {
+    p?.stop();
+    clearPersonData();
+    bootStore.set({ k: 'starting' });
+    closing = null;
+  };
+  if (!p) return finish();
+  // What was typed in the last second still reaches this person's database.
+  closing = p.flushNow().finally(finish);
+  return closing;
 }
 
 const set = (s: BootState): BootState => {

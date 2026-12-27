@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { setFetch } from '@/next/core/net/http';
+import { forgetReads, keptRead } from '@/next/stores/kept-reads';
 import {
   DEFAULT_SETTINGS,
   httpMeSource,
   loadMe,
   localMeSource,
   meStore,
+  patchSettings,
   setMeSource,
   type Me,
 } from '@/next/stores/me';
@@ -20,6 +22,56 @@ const me = (rev: number, patch: Partial<Me['settings']> = {}): Me => ({
 const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
 
 afterEach(() => setFetch((url, init) => fetch(url, init)));
+
+describe('settings replies across sessions', () => {
+  afterEach(() => {
+    forgetReads();
+    meStore.set({ k: 'loading' });
+    setMeSource(localMeSource());
+  });
+
+  it('ignores a late profile and a saved patch after the session is replaced', async () => {
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => (release = resolve));
+    setMeSource({
+      load: async () => {
+        await pending;
+        return { k: 'ready', me: me(2) };
+      },
+      patch: async () => {
+        await pending;
+        return { r: 'accepted', me: me(3) };
+      },
+    });
+    meStore.set({ k: 'ready', me: me(1) });
+    const reading = loadMe();
+    const writing = patchSettings({ enterSends: false });
+    forgetReads();
+    const next = { ...me(1), email: 'b@example.com' };
+    meStore.set({ k: 'ready', me: next });
+    release();
+    await reading;
+    expect(await writing).toEqual({ r: 'failed' });
+    expect(meStore.get()).toEqual({ k: 'ready', me: next });
+    expect(keptRead('me')).toBeUndefined();
+  });
+
+  it('does not undo a successful change when an earlier read finishes later', async () => {
+    const saved = me(3, { enterSends: false });
+    let finish!: () => void;
+    setMeSource({
+      load: () => new Promise((resolve) => (finish = () => resolve({ k: 'ready', me: me(2) }))),
+      patch: async () => ({ r: 'accepted', me: saved }),
+    });
+    meStore.set({ k: 'ready', me: me(2) });
+    const reading = loadMe();
+    await patchSettings({ enterSends: false });
+    finish();
+    await reading;
+    expect(meStore.get()).toEqual({ k: 'ready', me: saved });
+    expect(keptRead('me')).toEqual(saved);
+  });
+});
 
 describe('httpMeSource.patch', () => {
   it('writes to PATCH /api/v2/me/settings with the revision and takes the record it answers', async () => {

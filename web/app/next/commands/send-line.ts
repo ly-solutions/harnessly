@@ -4,6 +4,7 @@
 // clock — the UUIDv7 of the clientId — so the copy a cluster delivers falls into the same order.
 
 import { convMessagesStore, messagesStore, type MessageView } from '@/next/stores/messages';
+import { onReadsForgotten } from '@/next/stores/kept-reads';
 import type { ClientId, ConvId, MachineId } from '@/next/protocol/v2';
 
 const V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7/i;
@@ -25,6 +26,7 @@ export function byMaking(a: MessageView, b: MessageView): number {
 
 /** The sends the runtime answered «I have it» whose message has not come back as an event yet. */
 const answered = new Set<ClientId>();
+onReadsForgotten(() => answered.clear());
 
 export const noteAnswered = (id: ClientId): void => void answered.add(id);
 export const forgetAnswered = (id: ClientId): void => void answered.delete(id);

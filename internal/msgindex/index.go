@@ -187,10 +187,11 @@ func (ix *Index) load() error {
 	defer f.Close()
 	r := bufio.NewReaderSize(f, 1<<20)
 	var off int64
+	var l line
 	for {
-		raw, err := r.ReadBytes('\n')
+		raw, err := readLogLine(r)
 		if len(raw) > 0 && raw[len(raw)-1] == '\n' {
-			var l line
+			l = line{} // Old records may omit fields, and a bad one may have decoded only in part.
 			if json.Unmarshal(raw, &l) == nil {
 				ix.apply(l, off, int32(len(raw)))
 			}
@@ -207,6 +208,22 @@ func (ix *Index) load() error {
 			return err
 		}
 	}
+}
+
+// Most records fit in the reader's buffer. Unmarshal copies the strings
+// before the next read. Older logs can also contain lines over a megabyte,
+// including a torn last record that load needs to see in full.
+func readLogLine(r *bufio.Reader) ([]byte, error) {
+	part, err := r.ReadSlice('\n')
+	if err != bufio.ErrBufferFull {
+		return part, err
+	}
+	var line []byte
+	for err == bufio.ErrBufferFull {
+		line = append(line, part...)
+		part, err = r.ReadSlice('\n')
+	}
+	return append(line, part...), err
 }
 
 func (ix *Index) state(conv string) *convState {
@@ -248,12 +265,7 @@ func (ix *Index) addDoc(d Doc, off int64, n int32) {
 	ix.byKey[k] = id
 	s := ix.state(d.Conv)
 	s.ids = append(s.ids, id)
-	for _, w := range Tokens(clip(d.Text)) {
-		if _, ok := ix.terms[w]; !ok {
-			ix.dirty = true
-		}
-		ix.terms[w] = append(ix.terms[w], id)
-	}
+	ix.indexText(d.Text, id)
 }
 
 func (ix *Index) forget(conv string) {

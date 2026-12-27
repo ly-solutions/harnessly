@@ -431,7 +431,7 @@ const TurnView = ({ item, open, machineName, handlers }: ITurnViewProps) => {
           {/* With the block «Сделано за ход» a link alone in its paragraph stays a link: its card is at the end. */}
           <LinkCardsInline value={outputs.shown.made}>
             <BigPictures value={outputs.shown.made && outputs.shown.bigShots}>
-              <Md md={item.answer.md} />
+              <Md md={item.answer.md} streaming={live} />
             </BigPictures>
           </LinkCardsInline>
         </div>

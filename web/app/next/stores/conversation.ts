@@ -7,6 +7,7 @@
 // nothing and keeps the objects as they were, so rows do not remount on a replayed or re-sent snapshot.
 
 import { createKeyedStore, inBatch, onBatchEnd, sameItems, useKey, useSlice } from '@/next/core/store';
+import { onReadsForgotten } from '@/next/stores/kept-reads';
 import type { Cursor } from '@/next/core/realtime/client';
 import type {
   BackgroundTask,
@@ -227,6 +228,15 @@ function upsertById<T extends { id: string }>(list: T[], x: T): T[] {
 // Steps of a turn arrive in bursts (a reconnect replays hundreds): inside a batch they gather here and land in the
 // turn once, as the batch ends, instead of copying the turn's entry list on every step.
 const appends = new Map<string, { ids: EntryId[]; seen: Set<EntryId> }>();
+
+// clearPersonData clears the core feed, including the rows used to look up
+// these supplementary records. They must not survive under a reused id.
+onReadsForgotten(() => {
+  appends.clear();
+  for (const store of [shotsStore, picturesStore, paneStore, fedStore, reloadStore]) {
+    for (const id of [...store.keys()]) store.delete(id);
+  }
+});
 
 function commitAppends(): void {
   if (appends.size === 0) return;
@@ -481,6 +491,10 @@ export function applyConvSnapshot(
   setPictures(conv, data.pictures ?? []);
 }
 
+// The channel and the screen share a GET. Merge that response once. A reload
+// has a different FeedView and may import it again. Keep no page alive here.
+const importedPages = new WeakMap<object, FeedView>();
+
 /**
  * The cluster's copy of a chat, drawn as soon as it comes, whatever the machine does (spec v10: reading goes
  * through the hub, the machine is only for what is live). It never goes over what the machine itself said: a feed
@@ -492,7 +506,9 @@ export function importCentralFeed(
   page: { turns: Turn[]; entries: Entry[]; beforeTurnId: TurnId | null },
 ): boolean {
   const have = feedStore.get(conv);
+  if (have && have.machineId !== machine) return false;
   if (have?.loaded && have.source === 'live') return false;
+  if (have && importedPages.get(page) === have) return true;
   ensureFeed(conv, machine);
   const incoming = mergeTurnsAndEntries(conv, page.turns, page.entries, false);
   patchFeed(conv, (f) => ({
@@ -504,6 +520,8 @@ export function importCentralFeed(
     beforeTurnId: f.loaded && f.older ? f.beforeTurnId : page.beforeTurnId,
     error: null,
   }));
+  const merged = feedStore.get(conv);
+  if (merged) importedPages.set(page, merged);
   return true;
 }
 
@@ -689,8 +707,9 @@ export function cachedResume(c: CachedFeed): { cursor: Cursor | null; lastEntryI
 }
 
 /** Draws a cached feed before the network: source stays 'cached' until the channel's snapshot or events. */
-export function importFeed(c: CachedFeed): void {
-  if (feedStore.get(c.convId)?.loaded) return;
+export function importFeed(c: CachedFeed): boolean {
+  const have = feedStore.get(c.convId);
+  if (have && (have.loaded || have.machineId !== c.machineId)) return false;
   ensureFeed(c.convId, c.machineId);
   const incoming = mergeTurnsAndEntries(c.convId, c.turns, c.entries, false);
   patchFeed(c.convId, (f) => ({
@@ -702,10 +721,11 @@ export function importFeed(c: CachedFeed): void {
   }));
   // What the channel has said since is replayed over it; a snapshot that came first has the last word.
   const st = c.state;
-  if (!st) return;
+  if (!st) return true;
   if (st.now && !nowStore.has(c.convId)) nowStore.set(c.convId, st.now);
   if (st.queue && !queueStore.has(c.convId)) queueStore.set(c.convId, st.queue);
   if (!gatesStore.has(c.convId))
     gatesStore.set(c.convId, { questions: st.questions ?? [], permissions: st.permissions ?? [] });
   if (!backgroundStore.has(c.convId)) backgroundStore.set(c.convId, st.background ?? []);
+  return true;
 }

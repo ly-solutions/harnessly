@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -49,11 +50,41 @@ func TestLookForATranscriptNotWrittenYet(t *testing.T) {
 			return "/t.jsonl", looks >= n
 		}
 	}
-	if path, ok := lookFor(appearsAt(3), pauses, sleep); !ok || path != "/t.jsonl" || looks != 3 || len(slept) != 2 {
+	if path, ok := lookFor(context.Background(), appearsAt(3), pauses, sleep); !ok || path != "/t.jsonl" || looks != 3 || len(slept) != 2 {
 		t.Fatalf("found %q %v after %d looks, slept %v", path, ok, looks, slept)
 	}
 	looks, slept = 0, nil
-	if _, ok := lookFor(appearsAt(10), pauses, sleep); ok || looks != 4 || len(slept) != 3 {
+	if _, ok := lookFor(context.Background(), appearsAt(10), pauses, sleep); ok || looks != 4 || len(slept) != 3 {
 		t.Fatalf("never written: %v after %d looks, slept %v", ok, looks, slept)
+	}
+}
+
+func TestTranscriptLookupCancellationAndReplacement(t *testing.T) {
+	var v v2Live
+	root, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	first, endFirst, ok := v.beginLookup(root, "chat", "pane", "old")
+	if !ok {
+		t.Fatal("missing initial search")
+	}
+	if _, _, ok := v.beginLookup(root, "chat", "pane", "old"); ok {
+		t.Fatal("duplicate search")
+	}
+	next, endNext, ok := v.beginLookup(root, "chat", "pane", "new")
+	defer endNext()
+	if !ok || first.Err() == nil {
+		t.Fatal("old lookup not cancelled")
+	}
+	endFirst()
+	if _, _, ok := v.beginLookup(root, "chat", "pane", "new"); ok {
+		t.Fatal("late cleanup removed the current lookup")
+	}
+	count := 0
+	find := func() (string, bool) { count++; cancel(); return "", false }
+	if _, ok := lookFor(next, find, []time.Duration{time.Hour}, nil); ok || count != 1 {
+		t.Fatalf("shutdown left %d attempts", count)
+	}
+	if _, ok := lookFor(first, find, findRetries, nil); ok || count != 1 {
+		t.Fatal("cancelled lookup reopened the transcript")
 	}
 }

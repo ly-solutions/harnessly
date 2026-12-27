@@ -97,10 +97,12 @@ func (m *Manager) MirrorChat(session string, s ChatState) {
 			e.LastEvent = Some(LastEvent{Name: s.Event, At: m.now(), Seq: e.EventSeq})
 		}
 		m.applyCliState(tabID, e, s.CliState, applyOpts{mirror: true})
+		// persistToLayout stores CLI state, dismissal and event only.
+		// A transcript or session refresh changes none of those fields.
+		m.persistToLayout(e)
 		changed = true
 	}
 	if changed {
-		m.persistToLayout(e)
 		m.broadcastUpdate(tabID, e, nil)
 	}
 }

@@ -534,6 +534,7 @@ const ChatView = ({
                               <LiftedMade.Provider value={lifted}>
                                 <WorkflowRuns value={workflowRuns}>
                                   <Feed
+                                    key={machine}
                                     items={items}
                                     lead={feedLead}
                                     placeKey={conv}

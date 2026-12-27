@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/hub/config"
+	"github.com/ly-solutions/harnessly/internal/hub/store/storetest"
 )
 
 type safeBuffer struct {
@@ -171,33 +172,56 @@ func TestHealthcheck(t *testing.T) {
 	}
 }
 
+// The startup deadline measures the real server and its listeners. Each
+// test gets its own SQLite copy, migrated and checked once per package by
+// storetest. Wait for serve even on a failed assertion before TempDir runs.
+func startTestHub(t *testing.T, cfg *config.Config) (string, *safeBuffer, func()) {
+	t.Helper()
+	logs := &safeBuffer{}
+	ctx, cancel := context.WithCancel(t.Context())
+	ready := make(chan string, 1)
+	done := make(chan struct{})
+	var err error
+	go func() {
+		defer close(done)
+		err = serve(ctx, cfg, ready, logs)
+	}()
+	stop := sync.OnceFunc(func() {
+		cancel()
+		select {
+		case <-done:
+			if err != nil {
+				t.Errorf("serve: %v", err)
+			}
+		case <-time.After(30 * time.Second):
+			t.Error("the hub did not stop")
+		}
+	})
+	t.Cleanup(stop)
+	select {
+	case addr := <-ready:
+		return "http://" + addr, logs, stop
+	case <-done:
+		t.Fatalf("serve returned: %v\n%s", err, logs)
+	case <-time.After(30 * time.Second):
+		t.Fatalf("the hub did not start\n%s", logs)
+	}
+	return "", nil, nil
+}
+
 // TestServe starts the real hub on a free port with SQLite in a temp folder, signs in with the code from its log, and
 // stops it.
 func TestServe(t *testing.T) {
 	data := t.TempDir()
 	cfg, err := config.Load(env(map[string]string{
-		"HUB_PUBLIC_URL": "http://127.0.0.1:18599", "HUB_LISTEN": "127.0.0.1:0", "HUB_DATA_DIR": data, "HUB_PASSKEY": "off",
+		"HUB_DATABASE_URL": storetest.SQLiteURL(t),
+		"HUB_PUBLIC_URL":   "http://127.0.0.1:18599", "HUB_LISTEN": "127.0.0.1:0", "HUB_DATA_DIR": data, "HUB_PASSKEY": "off",
 		"HUB_DIST_DIR": filepath.Join(data, "dist"), "HUB_LOG_LEVEL": "debug",
 	}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	logs := &safeBuffer{}
-	ctx, stop := context.WithCancel(context.Background())
-	defer stop()
-	ready := make(chan string, 1)
-	done := make(chan error, 1)
-	go func() { done <- serve(ctx, cfg, ready, logs) }()
-
-	var base string
-	select {
-	case a := <-ready:
-		base = "http://" + a
-	case err := <-done:
-		t.Fatalf("serve returned: %v\n%s", err, logs)
-	case <-time.After(30 * time.Second):
-		t.Fatal("the hub did not start")
-	}
+	base, logs, stop := startTestHub(t, cfg)
 
 	jar, _ := cookiejar.New(nil)
 	client := &http.Client{Jar: jar, Timeout: 10 * time.Second}
@@ -256,14 +280,6 @@ func TestServe(t *testing.T) {
 	}
 
 	stop()
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Errorf("serve: %v", err)
-		}
-	case <-time.After(30 * time.Second):
-		t.Fatal("the hub did not stop")
-	}
 	if !strings.Contains(logs.String(), "hub stopping") {
 		t.Errorf("no stop line in the log:\n%s", logs)
 	}
@@ -274,7 +290,8 @@ func TestServeRefusesABusyAddress(t *testing.T) {
 	defer busy.Close()
 	data := t.TempDir()
 	cfg, err := config.Load(env(map[string]string{
-		"HUB_PUBLIC_URL": "http://127.0.0.1:18599", "HUB_LISTEN": strings.TrimPrefix(busy.URL, "http://"), "HUB_DATA_DIR": data,
+		"HUB_DATABASE_URL": storetest.SQLiteURL(t),
+		"HUB_PUBLIC_URL":   "http://127.0.0.1:18599", "HUB_LISTEN": strings.TrimPrefix(busy.URL, "http://"), "HUB_DATA_DIR": data,
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -294,27 +311,14 @@ func TestMetricsAreServedApartFromThePublicListener(t *testing.T) {
 	free.Close()
 	data := t.TempDir()
 	cfg, err := config.Load(env(map[string]string{
-		"HUB_PUBLIC_URL": "http://127.0.0.1:18599", "HUB_LISTEN": "127.0.0.1:0", "HUB_DATA_DIR": data, "HUB_PASSKEY": "off",
+		"HUB_DATABASE_URL": storetest.SQLiteURL(t),
+		"HUB_PUBLIC_URL":   "http://127.0.0.1:18599", "HUB_LISTEN": "127.0.0.1:0", "HUB_DATA_DIR": data, "HUB_PASSKEY": "off",
 		"HUB_DIST_DIR": filepath.Join(data, "dist"), "HUB_METRICS_LISTEN": metricsAddr, "HUB_TUNNEL_MEMORY_MB": "64",
 	}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	logs := &safeBuffer{}
-	ctx, stop := context.WithCancel(context.Background())
-	defer stop()
-	ready := make(chan string, 1)
-	done := make(chan error, 1)
-	go func() { done <- serve(ctx, cfg, ready, logs) }()
-	var public string
-	select {
-	case a := <-ready:
-		public = "http://" + a
-	case err := <-done:
-		t.Fatalf("serve returned: %v\n%s", err, logs)
-	case <-time.After(30 * time.Second):
-		t.Fatal("the hub did not start")
-	}
+	public, logs, stop := startTestHub(t, cfg)
 	client := &http.Client{Timeout: 10 * time.Second}
 	get := func(url string) (int, string, error) {
 		res, err := client.Get(url)
@@ -361,12 +365,4 @@ func TestMetricsAreServedApartFromThePublicListener(t *testing.T) {
 	}
 
 	stop()
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatalf("serve: %v", err)
-		}
-	case <-time.After(30 * time.Second):
-		t.Fatal("the hub did not stop")
-	}
 }

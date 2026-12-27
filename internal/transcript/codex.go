@@ -3,6 +3,7 @@ package transcript
 import (
 	"bytes"
 	"io"
+	"math"
 	"os"
 	"strings"
 
@@ -407,6 +408,12 @@ func ReadCodexBefore(path string, beforeByte int64, maxEntries int, until int64,
 		end = min(until, size)
 	}
 	end = max(current, end)
+	// A released feed asks for every entry. Its cut is the start of
+	// the file: probing progressively larger tails only to parse the
+	// same bytes again costs several full parses of long transcripts.
+	if maxEntries == math.MaxInt32 {
+		return readCodexRange(path, 0, end, 0, opts)
+	}
 	chunk := int64(codexChunkSize)
 	for {
 		from := current - chunk

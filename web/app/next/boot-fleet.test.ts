@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { bootNext, bootStore, shutdownNext } from '@/next/boot';
+import { applyFleet, bootNext, bootStore, refreshFleet, shutdownNext } from '@/next/boot';
 import type { FleetSource } from '@/next/core/fleet-watch';
 import { setFetch } from '@/next/core/net/http';
 import { memoryKV } from '@/next/core/persist';
@@ -161,5 +161,86 @@ describe('the fleet of an open page', () => {
     const { streams } = await bootHub(rt, () => [{ ...rt.machine, mine: true }]);
     await shutdownNext();
     expect(streams[0]!.closed).toBe(true);
+  });
+
+  it('ignores a late /hello when the machine has left and rejoined with the same id', async () => {
+    const rt = new FakeRuntime();
+    await bootHub(rt, () => []);
+    let release!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => (release = resolve));
+    const signals: AbortSignal[] = [];
+    setFetch(async (url, init) => {
+      if (url.includes('/hello?')) {
+        signals.push(init.signal!);
+        if (signals.length === 1) return pending;
+      }
+      return rt.fetch(url, init);
+    });
+    const fleet = [{ ...rt.machine, mine: true }];
+    applyFleet(fleet);
+    await settle();
+    applyFleet([]);
+    applyFleet(fleet);
+    await settle();
+    expect(signals).toHaveLength(2);
+    expect(signals[0]?.aborted).toBe(true);
+    const replacement = hub.client(rt.machineId);
+    release(new Response('<!doctype html>', { status: 200 }));
+    await settle();
+    expect(machinesStore.get(rt.machineId)?.runtime).toBe('v2');
+    expect(connectionStore.get(rt.machineId)?.k).toBe('live');
+    expect(hub.client(rt.machineId)).toBe(replacement);
+  });
+
+  it('coalesces repeated fleet notices into one more hello after a transient failure', async () => {
+    const rt = new FakeRuntime();
+    const list = [{ ...rt.machine, mine: true }];
+    const normalHello = rt.hello;
+    rt.hello = 'older';
+    await bootHub(rt, () => list);
+    expect(machinesStore.get(rt.machineId)?.runtime).toBe('outdated');
+    let release!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => (release = resolve));
+    let probes = 0;
+    rt.hello = normalHello;
+    setFetch(async (url, init) => {
+      if (url.includes('/hello?')) {
+        probes++;
+        if (probes === 1) return pending;
+      }
+      return rt.fetch(url, init);
+    });
+    applyFleet(list);
+    applyFleet(list);
+    applyFleet(list);
+    await settle();
+    expect(probes).toBe(1);
+    release(new Response('unavailable', { status: 503 }));
+    await settle();
+    expect(probes).toBe(2);
+    expect(bootStore.get()).toEqual({ k: 'ready', machines: [rt.machineId] });
+    expect(hub.client(rt.machineId)).toBeDefined();
+  });
+
+  it('does not keep a new session waiting for an old fleet request', async () => {
+    const rt = new FakeRuntime();
+    await bootHub(rt, () => [{ ...rt.machine, mine: true }]);
+    let release!: (response: Response) => void;
+    const old = new Promise<Response>((resolve) => (release = resolve));
+    setFetch((url, init) => (url.endsWith('/machines') ? old : rt.fetch(url, init)));
+    const reading = refreshFleet();
+    await settle();
+    await shutdownNext();
+    const next = new FakeRuntime();
+    let name = 'new';
+    const { asked } = await bootHub(next, () => [{ ...next.machine, name, mine: true }]);
+    const first = asked();
+    name = 'updated';
+    await refreshFleet();
+    expect(asked()).toBe(first + 1);
+    release(json([]));
+    await reading;
+    expect(machinesStore.get(next.machineId)?.machine.name).toBe('updated');
+    expect(hub.client(next.machineId)).toBeDefined();
   });
 });

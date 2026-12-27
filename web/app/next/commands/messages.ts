@@ -16,7 +16,13 @@
 import { machineNow, pageClock } from '@/next/core/clock';
 import { uuidv7 } from '@/next/core/ids';
 import { batch } from '@/next/core/store';
-import { adoptParked, parkInCluster, unparkInCluster } from '@/next/commands/cluster-queue';
+import {
+  adoptParked,
+  forgetParked,
+  parkInCluster,
+  resetClusterQueue,
+  unparkInCluster,
+} from '@/next/commands/cluster-queue';
 import { startMessageStatus } from '@/next/commands/message-status';
 import {
   byMaking,
@@ -29,6 +35,7 @@ import {
 import { runCommand, type OpHandle } from '@/next/commands/run';
 import { attachmentWireId } from '@/next/commands/uploads';
 import { connectionStore } from '@/next/stores/connection';
+import { onReadsForgotten, readGeneration } from '@/next/stores/kept-reads';
 import { limitsOf } from '@/next/stores/machines';
 import { conversationsStore } from '@/next/stores/conversations';
 import {
@@ -36,6 +43,7 @@ import {
   isPassingRefusal,
   isRetryableRefusal,
   isStalled,
+  isTerminal,
   messagesStore,
   forgetMessage,
   moveLocally,
@@ -104,6 +112,35 @@ function forgetResend(clientId: ClientId): void {
   resendTimers.delete(clientId);
   resendCount.delete(clientId);
 }
+
+// Delivery hints only make sense for the lifetime of a pending message.
+// In particular, keep the same-id retry marker through an unconfirmed
+// failure until the person retries or the runtime settles the message.
+function retire(clientId: ClientId): void {
+  forgetAnswered(clientId);
+  forgetResend(clientId);
+  forgetParked(clientId);
+  unreached.delete(clientId);
+  bornHere.delete(clientId);
+  retriedSame.delete(clientId);
+}
+
+// A slow IndexedDB flush may leave the old stores visible for a while.
+// Retire even an early send, before startOutbox has installed its listeners.
+export function retireOutbox(): void {
+  resetClusterQueue();
+  for (const id of resendTimers.keys()) forgetResend(id);
+  resendCount.clear();
+  inFlight.clear();
+  cancelRuns.clear();
+  unreached.clear();
+  bornHere.clear();
+  retriedSame.clear();
+  // An old editor must not put an unconfirmed cancellation into a new draft.
+  for (const waiters of cancelWaiters.values()) for (const tell of waiters) tell(false);
+  cancelWaiters.clear();
+}
+onReadsForgotten(retireOutbox);
 
 function scheduleResend(clientId: ClientId): void {
   const m = messagesStore.get(clientId);
@@ -179,6 +216,7 @@ export function newView(
  * before the tab was closed) join the page's own, on their way; the outbox sends them too when the machine is back.
  */
 export async function adoptParkedMessages(machine: MachineId, conv: ConvId): Promise<void> {
+  const session = readGeneration();
   const taken = await adoptParked(machine, conv, (send) =>
     newView(machine, send.clientId, conv, {
       text: send.text,
@@ -189,7 +227,7 @@ export async function adoptParkedMessages(machine: MachineId, conv: ConvId): Pro
       ...(send.desktop ? { desktop: send.desktop } : {}),
     }),
   );
-  for (const clientId of taken) submit(clientId);
+  if (session === readGeneration()) for (const clientId of taken) submit(clientId);
 }
 
 /**
@@ -206,7 +244,8 @@ function submit(clientId: ClientId): void {
   forgetAnswered(clientId);
   if (waitsItsTurn(m)) return;
   const { machineId, conversationId } = m;
-  const run = dispatch(clientId).finally(() => {
+  const run: Promise<void> = dispatch(clientId).finally(() => {
+    if (inFlight.get(clientId) !== run) return;
     inFlight.delete(clientId);
     advance(machineId, conversationId);
   });
@@ -219,6 +258,7 @@ const isSendable = (m: MessageView): boolean => m.rev === 0 && m.state.k === 'su
 async function dispatch(clientId: ClientId): Promise<void> {
   const m = messagesStore.get(clientId);
   if (!m?.conversationId) return;
+  const session = readGeneration();
   // What is attached is on the machine, or in the hub's store, where the machine that runs the chat takes it from.
   unreached.delete(clientId);
   const handle = runCommand(
@@ -238,6 +278,15 @@ async function dispatch(clientId: ClientId): Promise<void> {
     clientId,
   );
   const st = await handle.done;
+  const current = messagesStore.get(clientId);
+  if (
+    session !== readGeneration() ||
+    current?.machineId !== m.machineId ||
+    current.conversationId !== m.conversationId ||
+    current.rev !== 0 ||
+    current.state.k !== 'submitting'
+  )
+    return;
   // The machine is off, by the word of whoever answers for it: this try did not reach it.
   if (st.k === 'failed' && st.failure.r === 'refused' && st.failure.code === 'machine-offline')
     unreached.add(clientId);
@@ -259,18 +308,19 @@ function advance(machine: MachineId, conv: ConvId): void {
 
 /** The answer to send (or to conversation.create with this first message) as the message's page state. */
 export function settleSubmit(clientId: ClientId, st: Awaited<OpHandle['done']>): void {
+  const m = messagesStore.get(clientId);
+  if (!m || m.rev !== 0 || m.state.k !== 'submitting') return;
   if (st.k === 'done') {
     // The runtime has it; what it does next comes as its event. The page stops saying it waits for the machine.
     noteAnswered(clientId);
     forgetResend(clientId);
-    if (messagesStore.get(clientId)?.issue) moveLocally(clientId, (v) => ({ state: v.state, issue: null }));
+    if (m.issue) moveLocally(clientId, (v) => ({ state: v.state, issue: null }));
     return;
   }
   const f = st.failure;
-  const m = messagesStore.get(clientId);
   // The road failed, or the machine said it is not there now: the runtime may have the message or get it later,
   // so it is not refused. It stays submitting («waiting for the machine») and goes again by itself.
-  const ofTheRoad = f.r !== 'refused' || (isRetryableRefusal(f.code) && !!m?.conversationId);
+  const ofTheRoad = f.r !== 'refused' || (isRetryableRefusal(f.code) && !!m.conversationId);
   if (ofTheRoad) {
     moveLocally(clientId, (v) => ({ state: { k: 'submitting' }, wait: v.wait, issue: f.code }));
     scheduleResend(clientId);
@@ -437,14 +487,17 @@ function endCancel(clientId: ClientId, cancelled: boolean): void {
  */
 async function confirmCancel(clientId: ClientId): Promise<void> {
   if (cancelRuns.has(clientId)) return;
+  const session = readGeneration();
   cancelRuns.add(clientId);
   try {
     await inFlight.get(clientId);
+    if (session !== readGeneration()) return;
     const m = messagesStore.get(clientId);
     if (!m?.cancelling || !m.conversationId) return;
     // Of a message this page did not write (kept through a reload, taken from the cluster) it does not know what the
     // cluster keeps: it asks.
     const copy = await unparkInCluster(m, !bornHere.has(clientId));
+    if (session !== readGeneration() || !messagesStore.get(clientId)?.cancelling) return;
     if (copy === 'delivered') unreached.delete(clientId);
     else if (copy !== 'unknown' && unreached.has(clientId) && messagesStore.get(clientId)?.rev === 0) {
       // Nothing of it left this page for the machine, and the cluster will not deliver it: it is nowhere else.
@@ -452,6 +505,7 @@ async function confirmCancel(clientId: ClientId): Promise<void> {
       return;
     }
     const st = await runCommand(m.machineId, 'cancel', { conversationId: m.conversationId, clientId }).done;
+    if (session !== readGeneration() || !messagesStore.get(clientId)?.cancelling) return;
     if (st.k === 'done') {
       // The runtime had it and took it out (or shows what became of it): its event says the rest.
       endCancel(clientId, true);
@@ -473,8 +527,10 @@ async function confirmCancel(clientId: ClientId): Promise<void> {
     // message is what the runtime says it is. Any other no is on the merits and would be said again.
     endCancel(clientId, f.code !== 'too-late');
   } finally {
-    cancelRuns.delete(clientId);
-    releaseCancel(clientId);
+    if (session === readGeneration()) {
+      cancelRuns.delete(clientId);
+      releaseCancel(clientId);
+    }
   }
 }
 
@@ -484,7 +540,9 @@ async function confirmCancel(clientId: ClientId): Promise<void> {
  * person's Delete, «Сразу» or Изменить of it is done, not «не получилось».
  */
 export function forgetIfUnknown(clientId: ClientId, conv: ConvId, handle: OpHandle): OpHandle {
+  const session = readGeneration();
   const done = handle.done.then((st): Awaited<OpHandle['done']> => {
+    if (session !== readGeneration()) return st;
     if (st.k !== 'failed' || st.failure.r !== 'refused' || st.failure.code !== 'not-found') return st;
     const m = messagesStore.get(clientId);
     if (m && m.rev === 0)
@@ -542,11 +600,16 @@ export function flushOutbox(machine: MachineId): void {
  */
 export function startOutbox(): () => void {
   const stopStatus = startMessageStatus();
-  const wasLive = new Map<MachineId, boolean>();
+  const wasLive = new Set<MachineId>();
   // A message that left the line by an event (the runtime showed it, the status said where it is) lets the next one go.
   const unsubscribeLine = messagesStore.subscribeAll((changed) => {
     for (const id of changed) {
       const m = messagesStore.get(id);
+      if (!m || isTerminal(m.state)) retire(id);
+      else if (m.rev > 0) {
+        forgetAnswered(id);
+        if (!m.cancelling) forgetResend(id);
+      }
       if (m?.conversationId && !isUnsent(m)) advance(m.machineId, m.conversationId);
       // An event ended a message whose cancel was still unanswered.
       releaseCancel(id);
@@ -555,20 +618,29 @@ export function startOutbox(): () => void {
   const unsubscribe = connectionStore.subscribeAll((changed) => {
     for (const m of changed) {
       const live = connectionStore.get(m)?.k === 'live';
-      if (live && !wasLive.get(m)) flushOutbox(m);
-      wasLive.set(m, live);
+      if (!live) wasLive.delete(m);
+      else if (!wasLive.has(m)) {
+        wasLive.add(m);
+        flushOutbox(m);
+      }
     }
   });
   // The outbox may start after the sockets (me answered late): a machine already live gets its flush now.
   for (const m of [...connectionStore.keys()]) {
-    if (connectionStore.get(m)?.k !== 'live' || wasLive.get(m)) continue;
-    wasLive.set(m, true);
+    if (connectionStore.get(m)?.k !== 'live' || wasLive.has(m)) continue;
+    wasLive.add(m);
     flushOutbox(m);
   }
-  return () => {
+  let stopped = false;
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    offSession();
     unsubscribe();
     unsubscribeLine();
     stopStatus();
     for (const id of [...resendTimers.keys()]) forgetResend(id);
   };
+  const offSession = onReadsForgotten(stop);
+  return stop;
 }

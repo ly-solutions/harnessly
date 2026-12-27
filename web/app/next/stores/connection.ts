@@ -1,8 +1,9 @@
 // The page's view of each machine's socket (spec §2): connecting, live, stale, offline with the moment of the next
 // try. The banner «Нет связи · через N с · Сейчас» reads it; «Сейчас» is reconnectNow.
 
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { createKeyedStore, useKey } from '@/next/core/store';
+import { onReadsForgotten, readGeneration } from '@/next/stores/kept-reads';
 import { t } from '@/next/i18n';
 import type { Connection, MachineId, Ms } from '@/next/protocol/v2';
 
@@ -34,11 +35,17 @@ export const reconnectNow = (m: MachineId): void => reconnect(m);
 export function useLinkRestored(m: MachineId | null): number {
   const connection = useConnection(m);
   const k = connection?.k;
-  const [state, setState] = useState({ down: false, restored: 0 });
-  if (k === 'stale' || k === 'offline') {
-    if (!state.down) setState({ down: true, restored: state.restored });
+  const session = useSyncExternalStore(onReadsForgotten, readGeneration, readGeneration);
+  const down = k === 'stale' || k === 'offline';
+  const [state, setState] = useState({ machine: m, session, down, restored: 0 });
+  if (state.machine !== m || state.session !== session) {
+    setState({ machine: m, session, down, restored: 0 });
+    return 0;
+  }
+  if (down) {
+    if (!state.down) setState({ ...state, down: true });
   } else if (k === 'live' && state.down) {
-    setState({ down: false, restored: state.restored + 1 });
+    setState({ ...state, down: false, restored: state.restored + 1 });
   }
   return state.restored;
 }

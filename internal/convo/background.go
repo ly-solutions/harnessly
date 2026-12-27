@@ -65,6 +65,15 @@ func (c *conv) watchBackground(now time.Time) {
 		return got
 	}, func(r any) {
 		c.bgReading = false
+		if c.deletedAt != 0 || rec.TranscriptPath != c.rec.TranscriptPath || rec.Provider != c.rec.Provider {
+			if rec.TranscriptPath != "" {
+				if f, ok := bg.(TranscriptForgetter); ok {
+					f.Forget(rec)
+				}
+			}
+			c.bgAt = time.Time{}
+			return
+		}
 		c.bgDeadRead = dead
 		got, _ := r.(bgRead)
 		if dead { // what ran with the agent is over, its wakeup too; the subagents that ended stay

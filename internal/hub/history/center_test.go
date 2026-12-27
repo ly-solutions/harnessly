@@ -44,8 +44,16 @@ func TestARewindLeavesItsTurnsOutOfTheFeedAndOnItsOwnPage(t *testing.T) {
 	}
 	_ = ApplyBackfill(ctx, db, mine, hubproto.HistoryBackfill{Ch: "convs", Events: []json.RawMessage{
 		j(map[string]any{"type": "conversation_upsert", "conv": rewound})}}, now)
+	// A page requested before the rewind can reach the hub after its live
+	// replacement. Neither the old turns nor the trailing notice come back.
+	late := append([]any{}, entries...)
+	late = append(late, map[string]any{"t": "notice", "id": "stale", "turnId": nil, "at": 1010})
+	if err := ApplyBackfill(ctx, db, mine, hubproto.HistoryBackfill{Ch: "conv:tab-a", Events: []json.RawMessage{
+		j(map[string]any{"type": "feed_reset", "turns": turns, "entries": late, "beforeTurnId": nil})}}, now); err != nil {
+		t.Fatal(err)
+	}
 	page, err := Read(ctx, db, "u-sergey", "tab-a", []string{"m-1"}, "", 33)
-	if got := ids(t, page.Turns); err != nil || strings.Join(got, ",") != "c:t0#0,c:t1#0" {
+	if got := ids(t, page.Turns); err != nil || len(page.Entries) != 4 || strings.Join(got, ",") != "c:t0#0,c:t1#0" {
 		t.Fatalf("the feed after the rewind: %v %v", got, err)
 	}
 	left, err := Rewound(ctx, db, "u-sergey", "tab-a", 0, []string{"m-1"})

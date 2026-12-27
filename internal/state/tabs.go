@@ -189,21 +189,67 @@ func (s *Store) UpdateTabAgentSummary(sessionName string, p Provider, summary an
 // id back from the transcript path, so a tab whose id is null would look up to date.
 func (s *Store) StoreRecoveredAgentSession(sessionName string, p Provider, sessionID, jsonlPath string) error {
 	return s.mutateTab(sessionName, func(tab *jsvalue.Object) bool {
-		var stored any
-		if st := tab.Object("agentState"); st != nil {
-			stored, _ = st.Get("sessionId")
-		}
-		if stored == nil {
-			stored, _ = tab.Get("claudeSessionId")
-		}
-		cur, _ := p.read(tab, "jsonlPath")
-		if stored == sessionID && cur == jsonlPath {
-			return false
-		}
-		p.write(tab, "sessionId", sessionID)
-		p.write(tab, "jsonlPath", jsonlPath)
-		return true
+		return applyRecoveredSession(tab, p, sessionID, jsonlPath)
 	})
+}
+
+func applyRecoveredSession(tab *jsvalue.Object, p Provider, sessionID, jsonlPath string) bool {
+	var stored any
+	if st := tab.Object("agentState"); st != nil {
+		stored, _ = st.Get("sessionId")
+	}
+	if stored == nil {
+		stored, _ = tab.Get("claudeSessionId")
+	}
+	cur, _ := p.read(tab, "jsonlPath")
+	if stored == sessionID && cur == jsonlPath {
+		return false
+	}
+	p.write(tab, "sessionId", sessionID)
+	p.write(tab, "jsonlPath", jsonlPath)
+	return true
+}
+
+// TabRecovery repairs a Claude id only if the tab still has the binding
+// read by the scan. Matched is meaningful after a successful batch.
+type TabRecovery struct {
+	TabID, PreviousPath  string
+	PreviousID           *string
+	SessionID, JSONLPath string
+	Matched              bool
+}
+
+func (r *TabRecovery) apply(tab *jsvalue.Object) bool {
+	if r == nil || r.TabID == "" || tab.String("id") != r.TabID || ProviderOfPanel(tab.String("panelType")) != Claude ||
+		r.SessionID == "" || r.JSONLPath == "" {
+		return false
+	}
+	st := tab.Object("agentState")
+	if st != nil && st.String("providerId") != string(Claude) {
+		return false
+	}
+	// A live id may have appeared since the scan, including in an old
+	// layout's top-level field. Do not compare the id derived from the path.
+	stored, _ := st.Get("sessionId")
+	if stored == nil {
+		stored, _ = tab.Get("claudeSessionId")
+	}
+	path, _ := st.Get("jsonlPath")
+	if path == nil {
+		path, _ = tab.Get("claudeJsonlPath")
+	}
+	if stored == r.SessionID && path == r.JSONLPath {
+		r.Matched = true // another lookup has already made this repair
+		return false
+	}
+	if (r.PreviousID == nil && stored != nil) || (r.PreviousID != nil && stored != *r.PreviousID) {
+		return false
+	}
+	if path != r.PreviousPath && !(path == nil && r.PreviousPath == "") {
+		return false
+	}
+	r.Matched = true
+	return applyRecoveredSession(tab, Claude, r.SessionID, r.JSONLPath)
 }
 
 // AdoptAgentSession gives a tab that keeps no session of its agent the one its chat's record holds. A resume reads the
@@ -269,6 +315,7 @@ type TabBatchKind uint8
 const (
 	TabBatchCliStatus TabBatchKind = iota + 1
 	TabBatchAgentState
+	TabBatchRecoverSession
 )
 
 // TabBatchOp is one tab status or agent-state update to apply as part of a workspace batch.
@@ -280,6 +327,7 @@ type TabBatchOp struct {
 	LastEventName any
 	Provider      Provider
 	AgentState    AgentState
+	Recovery      *TabRecovery
 }
 
 // ApplyTabBatch applies a batch of status/agent updates with one layout.json read and at most one write per workspace,
@@ -291,6 +339,9 @@ func (s *Store) ApplyTabBatch(ops []TabBatchOp) error {
 	byWS := map[string][]TabBatchOp{}
 	var wsOrder []string
 	for _, op := range ops {
+		if op.Recovery != nil {
+			op.Recovery.Matched = false
+		}
 		wsID, _, _, ok := s.cfg.Tmux.ParseSessionName(op.SessionName)
 		if !ok || !ValidWorkspaceID(wsID) {
 			continue
@@ -313,36 +364,21 @@ func (s *Store) applyWorkspaceTabBatch(wsID string, ops []TabBatchOp) error {
 	m := s.layoutLock(wsID)
 	m.Lock()
 	defer m.Unlock()
-	layout := s.readLayout(wsID)
-	if layout == nil {
+	entry := s.readBatchLayout(wsID)
+	if entry == nil {
 		return nil
 	}
-	tabs := allTabs(root(layout))
-	bySession := make(map[string]*jsvalue.Object, len(tabs))
-	for _, t := range tabs {
-		if sn := t.String("sessionName"); sn != "" {
-			if _, exists := bySession[sn]; !exists {
-				bySession[sn] = t
-			}
-		}
-	}
-	owned := s.owned()
-	var beforeBySession map[string]*jsvalue.Object
+	layout, bySession := entry.layout, entry.bySession
+	beforeBySession := make(map[string]*jsvalue.Object)
 	var changedOrder []string
-	if owned {
-		beforeBySession = map[string]*jsvalue.Object{}
-	}
-	anyChanged := false
 	for _, op := range ops {
 		tab := bySession[op.SessionName]
 		if tab == nil {
 			continue
 		}
 		var snap *jsvalue.Object
-		if owned {
-			if _, recorded := beforeBySession[op.SessionName]; !recorded {
-				snap = jsvalue.Clone(tab).(*jsvalue.Object)
-			}
+		if _, recorded := beforeBySession[op.SessionName]; !recorded {
+			snap = jsvalue.Clone(tab).(*jsvalue.Object)
 		}
 		var changed bool
 		switch op.Kind {
@@ -350,29 +386,38 @@ func (s *Store) applyWorkspaceTabBatch(wsID string, ops []TabBatchOp) error {
 			changed = applyTabCliStatus(tab, op.CliState, op.DismissedAt, op.LastEventName)
 		case TabBatchAgentState:
 			changed = applyTabAgentState(tab, op.Provider, op.AgentState)
+		case TabBatchRecoverSession:
+			changed = op.Recovery.apply(tab)
 		}
 		if !changed {
 			continue
 		}
-		anyChanged = true
-		if owned && snap != nil {
+		if snap != nil {
 			beforeBySession[op.SessionName] = snap
 			changedOrder = append(changedOrder, op.SessionName)
 		}
 	}
-	if !anyChanged {
+	if len(changedOrder) == 0 {
+		s.keepBatchLayout(entry)
 		return nil
 	}
 	layout.Set("updatedAt", s.now())
-	if !owned {
-		return s.writeLayout(wsID, layout)
-	}
+	owned := s.owned()
+	changed := false
 	for _, sn := range changedOrder {
-		if set, unset := tabStateDiff(beforeBySession[sn], bySession[sn]); set != nil && !s.patch(layoutName(wsID), sn, set, unset) {
+		set, unset := tabStateDiff(beforeBySession[sn], bySession[sn])
+		if set == nil {
+			continue
+		}
+		changed = true
+		if owned && !s.patch(layoutName(wsID), sn, set, unset) {
 			layout.Set("stateDirty", true)
 		}
 	}
-	return s.writeLayoutLocal(wsID, layout)
+	if !changed {
+		return nil
+	}
+	return s.writeBatchLayout(entry)
 }
 
 // The metadata keys a merge may set.

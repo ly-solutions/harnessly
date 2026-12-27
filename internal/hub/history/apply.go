@@ -144,7 +144,9 @@ func applyFrame(ctx context.Context, db *store.DB, blobs *dbblobs.Blobs, o Owner
 			from = seq + 1
 		}
 		for n := from; n <= last; n++ {
-			if err := applyEvent(ctx, q, o, f.Ch, f.Events[n-f.FromSeq], n, now); err != nil {
+			// A transport baseline may replay an older window over a newer
+			// feed. It can supply records, but absence there proves no rewind.
+			if err := applyEvent(ctx, q, o, f.Ch, f.Events[n-f.FromSeq], n, now, !f.Reset); err != nil {
 				return err
 			}
 			res.Applied++
@@ -179,9 +181,9 @@ func applyBackfill(ctx context.Context, db *store.DB, blobs *dbblobs.Blobs, o Ow
 		return ErrBadFrame
 	}
 	f.Events = moveEventPictures(ctx, blobs, o, f.Ch, redactEvents(f.Events))
-	return db.Tx(ctx, func(s store.Store) error {
+	return db.TxRetry(ctx, func(s store.Store) error {
 		for _, ev := range f.Events {
-			if err := applyEvent(ctx, s.Q(), o, f.Ch, ev, 0, now); err != nil {
+			if err := applyEvent(ctx, s.Q(), o, f.Ch, ev, 0, now, false); err != nil {
 				return err
 			}
 		}
@@ -189,7 +191,7 @@ func applyBackfill(ctx context.Context, db *store.DB, blobs *dbblobs.Blobs, o Ow
 	})
 }
 
-func applyEvent(ctx context.Context, q store.Q, o Owner, ch string, raw json.RawMessage, seq int64, now time.Time) error {
+func applyEvent(ctx context.Context, q store.Q, o Owner, ch string, raw json.RawMessage, seq int64, now time.Time, live bool) error {
 	e, ok := object(raw)
 	if !ok {
 		return nil
@@ -211,7 +213,7 @@ func applyEvent(ctx context.Context, q store.Q, o Owner, ch string, raw json.Raw
 		return nil // projects, favorites and drafts are not part of the history
 	}
 	if conv := convOf(ch); conv != "" {
-		return applyConvEvent(ctx, q, o, conv, kind, e, now, seq > 0)
+		return applyConvEvent(ctx, q, o, conv, kind, e, now, live && seq > 0)
 	}
 	return nil
 }
@@ -251,15 +253,54 @@ func upsertConversation(ctx context.Context, q store.Q, o Owner, raw json.RawMes
 		o.MachineID, id).Scan(&record, &have, &hadParent, &deleted); err != nil {
 		return err
 	}
-	if record != nil && (have > rev || have == rev && deleted == nil && hadParent != nil && *hadParent == parent && sameJSON(json.RawMessage(*record), raw)) {
-		return nil // a record sent again: nothing to write (see sameJSON)
+	if record != nil && have > rev {
+		return nil
 	}
-	_, err := q.Exec(ctx, `UPDATE history_conversations SET record = ?, rev = ?, seq = ?, last_prompt_ms = ?, last_activity_ms = ?,
+	if record != nil && have == rev {
+		previous := json.RawMessage(*record)
+		// Keep the fast path for identical copies. A live read mark can beat
+		// a full record at this same revision. SeenCmd only advances it within
+		// a revision. A newer revision remains authoritative, even if lower.
+		unchanged := deleted == nil && hadParent != nil && *hadParent == parent
+		if unchanged && sameJSON(previous, raw) {
+			return nil
+		}
+		if stored, ok := object(previous); ok && newerMark(stored, c) {
+			c["seenAt"] = stored["seenAt"]
+			merged, err := json.Marshal(c)
+			if err != nil {
+				return err
+			}
+			raw = merged
+			if unchanged && sameJSON(previous, raw) {
+				return nil
+			}
+		}
+	}
+	// Match the exact version we merged with, including an empty placeholder
+	// from a feed arriving before the list. TxRetry re-reads on a lost race.
+	match := "record IS NULL"
+	args := []any{string(raw), rev, seq, nullNum(c["lastPromptAt"]), nullNum(c["lastActivityAt"]), parent, store.Ms(now),
+		o.MachineID, id, o.UserID, have}
+	if record != nil {
+		match = "record = ?"
+		args = append(args, *record)
+	}
+	res, err := q.Exec(ctx, `UPDATE history_conversations SET record = ?, rev = ?, seq = ?, last_prompt_ms = ?, last_activity_ms = ?,
 		parent_id = ?, deleted_at = NULL, updated_at = ?
-		WHERE machine_id = ? AND conv_id = ? AND owner_id = ? AND (record IS NULL OR rev <= ?)`,
-		string(raw), rev, seq, nullNum(c["lastPromptAt"]), nullNum(c["lastActivityAt"]), parent, store.Ms(now),
-		o.MachineID, id, o.UserID, rev)
-	return err
+		WHERE machine_id = ? AND conv_id = ? AND owner_id = ? AND rev = ? AND `+match, args...)
+	return checkConversationWrite(res, err)
+}
+
+// Only compare marks from the same revision. Missing and null are common
+// in records from older machines.
+func newerMark(stored, incoming obj) bool {
+	have, ok := num(stored["seenAt"])
+	if !ok {
+		return false
+	}
+	next, present := num(incoming["seenAt"])
+	return !present || next < have
 }
 
 // changeConversation follows a chat's state and seen mark into its stored record.
@@ -282,7 +323,13 @@ func changeConversation(ctx context.Context, q store.Q, o Owner, kind string, e 
 	var have int64
 	err := q.QueryRow(ctx, `SELECT record, rev FROM history_conversations WHERE machine_id = ? AND conv_id = ? AND owner_id = ?`,
 		o.MachineID, id, o.UserID).Scan(&record, &have)
-	if err != nil || record == nil || have > rev {
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if record == nil || have > rev {
 		return nil
 	}
 	c, ok := object(json.RawMessage(*record))
@@ -292,14 +339,31 @@ func changeConversation(ctx context.Context, q store.Q, o Owner, kind string, e 
 	if have == rev && sameJSON(c[field], value) {
 		return nil
 	}
+	if have == rev && kind == "conversation_seen" && newerMark(c, e) {
+		return nil
+	}
 	c[field] = value
 	c["rev"], _ = json.Marshal(rev)
 	out, err := json.Marshal(c)
 	if err != nil {
 		return err
 	}
-	_, err = q.Exec(ctx, `UPDATE history_conversations SET record = ?, rev = ?, seq = ?, updated_at = ?
-		WHERE machine_id = ? AND conv_id = ? AND owner_id = ?`, string(out), rev, seq, store.Ms(now), o.MachineID, id, o.UserID)
+	// A backfill or a second link can update the other field even at the
+	// same revision. Merge again on the current document before acking.
+	res, err := q.Exec(ctx, `UPDATE history_conversations SET record = ?, rev = ?, seq = ?, updated_at = ?
+		WHERE machine_id = ? AND conv_id = ? AND owner_id = ? AND rev = ? AND record = ?`,
+		string(out), rev, seq, store.Ms(now), o.MachineID, id, o.UserID, have, *record)
+	return checkConversationWrite(res, err)
+}
+
+func checkConversationWrite(res sql.Result, err error) error {
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err == nil && n == 0 {
+		return store.ErrConflict
+	}
 	return err
 }
 
@@ -347,15 +411,21 @@ func applyConvEvent(ctx context.Context, q store.Q, o Owner, conv, kind string, 
 		_ = json.Unmarshal(e["turns"], &turns)
 		_ = json.Unmarshal(e["entries"], &entries)
 		for _, t := range turns {
-			if err := storeTurn(ctx, q, o, conv, t); err != nil {
+			err := storePageTurn(ctx, q, o, conv, t, live)
+			if errors.Is(err, errRewoundPage) {
+				// The walk read the former branch. Do not mix its loose
+				// entries into the replacement or move that branch's cursor.
+				return nil
+			}
+			if err != nil {
 				return err
 			}
 		}
 		if err := storeEntries(ctx, q, o, conv, entries...); err != nil {
 			return err
 		}
-		if live {
-			if err := leaveTurns(ctx, q, o, conv, turns); err != nil {
+		if live && e["history"] == nil && turns != nil && entries != nil {
+			if err := replaceWindow(ctx, q, o, conv, turns, entries, e["beforeTurnId"]); err != nil {
 				return err
 			}
 		}
@@ -364,50 +434,125 @@ func applyConvEvent(ctx context.Context, q store.Q, o Owner, conv, kind string, 
 	return nil
 }
 
-// leaveTurns: a live `feed_reset` is the machine putting the chat on another transcript (a rewind or its undo), the
-// newest turns of the feed as it is now. A stored turn from the oldest of them on that is not among them fell out of the
-// feed: it is marked as left after the newest turn kept (” when none was kept), as the rewind's mark names it.
-func leaveTurns(ctx context.Context, q store.Q, o Owner, conv string, turns []json.RawMessage) error {
-	type kept struct {
-		id      string
-		started int64
+// A live feed_reset from switchTranscript replaces the window returned by
+// Feed.page and FitConv. Folded steps can be absent, but loose entries in
+// that window are always included. Incomplete payloads are additive only.
+func replaceWindow(ctx context.Context, q store.Q, o Owner, conv string, turns, entries []json.RawMessage, cursor json.RawMessage) error {
+	var before *string
+	if json.Unmarshal(cursor, &before) != nil || before != nil && (*before == "" || len(turns) == 0) {
+		return nil
 	}
-	var in []kept
-	for _, raw := range turns {
-		t, ok := object(raw)
-		if !ok {
-			continue
-		}
-		id, _ := str(t["id"])
-		started, okS := num(t["startedAt"])
-		if id != "" && okS {
-			in = append(in, kept{id, started})
-		}
-	}
-	newest, newestAt, from := "", int64(math.MinInt64), int64(math.MinInt64)
+	var first, last int64
+	newest := ""
+	in := make(map[string]bool, len(turns))
 	args := []any{"", o.MachineID, conv}
-	for i, k := range in {
-		if i == 0 || k.started < from {
-			from = k.started
+	for i, raw := range turns {
+		var t struct {
+			ID      string `json:"id"`
+			Started *int64 `json:"startedAt"`
+			Status  string `json:"status"`
 		}
-		if newest == "" || k.started >= newestAt {
-			newest, newestAt = k.id, k.started
+		if json.Unmarshal(raw, &t) != nil || t.ID == "" || in[t.ID] || t.Started == nil || t.Status == "" {
+			return nil
 		}
-		args = append(args, k.id)
+		if i == 0 {
+			if before != nil && *before != t.ID {
+				return nil
+			}
+			first = *t.Started
+		} else if *t.Started < last {
+			return nil
+		}
+		newest, last = t.ID, *t.Started
+		in[t.ID] = true
+		args = append(args, t.ID)
+	}
+	keep := make(map[string]bool)
+	for _, raw := range entries {
+		var e struct {
+			ID   string  `json:"id"`
+			Turn *string `json:"turnId"`
+			At   *int64  `json:"at"`
+			Kind string  `json:"t"`
+		}
+		if json.Unmarshal(raw, &e) != nil || e.ID == "" || e.At == nil || e.Kind == "" {
+			return nil
+		}
+		if e.Turn == nil || *e.Turn == "" {
+			keep[e.ID] = true
+		} else if !in[*e.Turn] {
+			return nil // a page of one turn's steps or a transported output
+		}
 	}
 	args[0] = newest
-	args = append(args, from)
-	notIn := ""
+	// Retain the old turns for undo. At a partial boundary
+	// timestamps alone cannot place a missing row on either side of it.
+	bounds := ""
 	if len(in) > 0 {
-		notIn = ` AND turn_id NOT IN (` + placeholders(len(in)) + `)`
+		bounds = ` AND turn_id NOT IN (` + placeholders(len(in)) + `)`
+		if before != nil {
+			bounds += ` AND started_ms > ?`
+		} else {
+			bounds += ` AND started_ms >= ?`
+		}
+		args = append(args, first)
 	}
-	_, err := q.Exec(ctx, `UPDATE history_turns SET left_after = ? WHERE machine_id = ? AND conv_id = ? AND left_after IS NULL`+
-		notIn+` AND started_ms >= ?`, args...)
-	return err
+	if _, err := q.Exec(ctx, `UPDATE history_turns SET left_after = ? WHERE machine_id = ? AND conv_id = ? AND left_after IS NULL`+bounds, args...); err != nil {
+		return err
+	}
+	if before == nil {
+		first = math.MinInt64
+	}
+	return removeReplacedLoose(ctx, q, o, conv, first, keep)
+}
+
+// Select only loose rows of the replaced window. Delete specific versions
+// in bounded groups, never the chat's entries or a turn's folded steps.
+func removeReplacedLoose(ctx context.Context, q store.Q, o Owner, conv string, after int64, keep map[string]bool) error {
+	const scope = `machine_id = ? AND conv_id = ? AND (turn_id IS NULL OR turn_id = '') AND at_ms > ?`
+	rows, err := q.Query(ctx, `SELECT entry_id, ord, rev FROM history_entries WHERE `+scope, o.MachineID, conv, after)
+	if err != nil {
+		return err
+	}
+	type version struct {
+		id       string
+		ord, rev int64
+	}
+	var gone []version
+	for rows.Next() {
+		var v version
+		if err := rows.Scan(&v.id, &v.ord, &v.rev); err != nil {
+			rows.Close()
+			return err
+		}
+		if !keep[v.id] {
+			gone = append(gone, v)
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for batch := range slices.Chunk(gone, 100) {
+		args := []any{o.MachineID, conv, after}
+		for _, v := range batch {
+			args = append(args, v.id, v.ord, v.rev)
+		}
+		const row = `(?, CAST(? AS BIGINT), CAST(? AS BIGINT)),`
+		if _, err := q.Exec(ctx, `DELETE FROM history_entries WHERE `+scope+
+			` AND (entry_id, ord, rev) IN (VALUES `+strings.TrimSuffix(strings.Repeat(row, len(batch)), ",")+`)`, args...); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // storeTurn upserts a turn; a turn that has ended is not made running again by a late copy of an earlier state of it.
 func storeTurn(ctx context.Context, q store.Q, o Owner, conv string, raw json.RawMessage) error {
+	return storePageTurn(ctx, q, o, conv, raw, true)
+}
+
+func storePageTurn(ctx context.Context, q store.Q, o Owner, conv string, raw json.RawMessage, live bool) error {
 	t, ok := object(raw)
 	if !ok {
 		return nil
@@ -419,7 +564,7 @@ func storeTurn(ctx context.Context, q store.Q, o Owner, conv string, raw json.Ra
 		return nil
 	}
 	ended := nullNum(t["endedAt"])
-	same, err := sameTurn(ctx, q, o, conv, id, started, ended, status, raw)
+	same, err := sameTurn(ctx, q, o, conv, id, started, ended, status, raw, live)
 	if err != nil || same {
 		return err
 	}
@@ -454,7 +599,7 @@ func sameJSON(a, b json.RawMessage) bool {
 }
 
 // sameTurn: the stored turn says this already, or it has ended and this is an earlier state of it.
-func sameTurn(ctx context.Context, q store.Q, o Owner, conv, id string, started int64, ended any, status string, raw json.RawMessage) (bool, error) {
+func sameTurn(ctx context.Context, q store.Q, o Owner, conv, id string, started int64, ended any, status string, raw json.RawMessage, live bool) (bool, error) {
 	var haveStarted int64
 	var haveEnded sql.NullInt64
 	var haveStatus, body string
@@ -467,6 +612,11 @@ func sameTurn(ctx context.Context, q store.Q, o Owner, conv, id string, started 
 	if err != nil {
 		return false, err
 	}
+	if left != nil && !live {
+		if err := checkRewind(ctx, q, o, conv, *left); err != nil {
+			return false, err
+		}
+	}
 	at, isEnded := ended.(int64)
 	// Older hubs stored zero for endedAt:null. Only live rows can be repaired by a live replay.
 	if haveEnded.Valid && !isEnded && !(haveEnded.Int64 == 0 && haveStatus == "live") {
@@ -474,6 +624,32 @@ func sameTurn(ctx context.Context, q store.Q, o Owner, conv, id string, started 
 	}
 	return left == nil && haveStarted == started && haveEnded == sql.NullInt64{Int64: at, Valid: isEnded} && haveStatus == status &&
 		sameJSON(json.RawMessage(body), raw), nil
+}
+
+var errRewoundPage = errors.New("history: backfill predates the current rewind")
+
+// Only a backfill that would revive a hidden turn needs this extra read.
+// Undo may have reached the list before the feed (or during a disconnect).
+// Once the mark is gone the walk must be allowed to restore older pages too.
+func checkRewind(ctx context.Context, q store.Q, o Owner, conv, after string) error {
+	var raw []byte
+	if err := q.QueryRow(ctx, `SELECT record FROM history_conversations WHERE machine_id = ? AND conv_id = ? AND owner_id = ?`,
+		o.MachineID, conv, o.UserID).Scan(&raw); err != nil {
+		return err
+	}
+	var rec struct {
+		Rewinds []struct {
+			After string `json:"afterTurnId"`
+		} `json:"rewinds"`
+	}
+	if json.Unmarshal(raw, &rec) == nil {
+		for _, mark := range rec.Rewinds {
+			if mark.After == after {
+				return errRewoundPage
+			}
+		}
+	}
+	return nil
 }
 
 type entryWrite struct {
@@ -525,7 +701,9 @@ func storeEntries(ctx context.Context, q store.Q, o Owner, conv string, entries 
 			}
 		}
 		e := entryWrite{id: id, kind: kind, at: at, rev: rev, body: string(raw)}
-		if turn, ok := str(x["turnId"]); ok {
+		// A loose entry is sent with turnId:null. JSON null unmarshals into
+		// a string without an error, but an empty string is not a turn ID.
+		if turn, ok := str(x["turnId"]); ok && turn != "" {
 			e.turn = &turn
 		}
 		batch = append(batch, e)

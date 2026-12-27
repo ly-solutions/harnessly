@@ -22,6 +22,7 @@ import { FakeRuntime } from '@/next/core/testing/fake-runtime';
 import { bootFake, settle, useFakeTime } from '@/next/core/testing/setup';
 import { t } from '@/next/i18n';
 import type { AttachmentRef, CommandBodies, ConvId, Draft, MachineId } from '@/next/protocol/v2';
+import { forgetReads } from '@/next/stores/kept-reads';
 import { conversationsStore } from '@/next/stores/conversations';
 import { draftBaseStore } from '@/next/stores/draft-sync';
 import { draftsStore, NEW_CHAT, setDraft } from '@/next/stores/drafts';
@@ -127,6 +128,34 @@ const working = () =>
   );
 
 describe('a send leaves an empty field', () => {
+  it.each([false, true])(
+    'keeps a send awaiting voice in its original session (changed %s)',
+    async (changed) => {
+      let finish!: () => void;
+      const wrapped = new Promise<(words: string) => string>((resolve) => {
+        finish = () => resolve((words) => words + ' with note');
+      });
+      const extra = {
+        quotes: [],
+        wrap: (words: string) => words,
+        wrapLater: vi.fn(() => wrapped),
+        onRemoveQuote: vi.fn(),
+        onSent: vi.fn(),
+      };
+      const screen = render(<ChatDock conv={CONV} machine={machine} extra={extra} />);
+      await composed(CONV);
+      fireEvent.keyDown(field(), { key: 'Enter' });
+      expect(extra.wrapLater).toHaveBeenCalledTimes(1);
+      expect(sent()).toHaveLength(0);
+      screen.unmount();
+      if (changed) forgetReads();
+      finish();
+      await settle();
+      expect(sent()).toHaveLength(changed ? 0 : 1);
+      if (!changed) expect(sent()[0].body).toMatchObject({ text: 'смотри скрины with note' });
+    },
+  );
+
   it('Enter to an idle agent', async () => {
     render(<ChatDock conv={CONV} machine={machine} />);
     await composed(CONV);

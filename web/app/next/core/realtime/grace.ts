@@ -64,6 +64,16 @@ export function shownConnection(
   );
 }
 
+/** A removed machine may rejoin later. No delayed offline notice or
+ * previous connection should determine its first handshake. */
+export function forgetLinkGrace(machine: MachineId): void {
+  pageClock().clearTimeout(timers.get(machine));
+  timers.delete(machine);
+  firstHeardAt.delete(machine);
+  wasLive.delete(machine);
+  latest.delete(machine);
+}
+
 export function resetLinkGrace(): void {
   for (const t of timers.values()) pageClock().clearTimeout(t);
   timers.clear();

@@ -162,7 +162,6 @@ func (r *Runtime) indexScan() (complete bool) {
 
 // indexer keeps the index up to date for as long as the runtime runs.
 func (r *Runtime) indexer() {
-	defer r.wg.Done()
 	wait := indexFirst
 	for {
 		select {

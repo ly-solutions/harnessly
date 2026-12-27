@@ -15,6 +15,11 @@ const live = new Set<string>();
 type Listener = (machine: string, view: KeptLibraryView, restored: boolean) => void;
 const listeners = new Set<Listener>();
 
+export function resetLibraryViews(): void {
+  views.clear();
+  live.clear();
+}
+
 export const libraryView = (machine: string): KeptLibraryView | null => views.get(machine) ?? null;
 
 /** A view the page has just shown. */

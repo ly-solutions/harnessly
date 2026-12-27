@@ -11,7 +11,8 @@ import { pageClock } from '@/next/core/clock';
 import { getPage, sendBody, sendPage } from '@/next/core/net/http';
 import { gatewayPath } from '@/next/core/net/machine';
 import { isMachineOff, keepsHistory } from '@/next/stores/central';
-import { messagesStore, putLocal, type MessageView } from '@/next/stores/messages';
+import { conversationsStore } from '@/next/stores/conversations';
+import { isTerminal, messagesStore, putLocal, type MessageView } from '@/next/stores/messages';
 import type {
   ClientId,
   ConvId,
@@ -120,8 +121,14 @@ const parked = new Set<ClientId>();
 const parking = new Map<ClientId, Promise<boolean>>();
 const lines = new Map<MachineId, Promise<unknown>>();
 const unparking = new Map<ClientId, Promise<Unparked>>();
-/** Grows when the page forgets what it parked (tests): a retry of before that stops. */
+const delays = new Set<() => void>();
+/** Neither a late response nor a queued retry belongs to the next person. */
 let epoch = 0;
+
+/** Once a message leaves the page or ends, only an outstanding delete can still need its receipt. */
+export function forgetParked(id: ClientId): void {
+  if (!unparking.has(id)) parked.delete(id);
+}
 
 const parkable = (m: MessageView | undefined): m is MessageView & { conversationId: ConvId } =>
   !!m &&
@@ -144,20 +151,25 @@ export function parkInCluster(clientId: ClientId): Promise<boolean> {
   if (going) return going;
   const m = messagesStore.get(clientId);
   if (parked.has(clientId) || !parkable(m)) return Promise.resolve(parked.has(clientId));
+  const born = epoch;
   const before = lines.get(m.machineId) ?? Promise.resolve();
-  const run = before
-    .then(() => park(clientId))
+  const run: Promise<boolean> = before
+    .then(() => born === epoch && park(clientId, m.machineId))
     .catch(() => false)
-    .finally(() => parking.delete(clientId));
+    .finally(() => {
+      if (parking.get(clientId) === run) parking.delete(clientId);
+      if (lines.get(m.machineId) === run) lines.delete(m.machineId);
+    });
   parking.set(clientId, run);
   lines.set(m.machineId, run);
   return run;
 }
 
-async function park(clientId: ClientId): Promise<boolean> {
+async function park(clientId: ClientId, machine: MachineId): Promise<boolean> {
   // Taken back, or shown by the runtime, while the one before it was handed over: nothing to keep.
   const m = messagesStore.get(clientId);
-  if (parked.has(clientId) || !parkable(m)) return parked.has(clientId);
+  if (parked.has(clientId) || !parkable(m) || m.machineId !== machine) return parked.has(clientId);
+  const born = epoch;
   const send = sendOf(m);
   const res = await sendBody(
     'POST',
@@ -166,8 +178,11 @@ async function park(clientId: ClientId): Promise<boolean> {
     readAdded,
     TIMEOUT_MS,
   );
+  if (born !== epoch) return false;
   if ('ok' in res) {
-    parked.add(clientId);
+    const current = messagesStore.get(clientId);
+    if (unparking.has(clientId) || (current?.machineId === machine && !isTerminal(current.state)))
+      parked.add(clientId);
     return true;
   }
   if (res.r === 'failed' && res.code === 'http' && (res.status === 404 || res.status === 405))
@@ -202,9 +217,14 @@ const readRemoved = (v: unknown): Unparked =>
 export function unparkInCluster(m: MessageView, ask = false): Promise<Unparked> {
   const going = unparking.get(m.clientId);
   if (going) return going;
-  const run = unpark(m, ask)
+  const run: Promise<Unparked> = unpark(m, ask)
     .catch((): Unparked => 'unknown')
-    .finally(() => unparking.delete(m.clientId));
+    .finally(() => {
+      if (unparking.get(m.clientId) !== run) return;
+      unparking.delete(m.clientId);
+      const current = messagesStore.get(m.clientId);
+      if (!current || isTerminal(current.state)) parked.delete(m.clientId);
+    });
   unparking.set(m.clientId, run);
   return run;
 }
@@ -212,6 +232,7 @@ export function unparkInCluster(m: MessageView, ask = false): Promise<Unparked> 
 async function unpark(m: MessageView, ask: boolean): Promise<Unparked> {
   const born = epoch;
   await parking.get(m.clientId);
+  if (born !== epoch) return 'unknown';
   if (!parked.has(m.clientId) && !(ask && !noQueue.has(m.machineId) && keepsHistory(m.machineId)))
     return 'none';
   let conflicts = 0;
@@ -242,7 +263,16 @@ async function unpark(m: MessageView, ask: boolean): Promise<Unparked> {
       }
     }
     const wait = UNPARK_STEPS_MS[Math.min(n, UNPARK_STEPS_MS.length - 1)];
-    await new Promise<void>((resolve) => pageClock().setTimeout(resolve, wait));
+    await new Promise<void>((resolve) => {
+      const clock = pageClock();
+      const wake = () => {
+        clock.clearTimeout(timer);
+        delays.delete(wake);
+        resolve();
+      };
+      const timer = clock.setTimeout(wake, wait);
+      delays.add(wake);
+    });
     if (born !== epoch) return 'unknown';
   }
 }
@@ -258,7 +288,10 @@ export async function adoptParked(
   view: (send: ParkedSend) => MessageView,
 ): Promise<ClientId[]> {
   if (noQueue.has(machine) || !keepsHistory(machine)) return [];
+  const born = epoch;
   const res = await getPage(queuePath(machine, `&tab=${encodeURIComponent(conv)}`), readList, TIMEOUT_MS);
+  const owner = conversationsStore.get(conv)?.machineId;
+  if (born !== epoch || !keepsHistory(machine) || (owner !== undefined && owner !== machine)) return [];
   if (!('ok' in res)) {
     if (res.r === 'failed' && res.code === 'http' && (res.status === 404 || res.status === 405))
       noQueue.add(machine);
@@ -269,17 +302,21 @@ export async function adoptParked(
     const send = item.send;
     if (!send || send.conversationId !== conv || (item.state !== 'queued' && item.state !== 'sending'))
       continue;
+    const have = messagesStore.get(send.clientId);
+    if (have && (have.machineId !== machine || have.conversationId !== conv || isTerminal(have.state)))
+      continue;
     parked.add(send.clientId);
-    if (messagesStore.get(send.clientId)) continue;
+    if (have) continue;
     putLocal(view(send));
     taken.push(send.clientId);
   }
   return taken;
 }
 
-/** For tests: the page forgets what it parked. */
+/** Clear only the page's bookkeeping. The hub's queue still belongs to the person who sent it. */
 export function resetClusterQueue(): void {
   epoch += 1;
+  for (const wake of delays) wake();
   noQueue.clear();
   parked.clear();
   parking.clear();

@@ -207,7 +207,9 @@ func (r *Runtime) Import(tabs []ImportTab, queues map[string][]outbox.LegacyItem
 		c.metisThreadContext = t.MetisThreadContext
 		c.dirty = true
 		c.launchUltracode = t.LaunchUltracode
-		r.add(c)
+		if r.add(c, importedActor) == nil {
+			continue
+		}
 		items := queues[t.ID]
 		// The conversation was added a line above, so only a stop of its actor fails this call; it is then gone.
 		_ = r.call(context.Background(), t.ID, func(c *conv, now time.Time) {

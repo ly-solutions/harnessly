@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { forgetReads } from '@/next/stores/kept-reads';
 import { held } from '@/next/core/net/http';
 import { connectionStore } from '@/next/stores/connection';
 import {
@@ -110,6 +111,21 @@ describe('a request across the gap', () => {
     const res = await got;
     expect(send).toHaveBeenCalledTimes(3);
     expect(typeof res !== 'string' && res.status).toBe(200);
+  });
+
+  it.each(['POST', 'DELETE'])('never repeats a held %s across an account switch', async (method) => {
+    hub = () => json({ active: true });
+    watchRollout();
+    await flush();
+    const offline = json({ error: 'machine_offline' }, 502);
+    const send = answers(offline, json({ ok: true }));
+    const first = held(send, method, 20_000);
+    await flush(50);
+    expect(send).toHaveBeenCalledTimes(1);
+    forgetReads();
+    await flush(HOLD_STEP_MS * 2);
+    expect(await first).toBe(offline);
+    expect(send).toHaveBeenCalledTimes(1);
   });
 
   it('answers as before without a rollout', async () => {

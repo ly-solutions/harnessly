@@ -5,6 +5,7 @@ import { pageClock } from '@/next/core/clock';
 import { gatewayPath, runtimePath } from '@/next/core/net/machine';
 import { held } from '@/next/core/net/http';
 import { t } from '@/next/i18n';
+import { readGeneration } from '@/next/stores/kept-reads';
 import type { MachineId } from '@/next/protocol/v2';
 
 /** The runtime's refusal in its own words, or the failure in ours. */
@@ -36,37 +37,49 @@ export const hubJson = <T>(
 ): Promise<T> => fetchJson<T>(gatewayPath(path), init, timeoutMs);
 
 const fetchJson = async <T>(url: string, init?: RequestInit, timeoutMs = RUNTIME_TIMEOUT_MS): Promise<T> => {
+  const caller = init?.signal;
+  caller?.throwIfAborted();
+  const owner = readGeneration();
   const ctl = new AbortController();
-  init?.signal?.addEventListener('abort', () => ctl.abort());
+  const abort = () => ctl.abort(caller?.reason);
+  caller?.addEventListener('abort', abort, { once: true });
   const clock = pageClock();
   const timer = clock.setTimeout(() => ctl.abort(), timeoutMs);
-  let thrown: unknown = null;
-  // Across a rollout's gap the request is sent again (core/net/http «held»); the caller's abort and the term end it.
-  const got = await held(
-    async () => {
-      try {
-        thrown = null;
-        return await fetch(url, { credentials: 'same-origin', ...init, signal: ctl.signal });
-      } catch (failure) {
-        thrown = failure;
-        return ctl.signal.aborted ? 'timeout' : 'network';
-      }
-    },
-    init?.method ?? 'GET',
-    timeoutMs,
-  ).finally(() => clock.clearTimeout(timer));
-  if (typeof got === 'string') {
-    // The caller's own abort is not a failure to tell; a wait that ran out is the machine not answering.
-    if (init?.signal?.aborted) throw thrown;
-    throw new RuntimeError(got === 'timeout' ? t('next.failure.timeout') : t('next.failure.network'));
+  // Headers may arrive before a cancellation, a timeout or a change of
+  // account. Check again after reading the body, while the timer still runs.
+  const check = () => {
+    caller?.throwIfAborted();
+    if (owner !== readGeneration()) throw new DOMException('Session changed', 'AbortError');
+    if (ctl.signal.aborted) throw new RuntimeError(t('next.failure.timeout'));
+  };
+  try {
+    const res = await held(
+      async () => {
+        check();
+        try {
+          return await fetch(url, { credentials: 'same-origin', ...init, signal: ctl.signal });
+        } catch {
+          return ctl.signal.aborted ? 'timeout' : 'network';
+        }
+      },
+      init?.method ?? 'GET',
+      timeoutMs,
+    );
+    check();
+    if (typeof res === 'string') {
+      throw new RuntimeError(res === 'timeout' ? t('next.failure.timeout') : t('next.failure.network'));
+    }
+    const body: unknown = await res.json().catch(() => null);
+    check();
+    if (!res.ok) {
+      const said = refusalWords(body);
+      throw new RuntimeError(said || t('next.failure.http'), body);
+    }
+    return body as T;
+  } finally {
+    clock.clearTimeout(timer);
+    caller?.removeEventListener('abort', abort);
   }
-  const res = got;
-  const body: unknown = await res.json().catch(() => null);
-  if (!res.ok) {
-    const said = refusalWords(body);
-    throw new RuntimeError(said || t('next.failure.http'), body);
-  }
-  return body as T;
 };
 
 /** The words of a refusal: the runtime's {error: words}, or for the hub's own about the machine ({error:

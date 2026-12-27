@@ -203,17 +203,48 @@ func (b *Broker) Count(spaceID string) int {
 // PingEvery is how often an idle stream is written to, so proxies keep it open.
 var PingEvery = 20 * time.Second
 
-// Serve writes the stream to the browser until it goes away, is kicked, or the hub stops.
-func (b *Broker) Serve(w http.ResponseWriter, r *http.Request, s *Sub) {
-	defer b.Unsubscribe(s)
-	rc := http.NewResponseController(w)
-	_ = rc.SetWriteDeadline(time.Time{})
+// A closed subscription wakes a select, but cannot wake a blocked socket
+// write. Bound each frame including its flush, never the idle stream itself.
+const frameWriteTimeout = 15 * time.Second
+
+type eventStream struct {
+	w      http.ResponseWriter
+	rc     *http.ResponseController
+	gone   <-chan struct{}
+	closed <-chan struct{}
+}
+
+func newStream(w http.ResponseWriter, ctx context.Context, closed <-chan struct{}) eventStream {
 	h := w.Header()
 	h.Set("Content-Type", "text/event-stream")
 	h.Set("Cache-Control", "no-cache, no-transform")
 	h.Set("X-Accel-Buffering", "no")
-	w.WriteHeader(http.StatusOK)
-	if _, err := fmt.Fprint(w, ": ok\n\n"); err != nil || rc.Flush() != nil {
+	return eventStream{w: w, rc: http.NewResponseController(w), gone: ctx.Done(), closed: closed}
+}
+
+func (s eventStream) send(format string, args ...any) bool {
+	// A queued event can win the select even after a kick.
+	select {
+	case <-s.gone:
+		return false
+	case <-s.closed:
+		return false
+	default:
+	}
+	_ = s.rc.SetWriteDeadline(time.Now().Add(frameWriteTimeout))
+	_, err := fmt.Fprintf(s.w, format, args...)
+	if err != nil || s.rc.Flush() != nil {
+		return false
+	}
+	_ = s.rc.SetWriteDeadline(time.Time{})
+	return true
+}
+
+// Serve writes the stream to the browser until it goes away, is kicked, or the hub stops.
+func (b *Broker) Serve(w http.ResponseWriter, r *http.Request, s *Sub) {
+	defer b.Unsubscribe(s)
+	stream := newStream(w, r.Context(), s.done)
+	if !stream.send(": ok\n\n") {
 		return
 	}
 	ping := time.NewTicker(PingEvery)
@@ -224,19 +255,16 @@ func (b *Broker) Serve(w http.ResponseWriter, r *http.Request, s *Sub) {
 			if g := b.machineGate(); e.MachineID != "" && g != nil && !g(r.Context(), s.userID, e.MachineID) {
 				continue
 			}
-			if _, err := fmt.Fprintf(w, "event: %s\ndata: %s\n\n", e.Name, e.Data); err != nil {
+			if !stream.send("event: %s\ndata: %s\n\n", e.Name, e.Data) {
 				return
 			}
 		case <-ping.C:
-			if _, err := fmt.Fprint(w, ": ping\n\n"); err != nil {
+			if !stream.send(": ping\n\n") {
 				return
 			}
 		case <-s.done:
 			return
 		case <-r.Context().Done():
-			return
-		}
-		if rc.Flush() != nil {
 			return
 		}
 	}

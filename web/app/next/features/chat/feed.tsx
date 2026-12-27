@@ -22,9 +22,8 @@ import {
 import {
   coversWindow,
   ESTIMATED_TURN_PX,
-  feedWindow,
-  OVERSCAN,
-  rangeForKeys,
+  indexedWindow,
+  HeightCache,
   VIRTUAL_FROM,
   type IFeedWindow,
 } from '@/next/features/chat/feed-window';
@@ -32,7 +31,7 @@ import { lastMessage } from '@/next/features/chat/feed-updates';
 import { warmMarkdown } from '@/next/features/chat/md';
 import { shortModelName } from '@/next/features/composer/agents';
 import { RefContext, type IRefContext } from '@/next/features/chat/ref-chip';
-import { docPathsOf } from '@/next/features/chat/refs';
+import { createFeedSummary, runs } from '@/next/features/chat/feed-summary';
 import {
   OutputsContext,
   SHOWN_BY_DEFAULT,
@@ -107,22 +106,6 @@ function* rowBoxes(scroller: HTMLElement): Generator<IRowBox> {
   for (const row of scroller.querySelectorAll<HTMLElement>('.hx-turnwrap[data-key]')) {
     const box = row.getBoundingClientRect();
     yield { key: row.dataset.key ?? '', top: box.top, bottom: box.bottom };
-  }
-}
-
-/** Measured heights of drawn turns, by key: what the spacers of a windowed feed are made of. */
-class HeightCache {
-  private heights = new Map<string, number>();
-  get(key: string): number | undefined {
-    return this.heights.get(key);
-  }
-  set(key: string, height: number): boolean {
-    if (this.heights.get(key) === height) return false;
-    this.heights.set(key, height);
-    return true;
-  }
-  view(): ReadonlyMap<string, number> {
-    return this.heights;
   }
 }
 
@@ -214,10 +197,6 @@ export interface IFeedProps extends THandlers {
  * A turn that one of the person's messages started keeps that message's row: the bubble that went out becomes the
  * turn's prompt in place, with no row leaving and another coming in.
  */
-/** A turn the agent is in now: live in the feed, and not over by the chat's state. */
-const runs = (item: FeedItem): boolean =>
-  item.kind === 'turn' && item.turn.status === 'live' && !item.settled;
-
 const rowKey = (item: FeedItem): string =>
   item.kind === 'turn' && item.prompt?.clientId ? item.prompt.clientId : item.key;
 
@@ -411,11 +390,13 @@ const Feed = (props: IFeedProps) => {
     latest.current = props;
   });
 
-  const keys = useMemo(() => (items ?? []).map((item) => item.key), [items]);
+  const [summarize] = useState(() => createFeedSummary());
+  const { keys, docsKey, running } = useMemo(() => summarize(items), [items, summarize]);
   const latestKeys = useRef(keys);
   useLayoutEffect(() => {
     latestKeys.current = keys;
-  }, [keys]);
+    heights.retain(keys);
+  }, [keys, heights]);
   // Loading history and loading its renderer are independent. In particular
   // don't wait for the full conversation snapshot before starting the latter.
   useEffect(() => {
@@ -424,32 +405,16 @@ const Feed = (props: IFeedProps) => {
   const virtual = keys.length >= VIRTUAL_FROM;
 
   // The drawn slice: indices from the key range, spacers from the measured heights of what is not drawn.
-  let win: Pick<IFeedWindow, 'start' | 'end' | 'top' | 'bottom'> = {
-    start: 0,
-    end: keys.length,
-    top: 0,
-    bottom: 0,
-  };
-  if (virtual && range) {
-    const { start, end } = rangeForKeys(keys, range);
-    const view = heights.view();
-    let top = 0;
-    for (let index = 0; index < start; index += 1) top += view.get(keys[index]) ?? ESTIMATED_TURN_PX;
-    let bottom = 0;
-    for (let index = end; index < keys.length; index += 1)
-      bottom += view.get(keys[index]) ?? ESTIMATED_TURN_PX;
-    win = { start, end, top, bottom };
-  } else if (virtual) {
-    win = { start: Math.max(0, keys.length - OVERSCAN * 2), end: keys.length, top: 0, bottom: 0 };
-    const view = heights.view();
-    for (let index = 0; index < win.start; index += 1) win.top += view.get(keys[index]) ?? ESTIMATED_TURN_PX;
-  }
+  const win: Pick<IFeedWindow, 'start' | 'end' | 'top' | 'bottom'> = virtual
+    ? heights.spacers(keys, range)
+    : { start: 0, end: keys.length, top: 0, bottom: 0 };
 
   const {
     note: noteAnchor,
     noteNow: noteAnchorNow,
     noteAt: noteAnchorAt,
     keep: keepAnchor,
+    release: releaseAnchor,
   } = useFeedAnchor(scrollerRef, atBottom);
 
   /** The reader is not at the bottom any more: the feed holds still and «To new» shows. */
@@ -464,66 +429,69 @@ const Feed = (props: IFeedProps) => {
   // A search result that points at a message wins over it.
   const [leftAt] = useState<TRowPlace | null>(() => {
     if (!props.placeKey || props.reveal) return null;
-    const place = placeOf(props.placeKey);
+    const place = placeOf(props.placeKey, props.machine);
     return place.k === PLACE.at ? place : null;
   });
   const goingBack = useRef<TRowPlace | null>(leftAt);
   const placePages = useRef(0);
   const placeFrame = useRef(0);
+  const owner = useRef({ key: props.placeKey, machine: props.machine });
+  useLayoutEffect(() => {
+    if (owner.current.key === props.placeKey && owner.current.machine === props.machine) return;
+    owner.current = { key: props.placeKey, machine: props.machine };
+    cancelAnimationFrame(placeFrame.current);
+    releaseAnchor();
+    const next = props.placeKey && !props.reveal ? placeOf(props.placeKey, props.machine) : null;
+    goingBack.current = next?.k === PLACE.at ? next : null;
+    placePages.current = 0;
+  }, [props.placeKey, props.machine, props.reveal, releaseAnchor]);
 
   /** Notes where the reader stands, after the frame's layout: the bottom, or the row at the top edge. */
   const notePlace = useCallback(() => {
-    if (!latest.current.placeKey || goingBack.current) return;
+    const chat = latest.current.placeKey;
+    const machine = latest.current.machine;
+    if (!chat || goingBack.current) return;
     cancelAnimationFrame(placeFrame.current);
     placeFrame.current = requestAnimationFrame(() => {
       const scroller = scrollerRef.current;
-      const chat = latest.current.placeKey;
-      if (!scroller || !chat || goingBack.current) return;
+      if (
+        !scroller ||
+        chat !== latest.current.placeKey ||
+        machine !== latest.current.machine ||
+        goingBack.current
+      )
+        return;
       if (atBottom.current) {
-        rememberPlace(chat, AT_BOTTOM);
+        rememberPlace(chat, AT_BOTTOM, machine);
         return;
       }
       const place = placeAmong(rowBoxes(scroller), scroller.getBoundingClientRect().top);
-      if (place) rememberPlace(chat, place);
+      if (place) rememberPlace(chat, place, machine);
     });
   }, []);
 
   // A message a search result pointed at: the turn it is in is drawn (the window moves to it) and brought into view;
   // the older turns are loaded until it is there.
-  const { reveal = null, onRevealed, hasOlder: moreOlder, onLoadOlder: loadOlder } = props;
+  const { reveal = null, onRevealed } = props;
   const olderError = props.olderFailed ?? null;
-  const [served, setServed] = useState<number | null>(null);
+  // A nonce is scoped to its chat. Reusing the feed for another owner must
+  // not swallow that owner's first search or carry over the previous highlight.
+  const revealId = reveal
+    ? JSON.stringify([props.machine, props.placeKey, reveal.nonce, reveal.turnId, reveal.entryId])
+    : null;
+  const [served, setServed] = useState<string | null>(null);
   const revealAt = reveal ? keys.indexOf(reveal.turnId ?? reveal.entryId) : -1;
-  if (reveal && revealAt >= 0 && served !== reveal.nonce) {
-    setServed(reveal.nonce);
+  if (!reveal && served !== null) setServed(null);
+  if (reveal && revealAt >= 0 && served !== revealId) {
+    setServed(revealId);
     if (virtual)
       setRange({
         startKey: keys[Math.max(0, revealAt - REVEAL_AROUND)],
         endKey: keys[Math.min(keys.length - 1, revealAt + REVEAL_AROUND)],
       });
   }
-  const revealTimer = useRef(0);
-  useEffect(() => {
-    if (!reveal || items === null || revealAt >= 0 || loadingOlder) return;
-    if (olderError !== null) return;
-    if (moreOlder) loadOlder();
-    else onRevealed?.(reveal.nonce);
-  }, [reveal, items, revealAt, loadingOlder, moreOlder, olderError, loadOlder, onRevealed]);
-  useLayoutEffect(() => {
-    if (!reveal || served !== reveal.nonce || revealAt < 0) return;
-    const scroller = scrollerRef.current;
-    const row = scroller?.querySelector<HTMLElement>(`[data-key="${CSS.escape(keys[revealAt])}"]`);
-    if (!scroller || !row) return;
-    goingBack.current = null;
-    leaveBottom();
-    row.scrollIntoView?.({ block: 'center' });
-    row.setAttribute('data-reveal', 'true');
-    window.clearTimeout(revealTimer.current);
-    revealTimer.current = window.setTimeout(() => row.removeAttribute('data-reveal'), REVEAL_MS);
-    onRevealed?.(reveal.nonce);
-  }, [reveal, served, revealAt, keys, range, onRevealed, leaveBottom]);
-  useEffect(() => () => window.clearTimeout(revealTimer.current), []);
-
+  const clearHighlight = useRef<(() => void) | null>(null);
+  const revealed = useRef<string | null>(null);
   // Follow the last step until the turn settles. Only a new final answer can
   // stop following. An older final above a live turn must never take its place.
   const stick = useCallback((): boolean => {
@@ -573,9 +541,9 @@ const Feed = (props: IFeedProps) => {
       const list = latestKeys.current;
       // On the way back to the reader's place the window is the place's, not the bottom's the feed opened at.
       if (!scroller || list.length < VIRTUAL_FROM || goingBack.current) return;
-      const next = feedWindow(
-        list,
-        heights.view(),
+      const { positions, offsets } = heights.layout(list);
+      const next = indexedWindow(
+        offsets,
         scroller.scrollTop,
         scroller.clientHeight,
         leadRef.current?.offsetHeight ?? 0,
@@ -588,8 +556,8 @@ const Feed = (props: IFeedProps) => {
       startTransition(() =>
         setRange((current) => {
           if (current) {
-            const start = list.indexOf(current.startKey);
-            const end = current.endKey === null ? list.length : list.indexOf(current.endKey) + 1;
+            const start = positions.get(current.startKey) ?? -1;
+            const end = current.endKey === null ? list.length : (positions.get(current.endKey) ?? -1) + 1;
             if (start >= 0 && end > start && coversWindow(start, end, next, list.length)) return current;
           }
           return nextRange;
@@ -601,10 +569,16 @@ const Feed = (props: IFeedProps) => {
   useLayoutEffect(
     () => () => {
       cancelAnimationFrame(frame.current);
+      cancelAnimationFrame(placeFrame.current);
       frame.current = 0;
     },
     [],
   );
+
+  // Appending below a reader does not necessarily fire a scroll event.
+  useLayoutEffect(() => {
+    if (virtual) rewindow();
+  }, [keys, virtual, rewindow]);
 
   // Turns drawn for the first time above the viewport take their real height in place of the spacer's estimate; the
   // difference goes to the scroll position, so what the reader sees stays put (Safari has no scroll anchoring).
@@ -736,6 +710,46 @@ const Feed = (props: IFeedProps) => {
     lastScrollHeight.current = scroller.scrollHeight;
   }, [items, keys, stick, rewindow, keepAnchor]);
 
+  useLayoutEffect(
+    () => () => {
+      clearHighlight.current?.();
+      clearHighlight.current = null;
+    },
+    [props.placeKey, props.machine],
+  );
+
+  // Initial bottom positioning must finish before the search result is centred.
+  useLayoutEffect(() => {
+    if (!reveal) {
+      revealed.current = null;
+      return;
+    }
+    if (revealed.current === revealId) return;
+    goingBack.current = null;
+    if (served !== revealId || revealAt < 0) return;
+    const scroller = scrollerRef.current;
+    const row = scroller?.querySelector<HTMLElement>(
+      `.hx-turnwrap[data-key="${CSS.escape(keys[revealAt])}"]`,
+    );
+    if (!scroller || !row) return;
+    leaveBottom();
+    row.scrollIntoView?.({ block: 'center' });
+    lastTop.current = scroller.scrollTop;
+    noteAnchorNow();
+    clearHighlight.current?.();
+    row.setAttribute('data-reveal', 'true');
+    const timer = window.setTimeout(() => {
+      row.removeAttribute('data-reveal');
+      clearHighlight.current = null;
+    }, REVEAL_MS);
+    clearHighlight.current = () => {
+      window.clearTimeout(timer);
+      row.removeAttribute('data-reveal');
+    };
+    revealed.current = revealId;
+    onRevealed?.(reveal.nonce);
+  }, [reveal, revealId, served, revealAt, keys, range, onRevealed, leaveBottom, noteAnchorNow]);
+
   // Back to where the reader left the chat: the row they had at the top edge stands there again, as far under it as it
   // was. The feed opened at the bottom above; when the row is not drawn yet the window moves to it first.
   useLayoutEffect(() => {
@@ -763,30 +777,47 @@ const Feed = (props: IFeedProps) => {
     lastTop.current = scroller.scrollTop;
     lastScrollHeight.current = scroller.scrollHeight;
     noteAnchor();
-  }, [items, keys, range, virtual, win.start, win.end, noteAnchor, leaveBottom]);
+  }, [props.placeKey, items, keys, range, virtual, win.start, win.end, noteAnchor, leaveBottom]);
 
-  // The row is older than the turns loaded: older pages come until it is there. A row that is not in the chat any more
-  // (rewound, cut) is given up on, and the feed stays at the bottom.
-  useEffect(() => {
-    const place = goingBack.current;
-    if (!place || items === null || keys.includes(place.key) || loadingOlder || olderError !== null) return;
-    if (moreOlder && placePages.current < PLACE_PAGES) {
-      placePages.current += 1;
-      loadOlder();
-      return;
-    }
-    goingBack.current = null;
-    notePlace();
-  }, [items, keys, loadingOlder, moreOlder, olderError, loadOlder, notePlace]);
-
-  // The first page holds only the newest turns: a feed that does not reach the threshold above the viewport never
-  // scrolls there, so older turns are asked without a scroll, page after page, until it does or there are none.
-  const olderFailed = props.olderFailed ?? null;
+  // Search, restoring the reader and filling a short viewport can all need the same page.
+  // Choose one owner per commit. A streaming token alone does not advance pagination.
+  const loaded = items !== null;
+  const nonce = reveal?.nonce;
   useEffect(() => {
     const scroller = scrollerRef.current;
-    if (!scroller || items === null || !hasOlder || loadingOlder || olderFailed) return;
-    if (scroller.scrollTop < olderAhead()) latest.current.onLoadOlder();
-  }, [items, hasOlder, loadingOlder, olderFailed]);
+    if (!scroller || !loaded || loadingOlder || olderError !== null) return;
+    if (nonce !== undefined && revealed.current !== revealId && revealAt < 0) {
+      if (hasOlder) latest.current.onLoadOlder();
+      else {
+        revealed.current = revealId;
+        latest.current.onRevealed?.(nonce);
+      }
+      return;
+    }
+    const place = goingBack.current;
+    if (place) {
+      if (keys.includes(place.key)) return;
+      if (hasOlder && placePages.current < PLACE_PAGES) {
+        placePages.current += 1;
+        latest.current.onLoadOlder();
+        return;
+      }
+      goingBack.current = null;
+      notePlace();
+    }
+    if (hasOlder && scroller.scrollTop < olderAhead()) latest.current.onLoadOlder();
+  }, [
+    props.placeKey,
+    loaded,
+    keys,
+    nonce,
+    revealId,
+    revealAt,
+    loadingOlder,
+    hasOlder,
+    olderError,
+    notePlace,
+  ]);
 
   const resumeBottom = useCallback(() => {
     // A final answer that arrived while reading history must not pull the
@@ -794,8 +825,9 @@ const Feed = (props: IFeedProps) => {
     const tail = latest.current.items?.at(-1);
     if (tail?.kind === 'turn' && tail.answer && !runs(tail)) answersSeen.current?.add(tail.key);
     atBottom.current = true;
+    releaseAnchor();
     setAway(false);
-  }, []);
+  }, [releaseAnchor]);
 
   const onScroll = useCallback(() => {
     const scroller = scrollerRef.current;
@@ -922,12 +954,15 @@ const Feed = (props: IFeedProps) => {
 
   // The same set while the paths stay the same: a new one each stream event would redraw every row reading refs
   // A path holds no line break.
-  const docsKey = useMemo(() => [...docPathsOf(items ?? [])].join('\n'), [items]);
   const docs = useMemo<ReadonlySet<string>>(() => new Set(docsKey ? docsKey.split('\n') : []), [docsKey]);
   // The chat's merge requests under a finished task: nothing runs, waits or works.
   const inheritedMrs = props.inheritedMrs;
-  const mrs = useMemo(() => chatMrs(items ?? [], inheritedMrs), [items, inheritedMrs]);
-  const taskDone = items !== null && !items.some(runs) && !waiting && workingSince === null;
+  const taskDone = items !== null && !running && !waiting && workingSince === null;
+  const showMrs = shown.mrDone && taskDone;
+  const mrs = useMemo(
+    () => (showMrs ? chatMrs(items ?? [], inheritedMrs) : []),
+    [showMrs, items, inheritedMrs],
+  );
   const canReview = props.onReviewMr !== undefined;
   const openMr = useCallback((output: TurnOutput) => latest.current.onOpenOutput?.(output), []);
   const reviewMr = useCallback((url: string) => latest.current.onReviewMr?.(url), []);
@@ -1010,18 +1045,18 @@ const Feed = (props: IFeedProps) => {
                     />
                   ))}
                   {win.bottom > 0 && <Spacer px={win.bottom} />}
-                  {!items.some(runs) && waiting && (
+                  {!running && waiting && (
                     <div className="hx-msg" data-kind="turn">
                       <WaitingLine agents={waiting.agents} onOpen={waiting.onOpen} />
                     </div>
                   )}
-                  {!items.some(runs) && !waiting && workingSince !== null && (
+                  {!running && !waiting && workingSince !== null && (
                     <div className="hx-msg" data-kind="turn">
                       <NowBlock now={null} startedAt={workingSince} wait={null} machineName={machineName} />
                     </div>
                   )}
                   <MrDone
-                    mrs={shown.mrDone && taskDone && mrs.length > 0 ? mrs : null}
+                    mrs={mrs.length > 0 ? mrs : null}
                     onOpen={openMr}
                     onReview={canReview ? reviewMr : undefined}
                   />

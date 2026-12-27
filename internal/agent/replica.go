@@ -15,6 +15,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/ly-solutions/harnessly/internal/safego"
+	"github.com/ly-solutions/harnessly/internal/wire"
 )
 
 // The chats of the person leave the machine (part 1): the agent reads the runtime's replica socket
@@ -809,6 +810,7 @@ func (a *Agent) runtimeGet(path string) (json.RawMessage, error) {
 	if err != nil {
 		return nil, err
 	}
+	req.Header.Set(wire.ReplicaReadHeader, "1")
 	req.Header.Set("cookie", a.runtimeCookie())
 	res, err := a.client.Do(req)
 	if err != nil {
