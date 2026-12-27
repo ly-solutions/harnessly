@@ -18,8 +18,8 @@ import (
 	"github.com/ly-solutions/harnessly/internal/preview/devtools"
 )
 
-// The preview by path (docs/superpowers/specs/2026-11-05-preview-path-mode-design.md): where a deployment has one host,
-// one certificate and port 443 and nothing else (a company's load balancer), a slot cannot have an origin of its own.
+// Preview by path (docs/deploy.md). When a deployment has only one host, one certificate and port 443,
+// a slot cannot have an origin of its own.
 // It lives under <appBase>/__pv/<slot>/ of the page's own origin instead, and the slot's answers carry a CSP sandbox
 // without allow-same-origin: the previewed page runs on an opaque origin, so it sees neither the page's cookies nor its
 // storage, and every request it makes is cross-site, which carries no Lax session and which guard refuses.
