@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"os"
 
 	"github.com/ly-solutions/harnessly/internal/agents"
@@ -148,27 +149,106 @@ func (l coreLayouts) RecoverSession(session string) (string, bool) {
 	if tab == nil {
 		return "", false
 	}
-	found := agents.RecoverTabSession(tab.Agent, claude.Tabs{}, agents.RecoveryDeps{
-		Exists:         func(p string) bool { _, err := os.Stat(p); return err == nil },
-		FindTranscript: l.claude.FindTranscript,
-		History: func() ([]agents.HistoryEntry, error) {
-			var out []agents.HistoryEntry
-			if l.history == nil {
-				return nil, nil
-			}
-			for _, e := range l.history.All() {
-				out = append(out, agents.HistoryEntry{TabID: e.TabID, ProviderID: e.ProviderID, AgentSessionID: e.AgentSessionID, CompletedAt: float64(e.CompletedAt)})
-			}
-			return out, nil
-		},
-	})
+	found := l.findRecovery(tab.Agent, &recoveryHistory{store: l.history})
 	if found == nil {
 		return "", false
 	}
-	if err := l.store.StoreRecoveredAgentSession(session, state.Claude, found.SessionID, found.JSONLPath); err != nil {
+	op := repairTabSession(*tab, found)
+	if err := l.store.ApplyTabBatch([]state.TabBatchOp{op}); err != nil || !op.Recovery.Matched {
 		return "", false
 	}
 	return found.SessionID, true
+}
+
+func repairTabSession(tab status.Tab, found *agents.Recovered) state.TabBatchOp {
+	previous := tab.Agent.ClaudeSessionID
+	if st := tab.Agent.AgentState; st != nil && st.ProviderID == agents.Claude && st.SessionID != nil {
+		previous = st.SessionID
+	}
+	return state.TabBatchOp{
+		Kind: state.TabBatchRecoverSession, SessionName: tab.SessionName,
+		Recovery: &state.TabRecovery{
+			TabID: tab.ID, PreviousID: previous, PreviousPath: claude.Tabs{}.ReadJSONLPath(tab.Agent),
+			SessionID: found.SessionID, JSONLPath: found.JSONLPath,
+		},
+	}
+}
+
+// Only the scan shares a history read. The queue and a manual resume get
+// a fresh lookup. Keep the order of tied entries for RecoverTabSession.
+type recoveryHistory struct {
+	store *history.Store
+	byTab map[string][]agents.HistoryEntry
+}
+
+func (h *recoveryHistory) entries(id string) []agents.HistoryEntry {
+	if h.store == nil {
+		return nil
+	}
+	if h.byTab == nil {
+		h.byTab = make(map[string][]agents.HistoryEntry)
+		for _, e := range h.store.All() {
+			h.byTab[e.TabID] = append(h.byTab[e.TabID], agents.HistoryEntry{
+				TabID: e.TabID, ProviderID: e.ProviderID, AgentSessionID: e.AgentSessionID, CompletedAt: float64(e.CompletedAt),
+			})
+		}
+	}
+	return h.byTab[id]
+}
+
+func (l coreLayouts) findRecovery(tab agents.TabAgent, h *recoveryHistory) *agents.Recovered {
+	return agents.RecoverTabSession(tab, claude.Tabs{}, agents.RecoveryDeps{
+		Exists:         func(p string) bool { _, err := os.Stat(p); return err == nil },
+		FindTranscript: l.claude.FindTranscript,
+		History: func() ([]agents.HistoryEntry, error) {
+			return h.entries(tab.ID), nil
+		},
+	})
+}
+
+// RecoverSessions reads no layout for a miss. For hits it rechecks the
+// binding under the workspace lock before changing the current layout.
+func (l coreLayouts) RecoverSessions(ctx context.Context, tabs []status.Tab, current func(string, string) bool) map[string]string {
+	h := &recoveryHistory{store: l.history}
+	byWS := make(map[string][]state.TabBatchOp)
+	for _, tab := range tabs {
+		if ctx.Err() != nil {
+			return nil
+		}
+		if tab.ID == "" || tab.Agent.ID != tab.ID || tab.PanelType.Value() != agents.ClaudePanel {
+			continue
+		}
+		found := l.findRecovery(tab.Agent, h)
+		if found == nil {
+			continue
+		}
+		wsID, _, _, ok := tmuxNames.ParseSessionName(tab.SessionName)
+		if !ok {
+			continue
+		}
+		byWS[wsID] = append(byWS[wsID], repairTabSession(tab, found))
+	}
+	saved := make(map[string]string)
+	for _, ops := range byWS {
+		if ctx.Err() != nil {
+			break
+		}
+		active := ops[:0]
+		for _, op := range ops {
+			if current(op.Recovery.TabID, op.Recovery.SessionID) {
+				active = append(active, op)
+			}
+		}
+		if ctx.Err() != nil || l.store.ApplyTabBatch(active) != nil {
+			continue
+		}
+		for _, op := range active {
+			if r := op.Recovery; r.Matched {
+				saved[r.TabID] = r.SessionID
+			}
+		}
+	}
+	return saved
 }
 
 // tmuxNames parses session names before the core's tmux exists (set in main).

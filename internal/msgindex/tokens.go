@@ -3,6 +3,7 @@ package msgindex
 import (
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // Words longer than this (hashes, encoded blobs) are not indexed; a text is indexed up to TextMax runes.
@@ -22,6 +23,47 @@ func foldRune(r rune) rune {
 }
 
 func isWordRune(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
+
+// indexText emits the same words as Tokens(clip(text)) without allocating
+// the whole folded text, a slice of spans and a set per message. Documents
+// are indexed one at a time in increasing id order: the last posting tells
+// whether a word was already seen in this document.
+func (ix *Index) indexText(text string, id uint32) {
+	var buf [wordMax * utf8.UTFMax]byte
+	word := buf[:0]
+	length := 0
+	emit := func() {
+		if length == 0 || length > wordMax {
+			return
+		}
+		ids := ix.terms[string(word)]
+		if len(ids) == 0 {
+			ix.dirty = true
+		} else if ids[len(ids)-1] == id {
+			return
+		}
+		ix.terms[string(word)] = append(ids, id)
+	}
+
+	left := TextMax
+	for _, r := range text {
+		if left == 0 {
+			break
+		}
+		left--
+		r = foldRune(r)
+		if !isWordRune(r) {
+			emit()
+			length, word = 0, buf[:0]
+			continue
+		}
+		length++
+		if length <= wordMax {
+			word = utf8.AppendRune(word, r)
+		}
+	}
+	emit()
+}
 
 // span is a word of a text: [from, to) in runes.
 type span struct{ from, to int }

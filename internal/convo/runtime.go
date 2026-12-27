@@ -119,9 +119,11 @@ type recView struct {
 	previous []previousTranscript
 }
 
-func (a *actor) publish() {
-	a.last.Store(&recView{rec: a.c.rec, deleted: a.c.deletedAt != 0, left: a.c.left, titled: a.c.titles.At != 0, previous: a.c.previous})
+func (c *conv) recordView() *recView {
+	return &recView{rec: c.rec, deleted: c.deletedAt != 0, left: c.left, titled: c.titles.At != 0, previous: c.previous}
 }
+
+func (a *actor) publish() { a.last.Store(a.c.recordView()) }
 
 // listWait is how long a list waits for one actor before it takes that actor's last published record.
 const listWait = 250 * time.Millisecond
@@ -173,7 +175,8 @@ func newID() string {
 
 // --- start and stop ---
 
-// Start loads the conversations written before and starts their actors. Each comes back unknown and is probed;
+// Start loads the saved conversations. Cold records can stay parked (restoreParked).
+// The other conversations come back unknown and are probed;
 // a message a restart caught on its way is settled by the screen and the transcript, never typed again blindly.
 func (r *Runtime) Start(ctx context.Context) error {
 	var errs []error
@@ -333,6 +336,12 @@ func (r *Runtime) wake(f convFile, origin actorOrigin) *actor {
 		c.addGate(&gate{p: &p})
 	}
 	atRest := c.wakeAtRest(f.Rest)
+	// A backfill may need to ask even for a missing transcript. Read it
+	// normally, without first manufacturing a new revision for the check.
+	cold := (origin == restoredActor || origin == sweptActor && !atRest) && r.canStayCold(c, f, atRest)
+	if origin == restoredActor && cold && r.restoreParked(c) {
+		return nil
+	}
 	if s, ok := r.d.Publisher.(SeqTeller); ok && parked {
 		// The runtime did not stop: the conversation's channel goes on from where it is.
 		c.seq = s.Seq(wire.ConvChannel(rec.ID))
@@ -349,21 +358,21 @@ func (r *Runtime) wake(f convFile, origin actorOrigin) *actor {
 		}
 		if atRest {
 			// A stopped conversation whose transcript did not change reads nothing: it holds no place of the few.
-			c.restarted(now)
+			c.restarted(now, cold)
 			return
 		}
 		// Any other conversation reads its transcript's tail at a start: a few at a time, and each lets go of it after,
 		// so a machine of hundreds of chats does not hold them all at once (10 GB at a start, 3 GB after).
 		r.restartLoads <- struct{}{}
 		defer func() { <-r.restartLoads }()
-		c.restarted(now)
+		c.restarted(now, cold)
 		c.fd.Release()
 	})
 	return a
 }
 
 // restarted: the actor's first turn after a start.
-func (c *conv) restarted(now time.Time) {
+func (c *conv) restarted(now time.Time, keepStopped bool) {
 	if c.deletedAt != 0 {
 		// Keep the persisted state available for restore, without a live cursor
 		// or a look at the terminal of a deleted conversation.
@@ -381,7 +390,7 @@ func (c *conv) restarted(now time.Time) {
 	// still be retried through freshLaunch. Turning it into unknown strands the
 	// prompt: there is neither a session to observe nor a failed-launch state to
 	// launch anew from.
-	if was.K != wire.StateLaunchFailed || c.rec.AgentSessionID != "" || c.rec.TranscriptPath != "" {
+	if !keepStopped && (was.K != wire.StateLaunchFailed || c.rec.AgentSessionID != "" || c.rec.TranscriptPath != "") {
 		c.input(agentstate.Input{K: agentstate.Restart}, now)
 	}
 	c.cutAtRestart(was, now)
@@ -413,7 +422,7 @@ const (
 	freshActor actorOrigin = iota
 	restoredActor
 	importedActor
-	sweptActor // a parked chat woken only to update its history flag
+	sweptActor // a parked chat woken only for a background check or copy
 )
 
 func (r *Runtime) add(c *conv, origin actorOrigin) *actor {
@@ -1466,12 +1475,47 @@ func (r *Runtime) ConversationAfter(ctx context.Context, id, afterEntryID string
 	})
 }
 
+// readHistory only marks an actual visit as use. A backfill can follow
+// a restart for thousands of chats. It still reads the same actor and
+// the same pages, but a cold chat remains eligible for the next sweep.
+func readHistory[T any](r *Runtime, ctx context.Context, id string, read func(*conv, time.Time) (T, error)) (T, error) {
+	if !wire.IsReplicaRead(ctx) {
+		return live(r, ctx, id, read)
+	}
+	var zero T
+	if err := ctx.Err(); err != nil {
+		return zero, err
+	}
+	// The actor may park between the lookup and the call. Retry just
+	// that handoff, never a page the actor actually said was absent.
+	for attempt := 0; ; attempt++ {
+		a := r.loaded(id)
+		if a == nil {
+			a = r.revive(id, sweptActor)
+		}
+		if a == nil {
+			return zero, ErrNotFound
+		}
+		page, err := liveOn(r, ctx, a, func(c *conv, now time.Time) (T, error) {
+			cold := c.fd.Released() || c.replicaOnly && c.fd.Uses() == c.fdUses
+			out, err := read(c, now)
+			if cold && c.rec.State.K == wire.StateStopped && !c.fd.Released() {
+				c.fdUses, c.fdUsedAt, c.replicaOnly = c.fd.Uses(), now, true
+			}
+			return out, err
+		})
+		if attempt != 0 || err != ErrNotFound || r.loaded(id) == a {
+			return page, err
+		}
+	}
+}
+
 func (r *Runtime) Turns(ctx context.Context, id, beforeTurnID string, limit int) (wire.TurnsPage, error) {
 	if limit < 1 {
 		limit = wire.TurnsPageDefault
 	}
 	limit = min(limit, wire.TurnsPageMax)
-	return live(r, ctx, id, func(c *conv, now time.Time) (wire.TurnsPage, error) {
+	return readHistory(r, ctx, id, func(c *conv, now time.Time) (wire.TurnsPage, error) {
 		p, ok := c.fd.Turns(beforeTurnID, limit)
 		if !ok {
 			return wire.TurnsPage{}, ErrNotFound
@@ -1486,7 +1530,7 @@ func (r *Runtime) TurnsWithSteps(ctx context.Context, id, beforeTurnID string, l
 		limit = wire.TurnsPageDefault
 	}
 	limit = min(limit, wire.TurnsPageMax)
-	return live(r, ctx, id, func(c *conv, now time.Time) (wire.TurnsPage, error) {
+	return readHistory(r, ctx, id, func(c *conv, now time.Time) (wire.TurnsPage, error) {
 		p, ok := c.fd.TurnsWithSteps(beforeTurnID, limit)
 		if !ok {
 			return wire.TurnsPage{}, ErrNotFound
@@ -1496,7 +1540,7 @@ func (r *Runtime) TurnsWithSteps(ctx context.Context, id, beforeTurnID string, l
 }
 
 func (r *Runtime) TurnEntries(ctx context.Context, id, turnID string) (wire.EntriesPage, error) {
-	return live(r, ctx, id, func(c *conv, now time.Time) (wire.EntriesPage, error) {
+	return readHistory(r, ctx, id, func(c *conv, now time.Time) (wire.EntriesPage, error) {
 		// A stopped chat is not polled, so recover a transcript moved with its agent session when the folded turn is opened.
 		c.relocateTranscript(now, true)
 		p, ok := c.fd.TurnEntries(turnID)
@@ -1508,7 +1552,7 @@ func (r *Runtime) TurnEntries(ctx context.Context, id, turnID string) (wire.Entr
 }
 
 func (r *Runtime) EntryOutput(ctx context.Context, id, entryID string) (wire.OutputPage, error) {
-	return live(r, ctx, id, func(c *conv, now time.Time) (wire.OutputPage, error) {
+	return readHistory(r, ctx, id, func(c *conv, now time.Time) (wire.OutputPage, error) {
 		p, ok := c.fd.Output(entryID)
 		if !ok {
 			return wire.OutputPage{}, ErrNotFound

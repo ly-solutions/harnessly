@@ -161,8 +161,9 @@ type conv struct {
 	// transcriptFindAt bounds searches for an agent session while its recorded transcript path is gone.
 	transcriptFindAt time.Time
 	// fdUses and fdUsedAt are the feed's reads as last seen and when they last grew (releaseQuietFeed).
-	fdUses   int
-	fdUsedAt time.Time
+	fdUses      int
+	fdUsedAt    time.Time
+	replicaOnly bool // a released feed reopened by a background copy
 	// handoffArtifact is private context used by the first prompt. It stays through launch and delivery retries, and is
 	// released only when that prompt's turn is terminal. Both fields are persisted for the same behavior after restart.
 	handoffArtifact, handoffArtifactClientID string
@@ -445,6 +446,7 @@ func (c *conv) openFeed() {
 		c.resetHintSource()
 	}
 	c.fd = feed.New(c.rec.ID, c.rec.Provider, src)
+	c.replicaOnly = false
 	if c.onProfile() {
 		c.fd.OnVendor()
 	}
@@ -2655,10 +2657,17 @@ func (c *conv) releaseQuietFeed(now time.Time) {
 		return
 	}
 	if u := c.fd.Uses(); u != c.fdUses || c.fdUsedAt.IsZero() {
-		c.fdUses, c.fdUsedAt = u, now
+		c.fdUses, c.fdUsedAt, c.replicaOnly = u, now, false
 		return
 	}
-	if now.Sub(c.fdUsedAt) >= FeedKept && c.fd.Release() {
+	keep := FeedKept
+	if c.replicaOnly {
+		// Keep adjacent pages and each turn's steps together, but don't
+		// keep five minutes of backfilled histories resident at once.
+		keep = LookGone
+	}
+	if now.Sub(c.fdUsedAt) >= keep && c.fd.Release() {
+		c.replicaOnly = false
 		c.fdUsedAt = time.Time{}
 	}
 }

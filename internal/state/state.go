@@ -84,6 +84,7 @@ type Store struct {
 
 	cacheMu       sync.Mutex
 	layoutCache   map[string]string
+	batchLayouts  []*cachedBatchLayout
 	workspacesKey *string
 
 	modeMu sync.Mutex

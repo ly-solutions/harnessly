@@ -1,6 +1,7 @@
 package status
 
 import (
+	"context"
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/agents"
@@ -108,6 +109,13 @@ type TabUpdate struct {
 // BatchLayouts is an optional extension of Layouts that applies many tab updates in one layout read/write per workspace.
 type BatchLayouts interface {
 	ApplyTabUpdates(updates []TabUpdate) error
+}
+
+// RecoveryLayouts can look up all missing ids against one history snapshot.
+// Check current before writing a match; the caller checks again before
+// publishing it. Only sessions actually persisted are returned, by tab id.
+type RecoveryLayouts interface {
+	RecoverSessions(ctx context.Context, tabs []Tab, current func(tabID, sessionID string) bool) map[string]string
 }
 
 // Tmux is what the keeper asks tmux.
