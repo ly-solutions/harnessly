@@ -1,5 +1,5 @@
 // One live status under the steps, or under the feed until the turn arrives.
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import type { Entry, Ms, Now, TurnWait } from '@/next/features/chat/types';
 import Md from '@/next/features/chat/md';
 import { tailThought } from '@/next/features/chat/now-thought';
@@ -47,7 +47,7 @@ const NowBlock = ({ now, startedAt, wait, machineName, steps = null }: INowBlock
   const machineWait = wait === 'machine';
   const compacting = useContext(Compacting);
   const retry = now?.retry;
-  const last = steps?.findLast((entry) => entry.t !== 'think' && entry.t !== 'user');
+  const last = useMemo(() => steps?.findLast((entry) => entry.t !== 'think' && entry.t !== 'user'), [steps]);
   let label: string;
   if (machineWait) label = t('next.now.waitMachine', { machine: machineName });
   else if (retry) {
@@ -63,7 +63,7 @@ const NowBlock = ({ now, startedAt, wait, machineName, steps = null }: INowBlock
 
   // Only the same public progress summary that can appear in the step list.
   // Suppress it when the feed has caught up or a newer operation is visible.
-  const summary =
+  const thought =
     !machineWait &&
     !retry &&
     !compacting &&
@@ -72,8 +72,9 @@ const NowBlock = ({ now, startedAt, wait, machineName, steps = null }: INowBlock
     !now?.word &&
     now &&
     now.at >= (last?.at ?? 0)
-      ? tailThought(now.thought, steps)
+      ? now.thought
       : null;
+  const summary = useMemo(() => tailThought(thought, steps), [thought, steps]);
   const liveReply =
     !machineWait &&
     !retry &&
@@ -93,7 +94,7 @@ const NowBlock = ({ now, startedAt, wait, machineName, steps = null }: INowBlock
       {summary && (
         <div className="hx-now__think">
           <div className="hx-think__body">
-            <Md md={summary} />
+            <Md md={summary} streaming />
           </div>
         </div>
       )}

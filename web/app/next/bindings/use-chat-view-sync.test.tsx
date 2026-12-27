@@ -7,6 +7,7 @@ const sendView = vi.fn();
 const view = { current: undefined as Record<string, unknown> | undefined };
 const background: { id: string; machineId: string; view: Record<string, unknown> }[] = [];
 const storeListeners = new Set<(changed: ReadonlySet<string>) => void>();
+let scans = 0;
 const allConvs = () => [{ id: 'tab-1', machineId: 'm1', view: view.current }, ...background];
 const notifyStore = (ids: string[]) => {
   const set = new Set(ids);
@@ -15,9 +16,12 @@ const notifyStore = (ids: string[]) => {
 vi.mock('@/next/commands', () => ({ setConversationView: (...a: unknown[]) => sendView(...a) }));
 vi.mock('@/next/stores/machines', () => ({ hasFeature: () => true }));
 vi.mock('@/next/stores/conversations', () => ({
-  useConversation: () => ({ id: 'tab-1', machineId: 'm1', view: view.current }),
+  useConversation: (id: string | null) => allConvs().find((c) => c.id === id),
   conversationsStore: {
-    values: () => allConvs().values(),
+    values: () => {
+      scans++;
+      return allConvs().values();
+    },
     get: (id: string) => allConvs().find((c) => c.id === id),
     subscribeAll: (fn: (changed: ReadonlySet<string>) => void) => {
       storeListeners.add(fn);
@@ -37,6 +41,7 @@ import {
   useShownChatPane,
 } from '@/next/stores/pane-state';
 import { rememberPlace, forgetPlaces } from '@/next/features/chat/feed-place';
+import { forgetReads } from '@/next/stores/kept-reads';
 
 const CHAT: TRoute = { kind: 'chat', id: 'tab-1' } as TRoute;
 
@@ -50,6 +55,7 @@ beforeEach(() => {
   sendView.mockReturnValue({ done: new Promise(() => {}) });
   view.current = undefined;
   background.length = 0;
+  scans = 0;
 });
 afterEach(() => {
   cleanup();
@@ -57,6 +63,85 @@ afterEach(() => {
 });
 
 describe('the chat view on the machine', () => {
+  it('does not send a previous machine’s pane to a namesake chat', () => {
+    chatPanes.update('tab-1', 'old', (pane) => ({ ...pane, open: true, width: 444 }));
+    renderHook(() => useChatViewSync(CHAT));
+    act(() => void vi.advanceTimersByTime(EXPORT_MS));
+    expect(sendView).not.toHaveBeenCalled();
+    view.current = { at: 1, pane: { open: true, width: 555 } };
+    notifyStore(['tab-1']);
+    expect(chatPaneOf('tab-1').width).toBe(555);
+    act(() => void vi.advanceTimersByTime(EXPORT_MS));
+    expect(sendView).not.toHaveBeenCalled();
+  });
+
+  it('scans once across 20 tab changes and still imports updates of the outgoing chat', () => {
+    view.current = { at: 1, pane: { open: true } };
+    for (let i = 0; i < 200; i++) background.push({ id: `tab-bg-${i}`, machineId: 'm2', view: {} });
+    const { rerender } = renderHook((route: TRoute) => useChatViewSync(route), { initialProps: CHAT });
+    expect(chatPaneOf('tab-1').open).toBe(true);
+    view.current = { at: 2, pane: { open: false } };
+    notifyStore(['tab-1']);
+    expect(chatPaneOf('tab-1').open).toBe(true);
+    for (let i = 0; i < 10; i++) {
+      rerender({ kind: 'home' });
+      rerender(CHAT);
+    }
+    expect(chatPaneOf('tab-1').open).toBe(false);
+    expect(scans).toBe(1);
+    expect(storeListeners.size).toBe(1);
+    expect(sendView).not.toHaveBeenCalled();
+  });
+
+  it('does not retry the last A if the first A failed after an A → B → A sequence', async () => {
+    let rejectOld!: (v: unknown) => void;
+    sendView.mockReturnValueOnce({ done: new Promise((resolve) => (rejectOld = resolve)) });
+    renderHook(() => useChatViewSync(CHAT));
+    for (const width of [400, 600, 400]) {
+      act(() => {
+        chatPanes.update('tab-1', 'm1', (pane) => ({ ...pane, open: true, width }));
+        vi.advanceTimersByTime(EXPORT_MS);
+      });
+    }
+    expect(sendView).toHaveBeenCalledTimes(3);
+    await act(async () => rejectOld({ k: 'failed', failure: { r: 'failed', code: 'network' } }));
+    act(() => void vi.advanceTimersByTime(EXPORT_MS * 2));
+    expect(sendView).toHaveBeenCalledTimes(3);
+  });
+
+  it('keeps retrying the latest transient failure and suppresses a late write on account change', async () => {
+    sendView.mockReturnValueOnce({
+      done: Promise.resolve({ k: 'failed', failure: { r: 'failed', code: 'network' } }),
+    });
+    const { unmount } = renderHook(() => useChatViewSync(CHAT));
+    chatPanes.update('tab-1', 'm1', (pane) => ({ ...pane, open: true }));
+    await act(async () => vi.advanceTimersByTimeAsync(EXPORT_MS * 2));
+    expect(sendView).toHaveBeenCalledTimes(2);
+    chatPanes.update('tab-1', 'm1', (pane) => ({ ...pane, width: 512 }));
+    act(() => {
+      forgetReads();
+      window.dispatchEvent(new Event('pagehide'));
+      unmount();
+    });
+    expect(sendView).toHaveBeenCalledTimes(2);
+  });
+
+  it('restores a pane evicted from the working set without exporting an empty replacement', () => {
+    view.current = { at: 5, pane: { open: true, width: 555 } };
+    const { rerender } = renderHook((route: TRoute) => useChatViewSync(route), {
+      initialProps: { kind: 'home' } as TRoute,
+    });
+    for (let i = 0; i < MAX_CHATS; i++) {
+      vi.advanceTimersByTime(1);
+      chatPanes.update(`tab-bg-${i}`, 'm1', (pane) => ({ ...pane, open: true }));
+    }
+    expect(chatPaneOf('tab-1').open).toBe(false);
+    rerender(CHAT);
+    expect(chatPaneOf('tab-1')).toMatchObject({ open: true, width: 555 });
+    act(() => void vi.advanceTimersByTime(EXPORT_MS));
+    expect(sendView).not.toHaveBeenCalled();
+  });
+
   it('sends nothing for a chat nobody arranged, and one write for a change, not one per tick', () => {
     renderHook(() => useChatViewSync(CHAT));
     act(() => void vi.advanceTimersByTime(EXPORT_MS * 2));

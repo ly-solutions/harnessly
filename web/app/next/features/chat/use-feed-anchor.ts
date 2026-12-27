@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type RefObject } from 'react';
+import { useCallback, useLayoutEffect, useRef, type RefObject } from 'react';
 
 /** How far under the feed's top edge the reader's place is taken. */
 const PROBE_PX = 24;
@@ -69,6 +69,7 @@ const scrollBack = (scroller: HTMLElement, noted: IAnchor | null, fallback: numb
 export interface IFeedAnchor {
   /** Notes the block at the top edge after this frame's layout (after the turns are measured). */
   note: () => void;
+  release: () => void;
   /** Notes it now: the reader scrolled, and what changes next must keep this place. */
   noteNow: () => void;
   /**
@@ -93,33 +94,51 @@ const useFeedAnchor = (
   const anchor = useRef<IAnchor | null>(null);
   const frame = useRef(0);
 
-  const noteNow = () => {
+  const release = useCallback(() => {
+    cancelAnimationFrame(frame.current);
+    anchor.current = null;
+  }, []);
+
+  const noteNow = useCallback(() => {
     cancelAnimationFrame(frame.current);
     const el = scroller.current;
-    if (el && !atBottom.current) anchor.current = blockAt(el);
-  };
+    anchor.current = el && !atBottom.current ? blockAt(el) : null;
+  }, [scroller, atBottom]);
 
-  const note = () => {
+  const note = useCallback(() => {
     cancelAnimationFrame(frame.current);
     frame.current = requestAnimationFrame(noteNow);
-  };
+  }, [noteNow]);
 
   /** Notes this block as the reader's place, where it stands now (the feed stood at its start). */
-  const noteAt = (block: Element) => {
-    cancelAnimationFrame(frame.current);
-    const el = scroller.current;
-    if (el) anchor.current = holdOf(el, block);
-  };
+  const noteAt = useCallback(
+    (block: Element) => {
+      cancelAnimationFrame(frame.current);
+      const el = scroller.current;
+      if (el) anchor.current = holdOf(el, block);
+    },
+    [scroller],
+  );
 
-  const keep = (fallback = 0): number => {
-    const el = scroller.current;
-    return el && !atBottom.current ? scrollBack(el, anchor.current, fallback) : 0;
-  };
+  const keep = useCallback(
+    (fallback = 0): number => {
+      const el = scroller.current;
+      if (!el || atBottom.current) return 0;
+      // A redraw can retire the entire subtree. Keep surviving parents, drop detached nodes.
+      const chain = anchor.current;
+      if (chain && !chain[0]?.el.isConnected) {
+        const remaining = chain.filter((part) => part.el.isConnected && el.contains(part.el));
+        anchor.current = remaining.length ? remaining : null;
+      }
+      return scrollBack(el, anchor.current, fallback);
+    },
+    [scroller, atBottom],
+  );
 
   // The feed observes its own viewport alongside the rows, so a resize has a single scroll writer.
   useLayoutEffect(() => () => cancelAnimationFrame(frame.current), []);
 
-  return { note, noteNow, noteAt, keep };
+  return { note, noteNow, noteAt, keep, release };
 };
 
 export default useFeedAnchor;

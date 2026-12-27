@@ -1381,7 +1381,7 @@ export const useRightPane = (
   const placeOf = (target: string) => objectPlaceOf(target, apps.list?.apps, window.location.origin);
   // The chat's pane is read as the chat is: the first frame of another chat already draws its own pane.
   const paneKey = paneKeyOf(convId, view);
-  const state = useShownChatPane(paneKey);
+  const state = useShownChatPane(paneKey, machineId);
   // The key already isolates each design from its chat. Read visibility and size alongside its tabs,
   // so switching views neither resets an open design pane nor carries a maximised pane into another chat.
   const { open, maxed } = state;

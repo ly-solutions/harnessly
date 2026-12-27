@@ -298,6 +298,7 @@ func (c *conv) rewindUndo(finish func(wire.CmdResult), now time.Time) {
 // switchTranscript puts the conversation on another transcript of its agent: the feed is read anew from it and the
 // pages that show it take it whole (feed_reset), the record says what rewinds there were.
 func (c *conv) switchTranscript(path, sessionID string, now time.Time) {
+	c.forgetReaders(c.rec)
 	c.rec.TranscriptPath, c.rec.AgentSessionID = path, sessionID
 	c.rec.Rewinds = c.marks()
 	c.rec.TerminalStop = nil

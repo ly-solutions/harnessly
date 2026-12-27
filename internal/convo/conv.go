@@ -144,13 +144,14 @@ type conv struct {
 	lastWroteAt wire.Ms // the newest real message of the person the feed showed; 0 until one (see personWroteAt)
 	// desktop is the Harnessly Desktop the person's last prompt came from (nil: another device), desktopKnown that
 	// one came since the runtime started: the session is marked with it, again when its agent gets a new session.
-	desktop      *wire.DesktopOrigin
-	desktopKnown bool
-	d            *Deps
-	rec          wire.Conversation
-	box          *outbox.Box
-	switchTo     *switchTarget
-	previous     []previousTranscript
+	desktop           *wire.DesktopOrigin
+	desktopKnown      bool
+	d                 *Deps
+	rec               wire.Conversation
+	box               *outbox.Box
+	switchTo          *switchTarget
+	cancelPreparation context.CancelFunc
+	previous          []previousTranscript
 	// promptHash is the prompt the prompt-submit hook being applied names, "" outside one or when it named none.
 	promptHash string
 	fd         *feed.Feed
@@ -422,20 +423,25 @@ func (c *conv) transcriptRead() bool {
 
 func (c *conv) openFeed() {
 	var src feed.Source
+	index := c.d.Transcripts
+	if c.rec.TranscriptPath == "" {
+		index = nil
+	}
 	switch {
 	case c.d.Source != nil:
 		src = c.d.Source(c.rec)
 	case c.rec.Provider == wire.ProviderCodex:
-		src = &feed.CodexSource{Path: c.rec.TranscriptPath, Index: c.d.Transcripts}
+		src = &feed.CodexSource{Path: c.rec.TranscriptPath, Index: index}
 	case c.rec.Provider == wire.ProviderAntigravity:
-		src = &feed.AntigravitySource{Path: c.rec.TranscriptPath, Index: c.d.Transcripts}
+		src = &feed.AntigravitySource{Path: c.rec.TranscriptPath, Index: index}
 	default:
-		src = &feed.ClaudeSource{Path: c.rec.TranscriptPath, Index: c.d.Transcripts}
+		src = &feed.ClaudeSource{Path: c.rec.TranscriptPath, Index: index}
 	}
 	if len(c.previous) > 0 {
 		src = &continuedSource{Source: src, previous: c.previous, base: previousBytes(c.previous)}
 	}
 	if c.fd != nil {
+		c.fd.Close()
 		c.resetHintSource()
 	}
 	c.fd = feed.New(c.rec.ID, c.rec.Provider, src)
@@ -956,7 +962,12 @@ func (c *conv) relocateTranscript(now time.Time, force bool) bool {
 		return false
 	}
 	c.transcriptFindAt = now
-	s, ok := c.d.AgentSession(c.rec.Provider, c.rec.AgentSessionID)
+	find := c.d.AgentSession
+	stopped := c.rec.State.K == wire.StateStopped || c.rec.State.K == wire.StateUnknown && c.stoppedAtRestart
+	if !force && stopped && c.d.AgentSessionForPoll != nil {
+		find = c.d.AgentSessionForPoll
+	}
+	s, ok := find(c.rec.Provider, c.rec.AgentSessionID)
 	if !ok || s.TranscriptPath == "" || s.TranscriptPath == c.rec.TranscriptPath {
 		return false
 	}
@@ -967,7 +978,9 @@ func (c *conv) relocateTranscript(now time.Time, force bool) bool {
 	// The old file was never there (the look above), so the page has none of its lines: the new file's go out as
 	// they would from the start, the person's message confirmed by its entry.
 	unread := c.fd == nil || c.fd.Size() == 0
+	c.forgetReaders(c.rec)
 	c.rec.TranscriptPath = s.TranscriptPath
+	c.rec.HistoryGone = false
 	c.openFeed()
 	c.feedUpdateOf(c.fd.Load(), unread, true, now)
 	c.touch()
@@ -977,6 +990,11 @@ func (c *conv) relocateTranscript(now time.Time, force bool) bool {
 
 // read takes what the transcript gained: its events go out in order, its signals feed the queue and the automaton.
 func (c *conv) read(now time.Time) {
+	// Polling a deleted chat would recreate the subscription just closed
+	// by forget. The next read after restore catches up from its cursor.
+	if c.deletedAt != 0 || c.rec.TranscriptPath == "" && c.d.Source == nil {
+		return
+	}
 	c.relocateTranscript(now, false)
 	size := c.fd.Size()
 	u := c.fd.Poll()

@@ -44,26 +44,32 @@ func (s *StatusServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.Hub.accept(w, r, s.open, s.message, func(c *Client) { s.sync(c, true) })
 }
 
-func (s *StatusServer) open(c *Client) {
-	if rl := s.Source.RateLimits(); rl != nil {
-		c.SendJSON(map[string]any{"type": "rate-limits:update", "data": rl})
-	}
-	s.sync(c, false)
-}
+func (s *StatusServer) open(c *Client) { s.sync(c, false) }
 
-// sync sends the snapshot: tabs, then background work, then (read asynchronously) the queue and the pane intents.
-// A repeated sync carries the limits too: a page catching up from the cluster stream, trimmed at the last sync,
-// would otherwise see none until they change.
-func (s *StatusServer) sync(c *Client, withLimits bool) {
-	c.SendJSON(map[string]any{"type": "status:sync", "tabs": s.Source.Tabs()})
-	c.SendJSON(map[string]any{"type": "background:sync", "tabs": s.Source.Background()})
-	if withLimits {
-		if rl := s.Source.RateLimits(); rl != nil {
-			c.SendJSON(map[string]any{"type": "rate-limits:update", "data": rl})
-		}
+// A snapshot may itself exceed backpressure. Sending its pieces through
+// Send would drop the tail, trigger another sync and repeat indefinitely.
+// Keep the original frame order, including limits first on initial open.
+func (s *StatusServer) sync(c *Client, repeated bool) {
+	kind := statusSnapshot
+	if !repeated {
+		kind = initialSnapshot
 	}
-	go c.SendJSON(map[string]any{"type": "prompt-queue:sync", "queues": s.Source.Queues()})
-	go c.SendJSON(map[string]any{"type": "pane-intents:sync", "intents": s.Source.Intents()})
+	c.enqueue(frame{kind: kind, snapshot: func(send func(any) bool) {
+		limits := func() bool {
+			rl := s.Source.RateLimits()
+			return rl == nil || send(map[string]any{"type": "rate-limits:update", "data": rl})
+		}
+		if c.closed() || !repeated && !limits() {
+			return
+		}
+		if !send(map[string]any{"type": "status:sync", "tabs": s.Source.Tabs()}) ||
+			!send(map[string]any{"type": "background:sync", "tabs": s.Source.Background()}) ||
+			repeated && !limits() ||
+			!send(map[string]any{"type": "prompt-queue:sync", "queues": s.Source.Queues()}) {
+			return
+		}
+		send(map[string]any{"type": "pane-intents:sync", "intents": s.Source.Intents()})
+	}})
 }
 
 func (s *StatusServer) message(c *Client, data []byte) {
@@ -88,7 +94,11 @@ func (s *StatusServer) message(c *Client, data []byte) {
 	case "status:request-sync":
 		s.sync(c, true)
 	case "session-history:request":
-		go c.SendJSON(map[string]any{"type": "session-history:sync", "entries": s.Source.History()})
+		c.enqueue(frame{kind: historySnapshot, snapshot: func(send func(any) bool) {
+			if !c.closed() {
+				send(map[string]any{"type": "session-history:sync", "entries": s.Source.History()})
+			}
+		}})
 	case "pane-intents:applied":
 		var ids []string
 		raw, _ := m["ids"].([]any)

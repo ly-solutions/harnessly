@@ -35,7 +35,15 @@ const Plain = ({ md }: { md: string }) => (
 );
 
 /** `paths`: paths in inline code open as files, for another agent's report. A picture's path is not repeated above it. */
-const Md = ({ md, paths = false }: { md: string; paths?: boolean }) => {
+const Md = ({
+  md,
+  paths = false,
+  streaming = false,
+}: {
+  md: string;
+  paths?: boolean;
+  streaming?: boolean;
+}) => {
   const pictures = useNamedPictures(md);
   const big = useContext(BigPictures);
   const text = pictures.named.length > 0 ? withoutPaths(md, pictures.named) : md;
@@ -45,7 +53,7 @@ const Md = ({ md, paths = false }: { md: string; paths?: boolean }) => {
   return (
     <>
       <Suspense fallback={<Plain md={text} />}>
-        <Markdown md={text} paths={paths} />
+        <Markdown md={text} paths={paths} streaming={streaming} />
       </Suspense>
       <PictureCards pictures={pictures.named} srcOf={pictures.srcOf} big={big} />
     </>

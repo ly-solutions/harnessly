@@ -48,6 +48,15 @@ afterEach(() => {
 });
 
 describe('the place of the reader in a chat', () => {
+  it('accepts a legacy place but never restores a known machine’s place on another machine', () => {
+    const at = { k: PLACE.at, key: 'row', offset: 32 } as const;
+    rememberPlace('chat', at);
+    expect(placeOf('chat', 'first')).toEqual(at);
+    rememberPlace('chat', at, 'first');
+    expect(placeOf('chat', 'second')).toEqual(AT_BOTTOM);
+    expect(placeOf('chat', 'first')).toEqual(at);
+  });
+
   it('is the row at the top edge and how far under it its top stands, not pixels of the scroll', () => {
     const rows = [
       { key: 'a', top: -400, bottom: -10 },

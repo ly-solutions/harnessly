@@ -171,6 +171,7 @@ func readPage(ctx context.Context, db *store.DB, userID, conv string, machines [
 	limit = min(max(limit, 1), PageTurnsMax)
 	q := `SELECT body, started_ms, turn_id FROM history_turns WHERE machine_id = ? AND conv_id = ? AND left_after IS NULL`
 	args := []any{machine, conv}
+	var until *int64
 	if before != "" {
 		var started int64
 		err := db.QueryRow(ctx, `SELECT started_ms FROM history_turns WHERE machine_id = ? AND conv_id = ? AND turn_id = ?`,
@@ -183,6 +184,7 @@ func readPage(ctx context.Context, db *store.DB, userID, conv string, machines [
 		}
 		q += ` AND (started_ms < ? OR (started_ms = ? AND turn_id < ?))`
 		args = append(args, started, started, before)
+		until = &started
 	}
 	q += ` ORDER BY started_ms DESC, turn_id DESC LIMIT ?`
 	args = append(args, limit+1)
@@ -195,7 +197,7 @@ func readPage(ctx context.Context, db *store.DB, userID, conv string, machines [
 		started int64
 		id      string
 	}
-	var found []turn
+	found := make([]turn, 0, limit+1)
 	for rows.Next() {
 		var t turn
 		var body string
@@ -222,25 +224,29 @@ func readPage(ctx context.Context, db *store.DB, userID, conv string, machines [
 		id := found[len(found)-1].id
 		page.BeforeTurnID = &id
 	}
-	if len(found) == 0 {
+	if len(found) == 0 && before != "" {
 		return page, nil
 	}
 	// found is newest first: the newest fullTurns come whole, the rest by their face.
 	var full, faces []string
-	first := found[len(found)-1].started
+	var first *int64
+	if page.BeforeTurnID != nil {
+		first = &found[len(found)-1].started
+	}
 	for i, t := range found {
 		if i < fullTurns {
 			full = append(full, t.id)
 			continue
 		}
 		faces = append(faces, t.id)
-		if b, ok := object(t.body); ok {
-			if answer, ok := str(b["answerEntryId"]); ok && answer != "" {
-				faces = append(faces, answer)
-			}
+		var face struct {
+			Answer string `json:"answerEntryId"`
+		}
+		if json.Unmarshal(t.body, &face) == nil && face.Answer != "" {
+			faces = append(faces, face.Answer)
 		}
 	}
-	page.Entries, err = entries(ctx, db, machine, conv, full, faces, first)
+	page.Entries, err = entries(ctx, db, machine, conv, full, faces, first, until)
 	return page, err
 }
 
@@ -251,7 +257,7 @@ func placeholders(n int) string {
 	return strings.TrimSuffix(strings.Repeat("?,", n), ",")
 }
 
-func entries(ctx context.Context, db *store.DB, machine, conv string, full, faces []string, first int64) ([]json.RawMessage, error) {
+func entries(ctx context.Context, db *store.DB, machine, conv string, full, faces []string, first, until *int64) ([]json.RawMessage, error) {
 	args := []any{machine, conv}
 	for _, id := range full {
 		args = append(args, id)
@@ -259,9 +265,20 @@ func entries(ctx context.Context, db *store.DB, machine, conv string, full, face
 	for _, id := range faces {
 		args = append(args, id)
 	}
-	args = append(args, first)
+	// As in feed.page, loose entries belong to just one page. Include the
+	// preamble on the first page of a complete chat, and assign ties at the
+	// cursor to the newer page. Older hubs stored a null turnId as ''.
+	loose := `(turn_id IS NULL OR turn_id = '')`
+	if first != nil {
+		loose += ` AND at_ms >= ?`
+		args = append(args, *first)
+	}
+	if until != nil {
+		loose += ` AND at_ms < ?`
+		args = append(args, *until)
+	}
 	rows, err := db.Query(ctx, `SELECT body FROM history_entries WHERE machine_id = ? AND conv_id = ?
-		AND (turn_id IN (`+placeholders(len(full))+`) OR entry_id IN (`+placeholders(len(faces))+`) OR (turn_id IS NULL AND at_ms >= ?))
+		AND (turn_id IN (`+placeholders(len(full))+`) OR entry_id IN (`+placeholders(len(faces))+`) OR (`+loose+`))
 		ORDER BY at_ms, ord`, args...)
 	if err != nil {
 		return nil, err

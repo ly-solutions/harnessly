@@ -226,6 +226,11 @@ export const pruneKept = (kept: TKept, ctx: IPruneContext): TKept => {
   return next;
 };
 
+// A pane can outlive its machine. A local edit on the next machine must
+// not adopt file tabs, terminals or pending requests from the previous one.
+const forMachine = (pane: IKeptPane | undefined, machine: string | null): IChatPane =>
+  !pane || (machine && pane.machine && machine !== pane.machine) ? EMPTY_PANE : pane;
+
 /** The chat's pane after `change`, now the most recent; the same map when nothing changed. */
 export const updateKept = (
   kept: TKept,
@@ -236,8 +241,9 @@ export const updateKept = (
   isShown?: (key: string) => boolean,
 ): TKept => {
   const before = kept.get(conv);
-  const pane = change(before ?? EMPTY_PANE);
-  if (pane === (before ?? EMPTY_PANE)) return kept;
+  const current = forMachine(before, machine);
+  const pane = change(current);
+  if (pane === current) return kept;
   const next = new Map(kept);
   next.set(conv, { ...pane, machine: machine ?? before?.machine ?? null, at: now });
   return capKept(next, MAX_CHATS, isShown);
@@ -302,7 +308,7 @@ const update = (
   const was = all();
   const next = updateKept(was, conv, machine, change, Date.now(), isShown);
   if (next === was) return;
-  const before = was.get(conv) ?? EMPTY_PANE;
+  const before = forMachine(was.get(conv), machine);
   const after = next.get(conv);
   if (
     source === 'local' &&
@@ -339,8 +345,8 @@ const subscribe = (listener: () => void) => {
 };
 
 /** The chat's pane now: what was kept, or the empty one. */
-export const chatPaneOf = (conv: string | null): IChatPane =>
-  (conv === null ? undefined : all().get(conv)) ?? EMPTY_PANE;
+export const chatPaneOf = (conv: string | null, machine: string | null = null): IChatPane =>
+  forMachine(conv === null ? undefined : all().get(conv), machine);
 
 export const chatPanes = {
   /** Changes the chat's pane, on screen or not. */
@@ -365,13 +371,13 @@ export const resetChatPanes = () => {
   kept = null;
 };
 
-export const useChatPane = (conv: string | null): IChatPane => {
-  const get = () => chatPaneOf(conv);
+export const useChatPane = (conv: string | null, machine: string | null = null): IChatPane => {
+  const get = () => chatPaneOf(conv, machine);
   return useSyncExternalStore(subscribe, get, get);
 };
 
 /** Background snapshots must not evict the current pane or the chat pane that the current view still exports. */
-export const useShownChatPane = (key: string | null): IChatPane => {
+export const useShownChatPane = (key: string | null, machine: string | null = null): IChatPane => {
   // Hold the keys before the passive view-sync effect can import other chats' panes.
   useLayoutEffect(() => {
     if (key === null) return;
@@ -386,7 +392,7 @@ export const useShownChatPane = (key: string | null): IChatPane => {
       }
     };
   }, [key]);
-  return useChatPane(key);
+  return useChatPane(key, machine);
 };
 
 /**

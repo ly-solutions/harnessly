@@ -149,7 +149,9 @@ func (s *Service) live(ctx context.Context, m store.Machine, raw json.RawMessage
 		s.notStored(ctx, m, f, err)
 		return nil
 	}
-	if s.onChatChange != nil {
+	// A duplicate or a gap still needs an ack, but changed nothing for
+	// the desktop links that would read the person's entire chat list.
+	if res.Applied > 0 && s.onChatChange != nil {
 		s.onChatChange(m.CreatedBy)
 	}
 	s.mu.Lock()

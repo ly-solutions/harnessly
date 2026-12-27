@@ -222,7 +222,9 @@ export function loadCentralChat(
   conv: string,
   before?: string,
   limit?: number,
+  reader?: AbortSignal,
 ): Promise<PageOutcome<CentralChat>> {
+  if (reader?.aborted) return Promise.resolve({ r: 'failed', code: 'network', status: null });
   const compact = savingData();
   const q = new URLSearchParams({ limit: String(limit ?? (compact ? 8 : 33)) });
   if (compact) q.set('saveData', '1');
@@ -249,19 +251,43 @@ export function loadCentralChat(
   if (before || limit !== undefined) return read(new AbortController());
   // The feed and its channel share the newest page until it finishes or the person asks again.
   const have = newestInFlight.get(conv);
-  if (have && !have.controller.signal.aborted) return have.promise;
+  if (have && !have.controller.signal.aborted) return shareNewest(conv, have, reader);
   const controller = new AbortController();
   const promise = read(controller).finally(() => {
     if (newestInFlight.get(conv)?.controller === controller) newestInFlight.delete(conv);
   });
-  newestInFlight.set(conv, { controller, promise });
-  return promise;
+  const pending: NewestRead = { controller, promise, readers: 0 };
+  newestInFlight.set(conv, pending);
+  return shareNewest(conv, pending, reader);
 }
 
-const newestInFlight = new Map<
-  string,
-  { controller: AbortController; promise: Promise<PageOutcome<CentralChat>> }
->();
+interface NewestRead {
+  controller: AbortController;
+  promise: Promise<PageOutcome<CentralChat>>;
+  readers: number;
+}
+
+const newestInFlight = new Map<string, NewestRead>();
+
+// A caller without a signal needs the result until completion. A mounted
+// screen and its channel can leave independently. Allow a synchronous
+// remount to join before aborting the last reader's transfer.
+function shareNewest(conv: string, pending: NewestRead, reader?: AbortSignal) {
+  pending.readers += 1;
+  if (reader) {
+    const release = () => {
+      pending.readers -= 1;
+      if (pending.readers === 0)
+        queueMicrotask(() => {
+          if (pending.readers === 0 && newestInFlight.get(conv) === pending) cancelCentralChatRead(conv);
+        });
+    };
+    reader.addEventListener('abort', release, { once: true });
+    const detach = () => reader.removeEventListener('abort', release);
+    void pending.promise.then(detach, detach);
+  }
+  return pending.promise;
+}
 
 export const cancelCentralChatRead = (conv: string): void => {
   newestInFlight.get(conv)?.controller.abort();

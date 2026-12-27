@@ -62,6 +62,14 @@ func wireSession(p wire.Provider, r sessions.Recent) wire.AgentSession {
 	return wire.AgentSession{Provider: p, SessionID: r.SessionID, Title: r.Title, Cwd: r.Cwd, UpdatedAt: wire.Ms(r.UpdatedAt.UnixMilli()), Turns: r.Turns}
 }
 
+func (s *v2Sessions) findForPoll(p wire.Provider, id string) (convo.AgentSession, bool) {
+	if p != wire.ProviderClaude {
+		return s.Find(p, id)
+	}
+	r, ok := s.claude.FindForPoll(id)
+	return convo.AgentSession{Title: r.Title, Cwd: r.Cwd, TranscriptPath: r.Path}, ok
+}
+
 // Find is the session of an agent with this id, however far back it is (a conversation of the runtime takes it from here).
 func (s *v2Sessions) Find(p wire.Provider, id string) (convo.AgentSession, bool) {
 	var r sessions.Recent

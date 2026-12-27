@@ -10,6 +10,7 @@ import { machineApi } from '@/next/core/net/machine';
 import { storeSink } from '@/next/core/realtime/apply';
 import { noteCentralCursor, waitsForCentral } from '@/next/core/realtime/central-first';
 import { forgetResume } from '@/next/core/realtime/cursors';
+import { forgetLinkGrace } from '@/next/core/realtime/grace';
 import {
   browserEnv,
   RealtimeClient,
@@ -22,8 +23,14 @@ import { batch } from '@/next/core/store';
 import { holdConversation } from '@/next/stores/cache';
 import { cancelCentralChatRead } from '@/next/stores/central';
 import { onReconnectNow } from '@/next/stores/connection';
-import { dropConversationData, ensureFeed, reloadStore, startEmptyFeed } from '@/next/stores/conversation';
-import { activeMachineStore, homeMachineStore } from '@/next/stores/machines';
+import {
+  dropConversationData,
+  ensureFeed,
+  feedStore,
+  reloadStore,
+  startEmptyFeed,
+} from '@/next/stores/conversation';
+import { activeMachineStore, homeMachineStore, machineLoadStore } from '@/next/stores/machines';
 import { CAPS_QUERY, parsePage, type Channel, type ConvId, type MachineId } from '@/next/protocol/v2';
 
 export const APP = 'next/0.1.0';
@@ -48,10 +55,26 @@ export async function probeMachine(m: MachineId): Promise<OfflineCause> {
   return 'network';
 }
 
+interface ChatHolder {
+  machine: MachineId;
+  conv: ConvId;
+  unhold: () => void;
+  waiting?: AbortController;
+  release?: () => void;
+}
+
+function disconnectChat(hold: ChatHolder) {
+  hold.waiting?.abort();
+  hold.waiting = undefined;
+  hold.release?.();
+  hold.release = undefined;
+}
+
 class Hub {
   private clients = new Map<MachineId, RealtimeClient>();
   private held = new Map<MachineId, (() => void)[]>();
-  private loadWatchers = new Map<MachineId, number>();
+  private loadWatchers = new Map<MachineId, { count: number }>();
+  private chats = new Set<ChatHolder>();
   private o: HubOptions = {};
   private hiddenTimer: unknown = null;
   private unVisible: (() => void) | null = null;
@@ -97,6 +120,12 @@ class Hub {
     this.clients.set(m, c);
     // Every machine holds its record too (without load): its health colours its dot among the other machines.
     this.held.set(m, [c.subscribe('convs'), c.subscribe('machine')]);
+    // A replacement client needs the channels of still-mounted readers,
+    // even if the machine and conversation IDs never changed in React.
+    for (const hold of this.chats) {
+      if (hold.machine === m && !hold.waiting && !hold.release && feedStore.get(hold.conv)?.machineId === m)
+        hold.release = c.subscribe(`conv:${hold.conv}`);
+    }
     c.start();
     return c;
   }
@@ -105,27 +134,29 @@ class Hub {
     const prev = activeMachineStore.get();
     if (prev === m) return;
     activeMachineStore.set(m);
-    if (prev && (this.loadWatchers.get(prev) ?? 0) === 0) this.holdMachine(prev, false);
+    if (prev && !this.loadWatchers.has(prev)) this.holdMachine(prev, false);
     // The machine card at the bottom of the sidebar shows its load: the active machine reports it every 2 s.
-    if (m) this.holdMachine(m, true);
+    if (m && !this.loadWatchers.has(m)) this.holdMachine(m, true);
   }
 
   /** Subscribes to live CPU/RAM/Disk load updates for a machine while its detail page is open. */
   watchLoad(m: MachineId): () => void {
-    const next = (this.loadWatchers.get(m) ?? 0) + 1;
-    this.loadWatchers.set(m, next);
-    if (next === 1 && activeMachineStore.get() !== m) {
+    const watch = this.loadWatchers.get(m) ?? { count: 0 };
+    this.loadWatchers.set(m, watch);
+    watch.count += 1;
+    if (watch.count === 1 && activeMachineStore.get() !== m) {
       this.holdMachine(m, true);
     }
+    let released = false;
     return () => {
-      const cur = (this.loadWatchers.get(m) ?? 1) - 1;
-      if (cur <= 0) {
+      if (released || this.loadWatchers.get(m) !== watch) return;
+      released = true;
+      watch.count -= 1;
+      if (watch.count === 0) {
         this.loadWatchers.delete(m);
         if (activeMachineStore.get() !== m && this.clients.has(m)) {
           this.holdMachine(m, false);
         }
-      } else {
-        this.loadWatchers.set(m, cur);
       }
     };
   }
@@ -142,36 +173,36 @@ class Hub {
   /** Holds a conversation's channel and its place in the cache; the release lets both go. */
   openConversation(m: MachineId, conv: ConvId): () => void {
     ensureFeed(conv, m);
-    const unhold = holdConversation(conv);
-    const ch = `conv:${conv}` as Channel;
-    if (!waitsForCentral(m, conv)) {
-      const release = this.ensure(m).subscribe(ch);
-      return () => {
-        release();
-        unhold();
-      };
-    }
-    // the copy draws the feed; the machine is asked for what came after the copy's newest entry.
-    let release: (() => void) | null = null;
-    let gone = false;
-    void noteCentralCursor(m, conv).finally(() => {
-      if (!gone) release = this.ensure(m).subscribe(ch);
-    });
-    return () => {
-      gone = true;
-      release?.();
-      unhold();
-    };
+    return this.holdChat(m, conv);
   }
 
   /** A conversation that conversation.create just made: its channel from the first event. */
   openNewConversation(m: MachineId, conv: ConvId, epoch: string): () => void {
     startEmptyFeed(conv, m, pageClock().now());
-    const unhold = holdConversation(conv);
-    const release = this.ensure(m).subscribeNew(`conv:${conv}` as Channel, epoch);
+    return this.holdChat(m, conv, epoch);
+  }
+
+  private holdChat(m: MachineId, conv: ConvId, epoch?: string): () => void {
+    const hold: ChatHolder = { machine: m, conv, unhold: holdConversation(conv) };
+    const ch = `conv:${conv}` as Channel;
+    if (epoch !== undefined) hold.release = this.ensure(m).subscribeNew(ch, epoch);
+    else if (!waitsForCentral(m, conv)) hold.release = this.ensure(m).subscribe(ch);
+    else {
+      // Only cancel this reader. The GET can still serve another screen.
+      const controller = new AbortController();
+      hold.waiting = controller;
+      void noteCentralCursor(m, conv, undefined, controller.signal).finally(() => {
+        if (hold.waiting !== controller) return;
+        // Keep the wait marked while ensure() resumes any other open chats.
+        hold.release = this.ensure(m).subscribe(ch);
+        hold.waiting = undefined;
+      });
+    }
+    this.chats.add(hold);
     return () => {
-      release();
-      unhold();
+      if (!this.chats.delete(hold)) return;
+      disconnectChat(hold);
+      hold.unhold();
     };
   }
 
@@ -205,12 +236,19 @@ class Hub {
   /** Lets a machine's socket go (an older runtime, a machine that left the fleet): the active and home machines move
    *  to next when they were it. */
   drop(m: MachineId, next: MachineId | null): void {
+    for (const hold of this.chats) if (hold.machine === m) disconnectChat(hold);
+    this.loadWatchers.delete(m);
+    machineLoadStore.delete(m);
     const c = this.clients.get(m);
-    if (!c) return;
+    if (!c) {
+      forgetLinkGrace(m);
+      return;
+    }
     batch(() => {
       for (const release of this.held.get(m) ?? []) release();
       this.held.delete(m);
       c.stop();
+      forgetLinkGrace(m);
       this.clients.delete(m);
       if (homeMachineStore.get() === m) homeMachineStore.set(next);
       if (activeMachineStore.get() === m) {
@@ -225,6 +263,13 @@ class Hub {
   }
 
   stop(): void {
+    for (const hold of this.chats) {
+      disconnectChat(hold);
+      hold.unhold();
+    }
+    this.chats.clear();
+    this.loadWatchers.clear();
+    for (const m of [...machineLoadStore.keys()]) machineLoadStore.delete(m);
     for (const c of this.clients.values()) c.stop();
     this.clients.clear();
     this.held.clear();

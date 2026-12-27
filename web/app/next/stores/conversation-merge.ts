@@ -14,6 +14,7 @@
 
 import { batch } from '@/next/core/store';
 import { conversationsStore } from '@/next/stores/conversations';
+import { onReadsForgotten } from '@/next/stores/kept-reads';
 import type { AgentStamp, ConvId, Conversation, MachineId } from '@/next/protocol/v2';
 
 export const SOURCE = {
@@ -88,6 +89,7 @@ const stamps = new WeakMap<Conversation, AgentStamp>();
 // The stamps of chats the list does not hold yet (a feed opened before the list came): the record takes its own when
 // it enters.
 const early = new Map<ConvId, AgentStamp>();
+onReadsForgotten(() => early.clear());
 
 /** The version the record's agent state stands at: its stamp's, or the record's own. */
 export function stateVersionOf(c: Conversation): { epoch: string | null; rev: number } {

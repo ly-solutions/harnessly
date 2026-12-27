@@ -52,6 +52,7 @@ const (
 	promptMarkTTL = 5 * time.Second
 	// Frames waiting for a slow page: past this the pty is no longer read, and tmux holds the output.
 	outQueue   = 64
+	ptyChunk   = 32 << 10
 	readLimit  = 32 * 1024 * 1024
 	writeLimit = 30 * time.Second
 )
@@ -67,7 +68,7 @@ type Bridge interface {
 }
 
 // outputBridge is implemented by a runtime that classifies terminal failures. It is optional so terminal serving
-// remains usable on its own; the bytes are observation only and are still forwarded unchanged to the page.
+// remains usable on its own. Bytes are borrowed for this call and forwarded unchanged to the page.
 type outputBridge interface {
 	TerminalOutput(session string, data []byte)
 }
@@ -83,16 +84,18 @@ type Config struct {
 
 // Server holds the open terminals.
 type Server struct {
-	cfg   Config
-	mu    sync.Mutex
-	conns []*conn // oldest first
+	cfg     Config
+	mu      sync.Mutex
+	conns   []*conn            // oldest first
+	pending map[*conn]struct{} // upgrades still validating their session or starting their PTY
+	closed  bool
 }
 
 func New(cfg Config) *Server {
-	if cfg.MaxConnections == 0 {
+	if cfg.MaxConnections <= 0 {
 		cfg.MaxConnections = 32
 	}
-	return &Server{cfg: cfg}
+	return &Server{cfg: cfg, pending: make(map[*conn]struct{})}
 }
 
 type conn struct {
@@ -103,13 +106,17 @@ type conn struct {
 	cmd      *exec.Cmd
 	pty      *os.File
 
+	// Both the resize timer and the PTY publish output. Keep their enqueue
+	// order without holding mu while a slow client blocks a send.
+	outputMu      sync.Mutex
 	mu            sync.Mutex
 	cols, rows    int
 	capturePaused bool
 	throttleUntil time.Time
 	throttling    bool
 	buffered      []byte
-	detaching     bool
+	webBytes      int
+	webSpace      chan struct{}
 	mark          *promptMark
 
 	lastHeartbeat atomic.Int64
@@ -145,11 +152,13 @@ func (s *Server) Handle(w http.ResponseWriter, r *http.Request) {
 	ws.SetReadLimit(readLimit)
 	clientID := r.URL.Query().Get("clientId")
 
-	if !s.makeRoom(clientID) {
+	c := &conn{s: s, ws: ws, clientID: clientID, done: make(chan struct{})}
+	if !s.begin(c) {
 		agent.Log("warn", "terminal refused: too many connections", agent.F{K: "max", V: s.cfg.MaxConnections})
 		_ = ws.Close(websocket.StatusTryAgainLater, "Max connections exceeded")
 		return
 	}
+	defer c.close(websocket.StatusNormalClosure, "")
 	cols, rows := queryInt(r, "cols"), queryInt(r, "rows")
 	if cols == 0 {
 		cols = 80
@@ -162,14 +171,19 @@ func (s *Server) Handle(w http.ResponseWriter, r *http.Request) {
 		session = s.cfg.Tmux.NewSessionName()
 		if err := s.cfg.Tmux.CreateSession(session, cols, rows, ""); err != nil {
 			agent.Log("error", "terminal: tmux session creation failed", agent.F{K: "error", V: err.Error()})
-			_ = ws.Close(websocket.StatusInternalError, "Session create failed")
+			c.close(websocket.StatusInternalError, "Session create failed")
 			return
 		}
 	} else if !s.cfg.Tmux.HasSession(session) {
 		agent.Log("warn", "terminal: session not found", agent.F{K: "session", V: session})
 		s.cfg.Bridge.ReconcileCwd(session)
-		_ = ws.Close(websocket.StatusInternalError, "Session not found")
+		c.close(websocket.StatusInternalError, "Session not found")
 		return
+	}
+	select {
+	case <-c.done:
+		return
+	default:
 	}
 	cmd := exec.Command("tmux", "-u", "-L", s.cfg.Tmux.SocketOf(session), "attach-session", "-t", session)
 	cmd.Dir = s.cfg.Home
@@ -177,17 +191,16 @@ func (s *Server) Handle(w http.ResponseWriter, r *http.Request) {
 	f, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)})
 	if err != nil {
 		agent.Log("error", "terminal: tmux attach failed", agent.F{K: "session", V: session}, agent.F{K: "error", V: err.Error()})
-		_ = ws.Close(websocket.StatusInternalError, "Session attach failed")
+		c.close(websocket.StatusInternalError, "Session attach failed")
 		return
 	}
-	c := &conn{
-		s: s, ws: ws, session: session, clientID: clientID, cmd: cmd, pty: f, cols: cols, rows: rows,
-		out: make(chan []byte, outQueue), web: make(chan []byte, 64), done: make(chan struct{}),
-	}
+	c.session, c.cols, c.rows = session, cols, rows
+	c.out, c.web, c.webSpace = make(chan []byte, outQueue), make(chan []byte, 64), make(chan struct{}, 1)
 	c.lastHeartbeat.Store(time.Now().UnixNano())
-	s.mu.Lock()
-	s.conns = append(s.conns, c)
-	s.mu.Unlock()
+	if !s.activate(c, cmd, f) {
+		detach(cmd, f)
+		return
+	}
 
 	go c.writer()
 	go c.typer()
@@ -197,9 +210,57 @@ func (s *Server) Handle(w http.ResponseWriter, r *http.Request) {
 	c.readSocket()
 }
 
-// makeRoom replaces the page's previous connection and evicts the oldest ones past the limit. False: no room.
-func (s *Server) makeRoom(clientID string) bool {
+// A slow older attempt cannot evict a newer connection. Keep a working
+// terminal until its replacement has successfully started, and bound the
+// number of simultaneous starts independently of the active socket limit.
+func (s *Server) begin(c *conn) bool {
 	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return false
+	}
+	var prev *conn
+	if c.clientID != "" {
+		for other := range s.pending {
+			if other.clientID == c.clientID {
+				prev = other
+				delete(s.pending, other)
+				break
+			}
+		}
+	}
+	if len(s.pending) >= s.cfg.MaxConnections {
+		s.mu.Unlock()
+		return false
+	}
+	s.pending[c] = struct{}{}
+	s.mu.Unlock()
+	if prev != nil {
+		prev.close(websocket.StatusGoingAway, "Replaced by new connection")
+	}
+	return true
+}
+
+func (s *Server) activate(c *conn, cmd *exec.Cmd, f *os.File) bool {
+	s.mu.Lock()
+	if _, ok := s.pending[c]; !ok || s.closed {
+		s.mu.Unlock()
+		return false
+	}
+	delete(s.pending, c)
+	drop := s.makeRoomLocked(c.clientID)
+	c.cmd, c.pty = cmd, f
+	s.conns = append(s.conns, c)
+	s.mu.Unlock()
+	for _, other := range drop {
+		other.close(websocket.StatusGoingAway, "Replaced by new connection")
+	}
+	return true
+}
+
+// makeRoomLocked removes the previous page and evicts the oldest client at
+// the limit. The caller publishes the new client before releasing s.mu.
+func (s *Server) makeRoomLocked(clientID string) []*conn {
 	var drop []*conn
 	keep := s.conns[:0]
 	for _, c := range s.conns {
@@ -217,12 +278,7 @@ func (s *Server) makeRoom(clientID string) bool {
 		s.conns[0] = nil
 		s.conns = s.conns[1:]
 	}
-	room := len(s.conns) < s.cfg.MaxConnections
-	s.mu.Unlock()
-	for _, c := range drop {
-		c.close(websocket.StatusGoingAway, "Replaced by new connection", true)
-	}
-	return room
+	return drop
 }
 
 func (c *conn) send(frame []byte) bool {
@@ -251,7 +307,7 @@ func (c *conn) writer() {
 			err := c.ws.Write(ctx, websocket.MessageBinary, frame)
 			cancel()
 			if err != nil {
-				c.close(websocket.StatusGoingAway, "", true)
+				c.close(websocket.StatusGoingAway, "")
 				return
 			}
 		}
@@ -260,14 +316,13 @@ func (c *conn) writer() {
 
 // readPty forwards the tmux client's output in whole UTF-8 characters.
 func (c *conn) readPty() {
-	buf := make([]byte, 32*1024)
-	var carry []byte
+	buf := make([]byte, ptyChunk+utf8.UTFMax)
+	carry := 0
 	for {
-		n, err := c.pty.Read(buf)
+		n, err := c.pty.Read(buf[carry : carry+ptyChunk])
 		if n > 0 {
-			data := append(carry, buf[:n]...)
+			data := buf[:carry+n]
 			cut := completeUTF8(data)
-			carry = append([]byte(nil), data[cut:]...)
 			if cut > 0 {
 				whole := validUTF8(data[:cut])
 				if observer, ok := c.s.cfg.Bridge.(outputBridge); ok {
@@ -275,11 +330,12 @@ func (c *conn) readPty() {
 				}
 				c.deliver(whole)
 			}
+			carry = copy(buf, data[cut:])
 		}
 		if err != nil {
 			// The pty ended on its own: the session exited. A close that came first (the page left, a replacement,
 			// shutdown) already ended the connection, and this one is a no-op.
-			c.close(websocket.StatusNormalClosure, "Session exited", false)
+			c.close(websocket.StatusNormalClosure, "Session exited")
 			return
 		}
 	}
@@ -317,12 +373,16 @@ func validUTF8(b []byte) []byte {
 }
 
 func (c *conn) deliver(data []byte) {
+	c.outputMu.Lock()
+	defer c.outputMu.Unlock()
 	c.mu.Lock()
 	if c.capturePaused {
 		c.mu.Unlock()
 		return
 	}
-	if time.Now().Before(c.throttleUntil) {
+	// Once one chunk is buffered, use the same backpressure as normal
+	// output. A blocked timer must never allow an unbounded resize buffer.
+	if len(c.buffered)+len(data) <= ptyChunk && time.Now().Before(c.throttleUntil) {
 		c.buffered = append(c.buffered, data...)
 		c.mu.Unlock()
 		return
@@ -359,22 +419,69 @@ func (c *conn) startThrottle() {
 				return
 			case <-t.C:
 			}
-			c.mu.Lock()
-			data := c.buffered
-			c.buffered = nil
-			over := !time.Now().Before(c.throttleUntil)
-			if over {
-				c.throttling = false
-			}
-			c.mu.Unlock()
-			if len(data) > 0 {
-				c.send(stdout(data))
-			}
-			if over {
+			if c.flushThrottle(time.Now()) {
 				return
 			}
 		}
 	}()
+}
+
+func (c *conn) flushThrottle(now time.Time) bool {
+	c.outputMu.Lock()
+	defer c.outputMu.Unlock()
+	c.mu.Lock()
+	data := c.buffered
+	c.buffered = nil
+	over := !now.Before(c.throttleUntil)
+	if over {
+		c.throttling = false
+	}
+	c.mu.Unlock()
+	if len(data) > 0 {
+		c.send(stdout(data))
+	}
+	return over
+}
+
+// queueWeb holds at most one read limit of composer data across all
+// messages, including the one being typed. The socket reader owns data.
+func (c *conn) queueWeb(data []byte) bool {
+	for {
+		select {
+		case <-c.done:
+			return false
+		default:
+		}
+		c.mu.Lock()
+		fits := c.webBytes+len(data) <= readLimit
+		if fits {
+			c.webBytes += len(data)
+		}
+		c.mu.Unlock()
+		if fits {
+			select {
+			case <-c.done:
+				return false
+			case c.web <- data:
+				return true
+			}
+		}
+		select {
+		case <-c.done:
+			return false
+		case <-c.webSpace:
+		}
+	}
+}
+
+func (c *conn) typed(n int) {
+	c.mu.Lock()
+	c.webBytes -= n
+	c.mu.Unlock()
+	select {
+	case c.webSpace <- struct{}{}:
+	default:
+	}
 }
 
 // typer types composer text one message after another: out of copy mode first, so it reaches the program.
@@ -384,10 +491,17 @@ func (c *conn) typer() {
 		case <-c.done:
 			return
 		case data := <-c.web:
+			select {
+			case <-c.done:
+				return
+			default:
+			}
 			c.s.cfg.Tmux.ExitCopyMode(c.session)
 			if _, err := c.pty.Write(data); err != nil {
+				c.close(websocket.StatusGoingAway, "")
 				return
 			}
+			c.typed(len(data))
 			if len(data) > 0 && data[len(data)-1] == '\r' {
 				c.s.cfg.Bridge.PromptEnter(c.session)
 			}
@@ -404,7 +518,7 @@ func (c *conn) heartbeats() {
 			return
 		case <-t.C:
 			if time.Since(time.Unix(0, c.lastHeartbeat.Load())) > heartbeatTimeout {
-				c.close(websocket.StatusGoingAway, "Heartbeat timeout", true)
+				c.close(websocket.StatusGoingAway, "Heartbeat timeout")
 				return
 			}
 		}
@@ -415,8 +529,13 @@ func (c *conn) readSocket() {
 	for {
 		_, data, err := c.ws.Read(context.Background())
 		if err != nil {
-			c.close(websocket.StatusNormalClosure, "", true)
+			c.close(websocket.StatusNormalClosure, "")
 			return
+		}
+		select {
+		case <-c.done:
+			return
+		default:
 		}
 		if len(data) == 0 {
 			continue
@@ -433,7 +552,7 @@ func (c *conn) readSocket() {
 			c.mark = nil
 			if json.Unmarshal(payload, &mark) == nil && mark.ID != "" {
 				if len(mark.ID) > 64 {
-					mark.ID = mark.ID[:64]
+					mark.ID = strings.Clone(mark.ID[:64])
 				}
 				c.mark = &promptMark{id: mark.ID, at: time.Now()}
 			}
@@ -446,9 +565,7 @@ func (c *conn) readSocket() {
 			if mark != nil && time.Since(mark.at) < promptMarkTTL && !c.s.cfg.Bridge.ClaimPrompt(mark.id, c.session, string(payload)) {
 				continue
 			}
-			select {
-			case c.web <- append([]byte(nil), payload...):
-			case <-c.done:
+			if !c.queueWeb(payload) {
 				return
 			}
 		case msgResize:
@@ -486,29 +603,36 @@ func (c *conn) readSocket() {
 func (s *Server) forget(c *conn) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	delete(s.pending, c)
 	if i := slices.Index(s.conns, c); i >= 0 {
 		s.conns = slices.Delete(s.conns, i, i+1)
 	}
 }
 
-// close ends the connection once. A detaching close leaves the session; the page is told why only when the session
-// itself ended.
-func (c *conn) close(code websocket.StatusCode, reason string, detaching bool) {
+func detach(cmd *exec.Cmd, f *os.File) {
+	if cmd.Process != nil {
+		_ = cmd.Process.Signal(syscall.SIGHUP)
+	}
+	_ = f.Close()
+	go func() { _ = cmd.Wait() }()
+}
+
+// close ends only this connection. The terminal session itself stays.
+func (c *conn) close(code websocket.StatusCode, reason string) {
 	c.once.Do(func() {
-		c.mu.Lock()
-		c.detaching = c.detaching || detaching
-		c.mu.Unlock()
-		close(c.done)
 		c.s.forget(c)
-		if c.cmd.Process != nil {
-			_ = c.cmd.Process.Signal(syscall.SIGHUP)
+		close(c.done)
+		if c.cmd != nil {
+			detach(c.cmd, c.pty)
 		}
-		_ = c.pty.Close()
-		go func() { _ = c.cmd.Wait() }()
+		if c.ws == nil {
+			return
+		}
 		// The close handshake waits for the page; a page that stopped reading must not hold up whoever closed it
 		// (a new connection of the same page waits for its predecessor to be gone).
 		if reason != "" {
-			go func() { _ = c.ws.Close(code, reason) }()
+			ws := c.ws
+			go func() { _ = ws.Close(code, reason) }()
 		} else {
 			_ = c.ws.CloseNow()
 		}
@@ -518,10 +642,14 @@ func (c *conn) close(code websocket.StatusCode, reason string, detaching bool) {
 // Shutdown closes every terminal; the sessions stay.
 func (s *Server) Shutdown() {
 	s.mu.Lock()
+	s.closed = true
 	conns := append([]*conn(nil), s.conns...)
+	for c := range s.pending {
+		conns = append(conns, c)
+	}
 	s.mu.Unlock()
 	for _, c := range conns {
-		c.close(websocket.StatusGoingAway, "Server shutting down", true)
+		c.close(websocket.StatusGoingAway, "Server shutting down")
 	}
 }
 

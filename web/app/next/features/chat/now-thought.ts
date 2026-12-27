@@ -14,6 +14,7 @@ export const tailThought = (
   if (!thought) return null;
   if (steps === null) return thought;
   const said = collapse(thought);
-  const shown = steps.some((entry) => entry.t === 'think' && collapse(entry.text).startsWith(said));
+  // The runtime reports the latest summary. Check it before normalizing older steps.
+  const shown = steps.findLast((entry) => entry.t === 'think' && collapse(entry.text).startsWith(said));
   return shown ? null : thought;
 };

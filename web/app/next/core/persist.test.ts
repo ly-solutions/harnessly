@@ -8,9 +8,11 @@ import {
   idbKV,
   memoryKV,
   startPersistence,
+  type Area,
   type KV,
   type Persistence,
 } from '@/next/core/persist';
+import { resumeOf } from '@/next/core/realtime/cursors';
 import { hub } from '@/next/core/realtime/hub';
 import { batch } from '@/next/core/store';
 import { fixture, FakeRuntime, type FakeSocket } from '@/next/core/testing/fake-runtime';
@@ -18,6 +20,10 @@ import { bootFake, settle, useFakeTime } from '@/next/core/testing/setup';
 import { resetCore } from '@/next/core/testing/reset';
 import { setFetch } from '@/next/core/net/http';
 import { putMachines } from '@/next/stores/machines';
+import { conversationsStore } from '@/next/stores/conversations';
+import { stashStore } from '@/next/stores/stash';
+import { keptRead } from '@/next/stores/kept-reads';
+import { libraryView, putLibraryView, restoreLibraryView } from '@/next/stores/library-views';
 import { sendMessage, startOutbox } from '@/next/commands';
 import { MEMORY_CHATS, recentConversations, touchConversation } from '@/next/stores/cache';
 import { applyStep, ensureFeed, entryStore, feedStore, key } from '@/next/stores/conversation';
@@ -179,6 +185,139 @@ describe('F5', () => {
 });
 
 describe('what the cache writes, and when', () => {
+  it('reopens after a blocked upgrade and a version change without closing the replacement', async () => {
+    const handles: Array<{ close: ReturnType<typeof vi.fn>; onversionchange?: () => void }> = [];
+    let unblock!: () => void;
+    vi.stubGlobal('indexedDB', {
+      open: () => {
+        const handle = {
+          close: vi.fn(),
+          transaction: () => {
+            const tx = {
+              oncomplete: () => {},
+              objectStore: () => ({
+                getAllKeys: () => ({ result: ['key'] }),
+                getAll: () => ({ result: ['value'] }),
+              }),
+            };
+            queueMicrotask(() => tx.oncomplete());
+            return tx;
+          },
+        };
+        handles.push(handle);
+        const req = { result: handle, onsuccess: () => {}, onblocked: () => {} };
+        if (handles.length === 1) {
+          unblock = () => req.onsuccess();
+          queueMicrotask(() => req.onblocked());
+        } else queueMicrotask(() => req.onsuccess());
+        return req;
+      },
+    });
+    try {
+      const kv = idbKV('recover');
+      expect(await kv.all('reads')).toEqual([]);
+      expect(await kv.all('reads')).toEqual([['key', 'value']]);
+      expect(handles).toHaveLength(2);
+      unblock();
+      expect(handles[0].close).toHaveBeenCalledOnce();
+      expect(handles[1].close).not.toHaveBeenCalled();
+      handles[1].onversionchange!();
+      expect(await kv.all('reads')).toEqual([['key', 'value']]);
+      expect(handles).toHaveLength(3);
+      expect(handles[1].close).toHaveBeenCalledOnce();
+      kv.close?.();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('uses the same IndexedDB snapshot for keys and values and closes the handle', async () => {
+    let transactions = 0;
+    const close = vi.fn();
+    const db = {
+      close,
+      transaction: () => {
+        const n = ++transactions;
+        const tx = {
+          oncomplete: () => {},
+          objectStore: () => ({
+            getAllKeys: () => ({ result: [`key-${n}`] }),
+            getAll: () => ({ result: [`value-${n}`] }),
+          }),
+        };
+        queueMicrotask(() => tx.oncomplete());
+        return tx;
+      },
+    };
+    vi.stubGlobal('indexedDB', {
+      open: () => {
+        const req = { result: db, onsuccess: () => {} };
+        queueMicrotask(() => req.onsuccess());
+        return req;
+      },
+    });
+    try {
+      const kv = idbKV('test');
+      expect(await kv.all('drafts')).toEqual([['key-1', 'value-1']]);
+      expect(transactions).toBe(1);
+      kv.close?.();
+      await Promise.resolve();
+      expect(close).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it.each(['drafts', 'outbox'] as const)(
+    'does not restore a previous session after a slow %s read',
+    async (area) => {
+      await bootFake({ start: false });
+      const kv = memoryKV();
+      await kv.set('drafts', CONV, { text: 'old', attachments: [] });
+      await kv.set('reads', 'machines', [{ id: 'old' }]);
+      await kv.set('stash', CONV, [{ id: 'old', text: 'old', attachments: [], at: 1 }]);
+      await kv.set('outbox', 'old', {
+        person: 'old',
+        clientId: 'old',
+        conversationId: CONV,
+        state: 'sending',
+      });
+      let release!: () => void;
+      const blocked = new Promise<void>((resolve) => (release = resolve));
+      const delayed: KV = {
+        ...kv,
+        async all<T>(key: Area) {
+          if (key === area) await blocked;
+          return kv.all<T>(key);
+        },
+      };
+      const old = startPersistence(delayed, { person: 'old' });
+      await settle();
+      old.stop();
+      resetCore();
+      persistence = startPersistence(memoryKV(), { person: 'new' });
+      await persistence.ready;
+      release();
+      await old.ready;
+      expect(draftsStore.has(CONV)).toBe(false);
+      expect(stashStore.has(CONV)).toBe(false);
+      expect(messagesStore.size).toBe(0);
+      expect(keptRead('machines')).toBeUndefined();
+      expect(kv.dump().outbox.has('old')).toBe(true);
+    },
+  );
+
+  it('forgets stashed attachments and live library markers before restoring another user', async () => {
+    await bootFake({ start: false });
+    stashStore.set(CONV, [{ id: 'old', text: 'old', attachments: [], at: 1 }]);
+    putLibraryView('machine', { designs: ['old'], layout: null, from: 'machine' });
+    resetCore();
+    expect(stashStore.has(CONV)).toBe(false);
+    expect(libraryView('machine')).toBeNull();
+    restoreLibraryView('machine', { designs: ['new'], layout: null, from: 'store' });
+    expect(libraryView('machine')?.designs).toEqual(['new']);
+  });
+
   /** A new step of the live turn: the feed changes as it does while the agent answers. */
   const step = (n: number): ConvEvent => {
     const e = fixture<{ e: Extract<ConvEvent, { type: 'step' }> }>('ev.step').e;
@@ -199,6 +338,57 @@ describe('what the cache writes, and when', () => {
     };
     return { kv, spy, feeds, convs };
   };
+
+  it('keeps the live cursor when a delayed cached page loses to a socket snapshot', async () => {
+    const kv = memoryKV();
+    const rt = new FakeRuntime();
+    const { m } = await bootFake({ rt });
+    const old = startPersistence(kv);
+    await old.ready;
+    const release = hub.openConversation(m, CONV);
+    await settle();
+    await old.flushNow();
+    old.stop();
+    expect(kv.dump().feeds.has(CONV)).toBe(true);
+    const cached = resumeOf(m, CH);
+    rt.emit(CH, step(1));
+    await settle();
+    const live = resumeOf(m, CH);
+    expect(live).not.toEqual(cached);
+    persistence = startPersistence(kv);
+    await persistence.ready;
+    expect(resumeOf(m, CH)).toEqual(live);
+    release();
+  });
+
+  it.each(['feed', 'list'])(
+    'does not install the old cursor or messages on a different machine (%s)',
+    async (owner) => {
+      const kv = memoryKV();
+      const { m } = await bootFake();
+      const old = startPersistence(kv);
+      await old.ready;
+      const release = hub.openConversation(m, CONV);
+      await settle();
+      await old.flushNow();
+      old.stop();
+      release();
+      const page = await kv.get<Record<string, unknown>>('feeds', CONV);
+      expect(page).toBeDefined();
+      await kv.set('feeds', CONV, { ...page, messages: [{ clientId: 'old', conversationId: CONV }] });
+      const listed = conversationsStore.get(CONV)!;
+      resetCore();
+      if (owner === 'feed') ensureFeed(CONV, 'different');
+      else conversationsStore.set(CONV, { ...listed, machineId: 'different' });
+      const before = resumeOf(m, CH);
+      persistence = startPersistence(kv);
+      await persistence.ready;
+      if (owner === 'feed') expect(feedStore.get(CONV)?.machineId).toBe('different');
+      else expect(feedStore.get(CONV)).toBeUndefined();
+      expect(resumeOf(m, CH)).toEqual(before);
+      expect(messagesStore.has('old')).toBe(false);
+    },
+  );
 
   it('while the agent answers, the chat is written once in five seconds, and only that chat', async () => {
     const { spy, feeds } = watched();

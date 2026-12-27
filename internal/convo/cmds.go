@@ -120,6 +120,7 @@ func (c *conv) do(device string, cmd wire.Command, now time.Time) wire.CmdResult
 			return wire.Refused(wire.RefuseAgentWorking)
 		}
 		c.deletedAt, c.dirty = ms(now), true
+		c.cancelPendingPreparation()
 		seq := c.emitConvs(wire.ConversationRemovedEv{ID: c.rec.ID})
 		c.closePane()
 		c.forget(c.rec.Session == "" || c.d.Closer == nil)

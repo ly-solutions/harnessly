@@ -7,7 +7,15 @@ import { hub } from '@/next/core/realtime/hub';
 import { FakeRuntime } from '@/next/core/testing/fake-runtime';
 import { resetCore } from '@/next/core/testing/reset';
 import { bootFake, fakeEnv, settle, useFakeTime } from '@/next/core/testing/setup';
-import { bootNext, bootStore, ME_FIRST_SCREEN_MS, ME_RETRY_MS, pickActive, shutdownNext } from '@/next/boot';
+import {
+  bootNext,
+  flushAppState,
+  bootStore,
+  ME_FIRST_SCREEN_MS,
+  ME_RETRY_MS,
+  pickActive,
+  shutdownNext,
+} from '@/next/boot';
 import { connectionStore } from '@/next/stores/connection';
 import { convsLoadedStore } from '@/next/stores/conversations';
 import { machinesStore } from '@/next/stores/machines';
@@ -280,9 +288,197 @@ describe('whose data the page keeps', () => {
     expect(ready).toBe(true);
     expect(await booting).toEqual({ k: 'ready', machines: [rt.machineId] });
     expect(meStore.get().k).toBe('loading');
+    const socket = hub.client(rt.machineId);
+    expect(socket).toBeDefined();
     await vi.advanceTimersByTimeAsync(10_000);
     await settle();
     expect(meStore.get().k).toBe('ready');
+    expect(hub.client(rt.machineId)).toBe(socket);
+    expect(machinesStore.get(rt.machineId)?.runtime).toBe('v2');
+    expect(connectionStore.get(rt.machineId)?.k).toBe('live');
+  });
+
+  it('does not persist another account’s fleet, library or draft while the hint is unconfirmed', async () => {
+    const rt = new FakeRuntime();
+    await bootFake({ rt, start: false });
+    const old = memoryKV();
+    const next = memoryKV();
+    const original = [{ ...rt.machine, name: 'cached' }];
+    await old.set('reads', 'machines', original);
+    await old.set('drafts', CONV, { text: 'original', attachments: [] });
+    const good = localMeSource({ email: 'b@example.com' });
+    let release!: () => void;
+    const wait = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const me: MeSource = {
+      load: async () => {
+        await wait;
+        return good.load();
+      },
+      patch: good.patch,
+    };
+    const booting = bootNext(bootOpts(rt, (p) => (p === 'a@example.com' ? old : next), me, 'a@example.com'));
+    await vi.advanceTimersByTimeAsync(400);
+    await booting;
+    const { putLibraryView } = await import('@/next/stores/library-views');
+    putLibraryView(rt.machineId, { from: 'machine', designs: ['new'], layout: null });
+    setDraft(CONV, { text: 'unconfirmed', attachments: [] });
+    await vi.advanceTimersByTimeAsync(6000);
+    await flushAppState();
+    expect(await old.get('reads', 'machines')).toEqual(original);
+    expect(await old.get('drafts', CONV)).toMatchObject({ text: 'original' });
+    expect(old.dump().library.size).toBe(0);
+    expect(old.dump().convs.size).toBe(0);
+    release();
+    await vi.advanceTimersByTimeAsync(400);
+    expect(draftsStore.has(CONV)).toBe(false);
+    expect(next.dump().drafts.has(CONV)).toBe(false);
+  });
+
+  it('keeps edits through a temporary me failure and saves them when the hinted owner returns', async () => {
+    const rt = new FakeRuntime();
+    await bootFake({ rt, start: false });
+    const db = memoryKV();
+    await db.set('drafts', CONV, { text: 'saved', attachments: [] });
+    await db.set('reads', 'machines', [rt.machine]);
+    const good = localMeSource({ email: 'a@example.com' });
+    let attempts = 0;
+    const me: MeSource = {
+      load: async () => (++attempts === 1 ? { k: 'failed', code: 'network' } : good.load()),
+      patch: good.patch,
+    };
+    const booting = bootNext(bootOpts(rt, () => db, me, 'a@example.com'));
+    await vi.advanceTimersByTimeAsync(400);
+    await booting;
+    setDraft(CONV, { text: 'edited offline', attachments: [] });
+    await vi.advanceTimersByTimeAsync(350);
+    await flushAppState();
+    expect(await db.get('drafts', CONV)).toMatchObject({ text: 'saved' });
+    await vi.advanceTimersByTimeAsync(500);
+    await flushAppState();
+    expect(await db.get('drafts', CONV)).toMatchObject({ text: 'edited offline' });
+  });
+
+  it.each(['edit', 'clear'])(
+    'keeps a pre-identity draft %s on a live page without a hint',
+    async (action) => {
+      const rt = new FakeRuntime();
+      await bootFake({ rt, start: false });
+      const db = memoryKV();
+      await db.set('drafts', CONV, { text: 'stale', attachments: [] });
+      const good = localMeSource({ email: 'a@example.com' });
+      let release!: () => void;
+      const wait = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const me: MeSource = {
+        load: async () => {
+          await wait;
+          return good.load();
+        },
+        patch: good.patch,
+      };
+      const booting = bootNext(bootOpts(rt, () => db, me, null));
+      await vi.advanceTimersByTimeAsync(ME_FIRST_SCREEN_MS + 400);
+      await booting;
+      setDraft(CONV, { text: 'typed', attachments: [] });
+      await settle();
+      if (action === 'clear') draftsStore.delete(CONV);
+      await settle();
+      release();
+      await vi.advanceTimersByTimeAsync(500);
+      await flushAppState();
+      const text = action === 'clear' ? undefined : 'typed';
+      expect(draftsStore.get(CONV)?.text).toBe(text);
+      expect((await db.get<{ text: string }>('drafts', CONV))?.text).toBe(text);
+    },
+  );
+
+  it('restarts through a temporary failure and standalone 404 after replacing the hinted owner', async () => {
+    const rt = new FakeRuntime();
+    await bootFake({ rt, start: false });
+    const db = memoryKV();
+    await db.set('reads', 'machines', [rt.machine]);
+    let calls = 0;
+    setFetch(async (url, init) => {
+      if (!url.endsWith('/machines')) return rt.fetch(url, init);
+      calls++;
+      if (calls === 1) return Response.json([rt.machine]);
+      return new Response('unavailable', { status: calls === 2 ? 502 : 404 });
+    });
+    let release!: () => void;
+    const wait = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const good = localMeSource({ email: 'b@example.com' });
+    const me: MeSource = {
+      load: async () => {
+        await wait;
+        return good.load();
+      },
+      patch: good.patch,
+    };
+    const booting = bootNext(
+      bootOpts(rt, (p) => (p === 'a@example.com' ? db : memoryKV()), me, 'a@example.com'),
+    );
+    await vi.advanceTimersByTimeAsync(400);
+    await booting;
+    release();
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(calls).toBe(3);
+    expect(bootStore.get()).toEqual({ k: 'ready', machines: ['local'] });
+    expect(hub.client('local')).toBeDefined();
+  });
+
+  it('restarts the live fleet when a cached identity is replaced after the first screen', async () => {
+    const rt = new FakeRuntime();
+    await bootFake({ rt, start: false });
+    const old = memoryKV();
+    const fresh = memoryKV();
+    await old.set('reads', 'machines', [{ ...rt.machine, name: 'cached' }]);
+    const good = localMeSource({ email: 'b@example.com' });
+    let confirm!: () => void;
+    const me: MeSource = {
+      load: () => new Promise((resolve) => (confirm = () => resolve(good.load()))),
+      patch: good.patch,
+    };
+    const booting = bootNext(bootOpts(rt, (p) => (p === 'a@example.com' ? old : fresh), me, 'a@example.com'));
+    await vi.advanceTimersByTimeAsync(400);
+    await booting;
+    const before = hub.client(rt.machineId);
+    expect(before).toBeDefined();
+    confirm();
+    await vi.advanceTimersByTimeAsync(400);
+    expect(bootStore.get()).toEqual({ k: 'ready', machines: [rt.machineId] });
+    expect(hub.client(rt.machineId)).toBeDefined();
+    expect(hub.client(rt.machineId)).not.toBe(before);
+    expect(connectionStore.get(rt.machineId)?.k).toBe('live');
+  });
+
+  it('does not resume boot or start the outbox after a slow cache is closed', async () => {
+    const rt = new FakeRuntime();
+    await bootFake({ rt, start: false });
+    const kv = memoryKV();
+    let release!: () => void;
+    const hold = new Promise<void>((resolve) => (release = resolve));
+    const slow: KV = {
+      ...kv,
+      all: async (area) => {
+        await hold;
+        return kv.all(area);
+      },
+    };
+    const me = localMeSource();
+    const load = vi.spyOn(me, 'load');
+    const booting = bootNext(bootOpts(rt, () => slow, me, 'local'));
+    await shutdownNext();
+    release();
+    await vi.advanceTimersByTimeAsync(400);
+    await booting;
+    expect(load).not.toHaveBeenCalled();
+    expect(bootStore.get().k).toBe('starting');
+    expect(hub.client(rt.machineId)).toBeUndefined();
   });
 
   it('draws the machines and me the last page read before me answers, and keeps the live ones (HRN-1758)', async () => {

@@ -2,7 +2,6 @@ package events
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"sync"
 	"time"
@@ -163,14 +162,8 @@ var FleetSettle = 200 * time.Millisecond
 // may see machines of now; when it fails the stream ends, and the page's reconnect is its refetch.
 func (b *FleetBus) Serve(w http.ResponseWriter, r *http.Request, s *FleetSub, spaces func(ctx context.Context) ([]string, error)) {
 	defer b.Unsubscribe(s)
-	rc := http.NewResponseController(w)
-	_ = rc.SetWriteDeadline(time.Time{})
-	h := w.Header()
-	h.Set("Content-Type", "text/event-stream")
-	h.Set("Cache-Control", "no-cache, no-transform")
-	h.Set("X-Accel-Buffering", "no")
-	w.WriteHeader(http.StatusOK)
-	if _, err := fmt.Fprint(w, "retry: 3000\n: ok\n\n"); err != nil || rc.Flush() != nil {
+	stream := newStream(w, r.Context(), s.done)
+	if !stream.send("retry: 3000\n: ok\n\n") {
 		return
 	}
 	ping := time.NewTicker(PingEvery)
@@ -199,19 +192,16 @@ func (b *FleetBus) Serve(w http.ResponseWriter, r *http.Request, s *FleetSub, sp
 				}
 				b.watch(s, ids)
 			}
-			if _, err := fmt.Fprint(w, "event: fleet\ndata: {}\n\n"); err != nil {
+			if !stream.send("event: fleet\ndata: {}\n\n") {
 				return
 			}
 		case <-ping.C:
-			if _, err := fmt.Fprint(w, ": ping\n\n"); err != nil {
+			if !stream.send(": ping\n\n") {
 				return
 			}
 		case <-s.done:
 			return
 		case <-r.Context().Done():
-			return
-		}
-		if rc.Flush() != nil {
 			return
 		}
 	}

@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { storeSink } from '@/next/core/realtime/apply';
 import { hub } from '@/next/core/realtime/hub';
+import { resumeOf } from '@/next/core/realtime/cursors';
+import { clearPersonData } from '@/next/core/session';
+import { isStamped, noteStamp } from '@/next/stores/chat-state';
 import { fixture, fixtureNames } from '@/next/core/testing/fake-runtime';
 import { bootFake, settle, useFakeTime } from '@/next/core/testing/setup';
 import { applyMessage, convMessagesStore, messagesStore, putLocal } from '@/next/stores/messages';
@@ -8,6 +11,11 @@ import {
   backgroundStore,
   entryStore,
   feedStore,
+  fedStore,
+  paneStore,
+  picturesStore,
+  reloadStore,
+  shotsStore,
   gatesStore,
   key,
   nowStore,
@@ -50,6 +58,28 @@ async function openChat() {
 }
 
 describe('apply', () => {
+  it('drops per-chat extras and early state before an id is reused by another login', async () => {
+    const { rt } = await openChat();
+    const early = 'tab-before-list';
+    const base = conversationsStore.get(CONV)!;
+    noteStamp(early, { state: { k: 'ready', since: 1 }, epoch: rt.epoch, rev: 100 }, true);
+    expect(isStamped(early)).toBe(true);
+    shotsStore.set(CONV, []);
+    picturesStore.set(CONV, []);
+    paneStore.set(CONV, { fed: true, count: 1, items: [], links: [] });
+    fedStore.set(CONV, new Set());
+    reloadStore.set(CONV, 2);
+    clearPersonData();
+    for (const store of [shotsStore, picturesStore, paneStore, fedStore, reloadStore])
+      expect(store.has(CONV)).toBe(false);
+    expect(isStamped(early)).toBe(false);
+    const state = { k: 'idle', since: 2 } as const;
+    const record = mergeConversation(
+      { ...base, id: early, state, rev: 1 },
+      { src: SOURCE.live, epoch: rt.epoch },
+    );
+    expect(record.state).toBe(state);
+  });
   it('takes every event fixture of the contract; the same event again changes nothing', async () => {
     const { rt } = await openChat();
     const names = fixtureNames().filter((n) => n.startsWith('ev.'));
@@ -157,6 +187,8 @@ describe('a conversation belongs to the machine of its channel', () => {
     const turn = turnStore.get(key(CONV, TURN))!;
     storeSink.event(OTHER, { ch: CH, e: ev('ev.turn_finished') } as never);
     storeSink.event(OTHER, { ch: CH, e: ev('ev.queue_changed') } as never);
+    storeSink.noteCursor(OTHER, CH, { epoch: 'unrelated', seq: 7 });
+    expect(resumeOf(OTHER, CH).cursor).toBeNull();
     expect(feedStore.get(CONV)).toBe(feed);
     expect(turnStore.get(key(CONV, TURN))).toBe(turn);
     expect(nowStore.get(CONV)?.turnId).toBe(TURN);

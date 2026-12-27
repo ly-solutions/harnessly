@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
-import { act, cleanup, render } from '@testing-library/react';
+import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Feed, { type IFeedProps } from '@/next/features/chat/feed';
 import { CATCHING_UP_DELAY_MS, CATCHING_UP_EXIT_MS } from '@/next/features/chat/feed-status';
 import type { FeedItem, ModelSwitchItem } from '@/next/features/chat/types';
 import { t } from '@/next/i18n';
+import { PLACE, forgetPlaces, rememberPlace, placeOf } from './feed-place';
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => {
@@ -136,4 +137,68 @@ it('shows compaction even before the turn reaches the feed', () => {
   expect(view.getByText(t('next.compaction.live'))).toBeTruthy();
   view.rerender(<Feed {...props({ workingSince: 1 })} />);
   expect(view.getByText(t('next.now.starting'))).toBeTruthy();
+});
+
+it('requests only one older page for a missing search result and a short viewport', () => {
+  const onLoadOlder = vi.fn();
+  const reveal = { turnId: null, entryId: 'switch:0', nonce: 1 };
+  const page = props({ hasOlder: true, reveal, onLoadOlder });
+  const view = render(<Feed {...page} />);
+  expect(onLoadOlder).toHaveBeenCalledTimes(1);
+  view.rerender(<Feed {...page} items={[row(1), row(2)]} />);
+  expect(onLoadOlder).toHaveBeenCalledTimes(1);
+  view.rerender(<Feed {...page} loadingOlder />);
+  view.rerender(<Feed {...page} />);
+  expect(onLoadOlder).toHaveBeenCalledTimes(2);
+});
+
+it('centres each search once, replaces its highlight and clears the final timer', () => {
+  const onRevealed = vi.fn();
+  const show = (nonce: number) => (
+    <Feed {...props({ onRevealed, reveal: { entryId: 'switch:' + nonce, turnId: null, nonce } })} />
+  );
+  const view = render(show(1));
+  const highlighted = () => view.container.querySelectorAll('[data-reveal]');
+  expect(highlighted()[0]?.getAttribute('data-key')).toBe('switch:1');
+  view.rerender(show(1));
+  expect(onRevealed).toHaveBeenCalledTimes(1);
+  view.rerender(show(2));
+  expect(onRevealed).toHaveBeenCalledTimes(2);
+  expect(highlighted()).toHaveLength(1);
+  expect(highlighted()[0]?.getAttribute('data-key')).toBe('switch:2');
+  wait(1801);
+  expect(highlighted()).toHaveLength(0);
+});
+
+it('does not drop the same search nonce in a different chat or keep its old highlight', () => {
+  const onRevealed = vi.fn();
+  const show = (placeKey: string, search = true) => (
+    <Feed
+      {...props({
+        placeKey,
+        onRevealed,
+        reveal: search ? { turnId: null, entryId: 'switch:1', nonce: 1 } : null,
+      })}
+    />
+  );
+  const view = render(show('chat-one'));
+  view.rerender(show('chat-two'));
+  expect(onRevealed).toHaveBeenCalledTimes(2);
+  expect(view.container.querySelector('[data-reveal]')).not.toBeNull();
+  view.rerender(show('chat-three', false));
+  expect(view.container.querySelector('[data-reveal]')).toBeNull();
+});
+
+it('never saves a previous chat scroll frame under the next chat key', () => {
+  const saved = { k: PLACE.at, key: 'switch:2', offset: -20 } as const;
+  rememberPlace('reader-b', saved);
+  try {
+    const view = render(<Feed {...props({ placeKey: 'reader-a' })} />);
+    fireEvent.scroll(view.container.querySelector('.hx-feed')!);
+    view.rerender(<Feed {...props({ placeKey: 'reader-b' })} />);
+    wait(50);
+    expect(placeOf('reader-b')).toEqual(saved);
+  } finally {
+    forgetPlaces();
+  }
 });

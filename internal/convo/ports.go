@@ -376,6 +376,9 @@ type Deps struct {
 	SessionAccount func(p wire.Provider, agentSessionID, profile string)
 	// AgentSession finds a session the agent CLI kept; nil knows none, and a conversation cannot then be opened on one.
 	AgentSession func(p wire.Provider, sessionID string) (AgentSession, bool)
+	// AgentSessionForPoll may share negative lookups between stopped chats.
+	// Explicit reads and live agents always use AgentSession.
+	AgentSessionForPoll func(p wire.Provider, sessionID string) (AgentSession, bool)
 	// FolderGone tells a folder that is no more (removed, or not a folder): a conversation asked to start in one is
 	// refused{not-found} at once, and its first message stays with the person (GitHub #108). A folder that does not
 	// answer (a network disk that hangs) is refused{timeout} as soon as the check gives up, not after the command's

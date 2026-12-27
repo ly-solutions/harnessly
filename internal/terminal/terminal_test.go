@@ -330,12 +330,10 @@ func TestDetachedClientsLeaveNoReferences(t *testing.T) {
 	first := &conn{clientID: "first"}
 	active := &conn{clientID: "active", web: make(chan []byte, 1)}
 	active.web <- []byte("pending")
-	// The two connections makeRoom closes here have no actual transport.
-	old.once.Do(func() {})
-	first.once.Do(func() {})
+	// Inspect the compaction before the caller reuses the vacated slot.
 	backing := []*conn{first, active, old}
 	s.conns = backing
-	if !s.makeRoom("page") || len(s.conns) != 2 || backing[2] != nil {
+	if drop := s.makeRoomLocked("page"); len(drop) != 1 || drop[0] != old || len(s.conns) != 2 || backing[2] != nil {
 		t.Fatal("replaced connection retained in the tail")
 	}
 	next := &conn{clientID: "page"}
@@ -344,7 +342,7 @@ func TestDetachedClientsLeaveNoReferences(t *testing.T) {
 	if len(s.conns) != 3 || s.conns[2] != next {
 		t.Fatal("late close removed the replacement")
 	}
-	if !s.makeRoom("") || backing[0] != nil || len(s.conns) != 2 || s.conns[0] != active || s.conns[1] != next {
+	if drop := s.makeRoomLocked(""); len(drop) != 1 || drop[0] != first || backing[0] != nil || len(s.conns) != 2 || s.conns[0] != active || s.conns[1] != next {
 		t.Fatal("eviction retained the oldest client or reordered survivors")
 	}
 	s.forget(next)

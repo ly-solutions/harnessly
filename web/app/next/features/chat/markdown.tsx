@@ -2,7 +2,7 @@
 // with a copy button, tables, and references turned into chips in place. Raw HTML is never rendered; a ```mermaid fence is
 // drawn as a diagram and an ```html fence is shown in a sandboxed frame (html-doc.ts).
 import type { Parent, PhrasingContent, Root, RootContent, Text } from 'mdast';
-import { useContext, useState, type ReactElement, type ReactNode } from 'react';
+import { useContext, useEffect, useState, type ReactElement, type ReactNode } from 'react';
 import renderTree, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import HtmlBlock from '@/next/features/chat/html-block';
@@ -74,12 +74,14 @@ const CodeBlock = ({ lang, text }: { lang: string; text: string }) => {
   const lines = text.replace(/\n$/, '').split('\n');
   const long = lines.length > CODE_FOLD_LINES;
   const [open, setOpen] = useState(!long);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState(0);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(0), 1600);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
   const copy = () => {
-    void writeClipboard(text).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1600);
-    });
+    void writeClipboard(text).then(() => setCopied((count) => count + 1));
   };
   const shown = open ? lines : lines.slice(0, CODE_FOLD_LINES);
   const word = copied ? t('next.code.copied') : t('next.code.copy');
@@ -91,7 +93,7 @@ const CodeBlock = ({ lang, text }: { lang: string; text: string }) => {
         <button
           type="button"
           className="hx-code__copy hx-tipped"
-          data-copied={copied || undefined}
+          data-copied={copied > 0 || undefined}
           aria-label={word}
           onClick={copy}
         >
@@ -251,6 +253,14 @@ const CHAR_BUDGET = 4_000_000;
 let retainedChars = 0;
 const parsed = new Map<string, ReactElement>();
 
+const parse = (md: string, paths: boolean) =>
+  renderTree({
+    children: md,
+    remarkPlugins: GFM_HINT.test(md) ? WITH_GFM : PLAIN,
+    components: paths ? withPaths : components,
+    skipHtml: true,
+  });
+
 const render = (md: string, paths: boolean): ReactElement => {
   const keyOf = paths ? `paths:${md}` : `text:${md}`;
   const kept = parsed.get(keyOf);
@@ -259,12 +269,7 @@ const render = (md: string, paths: boolean): ReactElement => {
     parsed.set(keyOf, kept);
     return kept;
   }
-  const tree = renderTree({
-    children: md,
-    remarkPlugins: GFM_HINT.test(md) ? WITH_GFM : PLAIN,
-    components: paths ? withPaths : components,
-    skipHtml: true,
-  });
+  const tree = parse(md, paths);
   if (keyOf.length > CHAR_BUDGET) return tree;
   while (parsed.size >= KEPT || retainedChars + keyOf.length > CHAR_BUDGET) {
     const oldest = parsed.keys().next().value;
@@ -306,6 +311,7 @@ const guideComponents = (guide: IGuideLinks): Components =>
   }) as Components;
 
 interface IMarkdownProps {
+  streaming?: boolean;
   md: string;
   /** Paths in inline code open as files (another agent's report). */
   paths?: boolean;
@@ -313,7 +319,13 @@ interface IMarkdownProps {
   guide?: IGuideLinks;
 }
 
-const Markdown = ({ md, paths = false, guide }: IMarkdownProps) => {
+const manyParagraphs = (text: string) => {
+  const separators = /\n{2,}/g;
+  for (let count = 0; count < 32; count++) if (!separators.test(text)) return false;
+  return true;
+};
+
+const Markdown = ({ md, paths = false, guide, streaming = false }: IMarkdownProps) => {
   if (guide)
     return (
       <div className="hx-md">
@@ -325,10 +337,11 @@ const Markdown = ({ md, paths = false, guide }: IMarkdownProps) => {
         })}
       </div>
     );
-  const tree = render(md, paths);
+  // Intermediate versions belong to this mounted row, not the shared history cache.
+  const tree = streaming ? parse(md, paths) : render(md, paths);
   // An ```html card names its mockup by the answer's first line when the page has no heading.
   return (
-    <div className="hx-md" data-long={md.length > 2000 && md.split(/\n{2,}/).length > 32 ? true : undefined}>
+    <div className="hx-md" data-long={md.length > 2000 && manyParagraphs(md) ? true : undefined}>
       {md.includes('```html') ? <AnswerText value={md}>{tree}</AnswerText> : tree}
     </div>
   );

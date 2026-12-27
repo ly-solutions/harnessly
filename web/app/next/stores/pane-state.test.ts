@@ -109,6 +109,15 @@ describe('saved panes', () => {
 });
 
 describe('updating a chat', () => {
+  it('does not reassign the previous machine’s files with the first edit', () => {
+    chatPanes.update('chat', 'old', (p) => ({ ...p, open: true, tabs: [FILES, SHELL], active: FILES.id }));
+    expect(chatPaneOf('chat', 'new')).toBe(EMPTY_PANE);
+    expect(chatPaneOf('chat', 'old').tabs).toHaveLength(2);
+    chatPanes.update('chat', 'new', (p) => ({ ...p, width: 480 }));
+    expect(chatPaneOf('chat', 'new')).toMatchObject({ width: 480, tabs: [], active: '', open: false });
+    expect(chatPaneOf('chat', 'old')).toBe(EMPTY_PANE);
+  });
+
   it('touches only that chat and makes it the most recent', () => {
     const start: TKept = new Map([['c1', kept('m1', 1, { open: true, tabs: [FILES], active: 'p2' })]]);
     const next = updateKept(

@@ -18,6 +18,8 @@ import {
 } from '@/next/stores/conversation';
 import { conversationsStore, convsCachedStore, convsLoadedStore } from '@/next/stores/conversations';
 import { draftsStore } from '@/next/stores/drafts';
+import { stashStore } from '@/next/stores/stash';
+import { resetLibraryViews } from '@/next/stores/library-views';
 import { draftBaseStore } from '@/next/stores/draft-sync';
 import {
   activeMachineStore,
@@ -67,6 +69,7 @@ export function clearPersonData(): void {
       convMessagesStore,
       opsStore,
       draftsStore,
+      stashStore,
       mentionsStore,
       automationIntents,
       draftBaseStore,
@@ -85,6 +88,7 @@ export function clearPersonData(): void {
     resetCache();
     resetProfileSidebar();
     resetCentral();
+    resetLibraryViews();
     forgetReads();
   });
   // Forgetting cached reads can dirty stores too. Deliver the entire reset

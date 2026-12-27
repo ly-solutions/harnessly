@@ -5,8 +5,16 @@ import { adoptParkedMessages } from '@/next/commands/messages';
 import { startCentralBeat, type CentralBeat } from '@/next/bindings/central-beat';
 import { batch } from '@/next/core/store';
 import { pageClock } from '@/next/core/clock';
-import { applyConvSnapshot, feedStore, importCentralFeed, useReloads } from '@/next/stores/conversation';
+import {
+  applyConvSnapshot,
+  feedStore,
+  importCentralFeed,
+  reloadStore,
+  useReloads,
+} from '@/next/stores/conversation';
 import { forgetResume } from '@/next/core/realtime/cursors';
+import { hasLiveFeed, ownsCentralPage } from '@/next/core/realtime/central-first';
+import { readGeneration } from '@/next/stores/kept-reads';
 import {
   isMachineOff,
   keepsHistory,
@@ -78,10 +86,18 @@ export function useCentralFeed(machine: MachineId, conv: ConvId): boolean {
   // «Перезагрузить чат» dropped the feed: the copy is read again.
   const reloads = useReloads(conv);
   useEffect(() => {
-    if (!kept || !keepsHistory(machine)) return;
-    let live = true;
-    void loadCentralChat(conv).then((res) => {
-      if (!live || !('ok' in res) || res.value.machineId !== machine) return;
+    if (!kept || !keepsHistory(machine) || (!off && hasLiveFeed(machine, conv))) return;
+    const generation = readGeneration();
+    const reader = new AbortController();
+    void loadCentralChat(conv, undefined, undefined, reader.signal).then((res) => {
+      if (
+        reader.signal.aborted ||
+        !('ok' in res) ||
+        generation !== readGeneration() ||
+        (reloadStore.get(conv) ?? 0) !== reloads ||
+        !ownsCentralPage(machine, conv, res.value)
+      )
+        return;
       const { turns, entries, beforeTurnId } = res.value;
       batch(() => {
         // A machine that is off: the copy is the chat, stopped, with nothing queued on the machine.
@@ -116,12 +132,10 @@ export function useCentralFeed(machine: MachineId, conv: ConvId): boolean {
           void adoptParkedMessages(machine, conv);
           return;
         }
-        importCentralFeed(conv, machine, { turns, entries, beforeTurnId });
+        importCentralFeed(conv, machine, res.value);
       });
     });
-    return () => {
-      live = false;
-    };
+    return () => reader.abort();
   }, [kept, off, machine, conv, reloads]);
   return off;
 }

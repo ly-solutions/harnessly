@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { FIRST_LINK_GRACE_MS, resetLinkGrace, shownConnection } from '@/next/core/realtime/grace';
+import {
+  FIRST_LINK_GRACE_MS,
+  forgetLinkGrace,
+  resetLinkGrace,
+  shownConnection,
+} from '@/next/core/realtime/grace';
 import type { Connection, MachineId } from '@/next/protocol/v2';
 
 const M = 'm-grace' as MachineId;
@@ -22,6 +27,17 @@ afterEach(() => {
 });
 
 describe('the first connection after a load', () => {
+  it('does not publish the old offline timer or reuse a previous live state on re-enrolment', () => {
+    feed(offline());
+    forgetLinkGrace(M);
+    vi.advanceTimersByTime(FIRST_LINK_GRACE_MS + 1);
+    expect(shown).toEqual([{ k: 'connecting', attempt: 1 }]);
+    feed({ k: 'live', since: 1 });
+    forgetLinkGrace(M);
+    feed(offline());
+    expect(shown.at(-1)?.k).toBe('connecting');
+  });
+
   it('does not claim a lost machine in its first seconds, and says so when the grace is over', () => {
     feed({ k: 'connecting', attempt: 1 });
     feed(offline('machine-unreachable'));

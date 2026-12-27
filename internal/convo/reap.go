@@ -423,7 +423,7 @@ func (r *Runtime) Reap() []string {
 	seen := map[string]bool{}
 	for _, a := range r.all() {
 		last := a.last.Load()
-		if last == nil || last.deleted {
+		if last == nil || last.deleted || last.rec.State.K == wire.StateStopped {
 			continue
 		}
 		id := last.rec.ID
@@ -519,7 +519,6 @@ func (r *Runtime) reapOne(id string, after, floor time.Duration) bool {
 
 // reaper sweeps every ReapEvery until the runtime stops.
 func (r *Runtime) reaper() {
-	defer r.wg.Done()
 	var looked time.Time
 	for {
 		select {
@@ -527,8 +526,8 @@ func (r *Runtime) reaper() {
 			return
 		case <-r.d.Clock.After(timescale.Real(ReapEvery)):
 			r.Reap()
-			r.Unload()
 			looked = r.historyLook(looked)
+			r.Unload()
 		}
 	}
 }

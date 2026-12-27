@@ -13,7 +13,7 @@ export const STORED_TURNS = 6;
 
 /** Most recent first. */
 let recent: ConvId[] = [];
-const held = new Map<ConvId, number>();
+const held = new Map<ConvId, { count: number }>();
 const listeners = new Set<() => void>();
 
 export function touchConversation(conv: ConvId): void {
@@ -25,15 +25,17 @@ export function touchConversation(conv: ConvId): void {
 
 /** Keeps a conversation in the cache while the returned release is not called. */
 export function holdConversation(conv: ConvId): () => void {
-  held.set(conv, (held.get(conv) ?? 0) + 1);
+  const hold = held.get(conv) ?? { count: 0 };
+  held.set(conv, hold);
+  hold.count += 1;
   touchConversation(conv);
   let done = false;
   return () => {
-    if (done) return;
+    // An old component can unmount after a new session opened the same id.
+    if (done || held.get(conv) !== hold) return;
     done = true;
-    const n = (held.get(conv) ?? 1) - 1;
-    if (n > 0) held.set(conv, n);
-    else held.delete(conv);
+    hold.count -= 1;
+    if (hold.count === 0) held.delete(conv);
     evict();
   };
 }

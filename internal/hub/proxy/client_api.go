@@ -319,6 +319,7 @@ func (s *Service) DesktopChatFeed(ctx context.Context, userID string) (hubproto.
 	if err != nil {
 		return out, err
 	}
+	var completed []desktopTurn
 	for _, chat := range chats {
 		if !chat.working() && chat.Attention == "" {
 			continue
@@ -335,16 +336,12 @@ func (s *Service) DesktopChatFeed(ctx context.Context, userID string) (hubproto.
 				state = "completed"
 			}
 		}
-		var result *hubproto.DesktopResult
 		if state == "completed" && chat.lastTurnID != "" {
-			result, err = s.desktopChatResult(ctx, userID, chat.MachineID, chat.ID, chat.lastTurnID)
-			if err != nil {
-				return out, err
-			}
+			completed = append(completed, desktopTurn{index: len(out.Chats), turn: chat.lastTurnID})
 		}
 		out.Chats = append(out.Chats, hubproto.DesktopChat{
 			ConversationID: chat.ID, MachineID: chat.MachineID, Title: clipDesktopTitle(chat.Title), State: state,
-			Provider: clipDesktopTitle(chat.Provider), Model: clipDesktopTitle(chat.Model), Result: result,
+			Provider: clipDesktopTitle(chat.Provider), Model: clipDesktopTitle(chat.Model),
 			QuestionID: desktopGateID(chat.questionID, "q:"), PermissionID: desktopGateID(chat.permissionID, "p:"),
 			StartedAt: chat.stateSince, UpdatedAt: max(chat.ActivityAt, chat.stateSince, chat.completedAt), CompletedAt: chat.completedAt,
 			Unread: chat.Unread, Online: chat.Online,
@@ -352,6 +349,9 @@ func (s *Service) DesktopChatFeed(ctx context.Context, userID string) (hubproto.
 		if len(out.Chats) == 64 {
 			break
 		}
+	}
+	if err := fillDesktopResults(ctx, s.db, userID, out.Chats, completed); err != nil {
+		return out, err
 	}
 	out.Limits = s.desktopLimits(ctx, userID, machineIDs(machines))
 	s.fillDesktopGates(ctx, userID, out.Chats)

@@ -1,8 +1,8 @@
 package events
 
 import (
+	"container/list"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"sort"
 	"sync"
@@ -144,6 +144,14 @@ const OrgBuffer = 64
 // OrgRing is how many events per organization are kept for Last-Event-ID.
 const OrgRing = 500
 
+// Keep short reconnects cheap without retaining a history for every
+// organization the process has ever served. The budget counts JSON bytes,
+// separately from the fixed limits on organizations and events per ring.
+const (
+	maxReplayOrgs = 256
+	maxReplayJSON = 16 << 20
+)
+
 func (s *OrgSub) close() { s.once.Do(func() { close(s.done) }) }
 
 func (s *OrgSub) markLost() {
@@ -162,17 +170,38 @@ func (s *OrgSub) Filter() Filter { return s.filter }
 
 type orgRing struct {
 	events []OrgEvent
+	first  int // oldest slot, overwritten in place once full
+	bytes  int
+	recent *list.Element
 	// floor is the id of the newest event that fell out of the ring (or the id the bus started from): a client that
 	// has seen less than floor has missed something that is gone.
 	floor int64
+}
+
+// push returns the change in retained payload bytes. The hot path writes
+// one slot under the shared bus lock, even after the ring has wrapped.
+func (r *orgRing) push(e OrgEvent) int {
+	delta := len(e.Data)
+	if len(r.events) < OrgRing {
+		r.events = append(r.events, e)
+	} else {
+		old := &r.events[r.first]
+		r.floor = old.ID
+		delta -= len(old.Data)
+		*old = e
+		r.first = (r.first + 1) % OrgRing
+	}
+	r.bytes += delta
+	return delta
 }
 
 // MemoryBus keeps everything in the process.
 type MemoryBus struct {
 	mu     sync.Mutex
 	next   int64
-	start  int64
 	rings  map[string]*orgRing
+	recent list.List // most recently published organization first
+	bytes  int
 	subs   map[string]map[*OrgSub]struct{}
 	closed bool
 	// out, when set, gets what this process published, for the other replicas (Relay).
@@ -185,7 +214,7 @@ func NewMemoryBus(now func() time.Time) *MemoryBus {
 		now = time.Now
 	}
 	start := now().UnixMilli() * 1000
-	return &MemoryBus{next: start, start: start, rings: map[string]*orgRing{}, subs: map[string]map[*OrgSub]struct{}{}}
+	return &MemoryBus{next: start, rings: map[string]*orgRing{}, subs: map[string]map[*OrgSub]struct{}{}}
 }
 
 var _ OrgBus = (*MemoryBus)(nil)
@@ -229,16 +258,7 @@ func (b *MemoryBus) publish(orgID, kind string, raw json.RawMessage, aud Audienc
 	}
 	b.next++
 	e := OrgEvent{ID: b.next, Kind: kind, Data: raw, Aud: aud}
-	r := b.rings[orgID]
-	if r == nil {
-		r = &orgRing{floor: b.start}
-		b.rings[orgID] = r
-	}
-	r.events = append(r.events, e)
-	if len(r.events) > OrgRing {
-		r.floor = r.events[0].ID
-		r.events = append(r.events[:0], r.events[len(r.events)-OrgRing:]...)
-	}
+	b.remember(orgID, e)
 	for s := range b.subs[orgID] {
 		if !s.filter.Sees(e) {
 			continue
@@ -252,6 +272,32 @@ func (b *MemoryBus) publish(orgID, kind string, raw json.RawMessage, aud Audienc
 	return b.out
 }
 
+// Eviction affects replay only. Live delivery and the audience check are
+// independent, and a cursor preceding a recreated ring must force a refetch.
+func (b *MemoryBus) remember(orgID string, e OrgEvent) {
+	r := b.rings[orgID]
+	if r == nil {
+		r = &orgRing{floor: e.ID - 1, recent: b.recent.PushFront(orgID)}
+		b.rings[orgID] = r
+	} else {
+		b.recent.MoveToFront(r.recent)
+	}
+	b.bytes += r.push(e)
+	if r.bytes > maxReplayJSON {
+		b.forgetRing(orgID)
+	}
+	for len(b.rings) > maxReplayOrgs || b.bytes > maxReplayJSON {
+		b.forgetRing(b.recent.Back().Value.(string))
+	}
+}
+
+func (b *MemoryBus) forgetRing(orgID string) {
+	r := b.rings[orgID]
+	b.bytes -= r.bytes
+	b.recent.Remove(r.recent)
+	delete(b.rings, orgID)
+}
+
 // Subscribe implements OrgBus. It is nil once the bus is closed.
 func (b *MemoryBus) Subscribe(orgID string, f Filter, lastID *int64) *OrgSub {
 	b.mu.Lock()
@@ -262,25 +308,18 @@ func (b *MemoryBus) Subscribe(orgID string, f Filter, lastID *int64) *OrgSub {
 	s := &OrgSub{orgID: orgID, filter: f, ch: make(chan OrgEvent, OrgBuffer), wake: make(chan struct{}, 1), done: make(chan struct{})}
 	if lastID != nil {
 		r := b.rings[orgID]
-		floor := b.start
-		if r != nil {
-			floor = r.floor
-		}
-		switch {
-		case *lastID < floor || *lastID > b.next:
-			// Events the ring has let go, or ids of another run of the hub.
-			s.lost.Store(true)
-			s.wake <- struct{}{}
-		case r != nil:
-			for _, e := range r.events {
+		if r == nil || *lastID < r.floor || *lastID > b.next {
+			s.markLost()
+		} else {
+			for i := range r.events {
+				e := r.events[(r.first+i)%len(r.events)]
 				if e.ID <= *lastID || !f.Sees(e) {
 					continue
 				}
 				select {
 				case s.ch <- e:
 				default:
-					s.lost.Store(true)
-					s.wake <- struct{}{}
+					s.markLost()
 				}
 				if s.lost.Load() {
 					break
@@ -362,6 +401,9 @@ func (b *MemoryBus) Close() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.closed = true
+	clear(b.rings)
+	b.recent.Init()
+	b.bytes = 0
 	for id, set := range b.subs {
 		for s := range set {
 			s.close()
@@ -377,14 +419,8 @@ var HeartbeatEvery = 25 * time.Second
 // the subscription on the way out.
 func ServeOrg(w http.ResponseWriter, r *http.Request, bus OrgBus, s *OrgSub) {
 	defer bus.Unsubscribe(s)
-	rc := http.NewResponseController(w)
-	_ = rc.SetWriteDeadline(time.Time{})
-	h := w.Header()
-	h.Set("Content-Type", "text/event-stream")
-	h.Set("Cache-Control", "no-cache, no-transform")
-	h.Set("X-Accel-Buffering", "no")
-	w.WriteHeader(http.StatusOK)
-	if _, err := fmt.Fprint(w, "retry: 3000\n: ok\n\n"); err != nil || rc.Flush() != nil {
+	stream := newStream(w, r.Context(), s.done)
+	if !stream.send("retry: 3000\n: ok\n\n") {
 		return
 	}
 	beat := time.NewTicker(HeartbeatEvery)
@@ -392,27 +428,24 @@ func ServeOrg(w http.ResponseWriter, r *http.Request, bus OrgBus, s *OrgSub) {
 	for {
 		// A stream that dropped events says so before it goes on: the page refetches what it shows.
 		if s.lost.Swap(false) {
-			if _, err := fmt.Fprint(w, "event: resync\ndata: {}\n\n"); err != nil || rc.Flush() != nil {
+			if !stream.send("event: resync\ndata: {}\n\n") {
 				return
 			}
 		}
 		select {
 		case e := <-s.ch:
-			if _, err := fmt.Fprintf(w, "id: %d\nevent: %s\ndata: %s\n\n", e.ID, e.Kind, e.Data); err != nil {
+			if !stream.send("id: %d\nevent: %s\ndata: %s\n\n", e.ID, e.Kind, e.Data) {
 				return
 			}
 		case <-s.wake:
 			continue
 		case <-beat.C:
-			if _, err := fmt.Fprint(w, ": heartbeat\n\n"); err != nil {
+			if !stream.send(": heartbeat\n\n") {
 				return
 			}
 		case <-s.done:
 			return
 		case <-r.Context().Done():
-			return
-		}
-		if rc.Flush() != nil {
 			return
 		}
 	}
