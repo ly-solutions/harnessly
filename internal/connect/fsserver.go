@@ -61,7 +61,7 @@ func (s *Server) FS(ctx context.Context, device string, req *FSReq) *FSResp {
 // device, fs} answered by {t:"fsr", sid, fsr}.
 func (s *Server) ServeFS(w http.ResponseWriter, r *http.Request) {
 	s.init()
-	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true, CompressionMode: websocket.CompressionDisabled})
+	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{CompressionMode: websocket.CompressionDisabled})
 	if err != nil {
 		return
 	}
