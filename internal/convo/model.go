@@ -1,6 +1,7 @@
 package convo
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"regexp"
@@ -10,6 +11,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/agents"
 	"github.com/ly-solutions/harnessly/internal/agentstate"
 	"github.com/ly-solutions/harnessly/internal/screen"
+	"github.com/ly-solutions/harnessly/internal/transfer"
 	"github.com/ly-solutions/harnessly/internal/typist"
 	"github.com/ly-solutions/harnessly/internal/wire"
 )
@@ -37,8 +39,22 @@ func (c *conv) model(m wire.ModelCmd, finish func(wire.CmdResult), now time.Time
 		finish(wire.Refused(wire.RefuseNotFound))
 		return
 	}
-	if c.switchTo != nil {
-		finish(wire.Refused(wire.RefuseConflict))
+	if c.transferring() {
+		// A model of the agent the chat has, asked while the chat is on its way to another one: the way is called off, as
+		// long as that agent is still the chat's.
+		if c.mv.Phase == transfer.Starting {
+			finish(wire.Refused(wire.RefuseConflict))
+			return
+		}
+		if code := c.modelFits(m); code != "" || !modelIDRe.MatchString(m.Model) && !agents.IsProfileModelID(m.Model) {
+			finish(wire.Refused(cmp.Or(code, wire.RefuseBadRequest)))
+			return
+		}
+		if c.modelDiff(m).any() {
+			c.queueModel(m, now, false)
+		}
+		c.transferEvent(transfer.AskCurrent, nil, now)
+		finish(c.recResult(now))
 		return
 	}
 	if c.rec.Provider != wire.ProviderClaude && c.rec.Provider != wire.ProviderCodex && !c.configurable() ||
@@ -166,13 +182,13 @@ const pendingRetries = 12
 // queue, so a change asked during a turn is applied before the next queued message — and, for an agent that was not
 // started, right after its launch and before its first message.
 func (c *conv) applyPending(now time.Time) bool {
+	if c.mv != nil {
+		c.driveTransfer(now)
+		return true
+	}
 	p := c.rec.PendingModel
 	if p == nil || c.deletedAt != 0 {
 		return false
-	}
-	if c.switchTo != nil {
-		c.applySwitch(c.switchTo, now)
-		return true
 	}
 	if c.switching {
 		return true
@@ -474,11 +490,7 @@ func (c *conv) applied(to *wire.Model, now time.Time) {
 		c.rec.PendingModel = nil
 		c.pendingTries, c.pendingAt = 0, time.Time{}
 	}
-	sw := wire.ModelSwitch{At: ms(now), From: from, To: *to}
-	if c.switchTo != nil {
-		sw.ToProvider = c.switchTo.Provider
-	}
-	c.logSwitch(sw)
+	c.logSwitch(wire.ModelSwitch{At: ms(now), From: from, To: *to})
 }
 
 // logSwitch adds a change, applied or refused, to the log the feed draws, keeping the last ModelLogMax.

@@ -3,10 +3,12 @@ package delegation
 import (
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/convo"
+	"github.com/ly-solutions/harnessly/internal/handoff"
 	"github.com/ly-solutions/harnessly/internal/peers"
 	"github.com/ly-solutions/harnessly/internal/terminalfailure"
 	"github.com/ly-solutions/harnessly/internal/wire"
@@ -20,8 +22,11 @@ const (
 	ReadMax     = 200
 	// AnswerMax is the longest answer a wait or a wake-up carries; read_conversation gives the rest.
 	AnswerMax = 6000
+	// PageMax is the longest page of a read, in bytes: what the agents' CLIs take whole from one call. Codex cuts the
+	// middle out of an answer over 10 000 tokens, which it counts as four bytes each.
+	PageMax = 36_000
 	// textMax and toolOutputMax bound one message and one failed tool's output in a read.
-	textMax       = 4000
+	textMax       = 12_000
 	toolOutputMax = 600
 )
 
@@ -97,17 +102,75 @@ func transcript(c wire.Conversation, snap wire.ConvSnapshot, limit int) string {
 			b.WriteString("\n" + line + "\n")
 		}
 	}
+	b.WriteString(queuedIn(snap))
+	if len(snap.Entries) > 0 {
+		fmt.Fprintf(&b, "\nnext: %s (pass it as since to read only what comes after)\n", snap.Entries[len(snap.Entries)-1].ID)
+	}
+	return b.String()
+}
+
+// queuedIn is the messages that wait in the chat's line, a line each.
+func queuedIn(snap wire.ConvSnapshot) string {
 	queued := map[string]bool{}
 	for _, id := range snap.Queue.Items {
 		queued[id] = true
 	}
+	var b strings.Builder
 	for _, m := range snap.Messages {
 		if queued[m.ClientID] {
 			b.WriteString("\n[queued] " + clip(person(m.Text), 300) + "\n")
 		}
 	}
-	if len(snap.Entries) > 0 {
-		fmt.Fprintf(&b, "\nnext: %s (pass it as since to read only what comes after)\n", snap.Entries[len(snap.Entries)-1].ID)
+	return b.String()
+}
+
+// page is a part of a chat of this machine: its entries, oldest first, more when there are others before them.
+type page struct {
+	entries []wire.Entry
+	more    bool
+	// since is the entry the reader has already: nothing up to it is given.
+	since  string
+	queued string
+}
+
+// text is the page as lines, no longer than PageMax: what does not fit is left to the page before it. It ends with
+// where to read on from, back to the start of the chat and forward to what is not written yet.
+func (p page) text(c wire.Conversation) string {
+	entries, more, met := p.entries, p.more, false
+	if i := slices.IndexFunc(entries, func(e wire.Entry) bool { return p.since != "" && e.ID == p.since }); i >= 0 {
+		entries, more, met = entries[i+1:], false, true
+	}
+	var lines []string
+	size, from := 0, len(entries)
+	for ; from > 0; from-- {
+		line := entryLine(entries[from-1])
+		if line == "" {
+			continue
+		}
+		if size += len(line) + 2; size > PageMax && len(lines) > 0 {
+			more = true
+			break
+		}
+		lines = append(lines, "\n"+line+"\n")
+	}
+	slices.Reverse(lines)
+	var b strings.Builder
+	b.WriteString(Head(c) + "\n" + strings.Join(lines, "") + p.queued + "\n")
+	switch {
+	case more:
+		fmt.Fprintf(&b, "older: %s (there is more before this; pass it as before to read it)\n", entries[from].ID)
+	case met:
+		fmt.Fprintf(&b, "(this is everything after %s)\n", p.since)
+	case p.since != "":
+		fmt.Fprintf(&b, "(this is the start of the chat: it has no entry %s)\n", p.since)
+	default:
+		b.WriteString("(this is the start of the chat)\n")
+	}
+	switch {
+	case len(entries) > 0:
+		fmt.Fprintf(&b, "next: %s (pass it as since to read only what comes after)\n", entries[len(entries)-1].ID)
+	case met:
+		fmt.Fprintf(&b, "next: %s (pass it as since to read only what comes after)\n", p.since)
 	}
 	return b.String()
 }
@@ -120,6 +183,10 @@ func Transcript(c wire.Conversation, snap wire.ConvSnapshot, limit int) string {
 func entryLine(e wire.Entry) string {
 	switch e.T {
 	case wire.EntryUser:
+		if handoff.IsTakeover(e.Text) {
+			// Its instructions are for the agent that took the chat over, not for whoever reads it.
+			return "[the chat went to another agent here]"
+		}
 		return person(e.Text)
 	case wire.EntrySay:
 		return "[agent] " + clip(e.MD, textMax)

@@ -13,6 +13,12 @@ let generation = 0;
 
 /** Reject a late result of a request made before an account switch. */
 export const readGeneration = () => generation;
+
+/** Stop outstanding requests synchronously. A closing page still needs the
+ * stores for its final IndexedDB write, so their reset can come later. */
+export function retireRequests(): void {
+  generation++;
+}
 export const onReadsForgotten = (listener: () => void) => {
   forgottenListeners.add(listener);
   return () => forgottenListeners.delete(listener);
@@ -55,7 +61,7 @@ export function onReadsRestored(l: () => void): () => void {
 
 /** Another person (or nobody) from here: nothing of the previous one stays in memory. */
 export function forgetReads(): void {
-  generation++;
+  retireRequests();
   kept.clear();
   for (const listener of [...forgottenListeners]) listener();
 }

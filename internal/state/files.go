@@ -29,7 +29,11 @@ func readJSON(file string) (v any, ok bool) {
 	if err != nil {
 		return nil, false
 	}
-	v, err = jsvalue.Parse(raw)
+	return parseJSON(file, raw)
+}
+
+func parseJSON(file string, raw []byte) (any, bool) {
+	v, err := jsvalue.Parse(raw)
 	if err != nil {
 		backup(file)
 		return nil, false
@@ -52,6 +56,10 @@ func backup(file string) {
 // writeAtomic writes data as JSON.stringify(data, null, 2) with no newline, mode 0600, through a temp file of its own
 // so two writers never share one.
 func writeAtomic(file string, data *jsvalue.Object) error {
+	return writeAtomicBytes(file, jsvalue.Stringify(data, "  "))
+}
+
+func writeAtomicBytes(file string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(file), 0o777); err != nil {
 		return err
 	}
@@ -60,7 +68,7 @@ func writeAtomic(file string, data *jsvalue.Object) error {
 	if err != nil {
 		return err
 	}
-	_, werr := f.Write(jsvalue.Stringify(data, "  "))
+	_, werr := f.Write(data)
 	cerr := f.Close()
 	if err := errors.Join(werr, cerr); err != nil {
 		_ = os.Remove(tmp)
@@ -96,6 +104,7 @@ func (s *Store) writeLayoutLocal(wsID string, data *jsvalue.Object) error {
 	if err := writeAtomic(s.layoutFile(wsID), data); err != nil {
 		return err
 	}
+	s.clearLayoutCache(wsID)
 	s.announceLayout(wsID, data)
 	return nil
 }
@@ -115,8 +124,9 @@ func (s *Store) announceLayout(wsID string, data *jsvalue.Object) {
 // written, committed or announced. When the cluster owns the state the change is committed there first and its answer
 // is what is written; when it cannot be committed the file is marked dirty for the cluster to take later.
 func (s *Store) writeLayout(wsID string, data *jsvalue.Object) error {
+	key := layoutKey(data)
 	s.cacheMu.Lock()
-	same := s.layoutCache[wsID] == layoutKey(data)
+	same := s.layoutCache[wsID] == key
 	s.cacheMu.Unlock()
 	if same {
 		return nil
@@ -124,6 +134,7 @@ func (s *Store) writeLayout(wsID string, data *jsvalue.Object) error {
 	if s.owned() {
 		if content, ok := s.commit(layoutName(wsID), base(data), data); ok {
 			data.Replace(content)
+			key = layoutKey(data)
 		} else {
 			data.Set("stateDirty", true)
 		}
@@ -132,7 +143,7 @@ func (s *Store) writeLayout(wsID string, data *jsvalue.Object) error {
 		return err
 	}
 	s.cacheMu.Lock()
-	s.layoutCache[wsID] = layoutKey(data)
+	s.layoutCache[wsID] = key
 	s.cacheMu.Unlock()
 	return nil
 }
@@ -147,6 +158,7 @@ func base(data *jsvalue.Object) any {
 func (s *Store) clearLayoutCache(wsID string) {
 	s.cacheMu.Lock()
 	delete(s.layoutCache, wsID)
+	s.takeBatchLayout(wsID)
 	s.cacheMu.Unlock()
 }
 

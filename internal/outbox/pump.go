@@ -320,8 +320,9 @@ func (b *Box) positions(ch *Change, reason wire.QueueReason, now time.Time) {
 			// waited on the agent between looks (that reset WaitSince, and the term never came: 2165 looks, 28.10).
 			term = wait(r.BlockedSince, OccupiedTTL)
 		}
-		if why == wire.QueuedPaused && b.paused != nil && b.paused.Reason == wire.PausedLimited {
-			// Held on the usage limit, a message waits for the reset however far off: the person sent it for then.
+		if why == wire.QueuedPaused && b.paused != nil && (b.paused.Reason == wire.PausedLimited || b.paused.Reason == wire.PausedNeedsTarget) {
+			// Held on the usage limit, a message waits for the reset however far off: the person sent it for then. Held
+			// until the person says which agent takes it, it waits for that: it did not fail, nobody was asked yet.
 			term = nil
 		}
 		st := wire.MessageState{K: wire.MsgQueued, Position: i + 1, Reason: why, Wait: term}

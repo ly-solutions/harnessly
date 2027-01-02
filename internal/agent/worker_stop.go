@@ -47,13 +47,17 @@ func (h *hub) monitorWorkerStop(req map[string]json.RawMessage, started json.Raw
 			var stop struct {
 				Limited bool
 				ResetAt int64
+				Code    string
 			}
-			if json.Unmarshal(raw, &stop) != nil || !stop.Limited || !h.a.connected() {
+			if json.Unmarshal(raw, &stop) != nil || (!stop.Limited && stop.Code == "") || !h.a.connected() {
 				continue
 			}
-			code := "quota"
-			if d := time.Until(time.UnixMilli(stop.ResetAt)); d > 0 {
-				code = fmt.Sprintf("quota: Retry-After: %d", int64(d/time.Second)+1)
+			code := stop.Code
+			if stop.Limited {
+				code = "quota"
+				if d := time.Until(time.UnixMilli(stop.ResetAt)); d > 0 {
+					code = fmt.Sprintf("quota: Retry-After: %d", int64(d/time.Second)+1)
+				}
 			}
 			h.emitAutomationResult(evAutomationResult{Event: "automations.result", RunID: runID, ResultToken: token, Error: code})
 			h.refreshWorkerLimits()

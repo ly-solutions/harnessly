@@ -32,10 +32,13 @@ function subscribe(listener: () => void) {
 }
 export const useInboxMarks = () => useSyncExternalStore(subscribe, snapshot, () => empty);
 
-export function markChat(id: string, mark: number) {
+/** Marks several chats in one write; 0 takes a mark off. False when it could not be kept: then nothing changed. */
+export function markChats(marks: Marks) {
   const next = new Map(snapshot());
-  next.delete(id);
-  if (mark) next.set(id, mark);
+  for (const [id, mark] of marks) {
+    next.delete(id);
+    if (mark) next.set(id, mark);
+  }
   const raw = JSON.stringify([...next]);
   // Do not silently drop older archives at the hub's per-preference limit.
   if (new TextEncoder().encode(raw).length > 32768) return false;
@@ -49,6 +52,8 @@ export function markChat(id: string, mark: number) {
   notePrefWrite(KEY);
   return true;
 }
+
+export const markChat = (id: string, mark: number) => markChats(new Map([[id, mark]]));
 
 type TPlace = 'active' | 'archived' | 'later';
 

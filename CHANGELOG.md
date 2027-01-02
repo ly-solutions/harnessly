@@ -227,6 +227,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- Moving a chat to another machine: the dialog has three short blocks (where, on which model, what becomes of the files)
+  and its buttons stay on screen however many models the machine has. The chat's own model is offered first, not the
+  first of the machine's list; the others open as a second step, by account, with what is left of its limit and a search.
+  Voice, picture and turned-off models are not listed. Each machine shows its server. Uncommitted changes go along unless
+  you choose the conversation only. While the agent is at work the chat can be moved after the answer (as long as the tab
+  stays open), or the agent stopped right there.
 - A memory note with an unmerged `<name>.conflict-*.md` beside it is neither sent nor replaced until the copy is deleted.
   Before, the next sync sent the local version over the other machine's. A note that cannot be read or is longer than
   256 KiB no longer counts as deleted.

@@ -175,6 +175,8 @@ describe('the links screen', () => {
     await openLinks();
     expect(screen.queryByRole('radiogroup', { name: t('next.access.linkWho') })).toBeNull();
     expect(screen.getByPlaceholderText(t('next.access.places'))).toBeTruthy();
+    // It says that what it makes needs a sign-in.
+    expect(await screen.findByText(t('next.access.guest.absent'))).toBeTruthy();
   });
 
   it('makes a link without sign-in, copies it and sends the look the owner gave the design', async () => {

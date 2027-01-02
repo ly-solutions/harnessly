@@ -223,11 +223,16 @@ func TestChatLinksLongGrowthReadBehind(t *testing.T) {
 
 func TestChatsOfOrdersByActivity(t *testing.T) {
 	links := map[string][]string{"/a.jsonl": {"d1", "d2"}, "/b.jsonl": {"d1"}}
-	got := ChatsOf(links, map[string]string{"tab-a": "/a.jsonl", "tab-b": "/b.jsonl", "tab-c": "/c.jsonl"},
+	got := ChatsOf(links, map[string][]string{"tab-a": {"/a.jsonl"}, "tab-b": {"/b.jsonl"}, "tab-c": {"/c.jsonl"}},
 		map[string]int64{"tab-a": 10, "tab-b": 20})
 	want := map[string][]string{"d1": {"tab-b", "tab-a"}, "d2": {"tab-a"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("ChatsOf = %v, want %v", got, want)
+	}
+	// A chat that had two agents worked on what either of them did, and is listed once.
+	got = ChatsOf(links, map[string][]string{"tab-a": {"/a.jsonl", "/b.jsonl"}}, nil)
+	if want := map[string][]string{"d1": {"tab-a"}, "d2": {"tab-a"}}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("ChatsOf of two agents = %v, want %v", got, want)
 	}
 }
 

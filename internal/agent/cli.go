@@ -178,10 +178,8 @@ func cmdRegister(args []string, paths cliPaths, stdout, stderr io.Writer) int {
 	if *reuse {
 		if m, ok := Reusable(*machineFile, *hub, hubproto.Profile(*profile)); ok {
 			fmt.Fprintf(stdout, "already registered as %s with %s (%s): kept, nothing sent to the hub\n", m.MachineID, m.HubURL, m.Profile)
-			if !*noStart {
-				if _, up := statusLine(paths, time.Now()); !up && !listening(agentPort()) {
-					startAfterRegister(paths, stdout, stderr)
-				}
+			if !*noStart && *machineFile == paths.machineFile {
+				return startAfterRegister(paths, m.MachineID, true, stdout, stderr)
 			}
 			return 0
 		}
@@ -212,7 +210,7 @@ func cmdRegister(args []string, paths cliPaths, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintf(stdout, "registered as %s with %s (%s); keys are in %s\n", m.MachineID, m.HubURL, m.Profile, *machineFile)
 	if !*noStart && *machineFile == paths.machineFile {
-		startAfterRegister(paths, stdout, stderr)
+		return startAfterRegister(paths, m.MachineID, false, stdout, stderr)
 	}
 	return 0
 }

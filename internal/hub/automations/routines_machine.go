@@ -81,7 +81,7 @@ func (s *Service) MachineCall(ctx context.Context, owner, email, machine string,
 		if err := s.apply(ctx, &rule, b); err != nil {
 			return nil, err
 		}
-		if rule.Routine != nil && rule.Routine.Machine == "" {
+		if rule.Routine != nil && (rule.Routine.Machine == "" || rule.Routine.Workflow != nil) {
 			rule.Routine.Machine = machine
 		}
 		rule, ok, err := s.addRule(ctx, rule)
@@ -122,7 +122,7 @@ func (s *Service) MachineCall(ctx context.Context, owner, email, machine string,
 		}
 		// A run by hand is wanted where the person is: the routine follows them to this machine — unless it continues
 		// a chat, which stays on the machine it lives on.
-		if rule.Routine.Machine != machine && machine != "" && !rule.Routine.continues() {
+		if rule.Routine.Machine != machine && machine != "" && !rule.Routine.continues() && rule.Routine.Workflow == nil {
 			rule.Routine.Machine = machine
 			if err := s.saveRule(ctx, rule); err != nil {
 				return nil, err

@@ -213,6 +213,14 @@ func (s *Service) finishWatchCard(ctx context.Context, run WorkerRun, rep Worker
 		Connection string `json:"connection"`
 	}
 	_ = json.Unmarshal([]byte(run.PromptContext), &in)
+	if in.Connection != "" {
+		now := s.d.Now().UnixMilli()
+		_, _ = s.d.DB.Exec(ctx, `INSERT INTO dot_connection_cards (user_id, connection_id, card, status, error, checked_at, updated_at)
+			VALUES (?, ?, '{}', ?, ?, ?, ?) ON CONFLICT (user_id, connection_id) DO UPDATE SET
+			status = CASE WHEN dot_connection_cards.status = ? THEN dot_connection_cards.status ELSE excluded.status END,
+			error = excluded.error, checked_at = excluded.checked_at, updated_at = excluded.updated_at`,
+			run.UserID, in.Connection, CardFailed, clip(rep.Error, 300), now, now, CardVerified)
+	}
 	s.d.Log.Info("dot connection card not made", "user", run.UserID, "connection", in.Connection, "why", clip(rep.Error, 300))
 	return nil, nil
 }

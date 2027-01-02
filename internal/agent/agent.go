@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net"
 	"net/http"
 	"os"
 	"os/user"
@@ -710,9 +711,18 @@ func (a *Agent) settleState(requestID string, res StateResult) {
 
 // Run starts the loops, the loopback server and, when configured, the call to the cluster. It returns when ctx ends.
 func (a *Agent) Run(ctx context.Context) error {
+	// Claim the port before publishing agent.json or dialling the hub. A
+	// second process must never replace a running agent's local credentials.
+	ln, err := net.Listen("tcp", net.JoinHostPort(a.cfg.Host, strconv.Itoa(a.cfg.Port)))
+	if err != nil {
+		return err
+	}
+	defer ln.Close()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	a.writeLocal()
 	if a.hub != nil && !a.hub.observe {
-		return a.runHub(ctx)
+		return a.runHub(ctx, ln)
 	}
 	a.transcripts.WatchRoots()
 	go every(ctx, a.cfg.ScanInterval, true, func() {
@@ -750,10 +760,13 @@ func (a *Agent) Run(ctx context.Context) error {
 				defer close(dialed)
 				a.hub.dialHub(ctx)
 			}()
-			defer func() { <-dialed }()
+			defer func() {
+				cancel()
+				<-dialed
+			}()
 		}
 	}
-	return a.listen(ctx)
+	return a.serveLocal(ctx, ln)
 }
 
 func every(ctx context.Context, d time.Duration, now bool, f func()) {
@@ -775,7 +788,9 @@ func every(ctx context.Context, d time.Duration, now bool, f func()) {
 // runHub is Run for a machine registered with a hub: no transcripts are sent and no state is kept in step, only the
 // hub's operations are served, over the signed link the hub-side loop keeps. The one thing read from the transcripts is
 // the numbers of the usage outbox (docs/hub/usage.md), when the binary brings a feed for it.
-func (a *Agent) runHub(ctx context.Context) error {
+func (a *Agent) runHub(ctx context.Context, ln net.Listener) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	if err := a.hub.start(ctx); err != nil {
 		return err
 	}
@@ -791,8 +806,11 @@ func (a *Agent) runHub(ctx context.Context) error {
 		defer close(dialed)
 		a.hub.dialHub(ctx)
 	}()
-	defer func() { <-dialed }()
-	return a.listen(ctx)
+	defer func() {
+		cancel()
+		<-dialed
+	}()
+	return a.serveLocal(ctx, ln)
 }
 
 // ReloadPolicy reads the policy file again (SIGHUP).

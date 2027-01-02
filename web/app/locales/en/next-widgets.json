@@ -36,5 +36,31 @@
   "next.widgets.clock.hint": "The time and a timer",
   "next.widgets.clock.minutes": "{n} min",
   "next.widgets.clock.stop": "Stop",
-  "next.widgets.clock.done": "The timer is over"
+  "next.widgets.clock.done": "The timer is over",
+  "next.widgets.archive.loading": "Loading your chats…",
+  "next.widgets.archive.done": {
+    "one": "{n} chat archived",
+    "other": "{n} chats archived"
+  },
+  "next.widgets.archive.restore": "Restore",
+  "next.widgets.archive.chosen": "{n} of {all} selected",
+  "next.widgets.archive.all": "Select all",
+  "next.widgets.archive.none": "Clear all",
+  "next.widgets.archive.fresh": "New messages",
+  "next.widgets.archive.pinned": "Pinned",
+  "next.widgets.archive.open": "Open chat",
+  "next.widgets.archive.more": {
+    "one": "Show {n} chat",
+    "other": "Show all {n} chats"
+  },
+  "next.widgets.archive.less": "Show less",
+  "next.widgets.archive.put": {
+    "one": "Archive {n} chat",
+    "other": "Archive {n} chats"
+  },
+  "next.widgets.archive.putNone": "Archive",
+  "next.widgets.archive.missing": {
+    "one": "{n} more chat is not in your list",
+    "other": "{n} more chats are not in your list"
+  }
 }

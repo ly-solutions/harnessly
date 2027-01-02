@@ -113,3 +113,52 @@ func TestMarkRefusesBadNames(t *testing.T) {
 		t.Fatal("read outside")
 	}
 }
+
+func TestDesktopTabActionsAreNotServerAliases(t *testing.T) {
+	origin := &Origin{Device: dev}
+	for _, action := range []string{"scroll", "request_login"} {
+		name := "mcp__harnessly__mac_browser_" + action
+		args := map[string]any{"device": dev, "tab": "2bf04802-872e-447f-9ea1-a8841a70536b"}
+		if action == "scroll" {
+			args["direction"] = "down"
+		}
+		if why := call(t, origin, name, args); why != "" {
+			t.Fatal(why)
+		}
+		if why := call(t, origin, "mcp__harnessly__chrome_"+action, args); why == "" {
+			t.Fatal("server alias allowed", action)
+		}
+		args["device"] = "dv_other001"
+		if why := call(t, origin, name, args); why == "" {
+			t.Fatal("other Desktop allowed", action)
+		}
+		delete(args, "device")
+		if why := call(t, origin, name, args); why == "" {
+			t.Fatal("implicit device allowed", action)
+		}
+	}
+}
+
+func TestSameDeviceControlChangeRefreshesHint(t *testing.T) {
+	dir := t.TempDir()
+	for _, enabled := range []bool{false, true, false} {
+		if err := Mark(dir, "chat", &Origin{Device: dev, Computer: enabled}); err != nil {
+			t.Fatal(err)
+		}
+		line := Tell(dir, "chat", false)
+		if !strings.Contains(line, dev) || strings.Contains(line, "computer_task") != enabled || strings.Contains(line, "browser only") == enabled {
+			t.Fatalf("control %v, hint %q", enabled, line)
+		}
+	}
+}
+
+func TestDesktopHintReusesTheCurrentSiteAndWaitsForLogin(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		line := Line(&Origin{Device: dev, Computer: enabled})
+		for _, required := range []string{"mac_browser_tabs", "reuse the matching tab in this chat", "mac_browser_snapshot", "mac_browser_open only", "private document", "Wait for manual sign-in", "Never switch to either as a fallback", "free server tabs"} {
+			if !strings.Contains(line, required) {
+				t.Errorf("computer=%t, missing desktop guidance %q", enabled, required)
+			}
+		}
+	}
+}

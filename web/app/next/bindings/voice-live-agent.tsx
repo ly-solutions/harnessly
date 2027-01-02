@@ -40,6 +40,9 @@ import { recentLines, screenText } from '@/next/bindings/voice-screen';
 import { callStyle, DELIVERY } from '@/next/features/voice-live/style';
 import { isNoiseText } from '@/next/features/voice-live/noise';
 import { useVoiceHands } from '@/next/bindings/voice-hands';
+import { controlCommand } from './control-words';
+import { captureVoiceControl, type TVoiceControl } from './desktop-commands';
+import { nativeShellNow } from '@/next/lib/native/native';
 
 /** Words about the page, the chats, the model or the talk itself, not about the open board: the router takes them. */
 const COMMAND_RE =
@@ -64,8 +67,10 @@ const FOUND_MS = 250;
 const SETTLE_EDIT_MS = 350;
 /** Pieces of one phrase handed over this close are one task. */
 const MERGE_MS = 1200;
+type TSpokenTask = IVoiceTask & { control: TVoiceControl };
 /** Two pieces of one phrase as one task: the later id, the words joined. */
-const joinTasks = (a: IVoiceTask, b: IVoiceTask): IVoiceTask => ({
+const joinTasks = (a: TSpokenTask, b: IVoiceTask): TSpokenTask => ({
+  control: a.control,
   id: b.id,
   text: `${a.text.trim()} ${b.text.trim()}`.trim(),
   said: `${a.said?.trim() ?? ''} ${b.said?.trim() ?? ''}`.trim(),
@@ -107,11 +112,11 @@ const VoiceLiveAgent = ({ machine, conv, extra = null }: IVoiceLiveAgentProps) =
   const hands = useVoiceHands({ machine, conv, overBoard: Boolean(voiceEdit), controls });
   const started = useRef(false);
   // A task that waits for «да» (confirm.ts): the next words decide.
-  const held = useRef<IVoiceTask | null>(null);
+  const held = useRef<TSpokenTask | null>(null);
   // A removal from an app's object planned and waiting for «да» (edit_needs_yes): the same edit, confirmed.
   const heldRemoval = useRef<{ app: IAppObject; ask: string; selection: string } | null>(null);
   // A task waiting MERGE_MS for the rest of its phrase.
-  const pending = useRef<{ task: IVoiceTask; timer: number } | null>(null);
+  const pending = useRef<{ task: TSpokenTask; timer: number } | null>(null);
 
   // While the agent works on a spoken task, its steps are said in a few words (progress.ts): «смотрю доску», «правлю…».
   const now = useNow(conv);
@@ -211,16 +216,32 @@ const VoiceLiveAgent = ({ machine, conv, extra = null }: IVoiceLiveAgentProps) =
   };
 
   /** A spoken task, let go: a quick edit of the open board, or a message to the chat's agent. */
-  const run = (task: IVoiceTask, say: IVoiceLiveControls['say'], note: IVoiceLiveControls['note']) => {
-    const toAgent = (routedText?: string) => {
+  const run = (task: TSpokenTask, say: IVoiceLiveControls['say'], note: IVoiceLiveControls['note']) => {
+    const toAgent = (routedText?: string, allowControl = true) => {
       setTasks((was) => [...was, task.id]);
       const words = routedText?.trim() || spokenTask(task);
       // Nothing heard: no message with only the board's context around an empty line (15.11, three such).
       if (!words.trim()) return void say(t('next.chatgpt.voice.notHeard'), task.id);
       const text = extra ? extra.wrap(words) : words;
-      sendMessage(machine, { conversationId: conv, text, attachments: [], mode: sendModeNow(conv) });
+      const desktop = allowControl && task.control(conv, machine);
+      sendMessage(machine, {
+        conversationId: conv,
+        text,
+        attachments: [],
+        mode: sendModeNow(conv),
+        ...(desktop ? { desktop } : {}),
+      });
       extra?.onSent();
     };
+    const command = controlCommand(task.said?.trim() || task.text);
+    if (command?.kind === 'server-browser' || command?.kind === 'guest-browser') {
+      // No board edit or ordinary chat fallback, including when the client has no native shell.
+      const failed = () => void say('Нет подтверждения от сервера. Проверьте чат.', task.id);
+      void hands.route(task, say, failed).then((done) => {
+        if (!done) failed();
+      }, failed);
+      return;
+    }
     const edit = voiceEdit;
     // Through the router: what it cannot place goes on as `fallback` says (the agent, or «занято»).
     const viaRouter = (fallback: () => void) =>
@@ -229,7 +250,12 @@ const VoiceLiveAgent = ({ machine, conv, extra = null }: IVoiceLiveAgentProps) =
       });
     // Over an open board or file a command about the page, the chats or the talk is not an edit (00:18 17.11: «открой
     // …» over a design went to the quick edit and came back «занято»): it goes through the router too.
-    if (edit && COMMAND_RE.test(task.said?.trim() || task.text)) return viaRouter(toAgent);
+    if (
+      edit &&
+      (COMMAND_RE.test(task.said?.trim() || task.text) ||
+        (nativeShellNow()?.has('desktop.control') && command))
+    )
+      return viaRouter(toAgent);
     if (!edit) {
       // Everything but a quick edit goes through the router first; when it is not there, to the agent as before.
       void hands.route(task, say, toAgent).then((done) => {
@@ -335,7 +361,7 @@ const VoiceLiveAgent = ({ machine, conv, extra = null }: IVoiceLiveAgentProps) =
   };
 
   /** A whole spoken task: a «да»/«нет» to the held one, held itself for a «да», or let go. */
-  const decide = (spoken: IVoiceTask, say: IVoiceLiveControls['say'], note: IVoiceLiveControls['note']) => {
+  const decide = (spoken: TSpokenTask, say: IVoiceLiveControls['say'], note: IVoiceLiveControls['note']) => {
     if (heldRemoval.current) {
       const answer = answerOf(spoken.text);
       if (answer === ANSWER.yes) return applyRemoval(spoken.id, say, note);
@@ -398,10 +424,11 @@ const VoiceLiveAgent = ({ machine, conv, extra = null }: IVoiceLiveAgentProps) =
         }
         // A phrase cut by a pause comes as two tasks (15.11: «и нарисуем краткую» + «нормальную интеграцию…»): the
         // pieces said within MERGE_MS are one task. A «да» or «нет» to a held task is not waited for.
+        const captured = { ...piece, control: captureVoiceControl(conv, machine) };
         if (!held.current && !heldPermission.current && !heldRemoval.current) {
           const was = pending.current;
           window.clearTimeout(was?.timer);
-          const spoken = was ? joinTasks(was.task, piece) : piece;
+          const spoken = was ? joinTasks(was.task, piece) : captured;
           if (was) void say('Joined with the next words.', was.task.id, false);
           pending.current = {
             task: spoken,
@@ -412,7 +439,7 @@ const VoiceLiveAgent = ({ machine, conv, extra = null }: IVoiceLiveAgentProps) =
           };
           return;
         }
-        decide(piece, say, note);
+        decide(captured, say, note);
       }}
       onBegin={() => {
         hands.onBegin();

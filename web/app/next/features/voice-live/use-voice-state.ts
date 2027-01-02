@@ -1,6 +1,6 @@
 // The voice mode's state of a machine (provider, readiness and preferences), kept fresh:
 // a read that failed (the machine was briefly off the hub) is asked again, and a setting saved later comes in.
-import { useEffect, useState, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   loadVoiceState,
   onVoiceState,
@@ -11,8 +11,10 @@ import type { MachineId } from '@/next/protocol/v2';
 
 export const useVoiceState = (
   machine: MachineId | null,
-): [IVoiceState | null, Dispatch<SetStateAction<IVoiceState | null>>] => {
-  const [state, setState] = useState<IVoiceState | null>(null);
+): [IVoiceState | null, (value: IVoiceState | null) => void] => {
+  // Never offer the previous machine's sign-in while the new state is loading.
+  const [read, setRead] = useState<{ machine: MachineId | null; state: IVoiceState | null } | null>(null);
+  const setState = useCallback((state: IVoiceState | null) => setRead({ machine, state }), [machine]);
   useEffect(() => {
     if (!machine) return;
     let pending = true;
@@ -39,8 +41,8 @@ export const useVoiceState = (
       clearTimeout(timer);
       off();
     };
-  }, [machine]);
-  return [state, setState];
+  }, [machine, setState]);
+  return [read && read.machine === machine ? read.state : null, setState];
 };
 
 /** Keep a selected provider reachable even when its key or sign-in is missing. */

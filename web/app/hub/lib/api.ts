@@ -326,6 +326,15 @@ export const createApi = (fetcher: Fetcher = (input, init) => fetch(input, init)
         ),
     },
 
+    mcp: {
+      show: (id: string) =>
+        get<{ client: string; account: string; scopes: string[]; offline: boolean }>('/api/me/mcp/consent', {
+          id,
+        }),
+      decide: (id: string, account: string, allow: boolean, scopes: string[]) =>
+        post<{ redirect: string }>('/api/me/mcp/consent', { id, account, allow, scopes }),
+    },
+
     device: {
       show: (code: string) => get<DeviceRequest>(`/api/auth/device?code=${enc(code)}`),
       approve: (code: string, allow: boolean, scopes: string[]) =>

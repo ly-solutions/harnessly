@@ -74,6 +74,12 @@ func endsWithNewline(path string, size int64) bool {
 	return err == nil && b[0] == '\n'
 }
 
+// lineStartsAt says a line of the file starts at the byte.
+func lineStartsAt(path string, at int64) bool {
+	st, err := os.Stat(path)
+	return err == nil && st.Size() >= at && endsWithNewline(path, at)
+}
+
 // wakeAtRest takes what a stopped conversation wrote down of its transcript when the file is still the one it was
 // written over; false leaves the conversation to read its transcript. Called before the conversation has an actor.
 func (c *conv) wakeAtRest(r *restFile) bool {

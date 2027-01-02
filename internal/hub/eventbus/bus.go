@@ -504,3 +504,27 @@ func (b *Bus) OwnerWindow(ctx context.Context, owner string, from, to time.Time,
 	}
 	return out, rows.Err()
 }
+
+// OwnerPage reads one page of personal events and returns the last sequence
+// scanned even if every envelope was filtered out. No team or admin widening.
+func (b *Bus) OwnerPage(ctx context.Context, owner string, filter Filter, thread string, after, before int64, limit int) ([]Event, int64, bool, error) {
+	if owner == "" {
+		return nil, 0, false, invalid("missing owner")
+	}
+	if err := filter.valid(); err != nil {
+		return nil, 0, false, err
+	}
+	q := Query{Owner: owner, Filter: filter, After: after, Before: before, Limit: limit}
+	if thread != "" {
+		q.ExactThreads = []string{thread}
+	}
+	p, err := b.page(ctx, q)
+	return p.events, p.seen, p.more, err
+}
+
+// OwnerHead gives a subscriber a watermark without revealing activity by other owners.
+func (b *Bus) OwnerHead(ctx context.Context, owner string) (int64, error) {
+	var seq int64
+	err := b.db.QueryRow(ctx, `SELECT COALESCE(MAX(seq),0) FROM bus_events WHERE owner_id = ?`, owner).Scan(&seq)
+	return seq, err
+}

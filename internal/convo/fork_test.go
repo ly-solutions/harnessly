@@ -234,7 +234,8 @@ func TestHistoryHandoffCarriesAShortBootstrapAndTheCompleteTranscript(t *testing
 	}
 }
 
-func TestClaimedHistoryIsReleasedOnlyAfterItsFirstTurnFinishes(t *testing.T) {
+// The agent goes back to the file for as long as it works in the chat: a compaction leaves it nothing else of the source.
+func TestClaimedHistoryStaysAfterTheFirstTurn(t *testing.T) {
 	r, _ := handoffRig(t)
 	r.twoTurns()
 	draft, err := r.rt.History(r.id)
@@ -251,8 +252,8 @@ func TestClaimedHistoryIsReleasedOnlyAfterItsFirstTurnFinishes(t *testing.T) {
 		t.Fatalf("artifact disappeared before the first turn: %v", err)
 	}
 	finishCarriedFirst(t, r, *res.ID)
-	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("artifact remains after the first turn: %v", err)
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("the file is gone after the first turn: %v", err)
 	}
 }
 
@@ -321,8 +322,8 @@ func TestFailedHandoffLaunchKeepsBootstrapFirstOnRetry(t *testing.T) {
 		t.Fatalf("retry lost its artifact: %v", err)
 	}
 	finishCarriedFirst(t, r, r.id)
-	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("retried artifact remains after success: %v", err)
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("the file is gone after the first turn: %v", err)
 	}
 }
 
@@ -364,8 +365,8 @@ func TestFailedHandoffKeepsArtifactAndFirstPromptAcrossRuntimeRestart(t *testing
 		t.Fatal(err)
 	}
 	finishCarriedFirst(t, r, target)
-	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("restarted artifact remains after success: %v", err)
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("the file is gone after the first turn: %v", err)
 	}
 }
 

@@ -88,3 +88,61 @@ describe('chatByName', () => {
     expect(chatByName('доска', ctx.chats)).toBeNull();
   });
 });
+
+describe('settings commands', () => {
+  it.each([
+    ['models', 'моделей', 'models'],
+    ['claude', 'Клода', 'Claude Code'],
+    ['codex', 'Кодекса', 'Codex'],
+    ['antigravity', 'Антигравити', 'Antigravity'],
+    ['smart', 'фоновых задач', 'background tasks'],
+    ['connections', 'подключений', 'connections'],
+    ['env', 'окружения', 'environment'],
+    ['look', 'интерфейса', 'interface'],
+    ['themes', 'тем и фонов', 'themes & backgrounds'],
+    ['voice', 'голосового ввода', 'voice input'],
+    ['takes', 'записей диктовки', 'recordings'],
+    ['keys', 'горячих клавиш', 'keyboard shortcuts'],
+    ['notifications', 'уведомлений', 'notifications'],
+    ['desktop', 'приложения', 'desktop app'],
+    ['hosts', 'виртуальных машин', 'virtual machines'],
+    ['more', 'дополнительно', 'advanced'],
+  ])('opens %s by its Russian and English titles', (section, ru, en) => {
+    const target = { do: 'open', page: 'settings', section };
+    expect(first('открой настройки ' + ru)).toEqual(target);
+    expect(first('please open ' + en + ' settings')).toEqual(target);
+    expect(first('settings ' + section)).toEqual(target);
+  });
+  it.each([
+    ['Поставь крупный шрифт', 'textSize', 'l'],
+    ['Set font size to small', 'textSize', 's'],
+    ['Выключи отправку по Enter', 'enterSends', 'off'],
+    ['Enable send on enter', 'enterSends', 'on'],
+    ['Выбери маскота лицо', 'voiceMascot', 'face'],
+    ['Set assistant voice to Alloy', 'voice', 'alloy'],
+    ['Установи начало дня в 8:00', 'dayStartHour', '8'],
+    ['Поставь палитру Лес', 'palette', 'forest'],
+    ['Use compact feed', 'density', 'compact'],
+    ['Turn off notification sounds', 'notificationSound', 'off'],
+    ['Включи вкладки сверху', 'topTabs', 'on'],
+    ['Disable auto-open pane', 'paneAuto', 'off'],
+    ['Включи превью в ленте', 'preview', 'on'],
+    ['Включи коммиты в ленте', 'commit', 'on'],
+    ['Disable files in the feed', 'file', 'off'],
+    ['Включи текст голосового разговора', 'voiceText', 'on'],
+    ['Set voice delivery to result only', 'voiceDelivery', 'result'],
+    ['Disable large screenshots', 'bigShots', 'off'],
+    ['Включи блок «Сделано за ход»', 'made', 'on'],
+  ])('%s', (phrase, key, value) => {
+    expect(first(phrase)).toEqual({ do: 'setting', key, value });
+  });
+  it('keeps task and board words out of the preference path', () => {
+    expect(first('сделай крупный текст', { ...ctx, overBoard: true })).toBeNull();
+    expect(first('установи начало дня в 24')).toBeNull();
+    expect(first('открой настройки голоса и отправь сообщение')).toBeNull();
+    expect(first('switch to dark mode')).toEqual({ do: 'theme', value: 'dark' });
+    expect(first('switch to dark mode; reboot')).toBeNull();
+    expect(first('enable microphone')).toBeNull();
+    expect(first('включи автоподтверждение')).toBeNull();
+  });
+});

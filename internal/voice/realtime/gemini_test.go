@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -292,5 +293,103 @@ func TestGeminiReadOnlyDigestAndFailures(t *testing.T) {
 	_, err := s.Start(t.Context(), CallInput{Provider: RouteGemini, Relay: true})
 	if e, ok := ErrorOf(err); !ok || e.Code != CodeGeminiQuota || strings.Contains(err.Error(), "secret") || len(s.calls) != 0 {
 		t.Fatalf("unexpected failure: %v", err)
+	}
+}
+
+func TestGeminiGoAwayStopsWithoutReplay(t *testing.T) {
+	const drain = `{"goAway":{"timeLeft":"30s","reason":"private"}}`
+	for _, phase := range []string{"setup", "active", "unexpected disconnect"} {
+		t.Run(phase, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			var attempts, tasks atomic.Int32
+			peer := make(chan *websocket.Conn, 1)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if attempts.Add(1) != 1 {
+					http.Error(w, "unexpected reconnect", http.StatusConflict)
+					return
+				}
+				ws, err := websocket.Accept(w, r, nil)
+				if err != nil {
+					return
+				}
+				if _, _, err := ws.Read(ctx); err != nil {
+					_ = ws.CloseNow()
+					return
+				}
+				if phase == "setup" {
+					_ = ws.Write(ctx, websocket.MessageText, []byte(drain))
+					_ = ws.CloseNow()
+					return
+				}
+				_ = ws.Write(ctx, websocket.MessageText, []byte(`{"setupComplete":{}}`))
+				peer <- ws
+			}))
+			defer srv.Close()
+			s := New(Config{Dir: t.TempDir(), GeminiKey: func() (string, bool) { return "synthetic", true },
+				Endpoints: Endpoints{GeminiLive: "ws" + strings.TrimPrefix(srv.URL, "http")},
+				Handoff:   func(_, _, _, _ string) { tasks.Add(1) },
+			})
+			if err := s.SaveSettings(Settings{Provider: RouteGemini}); err != nil {
+				t.Fatal(err)
+			}
+			started, err := s.Start(ctx, CallInput{Provider: RouteGemini, Relay: true, Mode: ModeAgent})
+			if phase == "setup" {
+				e, ok := ErrorOf(err)
+				if !ok || e.Code != CodeGeminiGoAway || e.Status != http.StatusServiceUnavailable ||
+					strings.Contains(e.Detail, "private") || started != nil || attempts.Load() != 1 {
+					t.Fatal("drain during setup must fail once with a sanitized error")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Hang(started.ID)
+			ws := <-peer
+			defer ws.CloseNow()
+			c, err := s.Call(started.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, msg := range []string{
+				`{"sessionResumptionUpdate":{"resumable":true,"newHandle":"private"}}`,
+				`{"toolCall":{"functionCalls":[{"name":"hand_over","id":"one","args":{"task":"run once"}}]}}`,
+				`{"sessionResumptionUpdate":{"resumable":false}}`,
+			} {
+				if err := ws.Write(ctx, websocket.MessageText, []byte(msg)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if phase == "active" {
+				if err := ws.Write(ctx, websocket.MessageBinary, []byte(drain)); err != nil {
+					t.Fatal(err)
+				}
+				// No command or audio may follow the terminal notice.
+				if _, _, err := ws.Read(ctx); err == nil || ctx.Err() != nil {
+					t.Fatal("expected prompt socket close without replay")
+				}
+			} else {
+				_ = ws.CloseNow()
+			}
+			select {
+			case <-c.ctx.Done():
+			case <-ctx.Done():
+				t.Fatal("call remained active")
+			}
+			events, _, done := c.Events(0)
+			if !done || len(events) != 3 || events[0].Type != "task" || events[1].Type != "error" ||
+				events[2].Type != "ended" || tasks.Load() != 1 || attempts.Load() != 1 ||
+				bytes.Contains(frame(events), []byte("private")) || c.Type("late") == nil {
+				t.Fatal("expected one handoff, sanitized error and terminal event without reconnect")
+			}
+			if phase == "active" {
+				if events[1].Code != CodeGeminiGoAway || !strings.Contains(events[1].Message, "Gemini Live") {
+					t.Fatal("missing distinct drain error")
+				}
+			} else if events[1].Message != CodeGeminiFailed {
+				t.Fatal("unexpected disconnect was mistaken for a planned drain")
+			}
+		})
 	}
 }

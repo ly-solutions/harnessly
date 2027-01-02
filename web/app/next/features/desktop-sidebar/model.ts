@@ -31,6 +31,8 @@ export interface IDesktopServer {
 
 export interface IDesktopState {
   mode: 'shared' | 'own';
+  /** null on shells whose control button only opens the command bar. */
+  handsFree: boolean | null;
   theme: 'light' | 'dark' | null;
   active: { server: string | null; chat: string | null };
   servers: IDesktopServer[];
@@ -40,6 +42,7 @@ export interface IDesktopState {
 
 export const EMPTY_STATE: IDesktopState = {
   mode: 'shared',
+  handsFree: null,
   theme: null,
   active: { server: null, chat: null },
   servers: [],
@@ -74,6 +77,7 @@ export const parseDesktopState = (raw: unknown): IDesktopState => {
   const active = obj(s.active);
   return {
     mode: s.mode === 'own' ? 'own' : 'shared',
+    handsFree: typeof s.handsFree === 'boolean' ? s.handsFree : null,
     theme: s.theme === 'light' || s.theme === 'dark' ? s.theme : null,
     active: { server: str(active.server), chat: str(active.chat) },
     servers: list(s.servers)

@@ -9,6 +9,7 @@ import { errorText } from '../lib/errors';
 import { t } from '../lib/i18n';
 import { navigate, useQuery } from '../lib/router';
 import type { DeviceRequest } from '../lib/types';
+import { MCPConsent } from './mcp-consent';
 import { PlainPage } from '../ui/frame';
 import { ListSkeleton, Msg, Note } from '../ui/parts';
 
@@ -21,6 +22,11 @@ export const normalCode = (raw: string): string => {
 };
 
 export const ConnectScreen = () => {
+  const request = useQuery().get('mcp');
+  return request ? <MCPConsent key={request} id={request} /> : <DeviceScreen />;
+};
+
+const DeviceScreen = () => {
   const api = useApi();
   const query = useQuery();
   const code = normalCode(query.get('code') ?? '');

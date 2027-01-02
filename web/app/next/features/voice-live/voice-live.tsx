@@ -23,6 +23,7 @@ import { useVoiceState, voiceOffered } from '@/next/features/voice-live/use-voic
 import { voiceFailureAction, voiceSetup } from '@/next/features/voice-live/voice-setup';
 import { useWakeEnd } from '@/next/features/voice-live/wake-end';
 import { WAKE_SILENCE_DEFAULT } from '@/next/features/voice-live/wake';
+import type { IAssistantClip } from './assistant-call';
 import {
   CALL,
   FLOOR,
@@ -95,7 +96,7 @@ interface IVoiceLiveProps {
   /** The line being said now, as it goes (null when nobody speaks): the assistant's screen shows it live. */
   onLive?: (role: IVoiceLine['role'], text: string | null) => void;
   /** Lets the owner start the call from elsewhere (an agent chat's button starts the assistant); null while it is on. */
-  startRef?: { current: (() => void) | null };
+  startRef?: { current: ((clip?: IAssistantClip) => void) | null };
 }
 
 const floorOf = (call: string, floor: string, muted: boolean, working: boolean): TFieldFloor => {
@@ -187,33 +188,59 @@ const VoiceLive = ({
   // Read again on start in case the provider or credentials changed in Settings.
   // A voice the wake phrase started ends itself on silence or «пока» (wake-end.ts).
   const [byWake, setByWake] = useState(false);
-  const begin = async () => {
+  const beginning = useRef(0);
+  useEffect(
+    () => () => {
+      beginning.current++;
+    },
+    [machine],
+  );
+  const begin = async (clip?: IAssistantClip) => {
+    const request = ++beginning.current;
     setByWake(takeWakeStart());
     setOn(true);
     const st = await loadVoiceState(machine).catch(() => null);
+    if (beginning.current !== request) {
+      clip?.cancel();
+      return;
+    }
+    if (clip?.signal.aborted) {
+      setOn(false);
+      return;
+    }
+    if (clip && st?.ready && st.route !== clip.route) {
+      clip.cancel();
+      setOn(false);
+      toast(t('next.chatgpt.voice.fail.providerChanged'), { tone: 'warning' });
+      return;
+    }
     setState(st);
     if (st) resetCallStyle(st);
     if (!st) {
+      clip?.cancel();
       setOn(false);
       toast(t('next.chatgpt.voice.fail.broken'), { tone: 'error' });
       return;
     }
     if (!st.ready) {
+      clip?.cancel();
       setOn(false);
-      const { text, action } = voiceSetup(st);
+      const { text, action } = voiceSetup(st, machine);
       toast(text, { tone: 'warning', action });
       return;
     }
     onBegin?.();
-    void start(st.model, undefined, st.voice, st);
+    if (clip) void start(st.model, undefined, st.voice, st, clip);
+    else void start(st.model, undefined, st.voice, st);
   };
   const end = () => {
+    beginning.current++;
     stop();
     setOn(false);
     setByWake(false);
   };
   useEffect(() => {
-    if (startRef) startRef.current = on ? null : () => void begin();
+    if (startRef) startRef.current = on ? null : (clip) => void begin(clip);
   });
 
   // ⌥ Space from anywhere: the shell opened this chat and asks its field to start.
@@ -256,7 +283,7 @@ const VoiceLive = ({
   // A refusal says its reason once, with the way out.
   useEffect(() => {
     if (!on || call !== CALL.failed || !fail) return;
-    const setup = voiceFailureAction(fail);
+    const setup = voiceFailureAction(fail, machine);
     toast(t(failKey(fail)), {
       tone: 'error',
       action: setup
@@ -271,7 +298,7 @@ const VoiceLive = ({
     });
     // begin reads the state of the moment.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [on, call, fail]);
+  }, [on, call, fail, machine]);
 
   useEffect(() => {
     if (!on || !failText) return;
@@ -402,7 +429,7 @@ const VoiceLive = ({
   const buttonLabel = on
     ? t('next.chatgpt.voice.close')
     : state && !state.ready
-      ? voiceSetup(state).hint
+      ? voiceSetup(state, machine).hint
       : t('next.chatgpt.voice.button');
   const quiet =
     notesAt && notes.length > 0 && !voiceOnly

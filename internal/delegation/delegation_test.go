@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -83,16 +84,17 @@ func (f *fakeConvs) Conversation(_ context.Context, id string) (wire.ConvSnapsho
 	return wire.ConvSnapshot{Entries: f.feeds[id], Turns: f.turns[id]}, nil
 }
 
-func (f *fakeConvs) ConversationAfter(_ context.Context, id, after string) (wire.ConvSnapshot, error) {
+func (f *fakeConvs) EntriesBefore(_ context.Context, id, before string, limit int) ([]wire.Entry, bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	es := f.feeds[id]
-	for i, e := range es {
-		if e.ID == after {
-			return wire.ConvSnapshot{Entries: es[i+1:]}, nil
+	end := len(f.feeds[id])
+	if before != "" {
+		if end = slices.IndexFunc(f.feeds[id], func(e wire.Entry) bool { return e.ID == before }); end < 0 {
+			return nil, false, convo.ErrNotFound
 		}
 	}
-	return wire.ConvSnapshot{}, context.Canceled
+	from := max(0, end-limit)
+	return slices.Clone(f.feeds[id][from:end]), from > 0, nil
 }
 
 func (f *fakeConvs) entry(id string, e wire.Entry) {
@@ -387,7 +389,7 @@ func TestDelegationLimits(t *testing.T) {
 	}
 	r.convs.add(wire.Conversation{ID: "tab-other", Title: "The person's own", Provider: wire.ProviderClaude})
 	// reading needs no delegation — any chat of the machine reads, under the person's rights, by id, by its
-	// link, as "parent", and from a terminal that is no chat's; only the agent's own chat does not.
+	// link, as "parent", and from a terminal that is no chat's; the agent's own chat too, for one that took it over.
 	if text, isErr := r.call(child, "read_conversation", map[string]any{"id": "tab-other"}); isErr || !strings.HasPrefix(text, "tab-other «") {
 		t.Fatalf("a delegated chat reads a stranger: %s", text)
 	}
@@ -403,8 +405,11 @@ func TestDelegationLimits(t *testing.T) {
 	if text, isErr := r.call("tab-root", "read_conversation", map[string]any{"id": "parent"}); !isErr || !strings.Contains(text, "no parent") {
 		t.Fatalf("parent of a chat the person started: %s", text)
 	}
-	if text, isErr := r.call(child, "read_conversation", map[string]any{"id": child}); !isErr || !strings.Contains(text, "own chat") {
+	if text, isErr := r.call(child, "read_conversation", map[string]any{"id": child}); isErr || !strings.HasPrefix(text, child+" «") {
 		t.Fatalf("reads itself: %s", text)
+	}
+	if text, isErr := r.call(child, "send_to_conversation", map[string]any{"id": child, "text": "hi"}); !isErr || !strings.Contains(text, "own chat") {
+		t.Fatalf("writes to itself: %s", text)
 	}
 	if text, isErr := r.call(child, "read_conversation", map[string]any{"id": "tab-nowhere"}); !isErr || !strings.Contains(text, "not-found") {
 		t.Fatalf("a chat that is nowhere: %s", text)

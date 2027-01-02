@@ -70,6 +70,21 @@ func TestRepeatedAlertIsOneCaseOneCard(t *testing.T) {
 			t.Fatalf("repeat %d: %s %s", i, st, reason)
 		}
 	}
+	// The single card shows the latest update, but both occurrences must
+	// be present in the history. Check what the database actually stored.
+	log, err := s.CaseLog(ctx, "u1", caseID, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var repeats []string
+	for _, line := range log {
+		if line.Kind == "repeat" {
+			repeats = append(repeats, line.Summary)
+		}
+	}
+	if len(repeats) != 2 || repeats[0] != "повторилось в 03:11, всё ещё Degraded." || repeats[1] != "повторилось в 03:14, всё ещё Degraded." {
+		t.Fatalf("unexpected repeat history: %q", repeats)
+	}
 	cards := cardsOf(t, s, caseID)
 	if len(cards) != 1 {
 		t.Fatalf("cards %v", cards)

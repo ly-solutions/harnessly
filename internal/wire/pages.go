@@ -317,6 +317,9 @@ func (s *Server) page(w http.ResponseWriter, r *http.Request, parts []string) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), time.Duration(s.Limits.CmdBudgetMs)*time.Millisecond)
 	defer cancel()
+	if r.Method == http.MethodGet && r.Header.Get(ReplicaReadHeader) == "1" {
+		ctx = context.WithValue(ctx, replicaReadKey{}, true)
+	}
 	var v interface{ Validate() error }
 	var err error
 	switch {

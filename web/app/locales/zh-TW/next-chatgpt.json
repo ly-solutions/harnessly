@@ -3,6 +3,7 @@
   "next.chatgpt.voice.byKey": "OpenAI 會將 Realtime API 通話費用另計於金鑰所屬的專案。",
   "next.chatgpt.voice.fail.broken": "連線已中斷。",
   "next.chatgpt.voice.fail.geminiFailed": "無法連線至 Gemini Live。請再試一次。",
+  "next.chatgpt.voice.fail.geminiGoAway": "Gemini Live 已結束工作階段。再次執行上一個指令前，請先確認執行結果。",
   "next.chatgpt.voice.fail.geminiKey": "Gemini Live 需要有效的 API 金鑰。請在「設定 → 語音輸入」中檢查金鑰。",
   "next.chatgpt.voice.fail.geminiQuota": "已達 Gemini Live 使用上限。請在 Google AI Studio 中檢查專案配額和帳單設定。",
   "next.chatgpt.voice.fail.mic": "無法使用麥克風。",

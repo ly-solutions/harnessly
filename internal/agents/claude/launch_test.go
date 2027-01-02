@@ -588,3 +588,38 @@ func (f fixedProfile) ClaudeSettings(string, string, string) (string, error) { r
 func (fixedProfile) Codex(string) (agents.CodexProfile, error)               { return agents.CodexProfile{}, nil }
 func (fixedProfile) Model(string, string) (wire.AgentModel, bool)            { return wire.AgentModel{}, true }
 func (f fixedProfile) ClaudeMCPExcluded(string) []string                     { return f.groups }
+
+func TestLaunchAndResumeLiteralPaths(t *testing.T) {
+	c := testConfig(t)
+	c.EditorScript = nil
+	dir := filepath.Join(t.TempDir(), "O'Neil $HOME (Dev)")
+	c.HooksPath = filepath.Join(dir, "hooks.json")
+	c.MCPConfigPath = filepath.Join(dir, "mcp.json")
+	prompt := filepath.Join(dir, "instructions.md")
+	c.WorkspacePrompt = func(string) string { return prompt }
+	for _, resume := range []bool{false, true} {
+		line, err := c.LaunchCommand("ws", nil, nil)
+		var want []string
+		if resume {
+			line, err = c.ResumeCommand(session, "ws", nil)
+			want = []string{"--resume", session}
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		want = append(want, "--settings", c.HooksPath, "--mcp-config", c.MCPConfigPath, "--append-system-prompt-file", prompt)
+		if got := words(t, strings.TrimPrefix(line, LaunchEnv+" claude ")); !slices.Equal(got, want) {
+			t.Fatalf("resume=%t got %q want %q", resume, got, want)
+		}
+	}
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	hook := filepath.Join(dir, "status.sh")
+	if err := os.WriteFile(hook, []byte(`printf %s "$1"`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := exec.Command("sh", "-c", shScript(hook, "start")).Output(); err != nil || string(got) != "start" {
+		t.Fatalf("hook: %q, %v", got, err)
+	}
+}

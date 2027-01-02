@@ -97,7 +97,7 @@ func ClassifyRunError(errText string) (code, hint string) {
 		return "quota", "Исчерпан лимит подписки провайдера — сработает автофолбэк или повтор после сброса."
 	case strings.Contains(low, "rate limit") || strings.Contains(low, "429") || strings.Contains(low, "resource_exhausted"):
 		return "rate_limit", "Провайдер ограничил частоту запросов (429) — временная пауза и автоповтор."
-	case strings.Contains(low, "not logged in") || strings.Contains(low, "no_login") || strings.Contains(low, "unauthenticated") || strings.Contains(low, "401"):
+	case strings.Contains(low, "not logged in") || strings.Contains(low, "no_login") || strings.Contains(low, "unauthenticated") || strings.Contains(low, "401") || strings.Contains(low, "account is on hold") || strings.Contains(low, "claude.ai/restricted"):
 		return "no_login", "Слетел вход в провайдера — переподключите аккаунт на машине."
 	case strings.Contains(low, "signin") || strings.Contains(low, "oauth") || strings.Contains(low, "token expired"):
 		return "signin_required", "Истёк вход в подключённый сервис — обновите доступ в Настройки → Подключения."

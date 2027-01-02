@@ -329,6 +329,18 @@
       "doc": "What Harnessly Desktop shows now (its servers with their chats, the server and chat in front, its settings), for its shared sidebar and its section of the settings. Sent whenever it changes.",
       "payload": "Record<string, unknown>"
     },
+    "desktop.control": {
+      "doc": "Local control panel actions for the active account. The device is supplied only after an explicit link to one conversation. A guest action carries the user's prompt, the isolated browser device and the approved HTTPS origin without a path. Never attach personal desktop control or retry on another device.",
+      "payload": "{ action: 'voice' | 'shortcut' | 'stop' | 'text' | 'wake' | 'arm' | 'disarm' | 'inspect' | 'voiceSettings' | 'provider' | 'guest'; origin?: string; provider?: 'subscription' | 'gemini' | 'key'; text?: string; chat?: string | null; machine?: string | null; device?: string }"
+    },
+    "desktop.dictation": {
+      "doc": "Explicit dictation into the active account's local island. Reply only to control.dictation with requestId and phase recording, processing, done or error. Only done carries draft text (up to 2000 characters). Never submit it to a chat.",
+      "payload": "{ action: 'dictation'; phase: 'start' | 'finish' | 'cancel'; requestId: string; chat: string | null; machine: string | null }"
+    },
+    "desktop.detached": {
+      "doc": "Capability marker for a separate chat window. It does not own the global microphone or the shared sidebar.",
+      "payload": "Record<string, never>"
+    },
     "desktop.navigate": {
       "doc": "The shared sidebar of Harnessly Desktop asks the page in front to go somewhere of its own: path is an app route relative to the page's base (for example settings/desktop, or empty for home).",
       "payload": "{ path: string }"

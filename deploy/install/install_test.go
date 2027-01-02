@@ -1509,3 +1509,60 @@ func TestInstallDesignToolsWhereItCan(t *testing.T) {
 		t.Errorf("design tools installed anyway:\n%s", e2.calledWith())
 	}
 }
+
+func TestCheckAndInstallAgreeBeforeRegistration(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	if err := os.WriteFile(filepath.Join(e.stubs, "systemctl"), []byte("#!/bin/sh\nexit 1\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"--check"}, {"--token", "hx_test"}} {
+		r := e.run([]string{"FAKE_UID=1000"}, append(args, "--profile", "full")...)
+		if r.code == 0 || !strings.Contains(r.out+r.err, "systemd --user") || strings.Contains(e.calledWith(), "agent register") {
+			t.Fatalf("no login session: %d %s %s", r.code, r.out, r.err)
+		}
+	}
+	r := e.run([]string{"FAKE_UID=0"}, "--profile", "full", "--check")
+	if r.code == 0 || !strings.Contains(r.out, "intended user") {
+		t.Fatal(r.out)
+	}
+	r = e.run([]string{"FAKE_UID=1000", "FAKE_NO_ENGINE=1", "FAKE_NO_SUDO=1"}, "--profile", "container", "--token", "hx_test")
+	if r.code == 0 || !strings.Contains(r.err, "no machine image") {
+		t.Fatal(r.err)
+	}
+	r = e.run([]string{"FAKE_UID=1000"}, "--profile", "container", "--image", "x/y:1", "--docker", "own", "--check")
+	if r.code == 0 || !strings.Contains(r.out, "FAIL  Docker") {
+		t.Fatal(r.out)
+	}
+	r = e.run(nil, "--profile", "dir", "--check", "--hub", e.hub.URL+"/missing")
+	if r.code == 0 || !strings.Contains(r.out, "/dl/manifest.json") {
+		t.Fatalf("missing release: %d %s %s", r.code, r.out, r.err)
+	}
+}
+
+func TestRepairPartialPortConfiguration(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ runtime, agent, wantRuntime, wantAgent string }{
+		{"18022", "", "18022", "18023"},
+		{"", "18022", "18023", "18022"},
+		{"18022", "18022", "18022", "18023"},
+		{"65536", "0", "18022", "18023"},
+		{"18026", "18029", "18026", "18029"},
+	} {
+		e := newEnv(t)
+		conf := e.path("/etc/harnessly")
+		if err := os.MkdirAll(conf, 0755); err != nil {
+			t.Fatal(err)
+		}
+		for name, line := range map[string]string{"runtime": "RUNTIME_GATE_LISTEN=127.0.0.1:" + tc.runtime, "agent": "AGENT_PORT=" + tc.agent} {
+			if err := os.WriteFile(filepath.Join(conf, name+".env"), []byte(line+"\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		r := e.run(nil, "--token", "hx_a", "--profile", "dir", "--wait", "2")
+		if r.code != 0 {
+			t.Fatalf("%v: %s %s", tc, r.out, r.err)
+		}
+		mustContain(t, "agent.env", e.read(filepath.Join(conf, "agent.env")), "AGENT_PORT="+tc.wantAgent+"\n", "RUNTIME_PORT="+tc.wantRuntime+"\n")
+	}
+}

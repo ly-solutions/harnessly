@@ -54,7 +54,7 @@ const BRACES_MAX = 8;
 
 const LOGIN_HINT = 'please run /login';
 const LOGIN_WORDS =
-  /login expired|not logged in|oauth token (has )?(been )?(expired|revoked)|authentication_error|authentication required|invalid (x-)?api[- ]key|invalid bearer token|(sign|log) ?in again|logged out|token could not be refreshed/i;
+  /login expired|not logged in|oauth token (has )?(been )?(expired|revoked)|authentication_error|authentication required|invalid (x-)?api[- ]key|invalid bearer token|(sign|log) ?in again|logged out|token could not be refreshed|account is on hold|claude\.ai\/restricted/i;
 const GUARD_WORDS = /guardrail|malicious|invalid tools?:|security (filter|policy)|blocked by policy/i;
 const BLOCK_WORDS = /cloudflare|attention required|just a moment\b|captcha|ddos protection/i;
 const HTML_WORDS = /<!doctype html|<html[\s>]|<head[\s>]|<title[\s>]|<body[\s>]/i;

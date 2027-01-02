@@ -16,6 +16,7 @@ import { appendToTalk } from '@/next/features/assistant/store';
 import { gptIdOf } from '@/next/features/chatgpt/voice-bridge';
 import {
   askAssistant,
+  doneAssistantAsk,
   dockVoice,
   type IAssistantAsk,
   DOCK_VOICE,
@@ -261,6 +262,9 @@ const VoiceLayer = () => {
   const list = useDocks();
   const now = useVoiceNow();
   const ask = useAssistantAsk();
+  useEffect(() => {
+    if (ask && now?.conv === ASSISTANT_CONV && now.machine === ask.machine) doneAssistantAsk(ask);
+  }, [ask, now]);
   const [parking, setParking] = useState<HTMLDivElement | null>(null);
   // The talk going on is kept for the page after a reload, which then says it was cut (cut-talk.ts).
   const talk = now?.conv ?? null;

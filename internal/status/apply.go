@@ -664,6 +664,67 @@ func (m *Manager) Interrupt(tabID string) bool {
 // the tab goes idle and its queue goes out 700 ms later.
 func (m *Manager) Interrupted(session string) { m.updateFromHook(session, EventInterrupt, "") }
 
+// The scan and the disk lookup are separated by a period when a hook, a
+// relaunch or an entire rescan can give the same tab a different session.
+type sessionRecovery struct {
+	tab        Tab
+	entry      *Entry
+	id, path   string
+	launchedAt *float64
+}
+
+func recoveryFor(tab Tab, e *Entry) sessionRecovery {
+	return sessionRecovery{tab: tab, entry: e, id: e.AgentSessionID.Value(), path: e.JSONLPath, launchedAt: e.LastResumeOrStartedAt}
+}
+
+// current is called with the manager locked. A live transcript wins over
+// old history. A stored path alone may still be repaired by the history.
+func (r sessionRecovery) current(e *Entry, id string) bool {
+	if e == nil || e != r.entry || e.TmuxSession != r.tab.SessionName || providerOfPanel(e.PanelType) != agents.Claude ||
+		e.LastResumeOrStartedAt != r.launchedAt {
+		return false
+	}
+	// Startup and a waiting prompt can independently find the same id.
+	if e.AgentSessionID.Value() == id {
+		return true
+	}
+	return e.AgentSessionID.Value() == r.id && e.JSONLPath == r.path && (r.path == "" || r.id == "" || r.id == id)
+}
+
+func (m *Manager) recoverMissingSessions(ctx context.Context, heal []sessionRecovery) {
+	batch, ok := m.d.Layouts.(RecoveryLayouts)
+	if !ok {
+		for _, r := range heal {
+			if ctx.Err() != nil {
+				return
+			}
+			m.recoverEntrySession(r.tab.ID)
+		}
+		return
+	}
+	tabs := make([]Tab, 0, len(heal))
+	byID := make(map[string]*sessionRecovery, len(heal))
+	for i := range heal {
+		r := &heal[i]
+		byID[r.tab.ID] = r
+		tabs = append(tabs, r.tab)
+	}
+	found := batch.RecoverSessions(ctx, tabs, func(tabID, id string) bool {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		r := byID[tabID]
+		return r != nil && ctx.Err() == nil && r.current(m.tabs[tabID], id)
+	})
+	for tabID, id := range found {
+		if ctx.Err() != nil {
+			return
+		}
+		if r := byID[tabID]; r != nil {
+			m.acceptRecovery(*r, id)
+		}
+	}
+}
+
 // recoverEntrySession gives a Claude tab that lost its session id the one from its transcript or history.
 func (m *Manager) recoverEntrySession(tabID string) bool {
 	m.mu.Lock()
@@ -672,14 +733,23 @@ func (m *Manager) recoverEntrySession(tabID string) bool {
 		m.mu.Unlock()
 		return false
 	}
-	session := e.TmuxSession
+	r := recoveryFor(Tab{ID: tabID, SessionName: e.TmuxSession}, e)
 	m.mu.Unlock()
-	id, ok := m.d.Layouts.RecoverSession(session)
-	if !ok {
-		return false
-	}
+	id, ok := m.d.Layouts.RecoverSession(r.tab.SessionName)
+	return ok && m.acceptRecovery(r, id)
+}
+
+func (m *Manager) acceptRecovery(r sessionRecovery, id string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	tabID := r.tab.ID
+	e := m.tabs[tabID]
+	if id == "" || !r.current(e, id) {
+		return false
+	}
+	if e.AgentSessionID.Value() == id {
+		return true
+	}
 	e.AgentSessionID = Some(id)
 	m.broadcastUpdate(tabID, e, nil)
 	return true

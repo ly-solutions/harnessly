@@ -1,3 +1,7 @@
+import { setConversationAutomationResults, setConversationKeepAwake } from '@/next/commands';
+import { useConversationOn } from '@/next/stores/conversations';
+import { useMachine } from '@/next/stores/machines';
+import type { ConvId, Conversation } from '@/next/protocol/v2';
 import { useState, type KeyboardEvent } from 'react';
 import { openLookEditor } from '@/next/features/looks/store';
 import Icon from '@/next/ui/icon';
@@ -36,6 +40,8 @@ export interface IHeaderMachine {
   /** Each new value opens the card pinned (the banner's «Подробнее», a notification). */
   reveal?: number;
 }
+
+const preferences = (c: Conversation) => [c.machineId, c.keepAwake, c.automationResults];
 
 const MACHINE_KEY = 'machine';
 
@@ -143,6 +149,28 @@ const ChatHeader = ({
   const switching = pending.get(MACHINE_KEY);
 
   const extras: IChatMenuExtra[] = [];
+  const record = useConversationOn((chat?.id as ConvId) ?? null, preferences);
+  const own = useMachine(record?.machineId ?? null);
+  if (record && own && own.machine.mine !== false && !chat?.gone) {
+    const toggle = (command: typeof setConversationKeepAwake, value: boolean) =>
+      chatAction(t('next.automation.changeFailed'), async () => {
+        const state = await command(record.machineId, record.id, value).done;
+        if (state.k === 'failed') throw new Error('conversation preference');
+      });
+    extras.push({
+      key: 'awake',
+      icon: 'clock',
+      label: t(record.keepAwake ? 'next.automation.sleep' : 'next.automation.awake'),
+      onClick: () => toggle(setConversationKeepAwake, !record.keepAwake),
+    });
+    if (record.machineId !== 'local')
+      extras.push({
+        key: 'results',
+        icon: 'workflow',
+        label: t(record.automationResults ? 'next.automation.hide' : 'next.automation.show'),
+        onClick: () => toggle(setConversationAutomationResults, !record.automationResults),
+      });
+  }
   if (phone && terminal)
     extras.push({
       key: 'terminal',

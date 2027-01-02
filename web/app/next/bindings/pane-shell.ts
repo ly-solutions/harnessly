@@ -60,8 +60,9 @@ export async function openPaneShell(
   conv: ConvId,
   mode: 'reuse' | 'new',
   pane: string = conv,
+  stillCurrent: () => boolean = () => true,
 ) {
-  if (opening.has(pane) || !canOpenTerminal(machine)) return;
+  if (!stillCurrent() || opening.has(pane) || !canOpenTerminal(machine)) return;
   opening.add(pane);
   let dismiss: (() => void) | undefined;
   const slow = setTimeout(() => {
@@ -70,7 +71,8 @@ export async function openPaneShell(
   try {
     if (mode === 'reuse') {
       // A kept tab may have died along with the agent's tmux. Only trust the machine's list.
-      if (!(await restorePaneShells(machine, conv, pane)) || !canOpenTerminal(machine)) return;
+      if (!(await restorePaneShells(machine, conv, pane)) || !stillCurrent() || !canOpenTerminal(machine))
+        return;
       const { tabs, active } = chatPaneOf(pane);
       const shells = tabs.filter((x) => x.kind === 'shell');
       const tab = shells.find((x) => x.id === active) ?? shells.at(-1);
@@ -81,10 +83,12 @@ export async function openPaneShell(
           active: tab.id,
           unread: s.unread.filter((x) => x !== tab.id),
         }));
-        return;
+        return tab.id;
       }
     }
+    if (!stillCurrent()) return;
     const res = await openTerminal(machine, conv);
+    if (!stillCurrent()) return;
     if (!('ok' in res)) {
       const limit = res.r === 'refused' && res.code === 'conflict';
       toast(limit ? t('next.pane.shellLimit') : t('next.pane.shellFailed'), {
@@ -104,6 +108,7 @@ export async function openPaneShell(
         unread: s.unread.filter((x) => x !== added.id),
       };
     });
+    return shellTab(res.value.id).id;
   } finally {
     clearTimeout(slow);
     dismiss?.();

@@ -735,6 +735,7 @@ func main() {
 	if err != nil {
 		fail(err)
 	}
+	configureClaudeTemp()
 	ownToolsOnPath(cfg.DataDir)
 	// The apps' permissions, off unless RUNTIME_APPS_PERMISSIONS=on (internal/apps permissions.go).
 	apps.PermissionsFromEnv()

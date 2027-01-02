@@ -77,6 +77,8 @@ var ErrNoProfiles = errors.New("Backend profiles are not available on this machi
 const LaunchEnv = "DISABLE_AUTOUPDATER=1 CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1"
 
 // LauncherCommand is what runs Claude: `claude`, or the managed launcher single-quoted, after LaunchEnv.
+// The runtime selects the scratch base for both the CLI and its output readers.
+// A second assignment here would override the pane and the provider's env file.
 func LauncherCommand(launcher string) (string, error) {
 	if launcher == "" {
 		return LaunchEnv + " " + Binary, nil
@@ -261,6 +263,17 @@ func (c LaunchConfig) joinPromptFiles(files []string) (string, error) {
 	return target, nil
 }
 
+// Keep the familiar command for simple paths. A home or workspace name
+// containing shell punctuation must still reach the CLI as a single literal.
+func pathWord(path string) string {
+	if path == "" || strings.IndexFunc(path, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("/._-", r))
+	}) >= 0 {
+		return agents.ShellQuote(path)
+	}
+	return path
+}
+
 func (c LaunchConfig) promptFileFlags(workspaceID string, extra []string) ([]string, error) {
 	workspacePrompt := ""
 	if workspaceID != "" && c.WorkspacePrompt != nil {
@@ -270,7 +283,7 @@ func (c LaunchConfig) promptFileFlags(workspaceID string, extra []string) ([]str
 		if workspacePrompt == "" {
 			return nil, nil
 		}
-		return []string{"--append-system-prompt-file " + workspacePrompt}, nil
+		return []string{"--append-system-prompt-file " + pathWord(workspacePrompt)}, nil
 	}
 	files := extra
 	if workspacePrompt != "" {
@@ -304,7 +317,7 @@ func (c LaunchConfig) flagsAndWrap(workspaceID string, launch *agents.Launch, pr
 		flags, err := c.readOnlyFlags(workspaceID, launch, promptFiles)
 		return flags, "", err
 	}
-	settings := c.HooksPath
+	settings := pathWord(c.HooksPath)
 	// settingsFile is the same file unquoted, for the apps' file to extend.
 	settingsFile := c.HooksPath
 	// lineEnv are the profile's own words of the launch line's environment (the GPT chat's pane header).
@@ -348,7 +361,7 @@ func (c LaunchConfig) flagsAndWrap(workspaceID string, launch *agents.Launch, pr
 		if err != nil {
 			return "", "", err
 		}
-		settings, settingsFile = path, path
+		settings, settingsFile = pathWord(path), path
 	}
 	// Fast mode is a setting too: a launch that names its modes says it either way, so a `fastMode` the person's
 	// own settings keep (Claude Code saves /fast there) does not decide it. A profile's model has no fast mode.
@@ -414,7 +427,7 @@ func (c LaunchConfig) flagsAndWrap(workspaceID string, launch *agents.Launch, pr
 			settings = agents.ShellQuote(apps.Settings)
 		}
 	}
-	mcp := c.MCPConfigPath
+	mcp := pathWord(c.MCPConfigPath)
 	if apps.RuntimeMCPConfig != "" {
 		mcp = agents.ShellQuote(apps.RuntimeMCPConfig)
 	}

@@ -250,7 +250,7 @@ func (c *Checker) withPath(path string) []string {
 }
 
 var inherited = map[string]bool{"HOME": true, "USER": true, "LOGNAME": true, "SHELL": true, "PATH": true, "TERM": true,
-	"COLORTERM": true, "LANG": true, "TMPDIR": true, "TMUX_TMPDIR": true, "SSH_AUTH_SOCK": true, "KUBECONFIG": true,
+	"COLORTERM": true, "LANG": true, "TMPDIR": true, "CLAUDE_CODE_TMPDIR": true, "TMUX_TMPDIR": true, "SSH_AUTH_SOCK": true, "KUBECONFIG": true,
 	"TELEPORT_IDENTITY_FILE": true, "TELEPORT_PROXY": true, "SSH_CONNECTION": true, "SSH_TTY": true, "DISPLAY": true,
 	"WAYLAND_DISPLAY": true, "XDG_RUNTIME_DIR": true, "TZ": true}
 

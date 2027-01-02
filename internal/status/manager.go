@@ -49,7 +49,6 @@ type Manager struct {
 
 	scanned       bool
 	earlyLaunches []string
-	idHeal        []string
 	rateLimits    any
 
 	pollMu       sync.Mutex
@@ -111,20 +110,18 @@ func (m *Manager) provider(e *Entry) Provider { return m.d.Providers[providerOfP
 func (m *Manager) Start(ctx context.Context) {
 	m.ctx = ctx
 	safego.Go("status persist loop", func() { m.persistLoop(ctx) })
-	m.scanAll()
+	heal := m.scanAll()
 	m.mu.Lock()
 	m.scanned = true
 	early := m.earlyLaunches
 	m.earlyLaunches = nil
-	heal := m.idHeal
-	m.idHeal = nil
 	m.mu.Unlock()
 	for _, id := range early {
 		m.MarkAgentLaunch(id, false)
 	}
 	safego.Go("status poll loop", func() { m.pollLoop(ctx) })
-	for _, id := range heal {
-		safego.Go("status recover session", func() { m.recoverEntrySession(id) })
+	if len(heal) != 0 {
+		safego.Go("status recover sessions", func() { m.recoverMissingSessions(ctx, heal) })
 	}
 	if m.d.Queue != nil {
 		m.mu.Lock()
@@ -164,24 +161,26 @@ func (m *Manager) shutdown() {
 	m.hub.Shutdown()
 }
 
-// persistLoop drains queued tab changes in batches so startup scans and status bursts rewrite each layout.json once
-// instead of once per tab.
+// Give a burst one short, fixed window. A steady stream must not postpone
+// the write, and shutdown still flushes the changes already queued.
+const persistWindow = 25 * time.Millisecond
+
 func (m *Manager) persistLoop(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
-			return
 		case <-m.persistWake:
-			for {
-				batch := m.drainPersist()
-				if len(batch) == 0 {
-					break
-				}
-				m.flushPersistBatch(batch)
-				if ctx.Err() != nil {
-					return
-				}
+			select {
+			case <-time.After(persistWindow):
+			case <-ctx.Done():
 			}
+		}
+		stopping := ctx.Err() != nil
+		if batch := m.drainPersist(); len(batch) != 0 {
+			m.flushPersistBatch(batch)
+		}
+		if stopping {
+			return
 		}
 	}
 }

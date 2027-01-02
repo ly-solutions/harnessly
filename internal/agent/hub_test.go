@@ -756,7 +756,14 @@ func TestHubGitKeyAndProviderCheck(t *testing.T) {
 	if e != "" {
 		t.Fatalf("%s", e)
 	}
-	list := decode[map[string][]hubproto.AgentStatus](t, c.mustCall("agents.status", map[string]any{"providers": []string{"claude", "codex", "gemini"}}))["agents"]
+	status := decode[struct {
+		Agents            []hubproto.AgentStatus `json:"agents"`
+		AutomationsServed *bool                  `json:"automationsServed"`
+	}](t, c.mustCall("agents.status", map[string]any{"providers": []string{"claude", "codex", "gemini"}}))
+	if status.AutomationsServed == nil {
+		t.Fatal("agents.status did not report whether this machine serves automations")
+	}
+	list := status.Agents
 	if len(list) != 2 || list[0].Access == nil || list[0].Access.Verdict != "ok" || list[1].Access != nil {
 		t.Fatalf("%+v", list)
 	}

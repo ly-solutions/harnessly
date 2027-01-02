@@ -7,11 +7,16 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/ly-solutions/harnessly/internal/wire"
 )
 
 // what the runtime gave is told as it was — a cut answer is not «answered 200».
 func TestRuntimeGetSaysWhatWasWrongWithTheAnswer(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get(wire.ReplicaReadHeader) != "1" {
+			t.Error("background history request did not identify itself")
+		}
 		switch r.URL.Path {
 		case "/ok":
 			_, _ = w.Write([]byte(`{"turns":[]}`))

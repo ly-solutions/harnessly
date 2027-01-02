@@ -359,6 +359,7 @@ func (a *Agent) automationReport(w http.ResponseWriter, r *http.Request) {
 			return
 		case len(problems) != 0:
 			ev.Summary, ev.Body, ev.Outcome, ev.Error = "", "", "quiet", dotreport.Exhausted
+			ev.ErrorHint = clipLog(strings.Join(problems, "; "))
 			ev.Artifacts, ev.State = nil, nil
 		}
 	}

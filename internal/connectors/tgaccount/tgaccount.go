@@ -84,6 +84,7 @@ type accountConn struct{}
 func init() { connectors.Register(accountConn{}) }
 
 func (accountConn) Spec() connectors.Spec {
+	anchor := connectors.Arg{Name: "anchor", Summary: "numeric chat ID already pinned in the folder"}
 	chat := connectors.Arg{Name: "chat", Required: true,
 		Summary: "@username, +phone, \"me\" (Saved Messages) or the id from chats"}
 	at := connectors.Arg{Name: "at", Summary: "send later: a time with its zone (2026-12-24T09:00:00+03:00) or a wait (+90m, +2h, +3d); Telegram keeps it in the chat's scheduled messages"}
@@ -152,6 +153,7 @@ func (accountConn) Spec() connectors.Spec {
 				Args: []connectors.Arg{{Name: "who", Required: true, Summary: "@username, t.me/name, +phone or id"}}},
 			{Name: "poll-info", Summary: "a poll in full: options with votes and, when it is not anonymous, who voted for what",
 				Args: []connectors.Arg{chat, {Name: "id", Required: true, Summary: "the message id of the poll"}}},
+			{Name: "folders", Summary: "custom chat folders with ordered pinned chat IDs, optionally filtered by pinned anchor", Args: []connectors.Arg{anchor}},
 			{Name: "pinned", Summary: "the pinned messages of a chat, the latest first",
 				Args: []connectors.Arg{chat, {Name: "limit", Summary: "how many, 20 by default"}}},
 			{Name: "reactions", Summary: "who reacted to a message and with what",
@@ -199,6 +201,9 @@ func (accountConn) Spec() connectors.Spec {
 				Title:      connectors.T("React in Telegram as you", "Поставить реакцию в Telegram"),
 				Args:       []connectors.Arg{chat, {Name: "id", Required: true, Summary: "the message id"}, {Name: "emoji", Required: true, Summary: "one emoji, or none to take the reaction back"}},
 				Recipients: []string{"chat"}},
+			{Name: "pin-chat", Summary: "append a chat to folder pins by exact folder ID or unique pinned anchor. Both must match when given together",
+				Title: connectors.T("Pin a chat in a Telegram folder", "Закрепить чат в папке Telegram"),
+				Args:  []connectors.Arg{{Name: "chat", Required: true, Summary: "numeric chat ID from chats"}, {Name: "folder", Summary: "exact numeric folder ID from folders"}, anchor}},
 			{Name: "pin", Summary: "pin a message",
 				Title:      connectors.T("Pin a message in Telegram", "Закрепить сообщение в Telegram"),
 				Args:       []connectors.Arg{chat, {Name: "id", Required: true, Summary: "the message id"}, {Name: "silent", Summary: "true (default): without a notice to the chat"}, {Name: "only_me", Summary: "true: in a private chat, only for the person"}},

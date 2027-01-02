@@ -41,6 +41,9 @@ func (m v2Move) codexRollout(id string) []byte {
 	if !ok || chat.Provider != wire.ProviderCodex || (chat.Model != nil && chat.Model.Profile != "") {
 		return nil
 	}
+	if len(m.rt.TranscriptsOf(id)) > 1 {
+		return nil // other agents wrote a part of the chat: only the whole history holds it
+	}
 	data, _ := handoff.ReadCodexMoveRollout(m.codexDir, chat.TranscriptPath, chat.AgentSessionID)
 	return data
 }

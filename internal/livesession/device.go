@@ -48,11 +48,12 @@ func (m *Manager) callApproved(ctx context.Context, device, conv, name string, a
 			return out
 		}
 		if next != id {
-			// Another approval: the first one is void (the window changed). The person is not asked in a loop.
-			break
+			// The original request is no longer valid. Never follow a
+			// replacement request or suggest submitting the action again.
+			return failure(hubproto.DeviceNeedsPermission, "the approval changed. Stop and report the unconfirmed result. Do not repeat the action.")
 		}
 	}
-	return failure(hubproto.DeviceNeedsPermission, "the person has not answered on their computer yet. Send the same computer_act once more to go on waiting, or ask them with task_ask.")
+	return failure(hubproto.DeviceNeedsPermission, "the person has not answered on their computer. Stop and report the unconfirmed result. Do not repeat the action.")
 }
 
 // approvalOf is the requestId of a call the device wants approved and what it is about; "" for any other answer.

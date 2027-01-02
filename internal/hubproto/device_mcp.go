@@ -93,7 +93,8 @@ type DeviceMCPMeta struct {
 func DeviceMCPGrant(name string) string {
 	switch name {
 	case "chrome_open", "chrome_tabs", "chrome_navigate", "chrome_close_tab", "chrome_snapshot",
-		"chrome_click", "chrome_type", "chrome_screenshot", "chrome_console", "chrome_network":
+		"chrome_click", "chrome_type", "chrome_screenshot", "chrome_console", "chrome_network",
+		"chrome_scroll", "chrome_request_login":
 		return GrantBrowser
 	case "files_list", "files_read", "files_write":
 		return GrantFiles

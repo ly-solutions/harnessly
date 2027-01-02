@@ -28,10 +28,17 @@ import { toggleRail } from '@/next/bindings/rail';
 import { chatPanes, chatPaneOf } from '@/next/stores/pane-state';
 import { conversationsByActivity } from '@/next/stores/conversations';
 import { gatesStore, openGates } from '@/next/stores/conversation';
-import { meStore, patchSettings } from '@/next/stores/me';
+import { meStore } from '@/next/stores/me';
 import { sendModeNow } from '@/next/stores/chat-state';
 import { ACT, addAct, updateAct } from '@/next/features/voice-live/voice-acts';
-import { loadVoiceState, saveVoiceSettings, settingsOf } from '@/next/features/voice-live/api';
+import {
+  applyPreference,
+  openSettings,
+  preferenceStatus,
+  settingCatalog,
+  settingFailure,
+  manualSetting,
+} from './control-settings';
 import { t } from '@/next/i18n';
 
 export interface IRouteAction {
@@ -99,6 +106,7 @@ const SECTION_LABEL: Partial<Record<SettingsSection, string>> = {
   takes: 'Записи диктовки',
   keys: 'Горячие клавиши',
   notifications: 'Уведомления',
+  desktop: 'Приложение / Desktop app',
   hosts: 'Виртуальные машины, серверы, окружение',
   more: 'Дополнительно, бета, плагины, расширения, обновления, аккаунт',
 };
@@ -249,19 +257,7 @@ export const routeRequest = (task: string, said: string | undefined, ctx: IRoute
         { id: 'system', label: 'Как в системе / system' },
       ],
       settings: [
-        {
-          key: 'enterSends',
-          label: 'Enter отправляет сообщение',
-          values: ['on', 'off'],
-          now: s ? (s.enterSends ? 'on' : 'off') : '',
-        },
-        {
-          key: 'voiceMascot',
-          label: 'Маскот голоса: h — знак H, face — человечек с лицом',
-          values: ['h', 'face'],
-          now: s?.voiceMascot ?? '',
-        },
-        { key: 'textSize', label: 'Размер текста', values: ['s', 'm', 'l'], now: s?.textSize ?? '' },
+        ...settingCatalog(s),
         ...(ctx.voices?.length
           ? [
               {
@@ -321,6 +317,23 @@ const MOODS = new Set(['neutral', 'joy', 'sad', 'thinking', 'surprised']);
 /** Carries a plan out. Answers false when nothing of it could be done (the task then goes to the agent). */
 export const runPlan = async (plan: IRoutePlan, hands: IPlanHands): Promise<boolean> => {
   if (plan.mood && MOODS.has(plan.mood)) setVoiceMood(plan.mood as VoiceMood, 5000);
+  // The caller speaks plan.say only on true. Consume refusals here so they never become agent tasks.
+  const preference = plan.actions.find(
+    (a) => a.do === 'setting' || a.do === 'theme' || (a.do === 'open' && a.page === 'settings'),
+  );
+  if (
+    plan.actions.some((a) => a.do === 'permit' && a.allow !== false) ||
+    (preference && plan.actions.length !== 1)
+  ) {
+    plan.say = manualSetting;
+    return true;
+  }
+  if (preference) {
+    const ok = await runAction(preference, hands).catch(() => false);
+    if (preference.do === 'open') plan.say = ok ? 'Открываю настройки.' : 'Не удалось открыть настройки.';
+    else plan.say = ok ? preferenceStatus(preference) : settingFailure;
+    return true;
+  }
   let done = 0;
   for (const a of plan.actions) {
     try {
@@ -440,10 +453,10 @@ const runAction = async (a: IRouteAction, h: IPlanHands): Promise<boolean> => {
       const c = chatOf(a.chat);
       const p = c ? gatesOf(c.id).permissions[0] : undefined;
       if (!c || !p) return false;
-      const option = permissionOption(p, a.allow === true);
+      const option = permissionOption(p, false);
       if (!option) return false;
       await settled(decidePermission(c.machineId, c.id, p.id, option));
-      const key = a.allow === true ? 'next.voice.acts.allowed' : 'next.voice.acts.denied';
+      const key = 'next.voice.acts.denied';
       h.follow?.(c.id, addAct(t(key, { title: titleOf(c) }), ACT.waiting, c.id));
       h.onChat?.({ kind: 'sent', chat: c.id, title: titleOf(c), detail: t(key, { title: titleOf(c) }) });
       return true;
@@ -471,8 +484,7 @@ const runAction = async (a: IRouteAction, h: IPlanHands): Promise<boolean> => {
     case 'open': {
       if (a.page === 'home') goTo(HOME);
       else if (a.page === 'settings') {
-        const section = SETTINGS_SECTIONS.find((s) => s === a.section) ?? null;
-        goTo({ kind: ROUTE.settings, section });
+        if (!openSettings(a.section)) return false;
       } else {
         const kind = PAGES.find(([id]) => id === a.page)?.[0];
         if (!kind) return false;
@@ -489,8 +501,7 @@ const runAction = async (a: IRouteAction, h: IPlanHands): Promise<boolean> => {
       return true;
     }
     case 'theme':
-      if (!a.value) return false;
-      h.setTheme(a.value);
+      if (!(await applyPreference(a, h.machine, h.setTheme))) return false;
       addAct(t(`next.voice.acts.theme.${a.value === 'dark' || a.value === 'light' ? a.value : 'system'}`));
       return true;
     case 'sidebar': {
@@ -518,7 +529,7 @@ const runAction = async (a: IRouteAction, h: IPlanHands): Promise<boolean> => {
       return true;
     }
     case 'setting': {
-      const ok = await changeSetting(a, h.machine);
+      const ok = await applyPreference(a, h.machine);
       if (ok) addAct(t('next.voice.acts.setting', { key: a.key ?? '', value: a.value ?? '' }));
       return ok;
     }
@@ -534,25 +545,6 @@ const runAction = async (a: IRouteAction, h: IPlanHands): Promise<boolean> => {
     default:
       return false;
   }
-};
-
-const changeSetting = async (a: IRouteAction, machine: MachineId): Promise<boolean> => {
-  if (a.key === 'enterSends') return (await patchSettings({ enterSends: a.value === 'on' })).r === 'accepted';
-  if (a.key === 'voiceMascot' && (a.value === 'h' || a.value === 'face'))
-    return (await patchSettings({ voiceMascot: a.value })).r === 'accepted';
-  if (a.key === 'textSize' && (a.value === 's' || a.value === 'm' || a.value === 'l'))
-    return (await patchSettings({ textSize: a.value })).r === 'accepted';
-  if (a.key === 'voice' && a.value) {
-    try {
-      const st = await loadVoiceState(machine);
-      if (!st.voices.includes(a.value)) return false;
-      await saveVoiceSettings(machine, { ...settingsOf(st), voice: a.value });
-      return true;
-    } catch {
-      return false;
-    }
-  }
-  return false;
 };
 
 /** A new chat with this work (the assistant's voice when nothing is in focus). */

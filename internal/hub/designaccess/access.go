@@ -251,6 +251,9 @@ func (s *Service) viewIn(t *txn, p project, stored bool, email string) (map[stri
 			links = append(links, s.linkJSON(row))
 		}
 		out["links"] = links
+	} else {
+		// Said in words: without it the page cannot tell an installation without guest links from an older hub.
+		out["guestLinksOff"] = true
 	}
 	return out, nil
 }

@@ -165,17 +165,7 @@ func (f *runtimeGate) transcripts(ctx context.Context) []string {
 	if rt == nil {
 		return nil
 	}
-	snap, err := rt.Conversations(ctx)
-	if err != nil {
-		return nil
-	}
-	out := make([]string, 0, len(snap.Conversations))
-	for _, c := range snap.Conversations {
-		if c.TranscriptPath != "" {
-			out = append(out, c.TranscriptPath)
-		}
-	}
-	return out
+	return rt.Transcripts()
 }
 
 // errNoRuntime: the chats are not up yet; the sidebar waits for the next pass.

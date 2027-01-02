@@ -55,7 +55,9 @@ type Conversations interface {
 	Record(id string) (wire.Conversation, bool)
 	Conversations(ctx context.Context) (wire.ConvsSnapshot, error)
 	Conversation(ctx context.Context, id string) (wire.ConvSnapshot, error)
-	ConversationAfter(ctx context.Context, id, afterEntryID string) (wire.ConvSnapshot, error)
+	// EntriesBefore is a page of the chat: at most limit entries before one ("" from its end), every step of a turn among
+	// them, and whether there are more before those. convo.ErrNotFound when the chat has no such entry.
+	EntriesBefore(ctx context.Context, id, beforeEntryID string, limit int) (entries []wire.Entry, more bool, err error)
 	Do(ctx context.Context, device string, cmd wire.Command) wire.CmdResult
 	DeliverPeer(ctx context.Context, convID, clientID, text string, steer bool) wire.CmdResult
 	DeliverPeerAtOnce(ctx context.Context, convID, clientID, text string) wire.CmdResult
@@ -268,18 +270,16 @@ func (s *Service) target(caller wire.Conversation, id string) (wire.Conversation
 	return rec, nil
 }
 
-// readable is a chat the caller may read: any chat of this machine but its own (GitHub #86). Reading needs
-// no delegation: the person sees every chat of the machine in the sidebar, and the agent runs as the same user as the
-// transcripts on its disk, so a read gives the agent nothing the person has not. Writing and waiting stay with target.
+// readable is a chat the caller may read: any chat of this machine (GitHub #86), its own included, for one that another
+// agent worked in before it is told to read what was done there. Reading needs no delegation: the person sees every
+// chat of the machine in the sidebar, and the agent runs as the same user as the transcripts on its disk, so a read
+// gives the agent nothing the person has not. Writing and waiting stay with target.
 func (s *Service) readable(caller wire.Conversation, id string) (wire.Conversation, error) {
 	if id == ParentAlias {
 		if caller.ParentID == nil {
 			return wire.Conversation{}, refuse("not-allowed", "this chat was not delegated, so it has no parent")
 		}
 		id = *caller.ParentID
-	}
-	if id == caller.ID {
-		return wire.Conversation{}, refuse("not-allowed", "that is this agent's own chat")
 	}
 	rec, ok := s.Convs.Record(id)
 	if !ok {
@@ -484,13 +484,14 @@ func inside(root, path string) bool {
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, "../")
 }
 
-// Read is the chat's feed as text: the last limit entries, or the ones after the entry since.
+// Read is the chat's feed as text: the last limit entries, of the ones after the entry since when it is given.
 func (s *Service) Read(ctx context.Context, callerID, id, since string, limit int) (string, error) {
 	return s.ReadPage(ctx, callerID, id, since, "", limit)
 }
 
-// ReadPage also accepts the hub's older-page cursor. Since remains the local runtime's entry cursor. callerID is "" for
-// `harnessly chat read` run in a plain terminal of the machine, which is no chat's.
+// ReadPage is Read of what comes before an entry: a chat is read whole from its end back, each page naming the entry to
+// pass as before for the one ahead of it. A chat that is not here is read from the hub's history, whose cursor before is
+// then. callerID is "" for `harnessly chat read` run in a plain terminal of the machine, which is no chat's.
 func (s *Service) ReadPage(ctx context.Context, callerID, id, since, before string, limit int) (string, error) {
 	var caller wire.Conversation
 	if callerID != "" {
@@ -513,19 +514,24 @@ func (s *Service) ReadPage(ctx context.Context, callerID, id, since, before stri
 		}
 		return "", err
 	}
-	if before != "" {
-		return "", refuse("bad-request", "before only reads a hub history page")
+	if limit <= 0 {
+		limit = ReadDefault
 	}
-	var snap wire.ConvSnapshot
-	if since == "" {
-		snap, err = s.Convs.Conversation(ctx, rec.ID)
-	} else {
-		snap, err = s.Convs.ConversationAfter(ctx, rec.ID, since)
-	}
-	if err != nil {
+	p := page{since: since}
+	if p.entries, p.more, err = s.Convs.EntriesBefore(ctx, rec.ID, before, min(limit, ReadMax)); err != nil {
+		if before != "" && errors.Is(err, convo.ErrNotFound) {
+			return "", refuse("bad-request", "chat %s has no entry %s: pass as before what an earlier read of this chat gave", rec.ID, before)
+		}
 		return "", refuse("unavailable", "the chat did not answer: %v", err)
 	}
-	return transcript(rec, snap, limit), nil
+	if before == "" {
+		snap, err := s.Convs.Conversation(ctx, rec.ID)
+		if err != nil {
+			return "", refuse("unavailable", "the chat did not answer: %v", err)
+		}
+		p.queued = queuedIn(snap)
+	}
+	return p.text(rec), nil
 }
 
 // Send gives the chat a message as another agent's message (never as the person's words): into its running turn or

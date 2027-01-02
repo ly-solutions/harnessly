@@ -1,5 +1,6 @@
 // «Продолжить в другой модели»: the models a chat can be carried over to, grouped by who runs them (Claude, Codex and
-// each connected vendor). Choosing one closes the list and opens the sheet with the text the new chat starts with.
+// each connected vendor). Choosing one closes the list and opens the sheet that asks where to go on, in this chat or in a
+// new one, and with what.
 import Modal from '@/next/features/shell/modal';
 import type { IPickerAgent } from '@/next/features/composer/agents';
 import { agentKey } from '@/next/features/composer/agents';
@@ -12,17 +13,19 @@ export interface IContinueSheetProps {
   onClose: () => void;
   /** The groups a handoff goes to: the connected ones, the chat's own left out. */
   agents: readonly IPickerAgent[];
+  /** Some of them can go on in this same chat. */
+  here?: boolean;
   onPick: (agent: IPickerAgent, model: AgentModel) => void;
   /** «Подключить модели» leads to the page of models and keys. */
   onConnect: () => void;
 }
 
-const ContinueSheet = ({ open, onClose, agents, onPick, onConnect }: IContinueSheetProps) => (
+const ContinueSheet = ({ open, onClose, agents, here = false, onPick, onConnect }: IContinueSheetProps) => (
   <Modal
     open={open}
     onClose={onClose}
     title={t('next.handoff.continue.title')}
-    lead={t('next.handoff.continue.lead')}
+    lead={t(here ? 'next.handoff.continue.leadHere' : 'next.handoff.continue.lead')}
     boxClass="hx-create hx-continue"
   >
     <div className="hx-continue__list">

@@ -41,10 +41,17 @@ func (r *Runtime) historyGone(v *recView, now time.Time) bool {
 		ms(now)-touched < HistoryQuiet.Milliseconds() || !missing(c.TranscriptPath) {
 		return false
 	}
-	for _, p := range v.previous {
-		if !missing(p.Path) {
+	for _, l := range v.past.legs {
+		if path, _ := l.file(); path != "" {
 			return false // the part before a switch of the agent is there: the next one starts from it
 		}
+	}
+	// A sweep after a CLI cleanup can see thousands of newly missing
+	// files. Check one shared name index, including on later sweeps so a
+	// moved transcript can also clear the mark while its chat is parked.
+	if c.State.K == wire.StateStopped && c.Provider == wire.ProviderClaude && r.d.AgentSessionForPoll != nil {
+		_, found := r.d.AgentSessionForPoll(c.Provider, c.AgentSessionID)
+		return !found
 	}
 	if c.HistoryGone {
 		return true // looked for once already; only the file itself coming back says otherwise
@@ -78,9 +85,15 @@ func (r *Runtime) LookForHistory() []string {
 		if gone == v.rec.HistoryGone {
 			continue
 		}
+		// A maintenance write is not a user visit. In particular it must
+		// not reset the idle clock of all the chats a cleanup just affected.
+		a := r.loaded(v.rec.ID)
+		if a == nil {
+			a = r.revive(v.rec.ID, sweptActor)
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), reapAsk)
 		changed := make(chan bool, 1)
-		err := r.call(ctx, v.rec.ID, func(c *conv, now time.Time) { changed <- c.setHistoryGone(gone, v.rec, now) })
+		err := r.callOn(ctx, a, func(c *conv, now time.Time) { changed <- c.setHistoryGone(gone, v.rec, now) })
 		cancel()
 		if err == nil && <-changed {
 			out = append(out, v.rec.ID)

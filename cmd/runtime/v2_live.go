@@ -96,7 +96,8 @@ type v2Live struct {
 	// ses finds an agent's session by its id; finding are the conversations whose session is being looked up now
 	// (v2_transcript.go).
 	ses     *v2Sessions
-	finding sync.Map
+	finding sync.Map // conversation → *transcriptLookup
+	findCtx context.Context
 	heads   launch.Headlines // the transcripts' titles, as Legacy reads them
 
 	// Hooks and transcript hints that arrive while a launch is still writing layout.json (before rt.Attach binds the
@@ -166,7 +167,7 @@ func newV2Live(d deps, c *core) *v2Live {
 	if c.launcher != nil && c.agents != nil {
 		features = append(features, wire.FeatureFork, wire.FeatureHandoff)
 		if c.cfg.Tmux != nil {
-			features = append(features, wire.FeatureModelSwitch)
+			features = append(features, wire.FeatureModelSwitch, wire.FeatureModelTransfer)
 		}
 	}
 	// A chat held on its usage limit goes on at the reset, and one a restart cut short goes on (runtime-settings).
@@ -268,7 +269,7 @@ func newV2Live(d deps, c *core) *v2Live {
 	var noticesRT atomic.Pointer[convo.Runtime]
 	notices := newChatNotices(c, &noticesRT)
 	var projects atomic.Pointer[projectsFeed]
-	v.rt = convo.New(convo.Deps{DesktopMark: desktopMarker(d.DataDir), PersonOf: design.PersonIn, ProjectsChanged: func(list []wire.Project) { projects.Load().changed(); memoryProjects(list) }, Notify: notices.notice, Moves: moveStore, Index: index, Digest: digest, ExportDir: filepath.Join(d.DataDir, "v2", "chat-exports"), AgentSession: ses.Find, SessionAccount: noteSessionAccount(d.DataDir, v.profiles), MachineID: v2Machine, Publisher: publisher, Machine: v.tm, Launcher: v.starter, Input: inputsOf(c), Handoffs: handoffs,
+	v.rt = convo.New(convo.Deps{DesktopMark: desktopMarker(d.DataDir), PersonOf: design.PersonIn, ProjectsChanged: func(list []wire.Project) { projects.Load().changed(); memoryProjects(list) }, Notify: notices.notice, Moves: moveStore, Index: index, Digest: digest, ExportDir: filepath.Join(d.DataDir, "v2", "chat-exports"), AgentSession: ses.Find, AgentSessionForPoll: ses.findForPoll, SessionAccount: noteSessionAccount(d.DataDir, v.profiles), MachineID: v2Machine, Publisher: publisher, Machine: v.tm, Launcher: v.starter, Input: inputsOf(c), Handoffs: handoffs,
 		Uploads: v2Uploads{up: uploads, hub: hubUploads}, Refs: v2Refs{v}, Store: convo.NewStore(filepath.Join(d.DataDir, "v2")), Log: v2Log{}, Limits: wire.DefaultLimits, Models: v.machine.modelsOf, Background: v2Background{reader: c.bg, flows: &workflows.Reader{}}, Meta: &sessionmeta.Reader{Index: c.transcripts}, Transcripts: c.transcripts, Shots: &shots.Reader{Index: c.transcripts}, PictureRoots: []string{shots.ScratchRoot(), uploadsDir(d), uploads.Dir, imagesDir(d), mediaDir(d), codexImagesDir(d), antigravityBrainDir(d)}, Titler: small.Title, AutoTitles: func() bool { return runtimeSettings.RuntimeSettings().AutoTitles != wire.Off }, SessionName: codexSessionName(d.Home), Spare: small.spare, NextPrompt: func() wire.NextPromptMode { return runtimeSettings.RuntimeSettings().NextPrompt }, Suggester: small.Suggest, Secret: looksSecret, Summarizer: turnSummarizer(d.DataDir, summarizer.Summarize), SummaryModel: func() *wire.NoticeSummaryModel { return runtimeSettings.RuntimeSettings().NoticeSummary }, Closer: v2Closer{v}, DefaultCwd: d.WorkspaceRoot, FolderGone: folderGone,
 		Terminals: terminals, IdleStop: func() time.Duration { return runtimeSettings.RuntimeSettings().IdleStop.After() },
 		IdleFloor: idleFloor, MemoryShort: memoryShort, PressureStop: pressureFloor, LegacyLife: !sessionOwnerOn(os.Getenv),
@@ -387,7 +388,7 @@ func newV2Live(d deps, c *core) *v2Live {
 	handlers, _ := handlersFor(d)
 	// One index of each transcript serves the merge request links of a message and what the chat made.
 	chatSources := &sources.Route{Links: sourceLinks(), Home: d.Home}
-	v.srv.Made = v2Made{record: v.rt.Record, read: chatSources.ReadBudget, designs: func(ctx context.Context) madeDesigns {
+	v.srv.Made = v2Made{record: v.rt.Record, transcripts: v.rt.TranscriptsOf, read: chatSources.ReadBudget, designs: func(ctx context.Context) madeDesigns {
 		if v.designly == nil {
 			return nil
 		}
@@ -403,7 +404,7 @@ func newV2Live(d deps, c *core) *v2Live {
 	targets := panelTargets()
 	targets.Resolve = linkResolver(connectionsFor(d), docsProviderOf(), targets)
 	targets.DesignBoard = designAPI(d).L.BoardOfPath
-	open := v2Open{record: v.rt.Record, targets: targets, mrLinks: transcriptMRs(chatSources), mr: checker.lookup, projects: checker.projects, state: &mrState{}}
+	open := v2Open{record: v.rt.Record, transcripts: v.rt.TranscriptsOf, targets: targets, mrLinks: transcriptMRs(chatSources), mr: checker.lookup, projects: checker.projects, state: &mrState{}}
 	v.srv.Open = open.Open
 	v.srv.OpenAll = open.OpenAll
 	v.srv.AgentSettings = newV2AgentSettings(d)
@@ -483,7 +484,7 @@ func newV2Live(d deps, c *core) *v2Live {
 	}
 	if c.launcher != nil && c.agents != nil {
 		api := designAPI(d)
-		v.designly = &v2Designly{v: v, api: api, file: filepath.Join(d.DataDir, "v2", "designly.json"), apps: apps.Open(d.DataDir),
+		v.designly = &v2Designly{v: v, api: api, transcripts: v.rt.TranscriptsOf, file: filepath.Join(d.DataDir, "v2", "designly.json"), apps: apps.Open(d.DataDir),
 			links: design.NewChatLinks(api.L, filepath.Join(d.DataDir, "v2", "designly-chats.json")),
 			namer: func(req wire.DesignlyCreate, brief string) string {
 				if runtimeSettings.RuntimeSettings().AutoTitles == wire.Off {
@@ -612,6 +613,7 @@ func v2DefaultEffort(p wire.Provider, m catalog.Model, opts catalog.LaunchOption
 // reads every tab's transcript for its title, minutes on a cold disk after a reboot) goes on behind it.
 func (v *v2Live) start(ctx context.Context) {
 	ctx, v.cancel = context.WithCancel(ctx)
+	v.findCtx = ctx
 	if err := v.rt.Start(ctx); err != nil {
 		agent.Log("warn", "v2: some of the saved state is unreadable", agent.F{K: "error", V: err.Error()})
 	}
@@ -1098,9 +1100,8 @@ func permissionInput(tool *string, input any) any {
 
 // v2Launcher starts and resumes the agents of v2 conversations through the core's starter.
 type v2Launcher struct {
-	v         *v2Live
-	starting  atomic.Int32
-	preparing sync.Map // original session → *stagedProvider
+	v        *v2Live
+	starting atomic.Int32
 	// promptFiles are the instruction files a launch in a folder takes, set by the one who creates the conversation
 	// (the design library's) for the folder it is made in; Launch takes them.
 	promptFiles sync.Map // cwd → []string
@@ -1116,44 +1117,15 @@ func (l *v2Launcher) Launch(req convo.LaunchRequest) error {
 	if c.launcher == nil || c.agents == nil {
 		return errors.New("the core cannot start agents")
 	}
-	var chosen *agents.Launch
-	switch {
-	case req.Model != nil && req.Model.Profile != "":
-		// A vendor's model is no model of this machine's catalog, so the conversation checked the choice against the
-		// profile when it was asked for. The launch keeps the model and the effort the vendor accepts.
-		model := req.Model.ID
-		chosen = &agents.Launch{Model: &model, Profile: req.Model.Profile}
-		chosen.Effort = launchEffort(providers.Launcher{Store: l.v.profiles}, req.Model)
-		if req.Model.Effort != nil && chosen.Effort == nil {
-			agent.Log("info", "v2: the profile's model takes no such effort; launched without one",
-				agent.F{K: "conversation", V: req.ID}, agent.F{K: "profile", V: req.Model.Profile},
-				agent.F{K: "model", V: model}, agent.F{K: "effort", V: string(*req.Model.Effort)})
-		}
-		if err := agents.CheckLaunch(chosen); err != nil {
-			return err
-		}
-	case req.Model != nil:
-		var effort any
-		if req.Model.Effort != nil {
-			effort = string(*req.Model.Effort)
-		}
-		var msg string
-		if chosen, msg = c.agents.ValidateLaunch(string(req.Provider), req.Model.ID, effort); msg != "" {
-			if !req.KeptModel {
-				return errors.New(msg)
-			}
-			if chosen = c.agents.keptLaunch(string(req.Provider), req.Model.ID, effort); chosen == nil {
-				return errors.New(msg)
-			}
-			agent.Log("info", "v2: the conversation's model or effort is not listed any more; launched on it as it is",
-				agent.F{K: "conversation", V: req.ID}, agent.F{K: "model", V: req.Model.ID}, agent.F{K: "why", V: msg})
-		}
-		if chosen != nil && req.Model.Ultracode && req.Provider == wire.ProviderClaude {
-			chosen.Ultracode = true
-		}
+	chosen, err := l.chosen(req)
+	if err != nil {
+		return err
 	}
-	if chosen == nil {
-		chosen = &agents.Launch{}
+	if l.v.rt != nil {
+		if rec, ok := l.v.rt.Record(req.ID); ok && rec.Session != "" {
+			// A chat that starts its agent anew in another tab runs it as the tab it leaves did, as a resume there would.
+			chosen.Permission = c.tabLaunch(rec.Session).Permission
+		}
 	}
 	l.v.applyLaunchModes(chosen, req.Provider, req.Model)
 	if err := agents.CheckLaunch(chosen); err != nil {
@@ -1167,9 +1139,6 @@ func (l *v2Launcher) Launch(req convo.LaunchRequest) error {
 		chosen.Lean = true
 	}
 	if len(req.Apps) > 0 {
-		if chosen == nil {
-			chosen = &agents.Launch{}
-		}
 		chosen.Apps = append([]string(nil), req.Apps...)
 		chosen.Conversation = req.ID
 	}
@@ -1187,6 +1156,84 @@ func (l *v2Launcher) Launch(req convo.LaunchRequest) error {
 		l.start(req, chosen, files)
 	})
 	return nil
+}
+
+// chosen is the launch of what the request asks for: the model with its effort, on its account.
+func (l *v2Launcher) chosen(req convo.LaunchRequest) (*agents.Launch, error) {
+	c := l.v.c
+	switch {
+	case req.Model != nil && req.Model.Profile != "":
+		// A vendor's model is no model of this machine's catalog, so the conversation checked the choice against the
+		// profile when it was asked for. The launch keeps the model and the effort the vendor accepts.
+		model := req.Model.ID
+		chosen := &agents.Launch{Model: &model, Profile: req.Model.Profile}
+		chosen.Effort = launchEffort(providers.Launcher{Store: l.v.profiles}, req.Model)
+		if req.Model.Effort != nil && chosen.Effort == nil {
+			agent.Log("info", "v2: the profile's model takes no such effort; launched without one",
+				agent.F{K: "conversation", V: req.ID}, agent.F{K: "profile", V: req.Model.Profile},
+				agent.F{K: "model", V: model}, agent.F{K: "effort", V: string(*req.Model.Effort)})
+		}
+		return chosen, agents.CheckLaunch(chosen)
+	case req.Model != nil:
+		var effort any
+		if req.Model.Effort != nil {
+			effort = string(*req.Model.Effort)
+		}
+		chosen, msg := c.agents.ValidateLaunch(string(req.Provider), req.Model.ID, effort)
+		if msg != "" {
+			if !req.KeptModel {
+				return nil, errors.New(msg)
+			}
+			if chosen = c.agents.keptLaunch(string(req.Provider), req.Model.ID, effort); chosen == nil {
+				return nil, errors.New(msg)
+			}
+			agent.Log("info", "v2: the conversation's model or effort is not listed any more; launched on it as it is",
+				agent.F{K: "conversation", V: req.ID}, agent.F{K: "model", V: req.Model.ID}, agent.F{K: "why", V: msg})
+		}
+		if chosen == nil {
+			chosen = &agents.Launch{}
+		}
+		chosen.Ultracode = chosen.Ultracode || req.Model.Ultracode && req.Provider == wire.ProviderClaude
+		return chosen, nil
+	}
+	return &agents.Launch{}, nil
+}
+
+var _ convo.SeatChecker = (*v2Launcher)(nil)
+
+// CheckSeat says whether a chat may be given another agent, before the one it has is stopped for it. A check's own chat
+// (read-only, limited to a plan) keeps the agent it was started with.
+func (l *v2Launcher) CheckSeat(conv wire.Conversation, provider wire.Provider, model wire.Model) wire.RefuseCode {
+	c := l.v.c
+	if c.launcher == nil || c.agents == nil || !c.agents.launching() {
+		return wire.RefuseUnsupported
+	}
+	if conv.Session != "" {
+		if tab := c.tabLaunch(conv.Session); tab.ReadOnly || tab.SubscriptionOnly {
+			return wire.RefuseUnsupported
+		}
+	}
+	if u := c.agents.Availability(agents.PanelOf(string(provider))); u != nil {
+		if u.Code == "agent-login-required" {
+			return wire.RefuseForbidden
+		}
+		return wire.RefuseUnsupported
+	}
+	if model.Profile != "" && l.v.profiles != nil && !l.v.profiles.Ready(model.Profile) {
+		return wire.RefuseForbidden
+	}
+	chosen, err := l.chosen(convo.LaunchRequest{ID: conv.ID, Provider: provider, Model: &model})
+	if err != nil {
+		return wire.RefuseOptionUnknown
+	}
+	l.v.applyLaunchModes(chosen, provider, &model)
+	if agents.CheckLaunch(chosen) != nil {
+		return wire.RefuseOptionUnknown
+	}
+	if c.budgetAdmit(string(provider), chosen) != "" {
+		return wire.RefuseRateLimited
+	}
+	return ""
 }
 
 // launchEffort is the effort a launch on a backend profile passes: the conversation's, when the profile's model lists

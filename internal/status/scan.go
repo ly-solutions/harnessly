@@ -190,7 +190,7 @@ func eachLimited(n, limit int, fn func(i int)) {
 
 // scanAll rebuilds every entry from the layouts. A rescan (tmux reset) tells the sockets the new picture, which the
 // old runtime did not.
-func (m *Manager) scanAll() {
+func (m *Manager) scanAll() []sessionRecovery {
 	tabs, _, _ := m.layoutTabs()
 	type prepared struct {
 		st     scannedTab
@@ -215,6 +215,7 @@ func (m *Manager) scanAll() {
 	m.watch.closeAll()
 	m.tabs, m.order = map[string]*Entry{}, nil
 	var unknown []string
+	var heal []sessionRecovery
 	for _, pr := range ready {
 		tab := pr.st.tab
 		p := m.d.Providers[providerOfPanel(tab.PanelType)]
@@ -238,8 +239,8 @@ func (m *Manager) scanAll() {
 			e.DismissedAt = tab.DismissedAt
 		}
 		m.set(tab.ID, e)
-		if p != nil && p.ID() == agents.Claude && !storedSessionID(&tab) {
-			m.idHeal = append(m.idHeal, tab.ID)
+		if !rescan && p != nil && p.ID() == agents.Claude && !storedSessionID(&tab) {
+			heal = append(heal, recoveryFor(tab, e))
 		}
 		if e.JSONLPath != "" {
 			m.watch.start(tab.ID, e.JSONLPath)
@@ -256,6 +257,7 @@ func (m *Manager) scanAll() {
 	if len(unknown) > 0 {
 		safego.Go("status resolve unknown", func() { m.resolveUnknownBatch(unknown) })
 	}
+	return heal
 }
 
 func storedSessionID(tab *Tab) bool {

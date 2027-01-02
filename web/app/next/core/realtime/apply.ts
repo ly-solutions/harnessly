@@ -2,7 +2,13 @@
 // frame merges by id and rev, so a replay, a resent snapshot or a snapshot after a restart changes only what is new.
 
 import { machineNow, noteServerTime, pageClock } from '@/next/core/clock';
-import { forgetResume, noteCursor, noteLastEntry, resumeOf } from '@/next/core/realtime/cursors';
+import {
+  forgetResume,
+  noteCursor,
+  noteLastEntry,
+  replaceLastEntry,
+  resumeOf,
+} from '@/next/core/realtime/cursors';
 import type { Sink } from '@/next/core/realtime/client';
 import { shownConnection } from '@/next/core/realtime/grace';
 import { noteAppsChanged } from '@/next/stores/apps-changed';
@@ -130,6 +136,7 @@ function adoptStray(machine: MachineId, c: Conversation): void {
     if (feed.source !== 'cached' || !goneFromFleet(feed.machineId)) return;
     if (record.createdAt !== c.createdAt || record.cwd !== c.cwd) return;
     moveMessages(c.id, feed.machineId, machine);
+    forgetResume(feed.machineId, `conv:${c.id}`);
     dropConversationData(c.id);
     return;
   }
@@ -138,11 +145,13 @@ function adoptStray(machine: MachineId, c: Conversation): void {
   if (feed && feed.machineId !== was) return;
   if (!record) {
     // Only a drawing of the old machine's feed, nothing to prove it is this chat: the drawing goes, its messages stay.
+    forgetResume(was, `conv:${c.id}`);
     dropConversationData(c.id);
     return;
   }
   if (record.createdAt !== c.createdAt || record.cwd !== c.cwd) return;
   moveMessages(c.id, was, machine);
+  forgetResume(was, `conv:${c.id}`);
   dropConversationData(c.id);
   removeConversation(c.id);
 }
@@ -302,6 +311,7 @@ export function applyConvEvent(machine: MachineId, conv: ConvId, e: ConvEvent): 
       return;
     case 'feed_reset':
       resetFeed(conv, e.turns, e.entries, e.beforeTurnId);
+      replaceLastEntry(machine, ch, e.entries);
   }
 }
 
@@ -361,8 +371,11 @@ export const storeSink: Sink = {
     setPane(conv, s.data.pane);
     for (const m of s.data.messages) applyMessage(machine, m);
     forgetEndedElsewhere(conv, machine, new Set(s.data.messages.map((m) => m.clientId)));
-    const last = [...s.data.entries].reverse().find((e) => !e.id.startsWith('live:'));
-    if (last) noteLastEntry(machine, s.ch, last.id);
+    if (s.mode === 'replace') replaceLastEntry(machine, s.ch, s.data.entries);
+    else {
+      const last = s.data.entries.findLast((e) => !e.id.startsWith('live:'));
+      if (last) noteLastEntry(machine, s.ch, last.id);
+    }
     touchConversation(conv);
   },
   event(machine, ev) {
@@ -378,7 +391,10 @@ export const storeSink: Sink = {
   },
   resumeOf,
   forgetResume,
-  noteCursor,
+  noteCursor(machine, ch, cursor) {
+    if (ch !== 'machine' && ch !== 'convs' && !owns(machine, convOf(ch))) return;
+    noteCursor(machine, ch, cursor);
+  },
   connection(machine, c) {
     shownConnection(machine, c, (m, shown) => connectionStore.set(m, shown));
   },

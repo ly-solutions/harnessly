@@ -26,6 +26,8 @@ const madeBudget = 4 << 20
 // changed (read off its transcript by the sources index), and the designs it is tied to that the person may see.
 type v2Made struct {
 	record func(conv string) (wire.Conversation, bool)
+	// transcripts are those of every agent the chat has had, the one it has now last; nil: only that one's.
+	transcripts func(conv string) []string
 	// read is sources.Route.ReadBudget.
 	read func(path, cwd string, budget int64) (res sources.Result, found, failed, complete bool)
 	// designs is the design library; nil when this runtime has none.
@@ -174,14 +176,22 @@ type madeCollect struct {
 
 // chat reads one chat's transcript and its subagents' transcripts. from is nil for the chat asked about.
 func (c *madeCollect) chat(rec wire.Conversation, from *wire.MadeFrom) error {
-	if rec.TranscriptPath == "" {
-		return nil
+	for _, path := range transcriptsOf(c.m.transcripts, rec) {
+		// One of an agent the chat had before may be erased by its CLI: only the chat's own of now has to be read.
+		if err := c.agent(path, from, from == nil && path == rec.TranscriptPath); err != nil {
+			return err
+		}
 	}
-	if err := c.transcript(rec.TranscriptPath, from, from == nil); err != nil {
+	return nil
+}
+
+// agent reads one agent's transcript and its subagents'.
+func (c *madeCollect) agent(transcript string, from *wire.MadeFrom, strict bool) error {
+	if err := c.transcript(transcript, from, strict); err != nil {
 		return err
 	}
-	dir := subagents.DirFor(rec.TranscriptPath)
-	for _, path := range subagents.Files(rec.TranscriptPath) {
+	dir := subagents.DirFor(transcript)
+	for _, path := range subagents.Files(transcript) {
 		id := strings.TrimSuffix(filepath.Base(path), ".jsonl")
 		who := from
 		if who == nil {
@@ -330,10 +340,13 @@ func (m madeLibrary) Tied(rec wire.Conversation) []string {
 	if id, ok := st.CreatedFrom[rec.ID]; ok && lib.ReadArtifact(id) != nil {
 		ids = append(ids, id)
 	}
-	if m.d.links != nil && rec.TranscriptPath != "" {
-		for _, id := range m.d.links.Designs([]string{rec.TranscriptPath})[rec.TranscriptPath] {
-			if !slices.Contains(ids, id) {
-				ids = append(ids, id)
+	if paths := transcriptsOf(m.d.transcripts, rec); m.d.links != nil && len(paths) > 0 {
+		designs := m.d.links.Designs(paths)
+		for _, path := range paths {
+			for _, id := range designs[path] {
+				if !slices.Contains(ids, id) {
+					ids = append(ids, id)
+				}
 			}
 		}
 	}

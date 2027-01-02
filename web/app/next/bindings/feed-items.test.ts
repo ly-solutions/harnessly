@@ -50,6 +50,7 @@ afterEach(() => {
   convMessagesStore.delete(CONV);
   messagesStore.delete('m-steer');
   messagesStore.delete('m-next');
+  messagesStore.delete('routine-run1');
 });
 const TURN = 'c:1#0';
 
@@ -184,6 +185,24 @@ describe('restoring chat history', () => {
     importCentralFeed(CONV, 'local', { turns: [turn], entries: [prompt0], beforeTurnId: null });
     expect(new ItemsBuilder(CONV, 'local').snapshot()?.[0]?.kind).toBe('turn');
   });
+});
+
+it('shows a routine immediately in the feed and replaces it with its transcript entry', () => {
+  const clientId = 'routine-run1';
+  const text = '<app-task app="routines" label="Check">\nCheck status\n</app-task>';
+  loaded([]);
+  applyMessage('local', {
+    ...steered({ k: 'queued', position: 1, reason: 'blocked-menu', wait: null }, 1),
+    clientId,
+    text,
+  });
+  const builder = new ItemsBuilder(CONV, 'local');
+  const run = messagesStore.get(clientId);
+  expect(run && waitsInQueue(run, 'waiting-permission')).toBe(false);
+  expect(builder.snapshot()?.filter((i) => i.kind === 'outgoing')).toMatchObject([{ message: { text } }]);
+  applyStep(CONV, { ...readEntry, clientId, text }, null);
+  builder.invalidate();
+  expect(builder.snapshot()?.some((i) => i.kind === 'outgoing')).toBe(false);
 });
 
 describe('a steered message', () => {

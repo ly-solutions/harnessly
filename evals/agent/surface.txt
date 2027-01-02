@@ -12,6 +12,7 @@ internal/agentbrowser/tools/tools.json
 internal/desktoptools/tools.json
 internal/design/kittools.go
 internal/mcpserver/**
+internal/hub/remotemcp/**
 internal/mcpconn/hub.go
 internal/mcpconn/catalog*.go
 cmd/runtime/safe_prompt.go

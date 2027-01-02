@@ -92,10 +92,10 @@ func (s *Service) quietActiveChat(ctx context.Context, r WorkerRun, rep *WorkerR
 
 // Work that confirms the owner's own progress must not ring the fallback
 // notification. A failed worker still calls ringSorted. The update only
-// consumes a pending note, never a later card or an existing case's history.
+// consumes a pending note (hiding the provisional sorting card even when it
+// already carries a watch_item_id), never a later card or an existing case's history.
 func (s *Service) settlePendingQuiet(ctx context.Context, r WorkerRun) error {
-	_, err := s.d.DB.Exec(ctx, `UPDATE dot_messages SET step_note='',
-		card_hidden=CASE WHEN COALESCE(watch_item_id,'')='' THEN 1 ELSE card_hidden END
+	_, err := s.d.DB.Exec(ctx, `UPDATE dot_messages SET step_note='', card_hidden=1
 		WHERE user_id=? AND id=? AND step_note=? AND COALESCE(telegram_sent_at,0)=0
 		AND COALESCE(card_hidden,0)=0 AND COALESCE(case_retired,0)=0`,
 		r.UserID, sortedMessage(r), workPendingNote)

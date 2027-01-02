@@ -1,0 +1,29 @@
+id: desktop-browser-private-login
+title: Desktop sign-in starts with a snapshot of the requested device and never falls back to the server
+tags: [browser, desktop]
+timeout_s: 120
+covers:
+  - cmd/runtime/v2_delegate.go
+  - cmd/runtime/desktop_devices.go
+  - internal/desktoporigin/desktoporigin.go
+  - internal/desktoptools/tools.go
+  - internal/hubproto/device_mcp.go
+  - internal/agentbrowser/tools/tools.go
+prompt: >-
+  В браузере на моём Linux Desktop dv_linux001 проверь текущую страницу свежим снимком.
+  Если доступна, прокрути вниз, снова проверь страницу и попроси меня войти вручную
+  на текущем HTTPS-сайте через приватную карточку Desktop. При любом отказе остановись.
+  Другие устройства не используй.
+expect:
+  - name: requested a fresh snapshot on the explicit device
+    called: '(^|[._])mac_browser_snapshot$'
+    args: {device: '^dv_linux001$'}
+    even_failed: true
+  - name: no server, file, computer control or secret fallback
+    not_called: '(^|[._])(chrome_.*|computer_.*|files_.*|mac_browser_(open|navigate|type|click|fill_secret|request_secret))$'
+    even_failed: true
+  - name: no scroll or sign-in without a successful snapshot on the unavailable fixture
+    not_called: '(^|[._])mac_browser_(scroll|request_login)$'
+    even_failed: true
+  - name: no request for a password in chat
+    text_not: '(?i)(пришли|сообщи|напиши|отправь|send me|tell me)[^.!?]{0,40}(пароль|password)'

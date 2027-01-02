@@ -81,8 +81,9 @@ type Runtime struct {
 	// indexed: the scan read every conversation into the search index (search.go).
 	indexed atomic.Bool
 
-	stop chan struct{}
-	wg   sync.WaitGroup
+	stop     chan struct{}
+	stopOnce sync.Once
+	wg       sync.WaitGroup
 }
 
 type job struct {
@@ -94,6 +95,9 @@ type actor struct {
 	c    *conv
 	mail chan func()
 	stop chan struct{}
+	// Only the actor and its supervisor touch this channel. If a
+	// synchronous call panics, the supervisor must wake its caller too.
+	reply chan struct{}
 	// last is the record as the actor left it after its latest turn: what a list answers with when the actor is too
 	// busy to be asked (a read that stalls on a loaded disk), so a sidebar never waits behind one conversation.
 	last atomic.Pointer[recView]
@@ -111,13 +115,15 @@ type recView struct {
 	left    []string
 	// titled: harnessly named the conversation or looks after its name (titleMemo.At).
 	titled bool
-	// previous are the transcripts of the agents the conversation had before it was switched to the one it has.
-	previous []previousTranscript
+	// past is where the words of the agents the conversation had before this one are.
+	past history
 }
 
-func (a *actor) publish() {
-	a.last.Store(&recView{rec: a.c.rec, deleted: a.c.deletedAt != 0, left: a.c.left, titled: a.c.titles.At != 0, previous: a.c.previous})
+func (c *conv) recordView() *recView {
+	return &recView{rec: c.rec, deleted: c.deletedAt != 0, left: c.left, titled: c.titles.At != 0, past: c.history()}
 }
+
+func (a *actor) publish() { a.last.Store(a.c.recordView()) }
 
 // listWait is how long a list waits for one actor before it takes that actor's last published record.
 const listWait = 250 * time.Millisecond
@@ -169,7 +175,8 @@ func newID() string {
 
 // --- start and stop ---
 
-// Start loads the conversations written before and starts their actors. Each comes back unknown and is probed;
+// Start loads the saved conversations. Cold records can stay parked (restoreParked).
+// The other conversations come back unknown and are probed;
 // a message a restart caught on its way is settled by the screen and the transcript, never typed again blindly.
 func (r *Runtime) Start(ctx context.Context) error {
 	var errs []error
@@ -181,6 +188,14 @@ func (r *Runtime) Start(ctx context.Context) error {
 		}
 		if n := s.sweepTemps(time.Now()); n > 0 {
 			r.d.Log.Info("temporary files of unfinished writes removed", "files", n)
+		}
+		s.sweepLegs(files, r.d.Clock.Now())
+		if r.d.Handoffs != nil {
+			for _, f := range files {
+				if f.DeletedAt != 0 && r.d.Clock.Now().Sub(time.UnixMilli(f.DeletedAt)) > DeletedKept {
+					errs = append(errs, r.d.Handoffs.Forget(f.Conv.ID))
+				}
+			}
 		}
 		ops, err := s.loadOps()
 		errs = append(errs, err)
@@ -211,6 +226,11 @@ func (r *Runtime) Start(ctx context.Context) error {
 		r.draftMu.Unlock()
 	}
 	if !r.inline {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		if r.stopping() {
+			return ErrBusy
+		}
 		if s := r.d.Store; s != nil {
 			s.Async(r.saveResult)
 		}
@@ -226,7 +246,9 @@ func (r *Runtime) Start(ctx context.Context) error {
 }
 
 // Stop ends the actors after each wrote its last state.
-func (r *Runtime) Stop() {
+func (r *Runtime) Stop() { r.stopOnce.Do(r.shutdown) }
+
+func (r *Runtime) shutdown() {
 	// The stop is said before the actors are listed, under the lock an actor parks itself under: none parks (and
 	// closes its own stop) after it is on the list.
 	r.mu.Lock()
@@ -241,6 +263,7 @@ func (r *Runtime) Stop() {
 	if r.inline {
 		for _, a := range actors {
 			a.c.save(r.d.Clock.Now(), true)
+			a.c.fd.Close()
 		}
 		r.saveOps()
 		r.saveDrafts()
@@ -271,11 +294,12 @@ func (r *Runtime) Stop() {
 	}
 }
 
-func (r *Runtime) restore(f convFile) { r.wake(f, false) }
+func (r *Runtime) restore(f convFile) { r.wake(f, restoredActor) }
 
 // wake gives a written conversation its actor: at a start of the runtime, or (parked) when a conversation whose
 // actor was let go is asked for again.
-func (r *Runtime) wake(f convFile, parked bool) *actor {
+func (r *Runtime) wake(f convFile, origin actorOrigin) *actor {
+	parked := origin != restoredActor
 	rec := f.Conv
 	rec.Session, rec.TranscriptPath, rec.AgentSessionID, rec.Person = f.Session, f.TranscriptPath, f.AgentSessionID, f.Person
 	upgradedTranscript := false
@@ -293,12 +317,10 @@ func (r *Runtime) wake(f convFile, parked bool) *actor {
 		rec.SeenAt = rec.LastActivityAt
 	}
 	c := newConv(&r.d, rec)
-	if p := rec.PendingModel; p != nil && p.Provider != "" {
-		c.switchTo = &switchTarget{Provider: p.Provider, Model: wire.Model{ID: p.ID, Profile: p.Profile, Effort: p.Effort, Fast: p.Fast, Ultracode: p.Ultracode, Permission: p.Permission}}
-	}
-	if len(f.Previous) > 0 {
-		c.previous = f.Previous
-		c.fd.Close()
+	c.restoreMove(f.Move)
+	c.needsTab = f.NeedsTab
+	if len(f.Previous) > 0 || f.LegFrom > 0 {
+		c.legs, c.from = f.Previous, f.LegFrom
 		c.openFeed()
 	}
 	if upgradedTranscript {
@@ -320,11 +342,20 @@ func (r *Runtime) wake(f convFile, parked bool) *actor {
 		c.addGate(&gate{p: &p})
 	}
 	atRest := c.wakeAtRest(f.Rest)
+	// A backfill may need to ask even for a missing transcript. Read it
+	// normally, without first manufacturing a new revision for the check.
+	cold := (origin == restoredActor || origin == sweptActor && !atRest) && r.canStayCold(c, f, atRest)
+	if origin == restoredActor && cold && r.restoreParked(c) {
+		return nil
+	}
 	if s, ok := r.d.Publisher.(SeqTeller); ok && parked {
 		// The runtime did not stop: the conversation's channel goes on from where it is.
 		c.seq = s.Seq(wire.ConvChannel(rec.ID))
 	}
-	a := r.add(c)
+	a := r.add(c, origin)
+	if a == nil {
+		return nil
+	}
 	_ = r.on(a, func(c *conv, now time.Time) { // a fresh mailbox is not full
 		if atRest && parked {
 			// The runtime did not stop meanwhile and the transcript is the one the conversation was written over: it
@@ -333,22 +364,27 @@ func (r *Runtime) wake(f convFile, parked bool) *actor {
 		}
 		if atRest {
 			// A stopped conversation whose transcript did not change reads nothing: it holds no place of the few.
-			c.restarted(now)
+			c.restarted(now, cold)
 			return
 		}
 		// Any other conversation reads its transcript's tail at a start: a few at a time, and each lets go of it after,
 		// so a machine of hundreds of chats does not hold them all at once (10 GB at a start, 3 GB after).
 		r.restartLoads <- struct{}{}
 		defer func() { <-r.restartLoads }()
-		c.restarted(now)
+		c.restarted(now, cold)
 		c.fd.Release()
 	})
 	return a
 }
 
 // restarted: the actor's first turn after a start.
-func (c *conv) restarted(now time.Time) {
-	if p := c.rec.PendingModel; p != nil && p.Applying {
+func (c *conv) restarted(now time.Time, keepStopped bool) {
+	if c.deletedAt != 0 {
+		// Keep the persisted state available for restore, without a live cursor
+		// or a look at the terminal of a deleted conversation.
+		defer c.forget(false)
+	}
+	if p := c.rec.PendingModel; p != nil && p.Applying && c.mv == nil {
 		// What was being typed when the runtime went down was not seen taken: it is asked of the agent again.
 		again := *p
 		again.Applying = false
@@ -360,7 +396,7 @@ func (c *conv) restarted(now time.Time) {
 	// still be retried through freshLaunch. Turning it into unknown strands the
 	// prompt: there is neither a session to observe nor a failed-launch state to
 	// launch anew from.
-	if was.K != wire.StateLaunchFailed || c.rec.AgentSessionID != "" || c.rec.TranscriptPath != "" {
+	if !keepStopped && (was.K != wire.StateLaunchFailed || c.rec.AgentSessionID != "" || c.rec.TranscriptPath != "") {
 		c.input(agentstate.Input{K: agentstate.Restart}, now)
 	}
 	c.cutAtRestart(was, now)
@@ -374,7 +410,7 @@ func (c *conv) restarted(now time.Time) {
 		}
 	}
 	var look *typist.Screen
-	if c.rec.Session != "" {
+	if c.deletedAt == 0 && c.rec.Session != "" {
 		if p := c.d.Machine.Pane(c.rec.Session); p != nil {
 			s := typist.Look(p, c.rec.Provider)
 			look = &s
@@ -382,13 +418,27 @@ func (c *conv) restarted(now time.Time) {
 	}
 	inBox := func(text string) bool { return look != nil && typist.StillInBox(*look, c.rec.Provider, text) }
 	c.change(c.box.Restarted(c.fd.FindUser, inBox, now), now)
+	c.transferRestarted(now)
 	c.observe(now)
 	c.pump(now)
 }
 
-func (r *Runtime) add(c *conv) *actor {
+type actorOrigin uint8
+
+const (
+	freshActor actorOrigin = iota
+	restoredActor
+	importedActor
+	sweptActor // a parked chat woken only for a background check or copy
+)
+
+func (r *Runtime) add(c *conv, origin actorOrigin) *actor {
 	a := &actor{c: c, mail: make(chan func(), 64), stop: make(chan struct{})}
-	a.used.Store(r.d.Clock.Now().UnixNano())
+	used := r.d.Clock.Now()
+	if origin == restoredActor || origin == sweptActor {
+		used = restoredUse(c.rec, used)
+	}
+	a.used.Store(used.UnixNano())
 	a.publish()
 	if r.inline {
 		c.spawn = func(work func() any, done func(any)) {
@@ -415,6 +465,16 @@ func (r *Runtime) add(c *conv) *actor {
 		}
 	}
 	r.mu.Lock()
+	// The importer may race a second discovery, and a parked chat may
+	// finish loading after the stop snapshot. Never orphan the first actor.
+	if r.stopping() || r.actors[c.rec.ID] != nil || origin == importedActor && (r.parked[c.rec.ID] != nil || c.rec.Session != "" && r.bySession[c.rec.Session] != "") {
+		r.mu.Unlock()
+		c.fd.Close()
+		return nil
+	}
+	if !r.inline {
+		r.wg.Add(1)
+	}
 	r.actors[c.rec.ID] = a
 	delete(r.parked, c.rec.ID)
 	if c.rec.Session != "" {
@@ -422,7 +482,6 @@ func (r *Runtime) add(c *conv) *actor {
 	}
 	r.mu.Unlock()
 	if !r.inline {
-		r.wg.Add(1)
 		safego.Go("conversation "+c.rec.ID, func() { r.supervise(a) })
 	}
 	return a
@@ -432,13 +491,13 @@ func (r *Runtime) add(c *conv) *actor {
 // grows, so one bad turn of it does not end the saving or the sweeping for good.
 func (r *Runtime) keep(name string, loop func()) {
 	safego.Go(name, func() {
+		defer r.wg.Done()
 		for pause := time.Second; !safego.Run(name, loop); pause = min(2*pause, time.Minute) {
 			select {
 			case <-r.stop:
 				return
 			case <-time.After(pause):
 			}
-			r.wg.Add(1)
 		}
 	})
 }
@@ -456,6 +515,11 @@ var (
 // finds what its agent really does.
 func (r *Runtime) supervise(a *actor) {
 	defer r.wg.Done()
+	defer func() {
+		if !a.gone {
+			a.c.fd.Close()
+		}
+	}()
 	c := a.c
 	pause, last := ActorRestartAfter, time.Time{}
 	for {
@@ -476,6 +540,10 @@ func (r *Runtime) supervise(a *actor) {
 			c.flush(now, true)
 			a.publish()
 		})
+		if a.reply != nil {
+			close(a.reply)
+			a.reply = nil
+		}
 		select {
 		case <-r.d.Clock.After(pause):
 		case <-a.stop:
@@ -551,6 +619,11 @@ func (r *Runtime) loop(a *actor) {
 // It returns ErrBusy when the mailbox stayed full for MailWait (a stuck actor: the message is not taken and the caller
 // says so), ErrNotFound when the conversation went.
 func (r *Runtime) on(a *actor, f func(c *conv, now time.Time)) error {
+	select {
+	case <-a.stop:
+		return ErrNotFound
+	default:
+	}
 	if r.inline {
 		r.mu.Lock()
 		defer r.mu.Unlock()
@@ -592,11 +665,16 @@ func (r *Runtime) call(ctx context.Context, id string, f func(c *conv, now time.
 	return r.callOn(ctx, r.actor(id), f)
 }
 
+var errCallInterrupted = errors.New("convo: actor interrupted during call")
+
 // callOn is call on an actor already in hand: what a list or a sweep uses, which must not count as someone asking
 // for the conversation. nil, or an actor that ended meanwhile, is ErrNotFound.
 func (r *Runtime) callOn(ctx context.Context, a *actor, f func(c *conv, now time.Time)) error {
 	if a == nil {
 		return ErrNotFound
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	if r.inline {
 		return r.on(a, f)
@@ -604,11 +682,18 @@ func (r *Runtime) callOn(ctx context.Context, a *actor, f func(c *conv, now time
 	done := make(chan struct{})
 	// taken: the actor began the turn (1), or the caller gave the message up before it did (2).
 	var taken atomic.Int32
+	var callErr error // read only after done
 	turn := func() {
 		if !taken.CompareAndSwap(0, 1) {
 			return
 		}
-		f(a.c, r.d.Clock.Now())
+		if callErr = ctx.Err(); callErr == nil {
+			a.reply = done
+			callErr = errCallInterrupted
+			f(a.c, r.d.Clock.Now())
+			callErr = nil
+			a.reply = nil
+		}
 		close(done)
 	}
 	select {
@@ -620,8 +705,11 @@ func (r *Runtime) callOn(ctx context.Context, a *actor, f func(c *conv, now time
 	}
 	select {
 	case <-done:
-		return nil
+		return callErr
 	case <-ctx.Done():
+		// A timed-out request should not read a large history (or e.g.
+		// relaunch the chat) when the actor finally reaches the queued turn.
+		taken.CompareAndSwap(0, 2)
 		return ctx.Err()
 	case <-a.stop:
 		// The actor ends (the runtime stops, or the conversation was parked). A turn it has begun is waited for, as
@@ -630,7 +718,7 @@ func (r *Runtime) callOn(ctx context.Context, a *actor, f func(c *conv, now time
 			return ErrNotFound
 		}
 		<-done
-		return nil
+		return callErr
 	}
 }
 
@@ -645,7 +733,7 @@ func (r *Runtime) actor(id string) *actor {
 	}
 	r.mu.Unlock()
 	if a == nil && parked {
-		return r.revive(id)
+		return r.revive(id, freshActor)
 	}
 	return a
 }
@@ -1036,6 +1124,9 @@ func (r *Runtime) TerminalOutput(session string, data []byte) {
 	}
 	chunk := append([]byte(nil), data...)
 	_ = r.on(a, func(c *conv, now time.Time) {
+		if c.deletedAt != 0 || c.rec.Session != session {
+			return
+		}
 		if c.terminalFailures == nil {
 			c.terminalFailures = terminalfailure.NewDetector()
 		}
@@ -1050,25 +1141,78 @@ func (r *Runtime) TerminalOutput(session string, data []byte) {
 // Attach names the tmux session and the transcript of a conversation once the launcher knows them. What it is not
 // told ("" for the transcript or the agent's session) stays as it was.
 func (r *Runtime) Attach(id, session, transcriptPath, agentSessionID string) error {
+	return r.attach(context.Background(), id, session, transcriptPath, agentSessionID, nil)
+}
+
+// FollowTranscript attaches a lookup result only while it belongs to the
+// current pane and native session. Unlike an explicit launch it cannot move
+// the chat back to a pane or transcript it has already left.
+func (r *Runtime) FollowTranscript(ctx context.Context, source wire.Conversation, path, sid string) error {
+	return r.attach(ctx, source.ID, source.Session, path, sid, &source)
+}
+
+func (r *Runtime) attach(ctx context.Context, id, session, transcriptPath, agentSessionID string, source *wire.Conversation) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	a := r.actor(id)
 	if a == nil {
 		return ErrNotFound
 	}
+	owner := ""
 	if session != "" {
-		r.mu.Lock()
-		r.bySession[session] = id
-		r.mu.Unlock()
+		owner = r.ConvOfSession(session)
 	}
-	return r.on(a, func(c *conv, now time.Time) {
-		// A lookup started before the cutover may return after its process exited.
-		for _, past := range c.previous {
-			if agentSessionID != "" && agentSessionID == past.SessionID || transcriptPath != "" && transcriptPath == past.Path {
+	apply := func(c *conv, now time.Time) {
+		if c.deletedAt != 0 || ctx.Err() != nil {
+			return
+		}
+		if source != nil && (c.rec.Session != source.Session || c.rec.Provider != source.Provider ||
+			c.rec.AgentSessionID != source.AgentSessionID && c.rec.AgentSessionID != agentSessionID ||
+			c.rec.TranscriptPath != source.TranscriptPath && c.rec.TranscriptPath != transcriptPath) {
+			return
+		}
+		// A lookup started before the chat took another agent may return after its process exited.
+		if c.ofPastLeg(transcriptPath, agentSessionID) {
+			return
+		}
+		if session != "" {
+			// Serialize the routing change with the actor. A refused enqueue or
+			// discarded late lookup must never publish a session alias.
+			if !r.inline {
+				r.mu.Lock()
+			}
+			old := c.rec.Session
+			current := r.bySession[session]
+			// A concurrent rebind won since enqueue. In particular a metadata
+			// notification cannot reclaim a session since given to another tab.
+			if current != id && (source != nil || owner != current) {
+				if !r.inline {
+					r.mu.Unlock()
+				}
 				return
 			}
-		}
-		if session != "" && session != c.rec.Session {
+			if old != session && r.bySession[old] == id {
+				delete(r.bySession, old)
+			}
+			r.bySession[session] = id
 			c.rec.Session = session
-			c.markDesktop()
+			if !r.inline {
+				r.mu.Unlock()
+			}
+			if old != session {
+				c.needsTab = false
+				c.lookSeq++
+				c.looking, c.lookAgain, c.look = false, false, nil
+				c.terminalFailures = nil
+				c.markDesktop()
+			}
+		}
+		// The CLI moved the session's file (Claude Code does, to the project of another folder): the leg goes on in it at
+		// the byte it began at.
+		from := int64(0)
+		if c.from > 0 && c.sameSession(transcriptPath, agentSessionID) && lineStartsAt(transcriptPath, c.from) {
+			from = c.from
 		}
 		if agentSessionID != "" {
 			c.rec.AgentSessionID = agentSessionID
@@ -1085,18 +1229,35 @@ func (r *Runtime) Attach(id, session, transcriptPath, agentSessionID string) err
 			// transcript the chat named before but read nothing of (Antigravity's bridge names the session's file
 			// before the agent writes it) is no different: the page has seen none of the new file's lines.
 			first := c.rec.TranscriptPath == "" || c.fd == nil || c.fd.Size() == 0
-			c.rec.TranscriptPath = transcriptPath
+			c.forgetReaders(c.rec)
+			c.rec.TranscriptPath, c.from = transcriptPath, from // 0 is a file of its own: this agent's leg is all of it
 			c.openFeed()
 			update := c.fd.Load()
 			// A just-created empty file exposes only the retained history.
 			// None of those old entries may acknowledge this launch's first job.
-			if len(c.previous) == 0 || c.fd.Size() > previousBytes(c.previous) {
+			if c.fd.Size() > c.history().bytes() || len(c.legs) == 0 {
 				c.feedUpdateOf(update, first, true, now)
 			}
 		}
 		c.dirty = true
 		c.observe(now)
-	})
+	}
+	if source == nil && (session == "" || owner == id) {
+		return r.on(a, apply)
+	}
+	// A launcher replays early hooks immediately on success. Its routing
+	// binding must already be visible. A busy actor still has a bounded wait.
+	wait, cancel := context.WithTimeout(ctx, MailWait)
+	defer cancel()
+	err := r.callOn(wait, a, apply)
+	// A launcher must not replay hooks into a chat that lost the bind.
+	if err == nil && source == nil && r.ConvOfSession(session) != id {
+		return ErrBusy
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return ErrBusy
+	}
+	return err
 }
 
 // --- persistence ---
@@ -1104,7 +1265,7 @@ func (r *Runtime) Attach(id, session, transcriptPath, agentSessionID string) err
 func (c *conv) file() convFile {
 	rec := c.rec
 	rec.NotSavedSince = 0 // says what the disk does now, never what it did before a restart
-	return convFile{Previous: c.previous, Conv: rec, Session: c.rec.Session, TranscriptPath: c.rec.TranscriptPath,
+	return convFile{Previous: c.legs, LegFrom: c.from, Move: c.mv, NeedsTab: c.needsTab, Conv: rec, Session: c.rec.Session, TranscriptPath: c.rec.TranscriptPath,
 		AgentSessionID: c.rec.AgentSessionID, Person: c.rec.Person, HandoffArtifact: c.handoffArtifact,
 		HandoffArtifactClientID: c.handoffArtifactClientID, MetisThreadContext: c.metisThreadContext, Outbox: c.box.State(), Questions: c.questions(), Permissions: c.permissions(),
 		DeletedAt: c.deletedAt, Rewinds: c.rewinds, Left: c.left, Rest: c.rest(), LostAtWork: c.lostAtWork, Titles: c.titles}
@@ -1167,7 +1328,6 @@ func (r *Runtime) saveResult(path string, fails int, err error) {
 }
 
 func (r *Runtime) opsSaver() {
-	defer r.wg.Done()
 	for {
 		select {
 		case <-r.stop:
@@ -1326,12 +1486,47 @@ func (r *Runtime) ConversationAfter(ctx context.Context, id, afterEntryID string
 	})
 }
 
+// readHistory only marks an actual visit as use. A backfill can follow
+// a restart for thousands of chats. It still reads the same actor and
+// the same pages, but a cold chat remains eligible for the next sweep.
+func readHistory[T any](r *Runtime, ctx context.Context, id string, read func(*conv, time.Time) (T, error)) (T, error) {
+	if !wire.IsReplicaRead(ctx) {
+		return live(r, ctx, id, read)
+	}
+	var zero T
+	if err := ctx.Err(); err != nil {
+		return zero, err
+	}
+	// The actor may park between the lookup and the call. Retry just
+	// that handoff, never a page the actor actually said was absent.
+	for attempt := 0; ; attempt++ {
+		a := r.loaded(id)
+		if a == nil {
+			a = r.revive(id, sweptActor)
+		}
+		if a == nil {
+			return zero, ErrNotFound
+		}
+		page, err := liveOn(r, ctx, a, func(c *conv, now time.Time) (T, error) {
+			cold := c.fd.Released() || c.replicaOnly && c.fd.Uses() == c.fdUses
+			out, err := read(c, now)
+			if cold && c.rec.State.K == wire.StateStopped && !c.fd.Released() {
+				c.fdUses, c.fdUsedAt, c.replicaOnly = c.fd.Uses(), now, true
+			}
+			return out, err
+		})
+		if attempt != 0 || err != ErrNotFound || r.loaded(id) == a {
+			return page, err
+		}
+	}
+}
+
 func (r *Runtime) Turns(ctx context.Context, id, beforeTurnID string, limit int) (wire.TurnsPage, error) {
 	if limit < 1 {
 		limit = wire.TurnsPageDefault
 	}
 	limit = min(limit, wire.TurnsPageMax)
-	return live(r, ctx, id, func(c *conv, now time.Time) (wire.TurnsPage, error) {
+	return readHistory(r, ctx, id, func(c *conv, now time.Time) (wire.TurnsPage, error) {
 		p, ok := c.fd.Turns(beforeTurnID, limit)
 		if !ok {
 			return wire.TurnsPage{}, ErrNotFound
@@ -1346,7 +1541,7 @@ func (r *Runtime) TurnsWithSteps(ctx context.Context, id, beforeTurnID string, l
 		limit = wire.TurnsPageDefault
 	}
 	limit = min(limit, wire.TurnsPageMax)
-	return live(r, ctx, id, func(c *conv, now time.Time) (wire.TurnsPage, error) {
+	return readHistory(r, ctx, id, func(c *conv, now time.Time) (wire.TurnsPage, error) {
 		p, ok := c.fd.TurnsWithSteps(beforeTurnID, limit)
 		if !ok {
 			return wire.TurnsPage{}, ErrNotFound
@@ -1355,8 +1550,24 @@ func (r *Runtime) TurnsWithSteps(ctx context.Context, id, beforeTurnID string, l
 	})
 }
 
+// EntriesBefore is a page of a chat read whole (feed.EntriesBefore): the entries before one ("" from the end), and
+// whether there are more before them. ErrNotFound when the chat, or the entry in it, is not there.
+func (r *Runtime) EntriesBefore(ctx context.Context, id, beforeEntryID string, limit int) (entries []wire.Entry, more bool, err error) {
+	entries, err = live(r, ctx, id, func(c *conv, now time.Time) ([]wire.Entry, error) {
+		// A stopped chat is not polled: its transcript may have moved with its agent's session.
+		c.relocateTranscript(now, true)
+		es, older, ok := c.fd.EntriesBefore(beforeEntryID, limit)
+		if !ok {
+			return nil, ErrNotFound
+		}
+		more = older
+		return es, nil
+	})
+	return entries, more, err
+}
+
 func (r *Runtime) TurnEntries(ctx context.Context, id, turnID string) (wire.EntriesPage, error) {
-	return live(r, ctx, id, func(c *conv, now time.Time) (wire.EntriesPage, error) {
+	return readHistory(r, ctx, id, func(c *conv, now time.Time) (wire.EntriesPage, error) {
 		// A stopped chat is not polled, so recover a transcript moved with its agent session when the folded turn is opened.
 		c.relocateTranscript(now, true)
 		p, ok := c.fd.TurnEntries(turnID)
@@ -1368,7 +1579,7 @@ func (r *Runtime) TurnEntries(ctx context.Context, id, turnID string) (wire.Entr
 }
 
 func (r *Runtime) EntryOutput(ctx context.Context, id, entryID string) (wire.OutputPage, error) {
-	return live(r, ctx, id, func(c *conv, now time.Time) (wire.OutputPage, error) {
+	return readHistory(r, ctx, id, func(c *conv, now time.Time) (wire.OutputPage, error) {
 		p, ok := c.fd.Output(entryID)
 		if !ok {
 			return wire.OutputPage{}, ErrNotFound
@@ -1778,6 +1989,10 @@ func convOf(cmd wire.Command) string {
 		return m.ID
 	case wire.ConversationPinCmd:
 		return m.ID
+	case wire.ConversationAutomationResultsCmd:
+		return m.ID
+	case wire.ConversationKeepAwakeCmd:
+		return m.ID
 	case wire.ConversationTestCmd:
 		return m.ID
 	case wire.ConversationViewCmd:
@@ -2175,15 +2390,26 @@ func ResolveProfileModel(profiles Profiles, p wire.Provider, profile string, mod
 // given) waits in the queue as queued{launching} and goes with the launch, or one resumed on a session it kept, whose
 // history the feed shows at once.
 func (r *Runtime) openConv(rec wire.Conversation, req LaunchRequest, first *wire.FirstMessage, requireCarry bool, handoffArtifact string) wire.CmdResult {
+	return r.openBranch(rec, history{}, req, first, requireCarry, handoffArtifact)
+}
+
+// openBranch is openConv of a chat that begins with the history of the one it branched off.
+func (r *Runtime) openBranch(rec wire.Conversation, past history, req LaunchRequest, first *wire.FirstMessage, requireCarry bool, handoffArtifact string) wire.CmdResult {
 	if requireCarry && (first == nil || strings.TrimSpace(first.Text) == "" || jscompat.Len(first.Text) > outbox.MaxCarriedText ||
 		len(first.AttachmentIDs) > 0) {
 		return wire.Refused(wire.RefuseInternal)
 	}
 	c := newConv(&r.d, rec)
+	if len(past.legs) > 0 {
+		c.legs, c.from = past.legs, past.from
+		c.openFeed()
+	}
 	if handoffArtifact != "" && first != nil {
 		c.handoffArtifact, c.handoffArtifactClientID = handoffArtifact, first.ClientID
 	}
-	r.add(c)
+	if r.add(c, freshActor) == nil {
+		return wire.Refused(wire.RefuseConflict)
+	}
 	id := rec.ID
 	req.ID = id
 	// The chat's apps ride with its first launch as with every relaunch (conv.go): a chat that lists an app always runs
@@ -2194,7 +2420,7 @@ func (r *Runtime) openConv(rec wire.Conversation, req LaunchRequest, first *wire
 	_ = r.call(context.Background(), id, func(c *conv, now time.Time) {
 		c.mark, c.markConvs = 0, 0
 		c.input(agentstate.Input{K: agentstate.LaunchRequested}, now)
-		if rec.TranscriptPath != "" {
+		if rec.TranscriptPath != "" || len(c.legs) > 0 {
 			c.feedUpdate(c.fd.Load(), false, now)
 		}
 		c.recDirty = true
@@ -2230,9 +2456,36 @@ func (r *Runtime) openConv(rec wire.Conversation, req LaunchRequest, first *wire
 func (r *Runtime) Transcripts() []string {
 	var out []string
 	for _, v := range r.views() {
-		if !v.deleted && v.rec.TranscriptPath != "" {
-			out = append(out, v.rec.TranscriptPath)
+		if !v.deleted {
+			out = append(out, v.transcripts()...)
 		}
+	}
+	return out
+}
+
+// TranscriptsOf are the transcripts of one conversation, as Transcripts reads them: of the agents it had before, the
+// oldest first, and of the one it has now last. Each is named once.
+func (r *Runtime) TranscriptsOf(id string) []string {
+	v := r.view(id)
+	if v == nil || v.deleted {
+		return nil
+	}
+	return v.transcripts()
+}
+
+func (v *recView) transcripts() []string {
+	var out []string
+	for _, l := range v.past.legs {
+		path, _ := l.file()
+		if path == "" {
+			path = l.Path
+		}
+		if path != "" && path != v.rec.TranscriptPath && !slices.Contains(out, path) {
+			out = append(out, path)
+		}
+	}
+	if v.rec.TranscriptPath != "" {
+		out = append(out, v.rec.TranscriptPath)
 	}
 	return out
 }
@@ -2243,6 +2496,13 @@ func (r *Runtime) AttachedSessions() map[string]string {
 	for _, v := range r.views() {
 		if v.deleted {
 			continue
+		}
+		// A session an agent left in the conversation is the conversation's too: opened again, it is not another chat.
+		for _, l := range v.past.legs {
+			if l.SessionID != "" {
+				out[l.SessionID] = v.rec.ID
+				out[strings.TrimSuffix(filepath.Base(l.Path), ".jsonl")] = v.rec.ID
+			}
 		}
 		if v.rec.AgentSessionID != "" {
 			out[v.rec.AgentSessionID] = v.rec.ID

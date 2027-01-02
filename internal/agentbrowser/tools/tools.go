@@ -33,7 +33,9 @@ func DesktopDefinitions() []*jsvalue.Object {
 	var definitions []*jsvalue.Object
 	for _, value := range toolList {
 		tool := value.(*jsvalue.Object)
-		if hubproto.DeviceMCPGrant(tool.String("name")) == hubproto.GrantBrowser {
+		// Shared schemas explicitly support device. Desktop login uses a tab, while
+		// server login uses url and why and must never be copied into the Desktop catalog.
+		if tool.Object("inputSchema").Object("properties").Has("device") && hubproto.DeviceMCPGrant(tool.String("name")) == hubproto.GrantBrowser {
 			definitions = append(definitions, tool.Copy())
 		}
 	}
@@ -126,6 +128,9 @@ func (t Tools) Call(ctx context.Context, name string, args *jsvalue.Object) (res
 	if err := validateArgs(name, args); err != nil {
 		return mcpserver.TextResult(err.Error(), true)
 	}
+	if name == "chrome_request_login" {
+		return t.loginCall(ctx, args)
+	}
 	if args.Has("device") {
 		device := strings.TrimSpace(args.String("device"))
 		if device == "" || hubproto.DeviceMCPGrant(name) != hubproto.GrantBrowser || t.S.Desktop == nil {
@@ -134,9 +139,6 @@ func (t Tools) Call(ctx context.Context, name string, args *jsvalue.Object) (res
 		input := args.Copy()
 		input.Delete("device")
 		return t.S.Desktop(ctx, device, t.Caller, name, input)
-	}
-	if name == "chrome_request_login" {
-		return t.loginCall(ctx, args)
 	}
 	if name == "chrome_request_secret" {
 		return t.requestSecret(ctx, args)

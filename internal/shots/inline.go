@@ -70,7 +70,13 @@ func boundary(text string, from, to int) bool {
 }
 
 // ScratchRoot is where Claude Code keeps the scratchpads of this user's sessions.
-func ScratchRoot() string { return fmt.Sprintf("/tmp/claude-%d", os.Getuid()) }
+func ScratchRoot() string {
+	base := os.Getenv("CLAUDE_CODE_TMPDIR")
+	if base == "" {
+		base = os.TempDir()
+	}
+	return filepath.Join(base, fmt.Sprintf("claude-%d", os.Getuid()))
+}
 
 // Allowed is the picture file a path names when it may be shown: an absolute path to an image by its name that, its
 // links followed, is a plain non-empty file of at most MaxBytes inside one of the roots (the roots' own links followed

@@ -6,7 +6,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
@@ -161,11 +160,7 @@ func (a *Agent) writeLocal() {
 	}
 }
 
-func (a *Agent) listen(ctx context.Context) error {
-	ln, err := net.Listen("tcp", net.JoinHostPort(a.cfg.Host, strconv.Itoa(a.cfg.Port)))
-	if err != nil {
-		return err
-	}
+func (a *Agent) serveLocal(ctx context.Context, ln net.Listener) error {
 	srv := &http.Server{Handler: http.HandlerFunc(a.handler), ReadHeaderTimeout: 10 * time.Second}
 	Log("info", "agent listening", F{"host", a.cfg.Host}, F{"port", a.cfg.Port}, F{"user", a.hello.User}, F{"version", a.cfg.Version})
 	errc := make(chan error, 1)

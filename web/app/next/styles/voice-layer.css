@@ -121,6 +121,9 @@
     box-shadow 0.3s,
     border-color 0.3s;
 }
+.hx-voice-bar[hidden] {
+  display: none;
+}
 .hx-voice-bar[data-s='speak'] {
   border-color: color-mix(in srgb, var(--hx-accent) 35%, var(--hx-border-strong));
   box-shadow:

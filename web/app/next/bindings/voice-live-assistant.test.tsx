@@ -2,7 +2,7 @@
 // The assistant's voice: what it hears goes to the chat in focus, or a new chat when nothing is in focus,
 // and never «into this chat»; every action on a chat is an event of its talk with the prompt folded in its detail;
 // «focus» and «stop_chat» of the router; typed text with and without a call.
-import { act, cleanup, render } from '@testing-library/react';
+import { act, cleanup, render, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IVoiceLiveControls } from '@/next/features/voice-live/voice-live';
 import type { IVoiceTask } from '@/next/features/voice-live/use-voice-call';
@@ -101,8 +101,17 @@ vi.mock('@/next/routes/routes', async (orig) => ({
   goTo: nav.goTo,
 }));
 
+import Router from '@/platform/router';
+import { linkControl } from './desktop-commands';
 import VoiceLiveAssistant, { eventLine } from '@/next/bindings/voice-live-assistant';
 import { conversationsStore } from '@/next/stores/conversations';
+import { askAssistant, useAssistantAsk } from '@/next/features/voice-live/assistant-call';
+import { ASSISTANT_CONV } from '@/next/features/assistant/api';
+import { setVoiceField, type IVoiceField } from '@/next/features/voice-live/field';
+
+vi.mock('./voice-live-agent', () => ({ default: () => null }));
+vi.mock('./voice-live-gpt', () => ({ default: () => null }));
+vi.mock('@/next/features/voice-live/assistant-setting', () => ({ useVoiceAssistant: () => true }));
 
 const M = 'm1' as MachineId;
 const conv = (id: string, title: string) =>
@@ -182,6 +191,28 @@ describe('the assistant voice: where work goes', () => {
     });
     expect(cmd.createConversation).not.toHaveBeenCalled();
     expect(nav.goTo).not.toHaveBeenCalled();
+  });
+
+  it('carries the existing desktop only to the same visible, focused chat on an agent task', async () => {
+    s.talk.focus = 'c1';
+    await Router.push('/c/c1');
+    linkControl({ chat: 'c1', machine: M, device: 'dv_123456' });
+    try {
+      await mount();
+      router.plan = plan([{ do: 'agent', text: 'PROMPT' }]);
+      await hear('Собери отчёт');
+      expect(cmd.sendMessage.mock.calls[0][1].desktop).toEqual({ device: 'dv_123456', computer: true });
+      router.plan = plan([{ do: 'send', chat: 'c2', text: 'PROMPT' }]);
+      await hear('Передай сообщение');
+      expect(cmd.sendMessage.mock.calls[1][1]).not.toHaveProperty('desktop');
+      router.plan = plan([{ do: 'agent', text: 'PROMPT' }]);
+      await Router.push('/c/c2');
+      await hear('Проверь результат');
+      expect(cmd.sendMessage.mock.calls[2][1]).not.toHaveProperty('desktop');
+    } finally {
+      linkControl(null);
+      await Router.push('/');
+    }
   });
 
   it('makes a new chat for «agent» when nothing is in focus, without leaving the screen', async () => {
@@ -287,5 +318,21 @@ describe('the assistant voice: typed text', () => {
     expect(api.setFocus).toHaveBeenCalledWith(M, 'c2');
     expect(voice.started).toBe(1);
     expect(events()).toEqual([expect.objectContaining({ kind: 'focused', chat: 'c2' })]);
+  });
+
+  it('keeps a desktop voice mounted between wake and publication of its field without an assistant screen', async () => {
+    const VoiceLayer = (await import('@/next/features/voice-live/voice-layer')).default;
+    const pending = renderHook(useAssistantAsk);
+    render(<VoiceLayer />);
+    act(() => askAssistant(M, 'c2' as ConvId));
+    expect(voice.started).toBe(1);
+    expect(s.handler).not.toBeNull();
+    expect(pending.result.current?.machine).toBe(M);
+    act(() => setVoiceField({ conv: ASSISTANT_CONV, machine: M } as IVoiceField));
+    expect(pending.result.current).toBeNull();
+    expect(s.handler).not.toBeNull();
+    expect(voice.started).toBe(1);
+    act(() => setVoiceField(null));
+    expect(s.handler).toBeNull();
   });
 });

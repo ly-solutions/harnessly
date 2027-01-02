@@ -328,7 +328,7 @@ func (h *hub) handle(l *link, req map[string]json.RawMessage) (any, func(), erro
 		ctx, cancel := context.WithTimeout(h.ctx, statusTimeout)
 		defer cancel()
 		agents := h.statuses(ctx, providers)
-		resp := map[string]any{"agents": agents}
+		resp := map[string]any{"agents": agents, "automationsServed": h.automationsServed(pol)}
 		if catalog, _ := field[bool](req, "automationCatalog"); catalog {
 			var choices json.RawMessage
 			if h.a.runtimeGetJSON(ctx, h.a.cfg.RuntimePlatformAPI+"/automations/catalog-v1", &choices) {
@@ -343,10 +343,16 @@ func (h *hub) handle(l *link, req map[string]json.RawMessage) (any, func(), erro
 		}
 		for _, ag := range agents {
 			if ag.Provider == hubproto.ProviderClaude && ag.Installed {
-				var cap struct{ BackgroundRouteV1, BackgroundGPT, BackgroundQwen bool }
+				var cap struct {
+					BackgroundRouteV1, BackgroundGPT, BackgroundQwen bool
+					BackgroundClaude                                 *bool
+				}
 				var fallback, readOnly bool
 				if h.a.runtimeGetJSON(ctx, h.a.cfg.RuntimePlatformAPI+"/automations/background-route-v1", &cap) && cap.BackgroundRouteV1 {
 					resp["backgroundRouteV1"] = true
+					if cap.BackgroundClaude != nil {
+						resp["backgroundClaude"] = *cap.BackgroundClaude
+					}
 					resp["backgroundGPT"] = cap.BackgroundGPT
 					resp["backgroundQwen"] = cap.BackgroundQwen
 					fallback = cap.BackgroundGPT || cap.BackgroundQwen

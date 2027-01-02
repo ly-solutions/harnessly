@@ -13,7 +13,7 @@ func TestAntigravityPortableHistory(t *testing.T) {
 {"type":"GENERIC","source":"MODEL","step_index":3,"content":"result","status":"ERROR"}
 `
 	var out strings.Builder
-	n, _, err := canonicalHistory(&out, strings.NewReader(input))
+	n, err := canonicalHistory(&out, strings.NewReader(input))
 	if err != nil || n != 4 || strings.Contains(out.String(), "private") || strings.Count(out.String(), "step-3") != 2 {
 		t.Fatalf("%d: %s %v", n, out.String(), err)
 	}

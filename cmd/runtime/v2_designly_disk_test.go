@@ -82,32 +82,33 @@ func TestTheListReadsTheLinksOfTheConversationsThatMovedOn(t *testing.T) {
 		{ID: "b", TranscriptPath: "/t/b.jsonl", LastActivityAt: 20},
 		{ID: "c"},
 	}
+	paths := map[string][]string{"a": {"/t/a.jsonl"}, "b": {"/t/b.jsonl"}}
 	var disk designlyDisk
 	now := time.Now()
-	got := disk.linked(convs, now, read)
+	got := disk.linked(convs, paths, now, read)
 	if len(asked) != 1 || len(asked[0]) != 2 || len(got) != 1 || got["/t/a.jsonl"][0] != "landing" {
 		t.Fatalf("the first list: asked %v, got %v", asked, got)
 	}
 	for range 5 {
-		got = disk.linked(convs, now.Add(time.Second), read)
+		got = disk.linked(convs, paths, now.Add(time.Second), read)
 	}
 	if len(asked) != 1 || got["/t/a.jsonl"][0] != "landing" {
 		t.Fatalf("quiet conversations were read again: %v, got %v", asked, got)
 	}
 
 	convs[1].LastActivityAt = 21
-	disk.linked(convs, now.Add(2*time.Second), read)
+	disk.linked(convs, paths, now.Add(2*time.Second), read)
 	if len(asked) != 2 || len(asked[1]) != 1 || asked[1][0] != "/t/b.jsonl" {
 		t.Fatalf("after one conversation moved on: %v", asked)
 	}
 
 	// What the index finds behind comes without the conversation moving: the links are not kept for good.
-	disk.linked(convs, now.Add(2*time.Second+designlyLinksFor), read)
+	disk.linked(convs, paths, now.Add(2*time.Second+designlyLinksFor), read)
 	if len(asked) != 3 || len(asked[2]) != 2 {
 		t.Fatalf("after the links grew old: %v", asked)
 	}
 
-	disk.linked(convs[:1], now.Add(3*time.Second+designlyLinksFor), read)
+	disk.linked(convs[:1], paths, now.Add(3*time.Second+designlyLinksFor), read)
 	if _, kept := disk.links["/t/b.jsonl"]; kept {
 		t.Fatal("a conversation that is gone is still kept")
 	}

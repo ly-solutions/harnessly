@@ -79,6 +79,8 @@ export interface IResourceView {
   /** Links without sign-in, for those who run the access; absent from a gateway before stage «г». */
   links?: IAccessLink[];
   staticGuestSnapshots?: boolean;
+  /** This hub gives no links without sign-in (HUB_DESIGN_SHARE_URL is not set): said to those who run the access. */
+  guestLinksOff?: boolean;
   /** «Общий доступ»: anyone with the address opens it without an account; absent from an older gateway. */
   general?: IGeneralAccess;
   myRequest: { id: string; level: 'comment' | 'edit'; status: 'open' | 'allowed' | 'denied' } | null;

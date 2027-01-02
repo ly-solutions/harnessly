@@ -896,6 +896,10 @@ func (s *Service) Do(ctx context.Context, device string, cmd wire.Command) wire.
 		})
 	case wire.ConversationPinCmd:
 		return s.edit(c.ID, func(cv *conv) { cv.rec.Pinned = c.Pinned })
+	case wire.ConversationAutomationResultsCmd:
+		return s.edit(c.ID, func(cv *conv) { cv.rec.AutomationResults = c.AutomationResults })
+	case wire.ConversationKeepAwakeCmd:
+		return s.edit(c.ID, func(cv *conv) { cv.rec.KeepAwake = c.KeepAwake })
 	case wire.ConversationTestCmd:
 		return s.edit(c.ID, func(cv *conv) { cv.rec.Test = c.Test })
 	case wire.ConversationViewCmd:

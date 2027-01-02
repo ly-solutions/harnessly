@@ -24,7 +24,6 @@ import (
 	"github.com/ly-solutions/harnessly/internal/delegation"
 	"github.com/ly-solutions/harnessly/internal/delivery"
 	"github.com/ly-solutions/harnessly/internal/design"
-	"github.com/ly-solutions/harnessly/internal/desktoptools"
 	"github.com/ly-solutions/harnessly/internal/fileplace"
 	"github.com/ly-solutions/harnessly/internal/hubproto"
 	"github.com/ly-solutions/harnessly/internal/imagegen"
@@ -260,7 +259,8 @@ func (v *v2Live) serveDelegation(done <-chan struct{}) {
 		if rec, ok := v.rt.Record(id); ok {
 			video.Project = video.L.VideoProjectOf(rec.Cwd)
 		}
-		desktop := desktoptools.Tools{Conversation: id, Devices: desktopDeviceInventory(v.d.DataDir), CallDevice: desktopDevice(v.d.DataDir, true)}
+		// Only the socket's current, non-walled chat can supply a Desktop origin.
+		desktop := desktopToolsFor(v.d.DataDir, id, v.rt.Record, v.rt.ConvOfSession)
 		browser := browsertools.Tools{S: v.d.BrowserTools, Caller: id, Why: why}
 		if rec, ok := v.rt.Record(id); ok {
 			browser.Cwd = rec.Cwd

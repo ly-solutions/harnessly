@@ -15,7 +15,7 @@
       "enum": [
         "queue", "steer", "questions", "permissions", "background", "model", "voice", "files", "checkpoints",
         "designly", "search", "vault", "push", "terminal", "machine", "apps", "settings", "drafts", "queue-move", "apps-hub", "terminal-stop", "rewind", "fork", "handoff",
-        "auto-continue", "made", "agent-browser", "snapshot-after", "chat-view", "desktop-origin", "model-switch"
+        "auto-continue", "made", "agent-browser", "snapshot-after", "chat-view", "desktop-origin", "model-switch", "model-transfer"
       ]
     },
     "Reach": {"enum": ["online", "unreachable", "unknown"]},
@@ -312,7 +312,7 @@
     "Op": {
       "enum": [
         "send", "cancel", "retry", "promote", "answer", "decide", "interrupt", "queue.resume", "seen",
-        "conversation.create", "conversation.rename", "conversation.pin", "conversation.apps", "conversation.test", "conversation.view", "conversation.move",
+        "conversation.create", "conversation.rename", "conversation.pin", "conversation.apps", "conversation.automationResults", "conversation.keepAwake", "conversation.test", "conversation.view", "conversation.move",
         "conversation.delete", "conversation.restore", "conversation.resume", "model", "bg.stop",
         "project.create", "project.update", "project.delete", "favorites.group.create", "favorites.group.rename", "favorites.group.delete",
         "favorites.group.move", "favorites.place", "goal", "conversation.retitle", "conversation.summarize", "conversation.suggest", "draft.set", "queue.move", "terminal.stop", "rewind", "rewind.undo",
@@ -1458,9 +1458,15 @@
         "fast": {"type": "boolean"},
         "permission": {"$ref": "#/$defs/PermissionMode"},
         "since": {"type": "integer", "minimum": 0},
-        "applying": {"type": "boolean"}
+        "applying": {"type": "boolean"},
+        "phase": {"$ref": "#/$defs/TransferPhase"},
+        "wait": {"$ref": "#/$defs/TransferWait"},
+        "carry": {"$ref": "#/$defs/ModelCarry"}
       }
     },
+    "TransferPhase": {"enum": ["waiting", "closing", "starting"]},
+    "TransferWait": {"enum": ["turn", "question", "permission", "background", "input", "message", "agent"]},
+    "ModelCarry": {"enum": ["history", "link"]},
     "GateDecision": {"enum": ["allow", "deny", "pick"]},
     "GateAnswer": {
       "type": "object",
@@ -1707,6 +1713,8 @@
         "title": {"type": "string"},
         "titleSource": {"$ref": "#/$defs/TitleSource"},
         "pinned": {"type": "boolean"},
+        "automationResults": {"type": "boolean"},
+        "keepAwake": {"type": "boolean"},
         "test": {"type": "boolean"},
         "from": {
           "type": "object",
@@ -3138,6 +3146,26 @@
         "view": {"type": "object"}
       }
     },
+    "Cmd_conversation_automationResults": {
+      "type": "object",
+      "required": ["opId", "id", "automationResults"],
+      "additionalProperties": false,
+      "properties": {
+        "opId": {"type": "string", "minLength": 1},
+        "id": {"$ref": "#/$defs/ConvId"},
+        "automationResults": {"type": "boolean"}
+      }
+    },
+    "Cmd_conversation_keepAwake": {
+      "type": "object",
+      "required": ["opId", "id", "keepAwake"],
+      "additionalProperties": false,
+      "properties": {
+        "opId": {"type": "string", "minLength": 1},
+        "id": {"$ref": "#/$defs/ConvId"},
+        "keepAwake": {"type": "boolean"}
+      }
+    },
     "Cmd_conversation_test": {
       "type": "object",
       "required": ["opId", "id", "test"],
@@ -3324,7 +3352,9 @@
         "effort": {"oneOf": [{"$ref": "#/$defs/Effort"}, {"type": "null"}]},
         "ultracode": {"type": "boolean"},
         "fast": {"type": "boolean"},
-        "permission": {"$ref": "#/$defs/PermissionMode"}
+        "permission": {"$ref": "#/$defs/PermissionMode"},
+        "carry": {"$ref": "#/$defs/ModelCarry"},
+        "now": {"type": "boolean"}
       }
     },
     "Cmd_bg_stop": {
@@ -3531,6 +3561,18 @@
           "required": ["op", "body"],
           "additionalProperties": false,
           "properties": {"op": {"const": "conversation.apps"}, "body": {"$ref": "#/$defs/Cmd_conversation_apps"}}
+        },
+        {
+          "type": "object",
+          "required": ["op", "body"],
+          "additionalProperties": false,
+          "properties": {"op": {"const": "conversation.automationResults"}, "body": {"$ref": "#/$defs/Cmd_conversation_automationResults"}}
+        },
+        {
+          "type": "object",
+          "required": ["op", "body"],
+          "additionalProperties": false,
+          "properties": {"op": {"const": "conversation.keepAwake"}, "body": {"$ref": "#/$defs/Cmd_conversation_keepAwake"}}
         },
         {
           "type": "object",
@@ -3859,6 +3901,26 @@
           "properties": {
             "op": {"const": "conversation.apps"},
             "body": {"$ref": "#/$defs/Cmd_conversation_apps"},
+            "result": {"$ref": "#/$defs/CmdResult"}
+          }
+        },
+        {
+          "type": "object",
+          "required": ["op", "body", "result"],
+          "additionalProperties": false,
+          "properties": {
+            "op": {"const": "conversation.automationResults"},
+            "body": {"$ref": "#/$defs/Cmd_conversation_automationResults"},
+            "result": {"$ref": "#/$defs/CmdResult"}
+          }
+        },
+        {
+          "type": "object",
+          "required": ["op", "body", "result"],
+          "additionalProperties": false,
+          "properties": {
+            "op": {"const": "conversation.keepAwake"},
+            "body": {"$ref": "#/$defs/Cmd_conversation_keepAwake"},
             "result": {"$ref": "#/$defs/CmdResult"}
           }
         },

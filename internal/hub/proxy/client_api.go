@@ -48,13 +48,25 @@ const (
 )
 
 func (s *Service) mountClientAPI(mux *http.ServeMux) {
+	s.clientRoutes(mux, s.auth.TokenPrincipal)
+}
+
+// ClientAPI builds a private dispatcher with the same scope, ownership and
+// delivery checks as the HTTP API. Only the caller supplies the identity.
+func (s *Service) ClientAPI(identify func(*http.Request) (*auth.Principal, error)) http.Handler {
+	mux := http.NewServeMux()
+	s.clientRoutes(mux, identify)
+	return mux
+}
+
+func (s *Service) clientRoutes(mux *http.ServeMux, identify func(*http.Request) (*auth.Principal, error)) {
 	h := func(scope string, f func(w http.ResponseWriter, r *http.Request, p *auth.Principal) error) http.Handler {
 		return httpx.Handler(func(w http.ResponseWriter, r *http.Request) error {
-			p, err := s.auth.TokenPrincipal(r)
+			p, err := identify(r)
 			if err != nil {
 				return err
 			}
-			if p == nil {
+			if p == nil || p.Token == nil {
 				return httpx.New(http.StatusUnauthorized, "token_invalid", "Токен не подходит: подключите приложение заново")
 			}
 			if !p.Can(scope) {
@@ -319,6 +331,7 @@ func (s *Service) DesktopChatFeed(ctx context.Context, userID string) (hubproto.
 	if err != nil {
 		return out, err
 	}
+	var completed []desktopTurn
 	for _, chat := range chats {
 		if !chat.working() && chat.Attention == "" {
 			continue
@@ -335,16 +348,12 @@ func (s *Service) DesktopChatFeed(ctx context.Context, userID string) (hubproto.
 				state = "completed"
 			}
 		}
-		var result *hubproto.DesktopResult
 		if state == "completed" && chat.lastTurnID != "" {
-			result, err = s.desktopChatResult(ctx, userID, chat.MachineID, chat.ID, chat.lastTurnID)
-			if err != nil {
-				return out, err
-			}
+			completed = append(completed, desktopTurn{index: len(out.Chats), turn: chat.lastTurnID})
 		}
 		out.Chats = append(out.Chats, hubproto.DesktopChat{
 			ConversationID: chat.ID, MachineID: chat.MachineID, Title: clipDesktopTitle(chat.Title), State: state,
-			Provider: clipDesktopTitle(chat.Provider), Model: clipDesktopTitle(chat.Model), Result: result,
+			Provider: clipDesktopTitle(chat.Provider), Model: clipDesktopTitle(chat.Model),
 			QuestionID: desktopGateID(chat.questionID, "q:"), PermissionID: desktopGateID(chat.permissionID, "p:"),
 			StartedAt: chat.stateSince, UpdatedAt: max(chat.ActivityAt, chat.stateSince, chat.completedAt), CompletedAt: chat.completedAt,
 			Unread: chat.Unread, Online: chat.Online,
@@ -352,6 +361,9 @@ func (s *Service) DesktopChatFeed(ctx context.Context, userID string) (hubproto.
 		if len(out.Chats) == 64 {
 			break
 		}
+	}
+	if err := fillDesktopResults(ctx, s.db, userID, out.Chats, completed); err != nil {
+		return out, err
 	}
 	out.Limits = s.desktopLimits(ctx, userID, machineIDs(machines))
 	s.fillDesktopGates(ctx, userID, out.Chats)

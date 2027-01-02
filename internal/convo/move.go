@@ -32,34 +32,45 @@ type MoveInfo struct {
 
 // MoveInfo reads the conversation a move starts from.
 func (r *Runtime) MoveInfo(id string) (MoveInfo, bool) {
-	rec, ok := r.Record(id)
-	if !ok {
+	v := r.view(id)
+	if v == nil || v.deleted {
 		return MoveInfo{}, false
 	}
-	return MoveInfo{Title: rec.Title, Cwd: rec.Cwd, Busy: busy(rec.State.K), HasHistory: rec.TranscriptPath != ""}, true
+	rec := v.rec
+	// On its way to another agent the chat is not at rest either: whose session goes along is being decided.
+	return MoveInfo{Title: rec.Title, Cwd: rec.Cwd, Busy: busy(rec.State.K) || rec.PendingModel != nil && rec.PendingModel.Provider != "",
+		HasHistory: v.past.spoken(rec)}, true
 }
 
 // MoveFence is a token that changes when the conversation's transcript does: include the write time to catch a rewrite of the same size.
 func (r *Runtime) MoveFence(id string) (string, bool) {
-	rec, ok := r.Record(id)
-	if !ok || rec.TranscriptPath == "" {
+	rec, past, ok := r.recordOf(id)
+	if !ok || !past.spoken(rec) {
 		return "", false
 	}
-	st, err := os.Stat(rec.TranscriptPath)
-	if err != nil {
-		return "", false
+	var size, at int64
+	if rec.TranscriptPath != "" {
+		st, err := os.Stat(rec.TranscriptPath)
+		if err != nil {
+			return "", false
+		}
+		size, at = st.Size(), st.ModTime().UnixNano()
 	}
-	return strconv.FormatInt(st.Size(), 10) + ":" + strconv.FormatInt(st.ModTime().UnixNano(), 10), true
+	fence := strconv.FormatInt(size, 10) + ":" + strconv.FormatInt(at, 10)
+	if len(past.legs) > 0 {
+		fence += ":" + strconv.Itoa(len(past.legs))
+	}
+	return fence, true
 }
 
 // MoveSnapshot is the conversation's whole history as provider-neutral JSONL, read once and left nowhere on this
 // machine, and the fence it was read at. Larger than max bytes is refused.
 func (r *Runtime) MoveSnapshot(id string, max int64) ([]byte, string, error) {
-	rec, ok := r.Record(id)
+	rec, past, ok := r.recordOf(id)
 	if !ok {
 		return nil, "", ErrNotFound
 	}
-	if rec.TranscriptPath == "" || r.d.Handoffs == nil {
+	if !past.spoken(rec) || r.d.Handoffs == nil {
 		return nil, "", ErrMoveNoHistory
 	}
 	fence, ok := r.MoveFence(id)
@@ -67,7 +78,12 @@ func (r *Runtime) MoveSnapshot(id string, max int64) ([]byte, string, error) {
 		return nil, "", ErrMoveNoHistory
 	}
 	tag := "tab-" + newID()
-	art, err := r.d.Handoffs.Snapshot(id, rec.TranscriptPath, tag)
+	there, all := past.parts(rec)
+	if !all {
+		// What is gone from this machine cannot follow the chat, and its copy here is given up after a move.
+		r.d.Log.Warn("a part of the chat's history is gone from the disk: the chat moves without it", "conv", id)
+	}
+	art, err := r.d.Handoffs.SnapshotParts(id, there, tag)
 	if errors.Is(err, handoff.ErrNoCompleteHistory) {
 		return nil, "", ErrMoveNoHistory
 	}

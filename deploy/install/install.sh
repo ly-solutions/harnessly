@@ -405,10 +405,22 @@ check_not_root() {
 	fi
 }
 
-check_systemd() {
+# Both --check and the install must reject an unusable service manager
+# before registration consumes the one-time code.
+check_service_manager() {
 	if [ ! -d "$(rp /run/systemd/system)" ] || ! command -v systemctl >/dev/null 2>&1; then
-		fail "systemd is needed for profile $PROFILE; without it use --profile container" \
-			"для профиля $PROFILE нужен systemd; без него используйте --profile container"
+		if [ -n "$IMAGE" ]; then
+			"$1" "systemd is needed for profile $PROFILE; check --profile container on a host with Docker or Podman" \
+				"для профиля $PROFILE нужен systemd; проверьте --profile container на машине с Docker или Podman"
+		else
+			"$1" "systemd is needed for profile $PROFILE. Use a host with systemd. The container profile also needs a machine image from the hub administrator (--image)" \
+				"для профиля $PROFILE нужен systemd. Выберите машину с systemd. Для контейнера также нужен образ от администратора хаба (--image)"
+		fi
+	elif [ "$PROFILE" = full ] && [ "$DRY" = 0 ] && ! systemctl --user show-environment >/dev/null 2>&1; then
+		"$1" "systemd --user is not reachable from this shell. Log in as the account that will run the service and retry" \
+			"systemd --user недоступен из этой оболочки. Войдите под пользователем, от которого будет работать служба, и повторите"
+	elif [ "$1" = pf_fail ]; then
+		pf_ok "systemd is running" "systemd работает"
 	fi
 }
 
@@ -527,19 +539,25 @@ pick_ports() {
 	AGENT_PORT=
 	_rf=$(rp "$CONF_DIR/runtime.env")
 	_af=$(rp "$CONF_DIR/agent.env")
-	if [ -f "$_rf" ] && [ -f "$_af" ]; then
+	if [ -f "$_rf" ]; then
 		RUNTIME_PORT=$(sed -n 's/^RUNTIME_GATE_LISTEN=127\.0\.0\.1:\([0-9][0-9]*\)$/\1/p' "$_rf" | head -n 1)
+	fi
+	if [ -f "$_af" ]; then
 		AGENT_PORT=$(sed -n 's/^AGENT_PORT=\([0-9][0-9]*\)$/\1/p' "$_af" | head -n 1)
 	fi
-	if [ -n "$RUNTIME_PORT" ] && [ -n "$AGENT_PORT" ]; then return 0; fi
+	if ! [ "${RUNTIME_PORT:-0}" -ge 1 ] || ! [ "$RUNTIME_PORT" -le 65535 ]; then RUNTIME_PORT=; fi
+	if ! [ "${AGENT_PORT:-0}" -ge 1 ] || ! [ "$AGENT_PORT" -le 65535 ]; then AGENT_PORT=; fi
+	if [ -n "$RUNTIME_PORT" ] && [ -n "$AGENT_PORT" ]; then
+		if [ "$RUNTIME_PORT" -ne "$AGENT_PORT" ]; then return 0; fi
+		AGENT_PORT=
+	fi
 	_busy=$(listening)
 	_p=18022
 	while [ "$_p" -lt 18122 ]; do
-		if ! printf '%s\n' "$_busy" | grep -Eq "[:.]$_p\$"; then
-			if [ -z "$RUNTIME_PORT" ]; then RUNTIME_PORT=$_p; else
-				AGENT_PORT=$_p
-				return 0
-			fi
+		if [ "$_p" -ne "${RUNTIME_PORT:-0}" ] && [ "$_p" -ne "${AGENT_PORT:-0}" ] &&
+			! printf '%s\n' "$_busy" | grep -Eq "[:.]$_p\$"; then
+			if [ -z "$RUNTIME_PORT" ]; then RUNTIME_PORT=$_p; else AGENT_PORT=$_p; fi
+			if [ -n "$AGENT_PORT" ]; then return 0; fi
 		fi
 		_p=$((_p + 1))
 	done
@@ -1092,7 +1110,7 @@ install_dir() {
 	layout_dir
 	step "Checking the system" "Проверяем систему"
 	check_root
-	check_systemd
+	check_service_manager fail
 	ensure_tools
 	design_tools
 	voice_tools
@@ -1115,8 +1133,8 @@ install_dir() {
 	install_binaries
 	write_policy
 	save_manifest
-	register_machine
 	pick_ports
+	register_machine
 	step "Writing the services" "Пишем службы"
 	write_env_files
 	mkd "$UNIT_DIR" 0755
@@ -1281,7 +1299,7 @@ install_full() {
 	layout_full
 	step "Checking the system" "Проверяем систему"
 	check_not_root
-	[ "$OS" = darwin ] || check_systemd
+	[ "$OS" = darwin ] || check_service_manager fail
 	ensure_tools
 	design_tools
 	voice_tools
@@ -1297,8 +1315,8 @@ install_full() {
 	install_binaries
 	write_policy
 	save_manifest
-	register_machine
 	pick_ports
+	register_machine
 	step "Writing the services" "Пишем службы"
 	write_env_files
 	mkd "$UNIT_DIR" 0755
@@ -1432,6 +1450,7 @@ pf_fail() {
 docker_state() {
 	DOCKER_STATE=none
 	for _e in docker podman; do
+		[ "$DOCKER_MODE" != own ] || break
 		command -v "$_e" >/dev/null 2>&1 || continue
 		if "$_e" info >/dev/null 2>&1 || { command -v sudo >/dev/null 2>&1 && sudo -n "$_e" info >/dev/null 2>&1; }; then
 			DOCKER_STATE=external
@@ -1466,7 +1485,11 @@ preflight() {
 		fi
 	done
 	if [ "$(id -u)" = 0 ]; then
-		pf_ok "running as root" "запуск от root"
+		if [ "$PROFILE" = full ]; then
+			pf_fail "profile full must run as the intended user, not root" "для профиля full запустите установку от нужного пользователя, не от root"
+		else
+			pf_ok "running as root" "запуск от root"
+		fi
 	elif [ "$PROFILE" = dir ]; then
 		if command -v sudo >/dev/null 2>&1 && sudo -n true >/dev/null 2>&1; then
 			pf_ok "sudo works without a password" "sudo работает без пароля"
@@ -1475,21 +1498,25 @@ preflight() {
 	if [ -n "$CA_FILE" ]; then pf_ok "CA file: $CA_FILE" "файл CA: $CA_FILE"; fi
 	if [ -n "$PROXY" ]; then pf_ok "proxy: $PROXY (NO_PROXY: $NO_PROXY_ALL)" "прокси: $PROXY (NO_PROXY: $NO_PROXY_ALL)"; fi
 	_rc=0
-	_err="${TMPDIR:-/tmp}/harnessly-pf.$$"
 	if [ -n "$OFFLINE" ]; then
 		if [ -f "$OFFLINE/manifest.json" ]; then
 			pf_ok "offline folder: $OFFLINE has manifest.json" "офлайн-папка: в $OFFLINE есть manifest.json"
 		else pf_fail "offline folder: $OFFLINE/manifest.json is missing" "офлайн-папка: нет $OFFLINE/manifest.json"; fi
 	fi
 	if command -v curl >/dev/null 2>&1; then
-		curl -sS -o /dev/null -I --max-time 20 "$HUB_URL/dl/manifest.json" 2>"$_err" || _rc=$?
+		# A live HTTP server is insufficient when this profile needs its release manifest.
+		if [ -z "$OFFLINE" ] && [ "$PROFILE" != container ]; then
+			curl -fsSL -o /dev/null --max-time 20 "$HUB_URL/dl/manifest.json" 2>/dev/null || _rc=$?
+		else
+			curl -sS -o /dev/null -I --max-time 20 "$HUB_URL/dl/manifest.json" 2>/dev/null || _rc=$?
+		fi
 		case $_rc in
 		0) pf_ok "the hub answers: $HUB_URL" "хаб отвечает: $HUB_URL" ;;
+		22) pf_fail "the hub cannot serve /dl/manifest.json; check the hub URL and its release" "хаб не отдаёт /dl/manifest.json; проверьте адрес хаба и наличие релиза" ;;
 		60 | 35 | 51 | 58 | 77) pf_fail "the hub's certificate is not trusted (curl $_rc): give your company's CA with --ca-file" "сертификату хаба нет доверия (curl $_rc): укажите корпоративный CA через --ca-file" ;;
 		5 | 6 | 7 | 28) pf_fail "the hub is not reachable (curl $_rc): check the address, --proxy and --no-proxy" "хаб недоступен (curl $_rc): проверьте адрес, --proxy и --no-proxy" ;;
-		*) pf_warn "the hub answered with an error (curl $_rc)" "хаб ответил ошибкой (curl $_rc)" ;;
+		*) pf_fail "could not check the hub (curl $_rc)" "не удалось проверить хаб (curl $_rc)" ;;
 		esac
-		rm -f "$_err"
 	fi
 	case $PROFILE in
 	container)
@@ -1506,11 +1533,7 @@ preflight() {
 		if [ -z "$IMAGE" ]; then pf_fail "no machine image: this hub has none (give --image)" "нет образа машины: у этого хаба его нет (укажите --image)"; fi
 		;;
 	dir | full)
-		if [ "$OS" = linux ]; then
-			if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
-				pf_ok "systemd is running" "systemd работает"
-			else pf_fail "profile $PROFILE needs systemd; in a container without it use profile container on a host with Docker" "профилю $PROFILE нужен systemd; в контейнере без него используйте профиль container на хосте с Docker"; fi
-		fi
+		if [ "$OS" = linux ]; then check_service_manager pf_fail; fi
 		;;
 	esac
 	[ "$PF_FAIL" = 0 ] || die "the machine is not ready (see FAIL above); nothing was installed" "машина не готова (см. FAIL выше); ничего не установлено"
@@ -1607,6 +1630,8 @@ hostname_of() {
 
 install_container() {
 	step "Checking the system" "Проверяем систему"
+	[ -n "$IMAGE" ] || fail "this hub has no machine image configured: the container profile is off (or give --image)" \
+		"в этом хабе не настроен образ машины: профиль container выключен (или укажите --image)"
 	if ! find_engine start; then
 		if [ "$DRY" = 1 ]; then ENGINE=docker; fi
 		fail "Docker or Podman is needed, and this account must be able to use it (the docker group, or run as root); with root and dockerd installed, the installer starts its own (--docker own)" \
@@ -1615,8 +1640,6 @@ install_container() {
 	NETARGS=$(net_run_args)
 	NETARGS=$NETARGS$(kept_net_args "$NETARGS")
 	layout_container
-	[ -n "$IMAGE" ] || fail "this hub has no machine image configured: the container profile is off (or give --image)" \
-		"в этом хабе не настроен образ машины: профиль container выключен (или укажите --image)"
 	_host=$(hostname_of "${NAME:-$(hostname 2>/dev/null || echo machine)}")
 	load_manifest
 	step "Pulling the image $IMAGE" "Скачиваем образ $IMAGE"

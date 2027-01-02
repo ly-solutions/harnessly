@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { forgetReads } from '@/next/stores/kept-reads';
 import { held } from '@/next/core/net/http';
 import { connectionStore } from '@/next/stores/connection';
 import {
@@ -112,6 +113,21 @@ describe('a request across the gap', () => {
     expect(typeof res !== 'string' && res.status).toBe(200);
   });
 
+  it.each(['POST', 'DELETE'])('never repeats a held %s across an account switch', async (method) => {
+    hub = () => json({ active: true });
+    watchRollout();
+    await flush();
+    const offline = json({ error: 'machine_offline' }, 502);
+    const send = answers(offline, json({ ok: true }));
+    const first = held(send, method, 20_000);
+    await flush(50);
+    expect(send).toHaveBeenCalledTimes(1);
+    forgetReads();
+    await flush(HOLD_STEP_MS * 2);
+    expect(await first).toBe(offline);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
   it('answers as before without a rollout', async () => {
     watchRollout();
     await flush();
@@ -135,6 +151,16 @@ describe('a request across the gap', () => {
     const b = held(offline, 'POST', 20_000);
     await flush(HOLD_STEP_MS * 2);
     expect(((await b) as Response).status).toBe(200);
+
+    const gwUnreachable = answers(json({ error: 'server_unreachable' }, 502), json({ ok: true }));
+    const c = held(gwUnreachable, 'GET', 20_000);
+    await flush(HOLD_STEP_MS * 2);
+    expect(((await c) as Response).status).toBe(200);
+
+    const gwStarting = answers(json({ error: 'server_starting' }, 503), json({ ok: true }));
+    const d = held(gwStarting, 'POST', 20_000);
+    await flush(HOLD_STEP_MS * 2);
+    expect(((await d) as Response).status).toBe(200);
   });
 });
 

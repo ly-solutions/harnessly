@@ -3,6 +3,7 @@
   "next.chatgpt.voice.byKey": "OpenAI rechnet Anrufe über die Realtime API separat über das Projekt ab, zu dem der Schlüssel gehört.",
   "next.chatgpt.voice.fail.broken": "Die Verbindung wurde unterbrochen.",
   "next.chatgpt.voice.fail.geminiFailed": "Keine Verbindung zu Gemini Live. Versuche es erneut.",
+  "next.chatgpt.voice.fail.geminiGoAway": "Gemini Live hat die Sitzung beendet. Prüfe das Ergebnis des letzten Befehls, bevor du ihn wiederholst.",
   "next.chatgpt.voice.fail.geminiKey": "Gemini Live benötigt einen gültigen API-Schlüssel. Prüfe ihn unter Einstellungen → Spracheingabe.",
   "next.chatgpt.voice.fail.geminiQuota": "Ein Nutzungslimit für Gemini Live wurde erreicht. Prüfe Kontingent und Abrechnung deines Projekts in Google AI Studio.",
   "next.chatgpt.voice.fail.mic": "Kein Zugriff auf das Mikrofon.",

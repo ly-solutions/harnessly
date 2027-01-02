@@ -109,6 +109,29 @@ describe('the desktop state reader', () => {
 });
 
 describe('Settings → Desktop app', () => {
+  it('offers control options only when advertised and keeps the current state on acknowledgement', async () => {
+    const call = vi.fn(async (_method: string, params: unknown) =>
+      (params as { op: string }).op === 'state' ? STATE : { ok: true },
+    );
+    const shell = fakeShell(call);
+    render(<DesktopSection />);
+    await screen.findByText('Work hub');
+    const options = () => screen.queryByRole('button', { name: 'Control settings' });
+    expect(options()).toBeNull();
+    shell.emit({ ...STATE, controlOptions: 'true' });
+    expect(options()).toBeNull();
+    shell.emit({ ...STATE, controlOptions: true });
+    call.mockClear();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Control settings' }));
+    });
+    expect(call.mock.calls).toEqual([['desktop.call', { op: 'control.options', args: {} }]]);
+    expect(screen.getByText('Work hub')).toBeTruthy();
+    expect(options()).toBeTruthy();
+    shell.emit({ ...STATE, controlOptions: false });
+    expect(options()).toBeNull();
+  });
+
   it('shows the servers, calls an op and shows a refusal inline', async () => {
     const call = vi.fn(async (_method: string, params: unknown) => {
       const { op } = params as { op: string };
@@ -174,6 +197,57 @@ describe('Settings → Desktop app', () => {
     );
     shell.emit({ ...STATE, computer: { ...computer, available: false } });
     await waitFor(() => expect(screen.queryByText('Control of this computer')).toBeNull());
+  });
+
+  it('tracks Mac permissions and recovery without showing On before the helper starts', async () => {
+    const computer = { available: true, enabled: true, separate: true, running: false, permissions: null };
+    const call = vi.fn(async (_method: string, params: unknown) =>
+      (params as { op: string }).op === 'state' ? { ...STATE, controlOptions: true, computer } : undefined,
+    );
+    const shell = fakeShell(call);
+    render(<DesktopSection />);
+    expect(await screen.findByText('Starting Harnessly Control…')).toBeTruthy();
+    expect(screen.queryByRole('radio', { name: 'On' })).toBeNull();
+    const update = (patch: Record<string, unknown>) =>
+      shell.emit({ ...STATE, controlOptions: true, computer: { ...computer, ...patch } });
+    update({ permissions: { accessibility: 0, screen: 0, input: 0 } });
+    expect(
+      screen.getByText('Allow Accessibility, Screen Recording, Input Monitoring in macOS System Settings.'),
+    ).toBeTruthy();
+    update({ permissions: { accessibility: 1, screen: 0, input: 1 } });
+    expect(screen.getByText('Allow Screen Recording in macOS System Settings.')).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Set up' }));
+    });
+    expect(call).toHaveBeenLastCalledWith('desktop.call', {
+      op: 'control.options',
+      args: { page: 'access' },
+    });
+    update({ recovering: true, error: 'lost connection' });
+    expect(screen.getByText('Reconnecting to Harnessly Control…')).toBeTruthy();
+    expect(screen.queryByText(/lost connection/)).toBeNull();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Turn off' }));
+    });
+    expect(call).toHaveBeenLastCalledWith('desktop.call', { op: 'computer', args: { enabled: false } });
+    update({ enabled: false });
+    expect(screen.getByRole('radio', { name: 'Off' }).getAttribute('aria-checked')).toBe('true');
+    update({ running: true, permissions: { accessibility: 1, screen: 1, input: 1, mic: 0 } });
+    expect(screen.getByRole('radio', { name: 'On' }).getAttribute('aria-checked')).toBe('true');
+    update({ running: true, permissions: { accessibility: 1, screen: 1, input: 0 } });
+    expect(screen.queryByRole('radio', { name: 'On' })).toBeNull();
+    expect(screen.getByText('Allow Input Monitoring in macOS System Settings.')).toBeTruthy();
+  });
+
+  it('retains the legacy on-demand control and only opens advertised options', async () => {
+    const computer = { available: true, enabled: true, running: false };
+    const shell = fakeShell(async () => ({ ...STATE, computer }));
+    render(<DesktopSection />);
+    expect((await screen.findByRole('radio', { name: 'On' })).getAttribute('aria-checked')).toBe('true');
+    shell.emit({ ...STATE, computer: { ...computer, separate: true, error: 'Unavailable' } });
+    expect(screen.queryByRole('button', { name: 'Set up' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Turn off' })).toBeTruthy();
+    expect(screen.getByText(/Unavailable/)).toBeTruthy();
   });
 
   it('says it is only for the desktop in a browser', async () => {

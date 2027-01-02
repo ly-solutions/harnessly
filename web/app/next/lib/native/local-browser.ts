@@ -1,115 +1,254 @@
-// Harnessly Desktop's browser of this computer for the agents (its setting «Браузер агента: этот компьютер»). The
-// desktop links it to the page's server for a machine as the person starts writing (browser.local.prepare, behind
-// their gesture), and every prompt sent then names it to the agent, its chat let in by browser.local.allow. A machine
-// with the feature desktop-origin takes the device aside (send.desktop): its chat's hooks tell the agent one line and
-// hold its browser calls to the rules, nothing goes into the person's words. An older machine gets the desktop's hint
-// under the text, as before. A new chat's first prompt goes the same way: its chat is let in as it first calls. In a
-// browser, or with the setting off, nothing here does a thing.
-import { useEffect } from 'react';
-import { nativeShell, nativeShellNow } from '@/next/lib/native/native';
+// Desktop owns the device and the gesture. A warm link only helps with latency;
+// the prompt gets its device from this submission's confirmed grant.
+import { useCallback, useLayoutEffect, useRef } from 'react';
+import { nativeShellNow, type INativeShell } from '@/next/lib/native/native';
 import { toast } from '@/next/ui/toast';
 import { t } from '@/next/i18n';
+import { controlCommand } from '@/next/bindings/control-words';
 import { hasFeature } from '@/next/stores/machines';
-import type { DesktopOrigin } from '@/next/protocol/v2';
+import { draftsStore, NEW_CHAT } from '@/next/stores/drafts';
+import { readGeneration } from '@/next/stores/kept-reads';
+import type { ConvId, DesktopOrigin } from '@/next/protocol/v2';
 
-interface ILink {
-  machine: string;
-  hint: string;
-  /** The desktop's device id, as its answer names it; "" from a desktop too old to say it. */
-  device: string;
-  /** The agents may control this computer too (computer_task): the chat's live session is readied ahead. */
-  computer: boolean;
+interface IReply {
+  ok: boolean;
+  device?: string;
+  hint?: string;
+  error?: string;
+  computer?: boolean;
 }
-
-let link: ILink | null = null;
-let asking: { machine: string; at: number } | null = null;
-let lastError: { machine: string; text: string } | null = null;
-let watching = false;
-
-/** A device id as Harnessly Desktop names itself (internal/desktoporigin.DeviceRe). */
+type Attach = (text: string) => { text: string; desktop?: DesktopOrigin };
+export const plainPrompt: Attach = (text) => ({ text });
 const DEVICE_RE = /^dv_[A-Za-z0-9]{6,64}$/;
 
-/** The refusals that are no news to the person: the setting is off, the window is not in front, no gesture yet. */
-const QUIET = new Set(['off', 'not in front', 'no gesture']);
-
-const watch = () => {
-  if (watching) return;
-  watching = true;
-  void nativeShell().then((native) => {
-    if (!native?.has('browser.local.state')) return;
-    native.on('browser.local.state', (payload) => {
-      const machine = (payload as { machine?: unknown }).machine;
-      if (typeof machine !== 'string' || machine !== link?.machine) link = null;
+let watched: INativeShell | undefined;
+let readyAllow = false;
+let remote = false;
+let warm: { machine: string; computer: boolean } | null = null;
+let preparing: { machine: string; at: number } | null = null;
+function watch(native: INativeShell) {
+  if (watched === native) return;
+  watched = native;
+  warm = preparing = null;
+  readyAllow = remote = false;
+  let received = false;
+  function state(value: unknown) {
+    if (native !== watched || !value || typeof value !== 'object') return;
+    received = true;
+    readyAllow = 'localAllowReady' in value && value.localAllowReady === true;
+    remote = 'browser' in value && value.browser === 'remote';
+    if (remote) warm = preparing = null;
+  }
+  if (native.has('desktop.state')) native.on('desktop.state', state);
+  if (native.has('desktop.call'))
+    void native
+      .call('desktop.call', { op: 'state', args: {} })
+      .then((value) => {
+        if (!received) state(value);
+      })
+      .catch(() => {});
+  if (native.has('browser.local.state'))
+    native.on('browser.local.state', () => {
+      // Includes changes of tools on the same machine (e.g. Control got its rights).
+      if (native === watched) warm = null;
     });
-  });
-};
+}
 
-/** Links the browser of this computer for a machine, unless it is linked or being linked. */
+function remember(machine: string, reply: IReply, modern: boolean) {
+  warm = reply.ok
+    ? {
+        machine,
+        computer: modern ? reply.computer === true : !!reply.hint?.includes('computer_task'),
+      }
+    : null;
+}
+
 export const prepareLocalBrowser = (machine: string | null): void => {
   const native = nativeShellNow();
   if (!machine || !native?.has('browser.local.prepare')) return;
-  watch();
-  if (link?.machine === machine) return;
-  if (asking?.machine === machine && Date.now() - asking.at < 20_000) return;
-  asking = { machine, at: Date.now() };
-  native
+  watch(native);
+  if (
+    remote ||
+    warm?.machine === machine ||
+    (preparing?.machine === machine && Date.now() - preparing.at < 20_000)
+  )
+    return;
+  const ticket = (preparing = { machine, at: Date.now() });
+  const generation = readGeneration();
+  void native
     .call('browser.local.prepare', { machine })
     .then((answer) => {
-      if (asking?.machine === machine) asking = null;
-      if (answer.ok && typeof answer.hint === 'string' && answer.hint.trim()) {
-        // The hint names computer_task exactly when the agents may control this computer (Harnessly Desktop writes it).
-        const hint = answer.hint.trim();
-        const device =
-          typeof answer.device === 'string' && DEVICE_RE.test(answer.device) ? answer.device : '';
-        link = { machine, hint, device, computer: hint.includes('computer_task') };
-        lastError = null;
-      } else if (answer.error && !QUIET.has(answer.error)) lastError = { machine, text: answer.error };
+      if (preparing === ticket && generation === readGeneration()) remember(machine, answer, readyAllow);
     })
-    .catch(() => {
-      if (asking?.machine === machine) asking = null;
+    .catch(() => {})
+    .finally(() => {
+      if (preparing === ticket) preparing = null;
     });
 };
 
-/** This computer is linked for the machine and its agents may control it. */
-export const localComputerLinked = (machine: string): boolean => link?.machine === machine && link.computer;
+export const localComputerLinked = (machine: string): boolean => warm?.machine === machine && warm.computer;
 
-/** A prompt as it goes: its text, and the desktop it was written from when the machine takes it aside. */
-export interface LocalBrowserPrompt {
-  text: string;
-  desktop?: DesktopOrigin;
+async function authorize(
+  native: INativeShell,
+  machine: string,
+  chat: ConvId | null,
+  current: () => boolean,
+  requireComputer: boolean,
+): Promise<Attach | null> {
+  let modern = readyAllow;
+  // Call both in the gesture turn. A modern shell waits for this very link
+  // inside allow and checks focus and the original document again afterwards.
+  const params = { machine, chat, ...(requireComputer ? { requireComputer: true } : {}) };
+  const prepare = native.call('browser.local.prepare', { machine });
+  let reply: IReply;
+  if (modern) {
+    const [, grant] = await Promise.all([prepare, native.call('browser.local.allow', params)]);
+    reply = grant;
+  } else {
+    // Older versions check the age of the gesture on arrival and have no
+    // pending allow. Never call them after cancellation or the short deadline.
+    reply = await prepare;
+    if (!current()) return null;
+    if (reply.ok) {
+      if (requireComputer && !reply.hint?.includes('computer_task')) return null;
+      const grant: IReply = await native.call('browser.local.allow', params);
+      if (!grant.ok) return null;
+      if (grant.hint) {
+        reply = grant;
+        modern = true;
+      }
+    }
+  }
+  if (!current()) return null;
+  if (!reply.ok) return reply.error === 'off' && !requireComputer ? plainPrompt : null;
+  if (typeof reply.hint !== 'string' || !reply.hint.trim()) return null;
+  const hint = reply.hint.trim();
+  const device = typeof reply.device === 'string' && DEVICE_RE.test(reply.device) ? reply.device : '';
+  if (modern && !device) return null;
+  remember(machine, reply, modern);
+  const computer = modern ? reply.computer === true : hint.includes('computer_task');
+  if (requireComputer && !computer) return null;
+  return device && hasFeature(machine, 'desktop-origin')
+    ? (text) => ({ text, desktop: { device, ...(computer ? { computer: true } : {}) } })
+    : (text) => ({ text: text + '\n\n' + hint });
 }
 
-/**
- * The prompt as it goes: with the browser of this computer when it is linked for the machine, its chat let in (null:
- * the new chat this prompt makes). A machine with desktop-origin gets the device aside and the text as written; an
- * older one the hint under the text. Not linked, it goes as written, and the person is told why.
- */
-export const withLocalBrowser = (machine: string, chat: string | null, text: string): LocalBrowserPrompt => {
-  const native = nativeShellNow();
-  // A command («/clear») is the agent's own, not a prompt: nothing goes with it.
-  if (!native?.has('browser.local.allow') || text.trimStart().startsWith('/')) return { text };
-  if (link?.machine === machine) {
-    void native.call('browser.local.allow', { machine, chat }).catch(() => undefined);
-    if (link.device && hasFeature(machine, 'desktop-origin'))
-      return { text, desktop: { device: link.device, ...(link.computer ? { computer: true } : {}) } };
-    return { text: `${text}\n\n${link.hint}` };
-  }
-  if (asking?.machine === machine) toast(t('next.localBrowser.pending'), { tone: 'info' });
-  else if (lastError?.machine === machine)
-    toast(t('next.localBrowser.failed', { reason: lastError.text }), { tone: 'info' });
-  return { text };
-};
+interface IAttempt {
+  cancel: () => void;
+  waiting: boolean;
+  current: () => boolean;
+}
 
-/** The field of a prompt to this machine: typing in it (or opening it by a click) links the browser ahead. */
-export const useLocalBrowserAhead = (machine: string | null): void => {
-  useEffect(() => {
-    if (!machine || !nativeShellNow()?.has('browser.local.prepare')) return;
+/** No wait in a plain browser. For local Desktop wait before moving the
+ * composer to its starting screen or taking its draft and attachments. */
+export function useLocalBrowserAhead(machine: string | null, chat: ConvId | null, scope: string) {
+  const attempt = useRef<IAttempt | null>(null);
+  useLayoutEffect(() => {
+    if (!machine) return;
     prepareLocalBrowser(machine);
     const onInput = (event: Event) => {
       const target = event.target;
       if (target instanceof HTMLElement && target.closest('.hx-composer')) prepareLocalBrowser(machine);
     };
     document.addEventListener('input', onInput, true);
-    return () => document.removeEventListener('input', onInput, true);
-  }, [machine]);
-};
+    return () => {
+      document.removeEventListener('input', onInput, true);
+      attempt.current?.cancel();
+    };
+  }, [machine, chat, scope]);
+
+  return useCallback(
+    (text: string, multiple = false, offline = false): Promise<Attach | null> | null => {
+      const old = attempt.current;
+      if (old?.waiting && old.current()) return Promise.resolve(null);
+      old?.cancel();
+      const native = nativeShellNow();
+      if (!machine || !text.trim() || text.trimStart().startsWith('/') || !native) return null;
+      const requireComputer = native.has('desktop.control') && controlCommand(text)?.kind === 'computer';
+      const capable = native.has('browser.local.prepare') && native.has('browser.local.allow');
+      if (!capable && !requireComputer) return null;
+      watch(native);
+      if ((remote || offline) && !requireComputer) return null;
+
+      const generation = readGeneration(),
+        page = location.href,
+        key = chat ?? NEW_CHAT;
+      const draft = draftsStore.get(key);
+      return new Promise((resolve) => {
+        let dismiss: (() => void) | undefined;
+        let timer: ReturnType<typeof setTimeout>;
+        const ticket: IAttempt = {
+          waiting: true,
+          cancel: () => finish(null),
+          current: () =>
+            attempt.current === ticket &&
+            generation === readGeneration() &&
+            page === location.href &&
+            draftsStore.get(key) === draft &&
+            nativeShellNow() === native,
+        };
+        attempt.current = ticket;
+        const unsubscribe = draftsStore.subscribeKey(key, () => {
+          if (!ticket.current()) ticket.cancel();
+        });
+        const pending = setTimeout(() => {
+          if (ticket.current()) dismiss = toast(t('next.localBrowser.pending'), { tone: 'info', ms: 17000 });
+        }, 700);
+        function cleanup() {
+          clearTimeout(pending);
+          clearTimeout(timer);
+          dismiss?.();
+        }
+        function finish(result: Attach | null) {
+          if (attempt.current !== ticket) return;
+          const valid = ticket.current();
+          attempt.current = null;
+          unsubscribe();
+          cleanup();
+          resolve(valid ? result : null);
+        }
+        function unavailable() {
+          if (!ticket.current()) return ticket.cancel();
+          if (!ticket.waiting) return;
+          ticket.waiting = false;
+          cleanup();
+          timer = setTimeout(ticket.cancel, 10000);
+          if (requireComputer) {
+            dismiss = toast(t('next.localBrowser.computer'), {
+              tone: 'warning',
+              action: {
+                label: t('next.localBrowser.setup'),
+                onClick: () => {
+                  if (!ticket.current()) return ticket.cancel();
+                  ticket.cancel();
+                  void native
+                    ?.call('desktop.call', { op: 'control.options', args: { page: 'device' } })
+                    .catch(() => toast(t('next.desktopSidebar.callFailed'), { tone: 'error' }));
+                },
+              },
+            });
+            return;
+          }
+          dismiss = toast(t(multiple ? 'next.localBrowser.multiple' : 'next.localBrowser.failed'), {
+            tone: 'warning',
+            action: { label: t('next.localBrowser.without'), onClick: () => finish(plainPrompt) },
+          });
+        }
+        // A single short-lived new-chat grant cannot authorize a fan-out.
+        if (multiple || !capable || remote || offline) return unavailable();
+        timer = setTimeout(unavailable, readyAllow ? 17000 : 2500);
+        preparing = null;
+        void authorize(native, machine, chat, () => ticket.waiting && ticket.current(), requireComputer).then(
+          (result) => {
+            if (ticket.waiting) {
+              if (result) finish(result);
+              else unavailable();
+            }
+          },
+          unavailable,
+        );
+      });
+    },
+    [machine, chat],
+  );
+}

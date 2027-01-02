@@ -25,6 +25,12 @@ func feedPolicy(run WorkerRun, now time.Time) (*dotreport.Policy, bool) {
 		// A case alarm has a WatchItem payload rather than the message that
 		// originally opened the case. Its own timestamp is authoritative.
 		if run.TriggerKind == TriggerWake && run.WatchItemID != "" {
+			var wake struct {
+				Event BusDeltaContext `json:"event"`
+			}
+			if scopedRun(run) && json.Unmarshal([]byte(run.PromptContext), &wake) == nil && wake.Event.EventID != "" {
+				event = wake.Event
+			}
 			var it WatchItem
 			if json.Unmarshal([]byte(run.PromptContext), &it) == nil && it.ID == run.WatchItemID && it.WakeAt > 0 {
 				event.At = time.UnixMilli(it.WakeAt).UTC().Format(time.RFC3339)
@@ -63,6 +69,9 @@ func (s *Service) retryFeed(ctx context.Context, run WorkerRun, hash string, pro
 		}
 		return nil
 	}
+	hint := clip(strings.Join(problems, "; "), 500)
+	_, _ = s.d.DB.Exec(ctx, `UPDATE dot_worker_runs SET error_hint=? WHERE id=? AND status=? AND result_token_hash=?`,
+		hint, run.ID, RunRunning, hash)
 	return s.failWorker(ctx, run, RunRunning, hash, dotreport.Exhausted)
 }
 

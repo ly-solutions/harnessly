@@ -1,30 +1,39 @@
 package handoff
 
 import (
+	"bufio"
+	"bytes"
 	"encoding/json"
 	"io"
+	"regexp"
 	"strconv"
 	"strings"
 )
 
 // canonicalHistory writes provider-neutral semantic JSONL one source record at a time. It deliberately omits raw
 // transcript envelopes: those identify the CLI, account/session, model and machine even when their obvious fields are
-// removed. One decoded record is the memory bound; a whole transcript is never retained.
-func canonicalHistory(dst io.Writer, src io.Reader) (int, int64, error) {
-	dec := json.NewDecoder(src)
-	dec.UseNumber()
-	w := &countWriter{w: dst}
-	c := historyCanonicalizer{out: w}
+// removed. One decoded record is the memory bound; a whole transcript is never retained. A line that is no record (an
+// agent killed in the middle of a write leaves one) is passed over: one lost line is no reason to lose the history.
+func canonicalHistory(dst io.Writer, src io.Reader) (int, error) {
+	in := bufio.NewReaderSize(src, artifactBuffer)
+	c := historyCanonicalizer{out: dst}
 	for {
-		var raw map[string]any
-		if err := dec.Decode(&raw); err != nil {
-			if err == io.EOF {
-				return c.records, w.n, nil
+		line, err := in.ReadBytes('\n')
+		if len(bytes.TrimSpace(line)) > 0 {
+			dec := json.NewDecoder(bytes.NewReader(line))
+			dec.UseNumber()
+			var raw map[string]any
+			if dec.Decode(&raw) == nil {
+				if err := c.take(raw); err != nil {
+					return c.records, err
+				}
 			}
-			return 0, w.n, err
 		}
-		if err := c.take(raw); err != nil {
-			return 0, w.n, err
+		if err == io.EOF {
+			return c.records, nil
+		}
+		if err != nil {
+			return c.records, err
 		}
 	}
 }
@@ -199,7 +208,7 @@ func (c *historyCanonicalizer) message(role string, content any, source string) 
 }
 
 func (c *historyCanonicalizer) textMessage(role, text, source string) error {
-	if strings.TrimSpace(text) == "" || role == "user" && privateCodexContext(text) {
+	if strings.TrimSpace(text) == "" || role == "user" && (privateCodexContext(text) || IsTakeover(text)) {
 		return nil
 	}
 	// Codex commonly writes the same message in event_msg and response_item. Keep the first semantic occurrence only.
@@ -231,15 +240,20 @@ func (c *historyCanonicalizer) toolResult(output any, callID string, isError boo
 }
 
 func (c *historyCanonicalizer) write(record map[string]any) error {
-	raw, err := json.Marshal(sanitizeHistory(record))
-	if err != nil {
-		return err
-	}
-	if _, err := c.out.Write(append(raw, '\n')); err != nil {
+	if err := writeRecord(c.out, sanitizeHistory(record)); err != nil {
 		return err
 	}
 	c.records++
 	return nil
+}
+
+func writeRecord(out io.Writer, record any) error {
+	raw, err := json.Marshal(record)
+	if err != nil {
+		return err
+	}
+	_, err = out.Write(append(raw, '\n'))
+	return err
 }
 
 func textField(m map[string]any, key string) string {
@@ -278,6 +292,9 @@ var privateHistoryKeys = map[string]bool{
 func sanitizeHistory(value any) any {
 	switch v := value.(type) {
 	case map[string]any:
+		if picture(v) {
+			return "[picture omitted]"
+		}
 		for key, child := range v {
 			normalized := strings.ToLower(strings.NewReplacer("_", "", "-", "", ".", "").Replace(key))
 			if privateHistoryKeys[normalized] {
@@ -292,7 +309,58 @@ func sanitizeHistory(value any) any {
 			v[i] = sanitizeHistory(v[i])
 		}
 		return v
+	case string:
+		return withoutBinary(v)
 	default:
 		return value
 	}
+}
+
+// picture: a part of a message or of a tool's result that is an image's bytes. An agent cannot look at them in a text
+// file, and one screenshot is as long as a day of talk.
+func picture(v map[string]any) bool {
+	switch textField(v, "type") {
+	case "image", "input_image", "image_url", "output_image":
+		return true
+	case "base64":
+		return textField(v, "data") != ""
+	}
+	return false
+}
+
+var dataURL = regexp.MustCompile(`data:[a-zA-Z0-9.+-]+/[a-zA-Z0-9.+-]+(?:;[a-zA-Z0-9=.+-]+)*;base64,[A-Za-z0-9+/=_-]{64,}`)
+
+// binaryRun is how long a text with nothing but base64 letters in it is taken for a file's bytes.
+const binaryRun = 4096
+
+func withoutBinary(s string) string {
+	if len(s) < 64 {
+		return s
+	}
+	if strings.Contains(s, ";base64,") {
+		s = dataURL.ReplaceAllString(s, "[file contents omitted]")
+	}
+	if len(s) >= binaryRun && base64Letters(s) {
+		return "[" + strconv.Itoa(len(s)) + " bytes of file contents omitted]"
+	}
+	return s
+}
+
+// base64Letters: nothing in the text but the letters of base64, with all its kinds of them.
+func base64Letters(s string) bool {
+	var lower, upper, digit bool
+	for _, r := range strings.TrimSpace(s) {
+		switch {
+		case r >= 'a' && r <= 'z':
+			lower = true
+		case r >= 'A' && r <= 'Z':
+			upper = true
+		case r >= '0' && r <= '9':
+			digit = true
+		case strings.ContainsRune("+/=-_\r\n", r):
+		default:
+			return false
+		}
+	}
+	return lower && upper && digit
 }

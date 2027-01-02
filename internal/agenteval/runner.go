@@ -449,6 +449,13 @@ func runOne(ctx context.Context, o Options, c Cell, key, worker string, port int
 	default:
 		return finish(Infra, infra("unknown dot prompt fixture %q", c.Scenario.Setup.DotPrompt))
 	}
+	if past := c.Scenario.Setup.PastChat; past != nil {
+		id, err := stand.openPastChat(past)
+		if err != nil {
+			return finish(Infra, infra("past chat: %v", err))
+		}
+		prompt = past.words(prompt, id)
+	}
 	if sfx := strings.TrimSpace(o.Stand.PromptSuffix); sfx != "" {
 		prompt += "\n\n" + sfx
 	}

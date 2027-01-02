@@ -324,3 +324,44 @@ WHERE r.user_id=? AND r.id=? AND `+verifiedScopedResult, owner, runID).Scan(&c.K
 	}
 	return &c, nil
 }
+
+type backgroundDenied struct{ *fakeLinks }
+
+func (l backgroundDenied) Do(ctx context.Context, machine, op string, args any, timeout time.Duration) (json.RawMessage, error) {
+	if op == hubproto.OpAgentsStatus {
+		return json.RawMessage(`{"backgroundRouteV1":true,"backgroundClaude":false,"agents":[{"provider":"claude","installed":true,"login":"logged_in"}]}`), nil
+	}
+	return l.fakeLinks.Do(ctx, machine, op, args, timeout)
+}
+func TestWatcherRunnerStartFailure(t *testing.T) {
+	s, links, now, _ := setupDot(t)
+	ctx := context.Background()
+	links.online["m1"] = true
+	s.d.Links = backgroundDenied{links}
+	if s.workerProviderState(ctx, "m1").ready {
+		t.Fatal("interactive login overrides runtime denial")
+	}
+	bad := &mappedErrorLink{machines: links.online, startErr: errors.New("runtime unavailable")}
+	s.d.Links = bad
+	run, err := s.QueueRun(ctx, "u1", TriggerWake, SourceExternal, "watcher:w:test", "w", `{"event":{"eventId":"test"}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.DispatchQueued(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var status, reason string
+	if err = s.d.DB.QueryRow(ctx, `SELECT status,error FROM dot_worker_runs WHERE id=?`, run.ID).Scan(&status, &reason); err != nil || status != "retry_wait" || reason != "start_failed" {
+		t.Fatalf("status %s %s %v", status, reason, err)
+	}
+	*now = now.Add(2 * time.Minute)
+	s.d.Links = links
+	links.agyExec = map[string]bool{"m1": true}
+	if err = s.DispatchQueued(ctx); err != nil || len(links.calls) != 1 {
+		t.Fatalf("fallback starts %d %v", len(links.calls), err)
+	}
+	p := links.calls[0]
+	if p["runId"] != run.ID || p["safetyMode"] != SafetyReadOnlyDraft || p["provider"] != "antigravity" {
+		t.Fatal("retry changed identity or authority")
+	}
+}

@@ -87,8 +87,11 @@ func TestAPanicInOneActorLeavesTheRuntimeRunning(t *testing.T) {
 
 	// The actor itself panics.
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
-	_ = rt.call(ctx, "tab-a", func(*conv, time.Time) { panic("odd screen") })
+	err := rt.call(ctx, "tab-a", func(*conv, time.Time) { panic("odd screen") })
 	cancel()
+	if err != errCallInterrupted {
+		t.Fatalf("the interrupted caller did not hear from the supervisor: %v", err)
+	}
 	if !log.has("conversation actor panicked", "tab-a", "odd screen", "panic_test.go") {
 		t.Fatalf("no log line with the stack and the conversation: %q", log.lines)
 	}

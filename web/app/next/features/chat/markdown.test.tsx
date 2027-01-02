@@ -69,3 +69,17 @@ describe('a code block', () => {
     expect(container.querySelector('.hx-code__lang')).not.toBeNull();
   });
 });
+
+it('renders streaming and finished Markdown with the same paragraph threshold and HTML protection', () => {
+  const text = Array.from({ length: 32 }, () => 'long words '.repeat(8)).join('\n\n');
+  const view = render(<Markdown md={text} streaming />);
+  const md = () => view.container.querySelector('.hx-md')!;
+  expect(md().hasAttribute('data-long')).toBe(false);
+  const final = text + '\n\n**done** <script>unsafe()</script>';
+  view.rerender(<Markdown md={final} streaming />);
+  expect(md().getAttribute('data-long')).toBe('true');
+  expect(md().querySelector('script')).toBeNull();
+  const html = md().innerHTML;
+  view.rerender(<Markdown md={final} />);
+  expect(md().innerHTML).toBe(html);
+});

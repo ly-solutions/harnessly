@@ -9,6 +9,7 @@ import { isApiError, oauthStartUrl } from '../../lib/api';
 import { useApi, useEnv } from '../../lib/env';
 import { errorText, signinRedirectError } from '../../lib/errors';
 import { hhmm } from '../../lib/format';
+import { useCopy } from '../../lib/hooks';
 import { currentLang, t, type Lang } from '../../lib/i18n';
 import { navigate } from '../../lib/router';
 import { useMe, useSession } from '../../lib/session';
@@ -348,6 +349,9 @@ const Screen = () => {
 
 /** The person's own apps connected through the client API; the list is there while the hub's switch is on. */
 const Keys = () => {
+  const { config } = useSession();
+  const { copied, copy } = useCopy();
+  const mcpUrl = config.publicUrl.replace(/\/$/, '') + '/mcp';
   const api = useApi();
   const [state, setState] = useState<{ on: boolean; tokens: AppToken[] } | null | 'none'>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -383,7 +387,19 @@ const Keys = () => {
     return <div className="mut">Ключи доступа на этом сервере выключены.</div>;
   return (
     <>
-      <div className="mut" style={{ marginBottom: 12 }}>
+      <Card>
+        <Row title="Harnessly MCP" d={t('mcp.setup')}>
+          <Btn size="sm" icon={copied ? 'check' : 'copy'} onClick={() => copy(mcpUrl)}>
+            {copied ? t('mcp.copied') : t('mcp.copy')}
+          </Btn>
+        </Row>
+        <code
+          style={{ display: 'block', overflowWrap: 'anywhere', padding: '0 16px 16px', userSelect: 'all' }}
+        >
+          {mcpUrl}
+        </code>
+      </Card>
+      <div className="mut" style={{ marginBlock: 12 }}>
         {t('apps.note')}
       </div>
       <Card>
@@ -399,7 +415,25 @@ const Keys = () => {
           <tbody>
             {state.tokens.map((a) => (
               <tr key={a.id}>
-                <td className="nm">{a.device ? `${a.client} · ${a.device}` : a.client}</td>
+                <td className="nm">
+                  {a.device ? `${a.client} · ${a.device}` : a.client}
+                  {a.device === 'Harnessly MCP' && (
+                    <div className="mut sm">
+                      {a.scopes
+                        .filter((sc) => sc !== 'offline_access')
+                        .map(
+                          (sc) =>
+                            ({
+                              read: 'Чтение',
+                              events: 'События',
+                              notify: 'Уведомления',
+                              prompt: 'Управление агентами',
+                            })[sc] ?? sc,
+                        )
+                        .join(' · ')}
+                    </div>
+                  )}
+                </td>
                 <td className="mut">{whenUsed(a.createdAt)}</td>
                 <td className="mut">{whenUsed(a.lastUsedAt)}</td>
                 <td className="num">

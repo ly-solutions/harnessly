@@ -22,7 +22,7 @@ const VoiceStart = ({ machine, onStart, busy = false }: IVoiceStartProps) => {
   // The voice cannot start yet: the wave stays, quiet, and says what to do;
   // a press leads to the settings where it is fixed instead of starting a chat that would fail.
   if (!state.ready) {
-    const { hint, action } = voiceSetup(state);
+    const { hint, action } = voiceSetup(state, machine);
     return (
       <span className="hx-voice-holder">
         <VoiceQuick kind={QUICK_KIND.live} machine={machine}>

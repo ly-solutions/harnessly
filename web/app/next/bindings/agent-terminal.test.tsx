@@ -305,6 +305,15 @@ it('does not open a shell without support, offline, or when listing is forbidden
   expect(pages.openTerminal).not.toHaveBeenCalled();
 });
 
+it('does not start a shell in a previously selected voice chat after a slow inventory', async () => {
+  let selected = true;
+  const pending = openPaneShell(machine, id, 'reuse', id, () => selected);
+  selected = false;
+  expect(await pending).toBeUndefined();
+  expect(pages.openTerminal).not.toHaveBeenCalled();
+  expect(chatPaneOf(id).open).toBe(false);
+});
+
 it('does not create a shell if the machine disconnects during the check', async () => {
   const request = openPaneShell(machine, id, 'reuse');
   connectionStore.set(machine, { k: 'stale', since: 2 });

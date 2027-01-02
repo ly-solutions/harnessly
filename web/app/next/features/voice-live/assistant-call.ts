@@ -3,11 +3,18 @@
 // for the machine, which takes the ask and starts. There is one assistant's talk at a time.
 import { useSyncExternalStore } from 'react';
 import type { ConvId, MachineId } from '@/next/protocol/v2';
+import type { TVoiceRoute } from './api';
+import type { IWakeClip } from './wake-audio';
+
+export interface IAssistantClip extends IWakeClip {
+  readonly route: TVoiceRoute;
+}
 
 export interface IAssistantAsk {
   machine: MachineId;
   /** The chat to put in focus. */
   focus: ConvId | null;
+  clip?: IAssistantClip;
   at: number;
 }
 
@@ -27,13 +34,15 @@ const subscribe = (l: () => void) => {
 };
 
 /** Asks for the assistant's talk with this chat in focus (it joins the talk if one goes on). */
-export const askAssistant = (machine: MachineId, focus: ConvId | null) => {
-  const ask = { machine, focus, at: Date.now() };
+export const askAssistant = (machine: MachineId, focus: ConvId | null, clip?: IAssistantClip) => {
+  pending?.clip?.cancel();
+  const ask = { machine, focus, at: Date.now(), ...(clip ? { clip } : {}) };
   pending = ask;
   emit();
   window.setTimeout(() => {
     if (pending !== ask) return;
     pending = null;
+    clip?.cancel();
     emit();
   }, ASK_MS);
 };

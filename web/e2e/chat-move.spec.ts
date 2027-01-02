@@ -6,7 +6,8 @@ import { startRuntime } from './runtime';
 // The fleet hub's chat move, seen from the page. The hub is stood in for by routes over
 // /api/v2/chat-move/* (one runtime cannot be two machines behind a hub; the real answers are covered by the hub's own
 // Go tests in internal/hub/proxy). The person opens the chat menu, sees the machines with their organization, the one
-// that is away refused in words, and moves the chat.
+// that is away refused in words, picks another model in the dialog's second step, and moves the chat. The machine has
+// more models than a screen holds: the list scrolls and the buttons stay in sight.
 
 const PASSWORD = 'correct horse';
 const SHOTS = process.env.CHAT_MOVE_SHOTS ?? '.';
@@ -27,7 +28,21 @@ const targets = {
           provider: 'claude',
           profile: '',
           short: 'Claude',
-          models: [{ id: 'opus', label: 'Opus', default: true }],
+          models: [
+            { id: 'fable', label: 'Fable', default: true },
+            { id: 'opus', label: 'Opus', default: false },
+            { id: 'claude-opus-5-6', label: 'Opus 5.6 (disabled)', default: false },
+          ],
+        },
+        {
+          provider: 'claude',
+          profile: 'qwen',
+          short: 'Qwen',
+          models: Array.from({ length: 24 }, (_, i) => ({
+            id: `qwen-${i + 1}`,
+            label: `qwen-${i + 1}`,
+            default: i === 0,
+          })),
         },
       ],
     },
@@ -85,15 +100,36 @@ for (const [scheme, width, height] of [
         await page.getByRole('button', { name: 'Menu', exact: true }).click();
       }
       await page.locator('.hx-sidebar').getByText('carry me over').first().hover();
-      await page.locator('.hx-sidebar [aria-haspopup="menu"]').first().click({ force: true });
-      await page.getByRole('menuitem', { name: 'Move to a machine…' }).click();
-      await expect(page.getByText('Globex')).toBeVisible();
-      await expect(page.getByText('Initech')).toBeVisible();
-      await expect(page.getByText('Offline')).toBeVisible();
-      await page.screenshot({ path: `${SHOTS}/chat-move-${scheme}-${width}.png` });
-      await page.getByRole('radio', { name: /build/ }).click();
-      await page.getByRole('button', { name: 'Continue' }).click();
+      await page.locator('.hx-sidebar .hx-item__menu').first().click({ force: true });
+      await page.getByRole('menuitem', { name: 'Move to another machine' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Move the chat' });
+      await expect(dialog.getByText('Globex')).toBeVisible();
+      await expect(dialog.getByText('Initech')).toBeVisible();
+      await expect(dialog.getByText('Offline')).toBeVisible();
+      const foot = page.locator('.hx-modal__foot [type="submit"]');
+      await expect(foot).toBeInViewport({ ratio: 1 });
+      await page.screenshot({ path: `${SHOTS}/chat-move-${scheme}-${width}.png`, animations: 'disabled' });
+      await page.locator('.hx-move__pick').click();
+      const list = page.getByRole('dialog', { name: 'Models on build' });
+      await expect(list.getByRole('option', { name: 'Opus same as in this chat' })).toBeVisible();
+      await expect(list.getByText('(disabled)')).toHaveCount(0);
+      await page.screenshot({
+        path: `${SHOTS}/chat-move-models-${scheme}-${width}.png`,
+        animations: 'disabled',
+      });
+      await list.getByRole('button', { name: '20 more' }).click();
+      const last = list.getByRole('option', { name: 'qwen-24' });
+      await last.scrollIntoViewIfNeeded();
+      await expect(last).toBeInViewport();
+      await page.keyboard.press('Escape');
+      await expect(dialog).toBeVisible();
+      await page.locator('.hx-move__pick').click();
+      await list.getByRole('textbox').fill('fab');
+      await list.getByRole('option', { name: 'Fable' }).click();
+      await expect(foot).toHaveText('Move');
+      await foot.click();
       await expect.poll(() => moved?.targetMachineId).toBe('machine-two');
+      expect(moved).toMatchObject({ model: { id: 'fable' }, withoutFiles: false });
     } finally {
       await ctx.close();
       await rt.stop();

@@ -354,7 +354,7 @@ cat "$PLIST"`, map[string]string{"launchctl": "exit 0"})
 
 // stableCurl answers the stable pointer's address with the given body (nothing: 404) and the latest release with 0.16.200.
 func stableCurl(pointer string) string {
-	stable := "exit 22"
+	stable := "printf 404; exit 22"
 	if pointer != "" {
 		stable = "printf '%s' '" + pointer + "'; exit 0"
 	}

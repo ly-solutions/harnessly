@@ -12,7 +12,7 @@ import { useBeta } from '@/next/stores/beta';
 import { launchModel, type IModelChoice } from '@/next/features/composer/agents';
 import { choiceKey, launchPrompt, toggleChoice } from '@/next/features/composer/multi-model';
 import { createConversation, setConversationApps, type NewConversation } from '@/next/commands';
-import { useLocalBrowserAhead, withLocalBrowser } from '@/next/lib/native/local-browser';
+import { useLocalBrowserAhead, plainPrompt } from '@/next/lib/native/local-browser';
 import { failureText } from '@/next/bindings/outcome';
 import type { OpFailure } from '@/next/stores/ops';
 import { useAgentLimits, useMachineLimits } from '@/next/bindings/use-limits';
@@ -285,7 +285,6 @@ const HomeComposer = ({
   };
   const limits = useAgentLimits(effectiveMachine, limitsOwnerOf(choice), choice?.model);
   const allLimits = useMachineLimits(effectiveMachine);
-  useLocalBrowserAhead(effectiveMachine);
   const accounts = useProviderAccounts({
     provider: choice?.provider ?? null,
     profile: choice?.profile ?? null,
@@ -351,8 +350,9 @@ const HomeComposer = ({
   );
 
   const targetScope = newChatScope(effectiveMachine, projectId, cwd);
+  const attachBrowser = useLocalBrowserAhead(effectiveMachine, null, targetScope);
   const onSubmit = useCallback(
-    (queued?: IFirstSend, background = false) => {
+    async (queued?: IFirstSend, background = false) => {
       if (creating || waiting.current?.phase === 'waiting') return;
       // The voice button asked (VoiceStart): the chat starts empty unless something is typed, and its field begins the talk.
       const talk = queued?.talk ?? talkRef.current;
@@ -403,6 +403,8 @@ const HomeComposer = ({
         return;
       }
       if (queueWhenSilent && onQueued) {
+        const check = attachBrowser(message.text, false, true);
+        if (check && !(await check)) return;
         queueFirst(effectiveMachine, message.background ? noChat : onQueued, message);
         return;
       }
@@ -418,6 +420,10 @@ const HomeComposer = ({
       }
       // The bar over the field says what to do: a chat started on a signed-out agent would only wait for it.
       if (signIn) return;
+      const request = attachBrowser(written || first.text, !talk && !!choice && companions.length > 0);
+      const accepted = request ? await request : plainPrompt;
+      if (!accepted) return;
+      const attach = accepted;
       setCreating(true);
       if (choice) rememberChoice(choice);
       const on = effectiveMachine;
@@ -471,9 +477,7 @@ const HomeComposer = ({
       function send(target: MachineId, place: NewConversation['where']) {
         if (!owner.current()) return;
         // Harnessly Desktop: the browser of this computer goes with the prompt (lib/native/local-browser.ts).
-        const firstOut = first.text.trim()
-          ? { ...first, ...withLocalBrowser(target, null, first.text) }
-          : first;
+        const firstOut = first.text.trim() ? { ...first, ...attach(first.text) } : first;
         if (choice && companions.length > 0 && !talk) {
           // One chat on each model, each in a worktree of its own, grouped under the prompt.
           const launch = { id: uuidv7(), prompt: launchPrompt(written) };
@@ -486,7 +490,7 @@ const HomeComposer = ({
               model: pick.model
                 ? launchModel({ ...pick, model: pick.model, permission: choice.permission ?? null })
                 : null,
-              first: first.text.trim() ? { ...first, ...withLocalBrowser(on, null, first.text) } : first,
+              first,
               launch,
               worktree: true,
             });
@@ -543,6 +547,7 @@ const HomeComposer = ({
     [
       effectiveMachine,
       targetScope,
+      attachBrowser,
       machineFor,
       intent,
       adminOnly,

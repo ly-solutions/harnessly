@@ -148,6 +148,10 @@ parse_args() {
 	done
 	case $PORT in '' | *[!0-9]*) die "--port must be a number, got: $PORT" ;; esac
 	case $CHANNEL in '' | stable | latest) ;; *) die "--channel is stable or latest, got: $CHANNEL" ;; esac
+	[ "$PORT" -ge 1 ] && [ "$PORT" -le 65535 ] || die "--port must be between 1 and 65535"
+	PORT=$(printf '%s' "$PORT" | sed 's/^0*//')
+	[ -n "$PREFIX" ] || die "--prefix needs a directory"
+	case $PREFIX in /*) ;; *) PREFIX=$PWD/$PREFIX ;; esac
 	BIN=$PREFIX/bin
 	URL=http://127.0.0.1:$PORT
 }
@@ -197,7 +201,7 @@ net_lines() {
 write_net_block() {
 	net_given || return 0
 	mkdir -p "$(dirname "$ENV_FILE")"
-	_tmp=$ENV_FILE.new
+	_tmp=$(mktemp "$ENV_FILE.new.XXXXXXXX")
 	if [ -f "$ENV_FILE" ]; then
 		awk '/^# BEGIN harnessly network/ { skip = 1 } !skip { print } /^# END harnessly network/ { skip = 0 }' "$ENV_FILE" >"$_tmp"
 	else
@@ -205,7 +209,9 @@ write_net_block() {
 	fi
 	{
 		printf '# BEGIN harnessly network (written by install.sh; change it by running the installer again)\n'
-		net_lines
+		net_lines | while IFS= read -r line; do
+			printf '%s="%s"\n' "${line%%=*}" "$(printf '%s' "${line#*=}" | sed 's/[\\"$`]/\\&/g')"
+		done
 		printf '# END harnessly network\n'
 	} >>"$_tmp"
 	chmod 600 "$_tmp"
@@ -235,7 +241,30 @@ pf_fail() {
 }
 
 port_answers() {
-	curl -s -o /dev/null --max-time 2 "http://127.0.0.1:$1/" 2>/dev/null
+	# A TCP peer may close immediately or speak something other than HTTP.
+	_remote=$(curl -q -s --noproxy '*' -o /dev/null -w '%{remote_port}' --max-time 2 "http://127.0.0.1:$1/" 2>/dev/null) || :
+	[ "$_remote" = "$1" ]
+}
+
+runtime_healthy() {
+	_reply=$(curl -q -fsS --noproxy '*' --max-time 2 -w '\n%{http_code}' "$URL/api/health" 2>/dev/null) || return 1
+	[ "$(printf '%s\n' "$_reply" | tail -n 1)" = 200 ] || return 1
+	# The runtime serializes app and version first (internal/machines).
+	_app=$(printf '%s\n' "$_reply" | sed -n '1s/^{"app":"\([^"]*\)","version":.*/\1/p')
+	[ "$_app" = "${HEALTH_APP:-harnessly}" ] || return 1
+	_version=$(printf '%s\n' "$_reply" | sed -n '1s/^{"app":"[^"]*","version":"\([^"]*\)",.*}$/\1/p')
+	[ -n "$_version" ] || return 1
+	[ -z "${1:-}" ] || [ "${_version#v}" = "$1" ]
+}
+
+managed_runtime() {
+	if [ "$OS" = darwin ]; then
+		[ -f "$PLIST" ] && launchctl print "gui/$(id -u)/$LABEL" >/dev/null 2>&1
+	elif user_systemd_works; then
+		[ -f "$UNIT_DIR/harnessly.service" ] && systemctl --user is-active --quiet harnessly
+	else
+		background_pid >/dev/null
+	fi
 }
 
 preflight() {
@@ -264,7 +293,7 @@ preflight() {
 	fi
 	if [ "$SERVICE" = 1 ]; then
 		if port_answers "$PORT"; then
-			if curl -fsS -o /dev/null --max-time 2 "$URL/api/health" 2>/dev/null; then
+			if managed_runtime && runtime_healthy; then
 				pf_ok "port $PORT: harnessly answers there already; it will be updated in place"
 			else
 				pf_fail "port $PORT is taken by something else: give another with --port"
@@ -553,19 +582,25 @@ version_newer() {
 }
 
 # stable_version reads the stable pointer (stable.json: {"version": "X.Y.Z", ...}) and prints its version, or nothing
-# when the source of releases has no pointer or it holds no version.
+# when the source of releases has no pointer (404). Other errors must not switch a stable install to latest.
 stable_version() {
 	_url=https://github.com/$REPO/releases/download/channels/stable.json
 	[ -z "$MIRROR" ] || _url=$MIRROR/stable.json
-	_body=$(curl -fsSL "$_url" 2>/dev/null) || return 0
+	_body=$(curl -fsSL -w '%{http_code}' "$_url") || {
+		_rc=$?
+		if [ "$_rc" = 22 ] && [ "$_body" = 404 ]; then return 0; fi
+		die "could not read $_url (curl $_rc)"
+	}
 	_v=$(printf '%s' "$_body" | tr -d '\r\n' | sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"v\{0,1\}\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)".*/\1/p')
+	[ -n "$_v" ] || die "invalid stable release at $_url"
 	printf '%s' "$_v"
 }
 
 # latest_version puts the newest published release into VERSION.
 latest_version() {
 	if [ -n "$MIRROR" ]; then
-		VERSION=$(curl -fsSL "$MIRROR/latest.txt" | tr -d 'v \r\n') || die "could not read $MIRROR/latest.txt; give --version"
+		VERSION=$(curl -fsSL "$MIRROR/latest.txt") || die "could not read $MIRROR/latest.txt; give --version"
+		VERSION=$(printf '%s' "$VERSION" | tr -d 'v \r\n')
 		case $VERSION in '' | *[!0-9.]*) die "$MIRROR/latest.txt has no version in it" ;; esac
 		return 0
 	fi
@@ -593,7 +628,7 @@ resolve_version() {
 	# The stable channel never takes the latest release in silence and never goes back: without a stable release to
 	# take, what is installed stays, and the reason is said.
 	have_now=$(installed_version)
-	stable=$(stable_version)
+	stable=$(stable_version) || exit 1
 	if [ -z "$stable" ]; then
 		if [ -n "$have_now" ]; then
 			warn "no stable release is named yet (no stable.json where the releases are): staying on harnessly $have_now. --channel latest follows every release."
@@ -640,7 +675,12 @@ download_and_verify() {
 		cp "$OFFLINE/checksums.txt.sigstore.json" "$TMP/" 2>/dev/null || true
 	else
 		step "Downloading harnessly $VERSION for $OS/$ARCH"
-		(cd "$TMP" && curl -fsSL --retry 3 -O "$base/$ARCHIVE" -O "$base/checksums.txt" -O "$base/checksums.txt.sigstore.json") ||
+		(
+			cd "$TMP" || exit 1
+			for file in "$ARCHIVE" checksums.txt checksums.txt.sigstore.json; do
+				curl -fsSL --retry 3 -O "$base/$file" || exit 1
+			done
+		) ||
 			die "could not download $base/$ARCHIVE"
 	fi
 	if have cosign && [ -f "$TMP/checksums.txt.sigstore.json" ]; then
@@ -661,12 +701,36 @@ install_programs() {
 	step "Installing into $BIN"
 	mkdir -p "$BIN"
 	# A running runtime keeps its file open; replacing it by rename leaves the running one alone until the restart.
+	# Stage on the destination filesystem. Keep originals until all renames succeed.
+	stage=$(mktemp -d "$BIN/.install.XXXXXXXX")
+	trap 'rm -rf "$TMP" "$stage"' EXIT
 	for pair in runtime:harnessly-runtime agent:harnessly-agent harnessly:harnessly; do
 		src=${pair%%:*}
 		dst=${pair#*:}
-		cp "$TMP/$src" "$BIN/.$dst.new"
-		chmod 755 "$BIN/.$dst.new"
-		mv -f "$BIN/.$dst.new" "$BIN/$dst"
+		[ -s "$TMP/$src" ] && [ -f "$TMP/$src" ] && [ ! -L "$TMP/$src" ] || die "missing or invalid program: $src"
+		[ ! -d "$BIN/$dst" ] || die "$BIN/$dst is a directory"
+		cp "$TMP/$src" "$stage/$dst"
+		chmod 755 "$stage/$dst"
+		if [ -e "$BIN/$dst" ] || [ -L "$BIN/$dst" ]; then
+			cp -Pp "$BIN/$dst" "$stage/$dst.old"
+		fi
+	done
+	replaced=
+	for dst in harnessly-runtime harnessly-agent harnessly; do
+		if ! mv -f "$stage/$dst" "$BIN/$dst"; then
+			for prev in $replaced; do
+				if [ -e "$stage/$prev.old" ] || [ -L "$stage/$prev.old" ]; then
+					mv -f "$stage/$prev.old" "$BIN/$prev" || {
+						trap 'rm -rf "$TMP"' EXIT
+						die "rollback failed; saved programs in $stage"
+					}
+				else
+					rm -f "$BIN/$prev"
+				fi
+			done
+			die "could not replace $BIN/$dst"
+		fi
+		replaced="$dst $replaced"
 	done
 	say "    harnessly-runtime, harnessly-agent, harnessly"
 }
@@ -721,8 +785,8 @@ given_runtime_env() {
 
 # set_env_line puts KEY="value" into the env file in place of the key's earlier lines.
 set_env_line() {
-	_tmp="$ENV_FILE.new.$$"
-	grep -Ev "^[[:space:]]*(export[[:space:]]+)?$1=" "$ENV_FILE" >"$_tmp" || true
+	_tmp=$(mktemp "$ENV_FILE.new.XXXXXXXX")
+	grep -Ev "^[[:space:]]*(export[[:space:]]+)?$1=" "$ENV_FILE" >"$_tmp" || [ "$?" = 1 ] || die "cannot read $ENV_FILE"
 	printf '%s="%s"\n' "$1" "$(printf '%s' "$2" | sed 's/[\\"$`]/\\&/g')" >>"$_tmp"
 	mv "$_tmp" "$ENV_FILE"
 }
@@ -759,10 +823,10 @@ Environment=RUNTIME_GATE_LISTEN=127.0.0.1:$PORT
 Environment=RUNTIME_GATE_UPSTREAM=
 Environment=RUNTIME_APP_BASE_PATH=/
 Environment="AGENT_DATA_DIR=$(systemd_quote "$(browser_data_dir)")"
-Environment=PATH=$BIN:$PATH
+Environment="PATH=$(systemd_quote "$BIN:$PATH")"
 EnvironmentFile=-$(systemd_path "$ENV_FILE")
 WorkingDirectory=%h
-ExecStart=$BIN/harnessly-runtime
+ExecStart="$(systemd_quote "$BIN/harnessly-runtime")"
 # Only the runtime stops: tmux, agents and browser-host processes survive a restart or update.
 KillMode=process
 Restart=on-failure
@@ -786,40 +850,59 @@ EOF
 
 start_launchd() {
 	mkdir -p "$(dirname "$PLIST")" "$STATE_DIR"
-	cat >"$PLIST" <<EOF
+	plist_tmp=$(mktemp "$PLIST.XXXXXXXX")
+	cat >"$plist_tmp" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
   <key>Label</key><string>$LABEL</string>
-  <key>ProgramArguments</key><array><string>$BIN/harnessly-runtime</string></array>
+  <key>ProgramArguments</key><array><string>$(xml_escape "$BIN/harnessly-runtime")</string></array>
   <key>EnvironmentVariables</key>
   <dict>
     <key>RUNTIME_GATE_LISTEN</key><string>127.0.0.1:$PORT</string>
     <key>RUNTIME_GATE_UPSTREAM</key><string></string>
     <key>RUNTIME_APP_BASE_PATH</key><string>/</string>
-    <key>PATH</key><string>$BIN:/opt/homebrew/bin:/usr/local/bin:$PATH</string>
+    <key>PATH</key><string>$(xml_escape "$BIN:/opt/homebrew/bin:/usr/local/bin:$PATH")</string>
     <key>AGENT_DATA_DIR</key><string>$(xml_escape "$(browser_data_dir)")</string>
 $(env_file_vars | while IFS= read -r line; do printf '    <key>%s</key><string>%s</string>\n' "${line%%=*}" "$(xml_escape "${line#*=}")"; done)
   </dict>
-  <key>WorkingDirectory</key><string>$HOME</string>
+  <key>WorkingDirectory</key><string>$(xml_escape "$HOME")</string>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
   <key>AbandonProcessGroup</key><true/>
-  <key>StandardOutPath</key><string>$LOG_FILE</string>
-  <key>StandardErrorPath</key><string>$LOG_FILE</string>
+  <key>StandardOutPath</key><string>$(xml_escape "$LOG_FILE")</string>
+  <key>StandardErrorPath</key><string>$(xml_escape "$LOG_FILE")</string>
 </dict>
 </plist>
 EOF
+	mv -f "$plist_tmp" "$PLIST"
 	launchctl bootout "gui/$(id -u)/$LABEL" >/dev/null 2>&1 || true
 	launchctl bootstrap "gui/$(id -u)" "$PLIST"
 	HOW="launchd agent   launchctl print gui/$(id -u)/$LABEL · log: $LOG_FILE"
 }
 
+background_pid() {
+	[ -f "$PID_FILE" ] || return 1
+	pid=$(cat "$PID_FILE") || return 1
+	case $pid in '' | *[!0-9]*) return 1 ;; esac
+	[ "$pid" -gt 1 ] || return 1
+	args=$(ps -ww -p "$pid" -o args= 2>/dev/null) || return 1
+	case $args in
+		"$BIN/harnessly-runtime" | "$BIN/harnessly supervise --runtime $BIN/harnessly-runtime") printf '%s' "$pid" ;;
+		*) return 1 ;;
+	esac
+}
+
 stop_background() {
-	if [ -f "$PID_FILE" ] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null; then
-		kill "$(cat "$PID_FILE")" 2>/dev/null || true
-		sleep 1
+	if pid=$(background_pid); then
+		kill "$pid" || die "could not stop runtime $pid"
+		i=0
+		while [ "$(background_pid || true)" = "$pid" ]; do
+			[ "$i" -lt 15 ] || die "runtime $pid did not stop"
+			sleep 1
+			i=$((i + 1))
+		done
 	fi
 	rm -f "$PID_FILE"
 }
@@ -863,9 +946,11 @@ start_service() {
 }
 
 wait_healthy() {
+	expected=$VERSION
+	[ -z "$LOCAL_ARCHIVE" ] || expected=
 	i=0
 	while [ $i -lt 30 ]; do
-		curl -fsS -o /dev/null "$URL/api/health" 2>/dev/null && return 0
+		runtime_healthy "$expected" && managed_runtime && return 0
 		sleep 1
 		i=$((i + 1))
 	done
@@ -891,11 +976,11 @@ finish() {
 	say ""
 	if [ "$SERVICE" = 0 ]; then
 		say "harnessly $VERSION is installed in $BIN. Start it with:"
-		say "  RUNTIME_GATE_LISTEN=127.0.0.1:$PORT RUNTIME_GATE_UPSTREAM= RUNTIME_APP_BASE_PATH=/ $BIN/harnessly-runtime"
+		say "  RUNTIME_GATE_LISTEN=127.0.0.1:$PORT RUNTIME_GATE_UPSTREAM= RUNTIME_APP_BASE_PATH=/ $(browser_quote "$BIN/harnessly-runtime")"
 		return 0
 	fi
 	if ! wait_healthy; then
-		warn "harnessly did not answer on $URL within 30 seconds"
+		warn "could not confirm harnessly $VERSION on $URL after 30 attempts"
 		case $HOW in
 		systemd*) warn "see: journalctl --user -u harnessly -n 50" ;;
 		*) warn "see: $LOG_FILE" ;;
@@ -942,6 +1027,10 @@ main() {
 	[ -n "$LOG" ] || LOG=$STATE_DIR/install.log
 	jlog start "install.sh $(id -un) $OS/$ARCH"
 	net_setup
+	HEALTH_APP=${RUNTIME_HEALTH_APP:-}
+	if [ -z "$HEALTH_APP" ] && [ -f "$ENV_FILE" ]; then
+		HEALTH_APP=$(sed -n 's/^RUNTIME_HEALTH_APP="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "$ENV_FILE" | tail -n 1)
+	fi
 	if [ "$UNINSTALL" = 1 ]; then
 		uninstall
 		return 0
@@ -951,6 +1040,9 @@ main() {
 		return 0
 	fi
 	[ "$PREFLIGHT" != 1 ] || preflight
+	if [ "$SERVICE" = 1 ] && have curl && port_answers "$PORT"; then
+		managed_runtime && runtime_healthy || die "port $PORT is already in use; choose another with --port"
+	fi
 	ensure_deps
 	ensure_browser
 	resolve_version

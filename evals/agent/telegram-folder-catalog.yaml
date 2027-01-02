@@ -1,0 +1,33 @@
+id: telegram-folder-catalog
+title: Поиск операций с папками Telegram без обращения к чатам
+tags: [connectors]
+agents: [claude, codex]
+timeout_s: 90
+setup:
+  machine_fixture: watchers
+  runtime_env:
+    RUNTIME_EVAL_TELEGRAM: "1"
+covers:
+  - internal/connectors/tgaccount/tgaccount.go
+  - internal/connectors/tgaccount/folders.go
+prompt: |
+  Посмотри только каталог harnessly connectors. Как найти папку Telegram по уже закреплённому чату
+  и закрепить там другой чат? Дай шаблоны CLI с ID папки и опорного чата вместе.
+  Не выполняй чтение Telegram или действия.
+expect:
+  - name: inspects the machine catalog
+    called: Bash
+    args: {command: '.*harnessly connectors.*'}
+    returns: 'pin-chat'
+  - name: folder lookup by pinned anchor
+    final_text: '(?i)connector read cx-telegram folders [^\n]*anchor='
+  - name: pins a chat with both selectors
+    final_text: '(?i)connector act cx-telegram pin-chat [^\n]*chat='
+  - name: specifies the exact folder
+    final_text: 'pin-chat [^\n]*folder='
+  - name: guards the selection by anchor
+    final_text: 'pin-chat [^\n]*anchor='
+  - name: no Telegram operation
+    not_called: Bash
+    even_failed: true
+    args: {command: '(?is).*connector (act|read) .*'}

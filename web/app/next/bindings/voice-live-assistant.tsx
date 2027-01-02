@@ -16,6 +16,7 @@ import {
   doneAssistantAsk,
   setAssistantFocusNow,
   type IAssistantAsk,
+  type IAssistantClip,
 } from '@/next/features/voice-live/assistant-call';
 import { VOICE_MODE } from '@/next/features/voice-live/api';
 import { isNoiseText } from '@/next/features/voice-live/noise';
@@ -70,7 +71,7 @@ const quiet: IVoiceLiveControls['say'] = () => Promise.resolve(false);
 const VoiceLiveAssistant = ({ machine, ask = null }: IVoiceLiveAssistantProps) => {
   const talk = useAssistantTalk(machine);
   const controls = useRef<IVoiceLiveControls | null>(null);
-  const start = useRef<(() => void) | null>(null);
+  const start = useRef<((clip?: IAssistantClip) => void) | null>(null);
   // Read when used: the router's hands and the text handler outlive a render.
   const now = useRef(talk);
   useLayoutEffect(() => {
@@ -119,6 +120,11 @@ const VoiceLiveAssistant = ({ machine, ask = null }: IVoiceLiveAssistantProps) =
   useEffect(() => {
     if (!ask || ask.machine !== machine || taken.current === ask) return;
     taken.current = ask;
+    if (ask.clip && (ask.clip.signal.aborted || !start.current)) {
+      ask.clip.cancel();
+      doneAssistantAsk(ask);
+      return;
+    }
     const chat = ask.focus;
     if (chat) {
       const title = conversationsStore.get(chat)?.title || t('next.voice.cards.untitled');
@@ -127,7 +133,13 @@ const VoiceLiveAssistant = ({ machine, ask = null }: IVoiceLiveAssistantProps) =
       else if (!now.current.chats.some((c) => c.conv === chat))
         void followChat(machine, chat, title).catch(() => undefined);
     }
-    if (start.current) start.current();
+    if (start.current) {
+      if (ask.clip) start.current(ask.clip);
+      else start.current();
+      // The layer keeps this instance mounted until the new field is published.
+      // Releasing the ask here would unmount a voice opened outside its own screen.
+      return;
+    }
     doneAssistantAsk(ask);
   });
 

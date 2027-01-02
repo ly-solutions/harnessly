@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -52,12 +53,15 @@ func newLiveSessions(v *v2Live, plan *v2ComputerPlan, mcpURL string, loggedIn fu
 		Devices:    desktopDeviceInventory(v.d.DataDir),
 		CallDevice: desktopDevice(v.d.DataDir, false),
 		NewEngine: func(conv, token string) (livesession.Engine, error) {
+			if live == "" {
+				return nil, &livesession.Failure{Reason: livesession.ReasonUnavailable, Message: "this runtime serves no MCP address for a live session"}
+			}
+			if conv == livesession.DirectControlConv {
+				return directLiveEngine(plan, live, token, loggedIn)
+			}
 			rec, ok := v.rt.Record(conv)
 			if !ok {
 				return nil, &livesession.Failure{Reason: livesession.ReasonUnavailable, Message: "no such chat"}
-			}
-			if live == "" {
-				return nil, &livesession.Failure{Reason: livesession.ReasonUnavailable, Message: "this runtime serves no MCP address for a live session"}
 			}
 			return liveEngine(plan, rec, live, token, loggedIn)
 		},
@@ -65,6 +69,9 @@ func newLiveSessions(v *v2Live, plan *v2ComputerPlan, mcpURL string, loggedIn fu
 			return v.c.budgetGate().Admit(payer.Provider, payer.Model)
 		},
 		Wake: func(conv, text string) error {
+			if conv == livesession.DirectControlConv {
+				return nil
+			}
 			id := peers.NewID()
 			env := peers.Envelope{ID: id, Person: self.Name(), Machine: self.MachineLabel(), Chat: "computer task", Via: "agent", Text: text}
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -103,6 +110,21 @@ func liveURL(mcpURL string) string {
 	}
 	u.Path, u.RawQuery = liveMCPPath, ""
 	return u.String()
+}
+
+// directLiveEngine picks the fastest signed-in engine for Desktop's chat-free control session.
+// Prefers Codex (warm low-reasoning app-server), then Claude (sonnet, low effort), then Antigravity.
+func directLiveEngine(plan *v2ComputerPlan, live, token string, loggedIn func(wire.Provider) bool) (livesession.Engine, error) {
+	switch {
+	case loggedIn(wire.ProviderCodex):
+		return liveEngine(plan, wire.Conversation{ID: livesession.DirectControlConv, Provider: wire.ProviderCodex}, live, token, loggedIn)
+	case loggedIn(wire.ProviderClaude):
+		return liveEngine(plan, wire.Conversation{ID: livesession.DirectControlConv, Provider: wire.ProviderClaude}, live, token, loggedIn)
+	case loggedIn(wire.ProviderAntigravity):
+		return liveEngine(plan, wire.Conversation{ID: livesession.DirectControlConv, Provider: wire.ProviderAntigravity}, live, token, loggedIn)
+	default:
+		return nil, &livesession.Failure{Reason: livesession.ReasonUnavailable, Message: "no signed-in model is available on this machine for computer control"}
+	}
 }
 
 // liveEngine is the engine of a chat's session: Claude for a Claude chat (sonnet, or its profile's model), Codex for
@@ -336,12 +358,17 @@ func (c *core) serveLiveMCP(w http.ResponseWriter, r *http.Request) {
 
 // --- the card: GET and POST /api/v2/conversations/{id}/computer/live[/{task}] ---
 
-// serveComputerLive is the card of the chat's live session: GET lists its tasks (the one that runs and the latest
-// ended, with their journals: text only), POST {action: warm} readies the session as the person types with a device
-// chosen, POST …/{task} {action: steer, text} gives the running turn a correction and {action: stop} stops it.
+// serveComputerLive serves both a chat's live-session card and Desktop's direct chat-free control session
+// (conv == livesession.DirectControlConv):
+//   - GET .../computer/live lists its tasks
+//   - GET .../computer/live/{task}[?waitMs=15000&after=N] returns or long-polls one task's status
+//   - POST .../computer/live {action: warm|submit|steer|stop, text?, device?, app?, steerIfBusy?}
+//   - POST .../computer/live/{task} {action: steer|stop, text?}
 func (v *v2Live) serveComputerLive(w http.ResponseWriter, r *http.Request, conv string, rest []string) error {
-	if _, ok := v.rt.Record(conv); !ok {
-		return convo.ErrNotFound
+	if conv != livesession.DirectControlConv {
+		if _, ok := v.rt.Record(conv); !ok {
+			return convo.ErrNotFound
+		}
 	}
 	if v.live == nil {
 		writeCoreJSON(w, http.StatusNotFound, map[string]string{"error": "no live sessions", "code": "not_found"})
@@ -352,13 +379,38 @@ func (v *v2Live) serveComputerLive(w http.ResponseWriter, r *http.Request, conv 
 		writeCoreJSON(w, http.StatusOK, map[string]any{"tasks": nonNilTasks(v.live.Tasks(conv))})
 		return nil
 	}
+	if r.Method == http.MethodGet && len(rest) == 1 {
+		wait := time.Duration(0)
+		if raw := r.URL.Query().Get("waitMs"); raw != "" {
+			if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+				wait = min(time.Duration(n)*time.Millisecond, 25*time.Second)
+			}
+		}
+		after := -1
+		if raw := r.URL.Query().Get("after"); raw != "" {
+			if n, err := strconv.Atoi(raw); err == nil && n >= 0 {
+				after = n
+			}
+		}
+		t, err := v.live.StatusAfter(r.Context(), conv, rest[0], wait, after)
+		if err != nil {
+			writeLiveError(w, err)
+			return nil
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		writeCoreJSON(w, http.StatusOK, map[string]any{"task": t})
+		return nil
+	}
 	if r.Method != http.MethodPost || len(rest) > 1 {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return nil
 	}
 	var body struct {
-		Action string `json:"action"`
-		Text   string `json:"text"`
+		Action      string `json:"action"`
+		Text        string `json:"text"`
+		Device      string `json:"device"`
+		App         string `json:"app"`
+		SteerIfBusy bool   `json:"steerIfBusy"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&body); err != nil {
 		writeCoreJSON(w, http.StatusBadRequest, map[string]string{"error": "the body is not JSON", "code": "bad_request"})
@@ -375,29 +427,38 @@ func (v *v2Live) serveComputerLive(w http.ResponseWriter, r *http.Request, conv 
 		v.live.Warm(conv)
 		w.WriteHeader(http.StatusNoContent)
 		return nil
-	case body.Action == "steer" && task != "":
+	case body.Action == "submit" && task == "":
+		t, err = v.live.Submit(r.Context(), conv, body.Text, body.Device, body.App)
+		if ref, ok := err.(*livesession.Refusal); ok && ref.Code == livesession.CodeBusy && body.SteerIfBusy {
+			t, err = v.live.Steer(r.Context(), conv, "", body.Text)
+		}
+	case body.Action == "steer":
 		t, err = v.live.Steer(r.Context(), conv, task, body.Text)
-	case body.Action == "stop" && task != "":
+	case body.Action == "stop":
 		t, err = v.live.Stop(r.Context(), conv, task, "the person")
 	default:
-		writeCoreJSON(w, http.StatusBadRequest, map[string]string{"error": "action: warm, steer or stop", "code": "bad_request"})
+		writeCoreJSON(w, http.StatusBadRequest, map[string]string{"error": "action: warm, submit, steer or stop", "code": "bad_request"})
 		return nil
 	}
 	if err != nil {
-		code, status := "failed", http.StatusConflict
-		if ref, ok := err.(*livesession.Refusal); ok {
-			code = ref.Code
-			if code == livesession.CodeNotFound {
-				status = http.StatusNotFound
-			} else if code == livesession.CodeBadRequest {
-				status = http.StatusBadRequest
-			}
-		}
-		writeCoreJSON(w, status, map[string]string{"error": err.Error(), "code": code})
+		writeLiveError(w, err)
 		return nil
 	}
 	writeCoreJSON(w, http.StatusOK, map[string]any{"task": t})
 	return nil
+}
+
+func writeLiveError(w http.ResponseWriter, err error) {
+	code, status := "failed", http.StatusConflict
+	if ref, ok := err.(*livesession.Refusal); ok {
+		code = ref.Code
+		if code == livesession.CodeNotFound {
+			status = http.StatusNotFound
+		} else if code == livesession.CodeBadRequest {
+			status = http.StatusBadRequest
+		}
+	}
+	writeCoreJSON(w, status, map[string]string{"error": err.Error(), "code": code})
 }
 
 func nonNilTasks(ts []livesession.Task) []livesession.Task {

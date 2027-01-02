@@ -193,9 +193,11 @@ import { usePushFirstVisit } from '@/next/bindings/push-first-visit';
 import { InstallOffer } from '@/next/bindings/install-offer';
 import { AssistantVoiceSlot } from '@/next/features/voice-live/voice-layer';
 import AssistantScreen from '@/next/features/assistant/assistant-screen';
+import { isAssistantConv } from '@/next/features/assistant/api';
 import LearnPage from '@/next/features/learn/learn-page';
 import ChatGptScreen from '@/next/features/chatgpt/chat-screen';
 import { askVoiceStart, markWakeStart, voiceNow } from '@/next/features/voice-live/field';
+import { useDesktopControl, wakeDesktop } from '@/next/bindings/desktop-control';
 import VoiceLayer from '@/next/features/voice-live/voice-layer';
 import {
   gptChatsChanged,
@@ -876,7 +878,14 @@ const Shell = ({ owner }: IShellProps) => {
     },
     [route.kind, lastChat],
   );
-  const startByWake = useCallback(() => startVoice(true), [startVoice]);
+  const startByWake = useCallback(
+    (speech?: Parameters<typeof wakeDesktop>[0]) => {
+      if (wakeDesktop(speech)) return;
+      if (speech) speech.samples.fill(0);
+      else startVoice(true);
+    },
+    [startVoice],
+  );
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (!event.altKey || event.ctrlKey || event.metaKey || event.code !== 'Space') return;
@@ -1008,6 +1017,16 @@ const Shell = ({ owner }: IShellProps) => {
   // The machine of the open chat holds the open conversation's channel. With the one list of every machine,
   // the start page is the machine the person works on again, so a new chat starts there and not on the last one opened.
   const home = useHomeMachine();
+  const [wakeConsent, setWakeConsent] = useState<string>();
+  const [controlPanel, setControlPanel] = useState(false);
+  const [wakeDictation, setWakeDictation] = useState(false);
+  const ownsWake = useDesktopControl({
+    onHandsFree: setWakeDictation,
+    home,
+    onConsent: setWakeConsent,
+    onPanel: setControlPanel,
+    chat: model.conversations?.find((c) => c.id === currentId && !c.test) ?? null,
+  });
   const oneList = useCentral().enabled;
   useEffect(() => {
     if (chatMachine) hub.setActive(chatMachine);
@@ -1479,6 +1498,7 @@ const Shell = ({ owner }: IShellProps) => {
   const gptChats = useGptChats(gptMachine, gptSession);
   const gptOn = useGptSignedIn(gptMachine);
   const voiceTitle = (id: ConvId) => {
+    if (isAssistantConv(id)) return t('next.assistant.title');
     const chat = gptTargetOf(id);
     if (chat) return tabChats.get(gptTabKey(chat.id, chat.machine))?.title ?? null;
     return model.conversations?.find((c) => c.id === id)?.title ?? null;
@@ -1918,16 +1938,18 @@ const Shell = ({ owner }: IShellProps) => {
         <VoiceFull titleOf={voiceTitle} />
         <VoiceBar
           titleOf={voiceTitle}
+          controlPanel={controlPanel}
           onBack={(id) => {
+            if (isAssistantConv(id)) return navigate({ kind: ROUTE.assistant });
             const gpt = gptTargetOf(id);
             navigate(gpt === null ? { kind: ROUTE.chat, id } : { kind: ROUTE.chatgpt, ...gpt });
           }}
           at={JSON.stringify(route)}
         />
       </Suspense>
-      {home && (
+      {home && ownsWake && (
         <Suspense fallback={null}>
-          <WakeWord machine={home} onWake={startByWake} />
+          <WakeWord dictation={wakeDictation} machine={home} onWake={startByWake} consent={wakeConsent} />
         </Suspense>
       )}
       {voiceFloat && (

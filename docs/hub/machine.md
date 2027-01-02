@@ -415,7 +415,7 @@ What the hub does with them, and the API, is in [machines-resources.md](machines
 
 | Command | What |
 | --- | --- |
-| `harnessly-agent register --hub URL (--token CODE \| --code-file PATH) --profile P [--via command\|ssh\|local\|container] [--name NAME] [--force \| --reuse]` | registers the machine and writes `machine.json`; the installer runs it for you. `--reuse` keeps a registration with the same hub and profile that is in `machine.json` and sends nothing to the hub |
+| `harnessly-agent register --hub URL (--token CODE \| --code-file PATH) --profile P [--via command\|ssh\|local\|container] [--name NAME] [--force \| --reuse] [--no-start]` | registers the machine and writes `machine.json`; the installer runs it for you. `--reuse` keeps a registration with the same hub and profile that is in `machine.json` and sends nothing to the hub |
 | `harnessly-agent unlink` | asks the hub, signed with the machine's own key, to remove this machine (`DELETE /agent/v1`); exit 0 when the hub no longer has it. The files stay |
 | `harnessly-agent gitkey-remove` | takes the harnessly block out of `~/.ssh/config` and removes the git key files the agent made; a key or a file that was there before stays |
 | `harnessly-agent status` | one line, exit 0 only when linked: `linked to <hub> as <id>`, `not linked to <hub> as <id>: <reason>`, `off (<file>)`, `registered as <id> with <hub>, but the agent is not running`, `not registered` |
@@ -423,6 +423,12 @@ What the hub does with them, and the API, is in [machines-resources.md](machines
 | `harnessly-agent policy` | prints the policy in force |
 | `harnessly-agent version` | |
 | `harnessly-agent` | runs the agent (what the service does) |
+
+With the default machine file, `register` also checks that the agent starts locally. An installer managing its own
+services can use `--no-start` to register only. If the registration was saved but the port is busy or startup cannot
+be confirmed, the command exits nonzero. Check `AGENT_PORT` (1–65535, default 18023), the service or `agent.log`.
+Retry with the same hub and profile and `--reuse` to keep the registration without spending another code.
+Run `harnessly-agent status` to confirm that the hub link is up.
 
 ## Agents: sign-in, keys, secrets and the proxy
 

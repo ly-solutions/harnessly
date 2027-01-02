@@ -90,7 +90,7 @@ func (s *Service) Tick(ctx context.Context) {
 
 // ReapTimeouts fails any background worker that exceeded the 15-minute hard cap so slots never leak.
 func (s *Service) ReapTimeouts(ctx context.Context) error {
-	rows, err := s.d.DB.Query(ctx, `SELECT id,user_id,source_kind,watch_item_id,trigger_kind,prompt_context,result_token_hash,COALESCE(accepted_as,'')
+	rows, err := s.d.DB.Query(ctx, `SELECT id,user_id,source_kind,watch_item_id,trigger_kind,prompt_context,result_token_hash,COALESCE(accepted_as,''),COALESCE(machine_id,''),COALESCE(background_provider,'')
 		FROM dot_worker_runs WHERE status=? AND timeout_at>0 AND timeout_at<=? LIMIT 100`, RunRunning, store.Ms(s.d.Now()))
 	if err != nil {
 		return err
@@ -103,7 +103,7 @@ func (s *Service) ReapTimeouts(ctx context.Context) error {
 	var runs []expired
 	for rows.Next() {
 		var e expired
-		if err := rows.Scan(&e.run.ID, &e.run.UserID, &e.run.SourceKind, &e.run.WatchItemID, &e.run.TriggerKind, &e.run.PromptContext, &e.hash, &e.accepted); err != nil {
+		if err := rows.Scan(&e.run.ID, &e.run.UserID, &e.run.SourceKind, &e.run.WatchItemID, &e.run.TriggerKind, &e.run.PromptContext, &e.hash, &e.accepted, &e.run.MachineID, &e.run.BackgroundProvider); err != nil {
 			rows.Close()
 			return err
 		}
@@ -115,6 +115,7 @@ func (s *Service) ReapTimeouts(ctx context.Context) error {
 		return err
 	}
 	for _, e := range runs {
+		_ = s.holdProviderOnTimeout(ctx, e.run, e.hash)
 		if e.accepted == "" && e.run.TriggerKind == TriggerDelta && strings.Contains(e.run.PromptContext, `"eventId"`) {
 			if err := s.failWorker(ctx, e.run, RunRunning, e.hash, "timeout_15m"); err != nil {
 				return err
@@ -323,6 +324,9 @@ func (s *Service) DispatchQueued(ctx context.Context) error {
 			s.dispatchAsync()
 		}
 	}()
+	if err := s.releaseWatcherWait(ctx); err != nil {
+		return err
+	}
 	if err := s.wakeRecovery(ctx); err != nil {
 		return err
 	}
@@ -764,6 +768,14 @@ func (s *Service) startRunOnMachine(ctx context.Context, run WorkerRun, machineI
 			}
 			return s.retryWorkerAfter(ctx, run, tokHash, code, delay)
 		}
+		// A failed start must not poison subsequent events on the same route.
+		// Never replay an ambiguous write. Only a restricted read can be retried.
+		if run.SafetyMode == SafetyReadOnlyDraft && ((run.TriggerKind == TriggerWake && scopedRun(run)) || run.TriggerKind == TriggerDelta) {
+			if err := s.holdProvider(ctx, run, tokHash, "start_failed", 5*time.Minute); err != nil {
+				return err
+			}
+			return s.retryWorkerAfter(ctx, run, tokHash, "start_failed", 0)
+		}
 		return s.failWorker(ctx, run, RunRunning, tokHash, "start_failed")
 	}
 	var started struct {
@@ -1113,13 +1125,14 @@ func (s *Service) HandleReport(ctx context.Context, rep WorkerReport) (result *M
 	if storedHash == "" || subtle.ConstantTimeCompare([]byte(storedHash), []byte(gotHash)) != 1 {
 		return nil, httpx.New(http.StatusForbidden, "bad_token", "Неверный токен запуска")
 	}
+	watchRead := run.TriggerKind == TriggerWake && scopedRun(run) && run.SafetyMode == SafetyReadOnlyDraft
 	var askedAction *dotreport.PreparedAction
 	defer func() {
-		if resultErr == nil {
+		if resultErr == nil && !watchRead {
 			s.autoSendCritical(ctx, run, askedAction, result)
 		}
 	}()
-	if run.RecoverAt > 0 {
+	if run.RecoverAt > 0 || watchRead {
 		rep.AutoStartTask = false
 		rep.Urgent = false
 	}
@@ -1177,7 +1190,7 @@ func (s *Service) HandleReport(ctx context.Context, rep WorkerReport) (result *M
 		rep = WorkerReport{RunID: rep.RunID, Quiet: true, Error: dotreport.Exhausted}
 	}
 	if rep.Error != "" && run.TriggerKind != triggerRoutine && run.TriggerKind != TriggerScout {
-		rep = WorkerReport{RunID: rep.RunID, Quiet: true, Error: rep.Error}
+		rep = WorkerReport{RunID: rep.RunID, Quiet: true, Error: rep.Error, ErrorHint: rep.ErrorHint}
 	}
 	var checkedMeta *dotreport.Metadata
 	var policy dotreport.Policy
@@ -1241,15 +1254,15 @@ func (s *Service) HandleReport(ctx context.Context, rep WorkerReport) (result *M
 	if rep.Error != "" {
 		finalStatus = RunFailed
 	}
-	if accepted != "" {
+	if accepted != "" || watchRead {
 		if rep.Error != "" {
 			finalStatus = "attention"
 		} else {
 			finalStatus = "applying"
 		}
 	}
-	saved, err := s.d.DB.Exec(ctx, `UPDATE dot_worker_runs SET status = ?, error = ?, finished_at = ?, result_token_hash = '', timeout_at=CASE WHEN ?='applying' THEN ? ELSE timeout_at END
-        WHERE id = ? AND result_token_hash = ? AND status = ?`, finalStatus, rep.Error, now, finalStatus, now+WorkerTimeout.Milliseconds(), run.ID, storedHash, RunRunning)
+	saved, err := s.d.DB.Exec(ctx, `UPDATE dot_worker_runs SET status = ?, error = ?, error_hint = COALESCE(NULLIF(?, ''), error_hint), finished_at = ?, result_token_hash = '', timeout_at=CASE WHEN ?='applying' THEN ? ELSE timeout_at END
+        WHERE id = ? AND result_token_hash = ? AND status = ?`, finalStatus, rep.Error, clip(rep.ErrorHint, 500), now, finalStatus, now+WorkerTimeout.Milliseconds(), run.ID, storedHash, RunRunning)
 	if err != nil {
 		return nil, err
 	}
@@ -1724,7 +1737,7 @@ func (s *Service) HandleReport(ctx context.Context, rep WorkerReport) (result *M
 		}
 		message.ID = problemID
 	}
-	if run.TriggerKind == TriggerWake && watchItemID != "" && threadID == "" {
+	if !watchRead && run.TriggerKind == TriggerWake && watchItemID != "" && threadID == "" {
 		if updated, ok, err := s.updateExistingWatchMessage(ctx, message); err == nil && ok {
 			s.closeWatchRequest(ctx, run, rep.Error != "")
 			return updated, nil

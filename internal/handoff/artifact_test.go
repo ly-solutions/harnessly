@@ -186,7 +186,18 @@ func TestArtifactStoreRestartRemovesStaleClaimedArtifacts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	old := time.Now().Add(-25 * time.Hour)
+	// The agent may read it again days later, after its context was compacted.
+	old := time.Now().Add(-25 * 24 * time.Hour)
+	if err := os.Chtimes(claimed, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewArtifactStore(root); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(claimed); err != nil {
+		t.Fatalf("claimed artifact removed while its chat may read it: %v", err)
+	}
+	old = time.Now().Add(-31 * 24 * time.Hour)
 	if err := os.Chtimes(claimed, old, old); err != nil {
 		t.Fatal(err)
 	}
@@ -302,5 +313,31 @@ func TestArtifactWritesAreTold(t *testing.T) {
 	}
 	if told != 3 {
 		t.Fatalf("told %d times, want 3", told)
+	}
+}
+
+func TestArtifactsOfAConversationThatIsGoneAreForgotten(t *testing.T) {
+	store := newTestArtifactStore(t, t.TempDir())
+	gone, _, err := store.PutText(artifactTarget, "what was said")
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept, _, err := store.PutText("tab-other_123", "another chat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := store.Forget(artifactTarget); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.Forget("../claimed"); err == nil {
+		t.Fatal("a path was taken for a conversation")
+	}
+	if _, err := os.Stat(gone); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("still there: %v", err)
+	}
+	if _, err := os.Stat(kept); err != nil {
+		t.Fatal(err)
 	}
 }

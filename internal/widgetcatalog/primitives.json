@@ -2674,5 +2674,75 @@
     }
    }
   ]
+ },
+ {
+  "type": "archive",
+  "version": 1,
+  "title": "Уборка чатов",
+  "hint": "Чаты, которые агент предлагает убрать в архив входящих: галочка у каждого, одна кнопка «Убрать в архив N чатов» и «Вернуть». Название чата берёт страница, note — чем он кончился. at — когда агент их читал: чат, где с тех пор писали, и закреплённый стоят без галочки. Убирает сам человек, архив ничего не стирает.",
+  "props": {
+   "type": "object",
+   "properties": {
+    "items": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "chat": {
+        "type": "string",
+        "maxLength": 64,
+        "pattern": "^tab-[a-z0-9]+$"
+       },
+       "note": {
+        "type": "string",
+        "maxLength": 120
+       }
+      },
+      "required": [
+       "chat"
+      ],
+      "additionalProperties": false
+     },
+     "maxItems": 200,
+     "minItems": 1
+    },
+    "at": {
+     "type": "string",
+     "maxLength": 40,
+     "format": "date-time"
+    }
+   },
+   "required": [
+    "items",
+    "at"
+   ],
+   "additionalProperties": false
+  },
+  "examples": [
+   {
+    "name": "обычный",
+    "state": "default",
+    "node": {
+     "type": "archive",
+     "props": {
+      "at": "2027-01-02T09:30:00Z",
+      "items": [
+       {
+        "chat": "tab-m3k8d1q7x",
+        "note": "Открытка готова, файл отдан"
+       },
+       {
+        "chat": "tab-p5v2w9c4r",
+        "note": "Причина сбоя найдена, исправление выложено"
+       },
+       {
+        "chat": "tab-t7h6j0n2b",
+        "note": "Разовый вопрос, ответ дан"
+       }
+      ]
+     }
+    }
+   }
+  ]
  }
 ]

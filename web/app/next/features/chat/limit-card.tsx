@@ -25,9 +25,11 @@ export interface ILimitCardProps {
   controls: boolean;
   /** Settles when the runtime has done it, rejects with the reason when it has not. */
   onDecide: (action: LimitAction) => Promise<unknown>;
+  /** Go on with another model instead of waiting; null where the chat has none to go to. */
+  onChooseTarget?: (() => void) | null;
 }
 
-const LimitCard = ({ limited, clock, controls, onDecide }: ILimitCardProps) => {
+const LimitCard = ({ limited, clock, controls, onDecide, onChooseTarget = null }: ILimitCardProps) => {
   const { value, state } = usePresence(limited, EXIT_MS);
   // The minute moves by this tick; the card reads the clock when it draws, so it is never a tick behind a new hold.
   const [, setTick] = useState(0);
@@ -61,11 +63,22 @@ const LimitCard = ({ limited, clock, controls, onDecide }: ILimitCardProps) => {
         <div className="hx-limit" role="status">
           <Icon name="clock" size="sm" className="hx-limit__ic" />
           <span className="hx-limit__text">{limitLine(value, now)}</span>
-          {controls && (
+          {(controls || onChooseTarget) && (
             <span className="hx-limit__actions">
-              {button('now', t('next.limit.now'))}
-              {phase === LIMIT_PHASE.auto && button('cancel', t('next.limit.cancel'), 'ghost')}
-              {phase === LIMIT_PHASE.held && at && button('auto', t('next.limit.autoAt', { at }), 'ghost')}
+              {controls && (
+                <>
+                  {button('now', t('next.limit.now'))}
+                  {phase === LIMIT_PHASE.auto && button('cancel', t('next.limit.cancel'), 'ghost')}
+                  {phase === LIMIT_PHASE.held &&
+                    at &&
+                    button('auto', t('next.limit.autoAt', { at }), 'ghost')}
+                </>
+              )}
+              {onChooseTarget && (
+                <Button size="sm" variant="ghost" disabled={busy} onClick={onChooseTarget}>
+                  {t('next.terminalFailure.choose')}
+                </Button>
+              )}
             </span>
           )}
           {action.phase === PENDING.failed && (

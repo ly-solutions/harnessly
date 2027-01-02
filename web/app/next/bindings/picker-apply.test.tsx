@@ -153,7 +153,7 @@ it.each([true, false])('keeps explicit handoff with feature %s', async (feature)
   if (feature) fireEvent.click(button('Continue in a new chat'));
   expect(screen.queryByText('Continue in this chat')).toBeNull();
   expect(handoff.onQuickHandoff).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('radio', { name: /Link only/ }));
+  fireEvent.click(screen.getByRole('radio', { name: /Link to the chat/ }));
   await act(async () => {
     button('Open new chat').click();
     await settle();

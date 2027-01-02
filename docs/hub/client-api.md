@@ -1,5 +1,7 @@
 # Client API: the person's own apps
 
+For ChatGPT, Claude and other remote MCP clients see [Connect an external assistant](remote-mcp.md).
+
 A person connects their own app — a launcher extension, a menu-bar counter, a script — to the hub, and the app reads
 their chats and writes to them with a personal token. The app never sees the person's password or session: the person
 confirms a short code on the hub, the way a TV signs in (the OAuth 2.0 device flow, RFC 8628, in the hub's own JSON).

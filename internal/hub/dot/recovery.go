@@ -144,7 +144,7 @@ func (s *Service) transitionScoped(ctx context.Context, r WorkerRun, status, has
 				step = "report_rejected"
 			}
 			reason = "worker_failed"
-			if workerRetryCode(code) == code && code != "" || code == "report_rejected" || code == "no_ready_machine" || code == "busy" || code == "provider_off" {
+			if workerRetryCode(code) == code && code != "" || code == "report_rejected" || code == "no_ready_machine" || code == "busy" || code == "provider_off" || code == "start_failed" {
 				reason = code
 			}
 			if (retry || status == RunQueued && code == "no_ready_machine") && retries < 2 {
@@ -598,7 +598,10 @@ func (s *Service) observeRecovery(ctx context.Context) error {
 	if last != 0 && now-last < time.Minute.Milliseconds() || !s.recoverySweep.CompareAndSwap(last, now) {
 		return nil
 	}
-	rows, err := s.d.DB.Query(ctx, `SELECT user_id,SUM(CASE WHEN status NOT IN ('done','skipped') THEN 1 ELSE 0 END),MAX(CASE WHEN status='done' AND report_outcome<>'' THEN finished_at ELSE 0 END) FROM dot_worker_runs WHERE accepted_as<>'' GROUP BY user_id`)
+	// Query only pending/attention rows via partial index instead of seq-scanning the whole table,
+	// then fetch each active user's latest reported timestamp with a single index lookup.
+	rows, err := s.d.DB.Query(ctx, `SELECT user_id, COUNT(*) FROM dot_worker_runs
+		WHERE accepted_as<>'' AND status NOT IN ('done','skipped') GROUP BY user_id`)
 	if err != nil {
 		return err
 	}
@@ -606,19 +609,40 @@ func (s *Service) observeRecovery(ctx context.Context) error {
 		user      string
 		n, report int64
 	}
-	var samples []sample
+	byUser := map[string]*sample{}
 	for rows.Next() {
-		var v sample
-		if err := rows.Scan(&v.user, &v.n, &v.report); err != nil {
+		var u string
+		var n int64
+		if err := rows.Scan(&u, &n); err != nil {
 			rows.Close()
 			return err
 		}
-		samples = append(samples, v)
+		byUser[u] = &sample{user: u, n: n}
 	}
 	err = rows.Err()
 	rows.Close()
 	if err != nil {
 		return err
+	}
+	// Also clear users whose backlog just drained to zero.
+	srows, err := s.d.DB.Query(ctx, `SELECT user_id FROM dot_settings WHERE COALESCE(recovery_count,0)>0 OR COALESCE(recovery_alert,0)>0`)
+	if err == nil {
+		for srows.Next() {
+			var u string
+			if srows.Scan(&u) == nil {
+				if _, ok := byUser[u]; !ok {
+					byUser[u] = &sample{user: u, n: 0}
+				}
+			}
+		}
+		_ = srows.Close()
+	}
+	samples := make([]sample, 0, len(byUser))
+	for _, v := range byUser {
+		_ = s.d.DB.QueryRow(ctx, `SELECT COALESCE(finished_at, 0) FROM dot_worker_runs
+			WHERE user_id=? AND status='done' AND accepted_as<>'' AND report_outcome<>''
+			ORDER BY finished_at DESC LIMIT 1`, v.user).Scan(&v.report)
+		samples = append(samples, *v)
 	}
 	for _, v := range samples {
 		signal := false

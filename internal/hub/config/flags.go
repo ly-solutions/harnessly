@@ -66,6 +66,7 @@ var Flags = []Flag{
 	{Name: "HUB_GITHUB_URL", Owner: "auth"},
 	{Name: "HUB_LOCAL_CODE_FILE", Owner: "auth"},
 	{Name: "HUB_LOCAL_CODE_GROUP", Owner: "auth"},
+	{Name: "HUB_MCP_REDIRECT_URIS", Owner: "auth"},
 	{Name: "HUB_OIDC_", Owner: "auth"},
 	{Name: "HUB_OIDC_EMAIL_TRUSTED", Owner: "auth"},
 	{Name: "HUB_OIDC_PROVIDERS", Owner: "auth"},

@@ -82,25 +82,23 @@ func (c *designlyDisk) project(lib *design.Library, id string, read func(*design
 
 // linked are the designs each transcript worked on (as ChatLinks.Designs answers), read through read only for the
 // conversations that moved on since their links were kept; the conversations that are gone are forgotten.
-func (c *designlyDisk) linked(convs []wire.Conversation, now time.Time, read func(paths []string) map[string][]string) map[string][]string {
+func (c *designlyDisk) linked(convs []wire.Conversation, transcripts map[string][]string, now time.Time, read func(paths []string) map[string][]string) map[string][]string {
 	out := map[string][]string{}
 	last := map[string]wire.Ms{}
 	var stale []string
 	c.mu.Lock()
 	for _, conv := range convs {
-		p := conv.TranscriptPath
-		if p == "" {
-			continue
-		}
-		last[p] = conv.LastActivityAt
-		kept, ok := c.links[p]
-		if ok && kept.last == conv.LastActivityAt && now.Sub(kept.at) < designlyLinksFor {
-			if len(kept.designs) > 0 {
-				out[p] = kept.designs
+		for _, p := range transcripts[conv.ID] {
+			last[p] = conv.LastActivityAt
+			kept, ok := c.links[p]
+			if ok && kept.last == conv.LastActivityAt && now.Sub(kept.at) < designlyLinksFor {
+				if len(kept.designs) > 0 {
+					out[p] = kept.designs
+				}
+				continue
 			}
-			continue
+			stale = append(stale, p)
 		}
-		stale = append(stale, p)
 	}
 	c.mu.Unlock()
 	var fresh map[string][]string

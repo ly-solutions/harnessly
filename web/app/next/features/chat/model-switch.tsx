@@ -41,10 +41,15 @@ export const permissionChange = (item: ModelSwitchItem): PermissionMode | null =
   return to === null || to === (item.from?.permission ?? null) ? null : to;
 };
 
-/** Why the agent did not take a change, in words of the switch: it kept its model, or the model has no such mode. */
+/** Why a change did not happen, in words of the switch: the agent kept its model, the model has no such mode, or the
+ *  agent asked for could not take the chat over. */
 const WHY: Readonly<Record<string, string>> = {
   conflict: 'next.modelSwitch.why.kept',
   'option-unknown': 'next.modelSwitch.why.unsupported',
+  unsupported: 'next.modelSwitch.why.unavailable',
+  forbidden: 'next.modelSwitch.why.signIn',
+  'rate-limited': 'next.modelSwitch.why.budget',
+  timeout: 'next.modelSwitch.why.slow',
 } as const;
 
 export const refusalReason = (code: string): string => t(WHY[code] ?? `next.refuse.${code}`);

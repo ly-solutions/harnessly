@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"slices"
+	"strings"
 
 	"github.com/ly-solutions/harnessly/internal/agents"
 )
@@ -95,7 +96,11 @@ type hookEntry struct {
 // with 2, and Claude Code reads exit 2 of UserPromptSubmit as «block the prompt»: one script the CLI cannot see (a
 // moved data folder, a sandbox, an update rewriting it) would then refuse every message of the chat.
 func shScript(script, args string) string {
-	cmd := `[ ! -f "` + script + `" ] || sh "` + script + `"`
+	word := `"` + script + `"`
+	if strings.ContainsAny(script, "\\\"$`") {
+		word = agents.ShellQuote(script)
+	}
+	cmd := "[ ! -f " + word + " ] || sh " + word
 	if args != "" {
 		cmd += " " + args
 	}

@@ -233,6 +233,12 @@ func TestCostFunnelAndArms(t *testing.T) {
 	r1 := add("k1", RunDone, "", &FilterVerdict{Arm: a, Model: "haiku", Passed: true, P: 0.8, CostUSD: 0.0002, TokensIn: 900})
 	add("k2", RunSkipped, filterSkipReason, &FilterVerdict{Arm: a, Model: "haiku", P: 0.1, CostUSD: 0.0002})
 	r3 := add("k3", RunDone, "", &FilterVerdict{Arm: b, Model: "luna", Passed: true, P: 0.5, CostUSD: 0.0001})
+	if _, err := s.d.DB.Exec(ctx, `UPDATE dot_worker_runs SET report_outcome = 'card:m3' WHERE id = ?`, r3.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.d.DB.Exec(ctx, `INSERT INTO dot_messages (id, user_id, role, body, worker_chat_id, created_at) VALUES ('m3', 'u1', 'dot', 'y', '', ?)`, now.UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
 	add("k4", RunDone, "", &FilterVerdict{Rule: "addressed", Passed: true, P: 1})
 	add("k5", RunSkipped, "batched", nil)
 	w1 := add("k1:work", RunDone, "", nil)
@@ -258,7 +264,7 @@ func TestCostFunnelAndArms(t *testing.T) {
 		t.Fatalf("%+v %v", rep, err)
 	}
 	d := rep.Days[0]
-	want := CostFunnel{Events: 5, Addressed: 1, Filtered: 1, Skipped: 1, Sorted: 3, Cards: 1, Work: 1}
+	want := CostFunnel{Events: 5, Addressed: 1, Filtered: 1, Skipped: 1, Sorted: 3, Cards: 2, Work: 1}
 	if d.Funnel != want {
 		t.Fatalf("funnel %+v, want %+v", d.Funnel, want)
 	}
@@ -269,10 +275,10 @@ func TestCostFunnelAndArms(t *testing.T) {
 	if x := arms[a]; x.Events != 2 || x.Passed != 1 || x.Cards != 1 || x.CostUSD != 0.0004 || x.SortUSD != 0.03 || x.WorkUSD != 0.2 || x.TokensIn != 900 {
 		t.Fatalf("arm A %+v", x)
 	}
-	if x := arms[b]; x.Events != 1 || x.SortUSD != 0.02 || x.WorkUSD != 0 {
+	if x := arms[b]; x.Events != 1 || x.Cards != 1 || x.SortUSD != 0.02 || x.WorkUSD != 0 {
 		t.Fatalf("arm B %+v", x)
 	}
-	if d.CostPerUseful != 0.25 || d.DislikeShare != 0 {
+	if d.CostPerUseful != 0.125 || d.DislikeShare != 0 {
 		t.Fatalf("per useful card %+v", d)
 	}
 }

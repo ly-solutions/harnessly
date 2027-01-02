@@ -183,12 +183,11 @@ that chat instead of a new one:
   does not move such a routine to the asking machine.
 - The machine's agent keeps the run's token and posts to the runtime's `<platform>/automations/send`. The runtime puts
   the prompt into the chat's outbox (`convo.DeliverRoutine`) as a message of its own (client id `routine-<runId>`,
-  device `routine`, mode `queue`): it waits for the turn that runs there to end and never goes into it, the person's
-  «now» message does not take it in, it never answers a question the agent asked, and a chat whose terminal was
-  stopped (asleep) or did not outlive a restart of the runtime is resumed by it like by any message. The same run sent
-  twice is queued once.
-- In the feed the run is the app card «Задание от «Регулярная задача · <name>»» (the `app-task` envelope), not the
-  person's words.
+  device `routine`). It steers the run straight into a working chat, keeping each task separate from other agents'
+  messages and leaving the person's queued drafts alone. A permission menu, an open question or compaction still
+  blocks delivery. An adapter without steering takes the run when free. Sleeping chats resume as usual.
+  The run id deduplicates retries.
+- The feed shows the app card immediately, including while delivery is blocked. The composer queue stays for drafts.
 - The chat's agent was started before the run, so the token and the report's port cannot be in its environment: the
   runtime writes them to `<data>/automation-runs/<runId>.env` (0600, kept two days) and puts the file's path where the
   prompt says `{{run-env}}`; the prompt sources it in the same command as the report's `curl`. The token never enters

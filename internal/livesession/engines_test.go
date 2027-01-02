@@ -354,10 +354,14 @@ func TestCodexRunsAThreadPerTask(t *testing.T) {
 	}
 	args := strings.Join(s.proc(0).args, " ")
 	for _, want := range []string{"app-server", "--disable shell_tool", "--disable apps", "--disable plugins", "--disable hooks",
+		"--disable view_image", "--disable computer_use", "sandbox_mode=\"read-only\"", "notify=[]", "project_doc_max_bytes=0",
 		"mcp_servers.github.enabled=false", `mcp_servers."my srv".enabled=false`, `web_search="disabled"`} {
 		if !strings.Contains(args, want) {
 			t.Fatalf("%q missing in %s", want, args)
 		}
+	}
+	if strings.Contains(args, "include_apply_patch_tool") || strings.Contains(args, "tools.view_image") || strings.Contains(args, "--disable code_mode_host") {
+		t.Fatal("Codex 0.180 needs valid CLI settings and the live MCP tool host")
 	}
 	if strings.Contains(args, "live.secret") || !slices.Contains(s.proc(0).env, "HARNESSLY_LIVE_TOKEN=live.secret") {
 		t.Fatal("the token is not passed in the environment alone")
@@ -393,6 +397,14 @@ func TestCodexRunsAThreadPerTask(t *testing.T) {
 }
 
 func TestCodexRefusesAToolBesidesTheLiveOnes(t *testing.T) {
+	for _, incomplete := range []map[string][]string{{}, {"live": {"computer_snapshot"}}} {
+		s := &spawner{handle: codexFake(incomplete)}
+		c, _ := NewCodex(CodexConfig{Spawn: s.spawn})
+		if err := c.Warm(t.Context()); !isReason(err, ReasonUnavailable) {
+			t.Errorf("missing live tools accepted: %v", err)
+		}
+		c.Close()
+	}
 	s := &spawner{handle: codexFake(map[string][]string{"live": {"computer_act", "shell"}})}
 	c, _ := NewCodex(CodexConfig{Spawn: s.spawn})
 	defer c.Close()

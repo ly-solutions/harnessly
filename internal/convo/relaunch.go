@@ -22,7 +22,7 @@ func (r *Runtime) Relaunch(ctx context.Context, id string) error {
 // relaunchAtRest restarts the agent when Relaunch asked for it and the agent is at its prompt; it reports whether it
 // took the pane. A chat with no agent running forgets the ask: its next launch is already the new one.
 func (c *conv) relaunchAtRest(now time.Time) bool {
-	if !c.relaunchWanted {
+	if !c.relaunchWanted || c.transferring() {
 		return false
 	}
 	if c.rec.Session == "" || c.d.Machine.Pane(c.rec.Session) == nil {

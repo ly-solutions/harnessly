@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -110,8 +111,8 @@ type Delivered struct {
 }
 
 type scanned struct {
-	size, mtime int64
-	items       []Item
+	file  os.FileInfo
+	items []Item
 }
 
 func (*Delivered) Kind() string { return KindFiles }
@@ -124,15 +125,20 @@ var (
 // scanRate is how many bytes of transcripts a second the inventory reads at most.
 const scanRate = 32 << 20
 
-var deliveredRe = regexp.MustCompile(`https://` + regexp.QuoteMeta(delivery.Host) + `/file\?[^\s"'\\<>)\]]+`)
+// A JSON line can encode ampersands as \u0026. Recognize them in the
+// record and decode the URL alone, without keeping the rest of the line.
+const recordPrefix = "https://" + delivery.Host + "/file?"
+
+var deliveredRe = regexp.MustCompile(regexp.QuoteMeta(recordPrefix) + `(?:[^\s"'\\<>)\]]|\\u0026)+`)
 
 func (d *Delivered) List(ctx context.Context) ([]Item, error) {
 	if d.Transcripts == nil {
 		return nil, nil
 	}
-	if d.seen == nil {
-		d.seen = map[string]scanned{}
-	}
+	// One buffer per pass, allocated only on a miss. Keep entries only
+	// for files still present after a completed inventory.
+	var reader *bufio.Reader
+	next := make(map[string]scanned)
 	pause := d.Pause
 	if pause <= 0 {
 		pause = 20 * time.Millisecond
@@ -143,17 +149,27 @@ func (d *Delivered) List(ctx context.Context) ([]Item, error) {
 			return nil, ctx.Err()
 		}
 		fi, err := os.Stat(t)
-		if err != nil {
+		if err != nil || !fi.Mode().IsRegular() {
 			continue
 		}
-		s, ok := d.seen[t]
-		if !ok || s.size != fi.Size() || s.mtime != fi.ModTime().UnixMilli() {
-			items, err := scanTranscript(t)
+		// If multiple chats share a path, reuse this pass's scan but
+		// keep their original order when resolving duplicate file names.
+		s, ok := next[t]
+		if !ok {
+			s, ok = d.seen[t]
+		}
+		if !ok || !os.SameFile(s.file, fi) || s.file.Size() != fi.Size() || !s.file.ModTime().Equal(fi.ModTime()) {
+			if reader == nil {
+				reader = bufio.NewReaderSize(nil, 1<<20)
+			}
+			items, err := scanTranscript(ctx, reader, t)
 			if err != nil {
+				if ctx.Err() != nil {
+					return nil, ctx.Err()
+				}
 				continue
 			}
-			s = scanned{size: fi.Size(), mtime: fi.ModTime().UnixMilli(), items: items}
-			d.seen[t] = s
+			s = scanned{file: fi, items: items}
 			// At most scanRate bytes a second over the transcripts, so a machine with gigabytes of them keeps its
 			// disk for its agents while the move reads.
 			rest := pause
@@ -166,10 +182,15 @@ func (d *Delivered) List(ctx context.Context) ([]Item, error) {
 			case <-time.After(rest):
 			}
 		}
+		next[t] = s
 		for _, it := range s.items {
 			bySha[it.Object] = it
 		}
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	d.seen = next
 	out := make([]Item, 0, len(bySha))
 	for _, it := range bySha {
 		out = append(out, it)
@@ -177,43 +198,119 @@ func (d *Delivered) List(ctx context.Context) ([]Item, error) {
 	return out, nil
 }
 
-// scanTranscript finds the records of handed-over files in one transcript: only lines that name the record's host are
-// parsed; JSON may have written the record's ampersands as \u0026.
-func scanTranscript(path string) ([]Item, error) {
+// scanTranscript considers only tool replies. A link the person or
+// the agent typed on a separate line must not count as a delivery.
+func scanTranscript(ctx context.Context, r *bufio.Reader, path string) ([]Item, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-	host := []byte(delivery.Host)
-	r := bufio.NewReaderSize(f, 1<<20)
+	r.Reset(f)
 	var out []Item
+	var start, offset int64
+	var hint recordHint
 	for {
-		line, err := r.ReadSlice('\n')
-		if errors.Is(err, bufio.ErrBufferFull) {
-			// A line longer than the buffer: read it whole only when it is one of the records.
-			whole := append([]byte(nil), line...)
-			for errors.Is(err, bufio.ErrBufferFull) {
-				line, err = r.ReadSlice('\n')
-				whole = append(whole, line...)
-			}
-			line = whole
+		if err := ctx.Err(); err != nil {
+			return nil, err
 		}
-		// Only what a tool answered: the record `harnessly deliver` writes comes back as the result of its call
-		// (Claude's tool_result, Codex's function_call_output); a link a person or an agent typed is not one.
-		if bytes.Contains(line, host) && (bytes.Contains(line, toolResult) || bytes.Contains(line, callOutput)) {
-			text := strings.ReplaceAll(string(line), `\u0026`, "&")
-			for _, link := range deliveredRe.FindAllString(text, -1) {
-				i, ok := delivery.ParseLink(link)
-				if ok && len(i.SHA256) == 64 {
-					out = append(out, Item{Kind: KindFiles, Object: i.SHA256, Path: i.Path, Sha256: i.SHA256, RecordedSize: i.Size, Mime: i.Mime, Name: i.Name})
+		line, readErr := r.ReadSlice('\n')
+		offset += int64(len(line))
+		if errors.Is(readErr, bufio.ErrBufferFull) {
+			hint.add(line)
+			continue
+		}
+		if readErr != nil && readErr != io.EOF {
+			return nil, readErr
+		}
+		if offset-start == int64(len(line)) {
+			// Ordinary lines never leave the reader's buffer.
+			if bytes.Contains(line, []byte(recordPrefix)) && hasToolReply(line) {
+				for _, link := range deliveredRe.FindAll(line, -1) {
+					out = addDelivery(out, link)
 				}
 			}
+		} else {
+			hint.add(line)
+			if hint.tool && hint.link {
+				// Exceptional long tool output: read only its matching
+				// URLs into memory, never the entire output or image.
+				out, err = longDeliveries(ctx, out, f, start, offset)
+				if err != nil {
+					return nil, err
+				}
+			}
+			hint = recordHint{}
 		}
-		if err != nil {
+		if readErr == io.EOF {
 			return out, nil
 		}
+		start = offset
 	}
+}
+
+func hasToolReply(b []byte) bool {
+	return bytes.Contains(b, toolResult) || bytes.Contains(b, callOutput)
+}
+
+// A record or tool marker can cross any reader boundary. Keep only the
+// overlap needed to recognize it. The URL prefix is the longest marker.
+type recordHint struct {
+	tool, link bool
+	tail       [len(recordPrefix)]byte
+	n          int
+}
+
+func (h *recordHint) check(b []byte) {
+	h.tool = h.tool || hasToolReply(b)
+	h.link = h.link || bytes.Contains(b, []byte(recordPrefix))
+}
+
+func (h *recordHint) add(b []byte) {
+	h.check(b)
+	if h.tool && h.link {
+		return
+	}
+	if h.n > 0 {
+		var edge [2 * len(recordPrefix)]byte
+		copy(edge[:], h.tail[:h.n])
+		n := h.n + copy(edge[h.n:], b[:min(len(b), len(h.tail))])
+		h.check(edge[:n])
+		if len(b) < len(h.tail) {
+			h.n = copy(h.tail[:], edge[max(0, n-len(h.tail)):n])
+			return
+		}
+	}
+	h.n = copy(h.tail[:], b[max(0, len(b)-len(h.tail)):])
+}
+
+func longDeliveries(ctx context.Context, out []Item, f *os.File, start, end int64) ([]Item, error) {
+	var r bufio.Reader
+	for start < end {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		r.Reset(io.NewSectionReader(f, start, end-start))
+		loc := deliveredRe.FindReaderIndex(&r)
+		if loc == nil {
+			break
+		}
+		link := make([]byte, loc[1]-loc[0])
+		if _, err := f.ReadAt(link, start+int64(loc[0])); err != nil {
+			return nil, err
+		}
+		out = addDelivery(out, link)
+		start += int64(loc[1])
+	}
+	return out, nil
+}
+
+func addDelivery(out []Item, raw []byte) []Item {
+	i, ok := delivery.ParseLink(strings.ReplaceAll(string(raw), `\u0026`, "&"))
+	if !ok || len(i.SHA256) != 64 {
+		return out
+	}
+	return append(out, Item{Kind: KindFiles, Object: i.SHA256, Path: i.Path, Sha256: i.SHA256, RecordedSize: i.Size, Mime: i.Mime, Name: i.Name})
 }
 
 // KindSidebar is the machine's sidebar (hubproto.MigrationSidebarKind): its projects and favorites, merged into its

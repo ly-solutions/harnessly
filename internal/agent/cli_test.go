@@ -28,7 +28,9 @@ func cliRig(t *testing.T) (home, data string) {
 // started counts the agents register would have started: the test binary must not start itself.
 var started int
 
-func init() { startAfterRegister = func(cliPaths, io.Writer, io.Writer) { started++ } }
+func init() {
+	startAfterRegister = func(cliPaths, string, bool, io.Writer, io.Writer) int { started++; return 0 }
+}
 
 func runCLI(t *testing.T, args ...string) (int, string, string) {
 	t.Helper()

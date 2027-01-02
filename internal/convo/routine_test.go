@@ -3,7 +3,7 @@ package convo
 import (
 	"context"
 	"slices"
-	"strings"
+
 	"testing"
 	"time"
 
@@ -26,7 +26,7 @@ func TestRoutineRunWakesASleepingChat(t *testing.T) {
 	if res.R == wire.ResultRefused {
 		t.Fatalf("deliver: %+v", res)
 	}
-	if m := r.message("routine-run-1"); m.Mode != wire.ModeQueue || m.Kind != wire.KindPrompt {
+	if m := r.message("routine-run-1"); m.Mode != wire.ModeSteer || m.Kind != wire.KindPrompt {
 		t.Fatalf("message: %+v", m)
 	}
 	for range 5 {
@@ -42,32 +42,30 @@ func TestRoutineRunWakesASleepingChat(t *testing.T) {
 	}
 }
 
-// A busy chat gets the run after its turn: it waits in the line, and the person's «now» message does not swallow it.
-func TestRoutineRunWaitsForTheTurnAndStaysItsOwn(t *testing.T) {
+func TestRoutineRunSteersOnceWithoutTakingQueuedDrafts(t *testing.T) {
 	r := newRig(t)
 	r.user("first")
 	r.busy()
 	r.open()
 	r.settle(wire.StateWorking)
-	if res := r.rt.DeliverRoutine(context.Background(), r.id, "run-2", "<app-task app=\"routines\" label=\"x\">\nзадача\n</app-task>"); res.R == wire.ResultRefused {
-		t.Fatalf("deliver: %+v", res)
+	r.send("draft", "later", wire.ModeQueue)
+	typed := len(r.pane.calls)
+	const text = "<app-task app=\"routines\" label=\"x\">\nзадача\n</app-task>"
+	for range 2 {
+		if res := r.rt.DeliverRoutine(context.Background(), r.id, "run-2", text); res.R == wire.ResultRefused {
+			t.Fatalf("deliver: %+v", res)
+		}
 	}
 	r.tick(time.Second)
-	m := r.message("routine-run-2")
-	if m.State.K != wire.MsgQueued || m.Mode != wire.ModeQueue {
-		t.Fatalf("a run went into the running turn: %+v", m.State)
+	if m := r.message("routine-run-2"); m.Mode != wire.ModeSteer || m.Text != text {
+		t.Fatalf("run: %+v", m)
 	}
-	if res := r.send("p-now", "и ещё", wire.ModeNow); res.R == wire.ResultRefused {
-		t.Fatalf("person: %+v", res)
+	if got := r.typedLines(typed); !slices.Equal(got, []string{text}) {
+		t.Fatalf("typed during the turn: %q", got)
 	}
-	if m := r.message("routine-run-2"); m.State.K != wire.MsgQueued {
-		t.Fatalf("the person's message took the run in: %+v", m.State)
+	if m := r.message("draft"); m.State.K != wire.MsgQueued {
+		t.Fatalf("draft: %+v", m)
 	}
-	if strings.Contains(r.message("p-now").Text, "задача") {
-		t.Fatal("the run's words joined the person's message")
-	}
-	// The same run asked twice is one message.
-	r.rt.DeliverRoutine(context.Background(), r.id, "run-2", "<app-task app=\"routines\" label=\"x\">\nзадача\n</app-task>")
 	n := 0
 	for _, m := range r.snap().Messages {
 		if m.ClientID == "routine-run-2" {

@@ -2274,16 +2274,18 @@ test('13. segmented controls fit their choices except the mobile plan gate', asy
   const base = new URL(page.url()).pathname;
   await page.goto(`${rt.url}${base}?dev=chat&scene=handoff-sheet&chrome=0&lang=en`);
 
-  const handoff = page.locator('.hx-hsheet .hx-segmented');
-  await expect(handoff).toBeVisible();
-  const handoffBox = await handoff.boundingBox();
-  const handoffButtonWidths = await handoff
-    .locator('button')
-    .evaluateAll((buttons) =>
-      buttons.reduce((width, button) => width + button.getBoundingClientRect().width, 0),
-    );
-  expect(handoffBox).not.toBeNull();
-  expect(Math.abs(handoffBox!.width - handoffButtonWidths - 4)).toBeLessThanOrEqual(1);
+  for (const name of ['Where to continue', 'What to hand over']) {
+    const handoff = page.locator('.hx-hsheet').getByRole('radiogroup', { name });
+    await expect(handoff).toBeVisible();
+    const handoffBox = await handoff.boundingBox();
+    const handoffButtonWidths = await handoff
+      .locator('button')
+      .evaluateAll((buttons) =>
+        buttons.reduce((width, button) => width + button.getBoundingClientRect().width, 0),
+      );
+    expect(handoffBox).not.toBeNull();
+    expect(Math.abs(handoffBox!.width - handoffButtonWidths - 4)).toBeLessThanOrEqual(1);
+  }
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`${rt.url}${base}?dev=chat&scene=permission&chrome=0&lang=en`);

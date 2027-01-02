@@ -334,6 +334,7 @@ const TurnView = ({ item, open, machineName, handlers }: ITurnViewProps) => {
   // Do not request it on every step as the turn grows.
   const page = `${handlers.stepsVersion ?? ''}/${turn.id}/${turn.startedAt}/${turn.status}`;
   const [loadedPage, setLoadedPage] = useState<string | null>(null);
+  const [failedPage, setFailedPage] = useState<string | null>(null);
   const loaded = loadedPage === page;
   const syncing = item.settled === true && turn.durationMs === null;
   // The answer is drawn under the work, not in it: a turn whose only step is its answer has no work to unfold.
@@ -345,15 +346,17 @@ const TurnView = ({ item, open, machineName, handlers }: ITurnViewProps) => {
   const { onLoadSteps } = handlers;
   const needSteps = expanded && !loaded && ((hasWork && steps === null) || item.partial === true);
   useEffect(() => {
-    if (!needSteps || !onLoadSteps) return;
+    if (!needSteps || !onLoadSteps || failedPage === page) return;
     let gone = false;
     void onLoadSteps(turn.id).then((ok) => {
-      if (ok && !gone) setLoadedPage(page);
+      if (gone) return;
+      if (ok) setLoadedPage(page);
+      else setFailedPage(page);
     });
     return () => {
       gone = true;
     };
-  }, [needSteps, onLoadSteps, turn.id, page]);
+  }, [needSteps, onLoadSteps, turn.id, page, failedPage]);
   let label = '';
   if (!live && !syncing && turn.toolCount === 0)
     label = t('next.work.thought', { time: duration(turn.durationMs ?? 0) });
@@ -400,9 +403,19 @@ const TurnView = ({ item, open, machineName, handlers }: ITurnViewProps) => {
           <div>
             {seen && (
               <div className="hx-work__inner">
-                {part === null ? (
-                  <StepsLoading />
-                ) : (
+                {first && failedPage === page && needSteps && (
+                  <button
+                    className="hx-work__head"
+                    type="button"
+                    title={t('next.feed.stepsFailed')}
+                    onClick={() => setFailedPage(null)}
+                  >
+                    <Icon name="refresh-cw" size="sm" />
+                    {t('next.work.retrySteps')}
+                  </button>
+                )}
+                {part === null && failedPage !== page && <StepsLoading />}
+                {part !== null && (
                   <Steps
                     steps={
                       live
@@ -431,7 +444,7 @@ const TurnView = ({ item, open, machineName, handlers }: ITurnViewProps) => {
           {/* With the block «Сделано за ход» a link alone in its paragraph stays a link: its card is at the end. */}
           <LinkCardsInline value={outputs.shown.made}>
             <BigPictures value={outputs.shown.made && outputs.shown.bigShots}>
-              <Md md={item.answer.md} />
+              <Md md={item.answer.md} streaming={live} />
             </BigPictures>
           </LinkCardsInline>
         </div>

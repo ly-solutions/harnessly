@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // a folded turn unfolds to what the agent did and wrote, a stopped one stays in view.
-import { act, cleanup, render, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import TurnView, { openByDefault, type ITurnHandlers } from '@/next/features/chat/turn';
 import type { Entry, TurnItem } from '@/next/features/chat/types';
@@ -49,6 +49,31 @@ const turnItem = (over: Partial<TurnItem>, stepCount: number, status = 'done'): 
   }) as unknown as TurnItem;
 
 describe('a folded turn', () => {
+  it('keeps failure local, retries on demand and recovers on reconnect', async () => {
+    const load = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(false).mockResolvedValue(true);
+    const view = (version: string, open = true) => (
+      <TurnView
+        item={turnItem({ steps: null }, 3)}
+        open={open}
+        machineName="vm"
+        handlers={{ ...handlers(load), stepsVersion: version }}
+      />
+    );
+    const { container, rerender } = render(view('offline'));
+    const retry = () => container.querySelector<HTMLButtonElement>('.hx-work__inner button');
+    await waitFor(() => expect(retry()).not.toBeNull());
+    rerender(view('offline', false));
+    rerender(view('offline'));
+    expect(load).toHaveBeenCalledTimes(1);
+    fireEvent.click(retry()!);
+    await waitFor(() => expect(retry()).not.toBeNull());
+    expect(load).toHaveBeenCalledTimes(2);
+    rerender(view('online'));
+    await act(async () => {});
+    expect(load).toHaveBeenCalledTimes(3);
+    expect(retry()).toBeNull();
+  });
+
   it('rechecks a partial live page on reconnect, not on each streaming step', async () => {
     const load = vi.fn(() => Promise.resolve(true));
     const view = (version: string, count: number, status = 'live') => (

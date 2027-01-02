@@ -33,6 +33,25 @@ You do not have to wait. A message written while the agent works goes **into the
 ends; **Ctrl+Enter** hands it over at once, into the running turn. The queue can be reordered, edited and emptied.
 The stop button stops the agent; the next message resumes the chat where it left off.
 
+## Another agent in the same chat
+
+The button under the field also changes **the agent of a chat that is already going**: Claude Code, Codex, Antigravity,
+another account or a provider of your own, in any order and as many times as you like. The chat, its folder and its
+queue stay. Pick a model of another agent and say how the new one learns what was said:
+
+- **Full context**: the whole conversation, with commands and their results;
+- **Link to the chat**: the new agent gets a link and reads the chat itself, from the beginning.
+
+An agent you come back to keeps its own memory of the chat and is told only what it missed. The change waits for the end
+of the turn; the line over the field says what it waits for, with **Now** and **Cancel**. If the new agent does not
+start, the chat stays with the one it had.
+
+**The limit is used up?** Change the model all the same: nothing is asked of the agent that ran out. The link is then
+chosen for you, and the full context is one press away.
+
+**Continue in a new chat** does the same into a chat of its own and leaves this one as it is; there a summary written by
+the agent, or an excerpt, can go along too.
+
 ## When the agent asks
 
 When the agent needs a decision (a plan to approve, a command to allow, a choice between options) the question

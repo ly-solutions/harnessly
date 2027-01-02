@@ -7,6 +7,7 @@
 # run_in_background does), and when that process ends the transcript gets the task notification.
 # $HOME/fake-claude-boot-ms (a number; the pane shell keeps no other variables of the runtime): a TUI that draws its box at once but takes no keys for n ms, as a real one does while it starts: what is
 # typed in that time is not shown and its Enter is lost, and the text appears in the box, unsubmitted, when the time is up.
+# A paste of several lines shows as Claude's «[Pasted text #1 +N lines]» and is sent whole.
 # "/model x" and "/effort x" typed into the box print Claude's «Set model to x» line (and log it in models.log); "/model opus"
 # asks «Switch model?» first, answered by Enter on "1. Yes".
 if [ "$1" = "--version" ]; then echo "2.1.99 (Claude Code)"; exit 0; fi
@@ -35,7 +36,7 @@ mkdir -p "$project" "$HOME/.claude/sessions"
 transcript="$project/$sid.jsonl"
 printf '{"pid":%s,"sessionId":"%s","cwd":"%s","startedAt":%s000}\n' "$$" "$sid" "$cwd" "$(date +%s)" > "$HOME/.claude/sessions/$$.json"
 : >> "$transcript"
-n=0
+n=$(wc -l < "$transcript") # a resumed session names its lines on from the ones it has
 stamp() { date -u +%Y-%m-%dT%H:%M:%S.000Z; }
 write() { printf '%s\n' "$1" >> "$transcript"; }
 hook() {
@@ -45,9 +46,9 @@ fire() { ( echo "{\"session_id\":\"$sid\",\"notification_type\":\"$2\"}" | eval 
 entry() { # role text
   n=$((n+1))
   if [ "$1" = user ]; then
-    write "$(printf '{"type":"user","message":{"role":"user","content":%s},"uuid":"u-%s-%s","timestamp":"%s","sessionId":"%s","cwd":"%s"}' "$(printf '%s' "$2" | sed 's/\\/\\\\/g; s/"/\\"/g; s/^/"/; s/$/"/')" "$sid" "$n" "$(stamp)" "$sid" "$cwd")"
+    write "$(printf '{"type":"user","message":{"role":"user","content":%s},"uuid":"u-%s-%s","timestamp":"%s","sessionId":"%s","cwd":"%s"}' "$(printf '%s' "$2" | sed ':a;$!{N;ba};s/\\/\\\\/g; s/"/\\"/g; s/\n/\\n/g; s/^/"/; s/$/"/')" "$sid" "$n" "$(stamp)" "$sid" "$cwd")"
   else
-    write "$(printf '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":%s}]},"uuid":"a-%s-%s","timestamp":"%s","sessionId":"%s","cwd":"%s"}' "$(printf '%s' "$2" | sed 's/\\/\\\\/g; s/"/\\"/g; s/^/"/; s/$/"/')" "$sid" "$n" "$(stamp)" "$sid" "$cwd")"
+    write "$(printf '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":%s}]},"uuid":"a-%s-%s","timestamp":"%s","sessionId":"%s","cwd":"%s"}' "$(printf '%s' "$2" | sed ':a;$!{N;ba};s/\\/\\\\/g; s/"/\\"/g; s/\n/\\n/g; s/^/"/; s/$/"/')" "$sid" "$n" "$(stamp)" "$sid" "$cwd")"
   fi
 }
 # the call Claude is asking permission for, and its answer, as the transcript has them
@@ -93,7 +94,9 @@ draw() {
     return
   fi
   [ $busy = 1 ] && printf '\n✻ Working… (esc to interrupt)\n'
-  printf '\n%s\n\033[39m❯ \033[0m%s\n%s\n' "$rule" "$buf" "$rule"
+  local text="$buf" lines="${buf//[!$'\n']/}"
+  [ -n "$lines" ] && text="[Pasted text #1 +${#lines} lines]"
+  printf '\n%s\n\033[39m❯ \033[0m%s\n%s\n' "$rule" "$text" "$rule"
   printf '  \033[38;5;246m? for shortcuts%s\033[39m\n' "${bgpid:+ · 1 shell}"
 }
 now() { echo $(( $(date +%s%N) / 1000000 )); }
@@ -159,7 +162,7 @@ while :; do
     draw; continue
   fi
   if [ -z "$ch" ]; then # Enter
-    if [ $pasting = 1 ]; then buf="$buf "; draw; continue; fi
+    if [ $pasting = 1 ]; then buf="$buf"$'\n'; continue; fi
     case "$buf" in
       "/model "*) target="${buf#/model }"; buf=""; shown=""
         if [ "$target" = opus ]; then confirm=1; else shown="  ⎿  Set model to $target"; echo "model $target" >> "$HOME/models.log"; fi
@@ -173,5 +176,6 @@ while :; do
     fi
     draw; continue
   fi
-  buf="$buf$ch"; draw
+  buf="$buf$ch"
+  [ $pasting = 1 ] || draw
 done

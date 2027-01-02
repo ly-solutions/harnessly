@@ -14,9 +14,11 @@ import {
   type ReactNode,
 } from 'react';
 import Icon from '@/next/ui/icon';
+import ArchiveList from './archive-list';
 import CopyButton from '@/next/features/chat/copy-button';
 import { clockTime, meetingState, parseTime, relativeTime, useWidgetClock } from './clock';
 import type {
+  IWArchiveProps,
   IWCalendarProps,
   IWChartProps,
   IWDiffProps,
@@ -377,11 +379,25 @@ function WidgetNode({ node }: { node: TWidgetNode }): ReactNode {
       return node.props ? <Calendar {...node.props} /> : null;
     case 'work':
       return node.props ? <Work {...node.props} /> : null;
+    case 'archive':
+      return node.props ? <Archive {...node.props} /> : null;
     case 'divider':
       return <hr className="hx-w-divider" />;
     default:
       return null;
   }
+}
+
+// Anew for another list of chats: what was ticked and put away belongs to the list before.
+function Archive(props: IWArchiveProps) {
+  const host = useContext(HostContext);
+  return (
+    <ArchiveList
+      key={props.items.map((item) => item.chat).join()}
+      {...props}
+      readOnly={host?.readOnly ?? false}
+    />
+  );
 }
 
 function Children({ nodes }: { nodes?: TWidgetNode[] }) {

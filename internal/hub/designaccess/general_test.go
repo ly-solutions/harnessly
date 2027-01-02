@@ -168,3 +168,35 @@ func TestGeneralAccessNeedsTheRightToShare(t *testing.T) {
 		t.Fatalf("a manager could not switch general access on: %d", code)
 	}
 }
+
+// A hub without a share origin has no guest links: the view says so to those who run the access, so the dialog does not
+// pass an invitation, which needs a sign-in, for one. With the origin, or with static snapshots, it lists the links.
+func TestViewSaysGuestLinksAreOff(t *testing.T) {
+	ctx := context.Background()
+	for _, c := range []struct {
+		name     string
+		shareURL string
+		static   bool
+		off      bool
+	}{
+		{"nothing set", "", false, true},
+		{"share origin", "https://share.example", false, false},
+		{"static snapshots", "", true, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newSpaceRig(t, false)
+			if _, err := r.svc.registerCreated(ctx, r.owner, "site", r.ownerU.Email); err != nil {
+				t.Fatal(err)
+			}
+			r.svc.shareURL, r.svc.staticGuests = c.shareURL, c.static
+			v, err := r.svc.viewOf(ctx, r.owner, r.ownerU.Email, "site")
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, links := v["links"]
+			if off, _ := v["guestLinksOff"].(bool); off != c.off || links == c.off {
+				t.Fatalf("guestLinksOff %v, links %v, want off %v", v["guestLinksOff"], links, c.off)
+			}
+		})
+	}
+}

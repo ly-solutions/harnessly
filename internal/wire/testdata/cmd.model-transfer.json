@@ -1,0 +1,5 @@
+{
+  "op": "model",
+  "body": {"opId": "op-mod3", "id": "tab-Vr7pL2aa", "provider": "codex", "model": "gpt-5.6-sol", "effort": "high", "carry": "link", "now": true},
+  "result": {"r": "accepted", "ch": "convs", "seq": 1854, "rev": 5}
+}

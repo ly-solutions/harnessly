@@ -713,7 +713,9 @@ func (s *Service) CostReport(ctx context.Context, userID string, from, to time.T
 func (s *Service) costFunnel(ctx context.Context, userID string, start, end time.Time, dayOf func(int64) string,
 	get func(string) *CostDay, runCost map[string]float64) error {
 	rows, err := s.d.DB.Query(ctx, `SELECT r.id, r.dedupe_key, r.status, COALESCE(r.skip_reason, ''), COALESCE(r.filter_verdict, ''), r.created_at,
-		(SELECT COUNT(*) FROM dot_messages m WHERE m.user_id = r.user_id AND r.conversation_id <> '' AND m.worker_chat_id = r.conversation_id)
+		(SELECT COUNT(*) FROM dot_messages m WHERE m.user_id = r.user_id AND COALESCE(m.card_hidden, 0) = 0
+			AND ((r.conversation_id <> '' AND m.worker_chat_id = r.conversation_id)
+				OR (COALESCE(r.report_outcome, '') LIKE 'card:%' AND m.id = substr(r.report_outcome, 6))))
 		FROM dot_worker_runs r WHERE r.user_id = ? AND r.trigger_kind = ? AND r.created_at >= ? AND r.created_at < ?`,
 		userID, TriggerDelta, store.Ms(start), store.Ms(end))
 	if err != nil {

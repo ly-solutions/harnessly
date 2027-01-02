@@ -71,7 +71,7 @@ func TestActiveChatsContextBlockInWorkerAndDigest(t *testing.T) {
 	}
 	insertRich("tab-slides", "Презентация для защиты", "/work/slides-deck", "Вычистил все 14 слайдов, собираю PDF.", false, now.Add(-5*time.Minute))
 	insertRich("tab-hidden", "Внутренний воркер", "/work/tmp", "Скрытый шаг", true, now.Add(-2*time.Minute))
-	insertRich("tab-stale", "Старый чат", "/work/old", "Давно закрыто", false, now.Add(-30*time.Hour))
+	insertRich("tab-stale", "Старый чат", "/work/old", "Давно закрыто", false, now.Add(-90*time.Hour))
 
 	run := WorkerRun{
 		ID:          "dr_test",

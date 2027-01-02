@@ -53,6 +53,11 @@ func (s *v2Stopper) Owned(session string) bool {
 	return pane > 0 && !s.self[pane]
 }
 
+var _ convo.SessionFinder = (*v2Stopper)(nil)
+
+// HasSession asks tmux itself: the panes a look reads (v2Tmux) may be a moment old.
+func (s *v2Stopper) HasSession(session string) bool { return s.tm.HasSession(session) }
+
 func (s *v2Stopper) Sample(session string) (convo.PaneSample, bool) {
 	pane := s.tm.PanePID(session)
 	if pane <= 0 {
@@ -75,13 +80,31 @@ func (s *v2Stopper) Sample(session string) (convo.PaneSample, bool) {
 
 // Watched: a page holds the conversation's channel, or a terminal (a page's or a person's tmux client) is attached.
 func (s *v2Stopper) Watched(convID, session string) bool {
+	return s.pageOpen(convID, session) || s.tm.Attached(session) > 0
+}
+
+func (s *v2Stopper) pageOpen(convID, session string) bool {
 	if s.v.hub.Subscribers(wire.ConvChannel(convID)) > 0 {
 		return true
 	}
-	if term := s.v.c.cfg.Term; term != nil && term.Attached(session) {
-		return true
+	term := s.v.c.cfg.Term
+	return term != nil && term.Attached(session)
+}
+
+// WatchedForUnload only releases the in-memory actor of a stopped chat.
+// A shared pane snapshot avoids a tmux subprocess per absent session.
+// Leave uncertain and existing sessions alone. Actual terminal shutdown
+// always uses Watched and its independent live attachment check.
+func (s *v2Stopper) WatchedForUnload(convID, session string) (watched, known bool) {
+	if s.pageOpen(convID, session) {
+		return true, true
 	}
-	return s.tm.Attached(session) > 0
+	if session == "" {
+		return false, true
+	}
+	snap := s.v.tm.panes()
+	_, exists := snap.panes[session]
+	return false, snap.ok && !exists
 }
 
 // Stop ends what runs under the pane (SIGTERM, then SIGKILL to what stays), then the session. The tab stays in the

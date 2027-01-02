@@ -113,7 +113,7 @@ const VoiceProviderSettings = ({ machine, state, busy, setBusy, save }: IProps) 
   // A fallback is a placeholder, so picking the same route can pin it explicitly.
   const active = state.provider || state.route || (state.subscription ? VOICE_ROUTE.subscription : null);
   const current = choices.find((choice) => choice.value === active);
-  const setup = !state.ready && active && active !== VOICE_ROUTE.gemini ? voiceSetup(state) : null;
+  const setup = !state.ready && active && active !== VOICE_ROUTE.gemini ? voiceSetup(state, machine) : null;
   return (
     <>
       <MenuRow

@@ -57,6 +57,7 @@ export interface KV {
   set(area: Area, key: string, value: unknown): Promise<void>;
   del(area: Area, key: string): Promise<void>;
   all<T>(area: Area): Promise<[string, T][]>;
+  close?(): void;
 }
 
 export function memoryKV(): KV & { dump(): Record<Area, Map<string, unknown>> } {
@@ -87,21 +88,42 @@ export const dbNameOf = (person: string): string => `hx-next:${person}`;
 
 export function idbKV(name = dbNameOf(LOCAL_PERSON)): KV {
   let db: Promise<IDBDatabase | null> | null = null;
-  const open = () =>
-    (db ??= new Promise<IDBDatabase | null>((resolve) => {
+  const open = () => {
+    if (db) return db;
+    const opening = new Promise<IDBDatabase | null>((resolve) => {
       try {
         const req = indexedDB.open(name, 5);
         req.onupgradeneeded = () => {
           for (const a of AREAS)
             if (!req.result.objectStoreNames.contains(a)) req.result.createObjectStore(a);
         };
-        req.onsuccess = () => resolve(req.result);
+        let blocked = false;
+        req.onsuccess = () => {
+          const connection = req.result;
+          // A blocked upgrade may eventually succeed after we gave up.
+          if (blocked) return connection.close();
+          connection.onversionchange = () => {
+            if (db === opening) db = null;
+            connection.close();
+          };
+          resolve(connection);
+        };
         req.onerror = () => resolve(null);
-        req.onblocked = () => resolve(null);
+        req.onblocked = () => {
+          blocked = true;
+          resolve(null);
+        };
       } catch {
         resolve(null);
       }
-    }));
+    });
+    db = opening;
+    // A transient failure must not disable later operations. Never clear a newer handle.
+    void opening.then((connection) => {
+      if (!connection && db === opening) db = null;
+    });
+    return opening;
+  };
   const run = async <T>(area: Area, mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>) => {
     const d = await open();
     if (!d) return undefined;
@@ -120,9 +142,31 @@ export function idbKV(name = dbNameOf(LOCAL_PERSON)): KV {
     set: async (a, k, v) => void (await run(a, 'readwrite', (s) => s.put(v, k))),
     del: async (a, k) => void (await run(a, 'readwrite', (s) => s.delete(k))),
     async all<T>(a: Area) {
-      const keys = ((await run(a, 'readonly', (s) => s.getAllKeys())) ?? []) as IDBValidKey[];
-      const values = ((await run(a, 'readonly', (s) => s.getAll())) ?? []) as T[];
-      return keys.length === values.length ? keys.map((k, i) => [String(k), values[i]] as [string, T]) : [];
+      const d = await open();
+      if (!d) return [];
+      // Another tab can replace one draft with another between two reads,
+      // even when the row count stays the same. Take a single snapshot.
+      return new Promise<[string, T][]>((resolve) => {
+        try {
+          const tx = d.transaction(a, 'readonly');
+          const store = tx.objectStore(a);
+          const keys = store.getAllKeys();
+          const values = store.getAll();
+          tx.oncomplete = () => {
+            const rows = values.result as T[];
+            resolve(
+              keys.result.length === rows.length ? keys.result.map((k, i) => [String(k), rows[i]!]) : [],
+            );
+          };
+          tx.onabort = tx.onerror = () => resolve([]);
+        } catch {
+          resolve([]);
+        }
+      });
+    },
+    close() {
+      void db?.then((d) => d?.close());
+      db = null;
     },
   };
 }
@@ -213,6 +257,10 @@ export interface PersistOptions {
   person?: string;
   /** false: drafts and chats only; the outbox waits for enableOutbox() (after the person is known). */
   outbox?: boolean;
+  /** A hint is sufficient to read, but writes must wait for the same owner to be confirmed. */
+  pendingOwner?: boolean;
+  /** Fields edited or cleared before a late /me identified the database. */
+  earlyDrafts?: ReadonlySet<DraftKey>;
 }
 
 /** An outbox record with the person it was written for. */
@@ -234,7 +282,10 @@ export function startPersistence(kv: KV, o: PersistOptions = {}): Persistence {
   const clock = pageClock();
   const draftTimers = new Map<DraftKey, unknown>();
   /** The fields changed before what IndexedDB kept was back: what it kept of them is older. */
-  const touchedDrafts = new Set<DraftKey>();
+  const touchedDrafts = new Set<DraftKey>(o.earlyDrafts);
+  const deferredDrafts = new Set<DraftKey>(o.earlyDrafts);
+  const deferredStash = new Set<DraftKey>();
+  let writable = !o.pendingOwner;
   let draftsLoaded = false;
   let feedsTimer: unknown = null;
   let listTimer: unknown = null;
@@ -256,6 +307,7 @@ export function startPersistence(kv: KV, o: PersistOptions = {}): Persistence {
 
   const loadOutbox = async () => {
     const kept = await kv.all<KeptMessage>('outbox');
+    if (stopped) return;
     batch(() => {
       for (const [, { person: owner, ...m }] of kept)
         // A record kept before the page noted when its state began counts from its making.
@@ -271,7 +323,21 @@ export function startPersistence(kv: KV, o: PersistOptions = {}): Persistence {
     });
   };
 
-  const enableOutbox = () => (outboxLoaded ??= loadOutbox().catch(() => {}));
+  const enableOutbox = () => {
+    if (stopped) return Promise.resolve();
+    if (!writable) {
+      writable = true;
+      for (const key of deferredDrafts) writeDraft(key);
+      deferredDrafts.clear();
+      for (const key of deferredStash) writeStash(key);
+      deferredStash.clear();
+      for (const key of readsShown.keys()) writeRead(key);
+      for (const machine of libraryShown.keys()) writeLibrary(machine);
+      if (dirtyFeeds.size) scheduleFeeds();
+      if (dirtyLists.size) scheduleList();
+    }
+    return (outboxLoaded ??= loadOutbox().catch(() => {}));
+  };
 
   const ready = (async () => {
     const [drafts, feeds, lists, stashed, libraries, reads] = await Promise.all([
@@ -282,7 +348,9 @@ export function startPersistence(kv: KV, o: PersistOptions = {}): Persistence {
       kv.all<KeptLibraryView>('library'),
       kv.all<unknown>('reads'),
     ]);
-    if (o.outbox !== false) await enableOutbox();
+    if (stopped) return;
+    if (writable && o.outbox !== false) await enableOutbox();
+    if (stopped) return;
     draftsLoaded = true;
     batch(() => {
       for (const [k, { base, ...d }] of drafts) {
@@ -302,9 +370,11 @@ export function startPersistence(kv: KV, o: PersistOptions = {}): Persistence {
       for (const f of feedsToRestore(feeds.map(([, f]) => f))) {
         // A chat whose snapshot came first has the runtime's word on its messages: the cached ones would bring back
         // what the runtime has finished since, so they are taken only before it.
-        const before = !feedStore.get(f.convId)?.loaded;
-        importFeed(f);
-        if (before) for (const m of f.messages ?? []) if (!messagesStore.has(m.clientId)) putLocal(m);
+        const owner = conversationsStore.get(f.convId)?.machineId;
+        if (owner !== undefined && owner !== f.machineId) continue;
+        // The cursor and queued messages are valid only for the snapshot actually installed.
+        if (!importFeed(f)) continue;
+        for (const m of f.messages ?? []) if (!messagesStore.has(m.clientId)) putLocal(m);
         setResume(f.machineId, `conv:${f.convId}`, cachedResume(f));
         touchConversation(f.convId);
       }
@@ -321,6 +391,7 @@ export function startPersistence(kv: KV, o: PersistOptions = {}): Persistence {
       // The reads a screen waits for: the machines, me, the sidebar's lists, the apps.
       restoreReads(reads);
     });
+    touchedDrafts.clear();
   })().catch(() => {});
 
   // A library the page showed is written a moment later, the newest of each machine, at most STORED_LIBRARY cards.
@@ -335,6 +406,7 @@ export function startPersistence(kv: KV, o: PersistOptions = {}): Persistence {
   const unLibrary = onLibraryView((machine, view, restored) => {
     if (restored || stopped) return;
     libraryShown.set(machine, view);
+    if (!writable) return;
     const was = libraryTimers.get(machine);
     if (was) clock.clearTimeout(was);
     libraryTimers.set(
@@ -362,6 +434,7 @@ export function startPersistence(kv: KV, o: PersistOptions = {}): Persistence {
   const unReads = onKeepRead((key, value) => {
     if (stopped) return;
     readsShown.set(key, value);
+    if (!writable) return;
     const was = readTimers.get(key);
     if (was) clock.clearTimeout(was);
     readTimers.set(
@@ -390,21 +463,25 @@ export function startPersistence(kv: KV, o: PersistOptions = {}): Persistence {
     dirtyFeeds.clear();
     const now = clock.now();
     for (const conv of changed) {
+      if (stopped) return;
       const rank = keep.indexOf(conv);
       if (rank < 0) continue;
       const machine = feedStore.get(conv)?.machineId;
       const f = machine ? exportFeed(conv, STORED_TURNS, resumeOf(machine, `conv:${conv}`)) : null;
       if (f) await kv.set('feeds', conv, { ...f, messages: keptMessages(conv), rank, at: now });
     }
-    if (now - sweptAt < FEEDS_SWEEP_MS) return;
+    if (stopped || now - sweptAt < FEEDS_SWEEP_MS) return;
     sweptAt = now;
     const have = await kv.all<KeptFeed>('feeds');
-    for (const k of feedsToDrop(have, keep, now)) await kv.del('feeds', k);
+    for (const k of feedsToDrop(have, keep, now)) {
+      if (stopped) return;
+      await kv.del('feeds', k);
+    }
   };
 
   const writeList = () => {
     listTimer = null;
-    const lists = exportLists().filter((l) => dirtyLists.has(l.machineId));
+    const lists = exportLists(dirtyLists);
     dirtyLists.clear();
     if (lists.length === 0) return;
     // One key per machine; the one list of an older page (the active machine's) goes once they are written.
@@ -416,7 +493,7 @@ export function startPersistence(kv: KV, o: PersistOptions = {}): Persistence {
     );
   };
   const scheduleList = () => {
-    if (listTimer !== null) return;
+    if (!writable || listTimer !== null) return;
     listTimer = clock.setTimeout(writeList, CONVS_DELAY_MS);
   };
   // Only the lists of the machines something changed on are written.
@@ -446,22 +523,34 @@ export function startPersistence(kv: KV, o: PersistOptions = {}): Persistence {
   ];
 
   const writeDraftLater = (k: DraftKey) => {
+    if (!writable) {
+      deferredDrafts.add(k);
+      return;
+    }
     clock.clearTimeout(draftTimers.get(k));
     draftTimers.set(
       k,
       clock.setTimeout(() => writeDraft(k), DRAFT_DELAY_MS),
     );
   };
+  if (writable) {
+    for (const key of deferredDrafts) writeDraftLater(key);
+    deferredDrafts.clear();
+  }
   const unDraftText = draftsStore.subscribeAll((changed) => {
     for (const k of changed) {
       if (!draftsLoaded) touchedDrafts.add(k);
       writeDraftLater(k);
     }
   });
+  const writeStash = (k: DraftKey) => {
+    const items = stashStore.get(k);
+    track(items ? kv.set('stash', k, items) : kv.del('stash', k));
+  };
   const unStash = stashStore.subscribeAll((changed) => {
     for (const k of changed) {
-      const items = stashStore.get(k);
-      track(items ? kv.set('stash', k, items) : kv.del('stash', k));
+      if (writable) writeStash(k);
+      else deferredStash.add(k);
     }
   });
   const unDraftBase = draftBaseStore.subscribeAll((changed) => changed.forEach(writeDraftLater));
@@ -470,7 +559,7 @@ export function startPersistence(kv: KV, o: PersistOptions = {}): Persistence {
     unDraftBase();
   };
   const scheduleFeeds = () => {
-    if (feedsTimer !== null) return;
+    if (!writable || feedsTimer !== null) return;
     feedsTimer = clock.setTimeout(() => track(writeFeeds()), FEEDS_DELAY_MS);
   };
   // A chat the person went to is written with the moment, so the next load knows it for the most recent one.
@@ -493,6 +582,7 @@ export function startPersistence(kv: KV, o: PersistOptions = {}): Persistence {
     ready,
     enableOutbox,
     async flushNow() {
+      if (!writable || stopped) return;
       for (const [k, t] of draftTimers) {
         clock.clearTimeout(t);
         writeDraft(k);
@@ -516,6 +606,7 @@ export function startPersistence(kv: KV, o: PersistOptions = {}): Persistence {
       while (pending.size > 0) await Promise.all([...pending]);
     },
     stop() {
+      if (stopped) return;
       stopped = true;
       unDrafts();
       unStash();
@@ -530,6 +621,7 @@ export function startPersistence(kv: KV, o: PersistOptions = {}): Persistence {
       for (const t of draftTimers.values()) clock.clearTimeout(t);
       if (feedsTimer !== null) clock.clearTimeout(feedsTimer);
       if (listTimer !== null) clock.clearTimeout(listTimer);
+      kv.close?.();
     },
   };
 }
@@ -539,22 +631,25 @@ export function startPersistence(kv: KV, o: PersistOptions = {}): Persistence {
  * written back as if it were fresh). Every machine's, not only the active one's: a machine that is off next time still
  * draws its chats at once.
  */
-function exportLists(): CachedList[] {
-  const out: CachedList[] = [];
-  for (const machine of convsLoadedStore.keys()) {
-    const conversations = [...conversationsStore.values()]
-      .filter((c) => c.machineId === machine)
-      .sort(byActivity)
-      .slice(0, STORED_LIST);
-    const projects = [...projectsStore.values()].filter((p) => p.machineId === machine);
-    out.push({
-      machineId: machine,
-      conversations,
-      projects,
-      defaultCwd: defaultCwdStore.get(machine) ?? null,
+function exportLists(dirty: ReadonlySet<MachineId>): CachedList[] {
+  const lists = new Map<MachineId, CachedList>();
+  for (const machineId of dirty) {
+    if (!convsLoadedStore.has(machineId)) continue;
+    lists.set(machineId, {
+      machineId,
+      conversations: [],
+      projects: [],
+      defaultCwd: defaultCwdStore.get(machineId) ?? null,
     });
   }
-  return out;
+  if (!lists.size) return [];
+  for (const c of conversationsStore.values()) lists.get(c.machineId)?.conversations.push(c);
+  for (const p of projectsStore.values()) lists.get(p.machineId)?.projects.push(p);
+  for (const { conversations } of lists.values()) {
+    conversations.sort(byActivity);
+    if (conversations.length > STORED_LIST) conversations.length = STORED_LIST;
+  }
+  return [...lists.values()];
 }
 
 /** Puts the kept list where the machine's snapshot will, marked as the cache's until that snapshot replaces it. */

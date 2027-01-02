@@ -284,22 +284,9 @@ const ChatView = ({
   // machine is offline the strip over the field says why nothing comes, the bar does not run for ever.
   const catchingUp = feed?.source === 'cached' && !feed.error && connection?.k !== 'offline' && !offline;
 
+  // Expanded turns also load automatically on reconnect. Keep failures in their own row.
   const onLoadSteps = useCallback(
-    (turnId: string) => {
-      const attempt = (): Promise<boolean> =>
-        loadEntries(machine, conv, turnId).then((res) => {
-          // A rewind or an account switch retired this turn while the page was in flight.
-          if (!('ok' in res) && res.r === 'refused' && res.code === 'conflict') return false;
-          if (!('ok' in res))
-            toast(t('next.feed.stepsFailed'), {
-              tone: 'error',
-              description: pageText(res),
-              action: { label: t('next.pending.retry'), onClick: () => void attempt() },
-            });
-          return 'ok' in res;
-        });
-      return attempt();
-    },
+    async (turnId: string) => 'ok' in (await loadEntries(machine, conv, turnId)),
     [machine, conv],
   );
 
@@ -534,6 +521,7 @@ const ChatView = ({
                               <LiftedMade.Provider value={lifted}>
                                 <WorkflowRuns value={workflowRuns}>
                                   <Feed
+                                    key={machine}
                                     items={items}
                                     lead={feedLead}
                                     placeKey={conv}
@@ -577,6 +565,7 @@ const ChatView = ({
                                         clock={machineClock}
                                         controls={machineView?.features.includes('auto-continue') ?? false}
                                         onDecide={(action) => settled(decideLimit(machine, conv, action))}
+                                        onChooseTarget={handoff.handoff ? () => requestContinue(conv) : null}
                                       />
                                     }
                                     terminalFailure={
@@ -700,6 +689,7 @@ const ChatView = ({
                                             machine={machine}
                                             extra={dockExtra}
                                             handoff={handoff.handoff}
+                                            moving={move.line}
                                           />
                                         </>
                                       )

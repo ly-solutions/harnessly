@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { loadVoiceState, onVoiceState, type IVoiceState } from '@/next/features/voice-live/api';
 import { setWakeListening, useVoiceOn } from '@/next/features/voice-live/field';
-import { chime, dropModel, listenForWake } from '@/next/features/voice-live/wake';
+import { chime, dropModel, listenForWake, type IWakeSpeech } from '@/next/features/voice-live/wake';
 import { t } from '@/next/i18n';
 import type { MachineId } from '@/next/protocol/v2';
 import { toast } from '@/next/ui/toast';
@@ -12,11 +12,14 @@ import { toast } from '@/next/ui/toast';
 interface IWakeWordProps {
   machine: MachineId;
   /** Starts the voice: in the chat on screen, else over the screen for the last chat. */
-  onWake: () => void;
+  onWake: (speech?: IWakeSpeech) => void;
+  consent?: string;
+  dictation?: boolean;
 }
 
-const WakeWord = ({ machine, onWake }: IWakeWordProps) => {
-  const [on, setOn] = useState(false);
+const WakeWord = ({ machine, onWake, consent, dictation }: IWakeWordProps) => {
+  const [authorized, setAuthorized] = useState<MachineId | null>(null);
+  const on = authorized === machine;
   const voiceOn = useVoiceOn();
   const woke = useRef(false);
   const wakeRef = useRef(onWake);
@@ -26,7 +29,8 @@ const WakeWord = ({ machine, onWake }: IWakeWordProps) => {
 
   useEffect(() => {
     let live = true;
-    const take = (st: IVoiceState) => live && setOn(Boolean(st.ready && st.wake?.on));
+    const take = (st: IVoiceState) =>
+      live && setAuthorized((dictation || st.ready) && st.wake?.on ? machine : null);
     void loadVoiceState(machine)
       .then(take)
       .catch(() => undefined);
@@ -34,8 +38,9 @@ const WakeWord = ({ machine, onWake }: IWakeWordProps) => {
     return () => {
       live = false;
       stop();
+      dropModel();
     };
-  }, [machine]);
+  }, [machine, dictation]);
 
   useEffect(() => {
     if (!on) dropModel();
@@ -50,31 +55,38 @@ const WakeWord = ({ machine, onWake }: IWakeWordProps) => {
 
   useEffect(() => {
     if (!on || voiceOn) return;
-    let stop: (() => void) | null = null;
+    const controller = new AbortController();
     let live = true;
-    listenForWake(machine, () => {
-      woke.current = true;
-      chime('start');
-      wakeRef.current();
-    }).then(
-      (s) => {
-        if (live) {
-          stop = s;
-          setWakeListening(true);
-        } else s();
+    const failed = (e: unknown) => {
+      if (!live || controller.signal.aborted) return;
+      setWakeListening(false);
+      const mic = e instanceof DOMException && (e.name === 'NotAllowedError' || e.name === 'NotFoundError');
+      toast(t(mic ? 'next.chatgpt.voice.wakeMic' : 'next.chatgpt.voice.wakeModel'), { tone: 'warning' });
+    };
+    listenForWake(
+      machine,
+      (speech) => {
+        if (!live) {
+          speech?.samples.fill(0);
+          return;
+        }
+        woke.current = true;
+        chime('start');
+        wakeRef.current(speech);
       },
-      (e: unknown) => {
-        if (!live) return;
-        const mic = e instanceof DOMException && (e.name === 'NotAllowedError' || e.name === 'NotFoundError');
-        toast(t(mic ? 'next.chatgpt.voice.wakeMic' : 'next.chatgpt.voice.wakeModel'), { tone: 'warning' });
-      },
-    );
+      controller.signal,
+      failed,
+      consent,
+    ).then((s) => {
+      if (live) setWakeListening(true);
+      else s();
+    }, failed);
     return () => {
       live = false;
-      stop?.();
+      controller.abort();
       setWakeListening(false);
     };
-  }, [on, voiceOn, machine]);
+  }, [on, voiceOn, machine, consent]);
 
   return null;
 };

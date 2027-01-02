@@ -202,6 +202,11 @@
   gap: var(--hx-space-3);
   min-height: 0;
 }
+/* The ways to carry the context are more than a phone's width: they go on in a second row. */
+.hx-hsheet .hx-segmented {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
 .hx-hsheet__hint {
   margin: 0;
   color: var(--hx-fg-3);

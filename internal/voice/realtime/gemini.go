@@ -60,6 +60,7 @@ func geminiError(status int, err error) *Error {
 
 type geminiMessage struct {
 	SetupComplete *struct{}
+	GoAway        *struct{}
 	Error         *struct {
 		Code    int
 		Message string
@@ -96,6 +97,13 @@ func readGemini(ctx context.Context, conn *websocket.Conn) (geminiMessage, *Erro
 	}
 	if err := json.Unmarshal(raw, &m); err != nil {
 		return m, geminiError(0, nil)
+	}
+	if m.GoAway != nil {
+		// gemini-live-1 rejects transparent resumption. A previous handle can
+		// predate speech or a handoff, so never reconnect or replay on drain.
+		// https://aistudio.google.com/docs/live-api/session-management
+		return geminiMessage{}, &Error{Code: CodeGeminiGoAway, Status: http.StatusServiceUnavailable,
+			Detail: "Gemini Live завершает соединение. Звонок остановлен. Проверьте результат последней команды перед повтором."}
 	}
 	if m.Error != nil {
 		return m, geminiError(m.Error.Code, errors.New(m.Error.Message))
@@ -157,7 +165,12 @@ func (s *Service) startGemini(ctx context.Context, key, mode, model, conv string
 			m, failure := readGemini(c.ctx, conn)
 			if failure != nil {
 				if c.ctx.Err() == nil {
-					c.push(Event{Type: "error", Message: failure.Code})
+					event := Event{Type: "error", Message: failure.Code}
+					if failure.Code == CodeGeminiGoAway {
+						// Existing clients display unrecognized messages verbatim.
+						event.Code, event.Message = failure.Code, failure.Detail
+					}
+					c.push(event)
 				}
 				return
 			}

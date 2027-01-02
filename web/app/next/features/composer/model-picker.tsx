@@ -33,6 +33,7 @@ import {
   type IPickerAgent,
 } from '@/next/features/composer/agents';
 import { useProviderMedia, type ProviderMedia } from '@/next/features/composer/provider-media';
+import CarryCards, { type ICarryOption } from '@/next/features/composer/carry-cards';
 import { choiceKey } from '@/next/features/composer/multi-model';
 import {
   QUICK_MODELS_STORAGE_KEY,
@@ -48,6 +49,7 @@ import {
   type AgentModel,
   type MachineId,
   type Effort,
+  type ModelCarry,
   type PermissionMode,
 } from '@/next/protocol/v2';
 import Icon from '@/next/ui/icon';
@@ -297,7 +299,14 @@ export interface IModelPickerProps {
     chat: string;
     agents: readonly IPickerAgent[];
     disabled: boolean;
-    onConfirm: (target: IPickerAgent, model: string, effort: Effort | null) => Promise<void>;
+    /** The machine takes how the conversation goes over to the new agent. */
+    carries?: boolean;
+    onConfirm: (
+      target: IPickerAgent,
+      model: string,
+      effort: Effort | null,
+      carry?: ModelCarry,
+    ) => Promise<void>;
   };
   handoff?: {
     agents: readonly IPickerAgent[];
@@ -312,6 +321,8 @@ export interface IModelPickerProps {
   accounts?: IPickerAccounts | null;
   extra?: IPickerExtra | null;
   limits?: LimitsView | null;
+  /** The chat's agent was refused by its limit: said by the chat itself, where the limits are not known or lag. */
+  spent?: boolean;
   /** Full per-machine limits map so every provider row in the Models list shows its own ring chip. */
   allLimits?: MachineLimits | null;
   onConnectProvider?: (id: ConnectProviderId) => void;
@@ -326,6 +337,18 @@ export interface IPickerExtra {
 }
 
 const EXTRA_KEY = '~chat';
+
+/** The ways that need nothing of the agent the chat leaves, so they work in this chat and in a new one. */
+const HERE_CARRIES = ['history', 'link'] as const satisfies readonly ModelCarry[];
+const CARRY_TEXT = {
+  history: { title: 'next.picker.switchHistoryTitle', desc: 'next.picker.switchHistoryDesc' },
+  link: { title: 'next.picker.switchLinkTitle', desc: 'next.picker.switchLinkDesc' },
+} as const;
+const carryOption = (id: ModelCarry): ICarryOption<ModelCarry> => ({
+  id,
+  title: t(CARRY_TEXT[id].title),
+  desc: t(CARRY_TEXT[id].desc),
+});
 
 const stopsOf = (model: AgentModel | null): Effort[] =>
   model ? EFFORTS.filter((effort) => model.efforts.includes(effort)) : [];
@@ -592,6 +615,7 @@ const ModelPicker = ({
   accounts = null,
   extra = null,
   limits = null,
+  spent = false,
   allLimits = null,
   onConnectProvider,
 }: IModelPickerProps) => {
@@ -641,7 +665,8 @@ const ModelPicker = ({
     here: boolean;
     effort: Effort | null;
   } | null>(null);
-  const [carryMode, setCarryMode] = useState<TQuickHandoffMode>('note');
+  // What the person chose; null until they do: the default follows the limit, which can run out while this is open.
+  const [carryMode, setCarryMode] = useState<TQuickHandoffMode | null>(null);
   const [switchBusy, setSwitchBusy] = useState(false);
   const [switchErr, setSwitchErr] = useState<string | null>(null);
   const dragRef = useRef<{ key: string; y0: number; from: number; n: number; h: number } | null>(null);
@@ -857,7 +882,7 @@ const ModelPicker = ({
           here,
           effort: withModel(value, target, next).effort,
         });
-        setCarryMode(limitOut ? 'history' : 'note');
+        setCarryMode(null);
         setSwitchErr(null);
         navigate(VIEW.switch);
         return;
@@ -885,7 +910,12 @@ const ModelPicker = ({
     setSwitchBusy(true);
     setSwitchErr(null);
     try {
-      await inPlace.onConfirm(pendingSwitch.target, pendingSwitch.model.id, pendingSwitch.effort);
+      await inPlace.onConfirm(
+        pendingSwitch.target,
+        pendingSwitch.model.id,
+        pendingSwitch.effort,
+        inPlace.carries ? hereMode : undefined,
+      );
       close();
     } catch (failure) {
       setSwitchErr(failure instanceof Error ? failure.message : t('next.picker.failed'));
@@ -896,11 +926,10 @@ const ModelPicker = ({
 
   const confirmSwitch = async () => {
     if (!pendingSwitch || pendingSwitch.here || !handoff?.onQuickHandoff || switchBusy) return;
-    const mode: TQuickHandoffMode = carryMode === 'note' && limitOut ? 'history' : carryMode;
     setSwitchBusy(true);
     setSwitchErr(null);
     try {
-      await handoff.onQuickHandoff(pendingSwitch.target, pendingSwitch.model, mode);
+      await handoff.onQuickHandoff(pendingSwitch.target, pendingSwitch.model, newChatMode);
       close();
     } catch (failure) {
       setSwitchErr(failure instanceof Error ? failure.message : t('next.newChat.failed'));
@@ -928,11 +957,28 @@ const ModelPicker = ({
   const nowSec = useNow() / 1000;
   const limitWindows = limits?.state === 'ready' ? windowsOf(limits.limits, nowSec) : [];
   const hasLimits = limitWindows.length > 0;
-  const limitOut = limitWindows.some((w) => leftOf(w.window) <= 0);
+  const limitOut = spent || limitWindows.some((w) => leftOf(w.window) <= 0);
   const limitResetStr = (() => {
     const outWin = limitWindows.find((w) => leftOf(w.window) <= 0);
     return outWin && !outWin.window.resetUnknown ? formatReset(outWin.window.resetsAt, nowSec) : '';
   })();
+  // An agent out of its limit writes no summary, and the next one reads the chat itself; nothing else is lost by default.
+  const carry = carryMode === 'note' && limitOut ? null : carryMode;
+  const newChatMode: TQuickHandoffMode = carry ?? (limitOut ? 'link' : 'note');
+  const hereMode: ModelCarry =
+    carry === 'link' || carry === 'history' ? carry : limitOut ? 'link' : 'history';
+  const noteOut = limitResetStr
+    ? t('next.picker.switchNoteNoLimitReset', { agent: agent.short, reset: limitResetStr })
+    : t('next.picker.switchNoteNoLimit', { agent: agent.short });
+  const newChatCarries: ICarryOption<TQuickHandoffMode>[] = [
+    {
+      id: 'note',
+      title: t('next.picker.switchNoteTitle'),
+      desc: t('next.picker.switchNoteDesc', { model: name }),
+      why: limitOut ? noteOut : '',
+    },
+    ...HERE_CARRIES.map(carryOption),
+  ];
   const limitsTip = limitWindows.map((w) => `${windowName(w.kind)} ${leftOf(w.window)}%`).join(' · ');
   const limitWarn = limitWindows.some((w) => leftOf(w.window) <= 10);
   const activeAccount = accounts?.active ?? null;
@@ -2459,6 +2505,15 @@ const ModelPicker = ({
                         pendingSwitch.effort && ' · ' + effortLabel(pendingSwitch.effort)
                       )}
                     </div>
+                    {inPlace?.carries && (
+                      <CarryCards
+                        label={t('next.picker.carryHereLabel')}
+                        options={HERE_CARRIES.map(carryOption)}
+                        value={hereMode}
+                        onChange={setCarryMode}
+                        disabled={switchBusy}
+                      />
+                    )}
                     {(!inPlace || inPlace.disabled || !offersHere(pendingSwitch.target)) && (
                       <div role="alert" className="hx-pk__swerr">
                         {t('next.picker.switchUnavailable')}
@@ -2517,82 +2572,13 @@ const ModelPicker = ({
                             model: pendingSwitch.model.label,
                           })}
                     </div>
-                    <div className="hx-pk__lbl" style={{ margin: '10px 8px 6px' }}>
-                      {t('next.picker.switchCarryLabel')}
-                    </div>
-                    <div
-                      className="hx-pk__cards"
-                      role="radiogroup"
-                      aria-label={t('next.picker.switchCarryLabel')}
-                    >
-                      {(
-                        [
-                          {
-                            id: 'note' as const,
-                            title: t('next.picker.switchNoteTitle'),
-                            meta: '',
-                            desc: t('next.picker.switchNoteDesc', { model: name }),
-                            ok: !limitOut,
-                            why: limitOut
-                              ? limitResetStr
-                                ? t('next.picker.switchNoteNoLimitReset', {
-                                    agent: agent.short,
-                                    reset: limitResetStr,
-                                  })
-                                : t('next.picker.switchNoteNoLimit', { agent: agent.short })
-                              : '',
-                          },
-                          {
-                            id: 'history' as const,
-                            title: t('next.picker.switchHistoryTitle'),
-                            meta: '',
-                            desc: t('next.picker.switchHistoryDesc'),
-                            ok: true,
-                            why: '',
-                          },
-                          {
-                            id: 'link' as const,
-                            title: t('next.picker.switchLinkTitle'),
-                            meta: t('next.picker.switchLinkMeta'),
-                            desc: t('next.picker.switchLinkDesc'),
-                            ok: true,
-                            why: '',
-                          },
-                        ] as const
-                      ).map((item, idx) => {
-                        const effective = carryMode === 'note' && limitOut ? 'history' : carryMode;
-                        const on = effective === item.id && item.ok;
-                        return (
-                          <button
-                            key={item.id}
-                            type="button"
-                            role="radio"
-                            className={`hx-pk__card${on ? ' is-on' : ''}`}
-                            style={{ animationDelay: `${idx * 40}ms` }}
-                            aria-checked={on}
-                            disabled={!item.ok || switchBusy}
-                            onClick={() => setCarryMode(item.id)}
-                          >
-                            <span className="hx-pk__radio" aria-hidden="true" />
-                            <span className="hx-pk__card-m">
-                              <span className="hx-pk__card-t">
-                                <span>{item.title}</span>
-                                {item.meta && <span className="hx-pk__card-meta">{item.meta}</span>}
-                              </span>
-                              <span className="hx-pk__card-d" style={{ display: 'block' }}>
-                                {item.desc}
-                              </span>
-                              {item.why && (
-                                <span className="hx-pk__card-why">
-                                  <Icon name="triangle-alert" size="sm" />
-                                  <span>{item.why}</span>
-                                </span>
-                              )}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
+                    <CarryCards
+                      label={t('next.picker.switchCarryLabel')}
+                      options={newChatCarries}
+                      value={newChatMode}
+                      onChange={setCarryMode}
+                      disabled={switchBusy}
+                    />
                   </>
                 )}
                 {switchErr && (

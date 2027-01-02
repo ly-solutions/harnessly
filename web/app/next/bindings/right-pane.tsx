@@ -761,6 +761,26 @@ const PaneBody = (props: IPaneBodyProps) => {
   // A kept Legacy tab in front waits for Legacy's pane to come, rather than the tools showing for a moment.
   const launcher = !legacyTab && !tab && !onPinned && !onLayout && !(isLegacyTab(active) && !legacy.on);
   const shows = onLayout ? 'layout' : launcher ? 'tools' : 'other';
+  // Any non-browser tab (the tool launcher, files, terminal, designly, apps, legacy) replaces
+  // the out-of-DOM native browser view. Hide only this conversation's surface, without closing its tab.
+  const showingDesktopBrowser = tab?.kind === 'agent-browser';
+  useEffect(() => {
+    if (showingDesktopBrowser || !desktopBrowser) return;
+    let gone = false;
+    void nativeShell()
+      .then((native) => {
+        if (gone || !native?.has('browser.pane.bounds')) return;
+        return native.call('browser.pane.bounds', {
+          tab: conv.id,
+          visible: false,
+          bounds: { x: 0, y: 0, width: 0, height: 0 },
+        });
+      })
+      .catch(() => undefined);
+    return () => {
+      gone = true;
+    };
+  }, [showingDesktopBrowser, desktopBrowser, conv.id]);
   const offered = layout !== null;
   useEffect(() => {
     if (offered) setPaneShows(conv.id, shows);
@@ -990,6 +1010,8 @@ const PaneBody = (props: IPaneBodyProps) => {
       void nativeShell()
         .then(async (native) => {
           if (native?.has('browser.pane.close')) await native.call('browser.pane.close', { tab: conv.id });
+          const mod = await import('@/next/features/pane/desktop-browser-view').catch(() => null);
+          mod?.forgetDesktopBrowserPage(conv.id);
           removeTab(id);
         })
         .catch((failure) => {
@@ -1381,7 +1403,7 @@ export const useRightPane = (
   const placeOf = (target: string) => objectPlaceOf(target, apps.list?.apps, window.location.origin);
   // The chat's pane is read as the chat is: the first frame of another chat already draws its own pane.
   const paneKey = paneKeyOf(convId, view);
-  const state = useShownChatPane(paneKey);
+  const state = useShownChatPane(paneKey, machineId);
   // The key already isolates each design from its chat. Read visibility and size alongside its tabs,
   // so switching views neither resets an open design pane nor carries a maximised pane into another chat.
   const { open, maxed } = state;
@@ -1408,22 +1430,26 @@ export const useRightPane = (
           const existing = pane.tabs.find((tab) => tab.kind === 'agent-browser');
           if (existing) {
             // The agent of this chat works in its local browser only where the person sees it: the pane opens on it.
-            if (pane.open && pane.active === existing.id) return pane;
+            if (pane.open && pane.active === existing.id && pane.view[BROWSER_LOCATION_VIEW] !== 'machine')
+              return pane;
             return {
               ...pane,
               open: true,
               active: existing.id,
               unread: pane.unread.filter((tab) => tab !== existing.id),
+              view:
+                pane.view[BROWSER_LOCATION_VIEW] === 'machine'
+                  ? { ...pane.view, [BROWSER_LOCATION_VIEW]: 'mac' }
+                  : pane.view,
             };
           }
           const id = 'agent-browser';
-          const busy = pane.open && pane.active !== '' && pane.active !== TOOLS_TAB;
           return {
             ...pane,
             open: true,
-            active: busy ? pane.active : id,
+            active: id,
             tabs: [...pane.tabs, { id, kind: 'agent-browser' }],
-            unread: busy ? [...pane.unread, id] : pane.unread,
+            unread: pane.unread.filter((tab) => tab !== id),
             view: { ...pane.view, [BROWSER_LOCATION_VIEW]: 'mac' },
           };
         });
@@ -1449,6 +1475,40 @@ export const useRightPane = (
     setPaneOpen(open);
     return () => setPaneOpen(false);
   }, [open]);
+  // Ensure the out-of-DOM native browser view hides immediately whenever the pane closes or switches chat,
+  // even if DesktopBrowserView was still lazy-loading or held under an Activity boundary.
+  useEffect(() => {
+    if (!convId || open) return;
+    let gone = false;
+    void nativeShell()
+      .then((native) => {
+        if (gone || !native?.has('browser.pane.bounds')) return;
+        return native.call('browser.pane.bounds', {
+          tab: convId,
+          visible: false,
+          bounds: { x: 0, y: 0, width: 0, height: 0 },
+        });
+      })
+      .catch(() => undefined);
+    return () => {
+      gone = true;
+    };
+  }, [convId, open]);
+  useEffect(() => {
+    if (!convId) return;
+    return () => {
+      void nativeShell()
+        .then((native) => {
+          if (!native?.has('browser.pane.bounds')) return;
+          return native.call('browser.pane.bounds', {
+            tab: convId,
+            visible: false,
+            bounds: { x: 0, y: 0, width: 0, height: 0 },
+          });
+        })
+        .catch(() => undefined);
+    };
+  }, [convId]);
   // Another chat: the side chat's window was the other chat's.
   if (floatConv !== convId) {
     setFloatConv(convId);

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"strings"
-	"sync"
 
 	"github.com/ly-solutions/harnessly/internal/transcriptindex/tally"
 )
@@ -128,7 +127,7 @@ type Queue struct {
 	sub *Sub
 	max int
 
-	mu   sync.Mutex
+	// The subscription file lock protects the bytes and their cursor together.
 	buf  []byte
 	from int64
 }
@@ -145,8 +144,6 @@ func (ix *Index) Queue(path, name string, max int) *Queue {
 
 // Lines keeps a copy of the batch for the reader, or nothing at all when it does not fit.
 func (q *Queue) Lines(b *Batch) bool {
-	q.mu.Lock()
-	defer q.mu.Unlock()
 	data := b.Bytes()
 	if len(q.buf)+len(data) > q.max {
 		q.buf = nil
@@ -161,23 +158,30 @@ func (q *Queue) Lines(b *Batch) bool {
 
 // Seat says the reader has read the file up to offset itself.
 func (q *Queue) Seat(offset int64) {
-	q.sub.Seat(offset, 0)
-	q.mu.Lock()
-	if len(q.buf) > 0 && q.from != offset {
-		q.buf = nil // lines of the place before
+	s := q.sub
+	s.f.mu.Lock()
+	defer s.f.mu.Unlock()
+	if s.closed {
+		return
 	}
-	q.mu.Unlock()
+	if len(q.buf) > 0 && q.from == offset && s.seated && !s.lost && s.next == offset+int64(len(q.buf)) {
+		// A sibling already fetched exactly the bytes the reader still
+		// needs. Rewinding s.next would append that range a second time.
+		return
+	}
+	q.buf = nil
+	s.seatLocked(offset, 0)
 }
 
 // Take looks at the file and gives the reader the whole lines it gained since the reader's place: data starts at
 // byte from of the file and is the reader's to keep. partial says a line is still being written after them. Anything
 // but Fresh gives no lines: the reader reads from its own place and seats again.
 func (q *Queue) Take() (data []byte, from int64, partial bool, st State) {
-	st, partial = q.sub.Sync(true)
-	q.mu.Lock()
+	q.sub.f.mu.Lock()
+	defer q.sub.f.mu.Unlock()
+	st, partial = q.sub.syncLocked(true)
 	data, from = q.buf, q.from
 	q.buf = nil
-	q.mu.Unlock()
 	if st != Fresh {
 		return nil, 0, false, st
 	}
@@ -187,7 +191,7 @@ func (q *Queue) Take() (data []byte, from int64, partial bool, st State) {
 // Close ends the queue's subscription and drops what it holds.
 func (q *Queue) Close() {
 	q.sub.Close()
-	q.mu.Lock()
+	q.sub.f.mu.Lock()
 	q.buf = nil
-	q.mu.Unlock()
+	q.sub.f.mu.Unlock()
 }

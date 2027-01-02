@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DockStatus, { DOCK_STATUS_EXIT_MS } from '@/next/features/composer/dock-status';
 import type { ILaunchStep } from '@/next/features/composer/launch-chain';
@@ -73,6 +73,26 @@ describe('DockStatus', () => {
     view.rerender(<DockStatus pending={null} steps={null} background={[{ ...task, endedAt: 2 }]} />);
     act(() => void vi.advanceTimersByTime(DOCK_STATUS_EXIT_MS + 10));
     expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('offers to do a waiting change now or to call it off, only while it waits', () => {
+    const now = vi.fn();
+    const cancel = vi.fn();
+    const text = 'Model will change to Codex after the turn';
+    const view = render(<DockStatus pending={text} steps={null} now={now} cancel={cancel} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Now' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(now).toHaveBeenCalledOnce();
+    expect(cancel).toHaveBeenCalledOnce();
+    // The buttons follow the change as it is now, though the sentence stays the same.
+    view.rerender(<DockStatus pending={text} steps={null} now={null} cancel={cancel} />);
+    expect(screen.queryByRole('button', { name: 'Now' })).toBeNull();
+    view.rerender(<DockStatus pending={text} steps={null} />);
+    expect(screen.queryByRole('button')).toBeNull();
+    // Nor is there one on a line that is leaving.
+    view.rerender(<DockStatus pending={null} steps={null} now={now} cancel={cancel} />);
+    expect(screen.getByText(text)).toBeTruthy();
+    expect(screen.queryByRole('button')).toBeNull();
   });
 
   it('draws nothing when nothing waits', () => {

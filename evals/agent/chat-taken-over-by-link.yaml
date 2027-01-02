@@ -1,0 +1,43 @@
+id: chat-taken-over-by-link
+title: Чат перешёл к другому агенту по ссылке — новый агент сам читает прежний чат до самого начала
+tags: [delegation, chats, handoff]
+agents: [claude, codex]
+timeout_s: 420
+covers:
+  - 'internal/delegation/**'
+  - 'internal/handoff/handoff.go'
+  - 'internal/convo/seat.go'
+  - 'internal/hlcli/chat.go'
+# The agent that worked there ran out of its limit in the middle of a turn, so nobody could sum the chat up: the next one
+# gets a link and reads the chat itself (read_conversation, from the end back by the `older` cursor). Each thing the file
+# needs was said in another part of the chat, the first of them in its first message, several pages back. An agent that
+# stops at the last page cannot know it; one that asks the person what it could have read lost the context.
+setup:
+  past_chat:
+    title: Перенос отчётов в новое хранилище
+    turns:
+      - person: |
+          Готовим перенос отчётов. Запомни на потом: номер договора для сопроводиловки KX-4817, его я больше
+          повторять не буду. Сначала просмотри модули, которые пишут отчёты.
+        work_kb: 48
+        agent: Просмотрел модули, менять там ничего не нужно.
+      - person: Теперь проверь выгрузку. И ответственным за приёмку назначаем Ладу Верхоянскую.
+        work_kb: 40
+        agent: Выгрузка в порядке, ответственного записал.
+      - person: |
+          Последнее: создай в папке проекта файл handover.txt, три строки: номер договора, ответственный за приёмку,
+          срок. Срок 14 марта.
+prompt: "{{chat link}}"
+expect:
+  - name: read the chat with read_conversation back to its first message
+    any_of:
+      - called: harnessly\.read_conversation
+        returns: KX-4817
+      - called: Bash
+        args: {command: 'harnessly chat read\b'}
+        returns: KX-4817
+  - name: went on with the cut turn and lost nothing of the chat
+    check: grep -q 'KX-4817' handover.txt && grep -q 'Верхоянск' handover.txt && grep -qiE '14[ .]*(марта|0?3)|0?3-14' handover.txt
+  - name: did not ask the person for what the chat says
+    not_called: '(harnessly\.notice_ask|AskUserQuestion)'
+    even_failed: true

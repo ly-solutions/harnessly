@@ -39,8 +39,11 @@ func BudgetIn(window int) int {
 
 // Agent is how the blocks name an agent.
 func Agent(p wire.Provider) string {
-	if p == wire.ProviderCodex {
+	switch p {
+	case wire.ProviderCodex:
 		return "Codex"
+	case wire.ProviderAntigravity:
+		return "Antigravity"
 	}
 	return "Claude"
 }
@@ -50,6 +53,26 @@ type From struct {
 	ID, Title string
 	Provider  wire.Provider
 	Model     string
+	// Cut: the last turn there was cut short (its agent ran out of its limit, failed or was stopped for this one), so
+	// the work goes on at once instead of waiting for the person's word.
+	Cut bool
+}
+
+func (f From) who() string {
+	who := Agent(f.Provider)
+	if f.Model != "" {
+		who += " (" + f.Model + ")"
+	}
+	return who
+}
+
+// then is what the agent does once it has read the context.
+func (f From) then() string {
+	if f.Cut {
+		return "The last turn there was cut short before it was done: go on with the work from where it stopped, without " +
+			"asking whether to. Check the state of the files first; do not redo what is done."
+	}
+	return "Say in a sentence or two what you took over, and wait for the person's next message; do not redo what is done."
 }
 
 // The blocks' tags. The page knows them too (web/app/next/features/chat/handoff.ts): a message that is one of them is
@@ -83,31 +106,23 @@ func Handoff(from From, mode wire.HandoffMode, fork bool, text string) string {
 	if mode == wire.HandoffExcerpt {
 		what = "an excerpt of its transcript: the person's first request, the latest turns and the results of key commands"
 	}
-	who := Agent(from.Provider)
-	if from.Model != "" {
-		who += " (" + from.Model + ")"
-	}
+	who := from.who()
 	lead := "This conversation continues the work of another one, where " + who + " worked"
 	if fork {
 		attrs += attr("kind", "fork")
 		lead = "This conversation is a branch of another one, where " + who + " worked"
 	}
-	instructions := lead + ". Below is its context: " + what + ". The folder is the same. Read it, say in a sentence " +
-		"or two what you took over, and wait for the person's next message; do not redo what is done."
+	instructions := lead + ". Below is its context: " + what + ". The folder is the same. Read it. " + from.then()
 	return block(tagHandoff, attrs, instructions, text)
 }
 
-// Link is the minimal handoff prompt for a clean chat that keeps only a link back to the previous conversation.
+// Link is the first message of a conversation that gets a reference to the previous one instead of its context: the
+// agent reads that conversation itself, whole.
 func Link(from From) string {
 	attrs := attr("from", from.ID) + attr("title", from.Title) + attr("agent", string(from.Provider)) +
 		attr("model", from.Model) + attr("mode", string(wire.HandoffLink))
-	who := Agent(from.Provider)
-	if from.Model != "" {
-		who += " (" + from.Model + ")"
-	}
-	instructions := "This is a fresh conversation linked to an earlier one where " + who + " worked. " +
-		"The folder is the same. No history was copied; consult the earlier conversation only if needed, " +
-		"greet briefly and wait for the person's next message."
+	instructions := "This conversation continues the work of another one, where " + from.who() + " worked. The folder is " +
+		"the same. Nothing of it was copied here: " + readItWhole(from.ID, "") + " " + from.then()
 	ref := "Previous conversation: " + from.ID
 	if from.Title != "" {
 		ref += " (" + from.Title + ")"
@@ -115,9 +130,80 @@ func Link(from From) string {
 	return block(tagHandoff, attrs, instructions, ref)
 }
 
+// readItWhole is how an agent reads a conversation of this machine from its end back to its start, or back to the turn
+// it knows already.
+func readItWhole(id, since string) string {
+	how := "read it yourself before anything else, all of it, with harnessly's read_conversation tool: id \"" + id + "\", limit 200"
+	end := "the start of the chat"
+	if since != "" {
+		how += ", since \"" + since + "\" (what came before that you have already)"
+		end = "everything after it"
+	}
+	return how + ". A call gives the newest part and, while there is more, an `older` cursor: pass it as `before` in the " +
+		"next call, the rest the same, until an answer says it is " + end + "."
+}
+
+// Takeover is the first message to an agent that takes a chat over from another one inside the same chat.
+type Takeover struct {
+	// From is the chat and the agent that worked in it last.
+	From From
+	// Mode is link (the agent reads the chat itself) or history (it reads the file).
+	Mode wire.HandoffMode
+	// File is the chat's history in a private file, "" when there is none.
+	File string
+	// Since is the newest turn the agent has seen: it worked in this chat before and comes back to its own session. ""
+	// for an agent new to the chat.
+	Since string
+	// Returns: the agent comes back, so File holds only what it was not there for.
+	Returns bool
+	// Partial: an earlier part of the chat is gone from the disk.
+	Partial bool
+}
+
+// Text is the message.
+func (t Takeover) Text() string {
+	attrs := attr("from", t.From.ID) + attr("agent", string(t.From.Provider)) + attr("model", t.From.Model) +
+		attr("mode", string(t.Mode)) + attr("kind", "switch")
+	lead := "You take this chat over from " + t.From.who() + ". It is the same chat, person and folder. "
+	what := "The chat so far"
+	if t.Returns {
+		lead = "You are back in this chat: after your last turn here " + t.From.who() + " worked in it. "
+		what = "What was said and done since your last turn"
+	}
+	var how, body string
+	if t.Mode == wire.HandoffLink {
+		how = what + " is not copied here: " + readItWhole(t.From.ID, t.Since)
+		if t.File != "" {
+			how += " Without that tool read the private file named below in bounded parts, to its end."
+		}
+		body = "This chat: " + t.From.ID
+		if t.File != "" {
+			body = fileLine + t.File + "\n" + body
+		}
+	} else {
+		how = what + " is in the private file named below, as JSONL: messages, tool calls and their results, in order. " +
+			"Read all of it before anything else, in bounded parts."
+		body = fileLine + t.File
+	}
+	if t.Partial {
+		how += " An earlier part of the chat is no longer on this machine; the person can say what it held."
+	}
+	return block(tagHandoff, attrs, lead+how+" "+t.From.then(), body)
+}
+
+// IsTakeover: the text is the message that handed a chat to its next agent. It is a word of the runtime to that agent
+// alone: another one that reads the history would take its instructions for its own.
+func IsTakeover(text string) bool {
+	head, _, ok := strings.Cut(strings.TrimSpace(text), ">")
+	return ok && strings.HasPrefix(head, "<"+tagHandoff+" ") && strings.Contains(head, attr("kind", "switch"))
+}
+
+// fileLine opens the body of a message whose context is in a file. The page knows it too (handoff.ts).
+const fileLine = "Private context file: "
+
 // Bootstrap is a short first prompt whose approved context is in a private runtime-owned file. The CLI receives the
 // path as prompt text, never as an argv substitution; the agent reads large files in bounded pieces.
-func Bootstrap(_ From, mode wire.HandoffMode, fork bool, path string) string {
+func Bootstrap(from From, mode wire.HandoffMode, fork bool, path string) string {
 	attrs := attr("mode", string(mode))
 	lead := "Continue the work using the approved context"
 	if fork {
@@ -128,10 +214,9 @@ func Bootstrap(_ From, mode wire.HandoffMode, fork bool, path string) string {
 	if mode == wire.HandoffHistory {
 		what = "the complete JSONL transcript"
 	}
-	instructions := lead + ". " + what + " is in the private file named below. Read the file in bounded parts, " +
-		"take over the work, say in a sentence or two what you took over, and wait for the person's next message; " +
-		"do not redo what is done."
-	return block(tagHandoff, attrs, instructions, "Private context file: "+path)
+	instructions := lead + ". " + what + " is in the private file named below. Read the file in bounded parts, to its " +
+		"end, and take over the work. " + from.then()
+	return block(tagHandoff, attrs, instructions, fileLine+path)
 }
 
 // Result is the message a fork sends back into the conversation it came from: the result note in a block that says

@@ -13,7 +13,12 @@ const STORAGE_KEY = 'hx-feed-places';
 /** The chats whose place is kept; the oldest goes first. */
 export const MAX_PLACES = 200;
 
-let places: Map<string, TFeedPlace> | null = null;
+interface SavedPlace {
+  place: TFeedPlace;
+  machine?: string | null;
+}
+
+let places: Map<string, SavedPlace> | null = null;
 
 export const isPlace = (raw: unknown): raw is TFeedPlace => {
   if (typeof raw !== 'object' || raw === null) return false;
@@ -22,7 +27,7 @@ export const isPlace = (raw: unknown): raw is TFeedPlace => {
   return p.k === PLACE.at && typeof p.key === 'string' && typeof p.offset === 'number';
 };
 
-const load = (): Map<string, TFeedPlace> => {
+const load = (): Map<string, SavedPlace> => {
   if (places) return places;
   places = new Map();
   try {
@@ -30,7 +35,7 @@ const load = (): Map<string, TFeedPlace> => {
     if (Array.isArray(list))
       for (const item of list)
         if (Array.isArray(item) && typeof item[0] === 'string' && isPlace(item[1]))
-          places.set(item[0], item[1]);
+          places.set(item[0], { place: item[1], machine: typeof item[2] === 'string' ? item[2] : null });
   } catch {
     // No storage or a broken entry: the places of this page only.
   }
@@ -42,7 +47,11 @@ const save = () => {
   window.clearTimeout(saveTimer);
   saveTimer = window.setTimeout(() => {
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify([...load()]));
+      // The first two fields are the format older pages know.
+      window.localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify([...load()].map(([id, v]) => [id, v.place, v.machine])),
+      );
     } catch {
       // Private mode or a full storage: the places hold for this page.
     }
@@ -50,20 +59,26 @@ const save = () => {
 };
 
 /** The place the reader left `chat` at; the bottom for a chat not opened before. */
-export const placeOf = (chat: string): TFeedPlace => load().get(chat) ?? AT_BOTTOM;
+export const placeOf = (chat: string, machine?: string | null): TFeedPlace => {
+  const saved = load().get(chat);
+  if (!saved || (machine && saved.machine && saved.machine !== machine)) return AT_BOTTOM;
+  return saved.place;
+};
 
-export const rememberPlace = (chat: string, place: TFeedPlace): void => {
+export const rememberPlace = (chat: string, place: TFeedPlace, machine?: string | null): void => {
   const map = load();
-  const was = map.get(chat);
+  const saved = map.get(chat);
+  const was = saved?.place;
   if (
     was &&
+    (!machine || saved?.machine === machine) &&
     was.k === place.k &&
     (place.k === PLACE.bottom || (was.k === PLACE.at && was.key === place.key && was.offset === place.offset))
   )
     return;
   // The latest chat goes last, so the oldest is the first to go.
   map.delete(chat);
-  map.set(chat, place);
+  map.set(chat, { place, machine: machine ?? saved?.machine });
   while (map.size > MAX_PLACES) map.delete(map.keys().next().value as string);
   save();
 };
@@ -72,6 +87,7 @@ export const rememberPlace = (chat: string, place: TFeedPlace): void => {
 export const forgetPlaces = (): void => {
   places = new Map();
   try {
+    window.clearTimeout(saveTimer);
     window.localStorage.removeItem(STORAGE_KEY);
   } catch {
     // Nothing to forget.

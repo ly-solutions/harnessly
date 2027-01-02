@@ -112,7 +112,7 @@ func TestHistoryIsNotGoneWhileItMayBeSomewhere(t *testing.T) {
 		if err := os.WriteFile(old, []byte("{}\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		r.poke(func(c *conv) { c.previous = []previousTranscript{{Provider: wire.ProviderCodex, Path: old, Size: 3}} })
+		r.poke(func(c *conv) { c.legs = []leg{{Provider: wire.ProviderCodex, Path: old, Size: 3}} })
 		if err := os.Remove(r.path); err != nil {
 			t.Fatal(err)
 		}

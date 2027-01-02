@@ -17,7 +17,7 @@ import (
 // loginEnvNames are the variables a CLI that signs in starts with: the person's own place, language and network route.
 // Nothing else of the runtime's environment (its tokens, the services' keys) goes to it.
 var loginEnvNames = []string{"USER", "LOGNAME", "LANG", "LC_ALL", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "HTTPS_PROXY", "https_proxy",
-	"HTTP_PROXY", "http_proxy", "NO_PROXY", "no_proxy", "ALL_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS", "CODEX_HOME", "CLAUDE_CONFIG_DIR"}
+	"HTTP_PROXY", "http_proxy", "NO_PROXY", "no_proxy", "ALL_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS", "CODEX_HOME", "CLAUDE_CONFIG_DIR", claudeTempEnv}
 
 // v2Logins builds the sign-in service over the machine's CLIs. path is the PATH the person's login shell builds.
 func v2Logins(home string, path func() string, changed func(wire.Provider)) *loginflow.Service {

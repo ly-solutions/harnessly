@@ -1206,9 +1206,19 @@ const DotView = ({ onOpenDrawer, machine = null, person }: IDotPageProps & { per
             </p>
           )}
           {!loading && !error && !visible.length && (
-            <p className="hx-dot__muted">
-              {tagFilter.length > 0 && baseVisible.length > 0 ? 'С этими тегами ничего нет' : 'Пока тихо'}
-            </p>
+            <div className="hx-dot__empty">
+              <MetisMark className="hx-dot__empty-mark" />
+              <p className="hx-dot__empty-title">
+                {tagFilter.length > 0 && baseVisible.length > 0 ? 'С этими тегами ничего нет' : 'Пока тихо'}
+              </p>
+              <p className="hx-dot__empty-sub">
+                {tagFilter.length > 0 && baseVisible.length > 0
+                  ? 'Сбросьте фильтр по тегам, чтобы увидеть все карточки.'
+                  : state?.paused
+                    ? 'Метис на паузе — новые события не разбираются.'
+                    : watching || 'Метис следит за каналами и принесёт только то, где нужно решение.'}
+              </p>
+            </div>
           )}
           {visible.map((m, n) => {
             const previous = visible[n - 1];
@@ -1321,6 +1331,8 @@ const DotView = ({ onOpenDrawer, machine = null, person }: IDotPageProps & { per
                   id={`dot-message-${m.id}`}
                   data-dot-read-id={m.id}
                   className={`hx-dot__row ${own ? 'hx-dot__row--own' : ''}`}
+                  data-importance={m.importance || undefined}
+                  data-area={m.area || undefined}
                   data-ctx={panel}
                   data-direct-reply={
                     (!own && previous?.role === 'user' && m.replyTo === previous.id) || undefined
@@ -1443,16 +1455,30 @@ const DotView = ({ onOpenDrawer, machine = null, person }: IDotPageProps & { per
                     data-closed={m.cardAction === 'closed' || undefined}
                     style={m.cardAction === 'closed' ? { opacity: 0.72 } : undefined}
                   >
-                    {!own && !continuation && !isDailyDigest && (
-                      <span className="hx-dot__author" data-swipe-header={groupHead || undefined}>
-                        <MetisMark className="hx-dot__author-mark" />
-                        {METIS_RU_NAME}
-                      </span>
-                    )}
-                    {!own && !isDailyDigest && m.area && (
-                      <span className="hx-dot__area" data-area={m.area}>
-                        {m.area === 'work' ? 'Работа' : 'Жизнь'}
-                      </span>
+                    {!own && !isDailyDigest && (!continuation || m.area || (m.importance ?? 0) >= 4) && (
+                      <div className="hx-dot__meta" data-swipe-header={groupHead || undefined}>
+                        {!continuation && (
+                          <span className="hx-dot__author">
+                            <MetisMark className="hx-dot__author-mark" />
+                            {METIS_RU_NAME}
+                          </span>
+                        )}
+                        {m.area && (
+                          <span className="hx-dot__area" data-area={m.area}>
+                            {m.area === 'work' ? 'Работа' : 'Жизнь'}
+                          </span>
+                        )}
+                        {(m.importance ?? 0) >= 5 && (
+                          <span className="hx-dot__imp" data-level="5">
+                            Срочно
+                          </span>
+                        )}
+                        {m.importance === 4 && (
+                          <span className="hx-dot__imp" data-level="4">
+                            Важно
+                          </span>
+                        )}
+                      </div>
                     )}
                     {quote && (
                       <a className="hx-dot__quote" href={`#dot-message-${quote.id}`}>

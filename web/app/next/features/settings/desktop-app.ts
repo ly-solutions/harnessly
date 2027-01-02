@@ -25,13 +25,23 @@ export interface IDesktopServer {
   proxy: IDesktopProxy | null;
 }
 
+const controlPermissions = ['accessibility', 'screen', 'input'] as const;
+type TControlPermission = (typeof controlPermissions)[number];
+
 export interface IDesktopComputer {
   /** This build carries the executor (Cua Driver). */
   available: boolean;
   enabled: boolean;
   running: boolean;
+  separate: boolean;
+  recovering: boolean;
+  missing: TControlPermission[];
   error: string | null;
 }
+
+// The helper reports numeric flags. An absent snapshot is still being checked.
+const missingPermissions = (v: unknown) =>
+  isRecord(v) ? controlPermissions.filter((key) => v[key] === 0 || v[key] === false) : [];
 
 const readComputer = (v: unknown): IDesktopComputer | null =>
   isRecord(v)
@@ -39,6 +49,9 @@ const readComputer = (v: unknown): IDesktopComputer | null =>
         available: v.available === true,
         enabled: v.enabled === true,
         running: v.running === true,
+        separate: v.separate === true,
+        recovering: v.recovering === true,
+        missing: missingPermissions(v.permissions),
         error: typeof v.error === 'string' && v.error ? v.error : null,
       }
     : null;
@@ -46,6 +59,7 @@ const readComputer = (v: unknown): IDesktopComputer | null =>
 export interface IDesktopState {
   mode: TSidebarMode;
   browser: TAgentBrowser;
+  controlOptions: boolean;
   /** Control of this computer by the agents (Cua Driver): null when the desktop does not say (an older one). */
   computer: IDesktopComputer | null;
   active: { server: string | null };
@@ -110,6 +124,7 @@ export const readDesktopState = (v: unknown): IDesktopState | null => {
   return {
     mode: v.mode === 'own' ? 'own' : 'shared',
     browser: v.browser === 'remote' ? 'remote' : 'local',
+    controlOptions: v.controlOptions === true,
     computer: readComputer(v.computer),
     active: { server: str(active.server) ?? null },
     servers: (Array.isArray(v.servers) ? v.servers : [])

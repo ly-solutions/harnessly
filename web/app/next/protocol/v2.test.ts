@@ -145,6 +145,9 @@ describe('v2 closed lists', () => {
     AgentAccountMethod: v2.AGENT_ACCOUNT_METHODS,
     DiskPartID: v2.DISK_PART_IDS,
     MachineProcKind: v2.MACHINE_PROC_KINDS,
+    ModelCarry: v2.MODEL_CARRIES,
+    TransferPhase: v2.TRANSFER_PHASES,
+    TransferWait: v2.TRANSFER_WAITS,
     MachineStopReason: v2.MACHINE_STOP_REASONS,
     TaskStatus: v2.TASK_STATUSES,
     TerminalStopBy: v2.TERMINAL_STOP_BYS,
@@ -584,7 +587,7 @@ describe('backend profiles', () => {
   });
   it('asks for the cap', () => {
     expect(v2.CAPS_QUERY).toBe(
-      'caps=delegation,workflows,profiles,msgstatus,links,appssync,machineinfo,antigravity,runsin,designkey,projectremoved,nextprompt,gatereasons,modelswitch,historygone',
+      'caps=delegation,workflows,profiles,msgstatus,links,appssync,machineinfo,antigravity,runsin,designkey,projectremoved,nextprompt,gatereasons,modelswitch,historygone,modeltransfer',
     );
   });
 });

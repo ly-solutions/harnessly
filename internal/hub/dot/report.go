@@ -35,6 +35,7 @@ type machineReport struct {
 	Outcome           string           `json:"outcome"`
 	Body              string           `json:"body"`
 	Error             string           `json:"error"`
+	ErrorHint         string           `json:"errorHint,omitempty"`
 	State             *string          `json:"state,omitempty"`
 	Artifacts         []map[string]any `json:"artifacts,omitempty"`
 	TelemetryProvider string           `json:"telemetryProvider,omitempty"`
@@ -88,6 +89,7 @@ func (s *Service) takeMachineReport(ctx context.Context, machineID string, e mac
 		}
 	}
 	rep := ReportOf(e.RunID, e.ResultToken, e.Summary, e.Outcome, e.Body, e.Error)
+	rep.ErrorHint = e.ErrorHint
 	rep.RoutineState, rep.RoutineArtifacts = e.State, e.Artifacts
 	applyReportArtifacts(&rep, e.Artifacts, s.d.Now())
 	_, err = s.HandleReport(ctx, rep)

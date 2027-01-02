@@ -11,6 +11,7 @@ import (
 
 	"github.com/ly-solutions/harnessly/internal/attach"
 	"github.com/ly-solutions/harnessly/internal/feed"
+	"github.com/ly-solutions/harnessly/internal/handoff"
 	"github.com/ly-solutions/harnessly/internal/msgindex"
 	"github.com/ly-solutions/harnessly/internal/peers"
 	"github.com/ly-solutions/harnessly/internal/wire"
@@ -38,6 +39,9 @@ func messageDoc(conv string, e wire.Entry) (msgindex.Doc, bool) {
 	var role, text string
 	switch e.T {
 	case wire.EntryUser:
+		if handoff.IsTakeover(e.Text) {
+			return msgindex.Doc{}, false // the runtime's word to the chat's next agent, no message of anybody's
+		}
 		// The block of places under the person's words (another chat's excerpt among them) is not what they wrote.
 		role, text = msgindex.RoleUser, peers.Plain(attach.Strip(e.Text))
 	case wire.EntrySay:
@@ -83,40 +87,49 @@ func (c *conv) indexUpdate(u feed.Update) {
 	c.indexSeen = size
 }
 
-// source opens the transcript of a conversation the way its actor does.
-func (d *Deps) source(rec wire.Conversation) feed.Source {
-	switch {
-	case d.Source != nil:
-		return d.Source(rec)
-	case rec.Provider == wire.ProviderCodex:
-		return &feed.CodexSource{Path: rec.TranscriptPath}
-	case rec.Provider == wire.ProviderAntigravity:
-		return &feed.AntigravitySource{Path: rec.TranscriptPath}
-	default:
-		return &feed.ClaudeSource{Path: rec.TranscriptPath}
-	}
+// indexed is a conversation as the scan reads it: its record, where the rest of its history is, how many bytes there
+// are of it by the feed's count, and when the agent last wrote.
+type indexed struct {
+	rec  wire.Conversation
+	past history
+	size int64
+	at   time.Time
 }
 
-// indexChat reads the transcript of a conversation whole and gives its messages to the index.
-func (r *Runtime) indexChat(rec wire.Conversation) {
-	st, err := os.Stat(rec.TranscriptPath)
-	if err != nil || !st.Mode().IsRegular() {
+// toIndex is what there is of a conversation to read; false for one with nothing on the disk.
+func toIndex(rec wire.Conversation, past history) (indexed, bool) {
+	in := indexed{rec: rec, past: past, size: past.bytes()}
+	if rec.TranscriptPath != "" {
+		st, err := os.Stat(rec.TranscriptPath)
+		if err != nil || !st.Mode().IsRegular() {
+			return in, false
+		}
+		in.size, in.at = past.at(st.Size()), st.ModTime()
+	}
+	return in, in.size > 0 || rec.TranscriptPath != ""
+}
+
+// indexChat reads a conversation whole and gives its messages to the index.
+func (r *Runtime) indexChat(rec wire.Conversation, past history) {
+	in, ok := toIndex(rec, past)
+	if !ok {
 		return
 	}
 	var fd *feed.Feed
-	if st.Size() <= indexWholeMax {
-		fd = feed.Everything(rec.ID, rec.Provider, r.d.source(rec), st.Size())
+	if in.size <= indexWholeMax {
+		fd = feed.Everything(rec.ID, rec.Provider, r.d.source(rec, past), in.size)
+		fd.LoadAll()
 	} else {
-		fd = feed.New(rec.ID, rec.Provider, r.d.source(rec))
+		fd = feed.New(rec.ID, rec.Provider, r.d.source(rec, past))
+		fd.Load()
 	}
-	fd.Load()
 	var docs []msgindex.Doc
 	fd.Messages(func(e wire.Entry) {
 		if d, ok := messageDoc(rec.ID, e); ok {
 			docs = append(docs, d)
 		}
 	})
-	r.d.Index.Replace(rec.ID, st.Size(), docs)
+	r.d.Index.Replace(rec.ID, in.size, docs)
 }
 
 // indexScan reads the transcripts the index has not seen at their present size, within the budget; it reports whether
@@ -124,37 +137,37 @@ func (r *Runtime) indexChat(rec wire.Conversation) {
 func (r *Runtime) indexScan() (complete bool) {
 	start := time.Now()
 	complete = true
-	var recs []wire.Conversation
+	var chats []*recView
 	for _, v := range r.views() {
 		switch {
 		case v.deleted:
 			r.d.Index.Remove(v.rec.ID)
-		case v.rec.TranscriptPath != "":
-			recs = append(recs, v.rec)
+		case v.past.spoken(v.rec):
+			chats = append(chats, v)
 		}
 	}
 	// The newest chats first: they are the ones searched for.
-	slices.SortFunc(recs, func(a, b wire.Conversation) int { return int(b.LastActivityAt - a.LastActivityAt) })
-	for _, rec := range recs {
+	slices.SortFunc(chats, func(a, b *recView) int { return int(b.rec.LastActivityAt - a.rec.LastActivityAt) })
+	for _, v := range chats {
 		select {
 		case <-r.stop:
 			return false
 		default:
 		}
-		st, err := os.Stat(rec.TranscriptPath)
-		if err != nil || !st.Mode().IsRegular() {
+		in, ok := toIndex(v.rec, v.past)
+		if !ok {
 			continue
 		}
-		if size, ok := r.d.Index.Size(rec.ID); ok && size == st.Size() {
+		if size, ok := r.d.Index.Size(v.rec.ID); ok && size == in.size {
 			continue
 		}
-		if r.d.Index.Read(rec.ID) && time.Since(st.ModTime()) < indexQuiet {
+		if r.d.Index.Read(v.rec.ID) && time.Since(in.at) < indexQuiet {
 			continue
 		}
 		if time.Since(start) > indexBudget {
 			return false
 		}
-		r.indexChat(rec)
+		r.indexChat(v.rec, v.past)
 		time.Sleep(indexPause)
 	}
 	return complete
@@ -162,7 +175,6 @@ func (r *Runtime) indexScan() (complete bool) {
 
 // indexer keeps the index up to date for as long as the runtime runs.
 func (r *Runtime) indexer() {
-	defer r.wg.Done()
 	wait := indexFirst
 	for {
 		select {
@@ -179,11 +191,11 @@ func (r *Runtime) indexer() {
 func (r *Runtime) Indexing() bool { return r.d.Index != nil && !r.indexed.Load() }
 
 // liveIDs are the conversations that are not deleted.
-func (r *Runtime) liveIDs() map[string]wire.Conversation {
-	out := map[string]wire.Conversation{}
+func (r *Runtime) liveIDs() map[string]*recView {
+	out := map[string]*recView{}
 	for _, v := range r.views() {
 		if !v.deleted {
-			out[v.rec.ID] = v.rec
+			out[v.rec.ID] = v
 		}
 	}
 	return out
@@ -243,15 +255,15 @@ func speaker(role string) string {
 // ChatDigest cuts a conversation to about budget characters: its title, the first request, and the latest messages
 // that fit, the last answer among them; the whole of it is written as Markdown to a file the agent may read.
 func (r *Runtime) ChatDigest(ctx context.Context, id string, budget int) (wire.ChatDigest, error) {
-	rec, ok := r.liveIDs()[id]
+	rec, past, ok := r.recordOf(id)
 	if !ok {
 		return wire.ChatDigest{}, ErrNotFound
 	}
 	if r.d.Index == nil || r.d.ExportDir == "" {
 		return wire.ChatDigest{}, fmt.Errorf("convo: no digest on this runtime")
 	}
-	if !r.d.Index.Read(id) && rec.TranscriptPath != "" {
-		r.indexChat(rec)
+	if !r.d.Index.Read(id) && past.spoken(rec) {
+		r.indexChat(rec, past)
 	}
 	if err := ctx.Err(); err != nil {
 		return wire.ChatDigest{}, err
@@ -274,15 +286,15 @@ const (
 // ChatGlance gives the newest message of each side of a conversation, cut short, and how many messages the index holds
 // for it. Unlike ChatDigest it writes nothing.
 func (r *Runtime) ChatGlance(ctx context.Context, id string) (wire.ChatGlance, error) {
-	rec, ok := r.liveIDs()[id]
+	rec, past, ok := r.recordOf(id)
 	if !ok {
 		return wire.ChatGlance{}, ErrNotFound
 	}
 	if r.d.Index == nil {
 		return wire.ChatGlance{}, fmt.Errorf("convo: no glance on this runtime")
 	}
-	if !r.d.Index.Read(id) && rec.TranscriptPath != "" {
-		r.indexChat(rec)
+	if !r.d.Index.Read(id) && past.spoken(rec) {
+		r.indexChat(rec, past)
 	}
 	if err := ctx.Err(); err != nil {
 		return wire.ChatGlance{}, err

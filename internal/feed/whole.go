@@ -12,7 +12,9 @@ type WholeTurn struct {
 // what a fork finds its cut in. The live feed of the conversation is not touched.
 func Whole(conv string, provider wire.Provider, src Source) []WholeTurn {
 	f := New(conv, provider, src)
-	f.loadFrom(src.Tail(1 << 30))
+	f.tail = 1 << 30
+	f.loadFrom(src.Tail(f.tail))
+	f.reach("") // a history of several transcripts gives them one by one
 	out := make([]WholeTurn, 0, len(f.b.turns))
 	for _, t := range f.b.turns {
 		es := make([]wire.Entry, 0, len(t.entries))

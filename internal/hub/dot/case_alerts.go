@@ -242,9 +242,12 @@ func (s *Service) routeAlert(ctx context.Context, run WorkerRun) (WorkerRun, boo
 		s.noted(s.SetCasePhase(ctx, run.UserID, caseID, PhaseResolved, line, "алерт закрылся", "hub", 0))
 		s.noted(s.setAttention(ctx, run.UserID, caseID, AttnClosed, line, 0, "hub", run.ID))
 	} else {
-		line = fmt.Sprintf("Повторилось в %s%s.", at.Format("15:04"), stillSuffix(a.State))
+		// Keep the status in its original case. Slicing off the first byte
+		// of the Cyrillic prefix produced invalid UTF-8 for the log.
+		when := fmt.Sprintf("в %s%s.", at.Format("15:04"), stillSuffix(a.State))
+		line = "Повторилось " + when
 		reason = "case_alert_repeat:" + caseID
-		s.noted(s.appendCaseLog(ctx, s.d.DB, run.UserID, caseID, CaseLogEntry{Actor: "hub", Kind: "repeat", Summary: strings.ToLower(line[:1]) + line[1:],
+		s.noted(s.appendCaseLog(ctx, s.d.DB, run.UserID, caseID, CaseLogEntry{Actor: "hub", Kind: "repeat", Summary: "повторилось " + when,
 			Ref: ev.eventID, RunID: run.ID}, nil))
 	}
 	if c, err := s.GetCase(ctx, run.UserID, caseID); err == nil {

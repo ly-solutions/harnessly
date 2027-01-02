@@ -39,16 +39,11 @@ const meterStyle = (ratio: number, index: number) =>
  * (ui/sheet.tsx) at the foot of the drawer: a tap outside or a swipe down closes it.
  */
 const MachineCard = ({ machine, others, switching, onPick, onManage, reveal = 0 }: IMachineCardProps) => {
-  const {
-    open: shown,
-    pinned,
-    setTrigger,
-    setFloating,
-    getFloating,
-    triggerProps,
-    floatingProps,
-    close,
-  } = useHoverIntent();
+  const { open, pinned, setTrigger, setFloating, getFloating, triggerProps, floatingProps, close } =
+    useHoverIntent();
+  // An unavailable machine already has a red dot. Show its details only on explicit activation.
+  const away = Boolean(machine?.issue);
+  const shown = away ? pinned : open;
   useFitInViewport(getFloating, shown);
   const phone = usePhone();
   useSheetDrag(getFloating, close, phone && shown);
@@ -72,6 +67,8 @@ const MachineCard = ({ machine, others, switching, onPick, onManage, reveal = 0 
         aria-label={label}
         aria-expanded={shown}
         {...triggerProps}
+        onPointerEnter={away ? undefined : triggerProps.onPointerEnter}
+        onFocus={away ? undefined : triggerProps.onFocus}
       >
         <Icon name="server" size="sm" />
         <span className="hx-machine__dot" />
@@ -117,7 +114,7 @@ const MachineCard = ({ machine, others, switching, onPick, onManage, reveal = 0 
             ))}
           </div>
         )}
-        {machine && machine.meters === null && health !== MACHINE_HEALTH.off && (
+        {machine && !away && machine.meters === null && health !== MACHINE_HEALTH.off && (
           <p className="hx-machine__wait">{t('next.machine.loadWaiting')}</p>
         )}
         {machine && machine.notes.length > 0 && (

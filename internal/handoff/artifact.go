@@ -18,8 +18,11 @@ import (
 )
 
 const (
-	artifactDraftTTL   = 24 * time.Hour
-	artifactClaimedTTL = 24 * time.Hour
+	artifactDraftTTL = 24 * time.Hour
+	// A claimed file stays while the agent may read it: not only in its first turn, but again after its context was
+	// compacted. The conversation lets go of it when it takes another one or is gone for good; this only bounds what is
+	// left behind.
+	artifactClaimedTTL = 30 * 24 * time.Hour
 	artifactBuffer     = 64 * 1024
 )
 
@@ -46,7 +49,7 @@ func (s *ArtifactStore) written() {
 }
 
 // NewArtifactStore opens the private handoff store below dataDir and removes expired material left by a previous
-// runtime. Claimed material is normally released when its first turn ends; its TTL bounds crash leftovers.
+// runtime.
 func NewArtifactStore(dataDir string) (*ArtifactStore, error) {
 	s := &ArtifactStore{root: filepath.Join(dataDir, "v2", "handoffs"), now: time.Now}
 	for _, dir := range []string{s.root, s.draftsDir(), s.claimedDir()} {
@@ -113,22 +116,26 @@ func nextArtifactID() (string, error) {
 	return hex.EncodeToString(raw[:]), nil
 }
 
-// Snapshot reads the transcript size observed at open time, converts every complete record to provider-neutral
-// semantic JSONL, and discards only an actively-written trailing record. It never loads the transcript as a whole.
+// Part is a stretch of a transcript of one agent: the bytes [From, To), To < 0 for the end of the file as it is now.
+type Part struct {
+	Path     string
+	From, To int64
+	Provider wire.Provider
+}
+
+// Snapshot is SnapshotParts of one whole transcript.
 func (s *ArtifactStore) Snapshot(sourceID, transcriptPath, targetID string) (wire.HandoffArtifact, error) {
+	return s.SnapshotParts(sourceID, []Part{{Path: transcriptPath, To: -1}}, targetID)
+}
+
+// SnapshotParts reads the stretches in order, each up to its size observed at open time, converts every complete record
+// to provider-neutral semantic JSONL, and discards only an actively-written trailing record. It never loads a
+// transcript as a whole. A conversation more than one agent worked in says at each stretch whose it is.
+func (s *ArtifactStore) SnapshotParts(sourceID string, parts []Part, targetID string) (wire.HandoffArtifact, error) {
 	if !wire.ValidConvID(sourceID) || !wire.ValidConvID(targetID) {
 		return wire.HandoffArtifact{}, errors.New("handoff: invalid conversation id")
 	}
 	if err := s.cleanupStale(); err != nil {
-		return wire.HandoffArtifact{}, err
-	}
-	source, err := os.Open(transcriptPath)
-	if err != nil {
-		return wire.HandoffArtifact{}, err
-	}
-	defer source.Close()
-	info, err := source.Stat()
-	if err != nil {
 		return wire.HandoffArtifact{}, err
 	}
 	id, err := nextArtifactID()
@@ -144,17 +151,17 @@ func (s *ArtifactStore) Snapshot(sourceID, transcriptPath, targetID string) (wir
 	if err != nil {
 		return wire.HandoffArtifact{}, err
 	}
-	keep, err := completeJSONLSize(source, info.Size())
-	written := int64(0)
+	out := &countWriter{w: file}
 	records := 0
-	if err == nil && keep == 0 {
-		err = ErrNoCompleteHistory
-	}
-	if err == nil {
-		records, written, err = canonicalHistory(file, io.LimitReader(source, keep))
-		if err == nil && records == 0 {
-			err = ErrNoCompleteHistory
+	for _, p := range parts {
+		n := 0
+		if n, err = writePart(out, p, len(parts) > 1); err != nil {
+			break
 		}
+		records += n
+	}
+	if err == nil && records == 0 {
+		err = ErrNoCompleteHistory
 	}
 	if closeErr := file.Close(); err == nil {
 		err = closeErr
@@ -169,10 +176,37 @@ func (s *ArtifactStore) Snapshot(sourceID, transcriptPath, targetID string) (wir
 		return wire.HandoffArtifact{}, err
 	}
 	s.written()
-	return wire.HandoffArtifact{ID: id, Bytes: written}, nil
+	return wire.HandoffArtifact{ID: id, Bytes: out.n}, nil
 }
 
-func completeJSONLSize(file *os.File, size int64) (int64, error) {
+func writePart(out io.Writer, p Part, named bool) (int, error) {
+	source, err := os.Open(p.Path)
+	if err != nil {
+		return 0, err
+	}
+	defer source.Close()
+	info, err := source.Stat()
+	if err != nil {
+		return 0, err
+	}
+	end := info.Size()
+	if p.To >= 0 {
+		end = min(end, p.To)
+	}
+	end, err = WholeLines(source, end)
+	if err != nil || end <= p.From {
+		return 0, err
+	}
+	if named && p.Provider != "" {
+		if err := writeRecord(out, map[string]any{"kind": "agent", "name": Agent(p.Provider)}); err != nil {
+			return 0, err
+		}
+	}
+	return canonicalHistory(out, io.NewSectionReader(source, p.From, end-p.From))
+}
+
+// WholeLines is how many of the first size bytes of a file are whole lines.
+func WholeLines(file io.ReaderAt, size int64) (int64, error) {
 	buf := make([]byte, artifactBuffer)
 	for end := size; end > 0; {
 		start := max(int64(0), end-int64(len(buf)))
@@ -185,9 +219,6 @@ func completeJSONLSize(file *os.File, size int64) (int64, error) {
 			return 0, io.ErrUnexpectedEOF
 		}
 		if at := bytes.LastIndexByte(chunk, '\n'); at >= 0 {
-			if _, err := file.Seek(0, io.SeekStart); err != nil {
-				return 0, err
-			}
 			return start + int64(at) + 1, nil
 		}
 		end = start
@@ -271,6 +302,14 @@ func (s *ArtifactStore) Release(targetID, path string) error {
 	}
 	_ = os.Remove(ownerDir) // empty owner directories carry no state; a non-empty one is intentionally kept.
 	return nil
+}
+
+// Forget removes everything kept for a conversation that is gone for good.
+func (s *ArtifactStore) Forget(targetID string) error {
+	if !wire.ValidConvID(targetID) {
+		return ErrArtifactNotFound
+	}
+	return os.RemoveAll(filepath.Join(s.claimedDir(), artifactOwner(targetID)))
 }
 
 func (s *ArtifactStore) cleanupStale() error {

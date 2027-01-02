@@ -347,6 +347,16 @@ export interface IWWorkProps {
   until?: string;
 }
 
+export interface IWArchivePropsItemsItem {
+  chat: string;
+  note?: string;
+}
+
+export interface IWArchiveProps {
+  at: string;
+  items: IWArchivePropsItemsItem[];
+}
+
 // A node of a widget tree: a primitive with its props and, for containers, children.
 export type TWidgetNode =
   | { type: 'card'; version?: 1; props?: IWCardProps; children?: TWidgetNode[] }
@@ -378,7 +388,8 @@ export type TWidgetNode =
   | { type: 'timeline'; version?: 1; props?: IWTimelineProps }
   | { type: 'form'; version?: 1; props?: IWFormProps }
   | { type: 'calendar'; version?: 1; props?: IWCalendarProps }
-  | { type: 'work'; version?: 1; props?: IWWorkProps };
+  | { type: 'work'; version?: 1; props?: IWWorkProps }
+  | { type: 'archive'; version?: 1; props?: IWArchiveProps };
 
 export type TWidgetType = TWidgetNode['type'];
 
@@ -413,4 +424,5 @@ export const widgetTypes: readonly TWidgetType[] = [
   'form',
   'calendar',
   'work',
+  'archive',
 ];

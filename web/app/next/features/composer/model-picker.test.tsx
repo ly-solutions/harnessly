@@ -571,9 +571,9 @@ describe('scope of the permission mode and the catalog of the models (GitHub #12
     const codexOpt = view.container.querySelector<HTMLButtonElement>('[role="option"][data-handoff="true"]');
     expect(codexOpt).not.toBeNull();
     act(() => codexOpt?.click());
-    // Inline switch pane is active with Summary / Full context / Link only cards
+    // Inline switch pane is active with Summary / Full context / Link cards
     expect(view.getByText('New chat')).toBeTruthy();
-    const linkCard = view.getByRole('radio', { name: /Link only/ });
+    const linkCard = view.getByRole('radio', { name: /Link to the chat/ });
     act(() => linkCard.click());
     expect(linkCard.getAttribute('aria-checked')).toBe('true');
     const confirmBtn = view.getByRole('button', { name: /Open new chat/ });
@@ -620,7 +620,9 @@ describe('scope of the permission mode and the catalog of the models (GitHub #12
     const summaryCard = view.getByRole('radio', { name: /Summary/ }) as HTMLButtonElement;
     const fullCard = view.getByRole('radio', { name: /Full context/ }) as HTMLButtonElement;
     expect(summaryCard.disabled).toBe(true);
-    expect(fullCard.getAttribute('aria-checked')).toBe('true');
+    // The new agent reads the chat itself; the whole history stays the person's to choose.
+    expect(view.getByRole('radio', { name: /Link to the chat/ }).getAttribute('aria-checked')).toBe('true');
+    expect(fullCard.disabled).toBe(false);
   });
 
   it('renders the grouped provider accounts screen and persists chosen account', () => {

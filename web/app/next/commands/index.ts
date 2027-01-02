@@ -8,6 +8,7 @@ import { hub } from '@/next/core/realtime/hub';
 import { forgetIfUnknown, newView, settleSubmit } from '@/next/commands/messages';
 import { runCommand, type Body, type OpHandle } from '@/next/commands/run';
 import { attachmentWireId } from '@/next/commands/uploads';
+import { readGeneration } from '@/next/stores/kept-reads';
 import { machinesStore } from '@/next/stores/machines';
 import { putLocal, setConversationOf } from '@/next/stores/messages';
 import type {
@@ -21,6 +22,7 @@ import type {
   MessageRef,
   DesktopOrigin,
   Model,
+  ModelCarry,
   PermissionMode,
   ProfileId,
   ProjectChats,
@@ -121,6 +123,12 @@ export const renameConversation = (m: MachineId, id: ConvId, title: string) =>
   runCommand(m, 'conversation.rename', { id, title });
 export const pinConversation = (m: MachineId, id: ConvId, pinned: boolean) =>
   runCommand(m, 'conversation.pin', { id, pinned });
+export const setConversationAutomationResults = (m: MachineId, id: ConvId, automationResults: boolean) =>
+  runCommand(m, 'conversation.automationResults', { id, automationResults });
+
+export const setConversationKeepAwake = (m: MachineId, id: ConvId, keepAwake: boolean) =>
+  runCommand(m, 'conversation.keepAwake', { id, keepAwake });
+
 /** Marks a chat as a test chat (the sidebar leaves it out), or takes the mark off. */
 export const setConversationTest = (m: MachineId, id: ConvId, test: boolean) =>
   runCommand(m, 'conversation.test', { id, test });
@@ -161,15 +169,26 @@ export const setModel = (
     fast: modes.fast,
     ...(modes.permission ? { permission: modes.permission } : {}),
   });
-/** An explicit account change keeps the conversation and its permissions. */
+/** Another agent, account or vendor in the same chat, with its permissions kept. How it gets the conversation (carry) and
+ *  whether it waits for the running turn (now) are said only to a runtime with the feature model-transfer. */
 export const switchModelHere = (
   machine: MachineId,
   id: ConvId,
-  provider: 'claude' | 'codex',
+  provider: Provider,
   profile: ProfileId | null,
   model: string,
   effort: Effort | null,
-) => runCommand(machine, 'model', { id, provider, ...(profile ? { profile } : {}), model, effort });
+  how: { carry?: ModelCarry; now?: boolean } = {},
+) =>
+  runCommand(machine, 'model', {
+    id,
+    provider,
+    ...(profile ? { profile } : {}),
+    model,
+    effort,
+    ...(how.carry ? { carry: how.carry } : {}),
+    ...(how.now ? { now: true } : {}),
+  });
 
 export const stopBackground = (m: MachineId, conversationId: ConvId, taskId: string) =>
   runCommand(m, 'bg.stop', { conversationId, taskId });
@@ -208,8 +227,9 @@ export function resumeSession(
 
 /** A command that opens a new conversation: resolves with its id, its channel held from its first event meanwhile. */
 function opening(m: MachineId, handle: OpHandle): OpHandle & { conversation: Promise<ConvId | null> } {
+  const session = readGeneration();
   const conversation = handle.done.then((st) => {
-    if (st.k !== 'done' || !st.result.id) return null;
+    if (session !== readGeneration() || st.k !== 'done' || !st.result.id) return null;
     const id = st.result.id as ConvId;
     const epoch = machinesStore.get(m)?.epoch;
     if (epoch) {
@@ -294,8 +314,10 @@ export function createConversation(
         }
       : {}),
   };
+  const session = readGeneration();
   const handle = runCommand(m, 'conversation.create', body);
   const conversation = handle.done.then((st) => {
+    if (session !== readGeneration()) return null;
     if (firstClientId) settleSubmit(firstClientId, st);
     if (st.k !== 'done' || !st.result.id) return null;
     const id = st.result.id as ConvId;

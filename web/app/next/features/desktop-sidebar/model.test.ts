@@ -32,11 +32,18 @@ describe('parseDesktopState', () => {
   it('gives the empty state for nothing', () => {
     expect(parseDesktopState(null)).toEqual({
       mode: 'shared',
+      handsFree: null,
       theme: null,
       active: { server: null, chat: null },
       servers: [],
       sidebarWidth: null,
     });
+  });
+
+  it('distinguishes an idle microphone from an unsupported shell', () => {
+    expect(parseDesktopState({ handsFree: false }).handsFree).toBe(false);
+    expect(parseDesktopState({ handsFree: true }).handsFree).toBe(true);
+    expect(parseDesktopState({ handsFree: 'false' }).handsFree).toBeNull();
   });
 
   it('reads the width of the sidebar the desktop lays out', () => {

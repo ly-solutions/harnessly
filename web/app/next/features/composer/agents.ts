@@ -269,7 +269,10 @@ export const supportedEffort = (model: AgentModel | null, effort: Effort | null)
 const FULL_ID = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?(\[1m\])?$/;
 
 /** The listed model the id is: by its id, or a full id by its family's alias (claude-opus-5-5 is «opus»). */
-export const modelOf = (agent: IPickerAgent, model: string | null): AgentModel | null => {
+export const modelOf = <M extends { id: string }>(
+  agent: { provider: Provider; profile?: string | null; models: readonly M[] },
+  model: string | null,
+): M | null => {
   const exact = agent.models.find((m) => m.id === model);
   if (exact || !model || agent.provider !== 'claude' || agent.profile) return exact ?? null;
   const family = FULL_ID.exec(model)?.[1];

@@ -3,6 +3,7 @@
   "next.chatgpt.voice.byKey": "A OpenAI cobra as chamadas da API Realtime separadamente no projeto ao qual a chave pertence.",
   "next.chatgpt.voice.fail.broken": "A conexão foi interrompida.",
   "next.chatgpt.voice.fail.geminiFailed": "Não foi possível conectar ao Gemini Live. Tente novamente.",
+  "next.chatgpt.voice.fail.geminiGoAway": "O Gemini Live encerrou a sessão. Confira o resultado do último comando antes de repeti-lo.",
   "next.chatgpt.voice.fail.geminiKey": "O Gemini Live precisa de uma chave de API válida. Verifique a chave em Configurações → Entrada de voz.",
   "next.chatgpt.voice.fail.geminiQuota": "Você atingiu um limite de uso do Gemini Live. Confira a cota e o faturamento do projeto no Google AI Studio.",
   "next.chatgpt.voice.fail.mic": "Sem acesso ao microfone.",

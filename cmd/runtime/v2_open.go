@@ -28,8 +28,10 @@ import (
 // the person wrote, the checkout of the chat's folder, and, when the folder is no checkout but holds some (a folder of
 // many repositories), those. A candidate is a merge request only once its GitLab says so, so what is answered opens.
 type v2Open struct {
-	record  func(conv string) (wire.Conversation, bool)
-	targets panel.Targets
+	record func(conv string) (wire.Conversation, bool)
+	// transcripts are those of every agent the chat has had, the one it has now last; nil: only that one's.
+	transcripts func(conv string) []string
+	targets     panel.Targets
 	// mrLinks are the merge request links the agent and the person wrote in a transcript, oldest first; nil reads none.
 	mrLinks func(transcript string) []sources.MRMention
 	// remotes are the remote URLs of the checkout at a folder; nil reads them with git.
@@ -325,7 +327,7 @@ func (o v2Open) resolveMR(ctx context.Context, rec wire.Conversation, name, iid 
 		}
 		return nil
 	}
-	linked := o.linked(rec.TranscriptPath, iid)
+	linked := o.linked(transcriptsOf(o.transcripts, rec), iid)
 	lay := o.layoutOf(ctx, rec.Cwd)
 
 	if name != "" {
@@ -379,11 +381,14 @@ func (o v2Open) known(ctx context.Context, name string) []gitlabProject {
 }
 
 // linked are the projects whose merge request iid the chat's texts link, the latest mention first.
-func (o v2Open) linked(transcript, iid string) []gitlabProject {
-	if o.mrLinks == nil || transcript == "" {
+func (o v2Open) linked(transcripts []string, iid string) []gitlabProject {
+	if o.mrLinks == nil {
 		return nil
 	}
-	mentions := o.mrLinks(transcript)
+	var mentions []sources.MRMention
+	for _, path := range transcripts {
+		mentions = append(mentions, o.mrLinks(path)...)
+	}
 	var out []gitlabProject
 	seen := map[string]bool{}
 	for i := len(mentions) - 1; i >= 0; i-- {

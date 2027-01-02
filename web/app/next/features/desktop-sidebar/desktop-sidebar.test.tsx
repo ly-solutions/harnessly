@@ -36,6 +36,7 @@ vi.mock('@/next/lib/native/native', () => {
 });
 
 import { ThemeProvider } from '@/platform/theme';
+import { t } from '@/next/i18n';
 import DesktopSidebar from './desktop-sidebar';
 import { serializeProps } from './wire';
 
@@ -80,6 +81,31 @@ const page = (brand: string, chats: unknown[], mode: 'light' | 'dark') =>
   }).data;
 
 describe('DesktopSidebar', () => {
+  it('opens the island on click and its options on a context request', async () => {
+    native.state = {
+      mode: 'shared',
+      active: { server: 'a', chat: null },
+      servers: [{ id: 'a', name: 'Alpha', state: 'online', props: page('Alpha', [], 'light') }],
+    };
+    render(
+      <ThemeProvider>
+        <DesktopSidebar />
+      </ThemeProvider>,
+    );
+    const button = await screen.findByRole('button', { name: t('next.sidebar.control') });
+    native.call.mockClear();
+    fireEvent.click(button);
+    expect(fireEvent.contextMenu(button, { button: 2 })).toBe(false);
+    expect(fireEvent.keyDown(button, { key: 'ContextMenu' })).toBe(false);
+    expect(fireEvent.keyDown(button, { key: 'F10', shiftKey: true })).toBe(false);
+    expect(native.call.mock.calls).toEqual([
+      ['desktop.call', { op: 'control.show', args: {} }],
+      ['desktop.call', { op: 'control.options', args: {} }],
+      ['desktop.call', { op: 'control.options', args: {} }],
+      ['desktop.call', { op: 'control.options', args: {} }],
+    ]);
+  });
+
   it('draws the chats of all servers and sends a click to the server of the chat', async () => {
     native.state = {
       mode: 'shared',

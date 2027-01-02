@@ -3,6 +3,7 @@
   "next.chatgpt.voice.byKey": "OpenAI, Realtime API aramalarını anahtarın ait olduğu projeye ayrıca faturalandırır.",
   "next.chatgpt.voice.fail.broken": "Bağlantı kesildi.",
   "next.chatgpt.voice.fail.geminiFailed": "Gemini Live’a bağlanılamadı. Yeniden deneyin.",
+  "next.chatgpt.voice.fail.geminiGoAway": "Gemini Live oturumu sonlandırdı. Tekrarlamadan önce son komutun sonucunu kontrol edin.",
   "next.chatgpt.voice.fail.geminiKey": "Gemini Live için geçerli bir API anahtarı gerekiyor. Anahtarınızı Ayarlar → Ses girişi bölümünde kontrol edin.",
   "next.chatgpt.voice.fail.geminiQuota": "Gemini Live kullanım sınırına ulaşıldı. Google AI Studio’da projenizin kotasını ve faturalandırmasını kontrol edin.",
   "next.chatgpt.voice.fail.mic": "Mikrofona erişilemiyor.",

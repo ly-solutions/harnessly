@@ -1,11 +1,11 @@
 # Seconds of 'go test -race' per package (16.11.2026, the whole module at -p 4 after HRN-1596): the weights tools/ci/shard-go.sh balances the test jobs by.
 # A package missing here weighs 3. Refresh by hand when a package gets heavy: the numbers only have to be roughly right.
+internal/convo 90
 internal/agent 86
 internal/hub/orgs 65
+cmd/runtime 65
 internal/hub/proxy 59
-internal/convo 56
 internal/design 45
-cmd/runtime 43
 internal/hub/env 43
 cmd/hub 42
 internal/hub/api 41
@@ -31,7 +31,6 @@ internal/filestore 8
 internal/hub/designaccess 8
 internal/hub/spaces 8
 internal/imagegen 8
-internal/mediagen 3
 internal/prompts 8
 internal/typist 8
 internal/voice/engine 8
@@ -64,3 +63,4 @@ internal/hub/storehub 4
 internal/hub/usage 4
 internal/hub/vaultsvc 4
 internal/searchindex 4
+internal/mediagen 3

@@ -23,17 +23,32 @@ chat's agent ──computer_task──▶ runtime (internal/livesession) ──c
 
 ## The end-to-end test
 
-The real manager and a real warm Claude, the desktop's own channel, contract, executor and Cua Driver, an X11 app; only
+The desktop control panel starts the existing assistant and can link a single open chat to the local device.
+Only the desktop can authorize that link. Changing accounts or chats drops it. The panel sends a short reply and
+the current provider state through the existing desktop bridge. The provider keeps its credentials on the machine.
+Only the primary page may listen for the local wake phrase. A separate window never starts a second listener.
+
+On a canvas, pass `lanes: ["frame"]` for just the picture. The private-field check still reads
+accessibility metadata on the device. The person may need to allow one frame if no tree exists.
+Use the default snapshot for element refs or to check a label. `move` takes a point in the picture,
+`drag` takes `point` and `to` in the same picture. `focus_window` must be a separate foreground action.
+The desktop asks for consent to drag or raise a window. Older executors may refuse the new operations.
+An uncertain result must never cause a second dispatch.
+
+The real manager and a warm model (Claude by default, or set `LIVE_E2E_CODEX` to a Codex binary),
+the desktop's own channel, contract, executor and Cua Driver, an X11 app; only
 the hub is left out. The outcome is judged by the file on disk.
 
 ```bash
 node tools/fetch-cua.mjs                                   # in a checkout of harnessly-desktop
 LIVE_E2E_DESKTOP=../harnessly-desktop LIVE_E2E_RUNS=5 \
-  xvfb-run -a go test ./internal/livesession -run TestE2E -v -timeout 20m
+  xvfb-run -a dbus-run-session -- sh -c 'openbox --sm-disable & sleep 1 && go test ./internal/livesession -run TestE2E -v -timeout 20m'
 ```
 
 `TestE2ESave` types and saves, `TestE2EStop` stops in the middle, `TestE2EAsk` answers a question through
-`computer_task_reply`. Without a window manager under Xvfb nothing can come to the front, so typing takes a key at a time.
+`computer_task_reply`. Use a private display, Mousepad, GTK 3 and AT-SPI with a window manager.
+Each editor gets an empty home and an independent file. The legacy fixture selected with
+`LIVE_E2E_EDITOR=xedit` lacks accessible fields and cannot approve a private image.
 
 ## Rolling it out
 

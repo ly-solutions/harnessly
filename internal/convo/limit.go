@@ -209,11 +209,16 @@ func (c *conv) continueAt(h *wire.LimitHold, now time.Time) *wire.Ms {
 func (c *conv) limitDue(now time.Time) {
 	if l, ok := c.terminalLimit(); ok {
 		c.rec.TerminalFailure = nil
+		if ch, ok := c.box.Resume(now); ok {
+			c.change(ch, now) // the wait for a choice becomes the wait for the reset
+		}
 		c.hold(l, now)
 	}
 	h := c.rec.Limited
 	switch {
 	case h == nil:
+	case c.transferring():
+		// The chat is on its way to another agent: nothing more goes to the account that ran out.
 	case h.ContinueAt != nil && ms(now) >= *h.ContinueAt:
 		c.goOn(true, now)
 	case h.ContinueAt == nil && h.ResetsAt != nil && ms(now) >= *h.ResetsAt+wire.LimitJitterMax.Milliseconds():
@@ -418,7 +423,7 @@ func (c *conv) restartDue(now time.Time) {
 // is resumed; with Deps.LegacyLife a lost terminal comes back with the tabs' startup resume, or after
 // RestartResumeAfter by the chat's own).
 func (c *conv) restartWord(now time.Time) {
-	if !c.restartCut {
+	if !c.restartCut || c.transferring() {
 		return
 	}
 	k := c.rec.State.K

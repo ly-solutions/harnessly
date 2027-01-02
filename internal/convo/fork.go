@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -19,22 +20,31 @@ import (
 // ErrNoTranscript: the conversation's agent has written no transcript yet, so there is no context to carry.
 var ErrNoTranscript = errors.New("the conversation has no transcript yet")
 
-// source is a reader of a conversation's transcript of its own, beside the one its feed holds.
-func (r *Runtime) source(rec wire.Conversation) feed.Source {
-	switch {
-	case r.d.Source != nil:
-		return r.d.Source(rec)
-	case rec.Provider == wire.ProviderCodex:
-		return &feed.CodexSource{Path: rec.TranscriptPath}
-	case rec.Provider == wire.ProviderAntigravity:
-		return &feed.AntigravitySource{Path: rec.TranscriptPath}
-	}
-	return &feed.ClaudeSource{Path: rec.TranscriptPath}
+// source is a reader of the conversation's whole history of its own, beside the one its feed holds.
+func (d *Deps) source(rec wire.Conversation, past history) feed.Source {
+	return past.source(d.transcriptSource(rec, nil), rec)
 }
 
-// whole is every turn of a conversation's transcript, read off the actor.
-func (r *Runtime) whole(rec wire.Conversation) []feed.WholeTurn {
-	return feed.Whole(rec.ID, rec.Provider, r.source(rec))
+// whole is every turn of a conversation, read off the actor.
+func (r *Runtime) whole(rec wire.Conversation, past history) []feed.WholeTurn {
+	return feed.Whole(rec.ID, rec.Provider, r.d.source(rec, past))
+}
+
+// spoken: the conversation has words to carry.
+func (h history) spoken(rec wire.Conversation) bool { return rec.TranscriptPath != "" || h.bytes() > 0 }
+
+// recordOf is a conversation's record with where the rest of its history is.
+func (r *Runtime) recordOf(id string) (wire.Conversation, history, bool) {
+	v := r.view(id)
+	if v == nil || v.deleted {
+		return wire.Conversation{}, history{}, false
+	}
+	return v.rec, v.past, true
+}
+
+// cutShort: the last turn of the conversation was not finished: its agent ran out of its limit, or failed.
+func cutShort(rec wire.Conversation) bool {
+	return rec.Limited != nil || rec.TerminalFailure != nil || rec.LastTurn != nil && rec.LastTurn.Status == wire.TurnFailed
 }
 
 func busy(k wire.AgentStateKind) bool {
@@ -62,11 +72,11 @@ func fromOf(rec wire.Conversation) handoff.From {
 // Excerpt is the draft of a handoff by excerpt: the conversation's context within the budget of the model it goes to
 // (provider "" is the conversation's own agent).
 func (r *Runtime) Excerpt(id string, provider wire.Provider, model, profile string) (wire.HandoffDraft, error) {
-	rec, ok := r.Record(id)
+	rec, past, ok := r.recordOf(id)
 	if !ok {
 		return wire.HandoffDraft{}, ErrNotFound
 	}
-	if rec.TranscriptPath == "" {
+	if !past.spoken(rec) {
 		return wire.HandoffDraft{}, ErrNoTranscript
 	}
 	if provider == "" {
@@ -75,7 +85,7 @@ func (r *Runtime) Excerpt(id string, provider wire.Provider, model, profile stri
 			profile = rec.Model.Profile
 		}
 	}
-	text, kept := handoff.Excerpt(r.whole(rec), rec.Provider, r.budgetFor(provider, model, profile))
+	text, kept := handoff.Excerpt(r.whole(rec, past), rec.Provider, r.budgetFor(provider, model, profile))
 	if strings.TrimSpace(text) == "" {
 		return wire.HandoffDraft{}, ErrNoTranscript
 	}
@@ -85,15 +95,16 @@ func (r *Runtime) Excerpt(id string, provider wire.Provider, model, profile stri
 // History snapshots every complete JSONL record without loading the transcript into the feed or requiring an agent
 // session. The destination id is reserved server-side and recovered from the opaque artifact when it is sent.
 func (r *Runtime) History(id string) (wire.HandoffDraft, error) {
-	rec, ok := r.Record(id)
+	rec, past, ok := r.recordOf(id)
 	if !ok {
 		return wire.HandoffDraft{}, ErrNotFound
 	}
-	if rec.TranscriptPath == "" || r.d.Handoffs == nil {
+	there, _ := past.parts(rec)
+	if len(there) == 0 || r.d.Handoffs == nil {
 		return wire.HandoffDraft{}, ErrNoTranscript
 	}
 	targetID := "tab-" + newID()
-	artifact, err := r.d.Handoffs.Snapshot(id, rec.TranscriptPath, targetID)
+	artifact, err := r.d.Handoffs.SnapshotParts(id, there, targetID)
 	if err != nil {
 		return wire.HandoffDraft{}, err
 	}
@@ -114,6 +125,7 @@ func (r *Runtime) budgetFor(provider wire.Provider, model, profile string) int {
 // forkPoint is what a fork reads of the conversation it branches off, on its actor.
 type forkPoint struct {
 	rec  wire.Conversation
+	past history
 	keep wire.Turn
 	next string
 	last bool
@@ -127,8 +139,16 @@ func (r *Runtime) forkPoint(id, at string) forkPoint {
 			p.code = wire.RefuseNotFound
 			return
 		}
-		p.rec = c.rec
+		p.rec, p.past = c.rec, c.history()
 		turns := c.fd.Records()
+		for at != "" && len(c.legs) > 0 && !slices.ContainsFunc(turns, func(t wire.Turn) bool { return t.ID == at }) {
+			// A turn of an earlier agent, which the feed has not read back to.
+			page, ok := c.fd.Turns(firstTurn(turns), snapshotTurns)
+			if !ok || len(page.Turns) == 0 {
+				break
+			}
+			turns = c.fd.Records()
+		}
 		keep, next, ok := handoff.Cut(turns, at, busy(c.rec.State.K))
 		switch {
 		case !ok && at != "" && len(turns) > 0 && turns[len(turns)-1].ID == at:
@@ -142,7 +162,7 @@ func (r *Runtime) forkPoint(id, at string) forkPoint {
 	if err != nil {
 		p.code = refusal(err)
 	}
-	if p.code == "" && p.rec.TranscriptPath == "" {
+	if p.code == "" && !p.past.spoken(p.rec) {
 		p.code = wire.RefuseUnsupported
 	}
 	return p
@@ -165,9 +185,6 @@ func (r *Runtime) fork(m wire.ConversationForkCmd) wire.CmdResult {
 		return wire.Refused(p.code)
 	}
 	src, now := p.rec, r.d.Clock.Now()
-	if src.Provider == wire.ProviderAntigravity {
-		return wire.Refused(wire.RefuseUnsupported)
-	}
 	keep := p.keep.ID
 	rec := wire.Conversation{ID: "tab-" + newID(), MachineID: r.d.MachineID, ProjectID: src.ProjectID, Cwd: src.Cwd,
 		Provider: src.Provider, Model: src.Model, Title: src.Title, TitleSource: src.TitleSource, CreatedAt: ms(now),
@@ -175,7 +192,12 @@ func (r *Runtime) fork(m wire.ConversationForkCmd) wire.CmdResult {
 		Rev: 1, Origin: &wire.Origin{K: wire.OriginFork, FromID: src.ID, FromTitle: src.Title, FromProvider: src.Provider,
 			FromModel: src.Model, AtTurn: &keep, Via: wire.ViaSession, At: ms(now)}}
 	req := LaunchRequest{Cwd: src.Cwd, Provider: src.Provider, Model: src.Model, KeptModel: true}
+	// branch is the history before this agent's own: the new chat shows it too.
+	var branch history
 	switch {
+	case src.TranscriptPath == "" || !r.d.ofThisLeg(src, p.past, keep):
+		// That agent's session is not the one this chat runs on: the branch starts with the excerpt.
+		return r.forkExcerpt(p, rec, req)
 	case src.Provider == wire.ProviderClaude:
 		oldID := strings.TrimSuffix(filepath.Base(src.TranscriptPath), ".jsonl")
 		newSID := newUUID()
@@ -186,26 +208,45 @@ func (r *Runtime) fork(m wire.ConversationForkCmd) wire.CmdResult {
 		}
 		rec.TranscriptPath, rec.AgentSessionID = path, newSID
 		req.ResumeSessionID, req.TranscriptPath = newSID, path
-	case p.last && src.AgentSessionID != "":
+		if len(p.past.legs) > 0 && lineStartsAt(path, p.past.from) {
+			branch = history{legs: p.past.forBranch(r.d.Store, rec.ID), from: p.past.from}
+		}
+	case src.Provider == wire.ProviderCodex && p.last && src.AgentSessionID != "":
 		req.ResumeSessionID, req.Fork = src.AgentSessionID, true
+		if p.past.from == 0 { // else the CLI's copy holds an earlier leg of the session too, at bytes only it knows
+			branch.legs = p.past.forBranch(r.d.Store, rec.ID)
+		}
 	default:
-		turns := r.whole(src)
-		for i, t := range turns {
-			if t.Turn.ID == keep {
-				turns = turns[:i+1]
-				break
-			}
-		}
-		text, _ := handoff.Excerpt(turns, src.Provider, r.budgetFor(src.Provider, modelID(src.Model), profileOf(src.Model)))
-		if strings.TrimSpace(text) == "" {
-			return wire.Refused(wire.RefuseUnsupported)
-		}
-		rec.Origin.Via = wire.ViaExcerpt
-		first := &wire.FirstMessage{ClientID: "fork-" + newID(), Text: handoff.Handoff(fromOf(src), wire.HandoffExcerpt, true, text),
-			AttachmentIDs: []string{}}
-		return r.openConv(rec, req, first, false, "")
+		return r.forkExcerpt(p, rec, req)
 	}
-	return r.openConv(rec, req, nil, false, "")
+	return r.openBranch(rec, branch, req, nil, false, "")
+}
+
+// forkExcerpt opens the branch rec of the chat p with an excerpt of its history up to the turn.
+func (r *Runtime) forkExcerpt(p forkPoint, rec wire.Conversation, req LaunchRequest) wire.CmdResult {
+	src := p.rec
+	turns := r.whole(src, p.past)
+	for i, t := range turns {
+		if t.Turn.ID == p.keep.ID {
+			turns = turns[:i+1]
+			break
+		}
+	}
+	text, _ := handoff.Excerpt(turns, src.Provider, r.budgetFor(src.Provider, modelID(src.Model), profileOf(src.Model)))
+	if strings.TrimSpace(text) == "" {
+		return wire.Refused(wire.RefuseUnsupported)
+	}
+	rec.Origin.Via = wire.ViaExcerpt
+	first := &wire.FirstMessage{ClientID: "fork-" + newID(), Text: handoff.Handoff(fromOf(src), wire.HandoffExcerpt, true, text),
+		AttachmentIDs: []string{}}
+	return r.openConv(rec, req, first, false, "")
+}
+
+func firstTurn(turns []wire.Turn) string {
+	if len(turns) == 0 {
+		return ""
+	}
+	return turns[0].ID
 }
 
 // handoff opens a conversation on another agent or model with the context of one: the text the person approved goes
@@ -255,12 +296,14 @@ func (r *Runtime) handoff(m wire.ConversationHandoffCmd) wire.CmdResult {
 		LastActivityAt: ms(now), LastPromptAt: ms(now), SeenAt: ms(now), State: wire.AgentState{K: wire.StateUnknown, Since: ms(now)},
 		Rev: 1, Origin: &wire.Origin{K: wire.OriginHandoff, FromID: src.ID, FromTitle: src.Title, FromProvider: src.Provider,
 			FromModel: src.Model, Via: via, At: ms(now)}}
-	firstText := handoff.Handoff(fromOf(src), m.Mode, false, m.Text)
+	from := fromOf(src)
+	from.Cut = cutShort(src)
+	firstText := handoff.Handoff(from, m.Mode, false, m.Text)
 	switch {
 	case m.Mode == wire.HandoffLink:
-		firstText = handoff.Link(fromOf(src))
+		firstText = handoff.Link(from)
 	case m.Mode == wire.HandoffHistory:
-		firstText = handoff.Bootstrap(fromOf(src), m.Mode, false, artifactPath)
+		firstText = handoff.Bootstrap(from, m.Mode, false, artifactPath)
 	case jscompat.Len(firstText) > outbox.MaxCarriedText:
 		if r.d.Handoffs == nil {
 			return wire.Refused(wire.RefuseUnsupported)
@@ -270,7 +313,7 @@ func (r *Runtime) handoff(m wire.ConversationHandoffCmd) wire.CmdResult {
 		if err != nil {
 			return wire.Refused(wire.RefuseInternal)
 		}
-		firstText = handoff.Bootstrap(fromOf(src), m.Mode, false, artifactPath)
+		firstText = handoff.Bootstrap(from, m.Mode, false, artifactPath)
 	}
 	first := &wire.FirstMessage{ClientID: m.OpID, Text: firstText, AttachmentIDs: []string{}}
 	return r.openConv(rec, LaunchRequest{Cwd: src.Cwd, Provider: m.Provider, Model: m.Model}, first, true, artifactPath)

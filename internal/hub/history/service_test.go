@@ -88,6 +88,20 @@ func TestAFrameThatWasNotStoredIsAskedForAgainAndStoredOnce(t *testing.T) {
 	}
 }
 
+func TestAckWithoutNewEventsDoesNotWakeChatReaders(t *testing.T) {
+	reg := &ackCaller{}
+	var wakes int
+	s := New(Deps{DB: openDB(t), Reg: reg, OnChatChange: func(string) { wakes++ }})
+	m := store.Machine{ID: mine.MachineID, CreatedBy: mine.UserID}
+	first := j(live("convs", 1, upsert("tab-a", 1, 10)))
+	s.Live(t.Context(), m, first)
+	s.Live(t.Context(), m, first)
+	s.Live(t.Context(), m, j(live("convs", 3, upsert("tab-b", 1, 20))))
+	if wakes != 1 || len(reg.acks) != 3 || !reg.last(t).Gap {
+		t.Fatalf("got %d wakes, acks %+v", wakes, reg.acks)
+	}
+}
+
 func TestAFrameOfAChannelNeverStoredIsAskedForFromItsStart(t *testing.T) {
 	ctx, db := context.Background(), openDB(t)
 	reg := &ackCaller{}

@@ -214,6 +214,11 @@
    so the card is whole; the header's empty part lets the pointer through to the pane under it. It goes back after the
    card has faded (sidebar.css: 260ms). */
 @media (min-width: 901px) {
+  /* Open towards the chat, clear of the document surface and native browser views. */
+  .hx-header[data-chat-pane='open'] .hx-headmach-card .hx-machine__pop {
+    left: auto;
+    right: 0;
+  }
   .hx-header {
     transition-property: all, z-index;
     transition-duration: 160ms, 0s;

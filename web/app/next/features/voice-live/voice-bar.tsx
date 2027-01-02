@@ -4,6 +4,7 @@
 // A narrow window keeps the head, the chat's name and two round buttons: ← back, × end.
 import { useEffect, useRef, useState } from 'react';
 import { sendMessage } from '@/next/commands';
+import { isAssistantConv } from '@/next/features/assistant/api';
 import { sendMessage as sendGpt } from '@/next/features/chatgpt/api';
 import { GPT_VOICE_EVENT, gptIdOf, gptPickOf, tellGptScreen } from '@/next/features/chatgpt/voice-bridge';
 import VoiceHead, { HEAD, headOf } from '@/next/features/voice-live/voice-head';
@@ -28,6 +29,7 @@ import '@/next/styles/voice-layer.css';
 const EXIT_MS = 200;
 
 interface IVoiceBarProps {
+  controlPanel?: boolean;
   /** The chat's name, null while the list does not know it. */
   titleOf: (conv: ConvId) => string | null;
   /** «Вернуться»: the talk's chat opens. */
@@ -36,7 +38,7 @@ interface IVoiceBarProps {
   at: string;
 }
 
-const VoiceBar = ({ titleOf, onBack, at }: IVoiceBarProps) => {
+const VoiceBar = ({ titleOf, onBack, at, controlPanel = false }: IVoiceBarProps) => {
   const now = useVoiceNow();
   const docked = useVoiceDocked(now?.conv ?? null, at);
   // The talk is folded from the full-screen layer (voice-full.tsx), in its chat or away from it: the bar stands and
@@ -48,6 +50,7 @@ const VoiceBar = ({ titleOf, onBack, at }: IVoiceBarProps) => {
   return (
     <VoiceBarBody
       voice={voice}
+      covered={controlPanel && isAssistantConv(voice.conv)}
       title={titleOf(voice.conv) ?? t('next.chatgpt.voice.bar.untitled')}
       closing={state === PRESENCE.closing}
       docked={docked}
@@ -58,12 +61,14 @@ const VoiceBar = ({ titleOf, onBack, at }: IVoiceBarProps) => {
 
 const VoiceBarBody = ({
   voice,
+  covered,
   title,
   closing,
   docked,
   onBack,
 }: {
   voice: IVoiceField;
+  covered: boolean;
   title: string;
   closing: boolean;
   docked: boolean;
@@ -87,7 +92,9 @@ const VoiceBarBody = ({
     if (!words) return;
     // A ChatGPT chat's talk: the words go to that chat, with what its screen picked (voice-bridge.ts).
     const gpt = gptIdOf(conv);
-    if (gpt === null) {
+    if (isAssistantConv(conv)) {
+      voice.typed(words);
+    } else if (gpt === null) {
       sendMessage(voice.machine, { conversationId: conv, text: words, attachments: [], mode: 'queue' });
     } else {
       const pick = gptPickOf(conv);
@@ -105,7 +112,13 @@ const VoiceBarBody = ({
     setWriting(false);
   };
   return (
-    <div className="hx-voice-bar" data-s={look} data-closing={closing || undefined} role="status">
+    <div
+      className="hx-voice-bar"
+      hidden={covered}
+      data-s={look}
+      data-closing={closing || undefined}
+      role="status"
+    >
       <div className="hx-voice-bar__row">
         <VoiceHead state={head} kind={voice.head} level={voice.level} />
         <span className="hx-voice-bar__t">

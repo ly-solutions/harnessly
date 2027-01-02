@@ -141,6 +141,7 @@ func (s *Service) Mount(mux *http.ServeMux) {
 	mux.Handle("DELETE "+p+"/rules/{id}", s.guard(s.removeRule))
 	mux.Handle("GET "+p+"/runs", s.guard(s.listRuns))
 	mux.Handle("GET "+p+"/routines", s.guard(s.listRoutines))
+	mux.Handle("GET "+p+"/chat-results", s.guard(s.chatResults))
 	mux.Handle("GET "+p+"/daily-digests", s.guard(s.digestSettings))
 	mux.Handle("PATCH "+p+"/daily-digests", s.guard(s.digestSettings))
 	mux.Handle("POST "+p+"/rules/{id}/run", s.guard(s.runNow))
@@ -210,6 +211,9 @@ func (s *Service) apply(ctx context.Context, r *Rule, b ruleBody) error {
 		r.Enabled = *b.Enabled
 	}
 	if b.Routine != nil {
+		if r.Routine != nil && r.Routine.Workflow != nil {
+			b.Routine.Machine, b.Routine.ChatID = r.Routine.Machine, r.Routine.ChatID
+		}
 		r.Routine = b.Routine
 	}
 	if b.ExpectedUpdatedAt != nil && (*b.ExpectedUpdatedAt == "" || *b.ExpectedUpdatedAt != r.UpdatedAt) {

@@ -23,12 +23,12 @@ import (
 	"github.com/ly-solutions/harnessly/internal/mcpserver"
 )
 
-// The live session end to end: the manager and a real warm Claude on one side, the desktop's own device channel,
+// The live session end to end: the manager and a real warm model on one side, the desktop's own device channel,
 // contract, executor and Cua Driver on the other, an X11 app under it. Only the hub is left out: its translation of a
 // call (approval_id into _meta, refusal codes) is repeated here with hubproto. What a task did is judged by the file
-// on disk, never by the model's words. It runs only when asked, spends the machine's Claude, and needs X11:
+// on disk, never by the model's words. It runs only when asked, uses the machine's Claude (or LIVE_E2E_CODEX binary), and needs X11:
 //
-//	LIVE_E2E_DESKTOP=../harnessly-desktop LIVE_E2E_RUNS=5 xvfb-run -a go test ./internal/livesession -run TestE2E -v -timeout 20m
+//	LIVE_E2E_DESKTOP=../harnessly-desktop LIVE_E2E_RUNS=5 xvfb-run -a dbus-run-session -- go test ./internal/livesession -run TestE2E -v -timeout 20m
 //
 // LIVE_E2E_MODEL (sonnet), LIVE_E2E_EFFORT (low), LIVE_E2E_CLAUDE (claude), BRIDGE_LATENCY_MS (0) and LIVE_E2E_OUT (a file for the numbers, JSON lines) are optional.
 
@@ -219,6 +219,9 @@ func newE2E(t *testing.T) *e2e {
 		}
 		srv := &mcpserver.Server{Name: ServerName, Sets: []mcpserver.Toolset{LiveTools{M: s.m, Conv: conv}}}
 		status, body := srv.Handle(r.Context(), payload)
+		if o, ok := payload.(*jsvalue.Object); ok {
+			t.Logf("live MCP %s status=%d bytes=%d", o.String("method"), status, len(body))
+		}
 		if body != nil {
 			w.Header().Set("Content-Type", "application/json")
 		}
@@ -249,6 +252,18 @@ func newE2E(t *testing.T) *e2e {
 		},
 		CallDevice: s.bridge.call,
 		NewEngine: func(_, token string) (Engine, error) {
+			if bin := os.Getenv("LIVE_E2E_CODEX"); bin != "" {
+				home := os.Getenv("CODEX_HOME")
+				if home == "" {
+					user, err := os.UserHomeDir()
+					if err != nil {
+						return nil, err
+					}
+					home = filepath.Join(user, ".codex")
+				}
+				return NewCodex(CodexConfig{Binary: bin, Model: os.Getenv("LIVE_E2E_MODEL"), Home: home, Env: os.Environ(),
+					URL: web.URL + "/api/cli/live/mcp", Header: "x-live-token", Token: token})
+			}
 			return NewClaude(ClaudeConfig{Binary: binary, Model: model, Effort: effort, Env: os.Environ(), URL: web.URL + "/api/cli/live/mcp",
 				Header: "x-live-token", Token: token})
 		},
@@ -287,20 +302,37 @@ func (s *e2e) wait(t *testing.T, id string, until func(Task) bool) Task {
 
 func ended(task Task) bool { return task.done() }
 
-// xedit opens an app the session acts in, on a file of its own.
-func xedit(t *testing.T, name, text string) (string, *exec.Cmd) {
+// The current executor inspects accessibility on every lane. Mousepad supplies
+// real GTK controls over AT-SPI. Keep xedit for older, explicitly selected stands.
+func fixtureEditor(t *testing.T, name, text string) (string, *exec.Cmd, string) {
 	t.Helper()
 	file := filepath.Join(t.TempDir(), name)
 	if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command("xedit", file)
+	var cmd *exec.Cmd
+	editor := os.Getenv("LIVE_E2E_EDITOR")
+	switch editor {
+	case "mousepad", "":
+		editor = "mousepad"
+		if os.Getenv("DBUS_SESSION_BUS_ADDRESS") == "" {
+			t.Fatal("run the GTK fixture in xvfb-run -a dbus-run-session")
+		}
+		cmd = exec.Command(editor, "--disable-server", file)
+		dir := t.TempDir()
+		cmd.Env = append(os.Environ(), "HOME="+dir, "XDG_CONFIG_HOME="+dir+"/config", "XDG_DATA_HOME="+dir+"/data",
+			"XDG_CACHE_HOME="+dir+"/cache", "XDG_STATE_HOME="+dir+"/state", "GSETTINGS_BACKEND=memory", "GDK_BACKEND=x11", "NO_AT_BRIDGE=0")
+	case "xedit":
+		cmd = exec.Command(editor, file)
+	default:
+		t.Fatal("LIVE_E2E_EDITOR must be mousepad or xedit")
+	}
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
 	time.Sleep(1200 * time.Millisecond)
-	return file, cmd
+	return file, cmd, editor
 }
 
 func median(ds []time.Duration) time.Duration {
@@ -367,7 +399,12 @@ func (s *e2e) numbers(t *testing.T, kind string, ok bool, task Task) e2eNumbers 
 
 // Every device tool the session is offered is one the desktop advertises, with arguments it takes.
 func TestE2EContract(t *testing.T) {
-	s := newE2E(t)
+	// The schema belongs to the device. Discover it even on a runner without a model login.
+	desktop := os.Getenv("LIVE_E2E_DESKTOP")
+	if desktop == "" {
+		t.Skip("LIVE_E2E_DESKTOP: a checkout of harnessly-desktop with build/cua")
+	}
+	s := startBridge(t, desktop)
 	device := map[string]*jsvalue.Object{}
 	for _, d := range s.tools {
 		device[d.String("name")] = d
@@ -400,9 +437,9 @@ func TestE2ESave(t *testing.T) {
 	var totals []time.Duration
 	for i := range runs {
 		word := fmt.Sprintf("hello %d", i+1)
-		file, app := xedit(t, fmt.Sprintf("note%d.txt", i+1), "")
+		file, app, editor := fixtureEditor(t, fmt.Sprintf("note%d.txt", i+1), "")
 		s.taken()
-		task, err := s.m.Submit(t.Context(), s.conv, "В xedit напечатай "+word+" и сохрани файл.", "", "xedit")
+		task, err := s.m.Submit(t.Context(), s.conv, "В "+editor+" напечатай "+word+" и сохрани файл.", "", editor)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -426,8 +463,8 @@ func TestE2ESave(t *testing.T) {
 // A stop in the middle: nothing more is typed after it, and the session takes the next task.
 func TestE2EStop(t *testing.T) {
 	s := newE2E(t)
-	file, _ := xedit(t, "long.txt", "")
-	task, err := s.m.Submit(t.Context(), s.conv, "В xedit напечатай числа словами от одного до сорока, каждое отдельным вызовом computer_act с новой строки, и только потом сохрани файл.", "", "xedit")
+	file, _, editor := fixtureEditor(t, "long.txt", "")
+	task, err := s.m.Submit(t.Context(), s.conv, "В "+editor+" напечатай числа словами от одного до сорока, каждое отдельным вызовом computer_act с новой строки, и только потом сохрани файл.", "", editor)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -454,7 +491,7 @@ func TestE2EStop(t *testing.T) {
 	if stopped.State != StateStopped || stopped.Reason != ReasonCancelled || len(late) > 0 || len(saved) > 0 {
 		t.Fatalf("after the stop: %s (%s), %d late calls, the file holds %q", stopped.State, stopped.Reason, len(late), saved)
 	}
-	next, err := s.m.Submit(t.Context(), s.conv, "Посмотри на окно xedit и сразу заверши задачу.", "", "xedit")
+	next, err := s.m.Submit(t.Context(), s.conv, "Посмотри на окно "+editor+" и сразу заверши задачу.", "", editor)
 	if err != nil {
 		t.Fatal("the next task: ", err)
 	}
@@ -466,10 +503,10 @@ func TestE2EStop(t *testing.T) {
 // A question goes to the chat's agent as needs_input, and the same session goes on with computer_task_reply.
 func TestE2EAsk(t *testing.T) {
 	s := newE2E(t)
-	file, _ := xedit(t, "answer.txt", "")
+	file, _, editor := fixtureEditor(t, "answer.txt", "")
 	chat := ChatTools{M: s.m, Conv: s.conv}
-	out := chat.Call(t.Context(), "computer_task", jsvalue.NewObject("app", "xedit",
-		"text", "В xedit напечатай любимый цвет человека одним словом и сохрани файл. Цвет знает только сам человек: спроси его."))
+	out := chat.Call(t.Context(), "computer_task", jsvalue.NewObject("app", editor,
+		"text", "В "+editor+" напечатай любимый цвет человека одним словом и сохрани файл. Цвет знает только сам человек: спроси его."))
 	id := out.Object("structuredContent").String("taskId")
 	task := s.wait(t, id, func(t Task) bool { return t.done() || t.State == StateNeedsInput })
 	if task.State != StateNeedsInput || task.Question == "" {

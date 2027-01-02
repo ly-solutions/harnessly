@@ -64,6 +64,28 @@ does, not by what the page last saw. A page that comes back asks for all of it a
 After a restart Codex's server is not joined again at once: a second client would get the same questions the terminal
 shows, and the terminal answers them already.
 
+## A chat that changes its agent
+
+Any of the three can take a chat over from any other, and give it back. The move is an automaton with a table of its own
+(`internal/transfer`, every pair of phase and event is walked by its test); the chat's actor feeds it
+(`internal/convo/seat.go`) and writes the phase down before it acts, so a restart goes on from the same row.
+
+| Phase | What happens | What ends it |
+| --- | --- | --- |
+| waiting | the agent finishes: its turn, a question, a permission, background work, text in its terminal's field | it is at rest, «Now», or the ask is taken back |
+| closing | it is stopped, and its part of the history is sealed as a leg: provider, session, the bytes from and to | it stopped; or it was at work after all, and the move waits again |
+| starting | the record names the new agent, which starts with a first message that says where the conversation is | it came up; or it did not, and the record takes the old one back with the reason |
+
+| How the new agent learns the conversation | What it gets | When |
+| --- | --- | --- |
+| Full context | a private JSONL file with every message, call and result of all the agents before it | by default |
+| Link | the chat's id; it reads the chat with `read_conversation`, page by page (`older` → `before`), to its first message | chosen by the person, and by default when the agent's limit is used up |
+
+Neither asks anything of the agent that is left, so a chat without tokens can always move. An agent the chat had before
+is resumed on the session it left here and gets only what came after its last turn. The feed, the search and
+`read_conversation` read the legs and the live transcript as one history, each turn with its own author. A new chat from
+this one (a handoff or a fork) takes the same history; there a note by the agent or an excerpt can go instead.
+
 ## What went wrong, and the next step
 
 The page names a problem only when the machine knows it; a cause it cannot tell is «the agent did not start», not a guess.

@@ -269,3 +269,17 @@ func TestOnlyAnUrgentAgentMessageHandsTheRunningToolOver(t *testing.T) {
 		t.Fatalf("an urgent message gathered into a later one: %+v", j.Message)
 	}
 }
+
+func TestRoutineStaysSeparateWhilePermissionBlocksSteering(t *testing.T) {
+	r := newRig(t, permissionScreen, wire.StateWaitingPermission)
+	r.leaves()
+	_, code := r.box.Send(Draft{ClientID: "routine-1", Text: "task", Mode: wire.ModeSteer, Kind: wire.KindPrompt, Agent: true, KeepQueue: true}, r.agent.State, r.clock.Now())
+	if code != "" {
+		t.Fatal(code)
+	}
+	r.sendAgent("peer-1", "peer", true)
+	r.pump()
+	if got := r.box.Queue().Items; !reflect.DeepEqual(got, []string{"routine-1", "peer-1"}) || len(r.typed()) != 0 {
+		t.Fatalf("queue %v, typed %v", got, r.typed())
+	}
+}

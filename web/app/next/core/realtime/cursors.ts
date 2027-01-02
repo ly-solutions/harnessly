@@ -28,6 +28,14 @@ export function noteLastEntry(m: MachineId, ch: Channel, id: EntryId): void {
   resumes.set(k(m, ch), { cursor: r?.cursor ?? null, lastEntryId: id });
 }
 
+/** Rewind can remove the previous entry or leave only a live placeholder.
+ * The event sequence still stands, but its old entry must never be resumed. */
+export function replaceLastEntry(m: MachineId, ch: Channel, entries: readonly { id: EntryId }[]): void {
+  const last = entries.findLast((e) => !e.id.startsWith('live:'));
+  const r = resumeOf(m, ch);
+  setResume(m, ch, { cursor: r.cursor, lastEntryId: last?.id ?? null });
+}
+
 export function setResume(m: MachineId, ch: Channel, r: Resume): void {
   resumes.set(k(m, ch), r);
 }

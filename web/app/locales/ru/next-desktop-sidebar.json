@@ -10,6 +10,10 @@
   "next.desktopSidebar.state.connecting": "подключение…",
   "next.desktopSidebar.state.incompatible": "несовместимая версия",
   "next.desktopSidebar.state.offline": "нет связи",
-  "next.localBrowser.failed": "Браузер этого компьютера не подключён, запрос ушёл без него: {reason}",
-  "next.localBrowser.pending": "Браузер этого компьютера ещё подключается: этот запрос ушёл без него."
+  "next.localBrowser.failed": "Браузер не подключён. Сообщение осталось в поле.",
+  "next.localBrowser.pending": "Подключаю браузер этого компьютера…",
+  "next.localBrowser.multiple": "Несколько чатов нельзя связать с браузером одним сообщением.",
+  "next.localBrowser.without": "Отправить без браузера",
+  "next.localBrowser.computer": "Для этой команды нужен доступ к компьютеру. Сообщение не отправлено.",
+  "next.localBrowser.setup": "Настроить"
 }

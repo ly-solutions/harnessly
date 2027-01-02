@@ -1,5 +1,5 @@
-/* «Продолжить на другой ВМ»: the list of machines, the models, the switch for the files, and the note that takes the
-   place of the field in a chat that went on elsewhere. */
+/* The list of machines and the notes of «Подключить чат», the dialog «Перенести чат», and the note that takes the place of
+   the field in a chat that went on elsewhere. */
 .hx-mv {
   display: flex;
   flex-direction: column;
@@ -11,16 +11,10 @@
   font-size: var(--hx-text-sm);
   line-height: 20px;
 }
-.hx-mv__list,
-.hx-mv__agents {
+.hx-mv__list {
   display: flex;
   flex-direction: column;
   gap: 2px;
-}
-.hx-mv__agents {
-  flex-direction: row;
-  flex-wrap: wrap;
-  gap: 6px;
 }
 .hx-mv__vm {
   display: flex;
@@ -58,79 +52,332 @@
   font-size: var(--hx-text-xs);
   line-height: 16px;
 }
-.hx-mv__model {
-  padding: 6px 12px;
-  border: 1px solid var(--hx-border);
-  border-radius: var(--hx-radius-full);
-  background: transparent;
-  color: var(--hx-fg-2);
-  font: inherit;
-  font-size: var(--hx-text-sm);
-  cursor: pointer;
-  transition:
-    background var(--hx-dur-md) var(--hx-ease-out),
-    color var(--hx-dur-md) var(--hx-ease-out);
+/* «Перенести чат» (move-sheet.tsx): where, on what, the files. The parts above are the older sheets' (connect-chat). */
+.hx-modal__box.hx-move-box {
+  width: min(480px, 100%);
 }
-.hx-mv__model:hover:not(:disabled),
-.hx-mv__model:focus-visible {
-  background: var(--hx-bg-hover);
+.hx-modal__box.hx-move-box--models {
+  height: min(640px, calc(100dvh - 48px));
 }
-.hx-mv__model[data-active] {
-  border-color: var(--hx-border-strong);
-  background: var(--hx-bg-subtle);
-  color: var(--hx-fg-1);
-}
-.hx-mv__skip {
+.hx-move__form {
   display: flex;
-  align-items: flex-start;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+.hx-move {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding-bottom: 18px;
+}
+.hx-move__form > .hx-modal__foot {
+  flex: none;
+  border-top: 1px solid var(--hx-border);
+}
+.hx-move__sec {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.hx-move__l {
+  margin: 0;
+  color: var(--hx-fg-2);
+  font-size: 12.5px;
+  font-weight: var(--hx-weight-medium);
+  line-height: 16px;
+}
+.hx-move__list {
+  display: grid;
+  gap: 2px;
+}
+.hx-move__row {
+  display: flex;
+  align-items: center;
   gap: 12px;
-  padding: 10px 12px;
+  width: 100%;
+  min-height: 52px;
+  padding: 7px 12px;
   border: 0;
-  border-radius: 10px;
-  background: var(--hx-bg-subtle);
+  border-radius: 12px;
+  background: none;
   color: var(--hx-fg-1);
   font: inherit;
   text-align: left;
   cursor: pointer;
+  transition: background var(--hx-dur-sm) var(--hx-ease-out);
 }
-.hx-mv__knob {
-  position: relative;
+.hx-move__row:hover:not(:disabled, [data-static]) {
+  background: var(--hx-bg-hover);
+}
+.hx-move__row[aria-checked='true'] {
+  background: var(--hx-bg-active);
+}
+.hx-move__row:disabled,
+.hx-move__row[data-static] {
+  cursor: default;
+}
+.hx-move__row:disabled .hx-move__n,
+.hx-move__row:disabled > .hx-icon,
+.hx-move__row[data-off] .hx-move__n,
+.hx-move__row[data-off] > .hx-icon {
+  opacity: 0.55;
+}
+.hx-move__row > .hx-icon {
   flex: none;
-  width: 30px;
+  color: var(--hx-fg-2);
+}
+.hx-move__row > .hx-agent {
+  flex: none;
+  width: 18px;
   height: 18px;
-  margin-top: 2px;
-  border-radius: var(--hx-radius-full);
-  background: var(--hx-border-strong);
-  transition: background var(--hx-dur-md) var(--hx-ease-out);
 }
-.hx-mv__knob::after {
-  content: '';
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: var(--hx-bg-raised);
-  transition: transform var(--hx-dur-md) var(--hx-ease-out);
+.hx-move__pick {
+  border: 1px solid var(--hx-border-strong);
 }
-.hx-mv__skip[data-on] .hx-mv__knob {
-  background: var(--hx-accent);
+.hx-move__pick[data-tone='warn'] {
+  border-color: var(--hx-warning);
 }
-.hx-mv__skip[data-on] .hx-mv__knob::after {
-  transform: translateX(12px);
-}
-.hx-mv__skiptxt {
-  display: flex;
-  flex-direction: column;
+.hx-move__t {
+  display: grid;
+  flex: 1;
   gap: 2px;
-  font-size: var(--hx-text-sm);
+  min-width: 0;
 }
-.hx-mv__skiptxt span {
-  color: var(--hx-fg-3);
-  font-size: var(--hx-text-xs);
+.hx-move__n {
+  overflow: hidden;
+  font-size: 14px;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hx-move__s {
+  color: var(--hx-fg-2);
+  font-size: 12.5px;
+  line-height: 17px;
+  text-wrap: pretty;
+}
+.hx-move__s:empty {
+  display: none;
+}
+.hx-move__side {
+  flex: none;
+  color: var(--hx-fg-2);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+.hx-move__s[data-tone='warn'],
+.hx-move__side[data-tone='warn'] {
+  color: var(--hx-tone-warn-fg);
+}
+.hx-move__ck {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+}
+.hx-move__ck .hx-icon {
+  width: 16px;
+  height: 16px;
+}
+.hx-move .hx-segmented {
+  display: flex;
+  width: 100%;
+}
+.hx-move .hx-segmented > button {
+  flex: 1;
+  height: 34px;
+  font-size: 13px;
+}
+.hx-move__hint {
+  margin: 2px 0 0;
+  color: var(--hx-fg-2);
+  font-size: 12.5px;
+  line-height: 17px;
+  text-wrap: pretty;
+}
+.hx-move__note {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--hx-bg-hover);
+  font-size: 13px;
+  line-height: 18px;
+}
+.hx-move__note > span {
+  flex: 1;
+  min-width: 0;
+  text-wrap: pretty;
+}
+.hx-move__note[data-tone='bad'] {
+  background: var(--hx-tone-bad-soft);
+  color: var(--hx-tone-bad-fg);
+}
+.hx-move__note .hx-icon {
+  flex: none;
+  align-self: flex-start;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+}
+.hx-move__note > .hx-btn {
+  flex: none;
+}
+.hx-move__stayed {
+  display: block;
+}
+.hx-move__spin {
+  animation: hx-spin 1s linear infinite;
+}
+.hx-move__sleep {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--hx-border);
+}
+.hx-move__empty {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 22px 0 14px;
+  text-align: center;
+}
+.hx-move__empty .hx-icon {
+  width: 24px;
+  height: 24px;
+  margin-bottom: 6px;
+  color: var(--hx-fg-2);
+}
+.hx-move__sk {
+  height: 52px;
+  border-radius: 12px;
+  background: var(--hx-bg-hover);
+  animation: hx-move-pulse 1.4s ease-in-out infinite;
+}
+@keyframes hx-move-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+/* The models of the picked machine: the second step of the same dialog. */
+.hx-move__pane {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+.hx-move__find {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  height: 40px;
+  margin: 4px 20px 6px;
+  padding: 0 12px;
+  border-radius: 12px;
+  background: var(--hx-bg-hover);
+  color: var(--hx-fg-2);
+}
+.hx-move__find:focus-within {
+  box-shadow: 0 0 0 2px var(--hx-focus);
+}
+.hx-move__find input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--hx-fg-1);
+  font: inherit;
+  font-size: 14px;
+}
+.hx-move__find input::placeholder {
+  color: var(--hx-fg-2);
+}
+.hx-move__models {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 0 14px 18px;
+  overflow-y: auto;
+}
+.hx-move__gh {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+  padding: 14px 10px 4px;
+  font-size: 12.5px;
+  font-weight: var(--hx-weight-medium);
   line-height: 16px;
 }
+.hx-move__gh span + span {
+  flex: none;
+  color: var(--hx-fg-2);
+  font-weight: var(--hx-weight-regular);
+}
+.hx-move__gh span[data-low] {
+  color: var(--hx-tone-warn-fg);
+}
+.hx-move__models .hx-pk__row {
+  min-height: 40px;
+  font-size: 14px;
+}
+.hx-move__models .hx-pk__side {
+  color: var(--hx-fg-2);
+  font-size: 12.5px;
+}
+.hx-move__models .hx-move__more {
+  color: var(--hx-fg-2);
+}
+.hx-move__nothing {
+  margin: 0;
+  padding: 26px 10px;
+  color: var(--hx-fg-2);
+  font-size: 13px;
+  text-align: center;
+}
+@media (max-width: 600px) {
+  .hx-modal__box.hx-move-box {
+    width: 100%;
+  }
+  .hx-modal__box.hx-move-box--models {
+    height: calc(100dvh - 40px);
+  }
+  .hx-move__note {
+    flex-wrap: wrap;
+  }
+  .hx-move__note > span {
+    flex: 1 1 200px;
+  }
+  .hx-move__note > .hx-btn {
+    height: 36px;
+    margin-left: 28px;
+  }
+  .hx-move__form > .hx-modal__foot .hx-btn {
+    flex: 1;
+    height: 44px;
+  }
+  .hx-move .hx-segmented > button {
+    height: 40px;
+  }
+  .hx-move__models .hx-pk__row {
+    min-height: 44px;
+  }
+  .hx-move__find input {
+    font-size: 16px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hx-move__sk {
+    animation: none;
+  }
+}
+
 .hx-moved {
   display: flex;
   align-items: center;

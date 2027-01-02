@@ -10,6 +10,10 @@
   "next.desktopSidebar.state.connecting": "connecting…",
   "next.desktopSidebar.state.incompatible": "incompatible version",
   "next.desktopSidebar.state.offline": "offline",
-  "next.localBrowser.failed": "This computer's browser is not connected, the prompt went without it: {reason}",
-  "next.localBrowser.pending": "This computer's browser is still connecting: this prompt went without it."
+  "next.localBrowser.failed": "Couldn't connect this browser. Your message is still in the field.",
+  "next.localBrowser.pending": "Connecting this computer’s browser…",
+  "next.localBrowser.multiple": "One message cannot link several chats to this browser.",
+  "next.localBrowser.without": "Send without browser",
+  "next.localBrowser.computer": "This command needs computer access. Your message was not sent.",
+  "next.localBrowser.setup": "Set up"
 }

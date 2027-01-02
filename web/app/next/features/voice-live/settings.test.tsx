@@ -79,7 +79,7 @@ describe('live voice provider settings', () => {
     const toggle = await screen.findByRole('switch', { name: /Voice mode on the subscription/ });
     expect(screen.queryByText('Voice provider')).toBeNull();
     fireEvent.click(toggle);
-    await screen.findByText(/Sign in with ChatGPT/);
+    await screen.findByText(/Sign in to Codex with ChatGPT/);
     expect(body(1)).toMatchObject({ subscription: true, noBarge: true });
     expect(body(1)).not.toHaveProperty('provider');
   });

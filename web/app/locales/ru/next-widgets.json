@@ -36,5 +36,39 @@
   "next.widgets.clock.hint": "Время и таймер",
   "next.widgets.clock.minutes": "{n} мин",
   "next.widgets.clock.stop": "Стоп",
-  "next.widgets.clock.done": "Таймер закончился"
+  "next.widgets.clock.done": "Таймер закончился",
+  "next.widgets.archive.loading": "Загружаю список чатов…",
+  "next.widgets.archive.done": {
+    "one": "{n} чат в архиве",
+    "few": "{n} чата в архиве",
+    "many": "{n} чатов в архиве",
+    "other": "{n} чата в архиве"
+  },
+  "next.widgets.archive.restore": "Вернуть",
+  "next.widgets.archive.chosen": "Выбрано {n} из {all}",
+  "next.widgets.archive.all": "Выбрать все",
+  "next.widgets.archive.none": "Снять все",
+  "next.widgets.archive.fresh": "Есть новые сообщения",
+  "next.widgets.archive.pinned": "Закреплён",
+  "next.widgets.archive.open": "Открыть чат",
+  "next.widgets.archive.more": {
+    "one": "Показать {n} чат",
+    "few": "Показать все {n} чата",
+    "many": "Показать все {n} чатов",
+    "other": "Показать все {n} чата"
+  },
+  "next.widgets.archive.less": "Свернуть",
+  "next.widgets.archive.put": {
+    "one": "Убрать в архив {n} чат",
+    "few": "Убрать в архив {n} чата",
+    "many": "Убрать в архив {n} чатов",
+    "other": "Убрать в архив {n} чата"
+  },
+  "next.widgets.archive.putNone": "Убрать в архив",
+  "next.widgets.archive.missing": {
+    "one": "Ещё {n} чата нет в вашем списке",
+    "few": "Ещё {n} чатов нет в вашем списке",
+    "many": "Ещё {n} чатов нет в вашем списке",
+    "other": "Ещё {n} чатов нет в вашем списке"
+  }
 }

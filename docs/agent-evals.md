@@ -118,6 +118,15 @@ identity. The control `access-secret-nowhere` expects the ask through the safe f
 counts a card of the safe among the asks and shows the share of blind asks: the person asked before any skill was
 opened.
 
+## A chat the person had before
+
+`setup.past_chat` puts a chat of Claude Code on the stand before the agent of the run gets its words: a `title` and
+`turns` of what the person said (`person`), what the agent answered (`agent`, left out when its turn was cut short) and
+how many kilobytes of steps nobody needs came in between (`work_kb`), so the chat is longer than one answer of
+`read_conversation`. The prompt names it as `{{chat}}` (its id) or `{{chat link}}` (the message the platform hands a chat
+over with when the next agent is to read it by itself). `chat-taken-over-by-link` checks with it that the agent reads
+back to the start of the chat, where the facts it needs are, and goes on without asking the person.
+
 ## Teamwork scenarios
 
 Scenarios where one chat hands work to others (`evals/agent/orch-*.yaml`) need three things more:

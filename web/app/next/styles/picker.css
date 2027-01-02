@@ -578,15 +578,8 @@
   font-size: var(--hx-text-sm);
   font-weight: 500;
 }
-.hx-pk__card-meta {
-  margin-left: auto;
-  font-size: 11px;
-  color: var(--hx-fg-3);
-  font-weight: 400;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
 .hx-pk__card-d {
+  display: block;
   font-size: 11px;
   color: var(--hx-fg-3);
   margin-top: 2px;
@@ -759,6 +752,9 @@
   font-size: 11px;
   color: var(--hx-fg-3);
   margin: 0 6px 6px;
+}
+.hx-pk__lbl--carry {
+  margin: 10px 8px 6px;
 }
 .hx-pk__lbl .hx-icon {
   width: 12px;

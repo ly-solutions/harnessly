@@ -151,11 +151,8 @@ func LoadConfig() (Config, error) {
 	loadEnvKeys(systemEnvFiles(home), runEnvKeys, func(k string) (string, bool) { v, ok := os.LookupEnv(k); return v, ok && v != "" },
 		func(k, v string) { _ = os.Setenv(k, v) })
 	var err error
-	if c.Port, err = envInt("AGENT_PORT", DefaultAgentPort); err != nil {
+	if c.Port, err = agentPort(); err != nil {
 		return c, err
-	}
-	if c.Port <= 0 {
-		return c, fmt.Errorf("AGENT_PORT must be a port number, not %d", c.Port)
 	}
 	scanMs, err := envInt("AGENT_SCAN_MS", 30_000)
 	if err != nil {

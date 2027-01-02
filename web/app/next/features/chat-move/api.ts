@@ -81,7 +81,7 @@ export interface IMoveRequest {
   targetMachineId: string;
   provider: 'claude' | 'codex';
   profile?: string;
-  model: { id: string };
+  model: { id: string; effort?: string };
   withoutFiles: boolean;
   withChanges?: boolean;
   nativeCodex?: boolean;

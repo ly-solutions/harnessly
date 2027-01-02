@@ -258,5 +258,26 @@ describe('links without sign-in in the one dialog (HRN-675, stage «г»)', () =
     );
     expect(screen.getByText(t('next.access.guestLinksOpen'))).toBeTruthy();
     expect(screen.queryByRole('button', { name: t('next.access.linkNew') })).toBeNull();
+    expect(screen.queryByText(t('next.access.general.off'))).toBeNull();
+  });
+
+  it('a hub without links without sign-in says so and offers the invitations as invitations', async () => {
+    const fetchMock = vi.fn((_url: string) => json({ people: [], teams: [] }));
+    vi.stubGlobal('fetch', fetchMock);
+    const off = view({ links: undefined, general: undefined, guestLinksOff: true });
+    inRoot(
+      <ResourceShare
+        {...props(off, {
+          links: { project: 'p1', access: {} as never, onNext: vi.fn() },
+        })}
+      />,
+    );
+    expect(screen.getByText(t('next.access.general.off'))).toBeTruthy();
+    expect(screen.queryByText(t('next.access.guestLinks'))).toBeNull();
+    expect(screen.queryByText(t('next.access.guestLinksOpen'))).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(t('next.access.memberInvites')) }));
+    expect(await screen.findByPlaceholderText(t('next.access.places'))).toBeTruthy();
+    expect(screen.queryByRole('radiogroup', { name: t('next.access.linkWho') })).toBeNull();
+    expect(fetchMock.mock.calls.some(([url]) => url.includes('/shares'))).toBe(false);
   });
 });

@@ -490,6 +490,24 @@ describe('a stale queued row of a message that was delivered', () => {
 });
 
 describe('what the page remembers of its commands', () => {
+  it('does not reopen the previous account’s chat or expose its retry body when create answers late', async () => {
+    const { rt, m } = await openChat();
+    rt.latencyMs = 200;
+    const old = createConversation(m, {
+      where: { cwd: '/w' },
+      provider: 'claude',
+      model: null,
+      first: { text: 'old message' },
+    });
+    const next = await bootFake();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(await old.conversation).toBeNull();
+    expect(opsStore.has(old.opId)).toBe(false);
+    expect(retryCommand(old.opId)).toBeNull();
+    expect(messagesStore.has(old.firstClientId!)).toBe(false);
+    expect(next.rt.commands).toHaveLength(0);
+  });
+
   it('forgets a command ten minutes after it ended; one still on its way and a recent one stay', async () => {
     const { m } = await openChat();
     const old = runCommand(m, 'conversation.rename', { id: CONV, title: 'Раз' });

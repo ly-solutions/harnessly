@@ -13,11 +13,29 @@ import { t } from '@/next/i18n';
 
 const LEVELS = ['view', 'comment'] as const;
 
+/** The hub has no links without sign-in: the block says so instead of leaving, or an invitation is taken for one. */
+const GeneralOff = () => (
+  <section className="hx-acc-sec" data-section="general">
+    <h3 className="hx-acc-sec__title">{t('next.access.general.title')}</h3>
+    <ul className="hx-acc-rows">
+      <li className="hx-acc-row hx-acc-general">
+        <span className="hx-acc-av hx-acc-link__ic" aria-hidden="true">
+          <Icon name="lock" size="sm" />
+        </span>
+        <span className="hx-acc-row__who">
+          <span className="hx-acc-row__nm">{t('next.access.general.restricted')}</span>
+          <span className="hx-acc-row__sub">{t('next.access.general.off')}</span>
+        </span>
+      </li>
+    </ul>
+  </section>
+);
+
 export const ResourceGeneral = (props: IResourceSection) => {
   const { target, view, action, onNext } = props;
   const [open, setOpen] = useState(false);
   const general = view.general;
-  if (!general) return null;
+  if (!general) return view.guestLinksOff ? <GeneralOff /> : null;
   const on = general.level !== 'none';
   const idle = action.busy === null;
   const set = (level: TGeneralLevel) =>

@@ -8,8 +8,6 @@ import (
 const (
 	// DefaultFollowBytes is how much of a transcript a Follower holds for its reader.
 	DefaultFollowBytes = 64 << 10
-	// sweepPlaces is how many places a Follower holds before a new one makes it look for ended ones.
-	sweepPlaces = 64
 	// DefaultFollowIdle is for how long a Follower holds lines for a reader that does not come for them.
 	DefaultFollowIdle = 2 * time.Minute
 )
@@ -40,7 +38,7 @@ type place struct {
 	fo  *Follower
 	sub *Sub
 
-	mu      sync.Mutex
+	// The subscription file lock guards the buffer, next byte and last take.
 	buf     []byte
 	from    int64 // where buf starts in the file
 	next    int64 // the start of the first line the reader has not taken
@@ -61,8 +59,6 @@ func (ix *Index) Follower(name string, max int) *Follower {
 
 // Lines keeps a copy of the batch for the reader. Called by the index with the file held.
 func (p *place) Lines(b *Batch) bool {
-	p.mu.Lock()
-	defer p.mu.Unlock()
 	data := b.Bytes()
 	if p.fo.ix.o.Now().Sub(p.takenAt) > p.fo.idle || len(p.buf)+len(data) > p.fo.max {
 		p.buf = nil
@@ -89,9 +85,19 @@ func (fo *Follower) Take(path string, offset int64) (data []byte, partial, ok bo
 	if p == nil {
 		return nil, false, false
 	}
-	st, partial := p.sub.Sync(false)
-	p.mu.Lock()
-	p.takenAt = fo.ix.o.Now()
+	data, partial, ok = p.take(offset)
+	if !ok {
+		fo.drop(path, p)
+		return nil, false, false
+	}
+	return data, partial, true
+}
+
+func (p *place) take(offset int64) (data []byte, partial, ok bool) {
+	p.sub.f.mu.Lock()
+	defer p.sub.f.mu.Unlock()
+	st, partial := p.sub.syncLocked(false)
+	p.takenAt = p.fo.ix.o.Now()
 	data, from := p.buf, p.from
 	p.buf = nil
 	if len(data) == 0 {
@@ -101,12 +107,7 @@ func (fo *Follower) Take(path string, offset int64) (data []byte, partial, ok bo
 	if ok {
 		p.next = offset + int64(len(data))
 	}
-	p.mu.Unlock()
-	if !ok {
-		fo.drop(path, p)
-		return nil, false, false
-	}
-	return data, partial, true
+	return data, partial, ok
 }
 
 // Seat says the reader has read the transcript up to offset, the start of a line, itself. A transcript the index
@@ -117,15 +118,11 @@ func (fo *Follower) Seat(path string, offset int64) {
 	}
 	fo.mu.Lock()
 	p := fo.places[path]
+	if p != nil && p.sub.Closed() {
+		delete(fo.places, path)
+		p = nil
+	}
 	if p == nil {
-		if len(fo.places) >= sweepPlaces {
-			// Places whose file nobody follows any more are let go of.
-			for k, old := range fo.places {
-				if old.sub.Closed() {
-					delete(fo.places, k)
-				}
-			}
-		}
 		p = &place{fo: fo}
 		if p.sub = fo.ix.subscribePassive(path, fo.name, p); p.sub == nil {
 			fo.mu.Unlock()
@@ -134,15 +131,10 @@ func (fo *Follower) Seat(path string, offset int64) {
 		fo.places[path] = p
 	}
 	fo.mu.Unlock()
-	p.mu.Lock()
+	p.sub.f.mu.Lock()
+	defer p.sub.f.mu.Unlock()
 	p.buf, p.next, p.takenAt = nil, offset, fo.ix.o.Now()
-	p.mu.Unlock()
-	p.sub.Seat(offset, 0)
-	p.mu.Lock()
-	if len(p.buf) > 0 && p.from != offset {
-		p.buf = nil // lines of the place before
-	}
-	p.mu.Unlock()
+	p.sub.seatLocked(offset, 0)
 }
 
 // Forget lets go of the reader's place in the transcript.
@@ -168,13 +160,16 @@ func (fo *Follower) Places() int {
 	return len(fo.places)
 }
 
-// drop ends a place. Called without the place's lock: closing takes the file, which is held while the place is
-// handed lines.
+// drop ends a place. Called without the file lock, which Close takes.
 func (fo *Follower) drop(path string, p *place) {
+	fo.remove(path, p)
+	p.sub.Close()
+}
+
+func (fo *Follower) remove(path string, p *place) {
 	fo.mu.Lock()
 	if fo.places[path] == p {
 		delete(fo.places, path)
 	}
 	fo.mu.Unlock()
-	p.sub.Close()
 }

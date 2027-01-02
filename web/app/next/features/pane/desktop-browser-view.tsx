@@ -3,6 +3,7 @@ import { t } from '@/next/i18n';
 import { nativeShell, nativeShellNow, type INativeShell } from '@/next/lib/native/native';
 import type { NativeMethods } from '@/next/lib/native/schema.gen';
 import Icon from '@/next/ui/icon';
+import { readGeneration } from '@/next/stores/kept-reads';
 import { useChatPaneView } from '@/next/stores/pane-state';
 import {
   BROWSER_LOCATION_VIEW,
@@ -14,14 +15,31 @@ import type { MachineId } from '@/next/protocol/v2';
 import AgentBrowserView from './agent-browser-view';
 
 type Bounds = NativeMethods['browser.pane.bounds']['params']['bounds'];
+type PageState = { url: string; loading: boolean };
 const HIDDEN: Bounds = { x: 0, y: 0, width: 0, height: 0 };
 const BUSY_BOUNDS_BACKOFF_MS = [50, 100, 200, 400, 800, 1600];
-const MODALS = '[aria-modal="true"], dialog[open]';
-const OVERLAYS = '[role="dialog"], [role="menu"], [role="listbox"], [popover]:popover-open, .hx-pop-pos';
+const MODALS =
+  '[aria-modal="true"], dialog[open], .hx-modal, .hx-modal-scrim, .hx-sheet-scrim, .hx-pane-scrim[data-state="open"]';
+const OVERLAYS =
+  '[role="dialog"], [role="menu"], [role="listbox"], [popover]:popover-open, .hx-pop-pos, .hx-notif__pane, .hx-sheet, .hx-sheet-phone, .hx-side-float, .hx-cmenu, .hx-toast';
 const label = (key: string) => t(`next.agentBrowser.${key}`);
 
+let cachedGen = -1;
+const cachedPages = new Map<string, PageState>();
+const pageCache = () => {
+  const gen = readGeneration();
+  if (gen !== cachedGen) {
+    cachedGen = gen;
+    cachedPages.clear();
+  }
+  return cachedPages;
+};
+export const forgetDesktopBrowserPage = (conv: string): void => {
+  pageCache().delete(conv);
+};
+
 const paneIsMoving = (element: HTMLElement): boolean =>
-  element.closest('.hx-pane[data-panim], .hx-pane[data-resizing]') !== null;
+  element.closest('.hx-pane[data-panim], .hx-pane[data-resizing], .hx-pane[data-state="closing"]') !== null;
 
 function contentBounds(element: HTMLElement): Bounds {
   const box = element.getBoundingClientRect();
@@ -102,10 +120,18 @@ function DesktopBrowser({
 }) {
   const slot = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  const mounted = useRef(true);
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [openAsk, setOpenAsk] = useChatPaneView<IOpenUrlAsk | null>(conv, OPEN_URL_VIEW, null);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, [conv]);
 
   useEffect(() => {
     const element = slot.current;
@@ -204,18 +230,22 @@ function DesktopBrowser({
       setError(label('desktopAddressError'));
       return;
     }
-    const bounds = paneIsMoving(slot.current) ? HIDDEN : contentBounds(slot.current);
+    const moving = paneIsMoving(slot.current);
+    const rawBounds = moving ? HIDDEN : contentBounds(slot.current);
+    const bounds = !moving && canShow(slot.current, rawBounds) ? rawBounds : HIDDEN;
     setPending(true);
     setError(null);
     try {
       if (page) await native.call('browser.pane.go', { tab: conv, url });
       else await native.call('browser.pane.open.v2', { tab: conv, url, bounds });
+      if (!mounted.current) return;
       setDraft(null);
       input.current?.blur();
     } catch (failure) {
+      if (!mounted.current) return;
       setError(failure instanceof Error ? failure.message : String(failure));
     } finally {
-      setPending(false);
+      if (mounted.current) setPending(false);
     }
   };
 
@@ -291,6 +321,10 @@ function DesktopBrowser({
   );
 }
 
+const hasNativeBridge = (): boolean =>
+  typeof window !== 'undefined' &&
+  typeof (window as { harnessly?: { ready?: unknown } }).harnessly?.ready === 'function';
+
 export default function DesktopBrowserView({
   url,
   machine,
@@ -306,7 +340,12 @@ export default function DesktopBrowserView({
     const shell = nativeShellNow();
     return supportsNativePane(shell) ? shell : undefined;
   });
-  const [page, setPage] = useState<{ url: string; loading: boolean } | null>(null);
+  const [probing, setProbing] = useState(() => native === undefined && hasNativeBridge());
+  const [pageState, setPageState] = useState<{ conv: string; page: PageState | null }>(() => ({
+    conv,
+    page: pageCache().get(conv) ?? null,
+  }));
+  const page = pageState.conv === conv ? pageState.page : (pageCache().get(conv) ?? null);
   const [location, setLocation] = useChatPaneView<'mac' | 'machine' | null>(
     conv,
     BROWSER_LOCATION_VIEW,
@@ -314,26 +353,40 @@ export default function DesktopBrowserView({
   );
 
   useEffect(() => {
-    let dispose: (() => void) | undefined;
+    if (native !== undefined || !hasNativeBridge()) return;
     let gone = false;
     void nativeShell().then((shell) => {
-      if (gone || !supportsNativePane(shell)) return;
-      dispose = shell.on('browser.pane', (event) => {
-        if (event.tab === conv && typeof event.url === 'string') {
-          setPage({ url: event.url, loading: event.loading === true });
-        }
-      });
-      setNative(shell);
+      if (gone) return;
+      if (supportsNativePane(shell)) setNative(shell);
+      setProbing(false);
     });
     return () => {
       gone = true;
-      dispose?.();
     };
-  }, [conv]);
+  }, [native]);
 
-  const onMac =
-    native !== undefined && (!machineBrowser || location === 'mac' || (location === null && page !== null));
+  useEffect(() => {
+    if (!native) return;
+    return native.on('browser.pane', (event) => {
+      if (typeof event.tab === 'string' && typeof event.url === 'string') {
+        const next: PageState = { url: event.url, loading: event.loading === true };
+        pageCache().set(event.tab, next);
+        if (event.tab === conv) setPageState({ conv, page: next });
+      }
+    });
+  }, [native, conv]);
+
+  // An explicit choice survives a lost capability. Never silently show the local browser in its place.
+  if (location === 'machine' && !machineBrowser)
+    return (
+      <div role="status">
+        {label('onMachine')} · {label('down')}
+      </div>
+    );
+  if (probing && location !== 'machine') return <div className="hx-native-browser" aria-busy="true" />;
+  const onDesktop = native !== undefined && location !== 'machine';
   if (!native) return <AgentBrowserView url={url} machine={machine} conv={conv} />;
+  const localLabel = native.shell.os === 'macos' ? label('onMac') : t('next.settings.desktop.thisComputer');
   return (
     <div className="hx-native-browser">
       {machineBrowser && (
@@ -341,7 +394,7 @@ export default function DesktopBrowserView({
           <button
             type="button"
             className="hx-head-btn"
-            aria-pressed={!onMac}
+            aria-pressed={!onDesktop}
             onClick={() => setLocation('machine')}
           >
             {label('onMachine')}
@@ -349,15 +402,15 @@ export default function DesktopBrowserView({
           <button
             type="button"
             className="hx-head-btn"
-            aria-pressed={onMac}
+            aria-pressed={onDesktop}
             onClick={() => setLocation('mac')}
           >
-            {label('onMac')}
+            {localLabel}
           </button>
         </div>
       )}
       <div className="hx-native-browser__body">
-        {onMac ? (
+        {onDesktop ? (
           <DesktopBrowser native={native} conv={conv} page={page} />
         ) : (
           <AgentBrowserView url={url} machine={machine} conv={conv} />

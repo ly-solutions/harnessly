@@ -130,16 +130,6 @@ func (s *Service) runWatcherAction(ctx context.Context, r watcherRow, a watchspe
 	if a.Kind != watchspec.ActionNotify {
 		key := effectKey(r, a, text, res, e)
 		if a.Kind == watchspec.ActionAgent {
-			ok, err := s.agentAllowed(ctx, r)
-			if err != nil {
-				return err
-			}
-			if !ok {
-				s.tellWatcher(ctx, r, "agents:"+now.Format("2006010215"), fmt.Sprintf("Наблюдатель «%s» будит агента слишком часто "+
-					"(предел %d в час на наблюдатель и %d на все): пропускаю, пока не пройдёт час.", clip(r.title, 100),
-					watcherAgentsPerHour, ownerWatcherAgentsHour))
-				return nil
-			}
 			if key == "" {
 				key = fmt.Sprintf("agent|%s|poll:%d|%s", r.id, r.nextPoll, hashToken(a.To+"\x00"+text))
 			}
@@ -246,9 +236,20 @@ func (s *Service) runWatcherAction(ctx context.Context, r watcherRow, a watchspe
 		if chat {
 			phase = "delivery_unconfirmed"
 		}
-		var claimed bool
+		// Incoming messages are outside data, even when the owner wrote the rule.
+		incoming := e != nil && !e.Mine && strings.HasPrefix(e.Type, "chat.") && to == "dot"
+		var claimed, limited bool
 		err := s.d.DB.TxRetry(ctx, func(tx store.Store) error {
 			q := tx.Q()
+			claimed = false
+			allowed, err := s.agentAllowed(ctx, q, r)
+			if err != nil {
+				return err
+			}
+			limited = !allowed
+			if limited && !incoming {
+				return nil
+			}
 			res, err := q.Exec(ctx, `INSERT INTO dot_watcher_effects(user_id,key,item_id,created_at,delivery_state) VALUES (?,?,?,?,?) ON CONFLICT DO NOTHING`, r.owner, agentKey, r.id, store.Ms(now), phase)
 			if err != nil {
 				return err
@@ -266,13 +267,32 @@ func (s *Service) runWatcherAction(ctx context.Context, r watcherRow, a watchspe
 			if r.parent != "" {
 				target = r.parent
 			}
-			run, err := s.queueRun(ctx, q, r.owner, TriggerWake, SourceOwn, "watcher:"+r.id+":"+hashToken(agentKey), target, string(raw))
+			source := SourceOwn
+			if incoming {
+				source = SourceExternal
+			}
+			run, err := s.queueRun(ctx, q, r.owner, TriggerWake, source, "watcher:"+r.id+":"+hashToken(agentKey), target, string(raw))
 			if err != nil {
 				return err
 			}
-			_, err = q.Exec(ctx, `UPDATE dot_worker_runs SET recovery_checkpoint='watcher_fired' WHERE user_id=? AND id=?`, r.owner, run.ID)
+			if limited {
+				if _, err = q.Exec(ctx, `UPDATE dot_watcher_effects SET delivery_state=? WHERE user_id=? AND key=?`, "waiting:"+run.ID, r.owner, agentKey); err != nil {
+					return err
+				}
+				_, err = q.Exec(ctx, `UPDATE dot_worker_runs SET status='quota_wait',error='watcher_limit',recover_at=?,recovery_checkpoint='watcher_fired' WHERE user_id=? AND id=?`, store.Ms(now.Add(time.Minute)), r.owner, run.ID)
+				return err
+			}
+			_, err = q.Exec(ctx, `UPDATE dot_worker_runs SET recovery_checkpoint='watcher_fired'  WHERE user_id=? AND id=?`, r.owner, run.ID)
 			return err
 		})
+		if limited && err == nil && (claimed || !incoming) {
+			note := "Пропускаю запуск."
+			if incoming {
+				note = "Заявка сохранена и ждёт свободного места."
+			}
+			s.tellWatcher(ctx, r, "agents:"+now.Format("2006010215"), fmt.Sprintf("Наблюдатель «%s» будит агента слишком часто (предел %d в час на наблюдатель и %d на все). %s", clip(r.title, 100), watcherAgentsPerHour, ownerWatcherAgentsHour, note))
+			return nil
+		}
 		if err != nil || !claimed {
 			return err
 		}

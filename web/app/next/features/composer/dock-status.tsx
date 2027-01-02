@@ -12,7 +12,7 @@ import {
 } from '@/next/features/composer/launch-chain';
 import type { BackgroundTask } from '@/next/protocol/v2';
 import Icon from '@/next/ui/icon';
-import { usePresence } from '@/next/ui/presence';
+import { PRESENCE, usePresence } from '@/next/ui/presence';
 import { t } from '@/next/i18n';
 import '@/next/styles/composer.css';
 
@@ -24,6 +24,11 @@ export interface IDockStatusProps {
   /** The steps of a start; null: none is under way. They take the place of the sentence while they last. */
   steps: ILaunchStep[] | null;
   background?: readonly BackgroundTask[];
+  /** Of a change that waits: do it without waiting, call it off; null where it cannot be done. */
+  now?: (() => void) | null;
+  cancel?: (() => void) | null;
+  /** The words of the two, where the change is not one of the model. */
+  words?: { now: string; cancel: string };
 }
 
 type TContent = { kind: 'steps'; steps: ILaunchStep[] } | { kind: 'pending'; text: string };
@@ -36,7 +41,7 @@ const STEP_ICON: Record<TStepState, string> = {
 
 const stepLabel = (id: TStep): string => t(`next.launch.step.${id}`);
 
-const DockStatus = ({ pending, steps, background }: IDockStatusProps) => {
+const DockStatus = ({ pending, steps, background, now = null, cancel = null, words }: IDockStatusProps) => {
   let content: TContent | null = null;
   let key = '';
   if (steps) {
@@ -62,6 +67,26 @@ const DockStatus = ({ pending, steps, background }: IDockStatusProps) => {
           <p className="hx-dockstat__line">
             <Icon name="clock" size="sm" className="hx-dockstat__ic" />
             <span>{value.text}</span>
+            {/* As the change stands now: the line itself lags while it goes away or gives place. */}
+            {state !== PRESENCE.closing && value.text === pending && (now || cancel) && (
+              <span className="hx-dockstat__acts">
+                {now && (
+                  <button
+                    type="button"
+                    className="hx-dockstat__act"
+                    title={words ? undefined : t('next.modelSwitch.nowHint')}
+                    onClick={now}
+                  >
+                    {words?.now ?? t('next.modelSwitch.now')}
+                  </button>
+                )}
+                {cancel && (
+                  <button type="button" className="hx-dockstat__act" onClick={cancel}>
+                    {words?.cancel ?? t('next.modelSwitch.cancel')}
+                  </button>
+                )}
+              </span>
+            )}
           </p>
         ) : (
           <ol className="hx-dockstat__steps" aria-label={t('next.launch.title')}>

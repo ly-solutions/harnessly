@@ -601,3 +601,16 @@ func TestAnAgentThatExitedAcrossARestartClosesItsQuestion(t *testing.T) {
 		t.Fatalf("questions after: %+v", q)
 	}
 }
+
+func TestKeepAwakeOnlyThisConversation(t *testing.T) {
+	r := newReapRig(t)
+	r.do(wire.ConversationKeepAwakeCmd{ID: r.id, OpID: "awake", KeepAwake: true})
+	r.do(wire.ConversationAutomationResultsCmd{ID: r.id, OpID: "results", AutomationResults: true})
+	if r.sweeps(4*time.Hour, nil) != 0 || !r.record().KeepAwake || !r.record().AutomationResults {
+		t.Fatal("choice lost")
+	}
+	r.do(wire.ConversationKeepAwakeCmd{ID: r.id, OpID: "sleep", KeepAwake: false})
+	if r.sweeps(4*time.Hour, nil) == 0 || !r.record().State.Resumable || !r.record().AutomationResults {
+		t.Fatal("results should survive idle stop")
+	}
+}

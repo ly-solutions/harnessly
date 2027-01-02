@@ -1,3 +1,4 @@
+import { ChatResults, useChatResults } from './chat-results';
 import { lazy, Suspense, useLayoutEffect } from 'react';
 import { pageClock } from '@/next/core/clock';
 import { createKeyedStore, useKey } from '@/next/core/store';
@@ -138,6 +139,8 @@ export function useAutomationChat(
   phone: boolean,
   legacyTab: string | null = null,
 ) {
+  const showResults = useKey(conversationsStore, chat)?.automationResults;
+  useChatResults(machine, chat, legacyTab, !!showResults, allowed);
   const machineView = useMachine(machine);
   const own = !!machineView && machineView.machine.mine !== false;
   useLayoutEffect(() => {
@@ -267,32 +270,35 @@ const useSnapshot = ({ machine, chat }: IProps) => {
 export const AutomationWidget = ({ machine, chat }: IProps) => {
   const snapshot = useSnapshot({ machine, chat });
   return (
-    snapshot?.routines.map((r) => (
-      <button
-        key={r.id}
-        type="button"
-        className="hx-rta hx-rta--automation"
-        data-view="result"
-        onClick={() => show(machine, chat, r.id)}
-      >
-        <span className="hx-rta__top">
-          <span className="hx-rta__ic">
-            <Icon name="workflow" size="sm" />
+    <>
+      <ChatResults machine={machine} chat={chat} allowed={allowed} />
+      {snapshot?.routines.map((r) => (
+        <button
+          key={r.id}
+          type="button"
+          className="hx-rta hx-rta--automation"
+          data-view="result"
+          onClick={() => show(machine, chat, r.id)}
+        >
+          <span className="hx-rta__top">
+            <span className="hx-rta__ic">
+              <Icon name="workflow" size="sm" />
+            </span>
+            <strong className="hx-rta__name">{r.name}</strong>
+            <span className="hx-rta__at">
+              <Icon name="panel-right" size="sm" />
+            </span>
           </span>
-          <strong className="hx-rta__name">{r.name}</strong>
-          <span className="hx-rta__at">
-            <Icon name="panel-right" size="sm" />
+          {r.routine.words && <span className="hx-rta__line">{r.routine.words}</span>}
+          <span className="hx-rta__top">
+            {t('next.automation.open')}
+            <span className="hx-rta__chip">
+              {t(r.enabled ? 'next.automation.enabled' : 'next.automation.paused')}
+            </span>
           </span>
-        </span>
-        {r.routine.words && <span className="hx-rta__line">{r.routine.words}</span>}
-        <span className="hx-rta__top">
-          {t('next.automation.open')}
-          <span className="hx-rta__chip">
-            {t(r.enabled ? 'next.automation.enabled' : 'next.automation.paused')}
-          </span>
-        </span>
-      </button>
-    )) ?? null
+        </button>
+      )) ?? null}
+    </>
   );
 };
 

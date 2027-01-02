@@ -33,6 +33,17 @@ const (
 	replicaIdle  = 60 * time.Second
 )
 
+// ReplicaReadHeader lets the adjacent machine agent mark its background
+// reads. It changes cache retention only, never access or page contents.
+const ReplicaReadHeader = "X-Harnessly-Replica-Read"
+
+type replicaReadKey struct{}
+
+// IsReplicaRead reports whether this history page serves a background copy.
+func IsReplicaRead(ctx context.Context) bool {
+	return ctx.Value(replicaReadKey{}) == true
+}
+
 // WorkFeed is the work of the chats (internal/chatwork) as frames of the replica socket: all of it, and each change.
 type WorkFeed interface {
 	WorkFrames() [][]byte

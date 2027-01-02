@@ -83,6 +83,8 @@ type ClaudeLister struct {
 	// a transcript that did not grow is not opened at all; nil opens every transcript at every list.
 	Lines *transcriptindex.Follower
 
+	poll claudePollIndex
+
 	mu    sync.Mutex
 	scans map[string]scan
 	// reading holds a lock per transcript, so two lists at once do not both read a new file from its start.

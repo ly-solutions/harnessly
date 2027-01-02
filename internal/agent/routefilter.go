@@ -309,6 +309,8 @@ var writeRoutes = []writeRoute{
 	{methods: "PUT", pattern: "/api/v2/runtime-settings"},
 	{methods: "POST", pattern: "/api/v2/conversations/*/side-chat"},
 	{methods: "POST", pattern: "/api/v2/conversations/*/computer/plan"},
+	{methods: "POST", pattern: "/api/v2/conversations/*/computer/live"},
+	{methods: "POST", pattern: "/api/v2/conversations/*/computer/live/*"},
 	{methods: "PUT", pattern: "/api/v2/conversations/*/file"},
 	{methods: "POST", pattern: "/api/platform/switch-model"},
 	{methods: "POST", pattern: "/api/platform/conversations"},

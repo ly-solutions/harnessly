@@ -465,6 +465,7 @@ type WorkerReport struct {
 	Deed          bool   `json:"deed,omitempty"`
 	Urgent        bool   `json:"urgent,omitempty"`
 	Error         string `json:"error,omitempty"`
+	ErrorHint     string `json:"errorHint,omitempty"`
 	Area          string `json:"area,omitempty"`
 	Importance    int    `json:"importance,omitempty"`
 	ImportanceWhy string `json:"importanceWhy,omitempty"`

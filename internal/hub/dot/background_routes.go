@@ -161,7 +161,7 @@ func (s *Service) providerHolds(ctx context.Context, user string) (map[holdKey]b
 // Holds apply to background work only. A definite quota is scoped conservatively
 // to the owner/provider; machine-local login and transport failures are not.
 func (s *Service) holdProvider(ctx context.Context, r WorkerRun, hash, code string, delay time.Duration) error {
-	if !isRouteError(code) || r.BackgroundProvider == "" || r.MachineID == "" {
+	if (!isRouteError(code) && code != "start_failed") || r.BackgroundProvider == "" || r.MachineID == "" {
 		return nil
 	}
 	machine := r.MachineID
@@ -169,9 +169,45 @@ func (s *Service) holdProvider(ctx context.Context, r WorkerRun, hash, code stri
 		machine = ""
 	}
 	if delay <= 0 {
-		delay = 5 * time.Minute
+		if code == "no_login" {
+			delay = 2 * time.Hour
+		} else {
+			delay = 5 * time.Minute
+		}
 	}
 	delay = min(delay, 30*24*time.Hour)
 	_, err := s.d.DB.Exec(ctx, `INSERT INTO dot_provider_holds(user_id,machine_id,provider,reason,until_at) SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM dot_worker_runs WHERE id=? AND user_id=? AND result_token_hash=? AND status='running') ON CONFLICT(user_id,machine_id,provider) DO UPDATE SET until_at=excluded.until_at,reason=excluded.reason WHERE excluded.until_at>dot_provider_holds.until_at`, r.UserID, machine, r.BackgroundProvider, code, s.d.Now().Add(delay).UnixMilli(), r.ID, r.UserID, hash)
+	return err
+}
+
+const providerTimeoutHold = 2 * time.Hour
+
+// holdProviderOnTimeout puts (machine, provider) on hold after repeated timeout_15m
+// without an intervening successful completion (including retries of the same work run),
+// so subsequent attempts fall back to another live provider instead of timing out 100% of work runs.
+func (s *Service) holdProviderOnTimeout(ctx context.Context, r WorkerRun, hash string) error {
+	if r.BackgroundProvider == "" || r.MachineID == "" {
+		return nil
+	}
+	now := s.d.Now()
+	since := now.Add(-max(workerTimeoutCooldown, providerTimeoutHold)).UnixMilli()
+	var prevTimeout int64
+	_ = s.d.DB.QueryRow(ctx, `SELECT COALESCE(MAX(finished_at), 0) FROM dot_worker_runs
+		WHERE user_id=? AND machine_id=? AND background_provider=? AND error='timeout_15m' AND finished_at>?`,
+		r.UserID, r.MachineID, r.BackgroundProvider, since).Scan(&prevTimeout)
+	if prevTimeout == 0 {
+		return nil
+	}
+	var recovered int64
+	_ = s.d.DB.QueryRow(ctx, `SELECT COALESCE(MAX(finished_at), 0) FROM dot_worker_runs
+		WHERE user_id=? AND machine_id=? AND background_provider=? AND status=? AND finished_at>=?`,
+		r.UserID, r.MachineID, r.BackgroundProvider, RunDone, prevTimeout).Scan(&recovered)
+	if recovered >= prevTimeout {
+		return nil
+	}
+	_, err := s.d.DB.Exec(ctx, `INSERT INTO dot_provider_holds(user_id,machine_id,provider,reason,until_at)
+		SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM dot_worker_runs WHERE id=? AND user_id=? AND result_token_hash=? AND status='running')
+		ON CONFLICT(user_id,machine_id,provider) DO UPDATE SET until_at=excluded.until_at,reason=excluded.reason WHERE excluded.until_at>dot_provider_holds.until_at`,
+		r.UserID, r.MachineID, r.BackgroundProvider, "timeout_15m", now.Add(providerTimeoutHold).UnixMilli(), r.ID, r.UserID, hash)
 	return err
 }

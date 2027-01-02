@@ -81,7 +81,19 @@ describe('VoiceLive', () => {
     }
   });
 
-  it('stays without a Codex sign-in, says to sign in with ChatGPT and leads there', async () => {
+  it('hides a previous machine’s sign-in hint while reading the next machine', async () => {
+    state.current = { ...base, signedIn: false, route: '', ready: false };
+    const view = render(<VoiceLive machine={machine} mode="chat" context={() => ''} />);
+    await act(async () => {});
+    expect(screen.getByRole('button', { name: 'next.chatgpt.voice.noLogin' })).toBeTruthy();
+    state.current = base;
+    view.rerender(<VoiceLive machine={'vm2' as MachineId} mode="chat" context={() => ''} />);
+    expect(screen.queryByRole('button', { name: 'next.chatgpt.voice.noLogin' })).toBeNull();
+    await act(async () => {});
+    expect(screen.getByRole('button', { name: 'next.chatgpt.voice.button' })).toBeTruthy();
+  });
+
+  it('offers Codex settings when the voice machine has no Codex sign-in', async () => {
     state.current = { ...base, signedIn: false, route: '', ready: false };
     await mount();
     await act(async () =>

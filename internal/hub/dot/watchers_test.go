@@ -432,8 +432,23 @@ func TestWatcherAgentWakeupsAreCapped(t *testing.T) {
 		r.event(msgEvent("tg:1", map[string]string{"n": fmt.Sprint(i)}))
 		r.evaluate()
 	}
-	if n := r.count(`SELECT COUNT(*) FROM dot_worker_runs WHERE trigger_kind = ?`, TriggerWake); n != watcherAgentsPerHour {
+	if n := r.count(`SELECT COUNT(*) FROM dot_worker_runs WHERE trigger_kind = ? AND status <> 'quota_wait'`, TriggerWake); n != watcherAgentsPerHour {
 		t.Fatalf("wakeups %d", n)
+	}
+	if n := r.count("SELECT COUNT(*) FROM dot_worker_runs WHERE status='quota_wait' AND safety_mode='read_only_draft'"); n != 3 {
+		t.Fatalf("waiting %d", n)
+	}
+	r.advance(61 * time.Minute)
+	for range 2 {
+		if err := r.s.releaseWatcherWait(r.ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := r.count("SELECT COUNT(*) FROM dot_worker_runs WHERE status='quota_wait'"); n != 0 {
+		t.Fatalf("still waiting %d", n)
+	}
+	if n := r.count("SELECT COUNT(*) FROM dot_worker_runs WHERE trigger_kind='wake'"); n != 9 {
+		t.Fatalf("lost or duplicated %d", n)
 	}
 	if r.messages("будит агента слишком часто") != 1 {
 		t.Fatal("the cap was not told once")
@@ -686,4 +701,48 @@ func (r *watcherRig) advance(d time.Duration) {
 	r.clock.Lock()
 	defer r.clock.Unlock()
 	*r.now = r.now.Add(d)
+}
+
+func TestWatcherIncomingReadResult(t *testing.T) {
+	r := newWatcherRig(t)
+	links := r.s.d.Links.(*fakeLinks)
+	r.s.d.Links = nil // drive the dispatcher explicitly
+	w := r.create(`{"title":"Requests","listen":{"types":["chat.message"],"threads":["tg:1"]},"when":"true","actions":[{"kind":"agent","to":"dot","text":"Review and draft only"}],"until":{"forever":true,"at":"2099-01-01"}}`, WatcherOrigin{Machine: "m1", Chat: "tab-origin"}, "")
+	e := msgEvent("tg:1", map[string]string{"msg": "123"})
+	e.URL = "https://chat.example.com/123"
+	e = r.event(e)
+	r.evaluate()
+	if err := r.s.ingestExpectations(r.ctx, e); err != nil {
+		t.Fatal(err)
+	}
+	r.evaluate()
+	if r.count("SELECT COUNT(*) FROM dot_worker_runs WHERE watch_item_id=? AND safety_mode='read_only_draft'", w.ID) != 1 || len(r.delivered) > 0 {
+		t.Fatal("expected one isolated read")
+	}
+	links.online["m1"] = true
+	links.agyExec = map[string]bool{"m1": true}
+	r.s.d.Links = links
+	if err := r.s.DispatchQueued(r.ctx); err != nil || len(links.calls) != 1 {
+		t.Fatalf("dispatch %v starts %d", err, len(links.calls))
+	}
+	p := links.calls[0]
+	if p["safetyMode"] != SafetyReadOnlyDraft || p["provider"] != "antigravity" {
+		t.Fatalf("wrong route %v / %v", p["safetyMode"], p["provider"])
+	}
+	rep := WorkerReport{RunID: p["runId"].(string), ResultToken: p["resultToken"].(string), Body: "Поступил запрос на изменение даты.", Importance: 3, RoutineArtifacts: []map[string]any{
+		{"kind": "dot_feed", "action": "Проверь доступные даты"},
+		{"kind": "area", "value": "work"},
+		{"kind": "dot_result", "result": map[string]any{"type": "alert", "version": float64(1), "props": map[string]any{"title": "Изменение даты"}}},
+	}}
+	applyReportArtifacts(&rep, rep.RoutineArtifacts, r.s.d.Now())
+	msg, err := r.s.HandleReport(r.ctx, rep)
+	if err != nil || msg == nil {
+		t.Fatalf("report: %v, nil=%v", err, msg == nil)
+	}
+	if r.count("SELECT COUNT(*) FROM dot_worker_runs WHERE status='done' AND report_outcome=?", "card:"+msg.ID) != 1 {
+		t.Fatal("missing receipt")
+	}
+	if _, err = r.s.HandleReport(r.ctx, rep); err == nil {
+		t.Fatal("accepted duplicate report")
+	}
 }

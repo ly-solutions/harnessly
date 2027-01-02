@@ -9,6 +9,7 @@ import { uuidv7 } from '@/next/core/ids';
 import { postCommand } from '@/next/core/net/http';
 import { machineApi } from '@/next/core/net/machine';
 import { hub } from '@/next/core/realtime/hub';
+import { onReadsForgotten, readGeneration } from '@/next/stores/kept-reads';
 import { agyBridged, limitsOf } from '@/next/stores/machines';
 import { opsStore, type OpFailure, type OpState } from '@/next/stores/ops';
 import {
@@ -49,6 +50,14 @@ export const OP_KEPT_MS = 10 * 60_000;
 /** The ended commands are looked through no more often than this. */
 const SWEEP_EVERY_MS = 60_000;
 let sweptAt = Number.NEGATIVE_INFINITY;
+
+// Retry bodies contain the person's prompt. They must not be addressable
+// after sign-out, even during the normal ten-minute retry window.
+onReadsForgotten(() => {
+  sent.clear();
+  running.clear();
+  sweptAt = Number.NEGATIVE_INFINITY;
+});
 
 /** Forgets the commands that ended more than OP_KEPT_MS ago. */
 function sweep(now: number): void {
@@ -127,8 +136,20 @@ function execute(opId: string): OpHandle {
   const clock = pageClock();
   const limits = limitsOf(s.machine);
   const since = clock.now();
+  const owner = readGeneration();
+  const current = () => owner === readGeneration() && sent.get(opId) === s;
+  const detached = () =>
+    ({
+      k: 'failed',
+      op: s.op,
+      machine: s.machine,
+      at: clock.now(),
+      retryable: false,
+      failure: { r: 'failed', code: 'network', status: null },
+    }) as const;
   opsStore.set(opId, { k: 'pending', op: s.op, machine: s.machine, since, slow: false, stage: 'request' });
   const slowTimer = clock.setTimeout(() => {
+    if (!current()) return;
     opsStore.patch(opId, (st) => (st?.k === 'pending' && st.since === since ? { ...st, slow: true } : st));
   }, limits.slowMs);
 
@@ -138,6 +159,7 @@ function execute(opId: string): OpHandle {
       s.body,
       limits.cmdTimeoutMs,
     );
+    if (!current()) return detached();
     if (outcome.r === 'accepted' || outcome.r === 'queued') {
       const client = hub.client(s.machine);
       if (client?.isSubscribed(outcome.ch)) {
@@ -145,6 +167,7 @@ function execute(opId: string): OpHandle {
         // The effect shows on the socket; a socket that is down shows it after the resume. The wait has the
         // command's term too, so a button never spins longer than cmdTimeoutMs past the answer.
         const effect = await client.waitSeq(outcome.ch, outcome.seq, limits.cmdTimeoutMs);
+        if (!current()) return detached();
         // A missing last upsert (e.g. a rename) makes no sequence gap until the next event. Repair
         // the list now, without replaying a command the runtime already accepted.
         if (effect === 'late' && outcome.ch === 'convs') client.resnapshot('convs');

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // a chat opened on a machine whose chats the cluster keeps is drawn from the copy, and the machine's channel goes
 // on from the copy's newest entry (a snapshot "after"), not from nothing (its whole tail).
@@ -12,8 +12,11 @@ vi.mock('@/next/core/net/machine', () => ({
 
 import { setDataSaver } from '@/next/core/net/data-saver';
 import { noteCentralCursor, waitsForCentral } from '@/next/core/realtime/central-first';
+import { hub } from '@/next/core/realtime/hub';
 import { forgetResume, noteLastEntry, resumeOf } from '@/next/core/realtime/cursors';
 import { centralStore, loadCentralChat, resetCentral } from '@/next/stores/central';
+import { dropConversationData, ensureFeed, entryStore, feedStore, key } from '@/next/stores/conversation';
+import { resetCache } from '@/next/stores/cache';
 import { connectionStore } from '@/next/stores/connection';
 import { machinesStore } from '@/next/stores/machines';
 
@@ -32,7 +35,7 @@ const chat = (ids: string[]) => ({
     turns: [],
     entries: ids.map(entry),
     beforeTurnId: null,
-    conversation: {},
+    conversation: { id: 'tab-1' },
     machineId: 'a',
     machine: 'online',
     complete: true,
@@ -40,6 +43,13 @@ const chat = (ids: string[]) => ({
 });
 
 describe('the machine channel of a chat the copy keeps', () => {
+  afterEach(() => {
+    hub.stop();
+    resetCache();
+    dropConversationData('tab-1');
+    vi.restoreAllMocks();
+  });
+
   beforeEach(() => {
     net.getPage.mockReset();
     resetCentral();
@@ -54,8 +64,61 @@ describe('the machine channel of a chat the copy keeps', () => {
     expect(waitsForCentral('a', 'tab-1')).toBe(true);
     net.getPage.mockResolvedValue(chat(['c:e1#0', 'c:e2#0', 'live:x']));
     await noteCentralCursor('a', 'tab-1');
+    // The channel may be held by voice alone, without a mounted screen.
+    expect(feedStore.get('tab-1')).toMatchObject({ machineId: 'a', source: 'cached', loaded: true });
+    expect(entryStore.get(key('tab-1', 'c:e2#0'))).toBeDefined();
     expect(resumeOf('a', 'conv:tab-1').lastEntryId).toBe('c:e2#0');
     expect(waitsForCentral('a', 'tab-1')).toBe(false);
+  });
+
+  it.each(['release', 'drop', 'stop'] as const)(
+    'does not open a late socket or advance history after %s',
+    async (action) => {
+      keep();
+      const ensure = vi.spyOn(hub, 'ensure');
+      let finish!: (v: ReturnType<typeof chat>) => void;
+      net.getPage.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+      const close = hub.openConversation('a', 'tab-1');
+      const reading = loadCentralChat('tab-1');
+      expect(net.getPage).toHaveBeenCalledTimes(1);
+      if (action === 'release') close();
+      if (action === 'drop') hub.drop('a', null);
+      if (action === 'stop') hub.stop();
+      finish(chat(['c:e1#0']));
+      await reading;
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(ensure).not.toHaveBeenCalled();
+      expect(resumeOf('a', 'conv:tab-1').lastEntryId).toBeNull();
+      expect(feedStore.get('tab-1')?.loaded).toBe(false);
+      close();
+    },
+  );
+
+  it('lets a second holder finish the same request after the first closes', async () => {
+    keep();
+    const first = new AbortController();
+    net.getPage.mockResolvedValue(chat(['c:e2#0']));
+    const one = noteCentralCursor('a', 'tab-1', 3000, first.signal);
+    const two = noteCentralCursor('a', 'tab-1');
+    first.abort();
+    await Promise.all([one, two]);
+    expect(net.getPage).toHaveBeenCalledTimes(1);
+    expect(resumeOf('a', 'conv:tab-1').lastEntryId).toBe('c:e2#0');
+  });
+
+  it('does not advance from a different conversation or overwrite a feed moved during the GET', async () => {
+    keep();
+    const wrong = chat(['c:e1#0']);
+    wrong.value.conversation.id = 'tab-2';
+    net.getPage.mockResolvedValueOnce(wrong).mockResolvedValueOnce(chat(['c:e1#0']));
+    await noteCentralCursor('a', 'tab-1');
+    expect(resumeOf('a', 'conv:tab-1').lastEntryId).toBeNull();
+    const reading = noteCentralCursor('a', 'tab-1');
+    const moved = ensureFeed('tab-1', 'b');
+    await reading;
+    expect(feedStore.get('tab-1')).toBe(moved);
+    expect(resumeOf('a', 'conv:tab-1').lastEntryId).toBeNull();
   });
 
   it('never resumes another machine from a namesake chat in the copy', async () => {

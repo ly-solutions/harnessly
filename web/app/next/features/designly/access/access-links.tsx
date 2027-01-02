@@ -211,6 +211,11 @@ const AccessLinks = (props: IAccessLinksProps) => {
             disabled={!idle}
           />
         )}
+        {!props.membersOnly && !doc && guests.state.k === 'absent' && (
+          <p className="hx-acc-note" role="note">
+            {t('next.access.guest.absent')}
+          </p>
+        )}
         <p className="hx-acc-note">
           {mode === WHO.guest ? t('next.access.guest.lead') : t('next.access.linksLead')}
         </p>

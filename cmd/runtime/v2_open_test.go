@@ -134,6 +134,28 @@ func TestV2OpenIgnoresLinksOfOtherServers(t *testing.T) {
 	}
 }
 
+// A link one agent of the chat wrote opens by its number after the chat went to another.
+func TestV2OpenReadsTheLinksOfEveryAgentTheChatHad(t *testing.T) {
+	o := openFixture(map[string]string{"a/new!9": "Nine", "a/later!10": "Ten"}, nil)
+	links := o.mrLinks
+	o.mrLinks = func(path string) []sources.MRMention {
+		if path == "/t/plain" {
+			return []sources.MRMention{{Host: testHost, Project: "a/later", IID: "10"}}
+		}
+		return links(path)
+	}
+	if got := opens(t, o, "plain", "!9"); got != nil {
+		t.Fatalf("a link of nobody opens %+v", got)
+	}
+	o.transcripts = func(string) []string { return []string{"/t/talk", "/t/plain"} }
+	if got := opens(t, o, "plain", "!9"); got == nil || got.Target != mrURL("a/new", 9) {
+		t.Fatalf("the link of the agent before: %+v", got)
+	}
+	if got := opens(t, o, "plain", "!10"); got == nil || got.Target != mrURL("a/later", 10) {
+		t.Fatalf("the link of the agent it has now: %+v", got)
+	}
+}
+
 func TestV2OpenFindsTheProjectInAFolderOfRepositories(t *testing.T) {
 	have := map[string]string{
 		"team/harnessly!80":    "Chips that open",

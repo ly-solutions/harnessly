@@ -20,7 +20,7 @@ func (c *cli) chat(args []string) error {
 		return c.chatAnswer(args[1:])
 	}
 	if len(args) == 0 || args[0] != "test" {
-		return usageErr("harnessly chat read ID|URL [--before TURN] [-n N] | chat test ID|current [--off] | chat delete ID | " + chatAnswerUsage)
+		return usageErr("harnessly chat read ID|URL [--before CURSOR] [-n N] | chat test ID|current [--off] | chat delete ID | " + chatAnswerUsage)
 	}
 	off := false
 	rest := make([]string, 0, len(args))
@@ -80,7 +80,7 @@ func (c *cli) chat(args []string) error {
 func (c *cli) chatRead(args []string) error {
 	f, err := parseFlags(args, map[string]string{"before": "before", "n": "limit", "limit": "limit"})
 	if err != nil || len(f.pos) != 1 {
-		return usageErr("chat read ID|URL [--before TURN] [-n N]")
+		return usageErr("chat read ID|URL [--before CURSOR] [-n N]")
 	}
 	id, err := delegation.ConversationRef(f.pos[0])
 	if err != nil {
@@ -89,8 +89,8 @@ func (c *cli) chatRead(args []string) error {
 	limit := 40
 	if s := f.values["limit"]; s != "" {
 		limit, err = strconv.Atoi(s)
-		if err != nil || limit < 1 || limit > 100 {
-			return usageErr("chat read: -n is 1 to 100")
+		if err != nil || limit < 1 || limit > delegation.ReadMax {
+			return usageErr("chat read: -n is 1 to %d", delegation.ReadMax)
 		}
 	}
 	body := map[string]any{"session": c.session(), "id": id, "before": f.values["before"], "limit": limit}

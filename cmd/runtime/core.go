@@ -145,7 +145,7 @@ func newCore(cfg coreConfig) *core {
 	c := &core{cfg: cfg, statusHub: sockets.NewHub(), sync: &sockets.SyncServer{Hub: sockets.NewHub()},
 		history:     &history.Store{File: filepath.Join(cfg.DataDir, "session-history.json")},
 		limits:      &limits.Cache{File: filepath.Join(cfg.DataDir, "rate-limits.json")},
-		bg:          &background.Reader{UID: os.Getuid(), Index: transcripts},
+		bg:          &background.Reader{UID: os.Getuid(), TempDir: os.Getenv(claudeTempEnv), Index: transcripts},
 		transcripts: transcripts,
 		claude:      claude.NewDetector(cfg.Home)}
 	c.store = state.New(state.Config{

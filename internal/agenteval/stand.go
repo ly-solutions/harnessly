@@ -30,6 +30,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/apps"
 	"github.com/ly-solutions/harnessly/internal/timescale"
 	"github.com/ly-solutions/harnessly/internal/widgetcatalog"
+	"github.com/ly-solutions/harnessly/internal/wire"
 )
 
 // StandConfig is what every stand of a machine is made from.
@@ -117,6 +118,8 @@ type Stand struct {
 	clock timescale.Clock
 
 	catalog []fixtureAccount
+	// past is the transcript of the scenario's past chat: nothing in it is the run's.
+	past string
 }
 
 // standClock is a stand's clock: compressed from now when the setup asks for a time scale.
@@ -394,6 +397,7 @@ func (s *Stand) request(method, path string, body, out any, cookie *http.Cookie)
 	}
 	if cookie != nil {
 		req.AddCookie(cookie)
+		req.Header.Set(wire.DeviceHeader, "agent-eval") // the page's requests name their device; a command without one is refused
 	} else {
 		req.Header.Set("x-cli-token", s.token)
 	}
@@ -492,6 +496,9 @@ func (s *Stand) transcriptFile() string {
 	files, _ := filepath.Glob(filepath.Join(dir, "*.jsonl"))
 	best, bestT := "", time.Time{}
 	for _, f := range files {
+		if f == s.past {
+			continue
+		}
 		t := sessionStart(f)
 		if best == "" || t.Before(bestT) {
 			best, bestT = f, t
@@ -636,7 +643,7 @@ func (s *Stand) widgetTrees(tab string, cookie *http.Cookie) ([]json.RawMessage,
 func (s *Stand) sessionFiles() []string {
 	var out []string
 	_ = filepath.WalkDir(filepath.Join(s.Home, ".claude", "projects"), func(p string, d fs.DirEntry, err error) error {
-		if err == nil && !d.IsDir() && strings.HasSuffix(p, ".jsonl") {
+		if err == nil && !d.IsDir() && strings.HasSuffix(p, ".jsonl") && p != s.past {
 			out = append(out, p)
 		}
 		return nil

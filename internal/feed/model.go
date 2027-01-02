@@ -174,6 +174,9 @@ func (b *builder) add(o *jsvalue.Object, offset int64) step {
 	if f, ok := num(o, "timestamp"); ok {
 		at = wire.Ms(f)
 	}
+	if p := wire.Provider(str(o, providerKey)); p != "" {
+		b.provider = p // a chat that went from one agent to another: each entry is read as its own agent's
+	}
 	typ := str(o, "type")
 	if b.provider == wire.ProviderAntigravity && b.open != nil && (typ == "tool-result" || typ == "antigravity-result") {
 		b.open.agyResultAt = max(b.open.agyResultAt, at)

@@ -350,6 +350,17 @@ func (w *treeWalk) semantics(path, t string, props map[string]any) {
 				w.errs = append(w.errs, Error{CodeLimit, fmt.Sprintf("%s.days[%d].date", path, i), "the day is not in the month " + month})
 			}
 		}
+	case "archive":
+		items, _ := props["items"].([]any)
+		seen := map[string]bool{}
+		for i, it := range items {
+			m, _ := it.(map[string]any)
+			id, _ := m["chat"].(string)
+			if id != "" && seen[id] {
+				w.errs = append(w.errs, Error{CodeLimit, fmt.Sprintf("%s.items[%d].chat", path, i), "the chat is listed twice"})
+			}
+			seen[id] = true
+		}
 	case "meeting":
 		s, _ := props["start"].(string)
 		e, _ := props["end"].(string)

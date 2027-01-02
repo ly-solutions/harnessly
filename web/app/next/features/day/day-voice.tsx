@@ -27,8 +27,8 @@ const HEAD_OF: Record<TDigestVoice, THead> = {
   barged: HEAD.barged,
 };
 
-const tell = (fail: TVoiceFail) =>
-  toast(t(`next.chatgpt.voice.fail.${fail}`), { tone: 'warning', action: voiceFailureAction(fail) });
+const tell = (fail: TVoiceFail, machine: MachineId) =>
+  toast(t(`next.chatgpt.voice.fail.${fail}`), { tone: 'warning', action: voiceFailureAction(fail, machine) });
 
 export interface IDayVoice {
   voice: IDigestVoice;
@@ -42,19 +42,19 @@ export const useDayVoice = (phrases: readonly IDayPhrase[], machine: MachineId):
   useEffect(() => {
     if (voice.fail === told.current) return;
     told.current = voice.fail;
-    if (voice.fail !== null) tell(voice.fail);
-  }, [voice.fail]);
+    if (voice.fail !== null) tell(voice.fail, machine);
+  }, [voice.fail, machine]);
   const { play } = voice;
   const listen = () => {
     loadVoiceState(machine).then(
       (st) => {
         if (st.ready) play();
         else {
-          const { text, action } = voiceSetup(st);
+          const { text, action } = voiceSetup(st, machine);
           toast(text, { tone: 'warning', action });
         }
       },
-      () => tell(VOICE_FAIL.broken),
+      () => tell(VOICE_FAIL.broken, machine),
     );
   };
   return { voice, listen };

@@ -779,9 +779,20 @@ func (p *Proxy) deliver(w *trackedWriter, r *http.Request, c *Claim, rt *route, 
 	if d.noStore {
 		h.Set("cache-control", "no-store")
 	} else {
-		// Mutable styles must revalidate after an edit, but keep validators for a cheap 304.
-		style := watch && cssType.MatchString(a.headers.Get("content-type")) && !freshnessOf(a.headers.Get("cache-control")).immutable
-		h.Set("cache-control", slotCacheControl(a.headers, html || style))
+		// A 304 can renew freshness without repeating Content-Type. Keep the
+		// same policy on revalidation, including for a previously missing asset.
+		forceRevalidation := html
+		if watch && !freshnessOf(a.headers.Get("cache-control")).immutable {
+			dest := r.Header.Get("Sec-Fetch-Dest")
+			mime := a.headers.Get("content-type")
+			if dest == "style" || dest == "image" || cssType.MatchString(mime) || strings.HasPrefix(strings.ToLower(mime), "image/") {
+				forceRevalidation = true
+				// Static generators can overwrite a file twice in one HTTP date
+				// second. Keep ETags, but avoid a date-only false 304.
+				h.Del("last-modified")
+			}
+		}
+		h.Set("cache-control", slotCacheControl(a.headers, forceRevalidation))
 	}
 	if bridge || d.noStore {
 		markDocument(h)

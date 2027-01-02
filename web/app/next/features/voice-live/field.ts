@@ -162,6 +162,26 @@ export const useVoiceOn = (): boolean =>
 let wakeListening = false;
 const wakeListeners = new Set<() => void>();
 
+/** Only the local panel gets a short answer. Never send audio or the person's transcript. */
+export function observeVoiceControl(fn: (s: { floor: string; wake: boolean; reply: string }) => void) {
+  let last = '';
+  const report = () => {
+    const floor = current?.floor ?? '';
+    const reply = current?.said?.trim().slice(0, 160) ?? '';
+    const key = floor + String(wakeListening) + reply;
+    if (last === key) return;
+    last = key;
+    fn({ floor, wake: wakeListening, reply });
+  };
+  listeners.add(report);
+  wakeListeners.add(report);
+  report();
+  return () => {
+    listeners.delete(report);
+    wakeListeners.delete(report);
+  };
+}
+
 /** The page listens for «Привет, harnessly» now (the microphone is open for it): the head may show it waits. */
 export const setWakeListening = (on: boolean) => {
   if (wakeListening === on) return;

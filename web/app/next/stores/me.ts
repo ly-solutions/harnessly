@@ -7,7 +7,7 @@ import { createStore, useStore } from '@/next/core/store';
 import { clusterApi } from '@/next/core/net/machine';
 import { getPage, sendJson } from '@/next/core/net/http';
 import type { MachineId } from '@/next/protocol/v2';
-import { keepRead, keptRead } from '@/next/stores/kept-reads';
+import { keepRead, keptRead, readGeneration } from '@/next/stores/kept-reads';
 
 /** The recognition models of dictation: the machine's own, OpenAI's, Yandex's. */
 export const VOICE_ENGINE_IDS = ['local', 'chatgpt', 'openai', 'yandex'] as const;
@@ -285,13 +285,28 @@ const folded = (st: MeState): MeState =>
     : st;
 
 export async function loadMe(): Promise<MeState> {
+  const owner = readGeneration();
+  const request = source;
+  const before = meStore.get();
   let st: MeState;
   try {
-    st = folded(await source.load());
+    st = folded(await request.load());
   } catch {
     // A source that throws (a stand-in, a reader's bug) is a failure like any other, never a page stuck on it.
     st = { k: 'failed', code: 'http' };
   }
+  const current = meStore.get();
+  if (owner !== readGeneration() || request !== source) return current;
+  // A settings write can finish while a conflict reload is still in flight.
+  // A kept value present at the start is never proof against the live read.
+  if (
+    current !== before &&
+    current.k === 'ready' &&
+    st.k === 'ready' &&
+    personKey(current.me) === personKey(st.me) &&
+    current.me.rev > st.me.rev
+  )
+    return current;
   // a live me is kept for the next page; a failed read leaves the one the page shows (kept or live) in place.
   if (st.k === 'ready') keepRead('me', st.me);
   if (st.k !== 'failed' || meStore.get().k !== 'ready') meStore.set(st);
@@ -314,8 +329,20 @@ export function keptMe(person: string): Me | null {
 export async function patchSettings(patch: Partial<PersonSettings>): Promise<PatchResult> {
   const st = meStore.get();
   if (st.k !== 'ready') return { r: 'failed' };
-  const res = await source.patch(st.me.rev, patch);
+  const owner = readGeneration();
+  const request = source;
+  const res = await request.patch(st.me.rev, patch);
+  const current = meStore.get();
+  if (
+    owner !== readGeneration() ||
+    request !== source ||
+    current.k !== 'ready' ||
+    personKey(current.me) !== personKey(st.me)
+  )
+    return { r: 'failed' };
   if (res.r === 'accepted') {
+    if (personKey(res.me) !== personKey(st.me)) return { r: 'failed' };
+    if (res.me.rev < current.me.rev) return res;
     meStore.set({ k: 'ready', me: res.me });
     keepRead('me', res.me);
   } else if (res.r === 'refused' && res.code === 'conflict') await loadMe();

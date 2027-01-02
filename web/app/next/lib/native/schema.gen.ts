@@ -111,6 +111,12 @@ export interface NativeEvents {
   'browser.helper': { status?: Record<string, unknown>; messages?: string[] };
   /** What Harnessly Desktop shows now (its servers with their chats, the server and chat in front, its settings), for its shared sidebar and its section of the settings. Sent whenever it changes. */
   'desktop.state': Record<string, unknown>;
+  /** Local control panel actions for the active account. The device is supplied only after an explicit link to one conversation. A guest action carries the user's prompt, the isolated browser device and the approved HTTPS origin without a path. Never attach personal desktop control or retry on another device. */
+  'desktop.control': { action: 'voice' | 'shortcut' | 'stop' | 'text' | 'wake' | 'arm' | 'disarm' | 'inspect' | 'voiceSettings' | 'provider' | 'guest'; origin?: string; provider?: 'subscription' | 'gemini' | 'key'; text?: string; chat?: string | null; machine?: string | null; device?: string };
+  /** Explicit dictation into the active account's local island. Reply only to control.dictation with requestId and phase recording, processing, done or error. Only done carries draft text (up to 2000 characters). Never submit it to a chat. */
+  'desktop.dictation': { action: 'dictation'; phase: 'start' | 'finish' | 'cancel'; requestId: string; chat: string | null; machine: string | null };
+  /** Capability marker for a separate chat window. It does not own the global microphone or the shared sidebar. */
+  'desktop.detached': Record<string, never>;
   /** The shared sidebar of Harnessly Desktop asks the page in front to go somewhere of its own: path is an app route relative to the page's base (for example settings/desktop, or empty for home). */
   'desktop.navigate': { path: string };
   /** The shared sidebar of Harnessly Desktop calls a function of this page's sidebar props (path names it as published by sidebar.props, args are its arguments as plain data). */
@@ -176,6 +182,9 @@ export const NATIVE_EVENTS: readonly NativeEvent[] = [
   'push.open',
   'browser.helper',
   'desktop.state',
+  'desktop.control',
+  'desktop.dictation',
+  'desktop.detached',
   'desktop.navigate',
   'desktop.sidebarCall',
   'browser.local.state',

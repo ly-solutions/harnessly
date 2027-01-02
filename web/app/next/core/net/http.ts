@@ -2,6 +2,7 @@
 // never a localized string. Every request carries the device header.
 
 import { noteAnswer } from '@/next/offline/net';
+import { readGeneration } from '@/next/stores/kept-reads';
 import { deviceId } from '@/next/core/device';
 import { pageClock } from '@/next/core/clock';
 import {
@@ -66,8 +67,8 @@ export async function isGap(method: string, res: Response | 'timeout' | 'network
     .catch(() => undefined);
   if (body === undefined) return safe || res.status === 503;
   const code = typeof body === 'object' && body !== null && 'error' in body ? body.error : null;
-  if (code === 'machine_offline') return true;
-  return safe && code === 'machine_error';
+  if (code === 'machine_offline' || code === 'server_starting') return true;
+  return safe && (code === 'machine_error' || code === 'server_unreachable');
 }
 
 /** A request, sent again across the gap of a rollout while the hold says so. */
@@ -77,6 +78,7 @@ export async function held(
   timeoutMs: number,
 ): Promise<Response | 'timeout' | 'network'> {
   const clock = pageClock();
+  const owner = readGeneration();
   const start = clock.now();
   const budget = Math.min(HOLD_MAX_MS, Math.max(timeoutMs, 10_000));
   for (;;) {
@@ -84,8 +86,12 @@ export async function held(
     // Includes legacy runtime and design JSON. A gateway error can mean a machine is down,
     // but an actual HTTP response still proves that this device can reach the site.
     if (typeof res !== 'string' && res.status > 0) noteAnswer();
-    if (!hold || !(await isGap(method, res))) return res;
-    if (!(await hold(clock.now() - start, budget))) return res;
+    const wait = hold;
+    if (!wait || owner !== readGeneration() || !(await isGap(method, res))) return res;
+    // Both reading the gateway error and waiting for a replacement can
+    // outlive this login. Never replay a command with the next login's cookies.
+    if (hold !== wait || owner !== readGeneration()) return res;
+    if (!(await wait(clock.now() - start, budget)) || hold !== wait || owner !== readGeneration()) return res;
   }
 }
 

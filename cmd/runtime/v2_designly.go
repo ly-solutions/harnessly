@@ -35,6 +35,8 @@ type v2Designly struct {
 	apps *apps.Registry
 	// links are the designs each conversation's transcript worked on, whatever its folder.
 	links *design.ChatLinks
+	// transcripts are those of every agent a conversation has had, the one it has now last; nil: only that one's.
+	transcripts func(conv string) []string
 	// namer generates a clean short project title from the brief on the chat's own provider; nil falls back to heuristic.
 	namer func(c wire.DesignlyCreate, brief string) string
 	// disk keeps what the library's list reads of the projects' folders and the transcripts between two lists.
@@ -674,16 +676,15 @@ func (d *v2Designly) touched(convs []wire.Conversation) map[string][]string {
 	if d.links == nil {
 		return nil
 	}
-	transcriptOf := map[string]string{}
+	transcripts := map[string][]string{}
 	last := map[string]int64{}
 	for _, c := range convs {
-		if c.TranscriptPath == "" {
-			continue
+		if paths := transcriptsOf(d.transcripts, c); len(paths) > 0 {
+			transcripts[c.ID] = paths
+			last[c.ID] = int64(c.LastActivityAt)
 		}
-		transcriptOf[c.ID] = c.TranscriptPath
-		last[c.ID] = int64(c.LastActivityAt)
 	}
-	return design.ChatsOf(d.disk.linked(convs, time.Now(), d.links.Designs), transcriptOf, last)
+	return design.ChatsOf(d.disk.linked(convs, transcripts, time.Now(), d.links.Designs), transcripts, last)
 }
 
 // backfill reads behind the transcripts of every conversation, for the links of the chats from before; until ctx ends.

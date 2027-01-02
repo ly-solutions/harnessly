@@ -1,4 +1,6 @@
 import { formatWhen } from '@/next/i18n/format';
+import { nativeShellNow } from '@/next/lib/native/native';
+import { toast } from '@/next/ui/toast';
 import { archiveAction, changeMark, Snooze, wakeLabel } from './inbox-actions';
 import { isGone } from './inbox-state';
 import ChatOffline from '@/next/features/sidebar/chat-offline';
@@ -380,7 +382,28 @@ const ChatRow = ({
               setMenuAt(null);
               handlers.renameStart(chat.id);
             }}
-            extras={variant === ROW_VARIANT.delegated || !archive ? undefined : [archive]}
+            extras={[
+              ...(nativeShellNow()?.has('desktop.control')
+                ? [
+                    {
+                      key: 'window',
+                      icon: 'app-window',
+                      label: t('next.rowMenu.openInWindow'),
+                      onClick: () => {
+                        const split = chat.id.indexOf('~');
+                        const args =
+                          split < 0
+                            ? { chat: chat.id }
+                            : { server: chat.id.slice(0, split), chat: chat.id.slice(split + 1) };
+                        void nativeShellNow()
+                          ?.call('desktop.call', { op: 'chat.window', args })
+                          .catch(() => toast(t('next.desktopSidebar.callFailed'), { tone: 'error' }));
+                      },
+                    },
+                  ]
+                : []),
+              ...(variant === ROW_VARIANT.delegated || !archive ? [] : [archive]),
+            ]}
             onPin={() => handlers.pin(chat)}
             onLook={() => openLookEditor({ k: 'chat', id: chat.id })}
             onPlace={(groupId) => handlers.place(chat, groupId)}

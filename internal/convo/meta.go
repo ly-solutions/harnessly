@@ -35,6 +35,7 @@ func (c *conv) watchMeta(now time.Time) {
 		return
 	}
 	c.metaReading, c.metaAt = true, now
+	rec := c.rec
 	meta, pics, path := c.d.Meta, c.d.Shots, c.rec.TranscriptPath
 	// A conversation at rest whose transcript and subagents folder did not change has nothing new to say. Every
 	// conversation of the runtime — stopped and gone ones too, 260 on one machine — came here every 3 s, and the reads
@@ -56,11 +57,8 @@ func (c *conv) watchMeta(now time.Time) {
 		return out
 	}, func(r any) {
 		c.metaReading = false
-		if c.deletedAt != 0 {
-			c.forget(false) // the read began before the conversation was deleted and left its cursors behind
-			return
-		}
-		if path != c.rec.TranscriptPath {
+		if c.deletedAt != 0 || path != c.rec.TranscriptPath {
+			c.forgetReaders(rec)
 			return
 		}
 		got, _ := r.(metaRead)

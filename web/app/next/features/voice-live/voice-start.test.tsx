@@ -12,7 +12,7 @@ const nav = vi.hoisted(() => ({ goTo: vi.fn() }));
 vi.mock('@/next/routes/routes', () => ({ goTo: nav.goTo, ROUTE: { settings: 'settings' } }));
 
 const { default: VoiceStart } = await import('@/next/features/voice-live/voice-start');
-const { voiceFailureAction } = await import('@/next/features/voice-live/voice-setup');
+const { voiceFailureAction, voiceSetup } = await import('@/next/features/voice-live/voice-setup');
 
 const M = 'm1' as MachineId;
 
@@ -50,12 +50,48 @@ describe('the wave of the new chat (HRN-1518)', () => {
     expect(nav.goTo).toHaveBeenCalledWith({ kind: 'settings', section: 'voice' });
   });
 
-  it('asks for the ChatGPT sign-in when the subscription route has no login', () => {
+  it('opens Codex on the machine taking the call when its subscription needs a sign-in', () => {
     voice.state = { ready: false, subscription: true };
     render(<VoiceStart machine={M} onStart={() => undefined} />);
-    const button = screen.getByRole('button', { name: /Sign in with ChatGPT/ });
+    const button = screen.getByRole('button', { name: /Sign in to Codex with ChatGPT/ });
     fireEvent.click(button);
-    expect(nav.goTo).toHaveBeenCalledWith({ kind: 'settings', section: 'models', item: 'chatgpt' });
+    expect(nav.goTo).toHaveBeenCalledWith({ kind: 'settings', section: 'codex', item: M });
+  });
+
+  it('does not request another login when Codex is signed in', () => {
+    voice.state = { ready: false, provider: 'subscription', subscription: true, signedIn: true };
+    render(<VoiceStart machine={M} onStart={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: /Subscription voice is unavailable/ }));
+    expect(nav.goTo).toHaveBeenCalledWith({ kind: 'settings', section: 'voice' });
+  });
+
+  it('names the affected machine and routes both preflight and call-time errors to that machine', async () => {
+    const { machinesStore } = await import('@/next/stores/machines');
+    const remote = 'vm2' as MachineId;
+    const spy = vi
+      .spyOn(machinesStore, 'get')
+      .mockImplementation((id) =>
+        id === remote
+          ? ({ machine: { name: 'Demo VM' } } as ReturnType<typeof machinesStore.get>)
+          : undefined,
+      );
+    try {
+      const setup = voiceSetup(
+        { subscription: true, provider: 'subscription', signedIn: false, ready: false } as IVoiceState,
+        remote,
+      );
+      expect(setup.text).toContain('Demo VM');
+      expect(setup.action.label).toBe('Open Codex');
+      setup.action.onClick();
+      const action = voiceFailureAction('noLogin', remote);
+      action?.onClick();
+      expect(nav.goTo.mock.calls).toEqual([
+        [{ kind: 'settings', section: 'codex', item: remote }],
+        [{ kind: 'settings', section: 'codex', item: remote }],
+      ]);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('opens the inline Gemini key form when the chosen route is not ready', () => {
@@ -77,7 +113,7 @@ describe('the wave of the new chat (HRN-1518)', () => {
   it.each(['geminiKey', 'geminiQuota', 'providerChanged'] as const)(
     'opens voice settings after a %s refusal at call time',
     (fail) => {
-      const action = voiceFailureAction(fail);
+      const action = voiceFailureAction(fail, M);
       expect(action?.label).toBe('Open settings');
       action?.onClick();
       expect(nav.goTo).toHaveBeenCalledWith({ kind: 'settings', section: 'voice' });

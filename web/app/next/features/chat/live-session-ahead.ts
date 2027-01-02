@@ -14,8 +14,13 @@ export const AHEAD_EVERY_MS = 60_000;
 const asked = new Map<string, number>();
 
 /** Readies the chat's live session, unless there is no computer to control or it was asked for a moment ago. */
-export const warmLiveSession = (machine: MachineId, conv: ConvId, now = Date.now()): void => {
-  if (!localComputerLinked(machine)) return;
+export const warmLiveSession = (
+  machine: MachineId,
+  conv: ConvId,
+  now = Date.now(),
+  panelLinked = false,
+): void => {
+  if (!panelLinked && !localComputerLinked(machine)) return;
   const key = `${machine}/${conv}`;
   if (now - (asked.get(key) ?? -Infinity) < AHEAD_EVERY_MS) return;
   asked.set(key, now);

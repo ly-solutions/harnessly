@@ -794,6 +794,22 @@ person; this is their account itself.
   `send` and `poll` take `at=` to send later (a time with its zone, or `+90m`, `+2h`, `+3d`; ten seconds to a year
   ahead): Telegram keeps it in the chat's scheduled messages. The names of tools and actions take only `a-z0-9-`, so
   it is `stop-poll` and `poll-info`.
+- **Chat folders** require the running source of this machine's connection. Use numeric chat IDs from
+  `chats` (optional `tg:` prefix). Folder titles are for display only. After checking `harnessly connectors`,
+  use the same connection throughout and run the action only when requested.
+
+  ```sh
+  harnessly connector read "$CONNECTION" folders anchor="$ANCHOR"
+  harnessly connector act "$CONNECTION" pin-chat chat="$CHAT" folder="$FOLDER" anchor="$ANCHOR" --why "Pin this chat in the selected folder"
+  harnessly connector read "$CONNECTION" folders anchor="$ANCHOR"
+  ```
+
+  Omit `anchor` on reads to list all custom folders. The action requires a folder ID, a unique already
+  pinned anchor, or both matching together. Shared folders and explicitly excluded targets are refused.
+  Existing pins keep their order. A new pin goes last and replaces its own explicit inclusion if present.
+  An already pinned chat needs no write. The connector checks the snapshot again before updating the single
+  filter and verifies the entire result afterwards. Telegram has no atomic compare-and-set across devices.
+  Avoid concurrent folder edits. On timeout or verification failure inspect the pins before any retry.
 - **More reads** (no card, untrusted data): `members chat= [limit=] [q=]`, `user who=` (profile), `resolve who=` (a
   `@name`, link or phone into the id for `chat=`), `poll-info chat= id=` (options, votes and, when not anonymous, who
   voted for what), `pinned chat=`, `reactions chat= id=`, `contacts [q=]`, `topics chat=` (a forum's topics),

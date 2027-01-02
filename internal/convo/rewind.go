@@ -61,7 +61,7 @@ func (c *conv) rewindable() wire.RefuseCode {
 	switch {
 	case c.d.Rewinder == nil || c.d.Terminals == nil || c.rec.TranscriptPath == "":
 		return wire.RefuseUnsupported
-	case c.rewinding || c.stoppingTerm || c.switching || c.typing || c.busyGate:
+	case c.rewinding || c.stoppingTerm || c.switching || c.typing || c.busyGate || c.transferring():
 		return wire.RefuseAgentWorking
 	case c.box.Summary().Count > 0:
 		// What waits in the queue was written to the conversation as it is; it would go to the other branch.
@@ -133,7 +133,12 @@ func (c *conv) rewind(m wire.RewindCmd, finish func(wire.CmdResult), now time.Ti
 		finish(wire.Refused(wire.RefuseNotFound))
 		return
 	}
-	rw, terms, rec := c.d.Rewinder, c.d.Terminals, c.rec
+	local, ok := c.history().local(m.EntryID)
+	if !ok {
+		finish(wire.Refused(wire.RefuseUnsupported)) // a message to an agent the chat had before this one
+		return
+	}
+	rw, terms, rec, from := c.d.Rewinder, c.d.Terminals, c.rec, c.from
 	sessionID := rec.AgentSessionID
 	if sessionID == "" {
 		sessionID = fork.SessionID(rec.TranscriptPath)
@@ -149,9 +154,9 @@ func (c *conv) rewind(m wire.RewindCmd, finish func(wire.CmdResult), now time.Ti
 			}
 			snap = s
 		}
-		cut, err := fork.Cut(string(rec.Provider), rec.TranscriptPath, m.EntryID)
+		cut, err := fork.Cut(string(rec.Provider), rec.TranscriptPath, local)
 		switch {
-		case errors.Is(err, fork.ErrNothingKept):
+		case errors.Is(err, fork.ErrNothingKept), err == nil && cut < from:
 			return rewound{code: wire.RefuseUnsupported}
 		case errors.Is(err, fork.ErrNotFound):
 			return rewound{code: wire.RefuseNotFound}
@@ -237,7 +242,7 @@ func (c *conv) rewindUndo(finish func(wire.CmdResult), now time.Time) {
 		finish(wire.Refused(wire.RefuseTooLate))
 		return
 	}
-	if c.rewinding || c.stoppingTerm {
+	if c.rewinding || c.stoppingTerm || c.transferring() {
 		finish(wire.Refused(wire.RefuseAgentWorking))
 		return
 	}
@@ -298,24 +303,27 @@ func (c *conv) rewindUndo(finish func(wire.CmdResult), now time.Time) {
 // switchTranscript puts the conversation on another transcript of its agent: the feed is read anew from it and the
 // pages that show it take it whole (feed_reset), the record says what rewinds there were.
 func (c *conv) switchTranscript(path, sessionID string, now time.Time) {
+	c.forgetReaders(c.rec)
 	c.rec.TranscriptPath, c.rec.AgentSessionID = path, sessionID
 	c.rec.Rewinds = c.marks()
 	c.rec.TerminalStop = nil
-	c.openFeed()
-	c.fd.Load()
-	for _, m := range c.box.Messages(now) {
-		if m.State.EntryID != nil {
-			c.fd.SetClientID(*m.State.EntryID, m.ClientID)
-		}
+	c.reopenFeed(now)
+	c.feedAnew()
+	c.lastTurn()
+	c.touch()
+	c.flush(now, true)
+	c.save(now, true)
+}
+
+// feedAnew gives the pages that show the conversation its feed whole, as it is now.
+func (c *conv) feedAnew() {
+	if len(c.legs) > 0 {
+		c.fd.Turns("", snapshotTurns)
 	}
 	ts, es, before := c.fd.Snapshot(snapshotTurns)
 	fit := wire.FitConv(wire.ConvSnapshot{Turns: ts, Entries: es, BeforeTurnID: before})
 	c.emit(wire.FeedResetEv{Turns: fit.Turns, Entries: fit.Entries, BeforeTurnID: fit.BeforeTurnID})
 	c.paneReread()
-	c.lastTurn()
-	c.touch()
-	c.flush(now, true)
-	c.save(now, true)
 }
 
 func (c *conv) marks() []wire.RewindMark {
@@ -373,11 +381,11 @@ const rewoundTurns = 33
 func (r *Runtime) Rewound(ctx context.Context, id string, n int) (wire.TurnsPage, error) {
 	var rec rewindRec
 	var provider wire.Provider
-	var src func(wire.Conversation) feed.Source
+	var past history
 	found := false
 	if err := r.call(ctx, id, func(c *conv, now time.Time) {
 		if c.deletedAt == 0 && n >= 0 && n < len(c.rewinds) {
-			rec, provider, src, found = c.rewinds[n], c.rec.Provider, c.d.Source, true
+			rec, provider, past, found = c.rewinds[n], c.rec.Provider, c.history(), true
 		}
 	}); err != nil {
 		return wire.TurnsPage{}, err
@@ -386,14 +394,7 @@ func (r *Runtime) Rewound(ctx context.Context, id string, n int) (wire.TurnsPage
 		return wire.TurnsPage{}, ErrNotFound
 	}
 	old := wire.Conversation{ID: id, Provider: provider, TranscriptPath: rec.FromTranscript}
-	var s feed.Source = &feed.ClaudeSource{Path: rec.FromTranscript}
-	switch {
-	case src != nil:
-		s = src(old)
-	case provider == wire.ProviderCodex:
-		s = &feed.CodexSource{Path: rec.FromTranscript}
-	}
-	f := feed.New(id, provider, s)
+	f := feed.New(id, provider, past.source(r.d.transcriptSource(old, nil), old))
 	f.Load()
 	page, ok := f.From(rec.EntryID, rewoundTurns)
 	if !ok {

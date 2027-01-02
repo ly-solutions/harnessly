@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { draftRequestOf, parseContextBlock } from '@/next/features/chat/handoff';
+import { draftRequestOf, isTakeover, parseContextBlock } from '@/next/features/chat/handoff';
 
 // The blocks as internal/handoff writes them (handoff_test.go has the same shapes).
 const handoff =
@@ -46,6 +46,29 @@ describe('context blocks', () => {
       agent: null,
       model: null,
     });
+  });
+
+  it('tells the message that hands a chat to its next agent, by a file and by a link', () => {
+    const taken = (mode: string, body: string) =>
+      `<handoff from="tab-a1" agent="codex" model="gpt-6.3-astra" mode="${mode}" kind="switch">\n` +
+      `<instructions>You take this chat over from Codex.</instructions>\n\n${body}\n</handoff>`;
+    expect(parseContextBlock(taken('history', 'Private context file: /data/v2/x.jsonl'))).toMatchObject({
+      kind: 'switch',
+      mode: 'history',
+      fromId: 'tab-a1',
+      agent: 'codex',
+    });
+    expect(parseContextBlock(taken('link', 'This chat: tab-a1'))).toMatchObject({
+      kind: 'switch',
+      mode: 'link',
+    });
+    expect(isTakeover('takeover-01JB7Q')).toBe(true);
+    expect(isTakeover('0199f0c2-takeover-')).toBe(false);
+  });
+
+  it('reads a new chat that got a link', () => {
+    const link = handoff.replace('mode="note"', 'mode="link"');
+    expect(parseContextBlock(link)).toMatchObject({ kind: 'handoff', mode: 'link', fromId: 'tab-a1' });
   });
 
   it('is null for the person’s own words, even when they mention the tag', () => {

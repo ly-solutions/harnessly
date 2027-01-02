@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"path/filepath"
 	"strings"
 	"time"
@@ -39,52 +40,119 @@ func (v *v2Live) followSession(session, agentSession, transcript string) {
 	}
 }
 
+type transcriptLookup struct {
+	session, sid string
+	cancel       context.CancelFunc
+}
+
+// One search per chat. A new native session supersedes a search for the
+// previous one, whose deferred cleanup must not remove the new search.
+func (v *v2Live) beginLookup(ctx context.Context, conv, session, sid string) (context.Context, func(), bool) {
+	ctx, cancel := context.WithCancel(ctx)
+	next := &transcriptLookup{session: session, sid: sid, cancel: cancel}
+	for {
+		prev, loaded := v.finding.LoadOrStore(conv, next)
+		if !loaded {
+			break
+		}
+		current := prev.(*transcriptLookup)
+		if current.session == session && current.sid == sid {
+			cancel()
+			return nil, nil, false
+		}
+		if v.finding.CompareAndSwap(conv, current, next) {
+			current.cancel()
+			break
+		}
+	}
+	return ctx, func() { v.finding.CompareAndDelete(conv, next); cancel() }, true
+}
+
 // follow attaches the conversation to the agent session a hook of its own agent named, when that is not the one it
 // reads already: with the transcript the hook gave, or the one found by the session's id. The search reads a
 // directory, so it runs beside the hook. Claude writes a new session's file after its prompt-submit hook has fired, so
 // a file not there yet is looked for again for a while (findRetries) instead of waiting for the next hook: the chat
 // shows the message and confirms it by its entry as soon as the file appears.
 func (v *v2Live) follow(conv, session, agentSession, transcript string) {
-	if agentSession == "" || !v.rt.OwnsSession(session) {
+	if agentSession == "" || !v.rt.OwnsSession(session) || v.rt.ConvOfSession(session) != conv {
 		return
 	}
 	rec, ok := v.rt.Record(conv)
 	if !ok || followed(rec, agentSession, transcript) {
 		return
 	}
+	ctx := v.findCtx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	// The launch binding precedes publication of its actor's next view.
+	rec.Session = session
 	if transcript != "" {
-		_ = v.rt.Attach(conv, session, transcript, agentSession)
+		if old, ok := v.finding.LoadAndDelete(conv); ok {
+			old.(*transcriptLookup).cancel()
+		}
+		_ = v.rt.FollowTranscript(ctx, rec, transcript, agentSession)
 		return
 	}
 	if v.ses == nil {
 		return
 	}
-	if _, busy := v.finding.LoadOrStore(conv, struct{}{}); busy {
+	ctx, finish, start := v.beginLookup(ctx, conv, session, agentSession)
+	if !start {
 		return
 	}
 	safego.Go("chat transcript", func() {
-		defer v.finding.Delete(conv)
+		defer finish()
 		find := func() (string, bool) {
+			if v.rt.ConvOfSession(session) != conv || !v.rt.OwnsSession(session) {
+				finish()
+				return "", false
+			}
 			found, ok := v.ses.Find(rec.Provider, agentSession)
 			return found.TranscriptPath, ok && found.TranscriptPath != ""
 		}
-		if path, ok := lookFor(find, findRetries, time.Sleep); ok {
-			_ = v.rt.Attach(conv, session, path, agentSession)
+		if path, ok := lookFor(ctx, find, findRetries, nil); ok {
+			_ = v.rt.FollowTranscript(ctx, rec, path, agentSession)
 		}
 	})
 }
 
 // lookFor asks find until it finds, sleeping the pauses between the looks; false when the last look found nothing.
-func lookFor(find func() (string, bool), pauses []time.Duration, sleep func(time.Duration)) (string, bool) {
+func lookFor(ctx context.Context, find func() (string, bool), pauses []time.Duration, sleep func(time.Duration)) (string, bool) {
 	for i := 0; ; i++ {
-		if path, ok := find(); ok {
+		if ctx.Err() != nil {
+			return "", false
+		}
+		if path, ok := find(); ok && ctx.Err() == nil {
 			return path, true
 		}
 		if i >= len(pauses) {
 			return "", false
 		}
-		sleep(pauses[i])
+		if sleep != nil {
+			sleep(pauses[i])
+			continue
+		}
+		select {
+		case <-ctx.Done():
+			return "", false
+		case <-time.After(pauses[i]):
+		}
 	}
+}
+
+// transcriptsOf are the transcripts of every agent a chat has had, the one it has now last. read is the runtime's
+// (convo.Runtime.TranscriptsOf); without it only the transcript on the record is known.
+func transcriptsOf(read func(conv string) []string, rec wire.Conversation) []string {
+	if read != nil {
+		if all := read(rec.ID); len(all) > 0 {
+			return all
+		}
+	}
+	if rec.TranscriptPath == "" {
+		return nil
+	}
+	return []string{rec.TranscriptPath}
 }
 
 // followed says the conversation already reads the transcript of that agent session: the file the hook named, or,

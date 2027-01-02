@@ -1347,6 +1347,9 @@ html:has(.hx-app) body {
   flex: 1;
   min-width: 0;
 }
+.hx-modal__head > .hx-modal__back {
+  margin-left: -12px;
+}
 .hx-modal__title {
   margin: 0;
   font-size: 20px;
@@ -1364,6 +1367,18 @@ html:has(.hx-app) body {
   gap: 18px;
   padding: 12px 24px 8px;
   overflow-y: auto;
+}
+/* A step has a title alone: one line with its arrow and the close. */
+.hx-modal__head[data-step] {
+  align-items: center;
+}
+/* A dialog whose body and buttons are one form: the form passes the box's height on, so the body scrolls and the buttons
+   stay in sight. No weight: a form with a layout of its own keeps it. */
+:where(.hx-modal__box > form) {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
 }
 .hx-modal__foot {
   display: flex;

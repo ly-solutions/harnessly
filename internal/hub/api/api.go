@@ -72,6 +72,7 @@ import (
 	"github.com/ly-solutions/harnessly/internal/hub/ratelimit"
 	"github.com/ly-solutions/harnessly/internal/hub/rates"
 	"github.com/ly-solutions/harnessly/internal/hub/relay"
+	"github.com/ly-solutions/harnessly/internal/hub/remotemcp"
 	"github.com/ly-solutions/harnessly/internal/hub/repl"
 	"github.com/ly-solutions/harnessly/internal/hub/rollout"
 	"github.com/ly-solutions/harnessly/internal/hub/sources"
@@ -730,7 +731,7 @@ func New(o Options) (*Hub, error) {
 	h.Dot = dot.New(dot.Deps{
 		ExplicitAutomations: h.Automations.ExplicitEnabled,
 		DB:                  db, Sources: h.Sources, Bus: h.Bus, Jobs: h.Jobs, Gate: h.Switches, Links: h.Registry, Limiter: o.Limiter,
-		Require: h.Auth.Require, Log: log, Now: o.Now, ChatDebounce: 25 * time.Second,
+		Require: h.Auth.Require, Log: log, Now: o.Now, ChatDebounce: 90 * time.Second,
 		// The worker reports through the machine agent's /automations/report, like a routine.
 		PortEnv: cfg.AutomationsPortEnv, EnvPrefix: dot.EnvPrefixOf(cfg.AutomationsTokenEnv),
 		RoutineResult: h.Automations.FinishDotRoutine,
@@ -918,6 +919,10 @@ func New(o Options) (*Hub, error) {
 	h.mountConnections(mux)
 	h.mountPromptSuggestions(mux)
 	h.Proxy.Mount(mux)
+	remotemcp.Mount(mux, remotemcp.Deps{
+		Config: cfg, DB: db, Auth: h.Auth, Proxy: h.Proxy, Bus: h.Bus, Notices: h.Notices,
+		Limiter: o.Limiter, Now: o.Now,
+	})
 	if h.Sites != nil {
 		h.Sites.Mount(mux)
 		mux.Handle("GET /api/site-entry", httpx.Handler(h.siteEntry))

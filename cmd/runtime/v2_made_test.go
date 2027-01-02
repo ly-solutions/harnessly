@@ -97,6 +97,40 @@ func TestMadeJoinsDocsAndVisibleDesigns(t *testing.T) {
 	}
 }
 
+// A chat that went from one agent to another made what each of them made; a transcript an earlier agent's CLI has erased
+// takes nothing from the answer.
+func TestMadeIsOfEveryAgentTheChatHad(t *testing.T) {
+	page := func(n int, slug string) []string {
+		return pairLines(n, "Bash", `{"command":"harnessly open https://docs.example.com/a/`+slug+`"}`, "opened")
+	}
+	m, rec := madeFixture(t, page(1, "first")...)
+	next := filepath.Join(filepath.Dir(rec.TranscriptPath), "next.jsonl")
+	if err := os.WriteFile(next, []byte(strings.Join(page(2, "second"), "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	erased, first := filepath.Join(t.TempDir(), "erased.jsonl"), rec.TranscriptPath
+	rec.TranscriptPath = next
+	m.record = func(id string) (wire.Conversation, bool) { return rec, id == rec.ID }
+	refs := func() string {
+		got, err := m.Made(context.Background(), rec.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, it := range got.Items {
+			out = append(out, it.Ref)
+		}
+		return strings.Join(out, " ")
+	}
+	if got := refs(); strings.Contains(got, "first") || !strings.Contains(got, "second") {
+		t.Fatalf("of the agent it has now: %q", got)
+	}
+	m.transcripts = func(string) []string { return []string{erased, first, next} }
+	if got := refs(); !strings.Contains(got, "first") || !strings.Contains(got, "second") {
+		t.Fatalf("of every agent: %q", got)
+	}
+}
+
 func TestMadeIsCapped(t *testing.T) {
 	var lines []string
 	for i := 0; i < 5; i++ {

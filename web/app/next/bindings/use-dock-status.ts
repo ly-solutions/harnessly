@@ -17,7 +17,14 @@ import {
   type IPendingLine,
 } from '@/next/features/composer/launch-chain';
 import { useLaunchChain } from '@/next/features/composer/use-launch-chain';
-import type { Conversation, MachineAgent, Model, Provider } from '@/next/protocol/v2';
+import type {
+  Conversation,
+  MachineAgent,
+  Model,
+  PendingModel,
+  Provider,
+  TransferWait,
+} from '@/next/protocol/v2';
 import type { MessageView } from '@/next/stores/messages';
 import { t } from '@/next/i18n';
 
@@ -68,6 +75,24 @@ export const pendingSentence = (line: IPendingLine, agent: IPickerAgent | null):
   return t(launch ? 'next.modelSwitch.pendingLaunchEffort' : 'next.modelSwitch.pendingTurnEffort', {
     effort: line.effort ? effortLabel(line.effort) : '',
   });
+};
+
+/** What a move to another agent waits for. */
+const MOVE_WAITS: Record<TransferWait, string> = {
+  turn: 'next.modelSwitch.pendingTurn',
+  question: 'next.modelSwitch.waitQuestion',
+  permission: 'next.modelSwitch.waitPermission',
+  background: 'next.modelSwitch.waitBackground',
+  input: 'next.modelSwitch.waitInput',
+  message: 'next.modelSwitch.waitMessage',
+  agent: 'next.modelSwitch.waiting',
+} as const;
+
+/** The sentence for a move to another agent: what it waits for, then the old agent's stop and the new one's start. */
+const moveSentence = (request: PendingModel, to: string): string => {
+  if (request.phase === 'closing') return t('next.modelSwitch.closing', { to });
+  if (request.phase === 'starting') return t('next.modelSwitch.starting', { to });
+  return t(request.wait ? MOVE_WAITS[request.wait] : 'next.modelSwitch.waiting', { to });
 };
 
 export interface IDockStatus {
@@ -126,8 +151,9 @@ export const useDockStatus = (
   if (request && since !== request.since) setSince(request.since);
 
   if (record && request && provider) {
-    const line = pendingLine(request, record.state.k, record.model);
     const to = describeTarget(agents, provider, { ...request, profile });
+    if (request.phase) return { pending: moveSentence(request, to), steps: null, switching: true };
+    const line = pendingLine(request, record.state.k, record.model);
     let pending: string;
     if (request.applying) pending = t('next.modelSwitch.applying', { to });
     else if (!line) pending = t('next.modelSwitch.waiting', { to });

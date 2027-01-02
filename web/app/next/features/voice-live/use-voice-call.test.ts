@@ -61,11 +61,13 @@ class Socket extends EventTarget {
 }
 
 const node = () => ({ connect: (dest: unknown) => dest, disconnect: vi.fn() });
-const source = () => ({ ...node(), start: vi.fn(), stop: vi.fn() });
+const source = () => ({ ...node(), start: vi.fn(), stop: vi.fn(), onended: null as (() => void) | null });
 
 /** Exercise the real relay and hook, replacing only the browser devices, socket and control API. */
 const mount = (audioWorklet?: { addModule: () => Promise<void> }) => {
-  const mic = { enabled: true, stop: vi.fn() };
+  const mic = Object.assign(new EventTarget(), { enabled: true, stop: vi.fn() });
+  const outbound = { enabled: true, stop: vi.fn() };
+  const wakeStream = { getTracks: () => [outbound], getAudioTracks: () => [outbound] };
   const output = { stop: vi.fn() };
   const stream = { getTracks: () => [mic], getAudioTracks: () => [mic] };
   const getUserMedia = vi.fn(async () => stream);
@@ -80,13 +82,17 @@ const mount = (audioWorklet?: { addModule: () => Promise<void> }) => {
   const input = (samples: Float32Array) =>
     tap.onaudioprocess?.({ inputBuffer: { getChannelData: () => samples } });
   class Context {
+    state = 'running';
+    constructor(private options?: AudioContextOptions) {}
     audioWorklet = audioWorklet;
     currentTime = 10;
     close = closeContext;
     createMediaStreamSource = node;
     createAnalyser = () => ({ getFloatTimeDomainData: (buf: Float32Array) => buf.fill(0.1) });
     createGain = () => ({ ...node(), gain: { value: 1 } });
-    createMediaStreamDestination = () => ({ stream: { getTracks: () => [output] } });
+    createMediaStreamDestination = () => ({
+      stream: this.options ? { getTracks: () => [output] } : wakeStream,
+    });
     createScriptProcessor = () => tap;
     createBufferSource() {
       const next = source();
@@ -94,7 +100,9 @@ const mount = (audioWorklet?: { addModule: () => Promise<void> }) => {
       return next;
     }
     createBuffer(channels: number, length: number, rate: number) {
+      const data = new Float32Array(length);
       return {
+        getChannelData: () => data,
         duration: length / rate,
         copyToChannel: (samples: Float32Array) => buffers.push({ channels, rate, samples }),
       };
@@ -129,6 +137,8 @@ const mount = (audioWorklet?: { addModule: () => Promise<void> }) => {
     closeContext,
     getUserMedia,
     stream,
+    outbound,
+    wakeStream,
   };
 };
 
@@ -327,6 +337,7 @@ describe('Gemini Live audio', () => {
     ['voice_gemini_key', VOICE_FAIL.geminiKey],
     ['voice_gemini_quota', VOICE_FAIL.geminiQuota],
     ['voice_gemini_failed', VOICE_FAIL.geminiFailed],
+    ['voice_gemini_go_away', VOICE_FAIL.geminiGoAway],
     ['voice_provider_changed', VOICE_FAIL.providerChanged],
     ['voice_bad_request', VOICE_FAIL.broken],
   ])('maps %s without falling back or changing the OpenAI transport preference', async (code, fail) => {
@@ -339,6 +350,25 @@ describe('Gemini Live audio', () => {
     expect(mic.stop).toHaveBeenCalledOnce();
     expect(startCall).toHaveBeenCalledOnce();
     expect(prefersMachine()).toBe(true);
+  });
+
+  it('ends a draining Live session without replaying a planned handoff or reopening the microphone', async () => {
+    const { result, onTask, mic } = mount();
+    await act(() => result.current.start());
+    const event = vi.mocked(followCall).mock.calls[0][2];
+    act(() => {
+      Socket.all[0].connected();
+      event({ seq: 1, type: 'turn', role: 'user', text: 'Проверь время' });
+      event({ seq: 2, type: 'turn', role: 'assistant', text: 'Проверю.' });
+      event({ seq: 3, type: 'error', code: 'voice_gemini_go_away', message: 'End of session' });
+      event({ seq: 4, type: 'ended' });
+      vi.advanceTimersByTime(PROMISE_WAIT_MS + 1000);
+    });
+    expect(result.current.call).toBe(CALL.failed);
+    expect(result.current.fail).toBe(VOICE_FAIL.geminiGoAway);
+    expect(startCall).toHaveBeenCalledOnce();
+    expect(mic.stop).toHaveBeenCalledOnce();
+    expect(onTask).not.toHaveBeenCalled();
   });
 
   it('preserves the terminal SSE error if the audio socket closes first', async () => {
@@ -408,5 +438,186 @@ describe('Gemini Live audio', () => {
     await act(async () => loaded());
     expect(port.onmessage).toBeNull();
     expect(port.close).toHaveBeenCalledOnce();
+  });
+});
+
+const wakeClip = () => {
+  const controller = new AbortController();
+  return {
+    sampleRate: 16000,
+    signal: controller.signal,
+    take: vi.fn(async () => new Float32Array([0.5, -0.5])),
+    cancel: vi.fn(() => controller.abort()),
+  };
+};
+
+describe('wake command in the selected call', () => {
+  it('lets mute cancel an outstanding permission prompt and releases a late grant', async () => {
+    const { result, getUserMedia, mic, stream } = mount();
+    const clip = wakeClip();
+    let grant!: (value: typeof stream) => void;
+    getUserMedia.mockReturnValueOnce(
+      new Promise<typeof stream>((resolve) => {
+        grant = resolve;
+      }),
+    );
+    await act(async () => {
+      const pending = result.current.start('', undefined, '', state, clip);
+      result.current.toggleMute();
+      grant(stream);
+      await pending;
+    });
+    expect(clip.cancel).toHaveBeenCalledOnce();
+    expect(clip.take).not.toHaveBeenCalled();
+    expect(mic.stop).toHaveBeenCalledOnce();
+    expect(startCall).not.toHaveBeenCalled();
+  });
+
+  it('uses the PCM relay once, waits for ready and suppresses duplicate greetings', async () => {
+    const { result, sources, outbound, mic, input } = mount();
+    const clip = wakeClip();
+    await act(() => result.current.start('', undefined, '', state, clip));
+    const event = vi.mocked(followCall).mock.calls[0][2];
+    act(() => Socket.all[0].connected());
+    expect(clip.take).not.toHaveBeenCalled();
+    await act(async () => {
+      event({ seq: 1, type: 'ready' });
+      event({ seq: 2, type: 'ready' });
+      Socket.all[0].connected();
+    });
+    expect(clip.take).not.toHaveBeenCalled();
+    await act(async () => input(new Float32Array(960)));
+    expect(sources).toHaveLength(1);
+    expect(sources[0].start).toHaveBeenCalledOnce();
+    act(() => {
+      sources[0].onended!();
+      event({ seq: 3, type: 'ready' });
+      result.current.toggleMute();
+    });
+    expect(mic.enabled).toBe(false);
+    expect(outbound.enabled).toBe(false);
+    expect(clip.cancel).toHaveBeenCalledOnce();
+    expect(clip.take).toHaveBeenCalledOnce();
+    expect(result.current.call).toBe(CALL.live);
+    expect(sayInCall).not.toHaveBeenCalled();
+    act(() => result.current.stop());
+    await act(() => result.current.start('', undefined, '', state, clip));
+    expect(startCall).toHaveBeenCalledOnce();
+    expect(outbound.stop).toHaveBeenCalledOnce();
+  });
+
+  it.each(['abort', 'mute', 'hold', 'stop', 'unmount', 'close', 'timeout'])(
+    'cancels the call during clip playback on %s',
+    async (reason) => {
+      const { result, sources, mic, unmount, input } = mount();
+      const clip = wakeClip();
+      await act(() => result.current.start('', undefined, '', state, clip));
+      const event = vi.mocked(followCall).mock.calls[0][2];
+      act(() => event({ seq: 1, type: 'ready' }));
+      expect(clip.take).not.toHaveBeenCalled();
+      await act(async () => Socket.all[0].connected());
+      await act(async () => input(new Float32Array(960)));
+      const ended = sources[0].onended!;
+      act(() => {
+        if (reason === 'abort') clip.cancel();
+        if (reason === 'mute') result.current.toggleMute();
+        if (reason === 'hold') result.current.hold(true);
+        if (reason === 'stop') result.current.stop();
+        if (reason === 'unmount') unmount();
+        if (reason === 'close') Socket.all[0].dispatchEvent(new Event('close'));
+        if (reason === 'timeout') vi.advanceTimersByTime(11000);
+        ended();
+        event({ seq: 2, type: 'ready' });
+      });
+      expect(sources[0].stop).toHaveBeenCalledOnce();
+      expect(mic.stop).toHaveBeenCalledOnce();
+      expect(clip.signal.aborted).toBe(true);
+      if (reason === 'abort') expect(result.current.call).toBe(CALL.ended);
+      expect(hangCall).toHaveBeenCalledExactlyOnceWith(machine, answer.id);
+      expect(startCall).toHaveBeenCalledOnce();
+      expect(sayInCall).not.toHaveBeenCalled();
+    },
+  );
+
+  it('cancels even if the relay is connected but ready never arrives', async () => {
+    const { result } = mount();
+    const clip = wakeClip();
+    await act(() => result.current.start('', undefined, '', state, clip));
+    act(() => {
+      Socket.all[0].connected();
+      vi.advanceTimersByTime(16000);
+    });
+    expect(clip.take).not.toHaveBeenCalled();
+    expect(clip.cancel).toHaveBeenCalledOnce();
+    expect(result.current.call).toBe(CALL.failed);
+    expect(startCall).toHaveBeenCalledOnce();
+  });
+
+  it('rejects a provider switch between two OpenAI routes before joining the relay', async () => {
+    const { result } = mount();
+    const clip = wakeClip();
+    vi.mocked(startCall).mockResolvedValueOnce({ ...answer, route: VOICE_ROUTE.subscription });
+    await act(() => result.current.start('', VIA.machine, '', { ...state, route: VOICE_ROUTE.key }, clip));
+    expect(result.current.fail).toBe(VOICE_FAIL.providerChanged);
+    expect(clip.take).not.toHaveBeenCalled();
+    expect(clip.cancel).toHaveBeenCalledOnce();
+    expect(callAudioSocket).not.toHaveBeenCalled();
+    expect(hangCall).toHaveBeenCalledOnce();
+  });
+
+  it('never retries a rejected Opus call directly', async () => {
+    const { result } = mount();
+    preferMachine(true);
+    for (const codec of ['AudioEncoder', 'AudioDecoder', 'AudioData']) vi.stubGlobal(codec, vi.fn());
+    const clip = wakeClip();
+    vi.mocked(startCall).mockRejectedValueOnce(
+      new RuntimeError('voice_bad_request', { error: 'voice_bad_request' }),
+    );
+    await act(() => result.current.start('', undefined, '', { ...state, route: VOICE_ROUTE.key }, clip));
+    expect(clip.cancel).toHaveBeenCalledOnce();
+    expect(startCall).toHaveBeenCalledOnce();
+    expect(RTCPeerConnection).not.toHaveBeenCalled();
+  });
+
+  it('sends only the synthetic WebRTC track, stops on disconnection and never retries over relay', async () => {
+    const { result, wakeStream, outbound, sources } = mount();
+    for (const codec of ['AudioEncoder', 'AudioDecoder', 'AudioData']) vi.stubGlobal(codec, vi.fn());
+    const pc = Object.assign(new EventTarget(), {
+      iceGatheringState: 'complete',
+      connectionState: 'connecting',
+      addTrack: vi.fn(),
+      createDataChannel: () => new EventTarget(),
+      setLocalDescription: vi.fn(),
+      setRemoteDescription: vi.fn(),
+      close: vi.fn(),
+    });
+    vi.stubGlobal(
+      'RTCPeerConnection',
+      class {
+        constructor() {
+          return pc;
+        }
+      },
+    );
+    const clip = wakeClip();
+    vi.mocked(startCall).mockResolvedValueOnce({ ...answer, route: VOICE_ROUTE.key, relay: false });
+    await act(() => result.current.start('', VIA.direct, '', { ...state, route: VOICE_ROUTE.key }, clip));
+    expect(pc.addTrack).toHaveBeenCalledExactlyOnceWith(outbound, wakeStream);
+    const event = vi.mocked(followCall).mock.calls[0][2];
+    act(() => event({ seq: 1, type: 'ready' }));
+    expect(clip.take).not.toHaveBeenCalled();
+    await act(async () => {
+      pc.connectionState = 'connected';
+      pc.dispatchEvent(new Event('connectionstatechange'));
+    });
+    expect(sources[0].start).toHaveBeenCalledOnce();
+    act(() => {
+      pc.connectionState = 'disconnected';
+      pc.dispatchEvent(new Event('connectionstatechange'));
+    });
+    expect(sources[0].stop).toHaveBeenCalledOnce();
+    expect(pc.close).toHaveBeenCalledOnce();
+    expect(startCall).toHaveBeenCalledOnce();
+    expect(callAudioSocket).not.toHaveBeenCalled();
   });
 });

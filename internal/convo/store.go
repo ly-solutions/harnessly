@@ -66,11 +66,17 @@ func (s *Store) Fresh() bool {
 
 // convFile is a conversation as it is written.
 type convFile struct {
-	Previous       []previousTranscript `json:"previous,omitempty"`
-	Conv           wire.Conversation    `json:"conv"`
-	Session        string               `json:"session"`
-	TranscriptPath string               `json:"transcriptPath"`
-	AgentSessionID string               `json:"agentSessionId"`
+	// Previous are the legs behind the agent the conversation has, LegFrom the byte of its transcript its own leg began
+	// at (legs.go); Move is the move to another agent it was in, NeedsTab says its session's tab is another agent's
+	// (seat.go).
+	Previous       []leg             `json:"previous,omitempty"`
+	LegFrom        int64             `json:"legFrom,omitempty"`
+	Move           *move             `json:"move,omitempty"`
+	NeedsTab       bool              `json:"needsTab,omitempty"`
+	Conv           wire.Conversation `json:"conv"`
+	Session        string            `json:"session"`
+	TranscriptPath string            `json:"transcriptPath"`
+	AgentSessionID string            `json:"agentSessionId"`
 	// Person is the conversation's person (wire.Conversation.Person), kept beside the record the page gets.
 	Person                  string            `json:"person,omitempty"`
 	HandoffArtifact         string            `json:"handoffArtifact,omitempty"`

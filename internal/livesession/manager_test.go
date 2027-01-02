@@ -331,6 +331,41 @@ func TestQuestionWaitsForTheReply(t *testing.T) {
 	}
 }
 
+type endedBeforeReply struct {
+	Run
+	reply func()
+}
+
+func (r endedBeforeReply) Interrupt() error {
+	r.reply()
+	return nil
+}
+
+func TestStopHandlesEndBeforeInterruptReturns(t *testing.T) {
+	h := newHarness(t, Config{})
+	h.engine.script = func(*fakeRun) {}
+	task, err := h.m.Submit(t.Context(), "cv_1", "fixture", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "a running turn", func() bool {
+		h.m.mu.Lock()
+		defer h.m.mu.Unlock()
+		r := h.m.tasks[task.ID]
+		if r == nil || r.run == nil {
+			return false
+		}
+		r.run = endedBeforeReply{Run: r.run, reply: func() { h.m.end(r, StateStopped, ReasonCancelled, "") }}
+		return true
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	stopped, err := h.m.Stop(ctx, "cv_1", task.ID, "fixture")
+	if err != nil || ctx.Err() != nil || stopped.Reason != ReasonCancelled {
+		t.Fatalf("stop %v, wait %v, reason %q", err, ctx.Err(), stopped.Reason)
+	}
+}
+
 func TestStopInterruptsAndCancelsOnTheDevice(t *testing.T) {
 	h := newHarness(t, Config{})
 	h.dev.block = make(chan struct{})
@@ -572,6 +607,7 @@ func TestSteerGoesIntoTheRunningTurn(t *testing.T) {
 	got := make(chan string, 1)
 	h.engine.script = func(r *fakeRun) {
 		got <- <-r.sent
+		r.tool("task_finish", jsvalue.NewObject("outcome", "completed"))
 		r.sink.Ended("", nil)
 	}
 	task, _ := h.m.Submit(context.Background(), "cv_1", "x", "", "")
@@ -589,11 +625,24 @@ func TestSteerGoesIntoTheRunningTurn(t *testing.T) {
 	}
 }
 
+func TestNoToolsDoesNotReportCompletion(t *testing.T) {
+	h := newHarness(t, Config{})
+	h.engine.script = func(r *fakeRun) { r.sink.Ended("The computer isn't available.", nil) }
+	task, _ := h.m.Submit(t.Context(), "cv_1", "x", "", "")
+	got := waitState(t, h.m, "cv_1", task.ID, StateStopped)
+	if got.Reason != ReasonFailed || got.Steps != 0 {
+		t.Fatal(got.State, got.Reason, got.Steps)
+	}
+}
+
 func TestEndedTasksAreKept(t *testing.T) {
 	dir := t.TempDir()
 	store := filepath.Join(dir, "live.json")
 	h := newHarness(t, Config{Store: store})
-	h.engine.script = func(r *fakeRun) { r.sink.Ended("ok", nil) }
+	h.engine.script = func(r *fakeRun) {
+		r.tool("task_finish", jsvalue.NewObject("outcome", "completed"))
+		r.sink.Ended("ok", nil)
+	}
 	task, _ := h.m.Submit(context.Background(), "cv_1", "x", "", "")
 	waitState(t, h.m, "cv_1", task.ID, StateCompleted)
 	waitFor(t, "the journal on disk", func() bool { raw, _ := os.ReadFile(store); return strings.Contains(string(raw), task.ID) })
@@ -650,5 +699,41 @@ func TestLiveToolsAreTheContractsAndTheTasks(t *testing.T) {
 	lt := LiveTools{}
 	if lt.Has("computer_task") || lt.Has("mac_browser_open") || !lt.Has("computer_act") {
 		t.Fatal("the live set is not the live tools")
+	}
+}
+
+func TestInitialObservationMatchesTarget(t *testing.T) {
+	for _, tc := range []struct{ app, first string }{
+		{"", "computer_list_apps"},
+		{"TextEdit", "computer_snapshot"},
+	} {
+		if got := goalPrompt(Task{App: tc.app, Goal: "Inspect the current view"}); !strings.Contains(got, "Begin with "+tc.first) {
+			t.Fatalf("first observation for %q: %s", tc.app, got)
+		}
+	}
+}
+
+func TestDeviceDiagnosisIsSpecificToSelectedDevice(t *testing.T) {
+	full := hubproto.DeviceInfo{ID: "connected", Online: true, Tools: []string{"computer_snapshot", "computer_act"}}
+	for _, tc := range []struct {
+		name, selected string
+		list           []hubproto.DeviceInfo
+		code, detail   string
+	}{
+		{"none", "", nil, CodeNoDevice, "no paired Desktop"},
+		{"missing", "unknown", []hubproto.DeviceInfo{full}, CodeNoDevice, "unknown"},
+		{"offline", "off", []hubproto.DeviceInfo{full, {ID: "off", Tools: full.Tools}}, CodeOffline, "no matching Desktop device"},
+		{"browser only", "web", []hubproto.DeviceInfo{full, {ID: "web", Online: true, Tools: []string{"chrome_open"}}}, hubproto.DeviceNeedsPermission, "Desktop is online"},
+		{"snapshot only", "limited", []hubproto.DeviceInfo{full, {ID: "limited", Online: true, Tools: []string{"computer_snapshot"}}}, hubproto.DeviceNeedsPermission, "without computer_act"},
+		{"ambiguous", "", []hubproto.DeviceInfo{full, {ID: "another", Online: true, Tools: full.Tools}}, CodeBadRequest, "name the device"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := &Manager{cfg: Config{Devices: func(context.Context) ([]hubproto.DeviceInfo, string) { return tc.list, "" }}}
+			id, err := m.device(context.Background(), tc.selected)
+			var r *Refusal
+			if id != "" || !errors.As(err, &r) || r.Code != tc.code || !strings.Contains(r.Error(), tc.detail) {
+				t.Fatalf("device %q, err %v", id, err)
+			}
+		})
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/agent"
+	"github.com/ly-solutions/harnessly/internal/agentproblem"
 	"github.com/ly-solutions/harnessly/internal/agents"
 	"github.com/ly-solutions/harnessly/internal/agents/claude"
 	"github.com/ly-solutions/harnessly/internal/agents/codex"
@@ -245,22 +246,43 @@ func (c *core) launchRoutes(f *gate.Gate, d deps, isMachineAgent func(*http.Requ
 	}
 	l := &layoutapi.Launch{
 		Starter: c.launcher, Inbox: c.inbox, Headlines: &launch.Headlines{File: filepath.Join(c.cfg.DataDir, "headlines.json"), Lines: c.transcripts.Follower("headlines", 0)}, MachineAgent: isMachineAgent,
-		ProviderStop: func(id string) (bool, int64) {
+		ProviderStop: func(id string) (bool, int64, string) {
 			rt := peerLocal{c}.rt()
 			if rt == nil {
-				return false, 0
+				return false, 0, ""
 			}
 			rec, ok := rt.Record(id)
 			if !ok || rec.From == nil || rec.From.App != "dot" {
-				return false, 0
+				return false, 0, ""
 			}
 			if rec.Limited != nil {
 				if rec.Limited.ResetsAt != nil {
-					return true, *rec.Limited.ResetsAt
+					return true, *rec.Limited.ResetsAt, "quota"
 				}
-				return true, 0
+				return true, 0, "quota"
 			}
-			return rec.TerminalFailure != nil && rec.TerminalFailure.Terminal && rec.TerminalFailure.Kind == wire.FailureQuotaExhausted, 0
+			if rec.TerminalFailure != nil && rec.TerminalFailure.Terminal && rec.TerminalFailure.Kind == wire.FailureQuotaExhausted {
+				return true, 0, "quota"
+			}
+			if rec.LastTurn != nil && rec.LastTurn.Status == wire.TurnFailed {
+				tctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+				page, err := rt.Turns(tctx, id, "", 1)
+				cancel()
+				if err == nil && len(page.Turns) > 0 {
+					t := page.Turns[len(page.Turns)-1]
+					if t.Status == wire.TurnFailed && t.Failure != nil && t.Failure.Detail != nil {
+						switch agentproblem.Read(*t.Failure.Detail).Kind {
+						case agentproblem.Login:
+							return false, 0, "no_login"
+						case agentproblem.Billing:
+							return false, 0, "quota"
+						case agentproblem.Model:
+							return false, 0, "model_unavailable"
+						}
+					}
+				}
+			}
+			return false, 0, ""
 		},
 		FromApp:        fromAppOK(apps.Open(d.DataDir)),
 		SessionCreated: func(s string) int64 { return c.cfg.Tmux.PaneDetail(s).SessionCreated },

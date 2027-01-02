@@ -66,7 +66,7 @@ var (
 	guardRE   = regexp.MustCompile(`(?i)guardrail|malicious|invalid tools?:|security (filter|policy)|blocked by policy`)
 	proxyRE   = regexp.MustCompile(`(?i)proxy[ -]authenticat|proxy authorization|proxy (connection|connect|response)\b|proxy refused|tunneling socket|tunnel (error|connection failed)|unsuccessful tunnel`)
 	blockRE   = regexp.MustCompile(`(?i)cloudflare|attention required|just a moment\b|captcha|ddos protection|<!doctype html|<html[\s>]|<head[\s>]|<title[\s>]|<body[\s>]`)
-	loginRE   = regexp.MustCompile(`(?i)login expired|not logged in|oauth token (has )?(been )?(expired|revoked)|authentication_error|authentication required|invalid (x-)?api[- ]key|invalid bearer token|(sign|log) ?in again|logged out|token could not be refreshed`)
+	loginRE   = regexp.MustCompile(`(?i)login expired|not logged in|oauth token (has )?(been )?(expired|revoked)|authentication_error|authentication required|invalid (x-)?api[- ]key|invalid bearer token|(sign|log) ?in again|logged out|token could not be refreshed|account is on hold|claude\.ai/restricted`)
 	billingRE = regexp.MustCompile(`(?i)credit balance is too low|check your plan and billing|reached its spend limit|insufficient_quota|billing_error|payment required`)
 	limitRE   = regexp.MustCompile(`(?i)hit your (\S+ ){0,2}limit\b|usage limit reached|reached your usage limit|quota exceeded|exceeded_current_quota|exhausted your (capacity|quota)|quota (will reset|exhausted)`)
 	rateRE    = regexp.MustCompile(`(?i)rate limit exceeded|too many requests|resource_exhausted`)

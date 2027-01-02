@@ -41,6 +41,10 @@ func Classify(in Structured) (Failure, bool) {
 	if in.RetryAfter != "" || in.Transient != nil && *in.Transient {
 		return Failure{}, false
 	}
+	low := strings.ToLower(in.Detail)
+	if strings.Contains(low, "account is on hold") || strings.Contains(low, "claude.ai/restricted") {
+		return Failure{Kind: Rejected, Detail: in.Detail, Terminal: true}, true
+	}
 	terminal := terminalCodes[code] || in.Status == 429 && code == "rate_limit" && in.Transient != nil && !*in.Transient
 	if !terminal {
 		return Failure{}, false

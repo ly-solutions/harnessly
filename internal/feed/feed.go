@@ -340,6 +340,12 @@ func (f *Feed) Load() Update {
 	}
 }
 
+// LoadAll is Load of everything there is: a history of several transcripts gives its tail first and the rest by pages.
+func (f *Feed) LoadAll() {
+	f.Load()
+	f.reach("")
+}
+
 func (f *Feed) loadFrom(c transcript.Chunk) Update {
 	f.start, f.more, f.size, f.loaded = c.StartByteOffset, c.HasMore, c.FileSize, true
 	f.raws = nil
@@ -867,6 +873,39 @@ func (f *Feed) Turns(before string, limit int) (wire.TurnsPage, bool) {
 	return f.turns(before, limit, false)
 }
 
+// EntriesBefore is the entries before one ("" from the end), at most limit, oldest first, every step of a turn among
+// them, and whether there are more before those: how a chat is read whole, page by page, by an agent. Older ones than
+// the feed holds are read from the transcript first. ok is false when the chat has no such entry.
+func (f *Feed) EntriesBefore(before string, limit int) (es []wire.Entry, more, ok bool) {
+	f.ensure()
+	has := func() bool { _, ok := f.b.byID[before]; return ok }
+	if before != "" && !has() && !f.reachThat(has) {
+		return nil, false, false
+	}
+	// span is the entries held for sure before that one: the ones before the first turn read may be the middle of a turn
+	// whose start is further back (lead).
+	span := func() (first, end int) {
+		end = len(f.b.entries)
+		if before != "" {
+			end = f.b.byID[before]
+		}
+		if !f.more {
+			return 0, end
+		}
+		if i := f.lead(); i < len(f.b.turns) {
+			return min(end, f.b.byID[f.b.turns[i].rec.ID]), end
+		}
+		return end, end
+	}
+	enough := func() bool { first, end := span(); return end-first >= limit }
+	if !enough() {
+		f.reachThat(enough)
+	}
+	first, end := span()
+	from := max(first, end-limit)
+	return slices.Clone(f.b.entries[from:end]), from > 0 || f.more, true
+}
+
 // TurnsWithSteps is the page Turns gives with the steps of every turn in it, not only of the newest: what the
 // cluster's copy is backfilled from, so a folded turn opens from the copy too.
 func (f *Feed) TurnsWithSteps(before string, limit int) (wire.TurnsPage, bool) {
@@ -903,6 +942,10 @@ func (f *Feed) turns(before string, limit int, steps bool) (wire.TurnsPage, bool
 // and the feed is built again only when what it holds has doubled: a build per window made the walk to a cursor deep
 // in a transcript of 100 MB quadratic, on the chat's actor.
 func (f *Feed) reach(turn string) bool {
+	return f.reachThat(func() bool { _, ok := f.b.byTurn[turn]; return ok })
+}
+
+func (f *Feed) reachThat(has func() bool) bool {
 	var read [][]raw // newest window first
 	n, built := 0, len(f.raws)
 	add := func() {
@@ -934,13 +977,12 @@ func (f *Feed) reach(turn string) bool {
 			continue
 		}
 		add()
-		if _, ok := f.b.byTurn[turn]; ok {
+		if has() {
 			return true
 		}
 	}
 	add()
-	_, ok := f.b.byTurn[turn]
-	return ok
+	return has()
 }
 
 // older reads the page of the transcript before what the feed holds and builds the feed again over both; the

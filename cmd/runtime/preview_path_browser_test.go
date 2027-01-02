@@ -100,21 +100,32 @@ func TestPreviewByPathInBrowser(t *testing.T) {
 			n := revision
 			mu.Unlock()
 			w.Header().Set("Cache-Control", "public, max-age=3600")
-			if n == 1 {
-				file(w, "text/html", `<!doctype html><head></head><a href="/docs/library/guide/">reload</a>
-<script>onload = () => document.querySelector("a").click()</script>`)
-				return
-			}
+			rev := strconv.Itoa(n)
 			file(w, "text/html", `<!doctype html><head><link rel="stylesheet" href="/guide.css">
-<style>body { background-color: rgb(4,5,6) }</style>
+<style>body { background-color: rgb(4,5,`+rev+`) }</style>
 <meta http-equiv="Content-Security-Policy" content="style-src 'none'">
-<style>body { color: red }</style></head><body><img src="/missing-logo.png">
-<pre id="out"></pre><script>onload = () => {
+<style>body { color: red }</style></head><body><img id="logo" src="/guide.svg"><img src="/missing-logo.png">
+<a href="/docs/library/guide/">reload</a><pre id="out"></pre><script>onload = () => {
   const box = getComputedStyle(document.body);
-  document.getElementById("out").textContent = JSON.stringify({rev: `+strconv.Itoa(n)+`, color: box.color, bg: box.backgroundColor});
+  const rev = `+rev+`, width = document.getElementById("logo").naturalWidth;
+  if (rev === 1 && width === 1 && box.color === "rgb(1, 2, 1)" && box.backgroundColor === "rgb(4, 5, 1)") {
+    document.querySelector("a").click();
+    return;
+  }
+  document.getElementById("out").textContent = JSON.stringify({rev, width, color: box.color, bg: box.backgroundColor});
 }</script></body>`)
-		case p == "/guide.css":
-			file(w, "text/css", "body { color: rgb(1,2,3) }")
+		case p == "/guide.css" || p == "/guide.svg":
+			mu.Lock()
+			rev := strconv.Itoa(revision)
+			mu.Unlock()
+			w.Header().Set("Cache-Control", "public, max-age=3600")
+			// Regeneration within one second, like a static server with only Last-Modified.
+			mod := time.Unix(1700000000, 0)
+			if p == "/guide.css" {
+				http.ServeContent(w, r, p, mod, strings.NewReader("body { color: rgb(1,2,"+rev+") }"))
+			} else {
+				http.ServeContent(w, r, p, mod, strings.NewReader(`<svg xmlns="http://www.w3.org/2000/svg" width="`+rev+`" height="1"/>`))
+			}
 		case p == "/demo/modules/entry.js":
 			file(w, "text/javascript", `export {label} from './value.js'`)
 		case p == "/demo/modules/value.js":
@@ -246,11 +257,12 @@ func TestPreviewByPathInBrowser(t *testing.T) {
 	for _, rev := range []int{2, 3} {
 		address, prefix := open("/docs/library/guide/")
 		var guide struct {
-			Rev       int
-			Color, Bg string
+			Rev, Width int
+			Color, Bg  string
 		}
 		readResult(t, runChrome(t, chrome, address), &guide)
-		if guide.Rev != rev || guide.Color != "rgb(1, 2, 3)" || guide.Bg != "rgb(4, 5, 6)" {
+		n := strconv.Itoa(rev)
+		if guide.Rev != rev || guide.Width != rev || guide.Color != "rgb(1, 2, "+n+")" || guide.Bg != "rgb(4, 5, "+n+")" {
 			t.Fatalf("guide revision %d: %+v", rev, guide)
 		}
 		req, _ := http.NewRequest("GET", base+"/api/platform/preview/devtools?slot="+base+prefix, nil)

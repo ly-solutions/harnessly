@@ -124,4 +124,8 @@ func TestSecondWaveRules(t *testing.T) {
 	if got := codes(cal); !strings.Contains(got, "children[0].props.days[0].date") {
 		t.Errorf("calendar: %s", got)
 	}
+	sweep := `{"type":"card","children":[{"type":"archive","props":{"at":"2027-01-02T09:30:00Z","items":[{"chat":"tab-a1"},{"chat":"tab-a1"},{"chat":"../x"}]}}]}`
+	if got := codes(sweep); !strings.Contains(got, "W106 children[0].props.items[1].chat") || !strings.Contains(got, "children[0].props.items[2].chat") {
+		t.Errorf("archive: %s", got)
+	}
 }

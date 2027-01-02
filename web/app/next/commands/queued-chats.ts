@@ -9,6 +9,7 @@ import { uuidv7 } from '@/next/core/ids';
 import { getPage, sendBody, sendPage } from '@/next/core/net/http';
 import { gatewayPath } from '@/next/core/net/machine';
 import { createStore, useStore } from '@/next/core/store';
+import { onReadsForgotten, readGeneration } from '@/next/stores/kept-reads';
 import type { NewConversation } from '@/next/commands/index';
 import type { CommandBodies, ConvId, MachineId, Ms } from '@/next/protocol/v2';
 
@@ -106,6 +107,7 @@ export async function queueChat(
   machine: MachineId,
   req: NewConversation,
 ): Promise<{ ok: true; item: QueuedChat } | { ok: false; reason: string | null }> {
+  const session = readGeneration();
   const create = queuedCreate(req, uuidv7());
   const res = await sendBody(
     'POST',
@@ -114,30 +116,42 @@ export async function queueChat(
     readOne,
     TIMEOUT_MS,
   );
-  if (!('ok' in res)) return { ok: false, reason: null };
+  if (session !== readGeneration() || !('ok' in res)) return { ok: false, reason: null };
+  revision++;
   put(res.value);
   return { ok: true, item: res.value };
 }
 
 /** The person takes a waiting chat back (or puts away one that failed). */
 export async function cancelQueuedChat(id: string): Promise<boolean> {
+  const session = readGeneration();
   const res = await sendPage(
     'DELETE',
     gatewayPath(`/offline-chats?id=${encodeURIComponent(id)}`),
     readOne,
     TIMEOUT_MS,
   );
-  if (!('ok' in res)) return false;
+  if (session !== readGeneration() || !('ok' in res)) return false;
+  revision++;
   queuedChatsStore.set((queuedChatsStore.get() ?? []).filter((x) => x.id !== id));
   return true;
 }
 
 let noQueue = false;
+let revision = 0;
+onReadsForgotten(() => {
+  revision++;
+  noQueue = false;
+  queuedChatsStore.set(null);
+});
 
 /** Asks the hub what waits; a hub or runtime without the queue answers 404 once and is not asked again. */
-export async function loadQueuedChats(): Promise<void> {
+export async function loadQueuedChats(signal?: AbortSignal): Promise<void> {
   if (noQueue) return;
-  const res = await getPage(gatewayPath('/offline-chats'), readList, TIMEOUT_MS);
+  const mine = ++revision;
+  const res = await getPage(gatewayPath('/offline-chats'), readList, TIMEOUT_MS, signal);
+  // A later poll, successful addition or deletion supersedes this list.
+  if (signal?.aborted || mine !== revision) return;
   if ('ok' in res) {
     queuedChatsStore.set(res.value);
     return;
@@ -155,16 +169,19 @@ export const waiting = (items: readonly QueuedChat[] | null): boolean =>
 /** Asks once now, then every QUEUED_POLL_MS while a chat waits; the stop ends it. */
 export function watchQueuedChats(setTimer = setTimeout, clearTimer = clearTimeout): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let live = true;
+  const controller = new AbortController();
+  let reading = false;
   const schedule = () => {
-    if (!live || timer !== undefined) return;
+    if (controller.signal.aborted || reading || timer !== undefined) return;
     timer = setTimer(() => {
       timer = undefined;
       void tick();
     }, QUEUED_POLL_MS);
   };
   const tick = async () => {
-    await loadQueuedChats();
+    reading = true;
+    await loadQueuedChats(controller.signal);
+    reading = false;
     if (waiting(queuedChatsStore.get())) schedule();
   };
   // A chat just queued here starts the asking again.
@@ -172,9 +189,13 @@ export function watchQueuedChats(setTimer = setTimeout, clearTimer = clearTimeou
     if (waiting(queuedChatsStore.get())) schedule();
   });
   void tick();
-  return () => {
-    live = false;
+  const stop = () => {
+    if (controller.signal.aborted) return;
+    controller.abort();
+    offSession();
     unsub();
     if (timer !== undefined) clearTimer(timer);
   };
+  const offSession = onReadsForgotten(stop);
+  return stop;
 }

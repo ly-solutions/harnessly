@@ -37,7 +37,7 @@ type Launch struct {
 	Headlines *launch.Headlines
 	// MachineAgent: the request is the machine agent's own (loopback, its session).
 	MachineAgent func(*http.Request) bool
-	ProviderStop func(string) (bool, int64)
+	ProviderStop func(string) (bool, int64, string)
 	// SessionCreated is a tmux session's start, epoch seconds (0 when unknown).
 	SessionCreated func(session string) int64
 	// CodexArgs are the arguments the Codex launcher gets for codex itself.
@@ -121,9 +121,10 @@ func (a *api) launchTable() []entry {
 			c.methodNotAllowed("GET")
 			return
 		}
+		_, _, claude := a.d.Agents.SelectTier("balanced", true, "claude")
 		_, _, g := a.d.Agents.SelectTier("balanced", true, "gpt")
 		_, _, q := a.d.Agents.SelectTier("balanced", true, "qwen")
-		c.reply(200, jsvalue.NewObject("backgroundRouteV1", true, "backgroundGPT", g == "", "backgroundQwen", q == ""))
+		c.reply(200, jsvalue.NewObject("backgroundRouteV1", true, "backgroundClaude", claude == "", "backgroundGPT", g == "", "backgroundQwen", q == ""))
 	})
 	add(p+"/automations/provider-stop", false, func(c *call) {
 		if !a.machineAgentPost(c) {
@@ -134,8 +135,12 @@ func (a *api) launchTable() []entry {
 			c.fail(400, "unknown automation conversation")
 			return
 		}
-		limited, reset := a.l.ProviderStop(id)
-		c.reply(200, jsvalue.NewObject("limited", limited, "resetAt", reset))
+		limited, reset, code := a.l.ProviderStop(id)
+		obj := jsvalue.NewObject("limited", limited, "resetAt", reset)
+		if code != "" {
+			obj.Set("code", code)
+		}
+		c.reply(200, obj)
 	})
 	add(p+"/automations/send", false, a.automationSend)
 	add(p+dotexec.Route, false, a.dotExec)

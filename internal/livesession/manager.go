@@ -18,6 +18,9 @@ import (
 )
 
 const (
+	// DirectControlConv is the synthetic conversation ID used by Harnessly Desktop's direct fast computer-control
+	// session (no chat agent middleman, no chat history creation).
+	DirectControlConv = "tab-desktop-control"
 	// MaxWarm is how many chats keep a warm session on one machine (a warm claude is ~300 MB).
 	MaxWarm = 4
 	// Idle is how long a session without a task stays warm, and how long a question waits for its answer.
@@ -358,6 +361,12 @@ func (m *Manager) startRun(c *chat, r *runner, prompt string) {
 
 // Status is a task of the chat, waiting up to wait for it to change from what it was.
 func (m *Manager) Status(ctx context.Context, conv, id string, wait time.Duration) (Task, error) {
+	return m.StatusAfter(ctx, conv, id, wait, -1)
+}
+
+// StatusAfter returns the task immediately if it is no longer running or already has more than afterEntries journal
+// entries; otherwise waits up to wait for its next state/journal change.
+func (m *Manager) StatusAfter(ctx context.Context, conv, id string, wait time.Duration, afterEntries int) (Task, error) {
 	m.mu.Lock()
 	r := m.tasks[id]
 	if r == nil {
@@ -370,6 +379,11 @@ func (m *Manager) Status(ctx context.Context, conv, id string, wait time.Duratio
 	if r.t.Conv != conv {
 		m.mu.Unlock()
 		return Task{}, refuse(CodeNotFound, "no task %s in this chat", id)
+	}
+	if afterEntries >= 0 && (len(r.t.Entries) > afterEntries || r.t.State != StateRunning) {
+		snap := r.snapshot()
+		m.mu.Unlock()
+		return snap, nil
 	}
 	ch := r.changed
 	m.mu.Unlock()
@@ -448,6 +462,14 @@ func (m *Manager) Stop(ctx context.Context, conv, id, by string) (Task, error) {
 		return m.snap(r), nil
 	}
 	m.mu.Lock()
+	// The driver may have acknowledged the interrupt before the RPC returned.
+	// end closes and replaces changed under this same lock. Do not wait on
+	// the replacement channel of a task that has already finished.
+	if r.t.done() {
+		result := r.snapshot()
+		m.mu.Unlock()
+		return result, nil
+	}
 	ch := r.changed
 	m.mu.Unlock()
 	select {
@@ -730,7 +752,12 @@ func (s *sink) Ended(text string, err error) {
 		m.wake(snap)
 	default:
 		m.mu.Unlock()
-		m.end(r, StateCompleted, "", text)
+		// A model can return ordinary text (including a refusal) without ever
+		// reaching a device. Only task_finish can claim completion.
+		if strings.TrimSpace(text) == "" {
+			text = "The session ended without confirming the outcome."
+		}
+		m.end(r, StateStopped, ReasonFailed, text)
 	}
 }
 
@@ -795,7 +822,7 @@ func (m *Manager) Close() {
 // --- devices ---
 
 // turnOn is what the person does to let the agents act on their computer; the chat's agent passes it on.
-const turnOn = "the person opens Harnessly Desktop on that computer and turns on «Управление компьютером» (Control of this computer) in its settings"
+const turnOn = "the person enables «Управление компьютером» in Harnessly Desktop on the intended computer, links this chat and sends a new prompt from it"
 
 // noHub ends the search for a way around: every tool of the person's computer goes through the same hub.
 const noHub = "the person's computer is not reachable now: the hub did not list the devices. The other tools of that computer (mac_browser_*, files_*) go the same way and fail too: do not call them and do not repeat this. Tell the person; when the hub answers again, " + turnOn
@@ -805,7 +832,7 @@ const noHub = "the person's computer is not reachable now: the hub did not list 
 var liveTools = []string{"computer_snapshot", "computer_act"}
 
 // update is what the person does when the app on their computer observes it and cannot act by our contract.
-const update = "the app on that computer is too old for this, or may only see the screen: the person updates Harnessly Desktop there and turns on «Управление компьютером» (Control of this computer) in its settings"
+const update = "Desktop is online and offers computer_snapshot without computer_act; it may be read-only or outdated. The person checks permissions and updates Harnessly Desktop if needed, then " + turnOn
 
 // device is the device a task acts on: the one asked, or the only online one that offers the live tools.
 func (m *Manager) device(ctx context.Context, asked string) (string, error) {
@@ -844,12 +871,14 @@ func (m *Manager) device(ctx context.Context, asked string) (string, error) {
 	switch {
 	case asked != "" && !slices.ContainsFunc(list, func(d hubproto.DeviceInfo) bool { return d.ID == asked }):
 		return "", refuse(CodeNoDevice, "no paired device %s", asked)
+	case len(list) == 0:
+		return "", refuse(CodeNoDevice, "no paired Desktop device on this hub account: sign in to Harnessly Desktop on this hub")
 	case !online:
-		return "", refuse(CodeOffline, "the person's computer is not online: "+turnOn)
+		return "", refuse(CodeOffline, "no matching Desktop device is connected to this hub now; check the connection in Harnessly Desktop, then "+turnOn)
 	case len(candidates) == 0 && old:
 		return "", refuse(hubproto.DeviceNeedsPermission, update)
 	case len(candidates) == 0:
-		return "", refuse(hubproto.DeviceNeedsPermission, "control of the computer is off on the online device: "+turnOn)
+		return "", refuse(hubproto.DeviceNeedsPermission, "Desktop is online but does not offer both computer_snapshot and computer_act: "+turnOn)
 	case len(candidates) > 1:
 		return "", refuse(CodeBadRequest, "name the device: %s", strings.Join(candidates, ", "))
 	}

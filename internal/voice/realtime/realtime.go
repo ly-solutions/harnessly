@@ -153,6 +153,7 @@ const (
 	CodeGeminiKey       = "voice_gemini_key"
 	CodeGeminiQuota     = "voice_gemini_quota"
 	CodeGeminiFailed    = "voice_gemini_failed"
+	CodeGeminiGoAway    = "voice_gemini_go_away"
 )
 
 // Error carries a code for the page and the HTTP status it goes with.
@@ -669,6 +670,7 @@ type Event struct {
 	Text    string `json:"text,omitempty"`
 	ID      string `json:"id,omitempty"`
 	Message string `json:"message,omitempty"`
+	Code    string `json:"code,omitempty"`
 }
 
 // Call is one call's control socket and what came over it.

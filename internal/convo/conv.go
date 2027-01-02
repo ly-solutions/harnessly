@@ -149,8 +149,14 @@ type conv struct {
 	d            *Deps
 	rec          wire.Conversation
 	box          *outbox.Box
-	switchTo     *switchTarget
-	previous     []previousTranscript
+	// mv is the chat's move to another agent, nil when there is none; moving says its table is being acted on now
+	// (seat.go). legs is what the agents before this one wrote, from the byte of the transcript this one's leg began at
+	// (legs.go). needsTab: the tab of the record's session is another agent's, so the next resume makes one.
+	mv       *move
+	moving   bool
+	legs     []leg
+	from     int64
+	needsTab bool
 	// promptHash is the prompt the prompt-submit hook being applied names, "" outside one or when it named none.
 	promptHash string
 	fd         *feed.Feed
@@ -160,10 +166,12 @@ type conv struct {
 	// transcriptFindAt bounds searches for an agent session while its recorded transcript path is gone.
 	transcriptFindAt time.Time
 	// fdUses and fdUsedAt are the feed's reads as last seen and when they last grew (releaseQuietFeed).
-	fdUses   int
-	fdUsedAt time.Time
-	// handoffArtifact is private context used by the first prompt. It stays through launch and delivery retries, and is
-	// released only when that prompt's turn is terminal. Both fields are persisted for the same behavior after restart.
+	fdUses      int
+	fdUsedAt    time.Time
+	replicaOnly bool // a released feed reopened by a background copy
+	// handoffArtifact is private context the first prompt names, and the client id of that prompt. The agent may read it
+	// again long after its first turn (a compaction drops what it read), so the file goes only when the prompt never
+	// reached it, or when the conversation takes another one. Both fields are persisted.
 	handoffArtifact, handoffArtifactClientID string
 	metisThreadContext                       string
 	// indexSeen is the size of the transcript the search index followed the feed to (see indexUpdate).
@@ -417,28 +425,17 @@ func (c *conv) transcriptRead() bool {
 		return false
 	}
 	st, ok := stampFile(c.rec.TranscriptPath)
-	return ok && st.Size+previousBytes(c.previous) <= c.fd.Size()
+	return ok && c.history().at(st.Size) <= c.fd.Size()
 }
 
 func (c *conv) openFeed() {
-	var src feed.Source
-	switch {
-	case c.d.Source != nil:
-		src = c.d.Source(c.rec)
-	case c.rec.Provider == wire.ProviderCodex:
-		src = &feed.CodexSource{Path: c.rec.TranscriptPath, Index: c.d.Transcripts}
-	case c.rec.Provider == wire.ProviderAntigravity:
-		src = &feed.AntigravitySource{Path: c.rec.TranscriptPath, Index: c.d.Transcripts}
-	default:
-		src = &feed.ClaudeSource{Path: c.rec.TranscriptPath, Index: c.d.Transcripts}
-	}
-	if len(c.previous) > 0 {
-		src = &continuedSource{Source: src, previous: c.previous, base: previousBytes(c.previous)}
-	}
+	src := c.history().source(c.d.transcriptSource(c.rec, c.d.Transcripts), c.rec)
 	if c.fd != nil {
+		c.fd.Close()
 		c.resetHintSource()
 	}
 	c.fd = feed.New(c.rec.ID, c.rec.Provider, src)
+	c.replicaOnly = false
 	if c.onProfile() {
 		c.fd.OnVendor()
 	}
@@ -524,8 +521,7 @@ func (c *conv) releaseHandoffArtifact(client string, st wire.MessageState) {
 	if c.handoffArtifact == "" || client != c.handoffArtifactClientID || c.d.Handoffs == nil {
 		return
 	}
-	terminal := st.K == wire.MsgDone || st.K == wire.MsgCancelled || st.K == wire.MsgFailed && !st.Retryable
-	if !terminal {
+	if st.K != wire.MsgCancelled && (st.K != wire.MsgFailed || st.Retryable) {
 		return
 	}
 	if err := c.d.Handoffs.Release(c.rec.ID, c.handoffArtifact); err != nil {
@@ -956,7 +952,12 @@ func (c *conv) relocateTranscript(now time.Time, force bool) bool {
 		return false
 	}
 	c.transcriptFindAt = now
-	s, ok := c.d.AgentSession(c.rec.Provider, c.rec.AgentSessionID)
+	find := c.d.AgentSession
+	stopped := c.rec.State.K == wire.StateStopped || c.rec.State.K == wire.StateUnknown && c.stoppedAtRestart
+	if !force && stopped && c.d.AgentSessionForPoll != nil {
+		find = c.d.AgentSessionForPoll
+	}
+	s, ok := find(c.rec.Provider, c.rec.AgentSessionID)
 	if !ok || s.TranscriptPath == "" || s.TranscriptPath == c.rec.TranscriptPath {
 		return false
 	}
@@ -967,7 +968,9 @@ func (c *conv) relocateTranscript(now time.Time, force bool) bool {
 	// The old file was never there (the look above), so the page has none of its lines: the new file's go out as
 	// they would from the start, the person's message confirmed by its entry.
 	unread := c.fd == nil || c.fd.Size() == 0
+	c.forgetReaders(c.rec)
 	c.rec.TranscriptPath = s.TranscriptPath
+	c.rec.HistoryGone = false
 	c.openFeed()
 	c.feedUpdateOf(c.fd.Load(), unread, true, now)
 	c.touch()
@@ -977,6 +980,11 @@ func (c *conv) relocateTranscript(now time.Time, force bool) bool {
 
 // read takes what the transcript gained: its events go out in order, its signals feed the queue and the automaton.
 func (c *conv) read(now time.Time) {
+	// Polling a deleted chat would recreate the subscription just closed
+	// by forget. The next read after restore catches up from its cursor.
+	if c.deletedAt != 0 || c.rec.TranscriptPath == "" && c.d.Source == nil {
+		return
+	}
 	c.relocateTranscript(now, false)
 	size := c.fd.Size()
 	u := c.fd.Poll()
@@ -2191,8 +2199,9 @@ func (c *conv) pump(now time.Time) {
 		return
 	}
 	c.liftInterrupt(nil, now)
-	// A model change asked while the agent was away or at work goes in before the next message.
-	if c.applyPending(now) && (c.switchTo == nil || c.box.InFlight() == "") {
+	// A model change asked while the agent was away or at work goes in before the next message. On its way to another
+	// agent the chat sends nothing more, and only sees what it had sent already to its end.
+	if c.applyPending(now) && (c.mv == nil || c.box.InFlight() == "") {
 		return
 	}
 	if c.relaunchAtRest(now) {
@@ -2246,7 +2255,7 @@ func (c *conv) handOverTool() bool {
 }
 
 func (c *conv) pumpWith(pane typist.Pane, look *typist.Screen, now time.Time) {
-	if c.typing || c.switching || c.busyGate || c.deletedAt != 0 || c.switchTo != nil && c.box.InFlight() == "" {
+	if c.typing || c.switching || c.busyGate || c.deletedAt != 0 || c.mv != nil && c.box.InFlight() == "" {
 		return
 	}
 	if c.antigravityStructured() {
@@ -2375,7 +2384,7 @@ func (c *conv) typeJob(job *outbox.Job, pane typist.Pane, now time.Time) {
 var ErrResumeBlocked = errors.New("the tab's terminal is busy")
 
 func (c *conv) resume(now time.Time) {
-	if c.d.Launcher == nil {
+	if c.d.Launcher == nil || c.transferring() {
 		return
 	}
 	record, instead := c.rec, c.goneModelsHeir()
@@ -2397,7 +2406,7 @@ func (c *conv) resume(now time.Time) {
 // would never be. nil when the chat's model is still there or no other that fits waits.
 func (c *conv) goneModelsHeir() *wire.Model {
 	cur, p := c.rec.Model, c.rec.PendingModel
-	if c.switchTo != nil || cur == nil || cur.Profile == "" || p == nil || c.d.Profiles == nil {
+	if c.mv != nil || cur == nil || cur.Profile == "" || p == nil || c.d.Profiles == nil {
 		return nil
 	}
 	if _, listed := c.d.Profiles.Model(cur.Profile, cur.ID); listed {
@@ -2421,7 +2430,7 @@ func (c *conv) resumeRecord(record wire.Conversation, now time.Time) error {
 		c.d.startResumes <- struct{}{}
 		defer func() { <-c.d.startResumes }()
 	}
-	if err := c.d.Launcher.Resume(record); err != nil {
+	if err := c.startAgain(record); err != nil {
 		c.d.Log.Warn("resume failed", "conv", c.rec.ID, "err", err)
 		// The queue says why it waits; «continue sending» lifts the pause and the resume is tried again (GitHub #52).
 		reason := wire.PausedLaunchFailed
@@ -2434,6 +2443,15 @@ func (c *conv) resumeRecord(record wire.Conversation, now time.Time) error {
 	return nil
 }
 
+// startAgain resumes the agent of a record in its tab, or in one made for it when that tab is another agent's.
+func (c *conv) startAgain(record wire.Conversation) error {
+	if !c.needsTab {
+		return c.d.Launcher.Resume(record)
+	}
+	return c.d.Launcher.Launch(LaunchRequest{ID: record.ID, Cwd: record.Cwd, Provider: record.Provider, Model: record.Model, KeptModel: true,
+		ResumeSessionID: record.AgentSessionID, TranscriptPath: record.TranscriptPath, Apps: record.Apps})
+}
+
 func (c *conv) resumed(now time.Time) {
 	c.ultracodeAgain(now)
 	c.input(agentstate.Input{K: agentstate.LaunchRequested}, now)
@@ -2442,6 +2460,10 @@ func (c *conv) resumed(now time.Time) {
 // relaunchLost launches again the agent of a chat whose launch was cut short with its tmux: the first prompt the agent
 // never took goes back to the head of the queue, and the launch goes as a failed first launch's does (freshLaunch).
 func (c *conv) relaunchLost(now time.Time) {
+	if c.transferring() {
+		c.input(agentstate.Input{K: agentstate.Gone, GoneReason: wire.GoneTmuxLost}, now)
+		return
+	}
 	if c.relaunchedLost {
 		// Once per runtime: a launch that cannot get a session either is the person's to retry («Продолжить отправку»),
 		// not a loop of launches.
@@ -2473,7 +2495,7 @@ func (c *conv) relaunchLost(now time.Time) {
 
 // relaunchEmpty launches the agent of an empty chat relaunchLost left waiting, now that a message is in its line.
 func (c *conv) relaunchEmpty(now time.Time) bool {
-	if !c.emptyLost || c.box.Head() == "" {
+	if !c.emptyLost || c.box.Head() == "" || c.transferring() {
 		return false
 	}
 	c.emptyLost, c.relaunchedLost = false, false
@@ -2524,7 +2546,7 @@ func (c *conv) leftAlive() bool {
 // retryLaunch handles explicit retries, queue resumes and new messages after a failed launch.
 // A saved session must resume before pump sees launch-failed and immediately pauses again.
 func (c *conv) retryLaunch(now time.Time) {
-	if c.d.Launcher == nil || c.rec.State.K != wire.StateLaunchFailed {
+	if c.d.Launcher == nil || c.rec.State.K != wire.StateLaunchFailed || c.transferring() {
 		return
 	}
 	if p := c.box.Paused(); p != nil {
@@ -2543,7 +2565,7 @@ func (c *conv) retryLaunch(now time.Time) {
 
 // freshLaunch starts a session for a chat whose first launch never reached the agent.
 func (c *conv) freshLaunch(now time.Time) {
-	if c.d.Launcher == nil || !c.firstLaunch() || c.rec.State.K != wire.StateLaunchFailed {
+	if c.d.Launcher == nil || !c.firstLaunch() || c.rec.State.K != wire.StateLaunchFailed || c.transferring() {
 		return
 	}
 	alive := c.leftAlive()
@@ -2580,7 +2602,7 @@ func (c *conv) ultracodeAgain(now time.Time) {
 	off := *m
 	off.Ultracode = false
 	c.rec.Model = &off
-	if c.rec.PendingModel == nil {
+	if c.rec.PendingModel == nil && c.mv == nil {
 		c.rec.PendingModel = &wire.PendingModel{ID: m.ID, Effort: m.Effort, Ultracode: true, Fast: m.Fast, Permission: m.Permission,
 			Since: ms(now)}
 		c.pendingTries, c.pendingAt = 0, time.Time{}
@@ -2637,10 +2659,17 @@ func (c *conv) releaseQuietFeed(now time.Time) {
 		return
 	}
 	if u := c.fd.Uses(); u != c.fdUses || c.fdUsedAt.IsZero() {
-		c.fdUses, c.fdUsedAt = u, now
+		c.fdUses, c.fdUsedAt, c.replicaOnly = u, now, false
 		return
 	}
-	if now.Sub(c.fdUsedAt) >= FeedKept && c.fd.Release() {
+	keep := FeedKept
+	if c.replicaOnly {
+		// Keep adjacent pages and each turn's steps together, but don't
+		// keep five minutes of backfilled histories resident at once.
+		keep = LookGone
+	}
+	if now.Sub(c.fdUsedAt) >= keep && c.fd.Release() {
+		c.replicaOnly = false
 		c.fdUsedAt = time.Time{}
 	}
 }
@@ -2675,6 +2704,9 @@ func (c *conv) wake(now time.Time) time.Time {
 	consider(c.throttle.Wake())
 	consider(c.limitWake())
 	consider(c.restartWake())
+	if c.mv != nil && c.deletedAt == 0 {
+		consider(now.Add(moveLook)) // what a move waits for is looked at once a second, whatever the agent is doing
+	}
 	if c.rec.PendingModel != nil && c.pendingAt.After(now) {
 		// Once past, the change waits for the agent to be at its prompt (canSwitchNow), not for the clock: every tick
 		// asks again, and a past time here would make those ticks back to back.
@@ -2729,9 +2761,9 @@ func (c *conv) snapshot(now time.Time) wire.ConvSnapshot {
 		c.armTitle(now)
 	}
 	c.bgOpened = true
-	if len(c.previous) > 0 {
+	if len(c.legs) > 0 {
 		// A new transcript can contain only the handoff so far. Fill the
-		// visible page from the previous transcript without replaying signals.
+		// visible page from the legs before it without replaying signals.
 		c.fd.Turns("", snapshotTurns)
 	}
 	ts, es, before := c.fd.Snapshot(snapshotTurns)

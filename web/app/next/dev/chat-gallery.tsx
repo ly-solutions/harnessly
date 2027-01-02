@@ -31,7 +31,7 @@ import type { Conversation } from '@/next/protocol/v2';
 import SelBar, { showFeedNote, useFeedNoteChips } from '@/next/features/chat/selbar';
 import type { INoteChipGroup } from '@/next/ui/notes/note-chips';
 import { ChatLinks, type IChatLinks } from '@/next/features/chat/handoff';
-import HandoffSheet, { SHEET_MODE, type TSheetMode } from '@/next/features/chat/handoff-sheet';
+import HandoffSheet, { SHEET_MODE, type TDraftMode } from '@/next/features/chat/handoff-sheet';
 import type {
   AutoMark,
   Entry,
@@ -735,7 +735,7 @@ const SHEET_DRAFTS = {
     turns: 0,
     artifact: { id: '0123456789abcdef0123456789abcdef', bytes: 292_552_704 },
   },
-} satisfies Record<TSheetMode, HandoffDraft>;
+} satisfies Record<TDraftMode, HandoffDraft>;
 
 const CODEX_AGENT: IPickerAgent = {
   provider: 'codex',
@@ -2382,7 +2382,7 @@ const SceneView = ({ build }: { build: (now: Ms) => IScene }) => {
 
   const sheet = scene.sheet ?? null;
   const closeSheet = () => setScene((current) => ({ ...current, sheet: null }));
-  const draftOf = (mode: TSheetMode) =>
+  const draftOf = (mode: TDraftMode) =>
     later(true, mode === SHEET_MODE.note || mode === SHEET_MODE.result ? 1600 : ANSWER_MS).then(() => ({
       ok: true as const,
       draft: SHEET_DRAFTS[mode],
@@ -2424,6 +2424,7 @@ const SceneView = ({ build }: { build: (now: Ms) => IScene }) => {
                       onDecide={(action) =>
                         later().then(() => setScene((current) => afterDecision(current, action)))
                       }
+                      onChooseTarget={() => toast('Другая модель')}
                     />
                   }
                   enterAfter={startedAt}
@@ -2477,8 +2478,13 @@ const SceneView = ({ build }: { build: (now: Ms) => IScene }) => {
             open={sheet === SHEET_KIND.handoff}
             onClose={closeSheet}
             title="Передать в Codex · GPT-5.5"
-            lead="Новый чат в той же папке начнёт с этого текста. Чат на Opus 5.5 останется как есть."
-            modes={[SHEET_MODE.excerpt, SHEET_MODE.note, SHEET_MODE.history]}
+            lead="Новый чат откроется в той же папке. Чат на Opus 5.5 останется как есть."
+            modes={[SHEET_MODE.excerpt, SHEET_MODE.note, SHEET_MODE.history, SHEET_MODE.link]}
+            here={{
+              lead: 'История этого чата станет доступна новой модели. Черновик останется в поле ввода.',
+              modes: [SHEET_MODE.history, SHEET_MODE.link],
+              onSend: () => later(),
+            }}
             sendLabel="Передать"
             onDraft={draftOf}
             onSend={() => later()}

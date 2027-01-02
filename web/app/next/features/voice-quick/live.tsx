@@ -94,7 +94,7 @@ const LiveQuick = ({ machine, inCall = false, sub, setSub, onNavigate }: ILiveQu
           </>
         )}
       </QuickRows>
-      {state && !state.ready && <p className="hx-ctx__used hx-vq__note">{voiceSetup(state).hint}</p>}
+      {state && !state.ready && <p className="hx-ctx__used hx-vq__note">{voiceSetup(state, machine).hint}</p>}
       <QuickFoot section="voice" onNavigate={onNavigate} />
     </div>
   );

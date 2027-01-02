@@ -45,6 +45,11 @@ func (s Store) APITokenByHash(ctx context.Context, hash string) (APIToken, error
 	return scanAPIToken(s.q.QueryRow(ctx, `SELECT `+apiTokenCols+` FROM api_tokens WHERE token_hash = ?`, hash))
 }
 
+// APITokenByID resolves an existing grant, including revoked and expired ones.
+func (s Store) APITokenByID(ctx context.Context, id string) (APIToken, error) {
+	return scanAPIToken(s.q.QueryRow(ctx, `SELECT `+apiTokenCols+` FROM api_tokens WHERE id = ?`, id))
+}
+
 // UserAPITokens are a person's tokens that still work, newest use first.
 func (s Store) UserAPITokens(ctx context.Context, userID string, now time.Time) ([]APIToken, error) {
 	rows, err := s.q.Query(ctx, `SELECT `+apiTokenCols+` FROM api_tokens WHERE user_id = ? AND revoked_at IS NULL AND expires_at > ? ORDER BY last_used_at DESC, id`, userID, Ms(now))

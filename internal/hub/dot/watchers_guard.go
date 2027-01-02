@@ -251,14 +251,19 @@ func effectKey(r watcherRow, a watchspec.Action, text string, res watchspec.Resu
 }
 
 // agentAllowed bounds the agent wakeups of a watcher and of all of a person's watchers in the last hour.
-func (s *Service) agentAllowed(ctx context.Context, r watcherRow) (bool, error) {
+func (s *Service) agentAllowed(ctx context.Context, q store.Q, r watcherRow) (bool, error) {
+	// Serialize the two rolling counters across replicas, including a simultaneous
+	// release from the backlog. This row is never counted as a wake.
+	if _, err := q.Exec(ctx, `INSERT INTO dot_watcher_effects(user_id,key,created_at) VALUES (?, 'wake-lock',0) ON CONFLICT(user_id,key) DO UPDATE SET created_at=0`, r.owner); err != nil {
+		return false, err
+	}
 	since := store.Ms(s.d.Now().Add(-time.Hour))
 	var mine, all int
-	if err := s.d.DB.QueryRow(ctx, `SELECT COUNT(*) FROM dot_watcher_effects WHERE user_id = ? AND item_id = ? AND key LIKE 'agent|%'
+	if err := q.QueryRow(ctx, `SELECT COUNT(*) FROM dot_watcher_effects WHERE user_id = ? AND item_id = ? AND key LIKE 'agent|%' AND COALESCE(delivery_state,'') NOT LIKE 'waiting:%'
 		AND created_at > ?`, r.owner, r.id, since).Scan(&mine); err != nil {
 		return false, err
 	}
-	if err := s.d.DB.QueryRow(ctx, `SELECT COUNT(*) FROM dot_watcher_effects WHERE user_id = ? AND key LIKE 'agent|%' AND created_at > ?`,
+	if err := q.QueryRow(ctx, `SELECT COUNT(*) FROM dot_watcher_effects WHERE user_id = ? AND key LIKE 'agent|%' AND COALESCE(delivery_state,'') NOT LIKE 'waiting:%' AND created_at > ?`,
 		r.owner, since).Scan(&all); err != nil {
 		return false, err
 	}
@@ -341,4 +346,66 @@ func runWatcherPool(ctx context.Context, jobs []func(context.Context) error) err
 // likeEscape makes a value literal in a LIKE pattern (no wildcards of its own). Keys never hold a comma (exactList).
 func likeEscape(v string) string {
 	return strings.NewReplacer("%", "", "_", "", ",", "").Replace(v)
+}
+
+// releaseWatcherWait admits only never-started reads. A stopped rule or expired
+// request stays visible as skipped. Neither a firing nor a notice is replayed.
+func (s *Service) releaseWatcherWait(ctx context.Context) error {
+	now := s.d.Now()
+	rows, err := s.d.DB.Query(ctx, `SELECT id,user_id FROM dot_worker_runs WHERE status='quota_wait' AND recover_at<=? AND trigger_kind='wake' AND safety_mode='read_only_draft' AND started_at=0 ORDER BY created_at,id LIMIT 20`, store.Ms(now))
+	if err != nil {
+		return err
+	}
+	var batch [][2]string
+	for rows.Next() {
+		var v [2]string
+		if err := rows.Scan(&v[0], &v[1]); err != nil {
+			rows.Close()
+			return err
+		}
+		batch = append(batch, v)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, v := range batch {
+		id, owner := v[0], v[1]
+		err := s.d.DB.TxRetry(ctx, func(tx store.Store) error {
+			q := tx.Q()
+			var watcher, status string
+			var expiry int64
+			if err := q.QueryRow(ctx, `SELECT e.item_id,i.status,i.expires_at FROM dot_watcher_effects e JOIN dot_watch_items i ON i.id=e.item_id AND i.user_id=e.user_id WHERE e.user_id=? AND e.delivery_state=?`, owner, "waiting:"+id).Scan(&watcher, &status, &expiry); err != nil {
+				if errors.Is(err, store.ErrNotFound) {
+					return nil
+				}
+				return err
+			}
+			if status != StatusActive || expiry > 0 && expiry <= store.Ms(now) {
+				_, err := q.Exec(ctx, `UPDATE dot_worker_runs SET status='skipped',error='watcher_inactive',finished_at=? WHERE user_id=? AND id=? AND status='quota_wait'`, store.Ms(now), owner, id)
+				return err
+			}
+			allowed, err := s.agentAllowed(ctx, q, watcherRow{owner: owner, id: watcher})
+			if err != nil {
+				return err
+			}
+			if !allowed {
+				_, err = q.Exec(ctx, `UPDATE dot_worker_runs SET recover_at=? WHERE id=? AND user_id=? AND status='quota_wait'`, store.Ms(now.Add(time.Minute)), id, owner)
+				return err
+			}
+			res, err := q.Exec(ctx, `UPDATE dot_watcher_effects SET delivery_state='queued',created_at=? WHERE user_id=? AND delivery_state=?`, store.Ms(now), owner, "waiting:"+id)
+			if err != nil {
+				return err
+			}
+			if n, err := res.RowsAffected(); n != 1 || err != nil {
+				return err
+			}
+			_, err = q.Exec(ctx, `UPDATE dot_worker_runs SET status='queued',error='',recover_at=0 WHERE user_id=? AND id=? AND status='quota_wait'`, owner, id)
+			return err
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }

@@ -135,11 +135,19 @@ type Record struct {
 	// background for it.
 	Agent bool `json:"agent,omitempty"`
 	Soft  bool `json:"soft,omitempty"`
+	// Keep an independently delivered task intact even if another agent steers while it waits.
+	Separate bool `json:"separate,omitempty"`
 	// Carried: the message goes with the launch of the agent as its first prompt, never typed.
 	Carried bool `json:"carried"`
-	// First: the launch chose this message as its first prompt. If that launch fails, it stays ahead of later urgent
-	// messages until a retry carries it again; its public mode remains the mode the person sent (normally queue).
+	// First: the launch chose this message as its first prompt, or the agent must have it first (Draft.First). If that
+	// launch fails, it stays ahead of later urgent messages until a retry carries it again; its public mode remains the
+	// mode the person sent (normally queue).
 	First bool `json:"first,omitempty"`
+	// Lead: what is after it in the line makes no sense to the agent without it (Draft.First). Where another message
+	// would fail and let the next one go, this one stalls: the line waits behind it until the person says what to do.
+	Lead bool `json:"lead,omitempty"`
+	// Past: it was given to an agent the chat had before the one it has now (Handover).
+	Past bool `json:"past,omitempty"`
 	// Stalled: typed, and the agent did not take it within wire.ConfirmDeadline. It waits at the head of the line for
 	// the person (retry, promote, cancel) and is not typed again by itself. ClearBox: its text may still be in the
 	// agent's input box and is to be taken out of it at the next look, so no late Enter sends it behind our back.
@@ -352,6 +360,10 @@ type Draft struct {
 	// Agent: another agent wrote it (Record.Agent). Soft: steered, it waits for the agent's next step (Record.Soft).
 	Agent bool
 	Soft  bool
+	// First: the agent must have it before anything else said to it (what a chat's new agent is told of the talk before
+	// it): it goes ahead of the whole line, the urgent ones too, a full line takes it, and nothing passes it while it is
+	// not taken (Record.First, Record.Lead).
+	First bool
 }
 
 // Send queues a message. The same client id again gives back the message it queued (its answer, or its events, were
@@ -378,7 +390,7 @@ func (b *Box) Send(d Draft, agent wire.AgentState, now time.Time) (Change, wire.
 		return ch, wire.RefuseTextTooLong
 	case len(d.Attachments) > b.limits.MaxAttachments:
 		return ch, wire.RefuseTooManyAttachments
-	case len(b.items) >= b.limits.MaxQueue:
+	case len(b.items) >= b.limits.MaxQueue && !d.First:
 		return ch, wire.RefuseQueueFull
 	case agent.K == wire.StateGone && agent.Reason != string(wire.GoneTmuxLost):
 		return ch, wire.RefuseAgentGone
@@ -387,9 +399,14 @@ func (b *Box) Send(d Draft, agent wire.AgentState, now time.Time) (Change, wire.
 	r := &Record{Message: wire.Message{
 		ClientID: d.ClientID, ConversationID: b.conv, Text: d.Text, Attachments: nonNil(d.Attachments), Refs: d.Refs,
 		Mode: d.Mode, Kind: d.Kind, Auto: d.Auto, CreatedAt: ms, State: wire.MessageState{K: wire.MsgQueued, Position: 1, Reason: wire.QueuedBehind}, Rev: 1,
-	}, Images: d.Images, WaitSince: ms, Agent: d.Agent, Soft: d.Soft}
+	}, Images: d.Images, WaitSince: ms, Agent: d.Agent, Soft: d.Soft, Separate: d.Agent && d.KeepQueue, First: d.First, Lead: d.First}
 	b.recs[d.ClientID] = r
-	if d.Mode == wire.ModeNow || d.Mode == wire.ModeSteer {
+	if d.First {
+		if len(b.items) > 0 {
+			r.Message.CreatedAt = min(ms, b.recs[b.items[0]].Message.CreatedAt)
+		}
+		b.items = slices.Insert(b.items, 0, d.ClientID)
+	} else if d.Mode == wire.ModeNow || d.Mode == wire.ModeSteer {
 		// «Сразу» while messages wait: they go with it as one message, theirs first, so nothing is held up behind it.
 		if !d.KeepQueue {
 			b.gather(&ch, r, now)
@@ -633,7 +650,7 @@ func (b *Box) Promote(clientID string, to wire.PromoteTo, agent wire.AgentState,
 // gatherable: a message of the line that may go inside another — the person's words waiting their turn (one sent «now»
 // or into the turn is on its way already, in its own order); not a command
 // («/compact», «! ls» is typed alone), not one the runtime wrote itself, not the launch's first prompt, not one stalled
-// (the person decides on it), not an agent's (a routine's run waits in the line as a turn of its own).
+// (the person decides on it), not an agent's.
 func (b *Box) gatherable(r *Record) bool {
 	return r.Message.State.K == wire.MsgQueued && r.Message.Mode == wire.ModeQueue && r.Message.Kind != wire.KindCommand &&
 		r.Message.Auto == "" && !r.First && !r.Carried && !r.Stalled && !r.Agent
@@ -645,7 +662,7 @@ func (b *Box) gatherable(r *Record) bool {
 // running turn by an agent — the person chose to wait for its end.
 func (b *Box) joins(into, r *Record) bool {
 	if into.Agent && into.Message.Mode == wire.ModeSteer {
-		return r.Agent && r.Message.Mode == wire.ModeSteer && r.Message.State.K == wire.MsgQueued &&
+		return r.Agent && !r.Separate && !into.Separate && r.Message.Mode == wire.ModeSteer && r.Message.State.K == wire.MsgQueued &&
 			r.Message.Kind != wire.KindCommand && !r.First && !r.Carried && !r.Stalled
 	}
 	return b.gatherable(r)
@@ -762,6 +779,9 @@ func (b *Box) Move(clientID, before string, now time.Time) (Change, wire.RefuseC
 	if at == from {
 		return ch, ""
 	}
+	if r.Lead || slices.ContainsFunc(rest[at:], func(id string) bool { return b.recs[id].Lead }) {
+		return ch, wire.RefuseConflict // the agent must have it before anything else
+	}
 	b.items = slices.Insert(rest, at, clientID)
 	b.rev++
 	ch.add(wire.QueueChangedEv{Queue: b.Queue()})
@@ -781,6 +801,7 @@ func (b *Box) Carry(clientID string, now time.Time) (Change, bool) {
 	b.dropItem(clientID)
 	b.flight, b.typing = clientID, false
 	r.TypedOffset, r.TypedAt, r.Submitted, r.Carried, r.First = 0, now.UnixMilli(), false, true, true
+	r.Stalled, r.ClearBox = false, false
 	r.Rechecks, r.RecheckAt = maxRechecks, 0
 	b.set(&ch, r, wire.MessageState{K: wire.MsgInInput, Wait: wait(r.TypedAt, CarryDeadline)}, now)
 	ch.add(wire.QueueChangedEv{Queue: b.Queue()})
@@ -802,6 +823,97 @@ func (b *Box) Uncarry(ch *Change, now time.Time) {
 	ch.add(wire.QueueChangedEv{Queue: b.Queue()})
 }
 
+// Handover gives the line to another agent: the one it was for is stopped for good, and its input box with it. A message
+// on its way that the transcript shows was taken; any other goes back ahead of the line, as if it had never been typed
+// — what was tried, and refused, was tried on the agent that is gone. So does one the agent said it had and never wrote
+// down: the next agent reads the transcript, and would not know of it.
+func (b *Box) Handover(find Find, now time.Time) Change {
+	return b.handover(func(r *Record) (keep bool, entry *string) {
+		k := r.Message.State.K
+		if !pending(k) && !(k == wire.MsgAccepted && r.unread()) {
+			return true, nil
+		}
+		if r.TypedAt > 0 {
+			if id, ok := b.found(r, find); ok {
+				return true, &id
+			}
+		}
+		return false, nil
+	}, now)
+}
+
+// TakeBack is Handover from an agent whose transcript is given up with it: all it was given goes back to the line, read or
+// not. What the agents before it were given stays theirs.
+func (b *Box) TakeBack(now time.Time) Change {
+	return b.handover(func(r *Record) (bool, *string) {
+		k := r.Message.State.K
+		given := !r.Past && (k == wire.MsgAccepted || k == wire.MsgInTurn || k == wire.MsgDone)
+		return !pending(k) && !given, nil
+	}, now)
+}
+
+// handover puts the messages stays does not keep back in the line. One it keeps by an entry of the transcript is the old
+// agent's.
+func (b *Box) handover(stays func(*Record) (keep bool, entry *string), now time.Time) Change {
+	var ch Change
+	b.flight, b.typing, b.clearing, b.resumed = "", false, "", false
+	var back []string
+	for _, r := range b.sorted() {
+		id, k := r.Message.ClientID, r.Message.State.K
+		r.ClearBox = false
+		if keep, entry := stays(r); keep {
+			r.Past = true
+			if entry != nil {
+				b.dropItem(id)
+				b.accept(&ch, r, entry, now)
+			}
+			continue
+		}
+		if k != wire.MsgQueued {
+			back = append(back, id)
+		}
+		if k == wire.MsgQueued && !r.Stalled && r.TypedAt == 0 {
+			continue
+		}
+		r.TypedAt, r.TypedOffset, r.Submitted, r.EnterOnly, r.Steered, r.Carried = 0, 0, false, false, false, false
+		r.Stalled, r.Retyped, r.recheck, r.EntryID = false, false, false, ""
+		r.Tries, r.NextTry, r.Blocked, r.BlockedSince, r.Waits, r.Rechecks, r.RecheckAt = 0, 0, 0, 0, 0, 0, 0
+		r.Send, r.HookSend, r.WaitSince = 0, 0, now.UnixMilli()
+		b.set(&ch, r, wire.MessageState{K: wire.MsgQueued, Position: 1, Reason: wire.QueuedBehind}, now)
+	}
+	b.items = append(back, b.items...)
+	if len(ch.Events) > 0 {
+		b.rev++
+		ch.add(wire.QueueChangedEv{Queue: b.Queue()})
+	}
+	why := wire.QueuedLaunching
+	if b.paused != nil {
+		why = wire.QueuedPaused
+	}
+	b.positions(&ch, why, now)
+	return ch
+}
+
+// unread: the agent took the message, and its transcript does not show it yet. A command of the CLI's own never shows.
+func (r *Record) unread() bool {
+	text := strings.TrimSpace(r.Message.Text)
+	return r.EntryID == "" && r.Message.Kind != wire.KindCommand && !strings.HasPrefix(text, "/") && !strings.HasPrefix(text, "!")
+}
+
+// outranks says a queue held for held stays held for it when next comes too. A used-up limit and a choice of the agent
+// that is the person's to make say where the messages may not go; an agent that exited, was stopped or did not start
+// meanwhile says nothing of that, and the queue sees those again by itself once the hold is lifted. Overwritten by one
+// of them, the hold was lifted with it: the agent came back, and the queue went to the account it had been held from.
+func outranks(held, next wire.PauseReason) bool {
+	switch held {
+	case wire.PausedNeedsTarget:
+		return true
+	case wire.PausedLimited:
+		return next != wire.PausedNeedsTarget
+	}
+	return false
+}
+
 // Pause stops the queue for reason; Resume lifts the pause. Neither touches a message already on its way, but one
 // the launch was to carry goes back to the line when the launch failed or the agent is gone.
 func (b *Box) Pause(reason wire.PauseReason, now time.Time) Change {
@@ -811,7 +923,10 @@ func (b *Box) Pause(reason wire.PauseReason, now time.Time) Change {
 		// in-input with nothing left to take it.
 		b.Uncarry(&ch, now)
 	}
-	if b.paused != nil && b.paused.Reason == reason {
+	if b.paused != nil && (b.paused.Reason == reason || outranks(b.paused.Reason, reason)) {
+		if len(ch.Events) > 0 && b.flight == "" {
+			b.positions(&ch, wire.QueuedPaused, now)
+		}
 		return ch
 	}
 	b.paused = &wire.QueuePause{Reason: reason, At: now.UnixMilli()}
@@ -916,6 +1031,10 @@ func sameState(a, b wire.MessageState) bool {
 }
 
 func (b *Box) fail(ch *Change, r *Record, code wire.MessageFailure, retryable bool, now time.Time) {
+	if r.Lead && retryable {
+		b.stall(ch, r, now)
+		return
+	}
 	b.dropItem(r.Message.ClientID)
 	b.set(ch, r, wire.MessageState{K: wire.MsgFailed, Code: code, Retryable: retryable, At: now.UnixMilli()}, now)
 	if b.log != nil {

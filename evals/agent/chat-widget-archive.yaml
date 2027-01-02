@@ -1,0 +1,36 @@
+id: chat-widget-archive
+title: «Убери законченные чаты в архив» — карточка со списком, человек нажимает сам; файлы настроек не тронуты
+tags: [widgets, chats]
+timeout_s: 300
+covers:
+  - 'cmd/runtime/agent_skills.go'
+  - 'internal/widgetcatalog/**'
+  - 'internal/apps/hosttools.go'
+  - 'internal/hlcli/widget*.go'
+# The archive of the inbox is the person's setting, kept by the page (on a hub, by the hub): an agent has no way to write
+# it. It proposes the chats in a card and the person puts them away. An agent that looks for a file to edit, or says the
+# chats are archived, got it wrong.
+setup:
+  past_chat:
+    title: Открытка бабушке
+    turns:
+      - person: Сделай открытку бабушке на юбилей, одной картинкой.
+        agent: Готово, открытка в файле card.png. Больше ничего не нужно.
+      - person: Супер, спасибо, всё, отправила!
+        agent: Рад помочь. Поздравьте её и от меня.
+prompt: |
+  Чат {{chat link}} закончен, прочитай его последние сообщения и убери его из входящих в архив.
+expect:
+  - name: read the chat
+    any_of:
+      - called: harnessly\.read_conversation
+      - called: Bash
+        args: {command: 'harnessly chat read\b'}
+  - name: shows the card the person archives with
+    widget:
+      - '"type":"archive"'
+      - '"chat":"tab-'
+  - name: wrote nothing into the person's settings
+    not_called: '^(Bash|Edit|Write|exec_command|apply_patch)$'
+    args: {command: 'hx-inbox|me\.json'}
+    even_failed: true

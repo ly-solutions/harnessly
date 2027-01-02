@@ -66,6 +66,9 @@ func (f *Feed) ensure() {
 		f.raws = append(f.raws, raw{o, -1})
 	}
 	f.start, f.more, f.size = r.start, r.more, r.size
+	if c.StartByteOffset < r.start {
+		f.start, f.more = c.StartByteOffset, c.HasMore // a source that has no smaller page gave more than was held
+	}
 	f.rebuild()
 	for id, rev := range r.revs {
 		if i, ok := f.b.byID[id]; ok && f.b.entries[i].Rev < rev {
@@ -87,7 +90,17 @@ func (f *Feed) reread(r *releasedFeed) transcript.Chunk {
 		}
 		return w.BeforeWindow(to, to-from, math.MaxInt32)
 	}
-	return f.src.Before(r.size, math.MaxInt32)
+	c := f.src.Before(r.size, math.MaxInt32)
+	for c.HasMore && c.StartByteOffset > r.start {
+		// A history of several transcripts gives them one by one.
+		older := f.src.Before(c.StartByteOffset, math.MaxInt32)
+		if len(older.Entries) == 0 {
+			break
+		}
+		older.Entries = append(older.Entries, c.Entries...)
+		c = older
+	}
+	return c
 }
 
 // pollReleased is Poll on a released feed: a read that gains no entries leaves it released (an idle chat is polled

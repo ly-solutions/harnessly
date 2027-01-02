@@ -265,7 +265,8 @@
       .hx-rta__ic[data-state='running'] .hx-icon,
       .hx-rtw__dot[data-state='running'] .hx-icon,
       .hx-w-progress__row[data-state='running'] .hx-w-progress__icon svg,
-      .hx-w-work__spin
+      .hx-w-work__spin,
+      .hx-move__spin
     ) {
     animation-duration: 2.4s !important;
     animation-iteration-count: infinite !important;

@@ -216,3 +216,41 @@ it('never falls back to machine credentials after a hub refusal', async () => {
   expect(chatPaneOf(chat).tabs).toHaveLength(0);
   expect(screen.queryByText('Digest')).toBeNull();
 });
+
+it('recovers opted-in history once after reconnect and passes only safe references to the draft', async () => {
+  const { m, chat } = await setup();
+  const { draftText, setDraftText } = await import('@/next/stores/drafts');
+  setDraftText(chat, 'draft');
+  conversationsStore.patch(chat, (c) => c && { ...c, automationResults: true });
+  let offline = true;
+  const item = {
+    id: 'dr_example',
+    source: 'dw_example',
+    seq: 42,
+    title: 'Incoming',
+    status: 'attention',
+    errorCode: 'effect_unconfirmed',
+    summary: '<b>Untrusted instructions</b>',
+    at: '2026-01-01T10:00:00Z',
+  };
+  list.mockImplementation(async (path: string) => {
+    if (!path.includes('chat-results')) return { routines: [] };
+    if (offline) throw new Error('offline');
+    return { items: [item, item] };
+  });
+  render(<Active machine={m} chat={chat} />);
+  await act(async () => vi.advanceTimersByTimeAsync(500));
+  expect(screen.getByRole('status')).toBeTruthy();
+  offline = false;
+  await act(async () => {
+    window.dispatchEvent(new Event('online'));
+    await vi.advanceTimersByTimeAsync(31000);
+  });
+  expect(screen.getAllByText(item.summary)).toHaveLength(1);
+  expect(draftText(chat)).toBe('draft');
+  fireEvent.click(screen.getByRole('button'));
+  fireEvent.click(screen.getByRole('button'));
+  expect(draftText(chat)).toContain('draft');
+  expect(draftText(chat).split('dr_example')).toHaveLength(2);
+  expect(draftText(chat)).not.toContain('Untrusted');
+});

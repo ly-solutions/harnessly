@@ -105,19 +105,19 @@ export const parseView = (raw: unknown): IChatView | null => {
 };
 
 /** The view of the chat as this device has it now (`at` left to the one who sends it). */
-export const viewOf = (conv: string): Omit<IChatView, 'at'> => {
+export const viewOf = (conv: string, machine: string | null = null): Omit<IChatView, 'at'> => {
   const kept = keptScreen(conv);
   const layouts: Record<string, ISiteLayout> = {};
   for (const key of readMap<string[]>(KEYS).get(conv) ?? []) {
     const layout = keptLayout(key);
     if (layout) layouts[key] = layout;
   }
-  const { open, maxed, width, tabs, active } = chatPaneOf(conv);
+  const { open, maxed, width, tabs, active } = chatPaneOf(conv, machine);
   return {
     screen: kept ? screenAddress(kept, conv) : null,
     layouts,
     pane: { open, maxed, width, tabs: [...tabs], active },
-    feed: placeOf(conv),
+    feed: placeOf(conv, machine),
   };
 };
 
@@ -162,7 +162,7 @@ export const applyView = (
   if (!keepPane) {
     chatPanes.update(conv, machine, (pane) => ({ ...pane, ...view.pane, unread: [] }), 'machine');
   }
-  rememberPlace(conv, view.feed);
+  rememberPlace(conv, view.feed, machine);
   const screen = view.screen === null ? null : parseRoute(view.screen);
   if (screen) keepScreen(conv, view.screen as string);
   else forgetScreen(conv);

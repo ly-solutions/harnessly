@@ -51,6 +51,8 @@ func (s *Service) probeWorker(ctx context.Context, machine string, catalog bool)
 		return measured
 	}
 	var answer struct {
+		AutomationsServed    *bool                       `json:"automationsServed"`
+		BackgroundClaude     *bool                       `json:"backgroundClaude"`
 		PromptOnly           bool                        `json:"promptOnlyV1"`
 		AutomationModels     []automationdef.ModelChoice `json:"automationModels"`
 		Agents               []hubproto.AgentStatus      `json:"agents"`
@@ -65,6 +67,13 @@ func (s *Service) probeWorker(ctx context.Context, machine string, catalog bool)
 	if json.Unmarshal(raw, &answer) != nil {
 		return measured
 	}
+	// An interactive login alone cannot attest that the runtime can start
+	// a restricted background session. Explicit denials override cached quota.
+	if answer.AutomationsServed != nil && !*answer.AutomationsServed {
+		return workerProviderState{}
+	}
+	claudeAllowed := answer.BackgroundClaude == nil || *answer.BackgroundClaude
+	measured.ready = measured.ready && claudeAllowed
 	// An older machine does not know codexExec/agyTools: it never starts a Codex or Antigravity run.
 	codexRemaining := workerProviderRemaining(windows, hubproto.ProviderCodex, s.d.Now())
 	agyRemaining := workerProviderRemaining(windows, hubproto.ProviderAntigravity, s.d.Now())
@@ -88,7 +97,7 @@ func (s *Service) probeWorker(ctx context.Context, machine string, catalog bool)
 			}
 			return workerProviderState{
 				promptOnly: answer.PromptOnly, automationModels: answer.AutomationModels, backgroundRouteV1: answer.BackgroundRouteV1, qwenReady: agent.Installed && answer.BackgroundRouteV1 && answer.BackgroundQwen,
-				ready:                 !reserved && remaining != 0 && agent.Installed && agent.Login == hubproto.LoggedIn,
+				ready:                 claudeAllowed && !reserved && remaining != 0 && agent.Installed && agent.Login == hubproto.LoggedIn,
 				fallbackReady:         answer.BackgroundRouteV1 && agent.Installed && answer.BackgroundGPT && codexRemaining != 0,
 				readOnlyFallbackReady: answer.ReadOnlyTierFallback && answer.BackgroundRouteV1 && agent.Installed && answer.BackgroundGPT && codexRemaining != 0,
 				codexReadOnlyReady:    codexReady,
@@ -147,6 +156,8 @@ func workerRetryCode(message string) string {
 		return "quota"
 	case strings.HasPrefix(low, "there's an issue with the selected model ("):
 		return "model_unavailable"
+	case strings.Contains(low, "account is on hold") || strings.Contains(low, "claude.ai/restricted"):
+		return "no_login"
 	}
 	code, _, _ := strings.Cut(low, ":")
 	switch code {

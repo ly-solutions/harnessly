@@ -289,6 +289,8 @@ type Config struct {
 	// (HUB_EVENT_BUS_RETENTION, default 720h) is how long the journal keeps an event.
 	EventBus          bool
 	EventBusRetention time.Duration
+	// MCPRedirectURIs are additional exact HTTPS callbacks for external MCP clients.
+	MCPRedirectURIs []string
 	// OAuthAllowPrivate (HUB_OAUTH_ALLOW_PRIVATE=on) lets the hub's own requests to the OAuth providers of managed
 	// connections reach private addresses: a hub inside the company's network, never the cloud one. OAuthRoute
 	// (HUB_OAUTH_ROUTE, auto or via_machine) is the route of a connection that asks for auto: via_machine where the
@@ -963,6 +965,16 @@ func Load(lookup func(string) (string, bool)) (*Config, error) {
 	c.ResourceAccess = onOff("HUB_RESOURCE_ACCESS", "off")
 	c.Docs = onOff("HUB_DOCS", "off")
 	c.EventBus = onOff("HUB_EVENT_BUS", "off")
+	for _, raw := range strings.Split(get("HUB_MCP_REDIRECT_URIS"), ",") {
+		if uri := strings.TrimSpace(raw); uri != "" {
+			u, err := url.Parse(uri)
+			if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || strings.ContainsAny(uri, "#*") {
+				bad("HUB_MCP_REDIRECT_URIS requires exact HTTPS callback URLs")
+				continue
+			}
+			c.MCPRedirectURIs = append(c.MCPRedirectURIs, uri)
+		}
+	}
 	c.OAuthAllowPrivate = onOff("HUB_OAUTH_ALLOW_PRIVATE", "off")
 	switch c.OAuthRoute = strings.ToLower(def("HUB_OAUTH_ROUTE", "auto")); c.OAuthRoute {
 	case "auto", "via_machine":

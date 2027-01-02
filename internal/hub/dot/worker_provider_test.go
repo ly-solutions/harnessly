@@ -251,6 +251,12 @@ func TestInvalidFeedReportWithNoMetadataRetriesAndNeverPublishes(t *testing.T) {
 		if i == dotreport.MaxAttempts-1 && status != RunFailed {
 			t.Fatalf("attempt limit did not close the run: %s", status)
 		}
+		if i == dotreport.MaxAttempts-1 {
+			var hint string
+			if err := s.d.DB.QueryRow(ctx, "SELECT COALESCE(error_hint, '') FROM dot_worker_runs WHERE id=?", run.ID).Scan(&hint); err != nil || !strings.Contains(hint, "PVC") {
+				t.Fatalf("exhausted run did not keep error_hint: %q %v", hint, err)
+			}
+		}
 	}
 	messages, err := s.ListMessages(ctx, "u1", 10)
 	if err != nil || len(messages) != 0 {
@@ -565,5 +571,182 @@ func TestDigitsOfIdentifierAreNotNumbers(t *testing.T) {
 	bad := dotreport.Item{Text: "Требует 1500 рублей", Quote: "верните деньги"}
 	if uncheckedItem(bad, "верните деньги") == "" {
 		t.Fatal("an unsourced number passed")
+	}
+}
+
+func TestReapTimeoutsHoldsProviderAfterRepeatedTimeout(t *testing.T) {
+	s, _, now, _ := setupDot(t)
+	ctx := context.Background()
+	startRunning := func(key string) WorkerRun {
+		t.Helper()
+		r, err := s.QueueRun(ctx, "u1", TriggerDelta, SourceExternal, key, "", `{"eventId":"`+key+`"}`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, hash := newToken()
+		if _, err := s.d.DB.Exec(ctx, `UPDATE dot_worker_runs SET status=?, result_token_hash=?, machine_id='m1', background_provider='claude', timeout_at=? WHERE id=?`,
+			RunRunning, hash, now.Add(-time.Second).UnixMilli(), r.ID); err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	startRunning("to1")
+	if err := s.ReapTimeouts(ctx); err != nil {
+		t.Fatal(err)
+	}
+	holds, err := s.providerHolds(ctx, "u1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if holds[holdKey{machine: "m1", provider: "claude"}] {
+		t.Fatal("first single timeout should not hold provider")
+	}
+	*now = now.Add(time.Minute)
+	startRunning("to2")
+	if err := s.ReapTimeouts(ctx); err != nil {
+		t.Fatal(err)
+	}
+	holds, err = s.providerHolds(ctx, "u1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !holds[holdKey{machine: "m1", provider: "claude"}] {
+		t.Fatal("second consecutive timeout_15m did not put (m1, claude) on hold")
+	}
+}
+
+func TestAccountOnHoldClassifiedAsNoLogin(t *testing.T) {
+	msg := "Your account is on hold and can't use Claude Code. View details or appeal: https://claude.ai/restricted"
+	if got := workerRetryCode(msg); got != "no_login" {
+		t.Fatalf("workerRetryCode = %q, want no_login", got)
+	}
+	if code, _ := ClassifyRunError(msg); code != "no_login" {
+		t.Fatalf("ClassifyRunError = %q, want no_login", code)
+	}
+}
+
+func TestFinishWatchCardRecordsFailureCooldown(t *testing.T) {
+	s, _, _, _ := setupDot(t)
+	ctx := context.Background()
+	run := WorkerRun{ID: "dr_wc1", UserID: "u1", TriggerKind: triggerWatchCard, PromptContext: `{"connection":"conn_missing"}`}
+	if _, err := s.finishWatchCard(ctx, run, WorkerReport{Error: "connection not found"}); err != nil {
+		t.Fatal(err)
+	}
+	queued, err := s.queueCardBuild(ctx, "u1", "conn_missing")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if queued {
+		t.Fatal("failed watch_card should not re-queue within 24h cooldown")
+	}
+}
+
+func TestReapTimeoutsHoldsProviderOnSameRunRetry(t *testing.T) {
+	s, _, now, _ := setupDot(t)
+	ctx := context.Background()
+	r, err := s.QueueRun(ctx, "u1", TriggerDelta, SourceExternal, "same-work:work", "", `{"eventId":"e1","stage":"work","sorted":"dm_1"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, hash1 := newToken()
+	if _, err := s.d.DB.Exec(ctx, `UPDATE dot_worker_runs SET status=?, accepted_as='work', result_token_hash=?, machine_id='m1', background_provider='claude', timeout_at=? WHERE id=?`,
+		RunRunning, hash1, now.Add(-time.Second).UnixMilli(), r.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ReapTimeouts(ctx); err != nil {
+		t.Fatal(err)
+	}
+	holds, err := s.providerHolds(ctx, "u1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if holds[holdKey{machine: "m1", provider: "claude"}] {
+		t.Fatal("first timeout of a single run should not hold provider yet")
+	}
+	*now = now.Add(2 * time.Minute)
+	_, hash2 := newToken()
+	if _, err := s.d.DB.Exec(ctx, `UPDATE dot_worker_runs SET status=?, result_token_hash=?, machine_id='m1', background_provider='claude', timeout_at=? WHERE id=?`,
+		RunRunning, hash2, now.Add(-time.Second).UnixMilli(), r.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ReapTimeouts(ctx); err != nil {
+		t.Fatal(err)
+	}
+	holds, err = s.providerHolds(ctx, "u1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !holds[holdKey{machine: "m1", provider: "claude"}] {
+		t.Fatal("second timeout_15m of the same work run did not put (m1, claude) on hold")
+	}
+}
+
+func TestHoldProviderNoLoginUsesLongCooldown(t *testing.T) {
+	s, _, now, _ := setupDot(t)
+	ctx := context.Background()
+	r, err := s.QueueRun(ctx, "u1", TriggerDelta, SourceExternal, "nl1", "", `{"eventId":"nl1"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, hash := newToken()
+	if _, err := s.d.DB.Exec(ctx, `UPDATE dot_worker_runs SET status=?, result_token_hash=?, machine_id='m1', background_provider='claude' WHERE id=?`,
+		RunRunning, hash, r.ID); err != nil {
+		t.Fatal(err)
+	}
+	r.MachineID, r.BackgroundProvider = "m1", "claude"
+	if err := s.holdProvider(ctx, r, hash, "no_login", 0); err != nil {
+		t.Fatal(err)
+	}
+	var untilAt int64
+	if err := s.d.DB.QueryRow(ctx, `SELECT until_at FROM dot_provider_holds WHERE user_id='u1' AND machine_id='m1' AND provider='claude'`).Scan(&untilAt); err != nil {
+		t.Fatal(err)
+	}
+	if got := time.UnixMilli(untilAt).Sub(*now); got < 2*time.Hour {
+		t.Fatalf("no_login hold duration = %v, want >= 2h", got)
+	}
+}
+
+func TestInvalidFeedReportPreservesMachineErrorHint(t *testing.T) {
+	s, _, now, _ := setupDot(t)
+	ctx := context.Background()
+	r, err := s.QueueRun(ctx, "u1", TriggerDelta, SourceExternal, "ifr1", "", `{"eventId":"ifr1"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok, hash := newToken()
+	if _, err := s.d.DB.Exec(ctx, `UPDATE dot_worker_runs SET status=?, accepted_as='passed', result_token_hash=?, machine_id='m1', timeout_at=? WHERE id=?`,
+		RunRunning, hash, now.Add(time.Minute).UnixMilli(), r.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.HandleReport(ctx, WorkerReport{RunID: r.ID, ResultToken: tok, Quiet: true, Error: "invalid_feed_report", ErrorHint: "нет проверенного источника"}); err != nil {
+		t.Fatal(err)
+	}
+	var hint string
+	if err := s.d.DB.QueryRow(ctx, `SELECT COALESCE(error_hint,'') FROM dot_worker_runs WHERE id=?`, r.ID).Scan(&hint); err != nil {
+		t.Fatal(err)
+	}
+	if hint != "нет проверенного источника" {
+		t.Fatalf("error_hint = %q, want %q", hint, "нет проверенного источника")
+	}
+}
+
+func TestSettlePendingQuietHidesCardWithWatchItem(t *testing.T) {
+	s, _, now, _ := setupDot(t)
+	ctx := context.Background()
+	if _, err := s.d.DB.Exec(ctx, `INSERT INTO dot_messages(id,user_id,role,body,step_note,watch_item_id,created_at) VALUES('dm_sort1','u1','dot','Старый вопрос',?,'dw_case1',?)`,
+		workPendingNote, now.UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	run := WorkerRun{UserID: "u1", TriggerKind: TriggerDelta, PromptContext: `{"eventId":"e1","stage":"work","sorted":"dm_sort1"}`}
+	if err := s.settlePendingQuiet(ctx, run); err != nil {
+		t.Fatal(err)
+	}
+	var hidden int
+	var note string
+	if err := s.d.DB.QueryRow(ctx, `SELECT COALESCE(card_hidden,0), COALESCE(step_note,'') FROM dot_messages WHERE id='dm_sort1'`).Scan(&hidden, &note); err != nil {
+		t.Fatal(err)
+	}
+	if hidden != 1 || note != "" {
+		t.Fatalf("card_hidden=%d step_note=%q, want 1 and empty", hidden, note)
 	}
 }

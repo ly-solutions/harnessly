@@ -3,6 +3,7 @@
   "next.chatgpt.voice.byKey": "OpenAI는 Realtime API 통화 요금을 키가 속한 프로젝트에 별도로 청구합니다.",
   "next.chatgpt.voice.fail.broken": "연결이 끊어졌습니다.",
   "next.chatgpt.voice.fail.geminiFailed": "Gemini Live에 연결할 수 없습니다. 다시 시도하세요.",
+  "next.chatgpt.voice.fail.geminiGoAway": "Gemini Live 세션이 종료되었습니다. 마지막 명령을 다시 실행하기 전에 결과를 확인하세요.",
   "next.chatgpt.voice.fail.geminiKey": "Gemini Live에는 유효한 API 키가 필요합니다. 설정 → 음성 입력에서 키를 확인하세요.",
   "next.chatgpt.voice.fail.geminiQuota": "Gemini Live 사용 한도에 도달했습니다. Google AI Studio에서 프로젝트의 할당량과 결제 설정을 확인하세요.",
   "next.chatgpt.voice.fail.mic": "마이크에 접근할 수 없습니다.",

@@ -45,16 +45,24 @@ var codexOff = []string{"shell_tool", "apps", "plugins", "hooks", "multi_agent",
 func codexArgs(cfg CodexConfig, others []string) []string {
 	args := []string{"app-server"}
 	for _, f := range codexOff {
+		// Codex 0.180 uses the code mode host to expose MCP tools to the model.
+		// Turning it off leaves a healthy tools/list but no callable device.
+		if f == "code_mode_host" {
+			continue
+		}
 		args = append(args, "--disable", f)
 	}
 	args = append(args,
 		"-c", `web_search="disabled"`,
-		"-c", "include_apply_patch_tool=false",
-		"-c", "tools.view_image=false",
+		"--disable", "view_image",
+		"-c", "project_doc_max_bytes=0",
+		"-c", "notify=[]",
 		"-c", `model_reasoning_effort="low"`,
 		"-c", `approval_policy="never"`,
 		"-c", `sandbox_mode="read-only"`,
 		"-c", "mcp_servers."+ServerName+".url="+tomlString(cfg.URL),
+		"-c", "mcp_servers."+ServerName+".required=true",
+		"-c", "mcp_servers."+ServerName+".omit_tools_from=[]",
 		"-c", "mcp_servers."+ServerName+`.default_tools_approval_mode="approve"`,
 		"-c", "mcp_servers."+ServerName+".env_http_headers={"+tomlString(cfg.Header)+"="+tomlString(codexTokenEnv)+"}",
 	)
@@ -320,10 +328,11 @@ func (s *codexServer) check(ctx context.Context) error {
 			Tools map[string]json.RawMessage `json:"tools"`
 		} `json:"data"`
 	}
-	if err := s.rpc.call(ctx, "mcpServerStatus/list", map[string]any{}, &st); err != nil {
+	if err := s.rpc.call(ctx, "mcpServerStatus/list", map[string]any{"detail": "toolsAndAuthOnly"}, &st); err != nil {
 		return startFailure("Codex", err, s.proc)
 	}
 	allowed := LiveToolNames()
+	found := false
 	for _, srv := range st.Data {
 		if srv.Name != ServerName {
 			if len(srv.Tools) > 0 {
@@ -331,11 +340,20 @@ func (s *codexServer) check(ctx context.Context) error {
 			}
 			continue
 		}
+		found = true
 		for name := range srv.Tools {
 			if !slices.Contains(allowed, strings.TrimPrefix(name, ServerName+"__")) {
 				return &Failure{Reason: ReasonUnavailable, Message: "the live server offers a tool that is not a live tool: " + name}
 			}
 		}
+		for _, name := range allowed {
+			if srv.Tools[name] == nil && srv.Tools[ServerName+"__"+name] == nil {
+				return &Failure{Reason: ReasonUnavailable, Message: "Codex has no live tool " + name}
+			}
+		}
+	}
+	if !found {
+		return &Failure{Reason: ReasonUnavailable, Message: "Codex has no live tools server"}
 	}
 	return nil
 }

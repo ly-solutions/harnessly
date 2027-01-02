@@ -70,6 +70,9 @@ fill:
 // renderTurn is a turn as the excerpt has it; withWork adds the turn's key commands and the files it changed.
 func renderTurn(t feed.WholeTurn, agent wire.Provider, withWork bool) string {
 	var b strings.Builder
+	if p := t.Turn.Author.Provider; p != "" {
+		agent = p // one chat can have had several agents
+	}
 	name := "### " + Agent(agent)
 	section := func(head, body string) {
 		if body = strings.TrimSpace(body); body == "" {
@@ -81,12 +84,18 @@ func renderTurn(t feed.WholeTurn, agent wire.Provider, withWork bool) string {
 		b.WriteString(head + "\n" + body)
 	}
 	var commands []wire.Entry
+	opening := 0 // the entry that opens the turn: the person's words after a takeover open it as well
 	for i, e := range t.Entries {
 		switch e.T {
 		case wire.EntryUser:
 			head := "### The person"
-			if i > 0 {
+			if i > opening {
 				head = "### The person (during the turn)"
+			}
+			if IsTakeover(e.Text) {
+				opening = i + 1
+				section("### The chat", "_"+Agent(agent)+" took it over here._")
+				continue
 			}
 			section(head, e.Text)
 		case wire.EntryPeer:

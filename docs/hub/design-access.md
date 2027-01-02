@@ -256,7 +256,7 @@ each project with what moved, each pair with its machine or why not. The agents 
 
 | Variable | Where | Meaning |
 | --- | --- | --- |
-| `HUB_DESIGN_SHARE_URL` | hub | Origin of the guest links, e.g. `https://share.example.com`. A DNS record and certificate for it pointing at the hub. Empty: links are off |
+| `HUB_DESIGN_SHARE_URL` | hub | Origin of the guest links, e.g. `https://share.example.com`. A DNS record and certificate for it pointing at the hub. Empty: links are off, the share dialog says so and offers only invitations with a sign-in |
 | `HUB_DESIGN_SHARE_ALIASES` | off | Comma-separated origins that used to carry the guest links (`https://old-share.example.com`). On them `GET`/`HEAD /s/<token>…` answers `307` to the same path on `HUB_DESIGN_SHARE_URL` (`no-store`, no referrer), everything else is `404`, so links already handed out keep opening. Needs `HUB_DESIGN_SHARE_URL`; an origin must differ from the hub's, the share origin and `HUB_APPS_GUEST_URL` |
 | `HUB_DESIGN_DERIVED` | off | `on`: what the hub works out from one revision of a design project (a board's page, the list of the boards, a file) is kept in the store and the database (`design_derived`) and given from there by every replica, with the blob's hash as the validator (`304`); a replica that has just started does not put the project into a folder for the first guest. Off: every replica lays the revision out, as before |
 | `HUB_DESIGN_SHARE_DOCS` | off | `on`: a document's guest link (`/d/<token>`, needs documents and their access on) opens on the share host and its aliases too, under the address it was handed out at. The page sets its own sandbox and the hub's session is not on those origins. Needs `HUB_DESIGN_SHARE_URL` |
@@ -275,7 +275,9 @@ The newer «Share» dialog speaks `/m/<id><platform api>/access/design/<project>
 `/access/directory?q=`); the hub answers it from the same records and rules as the older routes:
 
 - `GET` is the view: the person's role, whether they run the access, the owner, the home team and its level, and for
-  those who run the access the grants to people and teams, the open requests and the links.
+  those who run the access the grants to people and teams, the open requests and the links. On a hub without guest
+  links (no `HUB_DESIGN_SHARE_URL` and no static snapshots) it has `guestLinksOff: true` instead of the links: the
+  dialog says they are not set up and calls the invitations, which need a sign-in, by their name.
 - `PUT team`, `PUT grants/user/<email>`, `PUT grants/team/<id>` (and `DELETE`), `PUT settings` (`editorsCanShare`,
   owner only), `POST owner` (hand the project over), `GET log`.
 - `POST requests` asks for `comment` or `edit`; `POST requests/<id>` allows (with a role and a term) or denies.

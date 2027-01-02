@@ -30,6 +30,7 @@ jobs:
           sudo apt-get install -y -qq --no-install-recommends tmux git unzip ffmpeg >/dev/null
       - run: go mod download
       - run: make fmt-check
+      - run: python3 install_test.py
       - run: make vet
       # The runner has Chrome: the agent browser tests must run here, not skip (our GitLab runners have none).
       - run: make test-race

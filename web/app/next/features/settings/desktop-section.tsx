@@ -14,6 +14,7 @@ import {
   serverWhere,
   STATE_TONE,
   type IAddDraft,
+  type IDesktopComputer,
   type IDesktopServer,
   type IDesktopState,
   type IProxyDraft,
@@ -21,7 +22,7 @@ import {
   type TDesktopServerType,
   type TSidebarMode,
 } from '@/next/features/settings/desktop-app';
-import { FormError, Group, Note, SegControl, SegRow, SetButton } from '@/next/features/settings/rows';
+import { FormError, Group, Note, Row, SegControl, SegRow, SetButton } from '@/next/features/settings/rows';
 import { t } from '@/next/i18n';
 import { nativeShell, nativeShellNow, type INativeShell } from '@/next/lib/native/native';
 import Icon from '@/next/ui/icon';
@@ -342,6 +343,16 @@ const AddServer = ({ busy, error, run }: { busy: boolean; error: string | null; 
   );
 };
 
+const setupHint = (computer: IDesktopComputer) => {
+  if (computer.recovering) return t(k('computerReconnecting'));
+  if (computer.missing.length) {
+    const names = computer.missing.map((key) => t(k(`permission.${key}`)));
+    return t(k('computerMissing'), { permissions: names.join(', ') });
+  }
+  if (computer.error) return t(k('computerFailed'), { error: computer.error });
+  return t(k('computerStarting'));
+};
+
 const DesktopSection = () => {
   const shell = useDesktopShell();
   const [state, setState] = useState<IDesktopState | null>(null);
@@ -380,6 +391,8 @@ const DesktopSection = () => {
       setErrors(({ [key]: _gone, ...rest }) => rest);
       try {
         const answer = await shell.call('desktop.call', { op, args });
+        // Opening the options returns an acknowledgement, not a desktop state.
+        if (op === 'control.options') return true;
         const read = readDesktopState(answer);
         if (read) setState(read);
         return true;
@@ -410,6 +423,11 @@ const DesktopSection = () => {
     );
   }
 
+  const computer = state.computer;
+  const needsSetup =
+    computer?.separate &&
+    computer.enabled &&
+    (computer.recovering || !computer.running || computer.missing.length > 0);
   const errorOf = (key: string) => errors[key] ?? null;
   // The choice stands at once when the desktop answers without its state (its event follows).
   const pick = (
@@ -481,25 +499,59 @@ const DesktopSection = () => {
           busy={busy.has('browser')}
           onPick={(browser) => void pick('browser', 'browser', { browser })}
         />
+        {state.controlOptions && (
+          <div className="hx-set__row">
+            <SetButton
+              tone="ghost"
+              busy={busy.has('control.options')}
+              disabled={busy.has('control.options')}
+              onClick={() => void run('control.options', 'control.options', {})}
+            >
+              {t(k('controlOptions'))}
+            </SetButton>
+          </div>
+        )}
       </Group>
+      {errorOf('control.options') && <FormError>{errorOf('control.options')}</FormError>}
       {(errorOf('mode') ?? errorOf('browser')) && (
         <FormError>{errorOf('mode') ?? errorOf('browser')}</FormError>
       )}
-      {state.computer?.available && (
+      {computer?.available && (
         <Group>
-          <SegRow<'on' | 'off'>
-            label={t(k('computer'))}
-            hint={t(k(state.computer.error ? 'computerFailed' : 'computerHint'), {
-              error: state.computer.error ?? '',
-            })}
-            value={state.computer.enabled ? 'on' : 'off'}
-            choices={[
-              { value: 'off', label: t(k('computerOff')) },
-              { value: 'on', label: t(k('computerOn')) },
-            ]}
-            busy={busy.has('computer')}
-            onPick={(v) => void run('computer', 'computer', { enabled: v === 'on' })}
-          />
+          {needsSetup ? (
+            <Row type="link" label={t(k('computer'))} hint={setupHint(computer)}>
+              <SetButton
+                tone="ghost"
+                disabled={busy.has('computer')}
+                onClick={() => void run('computer', 'computer', { enabled: false })}
+              >
+                {t(k('computerDisable'))}
+              </SetButton>
+              {state.controlOptions && (
+                <SetButton
+                  tone="primary"
+                  disabled={busy.has('control.options') || busy.has('computer')}
+                  onClick={() => void run('control.options', 'control.options', { page: 'access' })}
+                >
+                  {t(k('computerSetup'))}
+                </SetButton>
+              )}
+            </Row>
+          ) : (
+            <SegRow<'on' | 'off'>
+              label={t(k('computer'))}
+              hint={t(k(computer.error ? 'computerFailed' : 'computerHint'), {
+                error: computer.error ?? '',
+              })}
+              value={computer.enabled ? 'on' : 'off'}
+              choices={[
+                { value: 'off', label: t(k('computerOff')) },
+                { value: 'on', label: t(k('computerOn')) },
+              ]}
+              busy={busy.has('computer')}
+              onPick={(v) => void run('computer', 'computer', { enabled: v === 'on' })}
+            />
+          )}
         </Group>
       )}
       {errorOf('computer') && <FormError>{errorOf('computer')}</FormError>}

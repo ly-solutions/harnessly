@@ -1564,6 +1564,14 @@
           ]
         },
         {
+          "name": "bus_events_owner_thread_seq",
+          "columns": [
+            "owner_id",
+            "thread",
+            "seq"
+          ]
+        },
+        {
           "name": "bus_events_received",
           "columns": [
             "received_at"
@@ -7480,6 +7488,20 @@
           ]
         },
         {
+          "name": "idx_dot_worker_runs_accepted_recovery",
+          "columns": [
+            "user_id",
+            "status",
+            "finished_at"
+          ]
+        },
+        {
+          "name": "idx_dot_worker_runs_pending_recovery",
+          "columns": [
+            "user_id"
+          ]
+        },
+        {
           "name": "idx_dot_worker_runs_slot",
           "unique": true,
           "columns": [
@@ -7490,6 +7512,15 @@
           "name": "idx_dot_worker_runs_user_finished",
           "columns": [
             "user_id",
+            "finished_at"
+          ]
+        },
+        {
+          "name": "idx_dot_worker_runs_user_machine_finished",
+          "columns": [
+            "user_id",
+            "machine_id",
+            "status",
             "finished_at"
           ]
         }

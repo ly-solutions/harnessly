@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/ly-solutions/harnessly/internal/apps"
@@ -758,7 +759,17 @@ func (a *coreAgents) codexLauncherContent() ([]byte, error) {
 // envSource is what goes before a whole command so the CLI starts with the keys, secrets and proxy a machine agent keeps
 // in its env files; read at each launch, since they change while the runtime runs.
 func (a *coreAgents) envSource(provider string) string {
-	return agents.EnvSourcePrefix(a.envDir, provider)
+	prefix := agents.EnvSourcePrefix(a.envDir, provider)
+	// A running tmux server need not inherit the runtime's environment.
+	// Keep an explicit setting from the pane or the agent's env files.
+	if dir := os.Getenv(claudeTempEnv); provider == agents.Claude && dir != "" {
+		prefix = strings.TrimSuffix(prefix, " set +a; ")
+		if prefix == "" {
+			prefix = "set -a;"
+		}
+		prefix += ` if [ -z "$CLAUDE_CODE_TMPDIR" ]; then CLAUDE_CODE_TMPDIR=` + agents.ShellQuote(dir) + "; fi; set +a; "
+	}
+	return prefix
 }
 
 // LaunchLine is the line that starts a new conversation, ready to be typed into a shell.

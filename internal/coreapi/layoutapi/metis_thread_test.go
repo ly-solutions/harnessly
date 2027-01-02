@@ -72,7 +72,7 @@ func TestBackgroundRouteV1Contract(t *testing.T) {
 	r.h = main.Handler
 	const base = "/api/platform/automations/"
 	const body = `{"prompt":"p","backgroundRoute":"fallback","tier":"fast","from":{"app":"dot","hidden":true}}`
-	r.want(r.do("s", "GET", base+"background-route-v1", ""), 200, `{"backgroundRouteV1":true,"backgroundGPT":true,"backgroundQwen":true}`)
+	r.want(r.do("s", "GET", base+"background-route-v1", ""), 200, `{"backgroundRouteV1":true,"backgroundClaude":true,"backgroundGPT":true,"backgroundQwen":true}`)
 	r.want(r.do("s", "POST", base+"start", body), 400, "*")
 	for _, bad := range []string{strings.Replace(body, "fallback", "paid", 1), strings.Replace(body, `"fast"`, `""`, 1), strings.Replace(body, "true", "false", 1), strings.Replace(body, `"prompt"`, `"ordinaryThread":true,"prompt"`, 1)} {
 		r.want(r.do("s", "POST", base+"start-v1", bad), 400, "*")

@@ -1,3 +1,4 @@
+import { offerControlBoard } from './control-target';
 // The chat of an open design over the machine. The design's chat is bound to it (bindings/design-conv.ts): it opens at
 // once from what the browser kept, and a message goes to that chat, never to another one of the folder. Open beside the
 // site (a window or an edge) it is the usual chat — the same feed, field, picker, queue and states as anywhere; folded
@@ -10,7 +11,7 @@ import { sendModeNow } from '@/next/stores/chat-state';
 import { chatTitleOf } from '@/next/features/designly/chat-title';
 import { useTourFill } from '@/next/features/tour/use-tour-fill';
 import { useTourStep } from '@/next/features/tour/use-tour-step';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { interrupt, pinConversation, renameConversation, sendMessage } from '@/next/commands';
 import { uploadSrc } from '@/next/commands/uploads';
 import { settled } from '@/next/bindings/outcome';
@@ -990,6 +991,22 @@ export const useSiteStage = ({
   // The board on screen as a file: the voice's quick edits write it.
   const boardName = boardFileOf(design, pageUrl);
   const boardPath = dir && boardName ? `${dir.replace(/\/project\/?$/, '')}/project/${boardName}` : null;
+  // A new render of the same editor must not invalidate an in-flight command.
+  // Update the selection separately and invalidate the target on a real switch.
+  const controlSelection = useRef(wrap);
+  useLayoutEffect(() => {
+    controlSelection.current = wrap;
+  }, [wrap]);
+  useLayoutEffect(() => {
+    if (!boardPath || app || space) return;
+    return offerControlBoard({
+      design,
+      machine,
+      chat: convId,
+      file: boardPath,
+      selection: () => controlSelection.current(''),
+    });
+  }, [boardPath, app, space, design, machine, convId]);
   const extra: IDockExtra = {
     // Over a space no chip ties the open board to the chat: what is open and selected goes with each message by itself
     // (wrap), and another board opened is what the next message says.

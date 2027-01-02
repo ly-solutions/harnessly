@@ -452,9 +452,6 @@ func (s *Starter) Start(o Options) (Result, error) {
 	return Result{OK: true, Conversation: conv}, nil
 }
 
-// ReplacementLaunch is the persisted launch of an agent replacing one in the same tab.
-func ReplacementLaunch(l *agents.Launch) *jsvalue.Object { return launchJSON(l) }
-
 func launchJSON(l *agents.Launch) *jsvalue.Object {
 	o := jsvalue.NewObject("model", nil, "effort", nil)
 	if l.Model != nil {

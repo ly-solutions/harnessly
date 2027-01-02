@@ -18,9 +18,39 @@ import (
 // UnloadAfter is how long a conversation at rest goes unasked for before its actor is let go.
 var UnloadAfter = 6 * time.Hour
 
+// Restarting a runtime is not a visit to every stopped conversation.
+// Give the regular sweep the last recorded activity of an old stopped
+// chat, before publishing the actor. A real visit supersedes it and all
+// the normal checks (open page, work, queue, saves) still apply.
+func restoredUse(rec wire.Conversation, now time.Time) time.Time {
+	if rec.State.K != wire.StateStopped || UnloadAfter <= 0 {
+		return now
+	}
+	at := max(rec.CreatedAt, rec.LastActivityAt, rec.LastPromptAt, rec.SeenAt)
+	if t := rec.LastTurn; t != nil && t.EndedAt != nil {
+		at = max(at, *t.EndedAt)
+	}
+	if at > 0 && now.Sub(time.UnixMilli(at)) >= timescale.Real(UnloadAfter) {
+		return time.UnixMilli(at)
+	}
+	return now
+}
+
 // notAtRest is why the conversation's actor cannot be let go now, "" when it can: everything it holds is in its file,
 // and nothing it waits for is due.
 func (c *conv) notAtRest(now time.Time) string {
+	if reason := c.pendingAtRest(now); reason != "" {
+		return reason
+	}
+	if c.fd != nil && !c.fd.Released() {
+		return "feed read"
+	}
+	return ""
+}
+
+// pendingAtRest checks the work a saved record might still have to do,
+// independently of whether a reader has already been opened for it.
+func (c *conv) pendingAtRest(now time.Time) string {
 	switch c.rec.State.K {
 	case wire.StateStopped:
 	case wire.StateGone:
@@ -31,7 +61,7 @@ func (c *conv) notAtRest(now time.Time) string {
 		return "agent " + string(c.rec.State.K)
 	}
 	switch {
-	case c.jobs > 0:
+	case c.jobs > 0 || c.lostAtWork:
 		return "work under way"
 	case c.saveFails > 0 || c.rec.NotSavedSince != 0:
 		return "not saved"
@@ -43,7 +73,7 @@ func (c *conv) notAtRest(now time.Time) string {
 		return "typing"
 	case len(c.gates) > 0 || c.rec.Gate != nil:
 		return "gate"
-	case c.rec.PendingModel != nil || c.rec.State.Wait != nil:
+	case c.rec.PendingModel != nil || c.mv != nil || c.rec.State.Wait != nil:
 		return "waiting"
 	case !c.limitWake().IsZero() || !c.restartWake().IsZero() || !c.throttle.Wake().IsZero() || c.restartCut:
 		return "timer"
@@ -53,8 +83,6 @@ func (c *conv) notAtRest(now time.Time) string {
 		return "hint due"
 	case c.rec.BgAgents > 0 || c.bgWake > ms(timescale.At(now)) || c.bgCrons > 0:
 		return "background"
-	case c.fd != nil && !c.fd.Released():
-		return "feed read"
 	}
 	for _, t := range c.bg {
 		if t.Status == wire.BgStatusRunning {
@@ -68,19 +96,9 @@ func (c *conv) notAtRest(now time.Time) string {
 // nobody looks at its session any more — what the looks kept of the session. Each comes back by itself if the
 // conversation is read or looked at again.
 func (c *conv) forget(session bool) {
-	if p := c.rec.TranscriptPath; p != "" {
-		if c.d.Meta != nil {
-			c.d.Meta.Forget(p)
-		}
-		if c.d.Shots != nil {
-			c.d.Shots.Forget(p)
-		}
-		if f, ok := c.d.Background.(TranscriptForgetter); ok {
-			f.Forget(c.rec)
-		}
-		if c.fd != nil {
-			c.fd.Close()
-		}
+	c.forgetReaders(c.rec)
+	if c.fd != nil {
+		c.fd.Close()
 	}
 	if !session {
 		return
@@ -93,11 +111,89 @@ func (c *conv) forget(session bool) {
 	}
 }
 
+// Reader cursors are keyed by the native transcript, not the public chat.
+// Retire them before changing the binding, and again if an old read finishes
+// late and has recreated its cursor in the meantime.
+func (c *conv) forgetReaders(rec wire.Conversation) {
+	if rec.TranscriptPath == "" {
+		return
+	}
+	if c.d.Meta != nil {
+		c.d.Meta.Forget(rec.TranscriptPath)
+	}
+	if c.d.Shots != nil {
+		c.d.Shots.Forget(rec.TranscriptPath)
+	}
+	if f, ok := c.d.Background.(TranscriptForgetter); ok {
+		f.Forget(rec)
+	}
+}
+
+type unloadWatcher interface {
+	WatchedForUnload(string, string) (watched, known bool)
+}
+
+// canStayCold checks whether this stopped chat still matches its saved record.
+// Publishing stopped → unknown → stopped on every boot creates two new
+// revisions, leading the replica to read the chat back from the beginning.
+// Only a confirmed absent terminal and a known transcript can take this
+// path. Nothing in the outbox may need reconciliation on restart.
+func (r *Runtime) canStayCold(c *conv, f convFile, atRest bool) bool {
+	rec := c.rec
+	if r.d.Store == nil || r.d.LegacyLife || UnloadAfter <= 0 ||
+		rec.State.K != wire.StateStopped || !rec.State.Resumable || rec.State.Since <= 0 ||
+		rec.Session == "" || rec.AgentSessionID == "" || rec.TranscriptPath == "" ||
+		rec.Rev <= 0 || f.Conv.SeenAt <= 0 || rec.LastTurn == nil || rec.LastTurn.EndedAt == nil ||
+		c.dirty || c.deletedAt != 0 || c.bgAtStop != 0 || len(c.legs) != 0 || c.mv != nil || c.needsTab ||
+		rec.Queue.Paused != nil || len(f.Outbox.Items) != 0 || len(f.Outbox.Records) != 0 ||
+		f.Outbox.Flight != "" || f.Outbox.Paused != nil || len(f.Questions) != 0 || len(f.Permissions) != 0 {
+		return false
+	}
+	now := r.d.Clock.Now()
+	if now.Sub(restoredUse(rec, now)) < timescale.Real(UnloadAfter) || c.pendingAtRest(now) != "" {
+		return false
+	}
+	// A missing transcript qualifies only when a previous sweep confirmed
+	// the loss. A file that came back, changed, or could not be statted
+	// still goes through the normal start and exact checks.
+	if rec.HistoryGone {
+		if !missing(rec.TranscriptPath) {
+			return false
+		}
+	} else if !atRest {
+		return false
+	}
+	shared, ok := r.d.Terminals.(unloadWatcher)
+	if !ok {
+		return false
+	}
+	watched, known := shared.WatchedForUnload(rec.ID, rec.Session)
+	return known && !watched
+}
+
+// restoreParked installs both lookup keys atomically before a visit can
+// revive the saved chat. No live reader or timer is needed for it.
+func (r *Runtime) restoreParked(c *conv) bool {
+	rec := c.rec
+	r.mu.Lock()
+	if r.stopping() || r.actors[rec.ID] != nil || r.parked[rec.ID] != nil || r.bySession[rec.Session] != "" {
+		r.mu.Unlock()
+		return false
+	}
+	r.parked[rec.ID] = c.recordView()
+	r.bySession[rec.Session] = rec.ID
+	r.mu.Unlock()
+	// Restore may have seated this temporary reader in the shared index.
+	c.fd.Close()
+	return true
+}
+
 // Unload is one sweep: it parks the conversations at rest nobody asked for in UnloadAfter and returns their ids.
 func (r *Runtime) Unload() []string {
 	if UnloadAfter <= 0 || r.d.Store == nil {
 		return nil // without a store there is no file to come back from
 	}
+	shared, _ := r.d.Terminals.(unloadWatcher)
 	var out []string
 	for _, a := range r.all() {
 		v := a.last.Load()
@@ -108,7 +204,17 @@ func (r *Runtime) Unload() []string {
 		if k := v.rec.State.K; k != wire.StateStopped && k != wire.StateGone {
 			continue
 		}
-		if t := r.d.Terminals; t != nil && t.Watched(v.rec.ID, v.rec.Session) {
+		watched := false
+		if shared != nil {
+			var known bool
+			watched, known = shared.WatchedForUnload(v.rec.ID, v.rec.Session)
+			if !known {
+				continue // retry next sweep, without counting an uncertain probe as a visit
+			}
+		} else if t := r.d.Terminals; t != nil {
+			watched = t.Watched(v.rec.ID, v.rec.Session)
+		}
+		if watched {
 			// A page that holds the chat open asks nothing while nothing happens, and is still someone using it.
 			a.used.Store(now.UnixNano())
 			continue
@@ -165,12 +271,17 @@ func (r *Runtime) park(a *actor, now time.Time) bool {
 
 // revive gives a parked conversation its actor back from its file. nil when the file cannot be read: the
 // conversation stays parked, and the next one who asks tries again.
-func (r *Runtime) revive(id string) *actor {
+func (r *Runtime) revive(id string, origin actorOrigin) *actor {
 	r.reviveMu.Lock()
 	defer r.reviveMu.Unlock()
 	r.mu.Lock()
 	a := r.actors[id]
 	_, parked := r.parked[id]
+	if a != nil && origin == freshActor {
+		// The sweep may have won the race to load this file. The actual
+		// visit still needs a fresh idle window.
+		a.used.Store(r.d.Clock.Now().UnixNano())
+	}
 	r.mu.Unlock()
 	if a != nil || !parked {
 		return a // someone else woke it first, or it is not a conversation of the runtime
@@ -181,7 +292,7 @@ func (r *Runtime) revive(id string) *actor {
 		return nil
 	}
 	r.d.Log.Info("parked conversation asked for: it has an actor again", "conv", id)
-	return r.wake(f, true)
+	return r.wake(f, origin)
 }
 
 // Loaded is how many conversations have an actor now, Parked how many are held by their record alone.

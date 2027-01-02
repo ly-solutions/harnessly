@@ -416,6 +416,8 @@ const Main = memo(
     onView,
   }: IMainProps) => {
     const props: IResourceSection = { target, view, action, onNext };
+    // The older routes hold only invitations where the links without sign-in are here, or where the hub has none.
+    const invitesOnly = ownLinks || view.guestLinksOff === true;
     return (
       <>
         <ResourceAdd {...props} inputRef={field} />
@@ -434,7 +436,7 @@ const Main = memo(
         {legacy && (!ownLinks || memberInvites) && (
           <section className="hx-acc-sec" data-section="links">
             <h3 className="hx-acc-sec__title">
-              {t(ownLinks ? 'next.access.memberInvites' : 'next.access.guestLinks')}
+              {t(invitesOnly ? 'next.access.memberInvites' : 'next.access.guestLinks')}
             </h3>
             <button type="button" className="hx-acc-row hx-acc-golinks" onClick={() => onView(VIEW.links)}>
               <span className="hx-acc-av" aria-hidden="true">
@@ -442,10 +444,10 @@ const Main = memo(
               </span>
               <span className="hx-acc-row__who">
                 <span className="hx-acc-row__nm">
-                  {t(ownLinks ? 'next.access.memberInvites' : 'next.access.guestLinksOpen')}
+                  {t(invitesOnly ? 'next.access.memberInvites' : 'next.access.guestLinksOpen')}
                 </span>
                 <span className="hx-acc-row__sub">
-                  {t(ownLinks ? 'next.access.linksLead' : 'next.access.guestLinksLead')}
+                  {t(invitesOnly ? 'next.access.linksLead' : 'next.access.guestLinksLead')}
                 </span>
               </span>
               <Icon name="chevron-right" size="sm" />
@@ -616,6 +618,7 @@ const Loaded = ({
   const screen = useLinksScreen({ target, view, ctx: linkContext, action, onNext });
   // The gateway of stage «г» answers the links in the view; an older one keeps them on their older routes.
   const ownLinks = view.links !== undefined;
+  const invitesOnly = ownLinks || view.guestLinksOff === true;
   const listScreen = useMemo(
     () => ({ start: screen.start, fresh: screen.fresh }),
     [screen.start, screen.fresh],
@@ -634,7 +637,7 @@ const Loaded = ({
   const covered = useCovered(sub !== null);
   const stateOf = (v: TView): TSubState => (v === shown.value ? shown.state : IDLE);
   const headOf = (v: TView): string =>
-    v === VIEW.links && ownLinks
+    v === VIEW.links && invitesOnly
       ? t('next.access.memberInvites')
       : v === VIEW.link && screen.editing
         ? t('next.access.links.editTitle')
@@ -685,7 +688,7 @@ const Loaded = ({
                   </div>
                   {v === VIEW.log && <AccessLog project={target.id} kind={target.kind} names={names} />}
                   {v === VIEW.transfer && <Transfer props={props} onDone={() => go(null)} />}
-                  {v === VIEW.links && links && <LegacyLinks links={links} membersOnly={ownLinks} />}
+                  {v === VIEW.links && links && <LegacyLinks links={links} membersOnly={invitesOnly} />}
                   {v === VIEW.link && (
                     <LinkScreen
                       id={linkForm}

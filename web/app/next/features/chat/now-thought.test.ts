@@ -35,3 +35,16 @@ describe('tailThought', () => {
     expect(tailThought(null, [])).toBeNull();
   });
 });
+
+it('normalizes only one summary when the latest step matches', () => {
+  let reads = 0;
+  const steps = Array.from({ length: 1000 }, (_, i) => ({
+    ...think(String(i), ''),
+    get text() {
+      reads++;
+      return 'step ' + i;
+    },
+  }));
+  expect(tailThought('step 999', steps)).toBeNull();
+  expect(reads).toBe(1);
+});

@@ -95,6 +95,7 @@ export interface IVoiceEvent {
   role?: 'user' | 'assistant';
   text?: string;
   id?: string;
+  code?: string;
   message?: string;
 }
 

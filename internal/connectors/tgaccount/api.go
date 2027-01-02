@@ -40,6 +40,8 @@ func limitOf(args map[string]string, def int) int {
 
 func (accountConn) Read(ctx context.Context, in connectors.Instance, tool string, args map[string]string) (connectors.Result, error) {
 	switch tool {
+	case "folders":
+		return folderOperation(ctx, in, args, false)
 	case "chats", "messages", "message", "messages-by-id", "search", "me":
 	default:
 		if !extraReads[tool] {

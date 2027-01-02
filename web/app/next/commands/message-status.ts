@@ -16,6 +16,7 @@ import { batch } from '@/next/core/store';
 import { waitsItsTurn } from '@/next/commands/send-line';
 import { retryMessage } from '@/next/commands/messages';
 import { connectionStore } from '@/next/stores/connection';
+import { onReadsForgotten, readGeneration } from '@/next/stores/kept-reads';
 import { limitsOf } from '@/next/stores/machines';
 import {
   applyMessage,
@@ -82,15 +83,21 @@ function dueAt(m: MessageView): number | null {
 
 /** The messages the status check already sent again by itself: once each, never a loop. */
 const sentAgain = new Set<ClientId>();
+onReadsForgotten(() => {
+  asked.clear();
+  sentAgain.clear();
+});
 
 /** The runtime's answer for a machine's messages, each taken as it is. */
 export function applyStatuses(machine: MachineId, statuses: readonly MessageStatus[]): void {
   batch(() => {
     for (const s of statuses) {
       const m = messagesStore.get(s.clientId);
-      if (!m || m.machineId !== machine) continue;
-      if (s.k === 'known') applyMessage(machine, s.message);
-      else if (s.k === 'expired') forgetMessage(s.clientId);
+      if (!m || m.machineId !== machine || m.cancelling) continue;
+      if (s.k === 'known') {
+        if (s.message.clientId === s.clientId && s.message.conversationId === m.conversationId)
+          applyMessage(machine, s.message);
+      } else if (s.k === 'expired') forgetMessage(s.clientId);
       else if (!isTerminal(m.state) && m.state.k !== 'failed') {
         returnToQueue(s.clientId, machineNow(machine));
         // A short break of the road (a gateway's 502 for a second) is the usual cause: the send never reached the
@@ -110,19 +117,30 @@ export async function askStatus(
   machine: MachineId,
   conv: ConvId,
   ids: readonly ClientId[],
+  signal?: AbortSignal,
 ): Promise<boolean> {
-  const list = ids.slice(0, STATUS_MAX).map(encodeURIComponent).join(',');
+  const session = readGeneration();
+  const requested = ids.slice(0, STATUS_MAX);
+  const pending = new Map(requested.map((id) => [id, messagesStore.get(id)] as const));
+  const list = requested.map(encodeURIComponent).join(',');
   const url = machineApi(machine).http(
     `/conversations/${encodeURIComponent(conv)}/messages?ids=${list}&${CAPS_QUERY}`,
   );
-  const res = await getPage(url, parsePage.messageStatus, limitsOf(machine).cmdTimeoutMs);
-  if (!('ok' in res)) return false;
-  applyStatuses(machine, res.value.messages);
+  const res = await getPage(url, parsePage.messageStatus, limitsOf(machine).cmdTimeoutMs, signal);
+  if (!('ok' in res) || signal?.aborted || session !== readGeneration()) return false;
+  // An "unknown" from before the live frame must not put a delivered
+  // message back on the wire. Nor can an old "expired" remove a retry.
+  const fresh = res.value.messages.filter(({ clientId }) => {
+    const before = pending.get(clientId);
+    pending.delete(clientId);
+    return before?.conversationId === conv && before === messagesStore.get(clientId);
+  });
+  applyStatuses(machine, fresh);
   return true;
 }
 
 /** Asks about every message that is due, a question per conversation; a machine that is not live is asked later. */
-function askDue(): void {
+function askDue(signal: AbortSignal): void {
   const now = pageClock().now();
   const groups = new Map<string, { machine: MachineId; conv: ConvId; ids: ClientId[] }>();
   for (const m of messagesStore.values()) {
@@ -132,15 +150,20 @@ function askDue(): void {
     if (connectionStore.get(m.machineId)?.k !== 'live') continue;
     const k = `${m.machineId} ${m.conversationId}`;
     const g = groups.get(k) ?? { machine: m.machineId, conv: m.conversationId, ids: [] };
-    if (g.ids.length < STATUS_MAX) g.ids.push(m.clientId);
+    g.ids.push(m.clientId);
     groups.set(k, g);
   }
-  for (const g of groups.values()) void askStatus(g.machine, g.conv, g.ids);
+  // A full first batch can stay queued for hours. Every due id stamped
+  // above must actually be included in a request.
+  for (const g of groups.values())
+    for (let i = 0; i < g.ids.length; i += STATUS_MAX)
+      void askStatus(g.machine, g.conv, g.ids.slice(i, i + STATUS_MAX), signal);
 }
 
 /** Keeps one timer at the next due question while some message is late; stopping it forgets what was asked. */
 export function startMessageStatus(): () => void {
   const clock = pageClock();
+  const controller = new AbortController();
   let timer: unknown = null;
   let timerAt = Infinity;
   const schedule = () => {
@@ -158,19 +181,26 @@ export function startMessageStatus(): () => void {
       () => {
         timer = null;
         timerAt = Infinity;
-        askDue();
+        askDue(controller.signal);
         schedule();
       },
       Math.max(0, next - clock.now()),
     );
   };
   const offMessages = messagesStore.subscribeAll((changed) => {
-    for (const id of changed) if (!messagesStore.has(id)) asked.delete(id);
+    for (const id of changed) {
+      const m = messagesStore.get(id);
+      if (!m || isTerminal(m.state)) {
+        asked.delete(id);
+        sentAgain.delete(id);
+      }
+    }
     schedule();
   });
   const offOps = opsStore.subscribeAll(schedule);
   schedule();
   return () => {
+    controller.abort();
     offMessages();
     offOps();
     clock.clearTimeout(timer);

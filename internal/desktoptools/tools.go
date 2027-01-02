@@ -1,14 +1,15 @@
-// Package desktoptools exposes the browser and files tools of a person's
-// paired Mac to a trusted conversation.
+// Package desktoptools exposes the paired Desktop browser and Mac file tools to a trusted conversation.
 package desktoptools
 
 import (
 	"context"
 	_ "embed"
+	"regexp"
 	"slices"
 	"strings"
 
 	browsertools "github.com/ly-solutions/harnessly/internal/agentbrowser/tools"
+	"github.com/ly-solutions/harnessly/internal/desktoporigin"
 	"github.com/ly-solutions/harnessly/internal/hubproto"
 	"github.com/ly-solutions/harnessly/internal/jsvalue"
 	"github.com/ly-solutions/harnessly/internal/mcpserver"
@@ -37,16 +38,53 @@ var catalog = func() []*jsvalue.Object {
 	}
 	for _, tool := range browsertools.DesktopDefinitions() {
 		tool.Set("name", "mac_browser_"+strings.TrimPrefix(tool.String("name"), "chrome_"))
-		tool.Set("description", "The browser panel on the person's Mac (браузер на ноутбуке человека). "+tool.String("description"))
+		tool.Set("description", "The person's Desktop browser panel (браузер на компьютере человека). "+tool.String("description"))
 		tools = append(tools, tool)
 	}
-	return tools
+	return append(tools,
+		tabAction("mac_browser_scroll", "Scroll the Desktop page up or down. Take another snapshot afterwards."),
+		tabAction("mac_browser_request_login", "Ask the person to sign in manually on the current HTTPS origin. Returns immediately. Wait for the person, then take a fresh snapshot. Never ask for a password or send a URL."),
+	)
 }()
+
+// Desktop validates the snapshot's freshness, tab ownership and current origin.
+// Only the opaque tab UUID crosses the bridge for a login request.
+var tabID = regexp.MustCompile("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+
+func tabAction(name, description string) *jsvalue.Object {
+	props := jsvalue.NewObject(
+		"device", jsvalue.NewObject("type", "string", "pattern", desktoporigin.DeviceRe.String(), "description", "Explicit ID of the paired Desktop."),
+		"tab", jsvalue.NewObject("type", "string", "pattern", tabID.String(), "description", "Tab UUID from a fresh mac_browser_snapshot on this device in this chat."),
+	)
+	required := []string{"device", "tab"}
+	if name == "mac_browser_scroll" {
+		props.Set("direction", jsvalue.NewObject("type", "string", "enum", []string{"up", "down"}))
+		required = append(required, "direction")
+	}
+	return jsvalue.NewObject("name", name, "description", description, "inputSchema", jsvalue.NewObject(
+		"type", "object", "properties", props, "required", required, "additionalProperties", false))
+}
+
+func validTabAction(operation string, args *jsvalue.Object) bool {
+	if !desktoporigin.DeviceRe.MatchString(args.String("device")) || !tabID.MatchString(args.String("tab")) {
+		return false
+	}
+	if operation == "chrome_scroll" {
+		dir := args.String("direction")
+		return args.Len() == 3 && (dir == "up" || dir == "down")
+	}
+	return operation == "chrome_request_login" && args.Len() == 2
+}
+
+type deviceCall func(ctx context.Context, device, conversation, tool string, args *jsvalue.Object) *jsvalue.Object
 
 type Tools struct {
 	Conversation string
 	Devices      func(context.Context) ([]hubproto.DeviceInfo, string)
-	CallDevice   func(ctx context.Context, device, conversation, tool string, args *jsvalue.Object) *jsvalue.Object
+	CallDevice   deviceCall
+	// BrowserDevice comes from the current conversation's runtime mark only.
+	BrowserDevice string
+	CallBrowser   deviceCall
 }
 
 var _ mcpserver.Toolset = Tools{}
@@ -55,8 +93,9 @@ func (t Tools) Instructions() string {
 	if !t.configured() {
 		return ""
 	}
-	return "Use mac_browser_* for the browser panel on the person's Mac and files_* for their Mac's files. " +
-		"With one eligible online Mac, omit device. " +
+	return "Use mac_browser_* for the person's Desktop browser panel and files_* for their Mac's files. " +
+		"Always name the device specified by the chat. For mac_browser_scroll and mac_browser_request_login use explicit device and the tab UUID from a fresh mac_browser_snapshot. " +
+		"For other calls without a specified device, omit device when exactly one eligible Mac is online. " +
 		"If a call returns needs_permission with a requestId, tell the person to approve the card and wait; " +
 		"use a new call after approval. Keep the requested device even if it is unavailable."
 }
@@ -86,11 +125,21 @@ func (t Tools) Has(name string) bool {
 
 func (t Tools) Call(ctx context.Context, name string, args *jsvalue.Object) *jsvalue.Object {
 	if !t.Has(name) || t.Conversation == "" {
-		return failure(hubproto.DeviceUIUnavailable, "Инструмент Mac доступен из чата агента.")
+		return failure(hubproto.DeviceUIUnavailable, "Инструмент Desktop доступен из чата агента.")
 	}
 	operation := name
 	if suffix, isBrowser := strings.CutPrefix(name, "mac_browser_"); isBrowser {
 		operation = "chrome_" + suffix
+		if (operation == "chrome_scroll" || operation == "chrome_request_login") && !validTabAction(operation, args) {
+			return failure(hubproto.DeviceInvalidRequest, "Use explicit device and tab from a fresh snapshot, plus direction up or down only for scroll.")
+		}
+		if t.BrowserDevice != "" {
+			if t.CallBrowser == nil || !desktoporigin.DeviceRe.MatchString(t.BrowserDevice) || !desktoporigin.AllowedBrowserAction(suffix) ||
+				hubproto.DeviceMCPGrant(operation) != hubproto.GrantBrowser || args.String("device") != t.BrowserDevice {
+				return failure(hubproto.DeviceInvalidRequest, "Use only permitted browser actions on this chat's exact Desktop device.")
+			}
+			return t.call(ctx, t.CallBrowser, t.BrowserDevice, operation, args)
+		}
 	}
 	device := strings.TrimSpace(args.String("device"))
 	if args.Has("device") && device == "" {
@@ -99,7 +148,7 @@ func (t Tools) Call(ctx context.Context, name string, args *jsvalue.Object) *jsv
 	devices, problem := t.Devices(ctx)
 	switch problem {
 	case hubproto.DevicesOff:
-		return t.call(ctx, device, operation, args)
+		return t.call(ctx, t.CallDevice, device, operation, args)
 	case "":
 	default:
 		return failure(hubproto.DeviceUIUnavailable, "Не удалось получить список Mac с хаба.")
@@ -111,7 +160,7 @@ func (t Tools) Call(ctx context.Context, name string, args *jsvalue.Object) *jsv
 		}
 	}
 	if len(macs) == 0 {
-		return t.call(ctx, device, operation, args)
+		return t.call(ctx, t.CallDevice, device, operation, args)
 	}
 	if device == "" {
 		var candidates []string
@@ -134,13 +183,13 @@ func (t Tools) Call(ctx context.Context, name string, args *jsvalue.Object) *jsv
 		}
 		device = candidates[0]
 	}
-	return t.call(ctx, device, operation, args)
+	return t.call(ctx, t.CallDevice, device, operation, args)
 }
 
-func (t Tools) call(ctx context.Context, device, operation string, args *jsvalue.Object) *jsvalue.Object {
+func (t Tools) call(ctx context.Context, call deviceCall, device, operation string, args *jsvalue.Object) *jsvalue.Object {
 	input := args.Copy()
 	input.Delete("device")
-	return t.CallDevice(ctx, device, t.Conversation, operation, input)
+	return call(ctx, device, t.Conversation, operation, input)
 }
 
 func failure(code, message string) *jsvalue.Object {

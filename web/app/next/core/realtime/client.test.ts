@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setDataSaver } from '@/next/core/net/data-saver';
 import { netStore, startNet, stopNet } from '@/next/offline/net';
-import { forgetResume } from '@/next/core/realtime/cursors';
-import { asOffline } from '@/next/stores/central';
+import { forgetResume, resumeOf } from '@/next/core/realtime/cursors';
+import { asOffline, centralStore } from '@/next/stores/central';
+import { setFetch } from '@/next/core/net/http';
 import { veilConversation } from '@/next/stores/conversation-merge';
 import { hub } from '@/next/core/realtime/hub';
 import {
@@ -19,7 +20,9 @@ import { bootFake, settle, useFakeTime } from '@/next/core/testing/setup';
 import { connectionStore, secondsToRetry } from '@/next/stores/connection';
 import { entryStore, feedStore, key, turnStore } from '@/next/stores/conversation';
 import { conversationsStore } from '@/next/stores/conversations';
-import type { ClientFrame, ConvEvent, ConvId, Entry } from '@/next/protocol/v2';
+import { machineLoadStore, machinesStore } from '@/next/stores/machines';
+import { holdConversation, MEMORY_CHATS, resetCache, touchConversation } from '@/next/stores/cache';
+import type { ClientFrame, ConvEvent, ConvId, ConvSnapshot, Entry } from '@/next/protocol/v2';
 
 const CONV = 'tab-k3Jx9QmZ' as ConvId;
 const CH = `conv:${CONV}` as const;
@@ -45,6 +48,149 @@ afterEach(() => {
 });
 
 describe('RealtimeClient', () => {
+  it.each(['live', 'waiting'] as const)(
+    'resubscribes still-open %s readers when a machine rejoins',
+    async (phase) => {
+      const { m, rt } = await bootFake();
+      if (phase === 'waiting') {
+        centralStore.set({
+          enabled: true,
+          on: new Set([m]),
+          off: new Set(),
+          moved: new Set(),
+          names: new Map(),
+        });
+        machinesStore.patch(m, (v) => v && { ...v, features: ['snapshot-after'] });
+        setFetch((url, init) => {
+          if (!url.includes('/history/conversations/')) return rt.fetch(url, init);
+          return new Promise((_, reject) => {
+            init.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+          });
+        });
+      }
+      const first = hub.openConversation(m, CONV);
+      const second = hub.openConversation(m, CONV);
+      await settle();
+      expect(hub.client(m)?.isSubscribed(CH)).toBe(phase === 'live');
+      hub.drop(m, null);
+      hub.add(m, m);
+      await settle();
+      expect(subs(lastSocket(rt)).filter((s) => s.ch === CH)).toHaveLength(1);
+      expect(hub.client(m)?.isSubscribed(CH)).toBe(true);
+      first();
+      first();
+      expect(hub.client(m)?.isSubscribed(CH)).toBe(true);
+      second();
+      expect(hub.client(m)?.isSubscribed(CH)).toBe(false);
+      hub.drop(m, null);
+      hub.add(m, m);
+      await settle();
+      expect(hub.client(m)?.isSubscribed(CH)).toBe(false);
+    },
+  );
+
+  it('does not re-open an unauthorized socket on visibility changes or online notifications', async () => {
+    const { rt, m, env } = await bootFake();
+    lastSocket(rt).deliver({ f: 'error', code: 'unauthorized' });
+    expect(conn(m)).toMatchObject({ k: 'offline', cause: 'unauthorized' });
+    for (let i = 0; i < 5; i++) {
+      env.fire('online');
+      env.fire('visible');
+    }
+    await settle();
+    expect(rt.opened).toHaveLength(1);
+    hub.reconnectNow(m);
+    await settle();
+    expect(rt.opened).toHaveLength(2);
+  });
+
+  it('ignores a late refusal of a channel that is no longer held', async () => {
+    const { rt, m } = await bootFake();
+    const release = hub.openConversation(m, CONV);
+    await settle();
+    release();
+    const kept = feedStore.get(CONV);
+    lastSocket(rt).deliver({ f: 'error', ch: CH, code: 'not-found' });
+    await vi.advanceTimersByTimeAsync(SUB_RETRY_MS[0] + 1);
+    expect(feedStore.get(CONV)).toBe(kept);
+    expect(subs(lastSocket(rt)).filter((f) => f.ch === CH)).toHaveLength(1);
+  });
+
+  it('does not rewind the sequence or the current turn on a late snapshot from an earlier subscription', async () => {
+    const { rt, m } = await bootFake();
+    hub.openConversation(m, CONV);
+    await settle();
+    const before = fixture<{ data: ConvSnapshot }>('snapshot.conv');
+    const seq = rt.emit(CH, step(1));
+    const shown = feedStore.get(CONV);
+    lastSocket(rt).deliver({ f: 'snapshot', ch: CH, seq: seq - 1, mode: 'replace', data: before.data });
+    expect(feedStore.get(CONV)).toBe(shown);
+    expect(resumeOf(m, CH).cursor?.seq).toBe(seq);
+    rt.emit(CH, step(2));
+    expect(subs(lastSocket(rt)).filter((f) => f.ch === CH)).toHaveLength(1);
+    expect(turnEntries()).toContain('x:30002#0');
+  });
+
+  it('resumes a rewound transcript at its actual tail and forgets a removed tail', async () => {
+    const { rt, m } = await bootFake();
+    hub.openConversation(m, CONV);
+    await settle();
+    const newer = step(3);
+    const older = step(2);
+    if (older.type !== 'step') throw new Error('step fixture');
+    rt.emit(CH, newer);
+    rt.emit(CH, { type: 'feed_reset', turns: [], entries: [older.entry], beforeTurnId: null });
+    expect(resumeOf(m, CH).lastEntryId).toBe(older.entry.id);
+    rt.emit(CH, { type: 'feed_reset', turns: [], entries: [], beforeTurnId: null });
+    expect(resumeOf(m, CH).lastEntryId).toBeNull();
+    expect(resumeOf(m, CH).cursor?.seq).toBe(3);
+    hub.reconnectNow(m);
+    await settle();
+    const request = subs(lastSocket(rt)).find((f) => f.ch === CH);
+    expect(request?.afterSeq).toBe(3);
+    expect(request?.afterEntryId).toBeUndefined();
+  });
+
+  it('never evicts the new session’s open chat on a late release of the previous one', async () => {
+    const { m } = await bootFake();
+    const old = holdConversation(CONV);
+    resetCache();
+    const close = hub.openConversation(m, CONV);
+    await settle();
+    old();
+    for (let i = 0; i < MEMORY_CHATS; i++) touchConversation(`tab-other-${i}`);
+    expect(feedStore.get(CONV)?.loaded).toBe(true);
+    close();
+    expect(feedStore.has(CONV)).toBe(false);
+  });
+
+  it('retires load watchers when a machine leaves, without downgrading a replacement watcher', async () => {
+    const { rt, m } = await bootFake();
+    hub.setActive(null);
+    const old = hub.watchLoad(m);
+    const load = { at: 1, cpu: 0.2, memUsed: 1, memTotal: 2, diskFree: 3, diskTotal: 4, busyAgents: 0 };
+    machineLoadStore.set(m, load);
+    hub.drop(m, null);
+    expect(machineLoadStore.has(m)).toBe(false);
+    const current = hub.watchLoad(m);
+    await settle();
+    const socket = lastSocket(rt);
+    const machineSubs = () => subs(socket).filter((f) => f.ch === 'machine');
+    expect(machineSubs().at(-1)?.opts?.load).toBe(true);
+    const count = machineSubs().length;
+    old();
+    old();
+    hub.setActive(m);
+    hub.setActive(null);
+    expect(machineSubs()).toHaveLength(count);
+    current();
+    current();
+    expect(machineSubs()).toHaveLength(count + 1);
+    machineLoadStore.set(m, load);
+    hub.stop();
+    expect(machineLoadStore.has(m)).toBe(false);
+  });
+
   it('says hello with the device and subscribes machine and convs on welcome', async () => {
     const { rt, m } = await bootFake();
     const s = lastSocket(rt);

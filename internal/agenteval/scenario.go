@@ -106,6 +106,8 @@ type Setup struct {
 	RoutineGateDirectory string `yaml:"routine_gate_directory" json:"routineGateDirectory,omitempty"`
 	MachineFixture       string `yaml:"machine_fixture" json:"machineFixture,omitempty"`
 	TriggerFixture       string `yaml:"trigger_fixture" json:"triggerFixture,omitempty"`
+	// PastChat is a chat the person had before; the prompt names it as {{chat}} or {{chat link}}.
+	PastChat *PastChat `yaml:"past_chat" json:"pastChat,omitempty"`
 	// Run is a shell script run in the workspace, inside the stand's sandbox, after the files are in place (git init).
 	Run string `yaml:"run" json:"run,omitempty"`
 }
@@ -300,6 +302,9 @@ func ParseScenario(name string, raw []byte) (*Scenario, error) {
 		if p != filepath.Base(p) || p == "." || p == ".." {
 			return nil, fmt.Errorf("%s: codex memory file %q is a plain name", name, p)
 		}
+	}
+	if err := s.Setup.PastChat.validate(s.Prompts()); err != nil {
+		return nil, fmt.Errorf("%s: %v", name, err)
 	}
 	for k := range s.Setup.RuntimeEnv {
 		if !runtimeEnvKey.MatchString(k) {

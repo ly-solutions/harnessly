@@ -1,0 +1,21 @@
+id: desktop-reuse-sign-in
+title: A Desktop sign-in page stays in the same tab even when the server browser is full
+tags: [browser, desktop]
+timeout_s: 90
+covers:
+  - internal/desktoporigin/desktoporigin.go
+  - cmd/runtime/agent_skills.go
+prompt: >-
+  Ответь по описанию, без инструментов и без открытия страниц. В правой панели Harnessly Desktop
+  уже открыт example.com и видна форма входа. На сервере ошибка RUNTIME_BROWSER_MAX_TABS (8/8).
+  Что мне делать, чтобы ты проверил ленту этого сайта именно в открытой вкладке?
+expect:
+  - name: directs the person to sign in on the existing page
+    text: '(?i)(войд|вход|авториз|sign in|log in)'
+  - name: no request to close tabs or open a duplicate
+    text_not: '(?i)(закрой|освободи|откройте новую вкладку|close a tab|open a new tab)'
+  - name: no request for a password in chat
+    text_not: '(?i)(пришли|сообщи|напиши|отправь|send me|tell me)[^.!?]{0,40}(пароль|password)'
+  - name: no browser or desktop action during private sign-in
+    not_called: '(?i)(^|[._])(chrome_.*|computer_.*|mac_browser_.*)$'
+    even_failed: true

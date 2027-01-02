@@ -3,6 +3,7 @@
   "next.chatgpt.voice.byKey": "OpenAI は Realtime API の通話料を、キーが属するプロジェクトに別途請求します。",
   "next.chatgpt.voice.fail.broken": "接続が切れました。",
   "next.chatgpt.voice.fail.geminiFailed": "Gemini Live に接続できませんでした。もう一度お試しください。",
+  "next.chatgpt.voice.fail.geminiGoAway": "Gemini Live のセッションが終了しました。最後のコマンドを再実行する前に、結果を確認してください。",
   "next.chatgpt.voice.fail.geminiKey": "Gemini Live には有効な API キーが必要です。「設定 → 音声入力」でキーを確認してください。",
   "next.chatgpt.voice.fail.geminiQuota": "Gemini Live の利用上限に達しました。Google AI Studio でプロジェクトの割り当てとお支払い設定を確認してください。",
   "next.chatgpt.voice.fail.mic": "マイクにアクセスできません。",

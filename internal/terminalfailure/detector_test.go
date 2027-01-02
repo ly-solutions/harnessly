@@ -195,3 +195,14 @@ func TestDetectorFindsTheNoticeUnderTheWork(t *testing.T) {
 		}
 	}
 }
+
+func TestAccountOnHoldIsRejectedAndLasting(t *testing.T) {
+	msg := "Your account is on hold and can't use Claude Code. View details or appeal: https://claude.ai/restricted"
+	got, ok := Classify(Structured{Detail: msg})
+	if !ok || got.Kind != Rejected || !got.Terminal {
+		t.Fatalf("Classify(account on hold) = %+v, %v; want Rejected terminal", got, ok)
+	}
+	if !Lasting(msg) {
+		t.Fatal("Lasting(account on hold) = false, want true")
+	}
+}

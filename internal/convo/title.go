@@ -191,6 +191,11 @@ func (c *conv) applyNativeTitle(text string, person bool, first string) bool {
 		}
 		return false
 	}
+	if c.titles.Native == "" && !person && len(c.legs) > 0 {
+		// An agent the chat was moved to names its session after the words that handed it the chat.
+		c.titles.Native, c.titles.Person, c.titles.Ignored, c.dirty = title, false, true, true
+		return false
+	}
 	// The agent's first title, come after the chat was named here or taken over with a name: a second change of the
 	// name for the same talk.
 	late := c.titles.Native == "" && !person && c.rec.TitleSource == wire.TitleFromAgent && (c.titles.At != 0 || c.rec.Origin != nil)

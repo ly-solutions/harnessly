@@ -4,6 +4,7 @@
 // terminal and no screen frames (the runtime keeps none). A correction typed here goes into the running turn; Stop
 // interrupts it and cancels what runs on the device.
 import { useEffect, useState } from 'react';
+import Icon from '@/next/ui/icon';
 import { deviceId } from '@/next/core/device';
 import { calmPoll } from '@/next/core/net/calm-poll';
 import { machineApi } from '@/next/core/net/machine';
@@ -64,7 +65,7 @@ const outcome = (task: LiveTask): string => {
   if (task.state === 'completed') return t('next.liveSession.completed');
   const key = `next.liveSession.reason.${task.reason ?? 'cancelled'}`;
   const words = t(key);
-  return t('next.liveSession.stopped', { reason: words === key ? (task.reason ?? '') : words });
+  return words === key ? t('next.liveSession.stopped', { reason: task.reason ?? '' }) : words;
 };
 
 const payerText = (task: LiveTask): string => {
@@ -80,6 +81,27 @@ const actionState = (action: LiveAction): string => {
   if (action.effect === 'confirmed') return 'done';
   return action.execution ?? 'pending';
 };
+
+const normalized = (text?: string) => text?.trim().replace(/\s+/gu, ' ');
+
+// The runtime records the current question twice: once in the journal and
+// once on the task. Repeated failed retries may also have identical wording.
+function journal(task: LiveTask, question?: string) {
+  const entries: LiveEntry[] = [];
+  for (const entry of task.entries ?? []) {
+    if (entry.kind === 'goal' || entry.kind === 'outcome') continue;
+    if (question && entry.kind === 'ask' && normalized(entry.text) === normalized(question)) continue;
+    const previous = entries.at(-1);
+    if (
+      entry.kind === 'error' &&
+      previous?.kind === 'error' &&
+      normalized(previous.text) === normalized(entry.text)
+    )
+      continue;
+    entries.push(entry);
+  }
+  return entries;
+}
 
 function Entry({ entry }: { entry: LiveEntry }) {
   if (entry.kind === 'batch') {
@@ -121,7 +143,32 @@ function LiveTaskCard({
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const running = active(task);
-  const entries = (task.entries ?? []).filter((entry) => entry.kind !== 'goal' && entry.kind !== 'outcome');
+  const [expanded, setExpanded] = useState(false);
+  const question = task.state === 'needs_input' ? task.question?.trim() : undefined;
+  const entries = journal(task, question);
+  const last = entries.at(-1);
+  // Only an outstanding device approval is urgent. A later action or
+  // response closes it. Past requests remain in the journal.
+  const approval = running && last?.kind === 'approval' ? last : undefined;
+  if (approval) entries.pop();
+  const errors: string[] = [];
+  while (entries.at(-1)?.kind === 'error') {
+    const error = entries.pop()?.text;
+    if (error) errors.push(error);
+  }
+  errors.reverse();
+  const batch = entries.at(-1);
+  // A failed action still needs a visible reason when the log is closed.
+  if (!expanded && batch?.kind === 'batch') {
+    for (const action of batch.actions ?? []) {
+      if (!action.error && !['failed', 'refused', 'unknown'].includes(actionState(action))) continue;
+      const message = action.error || action.op;
+      if (normalized(message) !== normalized(errors.at(-1))) errors.push(message);
+    }
+  }
+  const failure = task.state === 'stopped' && task.reason !== 'cancelled';
+  const summary = !running && (failure || expanded) ? task.summary?.trim() : undefined;
+  const label = t(question ? 'next.liveSession.answer' : 'next.liveSession.correct');
 
   async function post(body: { action: 'steer' | 'stop'; text?: string }) {
     setBusy(true);
@@ -145,36 +192,80 @@ function LiveTaskCard({
   }
 
   return (
-    <details className="hx-live" data-state={task.state} open={running || undefined}>
-      <summary className="hx-live__head">
-        <span className="hx-live__dot" aria-hidden />
-        <span className="hx-live__goal">{task.goal}</span>
-        <span className="hx-live__meta">
-          {outcome(task)} · {elapsed(task, now)} · {t('next.liveSession.steps', { n: task.steps })} ·{' '}
-          {t('next.liveSession.tokens', { n: tokens(task) })}
-        </span>
-      </summary>
-      <p className="hx-live__payer">{payerText(task)}</p>
-      {entries.length > 0 && (
-        <ol className="hx-live__log" aria-label={t('next.liveSession.log')}>
-          {entries.map((entry, i) => (
-            <Entry key={`${entry.at}:${i}`} entry={entry} />
-          ))}
-        </ol>
+    <article className="hx-live" data-state={task.state} data-expanded={expanded}>
+      <div className="hx-live__bar">
+        <button
+          type="button"
+          className="hx-live__head"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+        >
+          <span className="hx-live__dot" aria-hidden />
+          <span className="hx-live__state">{outcome(task)}</span>
+          {task.app && <span className="hx-live__app">{task.app}</span>}
+          <Icon name="chevron-down" size="sm" className="hx-live__chev" />
+        </button>
+        {running && (
+          <button
+            type="button"
+            className="hx-live__stop"
+            disabled={busy}
+            onClick={() => void post({ action: 'stop' })}
+          >
+            {t('next.liveSession.stop')}
+          </button>
+        )}
+      </div>
+      {(!question || normalized(task.goal) !== normalized(question)) && (
+        <p className="hx-live__goal">{task.goal}</p>
       )}
-      {task.state === 'needs_input' && task.question && (
+      {expanded && (
+        <div className="hx-live__details">
+          <p className="hx-live__meta">
+            {elapsed(task, now)} · {t('next.liveSession.steps', { n: task.steps })} ·{' '}
+            {t('next.liveSession.tokens', { n: tokens(task) })}
+          </p>
+          <p className="hx-live__payer">{payerText(task)}</p>
+          {entries.length > 0 && (
+            <ol className="hx-live__log" aria-label={t('next.liveSession.log')}>
+              {entries.map((entry, i) => (
+                <Entry key={`${entry.at}:${i}`} entry={entry} />
+              ))}
+            </ol>
+          )}
+        </div>
+      )}
+      {errors.map(
+        (error, i) =>
+          error &&
+          normalized(error) !== normalized(summary) && (
+            <p key={i} className="hx-live__err">
+              {error}
+            </p>
+          ),
+      )}
+      {approval && (
         <p className="hx-live__question" role="status">
-          {task.question}
+          {t('next.liveSession.approval', { what: approval.text ?? '' })}
         </p>
       )}
-      {!running && task.summary && <p className="hx-live__summary">{task.summary}</p>}
-      {failed && <p role="alert">{t('next.liveSession.failed')}</p>}
+      {question && (
+        <p className="hx-live__question" role="status">
+          {question}
+        </p>
+      )}
+      {summary && <p className={failure ? 'hx-live__err' : 'hx-live__summary'}>{summary}</p>}
+      {failed && (
+        <p className="hx-live__err" role="alert">
+          {t('next.liveSession.failed')}
+        </p>
+      )}
       {running && (
         <form
           className="hx-live__steer"
           onSubmit={(event) => {
             event.preventDefault();
-            if (text.trim()) void post({ action: 'steer', text: text.trim() });
+            if (!busy && text.trim()) void post({ action: 'steer', text: text.trim() });
           }}
         >
           <input
@@ -182,27 +273,16 @@ function LiveTaskCard({
             value={text}
             maxLength={4000}
             disabled={busy}
-            placeholder={t(
-              task.state === 'needs_input' ? 'next.liveSession.answer' : 'next.liveSession.correct',
-            )}
-            aria-label={t('next.liveSession.correct')}
+            placeholder={label}
+            aria-label={label}
             onChange={(event) => setText(event.target.value)}
           />
           <button type="submit" className="hx-gate__btn" disabled={busy || !text.trim()}>
             {t('next.liveSession.send')}
           </button>
-          <button
-            type="button"
-            className="hx-gate__btn"
-            data-variant="danger"
-            disabled={busy}
-            onClick={() => void post({ action: 'stop' })}
-          >
-            {t('next.liveSession.stop')}
-          </button>
         </form>
       )}
-    </details>
+    </article>
   );
 }
 
@@ -248,15 +328,25 @@ export default function ChatLiveSession({
     };
   }, [machine, conversation]);
 
-  const shown = tasks
-    .filter((task) => active(task) || now - (task.endedAt ?? 0) < KEEP_ENDED_MS)
-    .sort((a, b) => a.startedAt - b.startedAt)
-    .slice(-3);
+  // Recent completions must not push an outstanding question or a Stop
+  // button out of the three most recent cards.
+  const current = tasks.filter(active);
+  const recent = tasks
+    .filter((task) => !active(task) && now - (task.endedAt ?? 0) < KEEP_ENDED_MS)
+    .sort((a, b) => b.startedAt - a.startedAt)
+    .slice(0, Math.max(0, 3 - current.length));
+  const shown = [...recent, ...current].sort((a, b) => a.startedAt - b.startedAt);
   if (shown.length === 0) return null;
   return (
     <section className="hx-live-tasks" aria-label={t('next.liveSession.title')}>
       {shown.map((task) => (
-        <LiveTaskCard key={task.id} machine={machine} conv={conversation} task={task} now={now} />
+        <LiveTaskCard
+          key={`${task.id}:${active(task)}`}
+          machine={machine}
+          conv={conversation}
+          task={task}
+          now={now}
+        />
       ))}
     </section>
   );

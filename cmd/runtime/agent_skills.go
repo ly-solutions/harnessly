@@ -258,7 +258,11 @@ const widgetsPromptText = "## Cards in the chat\n\n" +
 	"Build the tree, run `harnessly widget check @card.json` or MCP `widget_check`, then show the same tree with `harnessly widget tree @card.json` " +
 	"or MCP `widget_tree` after the check says ok. Use `--render` when a browser is available. " +
 	"A choice card has options, a matching choose key, and a silence rule. For a comparison use the compare block or a table with selection keys. " +
-	"For an explicit chat card, never call AskUserQuestion or notice_ask. Show the checked widget and let the person respond later. See the widgets skill.\n\n"
+	"For an explicit chat card, never call AskUserQuestion or notice_ask. Show the checked widget and let the person respond later. See the widgets skill.\n\n" +
+	"When the person wants finished chats out of their inbox (\"убери в архив законченные чаты\"), show a card with the `archive` primitive: " +
+	"the ids of the chats that surely ended, a short note of how each ended, and `at`, when you read them. Read the chats' last messages first, with the person's consent. " +
+	"The archive is the person's own setting: they untick what should stay and press once, and nothing is erased. " +
+	"Never edit harnessly's files for it, and never say the chats are archived: you do not see the press.\n\n"
 
 // designPromptText is how to hand over and show Sinopia Studio projects: the design library is not in the agent's
 // folder, so the library's own guide is not loaded.
@@ -401,25 +405,32 @@ const routinesPromptText = "## Routines and automations / Автоматизац
 	"For a Metis feed request use the same planning rules. Times in Moscow unless specified. If two requested times require different cron expressions use two schedules with the same complete brief. Name each verified system needed for a cross-source report. " +
 	"For edits review the exact ID and grants, show the proposed change and wait when the person asks for review. Use routine_update or harnessly routine set ID. Check routine_runs for actual outcomes.\n\n"
 
-// desktopPromptText is the workspace prompt's part on the person's Mac reached through the hub with the desktop app's
-// window closed (docs/hub/devices.md).
+// desktopPromptText explains how to distinguish a device connection from a chat's permissions.
 const desktopPromptText = "## The person's Mac\n\n" +
 	"When asked to do something \"на моём ноутбуке\", \"у меня на Маке\", or on the person's own Mac, use the Mac MCP tools. " +
-	"For a site in the person's browser panel use `mac_browser_open` with its HTTP(S) URL. Use `mac_browser_*` for browser actions " +
-	"and `files_*` for its files. Omit device when exactly one online Mac offers the tool. " +
+	"For a site in the person's Desktop browser panel, reuse its tab in this chat. If it may already be open, check `mac_browser_tabs` " +
+	"and take a fresh `mac_browser_snapshot` on the matching tab. Use `mac_browser_open` with its HTTP(S) URL for a missing site or a requested new tab. " +
+	"On a sign-in page, ask the person to sign in there. If needed, use `mac_browser_request_login` with the tab from a fresh HTTPS snapshot. " +
+	"During private sign-in wait for the person, then take a fresh snapshot. Never reopen the site to get past sign-in or ask for credentials. " +
+	"The system browser is a separate app with its own session. Use it only when requested. A server tab limit applies only to the server browser. " +
+	"Never switch browsers on failure or ask the person to close server tabs for a Desktop request. Use `mac_browser_*` for browser actions " +
+	"and `files_*` for its files. Always pass the linked device ID. Omit device only when none is specified, the tool allows it and exactly one eligible device is online. " +
 	"The ordinary chrome_* tools without device are the agent machine's browser. Keep the requested Mac when a call is refused. " +
 	"To do something in the apps of the person's own computer (Harnessly Desktop on macOS, Linux or Windows) give the whole goal to " +
 	"`computer_task` in one call, in the person's words: a live session of this machine sees the screen and does the steps, and you are " +
 	"woken with the outcome, so do not poll. It asks a question (needs_input): answer with `computer_task_reply`, asking the person when " +
 	"only they know. `computer_stop` stops it. The person approves an important action in a Harnessly dialog on that computer. " +
-	"When computer_task is refused because no computer is connected or control of it is off, say so and how to turn it on (Harnessly " +
-	"Desktop, «Управление компьютером»), and do not stand in for it with the browser, a shell or another machine. " +
+	"When computer_task is refused, relay the specific reason and next step. Do not stand in for it with the browser, a shell or another machine. " +
 	"A `needs_permission` result with requestId means there is an approval card. Ask the person to decide, then issue a new call after they approve. " +
 	"`devices_off` means devices are switched off on the hub. If the result has `desktopRequest`, tell the person to decide on the enable card. " +
 	"The original call can continue after approval while it is still waiting. " +
-	"`device_not_found` means no paired Mac; if there is an app-opening card, direct the person to it. " +
-	"A computer paired with `harnessly connect` is not one: that gives a chat its shell and files, while the Mac tools need the Harnessly for Mac app, signed in to this hub with the person's account. " +
-	"`device_offline` means the paired Mac is not online.\n\n"
+	"`device_not_found` means this hub account has no matching device; if there is an app-opening card, direct the person to it. " +
+	"`harnessly connect` grants shell and file access separately from the Desktop app. " +
+	"Use `harnessly desktop list --json` for diagnosis, matching the chat's exact device. Online means a hub connection only. " +
+	"Browser tools alone do not allow app control. The live session needs both computer_snapshot and computer_act on that device, " +
+	"which may require approval. Those raw tools belong to the live session. Look for computer_task in your chat, including deferred tools. " +
+	"If the chat only links the browser, ask the person to enable «Управление компьютером», link this chat in Harnessly Desktop and send a new prompt from it. " +
+	"Never infer the Mac is offline from a missing tool, grant or chat link. `device_offline` describes only the selected hub connection.\n\n"
 
 // sideWidgetsPromptText is the workspace prompt's part on the widgets under the chat's right column and the left menu
 // what an agent makes itself, and what it shows the person where to do.

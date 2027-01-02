@@ -216,6 +216,8 @@ export const joinMachineSound = (
   on: {
     state: (s: TMachineState) => void;
     event: (data: string) => void;
+    /** A connected socket can precede worklet installation. Wait for a real capture frame. */
+    inputReady?: () => void;
     /** True when Gemini acknowledged an interruption, false with the first sound of the next reply. */
     interrupted?: (cut: boolean) => void;
   },
@@ -308,6 +310,7 @@ export const joinMachineSound = (
     });
 
     const [track] = mic.getAudioTracks();
+    let inputReady = on.inputReady;
     const toFrames = framer(FRAME, (frame) => {
       if (closed) return;
       if (opus) return opus.encode(frame);
@@ -316,7 +319,20 @@ export const joinMachineSound = (
     });
     // Give the call ownership of close() immediately, even while the worklet module is still loading.
     void tapMic(ctx, mic, (samples) => {
+      if (closed) return;
       if (!opus && last !== MACHINE_STATE.connected) return;
+      if (
+        inputReady &&
+        samples.length &&
+        track.enabled &&
+        last === MACHINE_STATE.connected &&
+        ws.readyState === WebSocket.OPEN &&
+        ws.bufferedAmount <= SEND_BUFFERED
+      ) {
+        const notify = inputReady;
+        inputReady = undefined;
+        notify();
+      }
       // Silence keeps server VAD running even if the browser still delivers samples captured before mute.
       toFrames(samples, !opus && !track.enabled);
     }).then(

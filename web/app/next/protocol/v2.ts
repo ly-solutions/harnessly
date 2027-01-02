@@ -40,6 +40,7 @@ export const FEATURES = [
   'chat-view',
   'desktop-origin',
   'model-switch',
+  'model-transfer',
 ] as const;
 export type Feature = (typeof FEATURES)[number];
 export const REACHES = ['online', 'unreachable', 'unknown'] as const;
@@ -59,6 +60,25 @@ export type Effort = (typeof EFFORTS)[number];
  */
 export const PERMISSION_MODES = ['plan', 'ask', 'bypass'] as const;
 export type PermissionMode = (typeof PERMISSION_MODES)[number];
+/** Where a chat's move to another agent is: the agent it has is not at rest yet, is being stopped, the new one starts. */
+export const TRANSFER_PHASES = ['waiting', 'closing', 'starting'] as const;
+export type TransferPhase = (typeof TRANSFER_PHASES)[number];
+/** What a waiting move waits for: the running turn, the person's answer or decision, the agent's background work, text
+ *  left in the agent's own input box, a message on its way to it, the agent itself (it starts, or was not looked at). */
+export const TRANSFER_WAITS = [
+  'turn',
+  'question',
+  'permission',
+  'background',
+  'input',
+  'message',
+  'agent',
+] as const;
+export type TransferWait = (typeof TRANSFER_WAITS)[number];
+/** How the agent a chat moves to gets what was said before it: the whole history in a private file, or a link to the
+ *  chat, which it reads itself. */
+export const MODEL_CARRIES = ['history', 'link'] as const;
+export type ModelCarry = (typeof MODEL_CARRIES)[number];
 export const GOAL_STATUSES = ['active', 'paused', 'met'] as const;
 export type GoalStatus = (typeof GOAL_STATUSES)[number];
 export const TITLE_SOURCES = ['user', 'agent', 'first-message'] as const;
@@ -347,6 +367,7 @@ export const CLIENT_CAPS = [
   'gatereasons',
   'modelswitch',
   'historygone',
+  'modeltransfer',
 ] as const;
 /** CLIENT_CAPS as a query: `caps=…`. */
 export const CAPS_QUERY = `caps=${CLIENT_CAPS.join(',')}`;
@@ -406,6 +427,8 @@ export const OPS = [
   'conversation.rename',
   'conversation.pin',
   'conversation.apps',
+  'conversation.automationResults',
+  'conversation.keepAwake',
   'conversation.test',
   'conversation.view',
   'conversation.move',
@@ -1523,6 +1546,10 @@ export interface PendingModel {
   permission?: PermissionMode;
   since: Ms;
   applying: boolean;
+  /** Of a change of the agent itself (another provider, account or profile). */
+  phase?: TransferPhase;
+  wait?: TransferWait;
+  carry?: ModelCarry;
 }
 /**
  * A change of model the runtime applied; the feed draws it where it happened. `from` is null when none was on record.
@@ -1588,6 +1615,8 @@ export interface Conversation {
   limited?: LimitHold; // the last turn ended on the usage limit and the chat waits for its reset; absent otherwise
   autoContinues?: AutoContinue[]; // the times the runtime went on by itself, oldest first (the last 20); absent when none
   parentId?: ConvId; // the chat whose agent delegated this one; absent for a chat the person started
+  automationResults?: boolean;
+  keepAwake?: boolean;
   test?: boolean; // a chat an agent made to check something: the sidebar leaves it out unless the person shows test chats
   from?: ChatFrom; // an app started the chat for the person: it sits in the app's folder until the person moves it
   rev: number;
@@ -2272,6 +2301,8 @@ export interface CommandBodies {
   'conversation.suggest': OpBody & { id: ConvId; turnId: TurnId };
   'conversation.pin': OpBody & { id: ConvId; pinned: boolean };
   'conversation.apps': OpBody & { id: ConvId; apps: string[] };
+  'conversation.automationResults': OpBody & { id: ConvId; automationResults: boolean };
+  'conversation.keepAwake': OpBody & { id: ConvId; keepAwake: boolean };
   'conversation.test': OpBody & { id: ConvId; test: boolean };
   'conversation.view': OpBody & { id: ConvId; view: Record<string, unknown> };
   'conversation.move': OpBody & { id: ConvId; projectId: string | null };
@@ -2281,6 +2312,9 @@ export interface CommandBodies {
   // conversation answers it).
   'conversation.resume': OpBody & ({ id: ConvId } | { provider: Provider; sessionId: string; cwd: string });
   // ultracode, fast, permission: turn the mode with the change; absent keeps the mode the conversation runs.
+  // Of a change of the agent (the feature model-transfer): carry is how it gets the conversation (absent, the runtime
+  // takes the link when the agent the chat has ran out of its limit, else the whole history), now does not wait for the
+  // running turn. Naming the agent the chat has calls a change that waits off.
   model: OpBody & {
     id: ConvId;
     provider?: Provider;
@@ -2290,6 +2324,8 @@ export interface CommandBodies {
     ultracode?: boolean;
     fast?: boolean;
     permission?: PermissionMode;
+    carry?: ModelCarry;
+    now?: boolean;
   };
   'bg.stop': OpBody & { conversationId: ConvId; taskId: string };
   'project.create': OpBody & { path?: string; name?: string };
@@ -3166,7 +3202,16 @@ const pendingModel: Decoder<PendingModel> = legacyUltracode(
       since: ms,
       applying: bool,
     },
-    { provider, profile: profileId, ultracode: bool, fast: bool, permission: oneOf(PERMISSION_MODES) },
+    {
+      provider,
+      profile: profileId,
+      ultracode: bool,
+      fast: bool,
+      permission: oneOf(PERMISSION_MODES),
+      phase: oneOf(TRANSFER_PHASES),
+      wait: oneOf(TRANSFER_WAITS),
+      carry: oneOf(MODEL_CARRIES),
+    },
   ),
 );
 const modelSwitch: Decoder<ModelSwitch> = object(
@@ -3306,6 +3351,8 @@ const conversation: Decoder<Conversation> = object(
     limited: limitHold,
     autoContinues: array(autoContinue),
     parentId: convId,
+    automationResults: bool,
+    keepAwake: bool,
     test: bool,
     from: chatFrom,
   },
@@ -3806,6 +3853,8 @@ const commandBodies: { [K in Op]: Decoder<CommandBodies[K]> } = {
   'conversation.suggest': object({ opId: id, id: convId, turnId }),
   'conversation.pin': object({ opId: id, id: convId, pinned: bool }),
   'conversation.apps': object({ opId: id, id: convId, apps: array(id) }),
+  'conversation.automationResults': object({ opId: id, id: convId, automationResults: bool }),
+  'conversation.keepAwake': object({ opId: id, id: convId, keepAwake: bool }),
   'conversation.test': object({ opId: id, id: convId, test: bool }),
   'conversation.view': object({ opId: id, id: convId, view: record }),
   'conversation.move': object({ opId: id, id: convId, projectId: nullable(id) }),
@@ -3819,7 +3868,15 @@ const commandBodies: { [K in Op]: Decoder<CommandBodies[K]> } = {
   model: legacyUltracode(
     object(
       { opId: id, id: convId, model: id, effort: nullable(effort) },
-      { provider, profile: profileId, ultracode: bool, fast: bool, permission: oneOf(PERMISSION_MODES) },
+      {
+        provider,
+        profile: profileId,
+        ultracode: bool,
+        fast: bool,
+        permission: oneOf(PERMISSION_MODES),
+        carry: oneOf(MODEL_CARRIES),
+        now: bool,
+      },
     ),
   ),
   'bg.stop': object({ ...scoped, taskId: id }),

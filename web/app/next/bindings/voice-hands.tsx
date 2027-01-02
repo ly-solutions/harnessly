@@ -35,6 +35,7 @@ import { useRail } from '@/next/bindings/rail';
 import { goTo, parseRoute, ROUTE } from '@/next/routes/routes';
 import Router from '@/platform/router';
 import { quickPlan } from '@/next/bindings/voice-quick';
+import { captureVoiceControl, desktopWords, type TVoiceControl } from './desktop-commands';
 import { ACT, addAct, clearActs, updateAct } from '@/next/features/voice-live/voice-acts';
 import { useVoiceState } from '@/next/features/voice-live/use-voice-state';
 import { hub } from '@/next/core/realtime/hub';
@@ -277,10 +278,17 @@ export const useVoiceHands = ({
   };
 
   /** Work for a chat that is not the talk's own: a message to it, followed. */
-  const toChat = (id: ConvId, text: string) => {
+  const toChat = (id: ConvId, text: string, control?: TVoiceControl) => {
     const c = conversationsStore.get(id);
     if (!c || !text.trim()) return;
-    sendMessage(c.machineId, { conversationId: id, text, attachments: [], mode: sendModeNow(id) });
+    const desktop = control?.(id, c.machineId);
+    sendMessage(c.machineId, {
+      conversationId: id,
+      text,
+      attachments: [],
+      mode: sendModeNow(id),
+      ...(desktop ? { desktop } : {}),
+    });
     asst.current?.onChat({
       kind: 'sent',
       chat: id,
@@ -326,11 +334,24 @@ export const useVoiceHands = ({
 
   /** A task through the router (voice-router.ts): the plan done here; false when the old way should take it. */
   const routed = async (
-    task: IVoiceTask,
+    task: IVoiceTask & { control?: TVoiceControl },
     say: IVoiceLiveControls['say'],
-    toAgent: (text?: string) => void,
+    toAgent: (text?: string, allowControl?: boolean) => void,
   ): Promise<boolean> => {
     // The chat on screen is the current one: the voice works where the person is, not where the talk began.
+    const control = task.control ?? captureVoiceControl(asst.current?.focus() ?? conv, machine);
+    const direct = await desktopWords(
+      task.said?.trim() || task.text,
+      machine,
+      asst.current?.setFocus,
+      !!task.said?.trim(),
+      control,
+    ).catch(() => 'Команда не выполнена. Проверьте права и подключение.');
+    if (direct !== null) {
+      asst.current?.said?.(direct);
+      void say(`Say only this status: «${direct}»`, task.id);
+      return true;
+    }
     const focus = focusChat();
     const away = focus !== null && focus !== conv;
     const here = away ? null : chatHere;
@@ -382,13 +403,17 @@ export const useVoiceHands = ({
     }
     // The assistant has no chat of its own: its «agent» is work for its focus or a new chat (work below).
     const toWork = (text: string) =>
-      isAssistant ? void work(text) : away ? toChat(focus, text) : toAgent(text);
+      isAssistant ? void work(text) : away ? toChat(focus, text) : toAgent(text, false);
     const onlyAgent = plan.actions.length > 0 && plan.actions.every((a) => a.do === 'agent');
     if (onlyAgent) {
       const text = plan.actions.map((a) => a.text).join('\n');
       // The assistant's «agent» never means «this chat»: the focus, or a new chat.
-      if (isAssistant) return work(text);
-      toWork(text);
+      // Only a task for this chat may use its existing link. A plan with a
+      // transition, a named recipient or a new chat never inherits it.
+      const local = plan.actions.every((a) => !a.chat || a.chat === focus);
+      if (isAssistant) return work(text, local ? control : undefined);
+      if (away) toChat(focus, text);
+      else toAgent(text, local);
       return true;
     }
     const ok = await runPlan(plan, {
@@ -466,11 +491,11 @@ export const useVoiceHands = ({
   };
 
   /** The assistant's work with no plan: to the chat in focus, or a new chat when nothing is in focus. */
-  const work = async (text: string): Promise<boolean> => {
+  const work = async (text: string, control?: TVoiceControl): Promise<boolean> => {
     if (!text.trim()) return false;
     const focus = asst.current?.focus() ?? null;
     if (focus && conversationsStore.get(focus)) {
-      toChat(focus, text);
+      toChat(focus, text, control);
       return true;
     }
     return newChatWith(text, planHands(null));

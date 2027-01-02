@@ -1804,6 +1804,22 @@ button.hx-nav__add {
 .hx-app[data-side='closed'] .hx-user__bell {
   display: none;
 }
+/* The voice status stays within the cursor button, separate from the unread bell. */
+.hx-user__control[aria-pressed='true']::after {
+  content: '';
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--hx-success);
+  box-shadow: 0 0 0 2px var(--hx-bg-side, var(--hx-bg-app));
+  pointer-events: none;
+}
+.hx-app[data-side='closed'] .hx-user__control > .hx-tip {
+  display: none;
+}
 /* Something in the notification centre is unread: one accent dot on the bell. */
 .hx-user__dot {
   position: absolute;

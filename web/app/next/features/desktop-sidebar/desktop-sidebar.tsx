@@ -281,6 +281,7 @@ const DesktopSidebar = () => {
       >
         <Sidebar
           {...props}
+          desktopHandsFree={state.handsFree}
           brand={props.brand || appConfig().productName}
           brandSlot={
             <HubMenu

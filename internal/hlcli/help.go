@@ -44,7 +44,7 @@ TABS OF THIS WORKSPACE
                                     the person's sidebar leaves out (use it for a chat made only to check something).
                                     Run from a plain terminal
                                     (no chat), it makes a separate tab and says why. Prints the new id.
-  harnessly chat read ID|URL [--before TURN] [-n N]
+  harnessly chat read ID|URL [--before CURSOR] [-n N]
                                                   read the owner's central copy, including another machine's offline chat
   harnessly chat test ID|current [--off]
                                     mark a chat (current: the one this tab runs) as a test chat, hidden from the sidebar
@@ -90,15 +90,15 @@ YOUR ROUTINES: AUTOMATIONS / АВТОМАТИЗАЦИИ (docs/hub/routines.md)
   harnessly routine set|pause|resume|run|runs|forget|delete ID
                                     change, pause, run now, its history, clear its memory, delete
 
-YOUR MAC WITH THE APP CLOSED (docs/hub/devices.md; on when the person paired the desktop app, which "harnessly connect"
-does not do: that one gives a chat a computer's shell and files, see harnessly connect --help)
+PAIRED DESKTOP DEVICES (docs/hub/devices.md). Online and browser access alone do not enable app control.
+For apps use computer_task in the linked chat. The commands below require support on the selected device.
   harnessly desktop [list]          the person's desktop apps paired with the hub: online or not, what each allows
   harnessly desktop screenshot      a screenshot of the Mac's screen, saved to a file; prints its path (Read it)
   harnessly desktop open URL        open a site in the Mac's browser
   harnessly desktop app NAME        open an app on the Mac (Safari, Notes, …)
   harnessly desktop files FOLDER | read FILE [--out F]   a folder the person shared, a file in it
   harnessly desktop clipboard [--set TEXT]               read or write the Mac's clipboard
-  harnessly desktop call TOOL --params JSON              any tool; --device NAME|ID picks one of several Macs
+  harnessly desktop call TOOL --params JSON              legacy commands only; --device NAME|ID picks a Mac
                                     each right is the person's, set on the Mac; a refusal (grant_missing) means they did
                                     not allow it there: say so, do not work around it
 
@@ -362,11 +362,12 @@ Exit codes: 0 done, 1 refused or failed (the reason is printed), 2 wrong usage.
 
 var commandHelp = map[string]string{
 	"media": mediaHelp,
-	"chat": `harnessly chat read ID|URL [--before TURN] [-n N]
-    Read another chat of the person's as a transcript, by its id (tab-…) or the link they dropped into this chat
+	"chat": `harnessly chat read ID|URL [--before CURSOR] [-n N]
+    Read a chat of the person's as a transcript, by its id (tab-…) or the link they dropped into this chat
     (https://<hub>/agents/c/tab-…, …/c/tab-…, …?chat=tab-…): any chat of this machine, without the page's sign-in; a
-    chat of another machine from the hub's history. -n is how many entries (1–100, 40 by default); --before reads
-    the older page of a hub history. MCP: read_conversation with the same id or link.
+    chat of another machine from the hub's history. It gives the newest part: -n is how many entries at most (1–200, 40
+    by default), and --before CURSOR the part before it, with the cursor the last part ended on («older»). Read so, part
+    by part, until it says it is the start of the chat. MCP: read_conversation with the same id or link.
 
 harnessly chat test ID|current [--off]
 harnessly chat delete ID

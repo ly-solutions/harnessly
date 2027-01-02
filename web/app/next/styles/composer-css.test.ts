@@ -33,9 +33,10 @@ describe('the narrow field', () => {
   });
 
   it("has the phone's look under one container query: the pill with its name, the ring gone, the limit down to its tightest window", () => {
-    expect(field).toHaveLength(1);
-    const [rules] = field;
-    expect(rules).toMatch(/^@container hx-field \(max-width: 580px\)/);
+    // A narrower query only tightens what this one laid out.
+    const phone = field.filter((rules) => rules.startsWith('@container hx-field (max-width: 580px)'));
+    expect(phone).toHaveLength(1);
+    const [rules] = phone;
     for (const part of [
       '--hx-composer-h: 96px',
       '.hx-model__effort,\n  .hx-model__chev {\n    display: none;',

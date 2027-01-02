@@ -101,6 +101,7 @@ type evAutomationResult struct {
 	State     *string          `json:"state,omitempty"`
 	Delivered []string         `json:"delivered,omitempty"`
 	Error     string           `json:"error,omitempty"`
+	ErrorHint string           `json:"errorHint,omitempty"`
 	// Raw CLI telemetry (NDJSON from `codex exec --json` or `agy --output-format stream-json`).
 	TelemetryProvider string `json:"telemetryProvider,omitempty"`
 	TelemetryRaw      string `json:"telemetryRaw,omitempty"`

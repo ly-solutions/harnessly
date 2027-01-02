@@ -1,19 +1,20 @@
 // The blocks a conversation's context travels in (internal/handoff on the runtime). A handoff's first message is a
-// <handoff> block: the excerpt or the note of the chat it came from, with what the agent is to do with it; a fork's
-// result goes back as a <fork-result> block. Neither is the person's words: the feed draws them as a card that says
-// where they come from, and the instructions to the agent are not shown.
+// <handoff> block: the excerpt or the note of the chat it came from, or where the agent reads the whole of it, with what
+// the agent is to do with it; the agent that takes over a chat in place gets one too (kind="switch"). A fork's result
+// goes back as a <fork-result> block. None is the person's words: the feed draws them as a card that says where they
+// come from, and the instructions to the agent are not shown.
 import { createContext } from 'react';
 import type { HandoffDraftRequest, Provider } from '@/next/protocol/v2';
 
-export const BLOCK_KIND = { handoff: 'handoff', fork: 'fork', result: 'result' } as const;
+export const BLOCK_KIND = { handoff: 'handoff', fork: 'fork', result: 'result', switch: 'switch' } as const;
 export type TBlockKind = (typeof BLOCK_KIND)[keyof typeof BLOCK_KIND];
 
-export const BLOCK_MODE = { excerpt: 'excerpt', note: 'note', history: 'history' } as const;
+export const BLOCK_MODE = { excerpt: 'excerpt', note: 'note', history: 'history', link: 'link' } as const;
 export type TBlockMode = (typeof BLOCK_MODE)[keyof typeof BLOCK_MODE];
 
 export interface IContextBlock {
   kind: TBlockKind;
-  /** The chat it came from (a handoff, a fork) or the fork that sends it (a result). */
+  /** The chat it came from (a handoff, a fork), the fork that sends it (a result), or this same chat (a switch). */
   fromId: string;
   title: string;
   agent: Provider | null;
@@ -39,12 +40,14 @@ const attrs = (raw: string): Record<string, string> => {
 const agentOf = (value: string | undefined): IContextBlock['agent'] =>
   value === 'claude' || value === 'codex' || value === 'antigravity' ? value : null;
 
+const MODES: readonly string[] = Object.values(BLOCK_MODE);
 const modeOf = (value: string | undefined): TBlockMode | null =>
-  value === BLOCK_MODE.excerpt || value === BLOCK_MODE.note || value === BLOCK_MODE.history ? value : null;
+  value !== undefined && MODES.includes(value) ? (value as TBlockMode) : null;
 
 const kindOf = (tag: string, a: Record<string, string>): TBlockKind => {
   if (tag === 'fork-result') return BLOCK_KIND.result;
-  return a.kind === 'fork' ? BLOCK_KIND.fork : BLOCK_KIND.handoff;
+  if (a.kind === BLOCK_KIND.switch) return BLOCK_KIND.switch;
+  return a.kind === BLOCK_KIND.fork ? BLOCK_KIND.fork : BLOCK_KIND.handoff;
 };
 
 /** The context block this message is, or null for the person's own words. */
@@ -72,6 +75,9 @@ export const parseContextBlock = (input: string): IContextBlock | null => {
     text,
   };
 };
+
+/** The message that hands a chat to its next agent is the runtime's own: it is no row of the person's queue. */
+export const isTakeover = (clientId: string): boolean => clientId.startsWith('takeover-');
 
 /** The chats a card or a divider links to: open one here when it is on this machine. */
 export interface IChatLinks {

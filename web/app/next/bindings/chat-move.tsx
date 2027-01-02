@@ -1,75 +1,159 @@
-// «Продолжить на другой ВМ» of a chat on the page: the sheet that asks the gateway where the chat can go and
-// moves it, and what a chat that already went on elsewhere shows instead of its field. The new chat opens when it is
-// there; any failure leaves this chat as it was. A chat of another machine than the picked one needs no move to be
-// written to: the page talks to every machine of the person, and the chat's field goes to its own machine.
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+// «Перенести чат» of a chat on the page: the dialog that asks the hub where the chat can go and moves it, the
+// line over the field of a move that waits for the agent, and what a chat that already went on elsewhere shows instead
+// of its field. The new chat opens when it is there; any failure leaves this chat as it was. A chat of another machine
+// than the picked one needs no move to be written to: the page talks to every machine of the person, and the chat's
+// field goes to its own machine.
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   fetchMoveStatus,
   fetchMoveTargets,
-  postMove,
   readSleepMove,
   setSleepMove,
+  type IMoveAgent,
   type IMoved,
 } from '@/next/features/chat-move/api';
-import MoveSheet, { type IMoveChoice } from '@/next/features/chat-move/move-sheet';
+import MoveSheet, { type IMoveChoice, type IMoveFacts } from '@/next/features/chat-move/move-sheet';
+import type { ICurrentModel } from '@/next/features/chat-move/plan';
+import {
+  arrive,
+  atWork,
+  carryChat,
+  carryLater,
+  dropCarry,
+  movedStore,
+  WAIT,
+  waitingStore,
+  type ICarry,
+} from '@/next/bindings/chat-move-carry';
+import { settled } from '@/next/bindings/outcome';
+import { useMachineLimits } from '@/next/bindings/use-limits';
+import { interrupt } from '@/next/commands';
+import { useKey } from '@/next/core/store';
+import { modelName, pickerAgents, chatAgent } from '@/next/features/composer/agents';
+import { useProviderMedia } from '@/next/features/composer/provider-media';
+import { leftOf, limitsOfOwner, limitsOwnerOf, modelLimits, windowsOf } from '@/next/features/limits/model';
+import { useNow } from '@/next/features/limits/use-now';
 import { goTo, ROUTE } from '@/next/routes/routes';
-import { refreshCentral } from '@/next/stores/central';
-import { conversationsStore } from '@/next/stores/conversations';
+import { useConversationOn } from '@/next/stores/conversations';
+import { machinesStore, useMachine } from '@/next/stores/machines';
 import { useMoveEnabled, useMoveVmRequest } from '@/next/stores/chat-move';
-import type { MachineId } from '@/next/protocol/v2';
+import type { Conversation, ConvId, MachineAgent, MachineId } from '@/next/protocol/v2';
+import { toast } from '@/next/ui/toast';
+import { t } from '@/next/i18n';
+
+/** A move that waits, as the line over the field says it. */
+export interface IMoveLine {
+  text: string;
+  /** Opens the dialog again after a failure. */
+  again: (() => void) | null;
+  /** Calls it off, or takes the failure away; null while the chat is on its way. */
+  drop: (() => void) | null;
+}
 
 export interface IChatMove {
   /** Where this chat went on, when it did: its field gives way to a note. */
   moved: IMoved | null;
   /** Opens the chat it went on in. */
   openMoved: () => void;
+  line: IMoveLine | null;
   sheet: ReactNode;
 }
 
-const SEEN_WAIT_MS = 10_000;
-const SEEN_STEP_MS = 150;
+const NO_AGENTS: readonly MachineAgent[] = [];
+/** What the dialog reads of the chat's record. */
+const moveView = (c: Conversation) => [c.provider, c.model?.id, c.model?.profile, atWork(c.state.k)];
 
-/** The new chat arrives on its own machine's channel; the page opens it once it has come (or after a while, anyway). */
-const waitForChat = async (id: string): Promise<void> => {
-  for (
-    let waited = 0;
-    waited < SEEN_WAIT_MS && conversationsStore.get(id as never) === undefined;
-    waited += SEEN_STEP_MS
-  ) {
-    await new Promise((resolve) => setTimeout(resolve, SEEN_STEP_MS));
-  }
-};
+const hostOf = (machineId: string): string | null => machinesStore.get(machineId)?.machine.host || null;
 
-export function useChatMove(machine: MachineId, conv: string): IChatMove {
-  const enabled = useMoveEnabled(machine);
-  const [open, setOpen] = useState(false);
-  const [prefer, setPrefer] = useState<string | null>(null);
-  const [moved, setMoved] = useState<{ conv: string; moved: IMoved | null } | null>(null);
+interface ISheetOfProps {
+  machine: MachineId;
+  conv: string;
+  open: boolean;
+  onClose: () => void;
+}
 
-  // Where the chat went, asked once the switch is known to be on for its machine (a machine without it has no moves).
+const SheetOf = ({ machine, conv, open, onClose }: ISheetOfProps) => {
+  const record = useConversationOn(conv as ConvId, moveView);
+  const view = useMachine(machine);
+  const [target, setTarget] = useState<string | null>(null);
+  const picked = open ? target : null;
+  const there = useMachine(picked);
+  const media = useProviderMedia(picked);
+  const limits = useMachineLimits(picked);
+  const now = Math.floor(useNow() / 1000);
+  const shown = useRef(open);
   useEffect(() => {
-    if (!enabled) return;
-    let alive = true;
-    void fetchMoveStatus(machine, conv).then((status) => {
-      if (alive) setMoved({ conv, moved: status.moved });
-    });
-    return () => {
-      alive = false;
-    };
-  }, [enabled, machine, conv]);
+    shown.current = open;
+  }, [open]);
 
-  useMoveVmRequest(conv, () => {
-    setPrefer(null);
-    setOpen(true);
-  });
+  const provider = record?.provider;
+  const profile = record?.model?.profile ?? null;
+  const id = record?.model?.id ?? null;
+  const here = view?.machine.agents ?? NO_AGENTS;
+  const current = useMemo<ICurrentModel | null>(
+    () =>
+      provider
+        ? { provider, profile, id, label: modelName(chatAgent(here, provider, profile ?? undefined), id) }
+        : null,
+    [provider, profile, id, here],
+  );
+
+  const agents = there?.machine.agents ?? NO_AGENTS;
+  const facts = useMemo<IMoveFacts>(
+    () => ({
+      agents: pickerAgents(agents),
+      media,
+      left: (agent: IMoveAgent, model: string) => {
+        const owner = limitsOwnerOf({ provider: agent.provider, profile: agent.profile || null });
+        if (!limits || !owner) return null;
+        const windows = windowsOf(modelLimits(limitsOfOwner(limits, owner), owner.provider, model), now);
+        return windows.length > 0 ? Math.min(...windows.map((w) => leftOf(w.window))) : null;
+      },
+    }),
+    [agents, media, limits, now],
+  );
 
   const load = useCallback(async () => {
     const targets = await fetchMoveTargets(machine, conv);
-    if (targets.source.sleepMove) {
-      targets.source.sleepTarget = await readSleepMove(machine, conv).catch(() => '');
-    }
-    return targets;
+    if (!targets.source.sleepMove) return targets;
+    const sleepTarget = await readSleepMove(machine, conv).catch(() => '');
+    return { ...targets, source: { ...targets.source, sleepTarget } };
   }, [machine, conv]);
+  const carryOf = useCallback(
+    (choice: IMoveChoice): ICarry => ({
+      opId: choice.opId,
+      machine,
+      conv,
+      target: choice.target.machineId,
+      called: choice.called,
+      provider: choice.agent.provider,
+      profile: choice.agent.profile,
+      model: choice.model.id,
+      files: choice.withoutFiles ? 'none' : 'all',
+    }),
+    [machine, conv],
+  );
+  const onMove = useCallback(
+    async (choice: IMoveChoice) => {
+      // The chat goes now: what waited for its agent is this same wish.
+      dropCarry(conv);
+      try {
+        const moved = await carryChat(carryOf(choice), choice.target, choice.withChanges === true);
+        void arrive(conv, moved, choice.called);
+      } catch (failure) {
+        // The dialog was closed meanwhile: nobody would read the reason there.
+        if (!shown.current)
+          toast(t('next.moveVm.waitFailed', { machine: choice.called }), {
+            tone: 'error',
+            description: failure instanceof Error ? failure.message : undefined,
+          });
+        throw failure;
+      }
+    },
+    [conv, carryOf],
+  );
+  const onWait = useCallback((choice: IMoveChoice) => carryLater(carryOf(choice)), [carryOf]);
+  const onStop = useCallback(() => settled(interrupt(machine, conv as ConvId)), [machine, conv]);
   const onSleep = useCallback(
     (choice: IMoveChoice | null) =>
       setSleepMove(
@@ -86,58 +170,72 @@ export function useChatMove(machine: MachineId, conv: string): IChatMove {
       ),
     [machine, conv],
   );
-  const onMove = useCallback(
-    async (choice: IMoveChoice) => {
-      const result = await postMove({
-        opId: choice.opId,
-        machineId: machine,
-        convId: conv,
-        targetMachineId: choice.target.machineId,
-        provider: choice.agent.provider,
-        ...(choice.agent.profile ? { profile: choice.agent.profile } : {}),
-        model: { id: choice.model.id },
-        withoutFiles: choice.withoutFiles,
-        ...(choice.withChanges ? { withChanges: true } : {}),
-        ...(choice.target.nativeCodex &&
-        !choice.withoutFiles &&
-        choice.agent.provider === 'codex' &&
-        !choice.agent.profile
-          ? { nativeCodex: true }
-          : {}),
-      });
-      setMoved({
-        conv,
-        moved: {
-          toMachine: result.targetMachineId,
-          toName: result.targetName,
-          toConv: result.convId,
-          at: Date.now(),
-        },
-      });
-      // The one list puts the new chat in this one's place.
-      void refreshCentral();
-      await waitForChat(result.convId);
-      goTo({ kind: ROUTE.chat, id: result.convId });
-    },
-    [machine, conv],
-  );
 
-  const current = moved?.conv === conv ? moved.moved : null;
+  return (
+    <MoveSheet
+      open={open}
+      onClose={onClose}
+      load={load}
+      onMove={onMove}
+      onWait={onWait}
+      onStop={onStop}
+      onSleep={onSleep}
+      current={current}
+      here={view?.machine.name}
+      hostOf={hostOf}
+      working={atWork(record?.state.k)}
+      facts={facts}
+      onTarget={setTarget}
+    />
+  );
+};
+
+export function useChatMove(machine: MachineId, conv: string): IChatMove {
+  const enabled = useMoveEnabled(machine);
+  const [open, setOpen] = useState(false);
+  const moved = useKey(movedStore, conv) ?? null;
+  const waiting = useKey(waitingStore, conv);
+
+  // Where the chat went, asked once the switch is known to be on for its machine (a machine without it has no moves).
+  useEffect(() => {
+    if (!enabled) return;
+    let alive = true;
+    void fetchMoveStatus(machine, conv).then((status) => {
+      if (alive) movedStore.set(conv, status.moved);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [enabled, machine, conv]);
+
+  const show = useCallback(() => setOpen(true), []);
+  useMoveVmRequest(conv, show);
+
+  const line = useMemo<IMoveLine | null>(() => {
+    if (!waiting) return null;
+    const drop = () => dropCarry(conv);
+    if (waiting.state === WAIT.moving)
+      return { text: t('next.moveVm.movingLine', { machine: waiting.called }), again: null, drop: null };
+    if (waiting.state === WAIT.failed)
+      return {
+        text: `${t('next.moveVm.waitFailed', { machine: waiting.called })}. ${waiting.reason ?? ''}`.trim(),
+        again: () => {
+          drop();
+          setOpen(true);
+        },
+        drop,
+      };
+    return { text: t('next.moveVm.waitLine', { machine: waiting.called }), again: null, drop };
+  }, [waiting, conv]);
+
   return {
-    moved: current,
+    moved,
     openMoved: () => {
-      if (current) goTo({ kind: ROUTE.chat, id: current.toConv });
+      if (moved) goTo({ kind: ROUTE.chat, id: moved.toConv });
     },
+    line,
     sheet: enabled ? (
-      <MoveSheet
-        key={prefer ?? ''}
-        open={open}
-        onClose={() => setOpen(false)}
-        load={load}
-        onMove={onMove}
-        onSleep={onSleep}
-        prefer={prefer}
-      />
+      <SheetOf machine={machine} conv={conv} open={open} onClose={() => setOpen(false)} />
     ) : null,
   };
 }

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -680,13 +681,17 @@ func appendNew(xs []string, vs ...string) []string {
 	return xs
 }
 
-// ChatsOf are, by design, the conversations whose transcripts worked on it (links, from Designs; transcriptOf maps a
-// conversation to its transcript), the latest activity first.
-func ChatsOf(links map[string][]string, transcriptOf map[string]string, lastActivity map[string]int64) map[string][]string {
+// ChatsOf are, by design, the conversations whose transcripts worked on it (links, from Designs; transcripts maps a
+// conversation to those of the agents it has had), the latest activity first.
+func ChatsOf(links, transcripts map[string][]string, lastActivity map[string]int64) map[string][]string {
 	out := map[string][]string{}
-	for conv, p := range transcriptOf {
-		for _, d := range links[p] {
-			out[d] = append(out[d], conv)
+	for conv, paths := range transcripts {
+		for _, p := range paths {
+			for _, d := range links[p] {
+				if !slices.Contains(out[d], conv) {
+					out[d] = append(out[d], conv)
+				}
+			}
 		}
 	}
 	for d := range out {

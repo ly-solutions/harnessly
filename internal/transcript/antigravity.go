@@ -232,23 +232,27 @@ func ReadAntigravityBefore(path string, before int64, max int, roots ...string) 
 			window *= 2
 			continue
 		}
-		cut := 0
-		if max > 0 && len(entries) > max {
-			cut = len(entries) - max
-			// Never split a native line: Before must be able to recover all older entries.
-			id := entries[cut].String("id")
-			prefix, _, _ := strings.Cut(id, "#")
-			for cut > 0 && strings.HasPrefix(entries[cut-1].String("id"), prefix+"#") {
-				cut--
-			}
-		}
-		entries = entries[cut:]
+		entries = entries[antigravityCut(entries, max):]
 		first := start
 		if len(entries) > 0 { // OffsetEntryID is decoded through the same helper used by feed readers.
 			first = antigravityEntryOffset(entries[0].String("id"), start)
 		}
 		return Chunk{Entries: entries, StartByteOffset: first, FileSize: end - partial, HasMore: first > 0}
 	}
+}
+
+// antigravityCut is where the last max entries begin.
+func antigravityCut(entries []*jsvalue.Object, max int) int {
+	if max <= 0 || len(entries) <= max {
+		return 0
+	}
+	cut := len(entries) - max
+	// Never split a native line: Before must be able to recover all older entries.
+	prefix, _, _ := strings.Cut(entries[cut].String("id"), "#")
+	for cut > 0 && strings.HasPrefix(entries[cut-1].String("id"), prefix+"#") {
+		cut--
+	}
+	return cut
 }
 
 func antigravityEntryOffset(id string, fallback int64) int64 {

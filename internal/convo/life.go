@@ -115,7 +115,7 @@ func (c *conv) ownAtRestart(was wire.AgentState, running bool) {
 // (restartDue) has resumed it already when there was one to send; this is the chat that gets none — the automatic
 // continuation is off, or the agent was waiting for the person — and whose agent is owed all the same.
 func (c *conv) startUpDue(now time.Time) {
-	if !c.startUp {
+	if !c.startUp || c.transferring() {
 		return
 	}
 	k := c.rec.State.K

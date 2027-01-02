@@ -96,7 +96,9 @@ const GONE_FROM_STACK = new Set<LocalMessageState['k']>(['accepted', 'in-turn', 
 export const waitsInQueue = (m: MessageView, agent: AgentStateKind | undefined): boolean => {
   const { state } = m;
   // The runtime's own «go on» is not the person's to move or take back: it stands in the feed as a quiet line.
-  if (m.auto) return false;
+  // The runtime reserves routine- for scheduled runs. Their app card lives in the feed,
+  // including during delivery or while a permission prompt blocks input.
+  if (m.auto || m.clientId.startsWith('routine-')) return false;
   if (GONE_FROM_STACK.has(state.k)) return false;
   if (m.held) return true;
   if (state.k === 'queued') {

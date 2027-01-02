@@ -88,11 +88,38 @@ func TestAnApprovalIsWaitedOutWithTheSameCall(t *testing.T) {
 		if text := resultText(out); !strings.Contains(text, c.want) {
 			t.Fatalf("%s: %s", c.name, text)
 		}
+		if text := resultText(out); c.name == "no answer" && (!strings.Contains(text, "Do not repeat") || strings.Contains(text, "task_ask")) {
+			t.Fatalf("unsafe timeout advice: %s", text)
+		}
 		if len(asked) != 1 || asked[0] != "Mail · «Send» (send)" {
 			t.Fatalf("%s: the journal heard %v", c.name, asked)
 		}
 		if a.ids[0] != "" || a.ids[1] != "r-1" || args.Has("approval_id") {
 			t.Fatalf("%s: approval ids %q, the model's arguments %v", c.name, a.ids, args)
 		}
+	}
+}
+
+func TestApprovalReplacementDoesNotInviteAnotherAction(t *testing.T) {
+	var ids []string
+	m := New(Config{ApprovalWait: time.Second, ApprovalPoll: time.Millisecond,
+		CallDevice: func(_ context.Context, _, _, _ string, args *jsvalue.Object) *jsvalue.Object {
+			ids = append(ids, args.String("approval_id"))
+			id := "first"
+			if len(ids) > 1 {
+				id = "replacement"
+			}
+			return jsvalue.NewObject("structuredContent", jsvalue.NewObject("code", hubproto.DeviceNeedsPermission, "permissionRequest",
+				jsvalue.NewObject("requestId", id, "kind", "computer_action")))
+		},
+	})
+	defer m.Close()
+	asked := 0
+	out := m.callApproved(t.Context(), "dv", "c", "computer_act", jsvalue.NewObject(), func(string) { asked++ })
+	if len(ids) != 2 || ids[0] != "" || ids[1] != "first" || asked != 1 {
+		t.Fatalf("approval replayed: %q, asks %d", ids, asked)
+	}
+	if msg := resultText(out); !strings.Contains(msg, "Do not repeat") || strings.Contains(msg, "task_ask") {
+		t.Fatalf("unsafe retry advice: %s", msg)
 	}
 }

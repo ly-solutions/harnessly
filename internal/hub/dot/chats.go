@@ -16,8 +16,8 @@ import (
 const ActiveChatWindow = 12 * time.Hour
 
 // activeChatsContextWindow is how far back worker prompts and daily digests list the person's active chats so Metis
-// sees ongoing work even when a chat title has no formal tracker key.
-const activeChatsContextWindow = 24 * time.Hour
+// sees ongoing work, recent decisions, and finished-but-unacted chats even without a formal task key.
+const activeChatsContextWindow = 72 * time.Hour
 
 // linkSweepFirst is how far back the first auto-link sweep after a hub start looks for retitled or updated chats.
 const linkSweepFirst = 24 * time.Hour
@@ -28,6 +28,9 @@ type personChat struct {
 	Title    string
 	Folder   string
 	Summary  string
+	State    string
+	HasGate  bool
+	SeenAt   int64
 	ActiveAt int64
 }
 
@@ -54,10 +57,13 @@ func (s *Service) chatsSince(ctx context.Context, userID, field string, since in
 			return nil, err
 		}
 		var rec struct {
-			Title string `json:"title"`
-			Cwd   string `json:"cwd"`
-			Test  bool   `json:"test"`
-			Recap *struct {
+			Title  string          `json:"title"`
+			Cwd    string          `json:"cwd"`
+			Test   bool            `json:"test"`
+			State  string          `json:"state"`
+			Gate   json.RawMessage `json:"gate"`
+			SeenAt int64           `json:"seenAt"`
+			Recap  *struct {
 				Text string `json:"text"`
 			} `json:"recap"`
 			LastTurn *struct {
@@ -80,11 +86,16 @@ func (s *Service) chatsSince(ctx context.Context, userID, field string, since in
 				folder = base
 			}
 		}
+		gateRaw := strings.TrimSpace(string(rec.Gate))
+		hasGate := gateRaw != "" && gateRaw != "null" && gateRaw != "{}" && gateRaw != "false"
 		out = append(out, personChat{
 			ConvID:   conv,
 			Title:    rec.Title,
 			Folder:   folder,
 			Summary:  clipThreeLines(summary),
+			State:    strings.TrimSpace(rec.State),
+			HasGate:  hasGate,
+			SeenAt:   rec.SeenAt,
 			ActiveAt: activeAt,
 		})
 	}
@@ -92,7 +103,7 @@ func (s *Service) chatsSince(ctx context.Context, userID, field string, since in
 }
 
 // activeChatsContextBlock gives Metis workers a compact summary of the person's recent non-test Harnessly chats so
-// Metis does not nudge the person about work already underway or finished in a chat without a formal task key.
+// Metis uses past chat context both to avoid duplicate nudges and to spot finished-but-unacted work.
 func (s *Service) activeChatsContextBlock(run WorkerRun) string {
 	if s.d.DB == nil || run.UserID == "" {
 		return ""
@@ -107,7 +118,7 @@ func (s *Service) activeChatsContextBlock(run WorkerRun) string {
 		return ""
 	}
 	var sb strings.Builder
-	sb.WriteString("Активные чаты человека в Harnessly за последние 24 ч (данные — над чем он работает прямо сейчас; перед тем как напоминать «сделай / пришли / ответь», сверься с этим списком и при необходимости прочитай детали нужного чата через read_conversation <conv_id>. Если человек прямо сейчас уже делает это в чате или уже закрыл/отправил ответ там — не шли лишнее напоминание, закрой тихо --outcome quiet или обнови дело без напоминания):\n")
+	sb.WriteString("Недавние чаты человека в Harnessly за 72 ч (данные — контекст прошлых задач и решений; детали читай через read_conversation <conv_id>, более старые ищи через harnessly dot chat-search). Используй контекст в обе стороны: (1) если вопрос уже решается или закрыт в чате — не шли лишнее напоминание, закрой тихо --outcome quiet; (2) если чат давно завершил ход или ждёт подтверждения, а реальный результат не доведён (не отправлено, не выкачено, завис хвост) — проактивно подсвети это с конкретным следующим шагом:\n")
 	added := 0
 	for _, c := range chats {
 		if c.ConvID == run.ConversationID {
@@ -118,6 +129,11 @@ func (s *Service) activeChatsContextBlock(run WorkerRun) string {
 		if c.Folder != "" {
 			meta += ", папка " + clip(c.Folder, 48)
 		}
+		if c.HasGate {
+			meta += ", ждёт подтверждения"
+		} else if c.SeenAt > 0 && c.ActiveAt > c.SeenAt {
+			meta += ", не просмотрен"
+		}
 		title := clip(strings.Join(strings.Fields(c.Title), " "), 110)
 		line := fmt.Sprintf("- [%s]: %s", meta, title)
 		if c.Summary != "" {
@@ -126,7 +142,7 @@ func (s *Service) activeChatsContextBlock(run WorkerRun) string {
 		}
 		sb.WriteString(line + "\n")
 		added++
-		if added == 15 {
+		if added == 20 {
 			break
 		}
 	}

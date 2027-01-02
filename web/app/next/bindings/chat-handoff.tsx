@@ -4,6 +4,7 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
 import { forkConversation, handoffConversation, loadHandoffDraft, mergeConversation } from '@/next/commands';
 import { pageText, settled } from '@/next/bindings/outcome';
+import { outOfLimit, useSeatSwitch } from '@/next/bindings/seat-switch';
 import {
   agentKey,
   modelName,
@@ -19,8 +20,9 @@ import { draftRequestOf, type IChatLinks } from '@/next/features/chat/handoff';
 import ContinueSheet from '@/next/features/chat/continue-sheet';
 import HandoffSheet, {
   SHEET_MODE,
+  type IHandoffHere,
   type TDraftOutcome,
-  type TSheetMode,
+  type TDraftMode,
 } from '@/next/features/chat/handoff-sheet';
 import type { OriginItem } from '@/next/features/chat/types';
 import type {
@@ -39,7 +41,11 @@ import { UI_REQUEST, useContinueRequest, useUiRequest } from '@/next/stores/ui-r
 import { t } from '@/next/i18n';
 import { toast } from '@/next/ui/toast';
 
-const HANDOFF_MODES = [SHEET_MODE.excerpt, SHEET_MODE.note, SHEET_MODE.history] as const;
+const HANDOFF_MODES = [SHEET_MODE.excerpt, SHEET_MODE.note, SHEET_MODE.history, SHEET_MODE.link] as const;
+/** Of an agent out of its limit: it writes no note, and the new one reads the chat itself. */
+const SPENT_MODES = [SHEET_MODE.link, SHEET_MODE.history, SHEET_MODE.excerpt] as const;
+const HERE_MODES = [SHEET_MODE.history, SHEET_MODE.link] as const;
+const HERE_SPENT_MODES = [SHEET_MODE.link, SHEET_MODE.history] as const;
 const MERGE_MODES = [SHEET_MODE.result] as const;
 
 interface ITarget {
@@ -100,6 +106,12 @@ export function useChatHandoff(
   const view = useMachine(machine);
   const agents = view?.machine.agents;
   const [target, setTarget] = useState<ITarget | null>(null);
+  // Apart from the target: the sheet folds away with what it was opened for.
+  const [asking, setAsking] = useState(false);
+  const askFor = useCallback((agent: IPickerAgent, model: AgentModel) => {
+    setTarget({ agent, model });
+    setAsking(true);
+  }, []);
   const [merging, setMerging] = useState(false);
   const [choosing, setChoosing] = useState(false);
 
@@ -137,7 +149,10 @@ export function useChatHandoff(
     [],
   );
 
-  const canFork = record?.provider !== 'antigravity' && hasFeature(machine, 'fork');
+  // Antigravity has no fork of its own: a runtime that moves its chats branches one off by an excerpt.
+  const canFork =
+    hasFeature(machine, 'fork') &&
+    (record?.provider !== 'antigravity' || hasFeature(machine, 'model-transfer'));
   const onForkTurn = useCallback(
     async (turnId: string) => {
       try {
@@ -153,11 +168,29 @@ export function useChatHandoff(
   );
 
   const canHandoff = hasFeature(machine, 'handoff') && record !== undefined;
-  // A chat's profile never changes: another group of the picker is a handoff, even on the same CLI.
+  const seat = useSeatSwitch(machine, conv, record);
+  const spent = outOfLimit(record);
+  // Another group of the picker is another agent, even on the same CLI: it takes this chat over or goes on in a new one.
   const own = record ? agentKey({ provider: record.provider, profile: record.model?.profile }) : null;
   const others = useMemo(
     () => pickerAgents(agents ?? []).filter((a) => a.available && agentKey(a) !== own),
     [agents, own],
+  );
+  /** The model as a chat would start on it: the depth the chat has, or the nearest one the model knows. */
+  const choiceOf = useCallback(
+    (agent: IPickerAgent, model: AgentModel) =>
+      withModel(
+        {
+          provider: agent.provider,
+          model: model.id,
+          effort: (record?.pendingModel ?? record?.model)?.effort ?? null,
+          ultracode: false,
+          ...modesOf(readLastChoice() ?? {}, model),
+        },
+        agent,
+        model,
+      ),
+    [record?.model, record?.pendingModel],
   );
   const transfer = useCallback(
     (
@@ -167,18 +200,7 @@ export function useChatHandoff(
       request = beginChoice(),
     ) => {
       if (request.generation !== readGeneration()) return;
-      const current = record?.pendingModel ?? record?.model;
-      const choice = withModel(
-        {
-          provider: agent.provider,
-          model: model.id,
-          effort: current?.effort ?? null,
-          ultracode: false,
-          ...modesOf(readLastChoice() ?? {}, model),
-        },
-        agent,
-        model,
-      );
+      const choice = choiceOf(agent, model);
       const to = {
         provider: agent.provider,
         profile: agent.profile ?? undefined,
@@ -189,7 +211,7 @@ export function useChatHandoff(
         open(id);
       });
     },
-    [machine, conv, open, record?.model, record?.pendingModel],
+    [machine, conv, open, choiceOf],
   );
   const onQuickHandoff = useCallback(
     async (agent: IPickerAgent, model: AgentModel, mode: 'note' | 'history' | 'link') => {
@@ -228,11 +250,11 @@ export function useChatHandoff(
       canHandoff && others.length > 0
         ? {
             agents: others,
-            onPick: (agent: IPickerAgent, model: AgentModel) => setTarget({ agent, model }),
+            onPick: askFor,
             onQuickHandoff,
           }
         : null,
-    [canHandoff, others, onQuickHandoff],
+    [canHandoff, others, askFor, onQuickHandoff],
   );
 
   // «Продолжить в другой модели» of the menus: the list of models first, then the sheet of the handoff.
@@ -247,6 +269,24 @@ export function useChatHandoff(
   });
 
   const from = record ? label(record.provider, record.model) : null;
+  const takesOver = (agent: IPickerAgent): boolean =>
+    seat !== null && !seat.disabled && seat.agents.some((a) => agentKey(a) === agentKey(agent));
+  const here: IHandoffHere | null =
+    target && seat && takesOver(target.agent)
+      ? {
+          lead: t('next.picker.applyPrivacy', {
+            account: [
+              target.agent.provider,
+              target.agent.name,
+              target.agent.profile ?? t('next.picker.mainAccount'),
+            ].join(' · '),
+          }),
+          // A runtime that cannot be told how gives the whole history.
+          modes: seat.carries ? (spent ? HERE_SPENT_MODES : HERE_MODES) : [SHEET_MODE.history],
+          onSend: (mode) =>
+            seat.apply(target.agent, target.model.id, choiceOf(target.agent, target.model).effort, mode),
+        }
+      : null;
   const sheets = (
     <>
       {canHandoff && handoff && (
@@ -254,9 +294,10 @@ export function useChatHandoff(
           open={choosing}
           onClose={() => setChoosing(false)}
           agents={handoff.agents}
+          here={handoff.agents.some(takesOver)}
           onPick={(agent, model) => {
             setChoosing(false);
-            setTarget({ agent, model });
+            askFor(agent, model);
           }}
           onConnect={() => {
             setChoosing(false);
@@ -266,15 +307,16 @@ export function useChatHandoff(
       )}
       {canHandoff && (
         <HandoffSheet
-          open={target !== null}
-          onClose={() => setTarget(null)}
+          open={asking && target !== null}
+          onClose={() => setAsking(false)}
           title={t('next.handoff.title', {
             model: target ? `${target.agent.short} · ${target.model.label}` : '',
           })}
           lead={t('next.handoff.lead', { from: from ?? t('next.handoff.thisChat') })}
-          modes={HANDOFF_MODES}
+          modes={spent ? SPENT_MODES : HANDOFF_MODES}
+          here={here}
           sendLabel={t('next.handoff.send')}
-          onDraft={(mode: TSheetMode) =>
+          onDraft={(mode: TDraftMode) =>
             draftOf(machine, conv, target ? draftRequestOf(mode, target.agent, target.model.id) : { mode })
           }
           onSend={async (mode, text, artifactId) => {
@@ -283,6 +325,8 @@ export function useChatHandoff(
             if (mode === SHEET_MODE.history) {
               if (!artifactId) return;
               context = { mode, artifactId };
+            } else if (mode === SHEET_MODE.link) {
+              context = { mode };
             } else {
               context = { mode, text };
             }

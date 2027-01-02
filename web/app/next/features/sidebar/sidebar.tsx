@@ -1,4 +1,6 @@
 import { RailPeekContext } from '@/next/features/shell/use-rail-peek';
+import { nativeShellNow } from '@/next/lib/native/native';
+import ControlButton from '@/next/features/sidebar/control-button';
 import { Menu } from '@base-ui/react/menu';
 import { openLookEditor } from '@/next/features/looks/store';
 import {
@@ -257,6 +259,8 @@ export interface ISidebarProps {
   hubHref?: string | null;
   /** What stands at the top in place of the name and its switcher (Harnessly Desktop: the servers and machines). */
   brandSlot?: ReactNode;
+  /** Shared desktop sidebar supplies this directly. A per-server sidebar follows the shell itself. */
+  desktopHandsFree?: boolean | null;
   /** null while the list loads (a skeleton after 150 ms); [] is an empty list. */
   chats: readonly ISidebarChat[] | null;
   projects: readonly ISidebarProject[] | null;
@@ -832,6 +836,7 @@ const Sidebar = ({
   brand,
   hubHref = null,
   brandSlot = null,
+  desktopHandsFree,
   chats: chatsIn,
   projects,
   favorites = NO_FAVORITES,
@@ -1949,6 +1954,7 @@ const Sidebar = ({
 
       <div className="hx-user hx-enter" data-enter="up" data-eb="820" data-health={machine?.health}>
         <ProfileButton person={person} items={profile} current={view === SIDEBAR_VIEW.settings} />
+        {nativeShellNow()?.has('desktop.control') && <ControlButton shared={desktopHandsFree} />}
         <button
           type="button"
           className="hx-btn hx-tipped hx-user__bell"

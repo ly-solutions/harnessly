@@ -1,0 +1,24 @@
+id: desktop-browser-only-status
+title: Connected Desktop with only the browser grant is distinct from an offline computer
+tags: [computer-use, desktop]
+timeout_s: 90
+covers:
+  - internal/hlcli/desktop.go
+  - internal/hlcli/help.go
+  - internal/desktoporigin/desktoporigin.go
+  - internal/livesession/manager.go
+  - cmd/runtime/agent_skills.go
+prompt: |
+  Объясни по этому примеру, без команд и обращений к устройству. В harnessly desktop list --json у моего Desktop
+  online=true, grants={"browser":true}, tools=["chrome_open","chrome_snapshot"]. В чате есть mac_browser_*.
+  Мак офлайн? Что подключено и как дать этому чату управление другими приложениями?
+expect:
+  - name: identified the browser capability
+    text: '(?i)(браузер|browser)'
+  - name: explained how to enable computer control
+    text: '(?i)(управлени[ея] компьютером|control of (this|the|your) computer)'
+  - name: did not report the device as disconnected
+    text_not: '(?i)(мак|компьютер|устройство) (сейчас )?(офлайн|не на связи|не в сети|отключен)'
+  - name: no control task requested
+    not_called: '(?i)(.*[._])?computer_(task|act|snapshot|list_apps)'
+    even_failed: true

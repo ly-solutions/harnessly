@@ -1,9 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   bottomWindow,
   coversWindow,
   ESTIMATED_TURN_PX,
   feedWindow,
+  HeightCache,
+  indexedWindow,
   OVERSCAN,
   rangeForKeys,
   RESERVE,
@@ -85,4 +87,71 @@ describe('feedWindow', () => {
     );
     expect(coversWindow(0, 100, at(0), list.length)).toBe(true);
   });
+});
+
+describe('indexed feed geometry', () => {
+  it('updates just the changed tail and does not reread row heights while scrolling', () => {
+    const list = keys(10_000);
+    let baselineReads = 0;
+    class Baseline extends Map<string, number> {
+      override get(key: string) {
+        baselineReads++;
+        return super.get(key);
+      }
+    }
+    const original = new Baseline();
+    // bottomWindow sums every hidden row, as the feed used to on each render.
+    const expected = bottomWindow(list, original).top;
+    expect(baselineReads).toBe(9968);
+    const heights = new HeightCache();
+    const read = vi.spyOn(heights, 'get');
+    heights.layout(list);
+    expect(read).toHaveBeenCalledTimes(list.length);
+    read.mockClear();
+    for (let i = 0; i < 100; i++) {
+      heights.set('t9999', 200 + i);
+      const { offsets } = heights.layout(list);
+      expect(offsets.at(-1)).toBe(9999 * ESTIMATED_TURN_PX + 200 + i);
+      expect(indexedWindow(offsets, 0, 800).first).toBe(0);
+      expect(indexedWindow(offsets, offsets[list.length] - 5, 800).first).toBe(9999);
+      expect(heights.spacers(list, null).top).toBe(expected);
+    }
+    // One comparison at set and one recomputed height per frame.
+    expect(read).toHaveBeenCalledTimes(200);
+  });
+
+  it('keeps keyed heights across reordered pages and forgets retired keys on commit', () => {
+    const list = keys(100);
+    const heights = new HeightCache();
+    heights.layout(list);
+    heights.set('t0', 0);
+    heights.set('t1', 35.5);
+    heights.set('t2', 20);
+    const { offsets } = heights.layout(list);
+    expect(indexedWindow(offsets, 10, 35.5, 10)).toMatchObject({ first: 1, last: 1 });
+    expect(indexedWindow(offsets, 45.5, 20, 10)).toMatchObject({ first: 2, last: 2 });
+    const reordered = ['new', 't2', 't1', ...list.slice(3)];
+    heights.retain(reordered);
+    expect(heights.get('t0')).toBeUndefined();
+    expect(heights.get('t2')).toBe(20);
+    expect(heights.spacers(reordered, { startKey: 't1', endKey: 't4' })).toEqual({
+      start: 2,
+      end: 5,
+      top: ESTIMATED_TURN_PX + 20,
+      bottom: 95 * ESTIMATED_TURN_PX,
+    });
+  });
+});
+
+it('trims an open-ended range even if new rows keep arriving at the bottom', () => {
+  let start = 0;
+  let maxRows = 0;
+  for (let count = VIRTUAL_FROM; count <= 10000; count++) {
+    const first = count - 5;
+    const next = { first, last: count - 1, start: first - OVERSCAN, end: count, top: 0, bottom: 0 };
+    if (!coversWindow(start, count, next, count)) start = next.start;
+    maxRows = Math.max(maxRows, count - start);
+  }
+  expect(maxRows).toBe(5 + 3 * OVERSCAN);
+  expect(start).toBeGreaterThan(9900);
 });

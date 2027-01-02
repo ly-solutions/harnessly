@@ -25,6 +25,7 @@ var actions = map[string]func(ctx context.Context, in connectors.Instance, args 
 	"forward":   actForward,
 	"react":     actReact,
 	"pin":       actPin,
+	"pin-chat":  actPinChat,
 	"unpin":     actUnpin,
 	"read":      actRead,
 	"vote":      actVote,

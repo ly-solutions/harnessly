@@ -346,7 +346,7 @@ func (m Machine) askClaude(ctx context.Context, model string, think bool, system
 	if think {
 		thinking = "4000"
 	}
-	cmd.Env = append(slices.Clone(envOr(m.ClaudeEnv)), "MAX_THINKING_TOKENS="+thinking)
+	cmd.Env = append(slices.Clone(envOr(m.ClaudeEnv)), "MAX_THINKING_TOKENS="+thinking, "CLAUDE_CODE_TMPDIR="+dir)
 	var errOut bytes.Buffer
 	cmd.Stderr = &errOut
 	out, err := cmd.Output()

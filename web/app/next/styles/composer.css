@@ -907,6 +907,35 @@ button.hx-composer__next {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* A change of agent says what it waits for: the whole sentence shows, and the buttons go under it in a narrow chat. */
+.hx-dockstat__line:has(.hx-dockstat__acts) {
+  flex-wrap: wrap;
+}
+.hx-dockstat__line:has(.hx-dockstat__acts) > span:not(.hx-dockstat__acts) {
+  flex: 1 1 200px;
+  white-space: normal;
+}
+.hx-dockstat__line > .hx-dockstat__acts {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  margin-left: auto;
+  overflow: visible;
+}
+.hx-dockstat__act {
+  padding: 1px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--hx-fg-1);
+  font: inherit;
+  font-weight: var(--hx-weight-medium);
+  cursor: pointer;
+  transition: background 160ms ease;
+}
+.hx-dockstat__act:hover {
+  background: var(--hx-bg-active);
+}
 .hx-dockstat__step {
   display: inline-flex;
   align-items: center;
@@ -1324,6 +1353,18 @@ button.hx-composer__next {
   .hx-composer__bar .hx-lim__chip > .hx-icon,
   .hx-composer__bar .hx-lim__win:not([data-least]):not(:only-of-type) {
     display: none;
+  }
+}
+/* Compact a split chat before abbreviating its model. Keep the action
+   buttons at their normal hit sizes, including on touch screens. */
+@container hx-field (max-width: 360px) {
+  .hx-dock .hx-composer__bar:not(.hx-recbar) {
+    gap: 2px;
+  }
+  .hx-composer__bar .hx-model {
+    min-width: 0;
+    gap: 4px;
+    padding-inline: 3px;
   }
 }
 @media (pointer: coarse) {

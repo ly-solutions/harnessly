@@ -43,12 +43,12 @@ import {
   sendMessage,
   setGoal,
   setModel,
-  switchModelHere,
 } from '@/next/commands';
 import { deviceId } from '@/next/core/device';
 import { openConnectProvider } from '@/next/bindings/connect-provider';
 import { HOME, ROUTE, goTo } from '@/next/routes/routes';
 import { UI_REQUEST, requestContinue, requestUi } from '@/next/stores/ui-requests';
+import type { IMoveLine } from '@/next/bindings/chat-move';
 import { useSlashSource } from '@/next/bindings/slash-source';
 import { VoiceSlot } from '@/next/features/voice-live/voice-layer';
 import type { IAppObject } from '@/next/features/voice-live/api';
@@ -60,11 +60,11 @@ import { failureText, settled } from '@/next/bindings/outcome';
 import { isHanded } from '@/next/bindings/feed-items';
 import { useMachineInstall } from '@/next/bindings/use-machine-install';
 import { useUploads } from '@/next/bindings/use-uploads';
+import { readGeneration } from '@/next/stores/kept-reads';
 import { useCentral } from '@/next/stores/central';
 import ConnectionBanner from '@/next/features/connection/banner';
 import {
   chatAgent,
-  pickerAgents,
   modelOf,
   supportedEffort,
   removedKeyOf,
@@ -94,10 +94,12 @@ import {
 } from '@/next/features/pane/file-selection';
 import { dismissFileSelection } from '@/next/features/pane/report-selection';
 import DockBar from '@/next/features/composer/dock-bar';
+import { isTakeover } from '@/next/features/chat/handoff';
 import { refusalReason } from '@/next/features/chat/model-switch';
 import GoalBar from '@/next/features/composer/goal-bar';
 import DockStatus from '@/next/features/composer/dock-status';
 import { useDockStatus } from '@/next/bindings/use-dock-status';
+import { outOfLimit, useSeatSwitch } from '@/next/bindings/seat-switch';
 import Queue from '@/next/features/composer/queue';
 import { inQueueOrder } from '@/next/features/composer/queue-order';
 import type { ComposerMode, DockNotice, QueueRow } from '@/next/features/composer/types';
@@ -154,7 +156,7 @@ import { takeBackMessage } from '@/next/bindings/take-back';
 import { useDelayed } from '@/next/ui/skeleton';
 import { countRender } from '@/next/core/perf-journal';
 import { nothingToSend } from '@/next/features/composer/nothing-to-send';
-import { useLocalBrowserAhead, withLocalBrowser } from '@/next/lib/native/local-browser';
+import { useLocalBrowserAhead, plainPrompt } from '@/next/lib/native/local-browser';
 import { useLiveSessionAhead } from '@/next/features/chat/live-session-ahead';
 
 const rowOf = (m: MessageView): QueueRow => ({
@@ -210,6 +212,8 @@ interface IChatDockProps {
   extra?: IDockExtra | null;
   /** The other agents the picker hands the chat's context to (a new chat); null where it cannot. */
   handoff?: IModelPickerProps['handoff'];
+  /** The chat's move to another machine that waits for the agent: it says so over the field. */
+  moving?: IMoveLine | null;
 }
 
 /**
@@ -241,12 +245,13 @@ const dockView = (c: Conversation) => [
   c.lastTurn === null,
   c.cwd,
   c.limited,
+  outOfLimit(c),
   c.goal,
   c.state.k,
   hintView(c),
 ];
 
-const ChatDock = ({ conv, machine, extra = null, handoff = null }: IChatDockProps) => {
+const ChatDock = ({ conv, machine, extra = null, handoff = null, moving = null }: IChatDockProps) => {
   countRender('dock');
   const enterSends = useEnterSends();
   const record = useConversationOn(conv, dockView);
@@ -260,7 +265,7 @@ const ChatDock = ({ conv, machine, extra = null, handoff = null }: IChatDockProp
     machine,
   });
   const bridged = agyBridgedOf(machineView);
-  useLocalBrowserAhead(machine);
+  const attachBrowser = useLocalBrowserAhead(machine, conv, conv);
   useLiveSessionAhead(machine, conv);
   const connection = useConnection(machine);
   const queue = useQueue(conv);
@@ -420,7 +425,9 @@ const ChatDock = ({ conv, machine, extra = null, handoff = null }: IChatDockProp
   const rows = useMemo(
     () =>
       inQueueOrder(
-        pending.filter((m) => waitsInQueue(m, agentState) && !fed.has(m.clientId)).map(rowOf),
+        pending
+          .filter((m) => waitsInQueue(m, agentState) && !fed.has(m.clientId) && !isTakeover(m.clientId))
+          .map(rowOf),
         line,
       ),
     [pending, agentState, fed, line],
@@ -562,7 +569,7 @@ const ChatDock = ({ conv, machine, extra = null, handoff = null }: IChatDockProp
   const [agyModes, setAgyModes] = useState<Record<string, AgyMode | null>>({});
   const agyMode = agyModes[conv] ?? null;
   const onSubmit = useCallback(
-    (sendMode: TSendMode, keepQueue = false) => {
+    async (sendMode: TSendMode, keepQueue = false) => {
       if (provider === 'antigravity' && !bridged && working && sendMode === 'now') {
         toast(t('next.agents.noSteering'), { tone: 'info' });
         return;
@@ -598,6 +605,9 @@ const ChatDock = ({ conv, machine, extra = null, handoff = null }: IChatDockProp
         (extra?.notes?.notes.length ?? 0) +
         (fileChip ? 1 : 0);
       if (nothingToSend({ text, attached })) return;
+      const request = attachBrowser(text);
+      const attach = request ? await request : plainPrompt;
+      if (!attach) return;
       reportChatPromptSent(
         machine,
         conv,
@@ -613,7 +623,7 @@ const ChatDock = ({ conv, machine, extra = null, handoff = null }: IChatDockProp
           : undefined;
       // Harnessly Desktop: the browser of this computer goes with the prompt (lib/native/local-browser.ts), aside
       // where the machine takes it, under the text where it does not.
-      const hinted = (out: string) => (out.trim() ? withLocalBrowser(machine, conv, out) : { text: out });
+      const hinted = (out: string) => (out.trim() ? attach(out) : { text: out });
       const send = (wrap: (text: string) => string, design: typeof designNotes) =>
         sendMessage(machine, {
           conversationId: conv,
@@ -644,17 +654,22 @@ const ChatDock = ({ conv, machine, extra = null, handoff = null }: IChatDockProp
           mode: sendMode === 'now' && working ? 'steer' : 'queue',
           ...(keepQueue && working ? { keepQueue: true } : {}),
         });
+      // A transcription or an app activation can finish after a switch of
+      // account. Changing tabs alone must still let this message through.
+      const owner = readGeneration();
       const wrap = extra?.wrap ?? keepText;
       // A note whose voice is still being written down: the field is free at once, the message goes with the words.
       const wrapLater = extra?.wrapLater?.() ?? null;
       const designLater = notesHeard(designNotes);
       if (wrapLater || designLater) {
         toast(t('next.notes.sendHeard'), { tone: 'info' });
-        void Promise.all([wrapLater ?? wrap, designLater ?? designNotes]).then(([w, notes]) =>
-          send(w, notes),
-        );
+        void Promise.all([wrapLater ?? wrap, designLater ?? designNotes]).then(([w, notes]) => {
+          if (owner === readGeneration()) send(w, notes);
+        });
       } else if (byCommand)
-        void chatApps.turn(byCommand.id, true).finally(() => void send(wrap, designNotes));
+        void chatApps.turn(byCommand.id, true).finally(() => {
+          if (owner === readGeneration()) send(wrap, designNotes);
+        });
       // The bubble of this message grows out of the place the text left (ui/flight.ts).
       else bindLaunch(send(wrap, designNotes));
       automationIntents.delete(conv);
@@ -673,6 +688,7 @@ const ChatDock = ({ conv, machine, extra = null, handoff = null }: IChatDockProp
       record?.lastTurn?.id,
       record?.lastTurn?.startedAt,
       promptContext,
+      attachBrowser,
       intent,
       read,
       refs,
@@ -811,54 +827,15 @@ const ChatDock = ({ conv, machine, extra = null, handoff = null }: IChatDockProp
     await switchModel(choice, choice.model).finally(() => setModelBusy(false));
   };
 
-  const canApplyHere =
-    machineView?.features.includes('model-switch') &&
-    record &&
-    record.provider !== 'antigravity' &&
-    agent?.canSwitch;
-  const destinations =
-    canApplyHere && record
-      ? pickerAgents(machineView?.machine.agents ?? []).filter(
-          (a) =>
-            a.provider !== 'antigravity' &&
-            a.available &&
-            a.canSwitch &&
-            (a.provider !== record.provider || (a.profile ?? null) !== (record.model?.profile ?? null)),
-        )
-      : [];
-  const applyHere = async (target: IPickerAgent, model: string, effort: IModelChoice['effort']) => {
-    const current = conversationsStore.get(conv);
-    const live = destinations.find(
-      (a) => a.provider === target.provider && a.profile === target.profile && a.name === target.name,
+  const seat = useSeatSwitch(machine, conv, record);
+  const spent = outOfLimit(record);
+  const onSwitchAction = (action: (() => Promise<void>) | null) => {
+    void action?.().catch((failure: unknown) =>
+      toast(t('next.picker.failed'), {
+        tone: 'error',
+        description: failure instanceof Error ? failure.message : undefined,
+      }),
     );
-    const offer = live?.models.find((m) => m.id === model);
-    if (
-      !current ||
-      !record ||
-      current.pendingModel ||
-      current.provider !== record.provider ||
-      current.model?.profile !== record.model?.profile ||
-      !offer ||
-      target.provider === 'antigravity' ||
-      (effort && !offer.efforts.includes(effort)) ||
-      connection?.k !== 'live' ||
-      modelBusy
-    )
-      throw new Error(t('next.picker.switchUnavailable'));
-    setModelBusy(true);
-    const result = await switchModelHere(
-      machine,
-      conv,
-      target.provider,
-      target.profile ?? null,
-      model,
-      effort,
-    ).done.finally(() => setModelBusy(false));
-    if (result.k === 'failed') {
-      throw new Error(
-        result.failure.r === 'refused' ? refusalReason(result.failure.code) : failureText(result.failure),
-      );
-    }
   };
 
   const waitingLine = useMemo(() => {
@@ -939,8 +916,18 @@ const ChatDock = ({ conv, machine, extra = null, handoff = null }: IChatDockProp
       <DockBar notice={moveNotice} />
       <DockBar notice={voiceNotice} />
       <DockStatus
-        pending={status.pending ?? waitingLine}
-        steps={status.steps}
+        pending={moving?.text ?? status.pending ?? waitingLine}
+        steps={moving ? null : status.steps}
+        now={moving ? moving.again : seat?.now ? () => onSwitchAction(seat.now) : null}
+        cancel={moving ? moving.drop : seat?.cancel ? () => onSwitchAction(seat.cancel) : null}
+        words={
+          moving
+            ? {
+                now: t('next.moveVm.again'),
+                cancel: t(moving.again ? 'next.moveVm.dismiss' : 'next.modelSwitch.cancel'),
+              }
+            : undefined
+        }
         background={machineOff ? undefined : background}
       />
       <GoalBar
@@ -1004,20 +991,22 @@ const ChatDock = ({ conv, machine, extra = null, handoff = null }: IChatDockProp
                 fastAsked,
                 permissionAsked,
                 runsIn: record.runsIn ?? null,
-                busy: modelBusy,
+                busy: modelBusy || !!seat?.busy,
                 blocked: status.switching ? status.pending : modelBlocked(agent),
                 agents: [agent],
                 mediaMachine: machine,
                 locked: true,
                 handoff,
-                inPlace: canApplyHere
+                inPlace: seat
                   ? {
                       chat: conv,
-                      agents: destinations,
-                      disabled: !!record.pendingModel || connection?.k !== 'live',
-                      onConfirm: applyHere,
+                      agents: seat.agents,
+                      disabled: seat.disabled,
+                      carries: seat.carries,
+                      onConfirm: seat.apply,
                     }
                   : undefined,
+                spent,
                 accounts,
                 allLimits,
                 onConnectProvider: openConnectProvider,

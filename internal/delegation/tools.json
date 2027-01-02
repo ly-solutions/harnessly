@@ -189,7 +189,7 @@
   },
   {
     "name": "read_conversation",
-    "description": "Read any chat of the person's by its id or the link they dropped into this chat — one you delegated, another chat of this machine, or one of another machine from the hub's history (under the person's access): the person's and the agent's messages, tool calls in a line each (failed ones with their output), oldest first. Ends with a cursor: pass it as since to read only what came after.",
+    "description": "Read any chat of the person's by its id or the link they dropped into this chat — one you delegated, another chat of this machine, or one of another machine from the hub's history (under the person's access), or this chat itself where another agent worked in it before you: the person's and the agent's messages, tool calls in a line each (failed ones with their output), oldest first. Gives the newest part and ends with two cursors: `older` — pass it as before to read the part ahead of it; a whole chat is read so, call by call, until the answer says it is the start of the chat — and `next` — pass it as since to read only what came after.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -199,17 +199,17 @@
         },
         "since": {
           "type": "string",
-          "description": "The cursor of an earlier read."
+          "description": "The `next` cursor of an earlier read: nothing up to it is given. Together with before, a long stretch after it is read part by part."
         },
         "before": {
           "type": "string",
-          "description": "For a hub URL or remote id: the previous cursor, to read the older page. Do not combine with since."
+          "description": "The `older` cursor of an earlier read (`previous` for a chat of another machine): gives the part before it."
         },
         "limit": {
           "type": "integer",
           "minimum": 1,
           "maximum": 200,
-          "description": "At most this many entries, the latest ones. Default 40."
+          "description": "At most this many entries, the latest ones. Default 40; take 200 to read a whole chat."
         }
       },
       "required": [
